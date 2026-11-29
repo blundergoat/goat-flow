@@ -243,7 +243,7 @@ If the original issue-time evidence or receipt cutoff is unavailable, disclose t
 
 Before creating saved records or registrations, read the installed goat-flow package's `docs/cli.md` → Forecast context and history for the complete field schema, canonical JSON hashing and history exclusions. Each plan's `evaluation/prospective-registration.json` freezes forecast IDs, complete snapshots, hashes and actual registration times before their predicted work. Missing or mismatching registration leaves that history diagnostic-only and preserves the numerical fallback. Hash consistency cannot independently prove when a file existed.
 
-Run strict validation after authoring or revision, then reconcile ISSUE totals separately using `issue-format.md` → Forecast presentation. The checker never rewrites a plan. Context matching remains opt-in until prospective evaluation qualifies a default change; structural validity and application trials do not prove forecast accuracy.
+Run strict validation after authoring or revision, then reconcile ISSUE totals separately using `issue-format.md` → Forecast presentation. The checker never rewrites a plan. Context matching stays opt-in with no default change planned; structural validity and application trials do not prove forecast accuracy.
 
 ## Timing receipts
 

@@ -4,7 +4,7 @@ Thanks for your interest in contributing.
 
 ## Dev Environment Setup
 
-Requires Node.js 20+ and Bash.
+Requires Bash and Node.js 22.12 or newer. The published package still runs on Node.js 20.12, but `bash scripts/preflight-checks.sh` starts the Gruff analyzer, which needs 22.12.
 
 ```bash
 npm install          # install dependencies

@@ -29,6 +29,12 @@
 - **`feedback-loop-active` reports every cause in one run** - Missing directories, stale references, invalid anchors and stale buckets appear together, and the JSON details name each stale bucket and its `last_reviewed` date.
 - **BREAKING: `/goat-qa` runs existing checks by default in Standard mode** - QA reports command exit status and test pass, fail and skip counts, and flags changes to pre-existing untracked files. Ask for analysis only to skip checks, browser journeys and fix replay.
 - **`/goat-review` continues oversized reviews automatically** - Once the scope is clear, reviews over 20 files or 3,000 changed lines announce their chunks and proceed.
+- **`/goat-debug` hands an applied fix to `/goat-qa`** - Ask only to verify a fix that is already applied and you get QA's fix replay, not a debug report. `/goat-debug` still verifies the fixes it plans itself.
+- **`/goat-plan` progress entries skip the clarity run** - A new `_PROGRESS.md` entry gets a short prose check and redaction, with no `/goat-clarity` run. Source a milestone changes still gets one.
+
+### Removed
+
+- **BREAKING: `--untrusted-target` removed** - `audit`, `setup`, `quality` and `hooks verify` now reject it as an unknown option. Delete the flag from your scripts: static inspection is the default, and the alias has been deprecated since 1.16.0.
 
 ### Fixed
 

@@ -39,12 +39,6 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 - If missing/invalid, list non-archive dirs and recent `M*.md`, ask which is current, and offer to update `.active`; this is not setup failure.
 - For stale plans, compare code and modification dates.
 
-### Reconcile Existing Plan State
-
-Plans are local workflow state, not a setup invariant. Mode R is read-only: report each canonical Status token with a plain-language explanation.
-
-**Starting fresh:** name the build, main risk, and kill criteria.
-
 4. **Pick exactly one mode.** First match:
 
 **0: Path-Only Intake / Read-Only Orientation** - path-only or ambiguous task path. Summarize status, ask next action, stop.
@@ -74,6 +68,12 @@ Plans are local workflow state, not a setup invariant. Mode R is read-only: repo
 **CHECKPOINT (Resume):** "Resume [milestone]. Lane eligibility: [state]. Next item: [bounded task or proof]. Continue authorized ACT; Phase 3 gates remain."
 
 **CHECKPOINT (planning modes):** "Mode: [selected mode]. Milestones: [feature]. Risk: [risk]. Kill criteria: [criteria]."
+
+### Reconcile Existing Plan State
+
+Plans are local workflow state, not a setup invariant. Mode R is read-only: report each canonical Status token with a plain-language explanation.
+
+**Starting fresh:** name the build, main risk, and kill criteria.
 
 ## Phase 1 - Milestone Breakdown
 
@@ -173,9 +173,9 @@ Fresh plan: honour supplied destinations; otherwise create a slugged directory. 
 
 **Backlog:** Deferred items need `backlog.md` with Next, Later, and Maybe tiers.
 
-**CHECKPOINT:** "Wrote [files created] to `.goat-flow/plans/<active>/`. Ready to start implementation."
-
 **Validate:** Resolve inline references, then run `goat-flow plans check .goat-flow/plans/<active> --strict`; fix errors before the checkpoint.
+
+**CHECKPOINT:** "Wrote [files created] to `.goat-flow/plans/<active>/`. Ready to start implementation."
 
 **Post-plan return:** After Phase 2 finishes, Modes 3/4 apply the progress rule. `return-to-implement` hands ordinary ACT the existing build authorization; new Ask First boundaries still gate. Plan-only stops; Phase 3 gates milestones.
 
@@ -183,7 +183,7 @@ Fresh plan: honour supplied destinations; otherwise create a slugged directory. 
 
 Capture starting bytes and record written paths before the first milestone edit.
 
-**Progress:** For adopted plans, apply `references/issue-format.md` → Plan progress updates after meaningful planning or implementation batches, at handoff, and for material approval/check/rework changes. Skip unchanged resumes. Carry this rule into execution handoffs; always run scoped `goat-clarity` before delivering new or revised entries.
+**Progress:** For adopted plans, apply `references/issue-format.md` → Plan progress updates after meaningful planning or implementation batches, at handoff, and for material approval/check/rework changes. Skip unchanged resumes. Carry this rule into execution handoffs.
 
 **Lane eligibility:** Activate not-started work only when every dependency is complete, its lane is free, and the active count is below the cap. For lane or capacity contention, show eligible IDs, lanes, and dependencies; ask, never select by number. Lanes grant no writer ownership; use disjoint scopes, applicable write claims, and an agreed merge boundary. Read `references/milestone-examples.md` → Lane lifecycle for downgrade recovery.
 

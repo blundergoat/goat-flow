@@ -13,7 +13,7 @@ On full-depth, also read `.goat-flow/skill-docs/skill-conventions.md`.
 ## When to Use
 
 Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use investigate mode.
-- Bug/symptom --> **Diagnose mode**. Exploring, no bug --> **Investigate mode**. Already-applied fix --> Step 0 verification.
+- Bug/symptom --> **Diagnose mode**. Exploring, no bug --> **Investigate mode**. Verifying a fix that is already applied --> `/goat-qa` Fix Replay.
 
 **If you want to "just try something" before tracing the code path, STOP.** That is the failure mode this skill exists to prevent.
 
@@ -30,11 +30,11 @@ Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use 
 
 - **NEVER:** Turn diagnosis into review, test planning, milestone planning, or an ungated fix.
 - **ALWAYS in Diagnose mode:** Trace the live path, test competing hypothesis categories, and state the reproduction and evidence limits.
-- **DEFER TO:** `/goat-review` for quality, `/goat-qa` for test plans, `/goat-plan` for milestones, and the dispatcher for feature briefs.
+- **DEFER TO:** `/goat-review` for quality, `/goat-qa` for test plans and already-applied fix verification, `/goat-plan` for milestones, and the dispatcher for feature briefs.
 
 ## Step 0 - Choose Depth
 
-**Already-applied change: existing-fix verification.** Identify change, environment/state, original failing steps, expected result, earlier evidence, and execution authority; historical proof is context. Go directly to D4 without D2/D3, hypotheses, minimisation, or causal confidence. Use the reference's verification report; diagnosis-only obligations apply only if diagnosis runs.
+**Already-applied fix:** If the request is only to verify a fix that is already applied, load `/goat-qa` and give it the change, the original failing steps, and the expected result for Fix Replay; run no D1-D4 here. Pass the steps as supplied, never reconstructed. If that replay fails and the user asks why, start a new diagnosis at D1. Exception: a fix implemented from this skill's approved D3 plan is verified at D4, even when the request arrives in a later session.
 
 **New diagnosis:** Valid explicit depth wins within governing policy. Otherwise Full risk/scope triggers override Quick defaults:
 - **Quick:** isolated 1-2 files, diagnosis only, or supplied reproduction; bounded primary-path investigation and compact report.
@@ -48,7 +48,7 @@ If vague, ask about: goal, symptom/error message, area involved, and what was al
 
 **Browser evidence detection:** URL, local page, screenshot, rendering, or browser console/network symptoms require `.goat-flow/skill-docs/playbooks/browser-use.md`; it owns availability, installation approval, and manual fallback.
 
-For Diagnose/existing-fix modes, read `references/diagnostic-techniques.md` only for ranking-matrix detail, mutation classification, reduction-method selection, causal-distinction detail, worked diagnosis, or existing-fix reporting.
+For Diagnose mode, read `references/diagnostic-techniques.md` only for ranking-matrix detail, mutation classification, reduction-method selection, causal-distinction detail, or worked diagnosis.
 
 ## Diagnose Mode
 
@@ -109,8 +109,8 @@ Approval to write D3 authorizes planning only, not implementation. State what ch
 
 **BLOCKING GATE:** Present the fix plan, then pause. Implement only after explicit approval.
 
-### D4 - Post-Fix Verification (approved implementation or existing fix)
-First complete approved diagnostic cleanup, confirm each marker, retain user-owned diagnostics, and confirm the intended source/configuration state. Rerun the **original, unminimized reproduction** from D2 or existing-fix intake: a minimised case proves less. Run applicable D3 verification, adjacent checks at the changed causal boundary, and old-pattern searches after renames. Do not close while any approved diagnostic mutation from D1 remains uncleaned.
+### D4 - Post-Fix Verification (approved implementation)
+First complete approved diagnostic cleanup, confirm each marker, retain user-owned diagnostics, and confirm the intended source/configuration state. Rerun the **original, unminimized reproduction** from D2: a minimised case proves less. Run applicable D3 verification, adjacent checks at the changed causal boundary, and old-pattern searches after renames. Do not close while any approved diagnostic mutation from D1 remains uncleaned.
 
 Missing or unsafe original proof: UNVERIFIED; human-owned: HUMAN-PENDING with owner. Remaining symptom: return to D1; no new patch authority. Passing verification does not prove root cause.
 
@@ -167,7 +167,7 @@ Read `references/diagnostic-techniques.md` → Investigate Report for the layout
 
 ## Output Format
 
-Existing-fix verification uses the reference report; otherwise use the applicable block.
+Use the applicable block.
 
 ### Diagnose mode (through the current gate)
 

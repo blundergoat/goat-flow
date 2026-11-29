@@ -42,7 +42,7 @@ Select diff (Quick), PR (Quick default), or area audit (Full).
 - **Authority:** `<review-v1:sha256:digest>`
 - **Uncommitted included:** yes | no | n/a
 - **Size/signals:** diff `<files>`/`<changed-lines>`; area `<files>`/`<clusters>`; signals `<n>`
-- **Bundle:** `<path | persist-skipped: redactor-unavailable>` (redacted receipt); chunking no | proposed | accepted | declined; coverage `<k>/<n>`
+- **Bundle:** `<path | persist-skipped: redactor-unavailable>` (redacted receipt); chunking no | accepted | declined; coverage `<k>/<n>`
 - **State drift:** verified | stopped (`<changed authority>`)
 - **Gates:** run | skipped (<reason>) | unavailable
 - **Gate evidence:** pass/changed-code/pre-existing/infrastructure/unresolved counts

@@ -104,7 +104,7 @@ Report each outcome once. An unchanged resume or empty batch writes nothing. Mat
 
 Apply Human-facing exports and the human-prose playbook. Preserve facts and public technical names; omit private note links, executor IDs and agent-operation details. Posting remains a human action.
 
-Before saving, follow the shared preamble's Durable Local Text Redaction → Plan-summary exception. Always run `/goat-clarity documentation .goat-flow/plans/<selected-plan>/_PROGRESS.md` on each new or revised entry before delivery for concise, natural wording that preserves facts and completion levels. Limit writes to the new entry; older entries are read-only. Compare earlier bytes before/after and require a repeated pass to preserve already-clear text. Every clarity edit follows the same pre-write redaction rule. Failed saving leaves the existing file untouched; unavailable clarity is disclosed as incomplete, never paste-ready.
+Before saving, run `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` → Minimum Pass on each new or revised entry, preserving facts and completion levels. Progress entries take this check in place of a `/goat-clarity` run. Then follow the shared preamble's Durable Local Text Redaction → Plan-summary exception. Limit writes to the new entry; older entries are read-only, so compare earlier bytes before and after. Failed saving leaves the existing file untouched.
 
 The headings below are the default ISSUE output order. The snippets are illustrative input/output shape only, never repository evidence.
 
@@ -204,7 +204,7 @@ Name the main uncertainty in "Biggest risk?" or one sentence beside the headline
 
 ## What each task gives the user
 
-One bullet per task, in task order, 6-25 words, written from the point of view of whoever gets the benefit: the patient, the practice, the staff member, the person deploying. Each bullet says what they can now do or no longer suffer, never what ships. No milestone IDs, file paths or commands.
+One bullet per task, in task order, 6-25 words, written from the point of view of whoever gets the benefit: the customer, the business, the staff member, the person deploying. Each bullet says what they can now do or no longer suffer, never what ships. No milestone IDs, file paths or commands.
 
 ```markdown
 ## What each task gives the user
@@ -214,7 +214,7 @@ One bullet per task, in task order, 6-25 words, written from the point of view o
 
 ## Before and After Goals
 
-One lead sentence saying how to read the table, then a three-column table: Change, Before, After, one row per task in task order. Change is a short label for the task. Before is what the user gets today; After is what they get once that task ships, both in the user's own terms, with the concrete words they hear or see where known. Use bracketed placeholders such as [clinic] or [patient] rather than invented names, and label any illustrative example as illustrative. No sentence announces the section.
+One lead sentence saying how to read the table, then a three-column table: Change, Before, After, one row per task in task order. Change is a short label for the task. Before is what the user gets today; After is what they get once that task ships, both in the user's own terms, with the concrete words they hear or see where known. Use bracketed placeholders such as [branch] or [customer] rather than invented names, and label any illustrative example as illustrative. No sentence announces the section.
 
 ```markdown
 ## Before and After Goals
