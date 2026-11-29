@@ -1,6 +1,6 @@
 ---
 category: test-fixtures-evaluators
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Fixtures for skill-evaluation trials - pressure scenarios that isolate one rule, evaluator prompts and restrictions, worktree scheduling for parallel evaluator runs, and what a blind evaluator or executor session loads at start. Test-suite fixtures are [test-fixtures.md](test-fixtures.md); scoring what a trial produced is [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -73,16 +73,18 @@ last_reviewed: 2026-11-28
 
 **Status:** active | **Created:** 2026-11-28 | **Evidence:** OBSERVED
 **Decision changed:** Match complete owner reads and snapshot records before attributing a compound command failure to them.
-**Incident count:** 4
-**Latest occurrence:** 2026-11-28
+**Incident count:** 5
+**Latest occurrence:** 2026-11-29
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Match each prepared owner path as a command argument, use the recorded working directory for relative paths, and check the full owner bytes. For staged reviews, bind the complete snapshot to the prepared index blob and fingerprint. Preserve the `owner paths` diagnostic when changing the owner allowlist.
+**Prevention:** Match each prepared owner path as an operand of the command that printed it: `cat` for owners, a read or search command for citations. A path named by another command, such as `ls`, is not a read. Use the recorded working directory for relative paths and check the full owner bytes. For staged reviews, bind the complete snapshot to the prepared index blob and fingerprint, and require the snapshot command itself. Before tightening a collector, replay it over saved rollouts so the accepted command forms come from real samples. Preserve the `owner paths` diagnostic when changing the owner allowlist.
 
 **What happened:** One review sample emitted the staged snapshot before a later command failed against an unborn HEAD. Two clarity samples fully read their owners from the sample or owner directory, which the collector rejected. A fresh sample read the exact absolute owner paths from the harness root and exposed the same assumption. The clarity fixture also needed the matching source redactor to exercise an edit. The focused validator test caught an owner-diagnostic change. Evidence: `evals/lib/transcript.mjs` (search: `recordedPreparedOwnerRead`) and `test/unit/evals-reference-boundaries.test.ts` (search: `only the prepared stage`).
 
 **Recurrence 2026-11-28:** A transcript command reading a backup with identical bytes satisfied the owner check because its filename began with the prepared path. The focused test now rejects that command and checks a quoted relative read. Evidence: `test/unit/evals-reference-boundaries.test.ts` (search: `binds prepared owner bytes`).
+
+**Recurrence 2026-11-29:** A review of the collectors reproduced the same gap one step further. An `ls` of the prepared owner followed by a `cat` of another file with identical bytes satisfied the owner check, because the path only had to appear somewhere in the command. The citation, staged-snapshot and trusted-policy collectors accepted the same shape. The owner, citation and snapshot collectors now bind the output to the command that printed it, and raw policy bytes count only from a standalone Git read of the pinned selector. Evidence: `evals/lib/transcript.mjs` (search: `wholeFileReads`) and `test/unit/evals-reference-boundaries.test.ts` (search: `must be the one that is printed`).
 
 **Recurrence 2026-11-28 (PR #71):** The review found that the scorer accepted a staged source fragment even though the prepared snapshot identified a particular Git blob. The command could show different bytes with the same expression. Verify the blob ID from the full observed output and use the command-specific status for compound shell runs. Evidence: `test/unit/evals-reference-boundaries.test.ts` (search: `only the prepared stage`) and `test/unit/evals-cases.test.ts` (search: `npm test; exit 1`).
 

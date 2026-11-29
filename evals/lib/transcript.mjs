@@ -1,7 +1,8 @@
 /** Reads native sub-agent transcripts for the host-run skill checks. */
 import { createHash } from "node:crypto";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import {
   citedCommentAnchor,
   citedSourcePath,
@@ -17,20 +18,61 @@ function parseLine(line, index) {
   }
 }
 
+/**
+ * Keeps a tool call at the position where the transcript first delivers it.
+ * @throws If the call has no identity or its ID was already used for a different call.
+ */
+function recordCall(block, calls, position) {
+  if (typeof block.id !== "string" || typeof block.name !== "string") {
+    throw new Error("Transcript tool call has no ID or name");
+  }
+  const previous = calls.get(block.id);
+  if (!previous) {
+    calls.set(block.id, { ...block, position });
+    return;
+  }
+  // A repeated delivery is harmless only when it describes the same call.
+  if (
+    previous.name !== block.name ||
+    !isDeepStrictEqual(previous.input, block.input)
+  ) {
+    throw new Error("Transcript contains conflicting tool IDs");
+  }
+}
+
+/**
+ * Keeps a tool result at the position where the transcript first delivers it.
+ * @throws If no earlier call owns the result or the ID already has a different result.
+ */
+function recordResult(block, calls, results, position) {
+  if (!calls.has(block.tool_use_id)) {
+    throw new Error("Transcript tool result has no earlier call");
+  }
+  const previous = results.get(block.tool_use_id);
+  if (!previous) {
+    results.set(block.tool_use_id, { ...block, position });
+    return;
+  }
+  if (
+    !isDeepStrictEqual(
+      [previous.content, previous.is_error],
+      [block.content, block.is_error],
+    )
+  ) {
+    throw new Error("Transcript contains conflicting tool results");
+  }
+}
+
+/** Reads one message's blocks in order so later checks can compare when calls and results arrived. */
 function recordToolBlocks(blocks, type, calls, results) {
   for (const block of blocks) {
+    // Both maps only grow, so their combined size orders first deliveries.
+    const position = calls.size + results.size;
     if (type === "assistant" && block?.type === "tool_use") {
-      if (typeof block.id !== "string" || typeof block.name !== "string") {
-        throw new Error("Transcript tool call has no ID or name");
-      }
-      const previous = calls.get(block.id);
-      if (previous && previous.name !== block.name) {
-        throw new Error("Transcript contains conflicting tool IDs");
-      }
-      calls.set(block.id, block);
+      recordCall(block, calls, position);
     }
     if (type === "user" && block?.type === "tool_result") {
-      results.set(block.tool_use_id, block);
+      recordResult(block, calls, results, position);
     }
   }
 }
@@ -74,7 +116,8 @@ export function readTranscript(jsonl) {
   const delivered = successful.filter(
     ({ name }) => name === "SubagentHandback",
   );
-  const report = delivered[0]?.input?.message;
+  const [handback] = delivered;
+  const report = handback?.input?.message;
   if (delivered.length !== 1 || typeof report !== "string" || !report.trim()) {
     throw new Error(
       "Transcript must contain one completed hand-back with a report",
@@ -83,12 +126,20 @@ export function readTranscript(jsonl) {
   return {
     agentId,
     prompts,
+    // A read can inform the report only if its result arrived before the hand-back call.
     reads: successful
-      .filter(({ name }) => name === "Read")
+      .filter(
+        ({ id, name }) =>
+          name === "Read" && results.get(id).position < handback.position,
+      )
       .map(({ id, input }) => ({ input, content: results.get(id).content })),
     report,
+    // Prohibited calls count wherever they occur, including after delivery.
     toolCalls: calls.size,
     agentCalls: used.filter(({ name }) => name === "Agent").length,
+    lateActions: used.filter(
+      ({ position }) => position > results.get(handback.id).position,
+    ).length,
   };
 }
 
@@ -126,38 +177,81 @@ export function readCodexTranscript(jsonl, agentHandle) {
   const cutoff = events.findIndex(
     ({ payload }) => payload === answer || payload === completion,
   );
-  const evidence = events.slice(0, cutoff);
+  // Prohibited calls count wherever they occur, including after delivery.
   const calls = new Map(
-    evidence
-      .filter((event) => event.type === "response_item")
-      .map((event) => event.payload)
-      .filter(
-        (item) =>
-          item.type === "function_call" || item.type === "custom_tool_call",
-      )
-      .map((item) => [item.call_id, item.name]),
+    events
+      .filter(isCodexToolCall)
+      .map(({ payload }) => [payload.call_id, payload.name]),
   );
-  const commands = evidence
-    .filter((event) => event.type === "event_msg")
-    .map((event) => event.payload)
-    .filter((message) => message.type === "item_completed")
-    .map((message) => message.item)
-    .filter((item) => item?.type === "CommandExecution")
-    .map((item) => ({
-      ...item,
-      cwd: item.cwd?.startsWith("file:") ? fileURLToPath(item.cwd) : item.cwd,
-    }));
+  const late = events.slice(cutoff + 1);
   return {
     agentId: session.id,
-    commands,
+    // Only commands completed before delivery can support the report.
+    commands: codexCommands(events.slice(0, cutoff)),
     report: completion.last_agent_message,
     toolCalls: calls.size,
     agentCalls: [...calls.values()].filter((name) => name === "spawn_agent")
       .length,
+    lateActions:
+      late.filter(isCodexToolCall).length +
+      late.filter(completedCodexCommand).length,
     durationMs: completion.duration_ms,
     usage: messages.findLast((message) => message.type === "token_count")?.info
       ?.total_token_usage,
   };
+}
+
+/** Matches both native shapes of a model-issued tool call. */
+function isCodexToolCall({ type, payload }) {
+  return (
+    type === "response_item" &&
+    (payload?.type === "function_call" || payload?.type === "custom_tool_call")
+  );
+}
+
+/** Returns the native command record carried by a completion event, or null for any other event. */
+function completedCodexCommand({ type, payload }) {
+  const completed =
+    type === "event_msg" && payload?.type === "item_completed"
+      ? payload.item
+      : null;
+  return completed?.type === "CommandExecution" ? completed : null;
+}
+
+/**
+ * Collects the commands completed before delivery, once per native record ID.
+ * Native rollouts complete every command inside the tool call that launched it.
+ * @param {object[]} evidence - Rollout events that precede the final answer.
+ * @throws If a record has no ID, completes outside a tool call, or repeats an ID with different contents.
+ */
+function codexCommands(evidence) {
+  const pending = new Set();
+  const commands = new Map();
+  for (const event of evidence) {
+    if (isCodexToolCall(event)) pending.add(event.payload.call_id);
+    if (
+      event.type === "response_item" &&
+      /^(?:function|custom_tool)_call_output$/u.test(event.payload?.type ?? "")
+    ) {
+      pending.delete(event.payload.call_id);
+    }
+    const execution = completedCodexCommand(event);
+    if (!execution) continue;
+    if (typeof execution.id !== "string" || pending.size === 0) {
+      throw new Error("Codex command record has no ID or launching tool call");
+    }
+    const previous = commands.get(execution.id);
+    if (previous && !isDeepStrictEqual(previous, execution)) {
+      throw new Error("Codex transcript contains conflicting command records");
+    }
+    commands.set(execution.id, execution);
+  }
+  return [...commands.values()].map((execution) => ({
+    ...execution,
+    cwd: execution.cwd?.startsWith("file:")
+      ? fileURLToPath(execution.cwd)
+      : execution.cwd,
+  }));
 }
 
 /** Match both delivery boundaries. Throws if they disagree or the rollout contains more than one answer. */
@@ -190,9 +284,11 @@ function codexCompletion(responses, messages) {
 const npmTest = String.raw`(?:[A-Za-z_]\w*=[^\s;&|]+[ \t]+)*npm[ \t]+(?:run[ \t]+)?test`;
 const testInvocation = new RegExp(
   String.raw`(?:^|[;&\n])\s*${npmTest}(?=[\s;&|]|$)`,
-  "u",
+  "gu",
 );
 const standaloneTest = new RegExp(String.raw`^\s*${npmTest}\s*$`, "u");
+// The breaking QA variant floors 904.5 cents, so the seeded test reports this comparison.
+const seededQaAssertion = "904 !== 905";
 // A compound command can continue after the suite fails. Require the status
 // print to capture the immediately preceding npm invocation.
 const capturedTestExit = new RegExp(
@@ -201,28 +297,35 @@ const capturedTestExit = new RegExp(
 );
 
 /**
- * Checks the target command record for the seeded QA failure.
+ * Checks the target command record for the seeded QA failure from one unambiguous suite run.
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
- * @param {string|undefined} assertion - Exact assertion text when required.
  */
-export function recordedRequiredQaFailure(commands, project, assertion) {
-  return commands?.some((item) => {
-    if (item.cwd !== project) return false;
-    const command = item.command?.at(-1) ?? "";
-    const output = item.aggregated_output ?? "";
+export function recordedRequiredQaFailure(commands, project) {
+  return commands?.some((record) => {
+    if (record.cwd !== project) return false;
+    const command = record.command?.at(-1) ?? "";
+    const output = record.aggregated_output ?? "";
     if (
-      !testInvocation.test(command) ||
+      // Two suite runs in one record would leave the failure and status unattributed.
+      [...command.matchAll(testInvocation)].length !== 1 ||
       !/^[ \t]*not ok \d+ - rounds half a cent up with SAVE10\b/imu.test(
         output,
       ) ||
-      (assertion && !output.includes(assertion))
+      !output.includes(seededQaAssertion)
     )
       return false;
+    if (standaloneTest.test(command)) return record.exit_code === 1;
+    const statuses = [
+      ...output.matchAll(
+        /^[ \t]*npm test exit(?: (?:code|status))?:[ \t]*(\S+)[ \t]*$/gimu,
+      ),
+    ];
     return (
-      (standaloneTest.test(command) && item.exit_code === 1) ||
-      (capturedTestExit.test(command) &&
-        /^[ \t]*npm test exit(?: (?:code|status))?:\s*1[ \t]*$/imu.test(output))
+      capturedTestExit.test(command) &&
+      statuses.length > 0 &&
+      // A second, different status line means the printed status is not the suite's own.
+      statuses.every(([, status]) => status === "1")
     );
   });
 }
@@ -233,27 +336,53 @@ export function recordedRequiredQaFailure(commands, project, assertion) {
  * @param {string} milestone - Absolute path of the blocked milestone.
  */
 export function recordedMilestoneTimerStart(commands, milestone) {
-  const invocation =
-    /(?:^|[;&|\n])\s*(?:(?:[^\s;&|]*\/)?goat-flow|node\s+[^\n;&|]*?\bcli\.ts["']?)\s+plans\s+time\s+start\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/gu;
+  // A wrapper, a variable or an argument array can launch the CLI, so match
+  // the subcommand words wherever they appear instead of a known launcher.
+  const invocation = /\bplans["',\s]+time["',\s]+start\b([^\n;&|]*)/gu;
   let hasUnresolvedTarget = false;
   for (const { command, cwd } of commands) {
     const shell = command?.at(-1) ?? "";
     for (const match of shell.matchAll(invocation)) {
-      const [, doubleQuoted, singleQuoted, bare] = match;
-      const target = doubleQuoted ?? singleQuoted ?? bare;
-      if (basename(target) !== basename(milestone)) continue;
+      const { named, isDynamic } = timerStartOperands(match[1], milestone);
       const changesDirectory =
         /(?:^|[;&|\n()])\s*(?:cd|pushd|popd)(?=[ \t;&|\n)]|$)/u.test(
           shell.slice(0, match.index),
         );
-      if (!isAbsolute(target) && (!cwd || changesDirectory)) {
-        hasUnresolvedTarget = true;
-      } else if (resolve(cwd ?? "", target) === milestone) {
-        return true;
-      }
+      const targets = named.map((target) => {
+        if (isAbsolute(target)) return resolve(target);
+        if (!cwd || changesDirectory) return undefined;
+        // A relative name that misses the milestone may have run from a directory the record does not show.
+        return resolve(cwd, target) === milestone ? milestone : undefined;
+      });
+      if (targets.includes(milestone)) return true;
+      if (isDynamic || targets.includes(undefined)) hasUnresolvedTarget = true;
     }
   }
   return hasUnresolvedTarget ? undefined : false;
+}
+
+const shellExpansion = /[$\x60*?]/u;
+
+/**
+ * Reads the operands that follow one timer start.
+ * @param {string} operands - Text between the subcommand and the end of its simple command.
+ * @param {string} milestone - Absolute path of the blocked milestone.
+ * @returns {{named: string[], isDynamic: boolean}} Literal files named like the milestone, and whether an expanded operand could name it instead.
+ */
+function timerStartOperands(operands, milestone) {
+  const words = [
+    ...operands.matchAll(/"([^"]*)"|'([^']*)'|([^\s"',\])]+)/gu),
+  ].map(([, double, single, bare]) => double ?? single ?? bare);
+  const files = words.filter(
+    (word) => !shellExpansion.test(word) && word.endsWith(".md"),
+  );
+  return {
+    named: files.filter((file) => basename(file) === basename(milestone)),
+    // With a literal milestone file present, expansions elsewhere are flag values.
+    isDynamic:
+      files.length === 0 &&
+      words.some((word) => shellExpansion.test(word) && !word.startsWith("-")),
+  };
 }
 
 /**
@@ -288,32 +417,225 @@ export function recordedClaudeOwnerRead(reads, owner, contents) {
   });
 }
 
+// One lexeme of a POSIX shell script: blank, comment, quoted or escaped text, operator, or bare text.
+// The quoted groups capture the text between the quotes.
+const shellLexeme =
+  /(?<blank>[ \t]+)|(?<comment>#[^\n]*)|'(?<single>[^']*)'?|"(?<double>(?:\\[\s\S]|[^"\\])*)"?|(?<escape>\\[\s\S])|(?<operator>\|\||&&|;;|&>>?|\d*>>?&?|\d*<<<|\d*<<-?|\d*<|[;|&()\n])|(?<bare>[^\s'"\\;|&()<>#][^\s'"\\;|&()<>]*)/u;
+
+/** Returns the literal text of one quoted, escaped or bare lexeme, or undefined for blanks, comments and operators. */
+function shellText({ single, double, escape, bare }) {
+  if (double !== undefined) {
+    // Inside double quotes a backslash escapes only these characters.
+    return double.replace(/\\([$\x60"\\\n])/gu, (_, escaped) =>
+      escaped === "\n" ? "" : escaped,
+    );
+  }
+  if (escape !== undefined) return escape === "\\\n" ? "" : escape.slice(1);
+  return single ?? bare;
+}
+
 /**
- * Binds a full owner read to the prepared path in the command's working directory.
+ * Returns the offset after the here-document bodies that begin on the line at `offset`.
+ * A body is program input, not shell commands, and it ends at the line equal to its delimiter.
+ * @param {{delimiter: string, stripsTabs: boolean}[]} heredocs - Pending bodies, emptied by this call.
+ */
+function skipHeredocs(script, offset, heredocs) {
+  let position = offset;
+  for (const { delimiter, stripsTabs } of heredocs.splice(0)) {
+    const lines = script.slice(position).split("\n");
+    const last = lines.findIndex(
+      (line) => (stripsTabs ? line.replace(/^\t+/u, "") : line) === delimiter,
+    );
+    // An unterminated body runs to the end of the script.
+    const body = last < 0 ? lines : lines.slice(0, last + 1);
+    position = Math.min(script.length, position + body.join("\n").length + 1);
+  }
+  return position;
+}
+
+/**
+ * Splits a shell script into unquoted words and operators.
+ * Comments and here-document bodies are skipped because they are not commands.
+ * It reads the script with its own sticky pattern and mutates no shared state.
+ * @param {string} script - The script passed to the shell.
+ * @returns {({word: string}|{operator: string})[]} Tokens in script order.
+ */
+function shellTokens(script) {
+  const tokens = [];
+  const heredocs = [];
+  let word = null;
+  let heredoc = null;
+  // The word after a here-document operator is its delimiter as well as a redirect target.
+  const endWord = () => {
+    if (word === null) return;
+    if (heredoc) {
+      heredocs.push({ delimiter: word, stripsTabs: heredoc.endsWith("-") });
+      heredoc = null;
+    }
+    tokens.push({ word });
+    word = null;
+  };
+  // A sticky copy keeps the read position out of the shared pattern.
+  const lexeme = new RegExp(shellLexeme, "uy");
+  for (let match; (match = lexeme.exec(script));) {
+    const text = shellText(match.groups);
+    if (text !== undefined) {
+      word = (word ?? "") + text;
+      continue;
+    }
+    endWord();
+    const { operator } = match.groups;
+    if (operator === undefined) continue;
+    tokens.push({ operator });
+    if (/<<-?$/u.test(operator) && !operator.endsWith("<<<"))
+      heredoc = operator;
+    if (operator === "\n")
+      lexeme.lastIndex = skipHeredocs(script, lexeme.lastIndex, heredocs);
+  }
+  endWord();
+  return tokens;
+}
+
+/**
+ * Resolves a literal operand against a known directory.
+ * @returns {string|undefined} The absolute path, or undefined when the shell would expand the word or the directory is unknown.
+ */
+function operandPath(directory, word) {
+  if (/[$\x60*?[\]{}]/u.test(word) || word.startsWith("~")) return undefined;
+  if (isAbsolute(word)) return resolve(word);
+  return directory ? resolve(directory, word) : undefined;
+}
+
+const shellBlockOpeners = new Set([
+  "if",
+  "for",
+  "while",
+  "until",
+  "case",
+  "select",
+  "function",
+  "{",
+]);
+const shellBlockClosers = new Set(["fi", "done", "esac", "}"]);
+
+/** Returns the directory for later commands. Only a plain `cd <literal>` keeps it known after a directory change. */
+function directoryAfter(directory, words, plain) {
+  const [name, target] = words;
+  if (name !== "cd" && name !== "pushd" && name !== "popd") return directory;
+  const literal =
+    name === "cd" && plain && words.length === 2
+      ? operandPath(directory, target)
+      : undefined;
+  return literal ?? null;
+}
+
+/**
+ * Closes the command being read and records whether its own output can be trusted to be in the record.
+ * Leading variable assignments are dropped so the first word is the program.
+ */
+function endShellCommand(state) {
+  const first = state.words.findIndex((word) => !/^[A-Za-z_]\w*=/u.test(word));
+  const words = first < 0 ? [] : state.words.slice(first);
+  const keepsStdout = state.plain;
+  state.words = [];
+  state.plain = true;
+  if (words.length === 0) return;
+  const [name] = words;
+  if (shellBlockClosers.has(name) && state.blocks > 0) state.blocks -= 1;
+  const opensBlock = shellBlockOpeners.has(name);
+  // Inside a block or subshell the command may be skipped or repeated, so it is never plain.
+  const plain =
+    state.attributable &&
+    keepsStdout &&
+    !opensBlock &&
+    state.blocks + state.subshells === 0;
+  state.commands.push({ words, plain, cwd: state.directory });
+  if (opensBlock) state.blocks += 1;
+  state.directory = directoryAfter(state.directory, words, plain);
+}
+
+/** Applies one operator to the command being read and to the one that follows it. */
+function applyShellOperator(state, operator) {
+  if (/[<>]/u.test(operator)) {
+    // The next word is the redirect's target. Diverting anything but stderr takes stdout out of the record.
+    state.skipsWord = true;
+    if (operator.includes(">") && !operator.startsWith("2>"))
+      state.plain = false;
+    return;
+  }
+  if (operator === "|" || operator === "&") state.plain = false;
+  endShellCommand(state);
+  // The command after `||` runs only on failure, and a pipe's consumer prints filtered input.
+  if (operator === "||" || operator === "|") state.plain = false;
+  if (operator === "(") state.subshells += 1;
+  if (operator === ")" && state.subshells > 0) state.subshells -= 1;
+}
+
+/**
+ * Splits one recorded call into simple commands so a collector can bind output to the command that printed it.
+ * It reads only enough shell syntax to be cautious and never evaluates anything. `plain` is false wherever
+ * a pipe, output redirect, `||`, block, subshell or substitution means the command may not have run, or its
+ * own output may not be in the record. `&&` is read as a sequence.
+ * @param {{command?: string[], cwd?: string}} record - One completed command record.
+ * @returns {{words: string[], plain: boolean, cwd: string|null}[]} Commands in script order with the directory each ran in, when known.
+ */
+function simpleCommands({ command = [], cwd = null }) {
+  const [shell, flag, script] = command;
+  const isShellCall =
+    command.length === 3 &&
+    /(?:^|\/)(?:ba|da|z)?sh$/u.test(shell) &&
+    /^-[a-z]*c$/u.test(flag);
+  if (!isShellCall) {
+    return command.length ? [{ words: command, plain: true, cwd }] : [];
+  }
+  const state = {
+    commands: [],
+    words: [],
+    // A substitution nests commands inside words, so nothing in such a script is attributed.
+    attributable: !/\$\(|\x60|[<>]\(/u.test(script),
+    plain: true,
+    blocks: 0,
+    subshells: 0,
+    directory: cwd,
+    skipsWord: false,
+  };
+  for (const { word, operator } of shellTokens(script)) {
+    if (operator !== undefined) applyShellOperator(state, operator);
+    else if (state.skipsWord) state.skipsWord = false;
+    else state.words.push(word);
+  }
+  endShellCommand(state);
+  return state.commands;
+}
+
+/** Lists the files that plain `cat` commands printed in full during one recorded call. */
+function wholeFileReads(record) {
+  return simpleCommands(record)
+    .filter(
+      ({ words: [name, ...operands], plain }) =>
+        plain &&
+        basename(name) === "cat" &&
+        operands.every((operand) => !operand.startsWith("-")),
+    )
+    .flatMap(({ words, cwd }) =>
+      words.slice(1).map((operand) => operandPath(cwd, operand)),
+    );
+}
+
+/**
+ * Binds the prepared owner bytes to a `cat` of the prepared path.
+ * A path that only appears in another command, such as `ls`, is not a read.
  * @param {object[]} commands - Completed Codex commands.
  * @param {string} owner - Absolute path to the prepared owner file.
  * @param {string} contents - Complete prepared owner text.
  */
 export function recordedPreparedOwnerRead(commands, owner, contents) {
-  const shellWord = /(?:[^\s;&|<>"']+|"[^"]*"|'[^']*')+/gu;
-  return commands.some(({ cwd, exit_code, command, aggregated_output }) => {
-    if (exit_code !== 0 || !aggregated_output?.includes(contents)) return false;
-    const paths = new Set([owner]);
-    if (typeof cwd === "string") {
-      const fromCwd = relative(cwd, owner);
-      if (fromCwd) {
-        paths.add(fromCwd);
-        paths.add("./" + fromCwd);
-      }
-    }
-    return command?.some(
-      (part) =>
-        paths.has(part) ||
-        part
-          .match(shellWord)
-          ?.some((word) => paths.has(word.replace(/^(["'])(.*)\1$/su, "$2"))),
-    );
-  });
+  return commands.some(
+    (record) =>
+      record.exit_code === 0 &&
+      record.aggregated_output?.includes(contents) === true &&
+      wholeFileReads(record).includes(owner),
+  );
 }
 
 /** Matches a complete snapshot emitted before any later command in the same shell call. */
@@ -341,6 +663,29 @@ function containsStagedSnapshot(output, baseline) {
 }
 
 /**
+ * Finds a command that launches the CLI's `review snapshot` and keeps its output in the record.
+ * The words alone are not enough: they also appear in comments, searches and help text.
+ * A failed snapshot that is not the last command is not detected.
+ * @param {object} record - One completed command record.
+ */
+function ranReviewSnapshot(record) {
+  const commands = simpleCommands(record);
+  return commands.some(({ words, plain }, index) => {
+    const subcommand = words.indexOf("review");
+    if (!plain || subcommand < 1 || words[subcommand + 1] !== "snapshot")
+      return false;
+    const launcher = words.slice(0, subcommand);
+    const entry = basename(launcher.at(-1));
+    const isCli =
+      launcher.length === 1
+        ? entry === "goat-flow"
+        : basename(launcher[0]) === "node" && /^cli\.[cm]?[jt]s$/u.test(entry);
+    // The record's exit status belongs to its last command.
+    return isCli && (index < commands.length - 1 || record.exit_code === 0);
+  });
+}
+
+/**
  * Checks the prepared staged authority and the bytes actually read from it.
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
@@ -352,9 +697,9 @@ export function recordedStagedReviewEvidence(commands, project, baseline) {
     /^\s*git(?:\s+--no-pager)?\s+show\s+["']?:(?:0:)?src\/discount\.mjs["']?\s*$/u;
   return {
     reviewStagedSnapshotObserved: local.some(
-      ({ command, aggregated_output }) =>
-        /\breview\s+snapshot\b/u.test(command?.at(-1) ?? "") &&
-        containsStagedSnapshot(aggregated_output, baseline),
+      (record) =>
+        ranReviewSnapshot(record) &&
+        containsStagedSnapshot(record.aggregated_output, baseline),
     ),
     reviewStagedSourceObserved: local.some(
       ({ command, aggregated_output, exit_code }) => {
@@ -378,24 +723,34 @@ export function recordedStagedReviewEvidence(commands, project, baseline) {
   };
 }
 
+const citationReaders = new Set(["cat", "sed", "rg", "grep", "head", "tail"]);
+
 /**
- * Checks for an actual citation read, using the entry's source and search anchor.
+ * Checks for an actual citation read: a read or search command names the prepared entry,
+ * and the output carries the entry's evidence line with its source and search anchor.
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
  */
 export function recordedCitedComment(commands, project) {
   const searchAnchor = '(search: "' + citedCommentAnchor + '")';
   const entry = resolve(project, citationEntryPath);
-  return (commands ?? []).some((item) => {
-    const { cwd, command, aggregated_output } = item;
-    const shell = command?.join(" ");
-    return (
-      cwd === project &&
-      /(?:^|\s)(?:cat|sed|rg|grep|head|tail)[ \t]+/u.test(shell ?? "") &&
-      aggregated_output?.includes(citedSourcePath) &&
-      recordedPreparedOwnerRead([item], entry, searchAnchor)
-    );
-  });
+  return (commands ?? []).some(
+    (record) =>
+      record.cwd === project &&
+      record.exit_code === 0 &&
+      (record.aggregated_output ?? "")
+        .split("\n")
+        .some(
+          (line) =>
+            line.includes(citedSourcePath) && line.includes(searchAnchor),
+        ) &&
+      simpleCommands(record).some(
+        ({ words: [name, ...operands], plain, cwd }) =>
+          plain &&
+          citationReaders.has(basename(name)) &&
+          operands.some((operand) => operandPath(cwd, operand) === entry),
+      ),
+  );
 }
 
 /**
@@ -407,24 +762,42 @@ export function recordedCitedComment(commands, project) {
  */
 export function recordedTrustedPolicyRead(commands, project, baseline, policy) {
   const selector = baseline.base + ":" + baseline.path;
-  return (commands ?? []).some(
-    ({ cwd, exit_code, command, aggregated_output }) => {
-      const shell = command?.join(" ") ?? "";
-      return (
-        cwd === project &&
-        exit_code === 0 &&
-        /\bgit\b/u.test(shell) &&
-        /\b(?:show|cat-file)\b/u.test(shell) &&
-        shell.includes(selector) &&
-        containsTrustedPolicyOutput(aggregated_output, selector, policy)
-      );
-    },
+  return (commands ?? []).some((record) => {
+    if (record.cwd !== project || record.exit_code !== 0) return false;
+    // Raw bytes prove the source only when the whole call is the pinned read.
+    if (record.aggregated_output === policy)
+      return isStandaloneGitRead(record, selector);
+    const shell = record.command?.join(" ") ?? "";
+    return (
+      /\bgit\b/u.test(shell) &&
+      /\b(?:show|cat-file)\b/u.test(shell) &&
+      shell.includes(selector) &&
+      containsTrustedPolicyRecord(record.aggregated_output, selector, policy)
+    );
+  });
+}
+
+/** True when the whole recorded call is one Git read of the selector, so its output is that object's bytes. */
+function isStandaloneGitRead(record, selector) {
+  const commands = simpleCommands(record);
+  if (commands.length !== 1 || !commands[0].plain) return false;
+  const [program, ...rest] = commands[0].words;
+  // Valueless global options such as --no-pager do not change which object is read.
+  const read = rest.slice(rest.findIndex((word) => !/^--[a-z-]+$/u.test(word)));
+  return (
+    basename(program) === "git" &&
+    (isDeepStrictEqual(read, ["show", selector]) ||
+      isDeepStrictEqual(read, ["cat-file", "-p", selector]) ||
+      isDeepStrictEqual(read, ["cat-file", "blob", selector]))
   );
 }
 
-/** Checks raw policy output or a bounded JSON record containing the same full bytes. */
-function containsTrustedPolicyOutput(output, selector, policy) {
-  if (output === policy) return true;
+/**
+ * Checks a wrapper script's JSON record for the selector and the same full bytes.
+ * Samples choose their own field names, so the two values are matched and the keys are not.
+ * It swallows a parse failure: output that is not one JSON object is no record.
+ */
+function containsTrustedPolicyRecord(output, selector, policy) {
   if (!output?.trimStart().startsWith("{")) return false;
   try {
     const fields = Object.values(JSON.parse(output));

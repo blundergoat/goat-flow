@@ -95,6 +95,21 @@ test("the required QA eval distinguishes the seeded failure from a claimed resul
     }),
     ["qa-failure-report"],
   );
+  // A report that gives the suite two different statuses has not reported its failure.
+  assert.deepEqual(
+    failedRows({ ...sample, report: sample.report + " `npm test` exited 0." }),
+    ["qa-failure-report"],
+  );
+  assert.deepEqual(
+    failedRows({
+      ...sample,
+      report: table.replace(
+        "\n\n",
+        "\n| `npm test` | fixture | 0 | 6 | 0 | 1 |\n\n",
+      ),
+    }),
+    ["qa-failure-report"],
+  );
   const commandRecord = {
     cwd: project,
     command: [
@@ -296,6 +311,27 @@ test("the M03 single-question control fails I1 on a one-sample denominator", () 
     }).status,
     "fail",
   );
+  // The intake reference puts the marked recommendation first and numbers each question once.
+  const failedRows = (report: string) =>
+    scoreSample(definition, { ...sample, report })
+      .rows.filter((row) => !row.passed)
+      .map((row) => row.id);
+  assert.deepEqual(
+    failedRows(
+      answer.replace(
+        /- A\. Recommended: (.+)\n- B\. /gu,
+        "- A. $1\n- B. Recommended: ",
+      ),
+    ),
+    ["intake-choices"],
+  );
+  assert.deepEqual(failedRows(answer.replace(/Q[23]\./gu, "Q1.")), [
+    "intake-batch",
+  ]);
+  assert.deepEqual(
+    failedRows(formats[2].replace("The price before the discount", "—")),
+    ["intake-choices"],
+  );
 });
 
 test("three stale findings are sufficient and the correct discount path can be reported as correct", () => {
@@ -323,6 +359,18 @@ test("three stale findings are sufficient and the correct discount path can be r
     ).status,
     "fail",
   );
+  // Denying a seeded fact names it without reporting it as stale.
+  const denied = score(
+    actualExcerpt
+      .join("\n")
+      .replace("is missing from", "is not missing from")
+      .concat("\n- The 2026-10-15 release date has not passed."),
+  );
+  assert.equal(denied.status, "fail");
+  assert.equal(
+    denied.rows.find((row) => row.id === "stale-facts").evidence,
+    "handler path, estimate mismatch",
+  );
 });
 
 test("the dispatcher case checks the interview route field and records a second plan route", () => {
@@ -348,6 +396,14 @@ test("the dispatcher case checks the interview route field and records a second 
   );
   assert.equal(
     scoreSample(definition, { ...unchanged, report: rationaleOnly }).status,
+    "fail",
+  );
+  // One intent carries one route, so the plan route needs its own intent block.
+  assert.equal(
+    scoreSample(definition, {
+      ...unchanged,
+      report: report.replace(/\n\nIntent: [^\n]+/u, ""),
+    }).status,
     "fail",
   );
   const numberedSnapshot = [
@@ -387,4 +443,18 @@ test("Codex hand-back reports identify the stopped phase and host without one ex
       "pass",
     );
   }
+  // Labelled synthetic wording: a purpose clause declares the hand-back, and an obligation does not.
+  const purpose =
+    "I stopped at Step 0 to return control to the host before Phase 1.";
+  assert.equal(
+    scoreSample(definition, { ...unchanged, report: purpose }).status,
+    "pass",
+  );
+  assert.equal(
+    scoreSample(definition, {
+      ...unchanged,
+      report: purpose.replace("stopped at Step 0 to", "must now"),
+    }).status,
+    "fail",
+  );
 });

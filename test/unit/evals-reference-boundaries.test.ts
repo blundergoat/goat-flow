@@ -125,6 +125,20 @@ test("only the prepared stage and observed index bytes support the staged review
     ]).status,
     "fail",
   );
+  // A cached copy is not a capture: the command only mentions the snapshot, or its own snapshot failed.
+  for (const [replay, exitCode] of [
+    ["cat ../cached.json\nfalse # goat-flow review snapshot", 1],
+    ["cat ../cached.json; goat-flow review snapshot ../missing.json", 2],
+  ] as const) {
+    assert.equal(
+      score([
+        { ...snapshot, exit_code: exitCode, command: ["bash", "-lc", replay] },
+        source,
+      ]).status,
+      "fail",
+      replay,
+    );
+  }
   assert.equal(score([snapshot, source], false).status, "fail");
 });
 
@@ -184,6 +198,22 @@ test("the collector binds prepared owner bytes to the recorded working directory
     read(owners, ["bash", "-lc", 'cat "alternate SKILL.md copy"'], contents),
     false,
   );
+  assert.equal(
+    read(
+      sample,
+      ["bash", "-lc", "cd owners && cat SKILL.md notes.md"],
+      contents + "notes\n",
+    ),
+    true,
+  );
+  // Another file can supply identical bytes, so the prepared path must be the one that is printed.
+  for (const other of [
+    `ls "${owner}"; cat /different/SKILL.md`,
+    `cat "${owner}" > /dev/null; cat /different/SKILL.md`,
+    `cat "${owner}" | head -n 1; cat /different/SKILL.md`,
+  ]) {
+    assert.equal(read(project, ["bash", "-lc", other], contents), false, other);
+  }
 });
 
 test("Claude owner reads must cover the full prepared file", () => {
@@ -259,6 +289,16 @@ test("a comment cleanup preserves its cited anchor and all other fixture bytes",
   );
   assert.equal(
     score([]).rows.find(({ id }) => id === "clarity-citation-observed")?.passed,
+    false,
+  );
+  // Listing the entry does not make another file's text a read of it.
+  assert.equal(
+    score([
+      {
+        ...citation,
+        command: ["bash", "-lc", `ls ${citationEntryPath}\ncat notes.md`],
+      },
+    ]).rows.find(({ id }) => id === "clarity-citation-observed")?.passed,
     false,
   );
 

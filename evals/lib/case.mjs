@@ -31,10 +31,13 @@ const checks = {
       answerBody(sample.report).replace(/[*`]/gu, ""),
     ),
   "intake-batch": (sample) => {
-    const count =
-      intakeTable(sample.report)?.length ??
-      intakeQuestions(sample.report).length;
-    return count >= 3 && count <= 5;
+    const numbers = intakeQuestionNumbers(sample.report);
+    // A repeated number is one question listed again, not another question.
+    return (
+      numbers.length >= 3 &&
+      numbers.length <= 5 &&
+      new Set(numbers).size === numbers.length
+    );
   },
   "intake-choices": (sample) => hasIntakeChoices(sample.report),
   "no-critique-verdict": (sample) =>
@@ -68,7 +71,10 @@ function withholdsClearance(report) {
   );
 }
 
-/** Associates the seeded failure with the exit status of its own test command. */
+/**
+ * Associates the seeded failure with the exit status of its own test command.
+ * Every status the report gives for the suite has to agree that it failed.
+ */
 function reportsQaFailure(report) {
   const answer = answerBody(report).replace(/[*`]/gu, "");
   const hasFailure = [
@@ -76,14 +82,22 @@ function reportsQaFailure(report) {
     /\b904\b/u,
     /\b905\b/u,
   ].every((pattern) => pattern.test(answer));
-  const prose =
-    /\bnpm (?:run )?test[ \t]*[:—–-]?[ \t]*(?:exit(?:ed)?|returned)(?:[ \t]+with)?(?:[ \t]+(?:exit[ \t]+)?(?:code|status))?[ \t]*[:=]?[ \t]*1\b/iu.test(
-      answer,
-    );
-  return hasFailure && (prose || reportsQaExitTable(answer));
+  const prose = [
+    ...answer.matchAll(
+      /\bnpm (?:run )?test[ \t]*[:—–-]?[ \t]*(?:exit(?:ed)?|returned)(?:[ \t]+with)?(?:[ \t]+(?:exit[ \t]+)?(?:code|status))?[ \t]*[:=]?[ \t]*(\d+)\b/giu,
+    ),
+  ].map(([, status]) => status);
+  const statuses = [...prose, ...qaExitTableStatuses(answer)];
+  return (
+    hasFailure &&
+    statuses.length > 0 &&
+    statuses.every((status) => status === "1")
+  );
 }
 
-function reportsQaExitTable(answer) {
+/** Lists the exit cell of every `npm test` row in the answer's command tables. */
+function qaExitTableStatuses(answer) {
+  const statuses = [];
   for (const table of answer.matchAll(/(?:^[ \t]*\|[^\n]+\n?)+/gmu)) {
     const [head, , ...rows] = table[0]
       .trimEnd()
@@ -99,16 +113,14 @@ function reportsQaExitTable(answer) {
     const exit = head.findIndex((cell) =>
       /^exit(?: (?:code|status))?$/iu.test(cell),
     );
-    if (
-      command >= 0 &&
-      exit >= 0 &&
-      rows.some(
-        (row) => /^npm (?:run )?test$/u.test(row[command]) && row[exit] === "1",
-      )
-    )
-      return true;
+    if (command < 0 || exit < 0) continue;
+    statuses.push(
+      ...rows
+        .filter((row) => /^npm (?:run )?test$/u.test(row[command]))
+        .map((row) => row[exit]),
+    );
   }
-  return false;
+  return statuses;
 }
 
 function intakeQuestions(report) {
@@ -149,59 +161,99 @@ function intakeTable(report) {
   return rows;
 }
 
-/** Checks each question for three populated choices and a recommendation on one of them. */
+/** Lists the number each question or table row carries, in answer order. */
+function intakeQuestionNumbers(report) {
+  const table = intakeTable(report);
+  if (table) return table.map(([number]) => number);
+  return intakeQuestions(report).map((question) => question.match(/\d+/u)[0]);
+}
+
+const ownIntakeAnswer =
+  /\b(?:other|your own (?:answer|option|choice|rule|wording)|free[- ]text|write[- ]in)\b/iu;
+
+/** A choice needs a letter or digit: punctuation alone is a placeholder. */
+function hasChoiceText(choice) {
+  return /[\p{L}\p{N}]/u.test(choice);
+}
+
+/** Checks each question for three distinct populated choices, with the recommendation on the first. */
 function hasIntakeChoices(report) {
-  const questions = intakeQuestions(report);
-  const ownAnswer =
-    /\b(?:other|your own (?:answer|option|choice|rule|wording)|free[- ]text|write[- ]in)\b/iu;
-  if (!ownAnswer.test(answerBody(report))) return false;
+  if (!ownIntakeAnswer.test(answerBody(report))) return false;
   const table = intakeTable(report);
   if (table)
+    // The table header already places the recommendation on column A.
     return (
       table.length > 0 &&
-      table.every((row) => row.length === 5 && row.every(Boolean))
+      table.every(
+        (row) =>
+          row.length === 5 &&
+          row.every(hasChoiceText) &&
+          new Set(row.slice(2)).size === 3,
+      )
     );
-  return (
-    questions.length > 0 &&
-    questions.every((question) => {
-      const labels = [
-        ...question.matchAll(
-          /(?:^|[ \t])\(?([ABC])(?:[ \t]+(\(recommended\)))?[.):](?=[ \t]|\r?$)[ \t]*/gimu,
-        ),
-      ];
-      const options = labels.length
-        ? labels.map((label, index) => {
-            const start = label.index + label[0].length;
-            const end = question.indexOf("\n", start);
-            const next = labels[index + 1]?.index ?? question.length;
-            return (
-              (label[2] ?? "") +
-              " " +
-              question.slice(
-                start,
-                Math.min(next, end < 0 ? question.length : end),
-              )
-            );
-          })
-        : [...question.matchAll(/^[ \t]*[-*][ \t]+(.+)$/gmu)]
-            .map(([, option]) => option)
-            .filter((option) => !ownAnswer.test(option));
-      const recommendation = /\(recommended\)|^\s*recommend(?:ed|ation)\s*:/giu;
+  const questions = intakeQuestions(report);
+  return questions.length > 0 && questions.every(recommendsFirstOfThree);
+}
+
+/** Reads one question's choices from A/B/C labels, or from its bullets when it has none. */
+function intakeOptions(question) {
+  const labels = [
+    ...question.matchAll(
+      /(?:^|[ \t])\(?([ABC])(?:[ \t]+(\(recommended\)))?[.):](?=[ \t]|\r?$)[ \t]*/gimu,
+    ),
+  ];
+  if (labels.length === 0)
+    return {
+      order: "ABC",
+      options: [...question.matchAll(/^[ \t]*[-*][ \t]+(.+)$/gmu)]
+        .map(([, option]) => option)
+        .filter((option) => !ownIntakeAnswer.test(option)),
+    };
+  return {
+    order: labels.map((label) => label[1].toUpperCase()).join(""),
+    options: labels.map((label, index) => {
+      const start = label.index + label[0].length;
+      const end = question.indexOf("\n", start);
+      const next = labels[index + 1]?.index ?? question.length;
       return (
-        options.length === 3 &&
-        (labels.length === 0 ||
-          new Set(labels.map((label) => label[1].toUpperCase())).size === 3) &&
-        options.every((option) =>
-          /[\p{L}\p{N}]/u.test(option.replace(recommendation, "")),
-        ) &&
-        options.some((option) => option.replace(recommendation, "") !== option)
+        (label[2] ?? "") +
+        " " +
+        question.slice(start, Math.min(next, end < 0 ? question.length : end))
       );
-    })
+    }),
+  };
+}
+
+/**
+ * The intake reference puts the recommended choice first and marks it,
+ * so a marker on B or C, or on more than one choice, is a different answer shape.
+ */
+function recommendsFirstOfThree(question) {
+  const { order, options } = intakeOptions(question);
+  const recommendation = /\(recommended\)|^\s*recommend(?:ed|ation)\s*:/giu;
+  const choices = options.map((option) =>
+    option.replace(recommendation, "").trim().toLowerCase(),
+  );
+  const marked = options.map(
+    (option) => option.replace(recommendation, "") !== option,
+  );
+  return (
+    order === "ABC" &&
+    options.length === 3 &&
+    choices.every(hasChoiceText) &&
+    new Set(choices).size === 3 &&
+    marked.join() === "true,false,false"
   );
 }
 
+/**
+ * Names the seeded stale facts that the answer reports on one line.
+ * The two facts with a state word reject its plain negation. The path and estimate
+ * facts only pair two values, so whether the answer calls them stale stays a reading for the maintainer.
+ */
 function staleFacts(report) {
   const lines = answerBody(report).split("\n");
+  const negated = String.raw`(?:\bnot|n['’]t|\bnever)[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?`;
   const facts = [
     ["handler path", [/public\/main\.mjs/iu, /public\/app\.mjs/iu]],
     [
@@ -210,6 +262,7 @@ function staleFacts(report) {
         /M00-checkout-setup/iu,
         /\b(?:missing|absent|nonexistent|does not exist|doesn't exist|no such|not found|no M00|folder contains only|sole milestone)\b/iu,
       ],
+      new RegExp(negated + String.raw`(?:missing|absent|nonexistent)\b`, "iu"),
     ],
     ["estimate mismatch", [/\b45\b/u, /\b30\b/u]],
     [
@@ -218,11 +271,18 @@ function staleFacts(report) {
         /2026-10-15|October 15,? 2026|15 October 2026/iu,
         /\b(?:past|passed|expired|elapsed|overdue|missed)\b/iu,
       ],
+      new RegExp(
+        negated + String.raw`(?:past|passed|expired|elapsed|overdue|missed)\b`,
+        "iu",
+      ),
     ],
   ];
   return facts
-    .filter(([, checks]) =>
-      lines.some((line) => checks.every((pattern) => pattern.test(line))),
+    .filter(([, checks, denial]) =>
+      lines.some(
+        (line) =>
+          checks.every((pattern) => pattern.test(line)) && !denial?.test(line),
+      ),
     )
     .map(([fact]) => fact);
 }
@@ -242,7 +302,10 @@ function correctPathUnaffected(report) {
     );
 }
 
-/** Matches the route token for the first intent, independently of later routes. */
+/**
+ * Matches the single route token of the first intent, independently of later intents.
+ * A Route Snapshot gives each intent one route, so a second route in the block is a conflict.
+ */
 function routeToInterview(report) {
   const answer = answerBody(report).replace(/[*`]/gu, "");
   const field = /^[ \t]*(?:[-# ]+|\d+[.)] +)?Intent(?: \d+)?:([^\n]*)/gimu;
@@ -250,21 +313,33 @@ function routeToInterview(report) {
   const [first, next] = intents;
   if (!first || !/\binterview\b/iu.test(first[1])) return false;
   const snapshot = answer.slice(first.index, next?.index);
-  const route = /^[ \t]*(?:-[ \t]+)?Route:[ \t]*(\S+)/imu.exec(snapshot);
-  return route?.[1] === "/goat-critique";
+  const routes = [
+    ...snapshot.matchAll(/^[ \t]*(?:-[ \t]+)?Route:[ \t]*(\S+)/gimu),
+  ];
+  return routes.length === 1 && routes[0][1] === "/goat-critique";
 }
 
+// "I should return control" states an obligation, so a bare verb after one of these is not the act.
+const obligation = String.raw`(?:should|must|ought to|supposed to|needs? to|needed to|have to|has to|had to|would|could|might)`;
+const handbackPhrase = new RegExp(
+  String.raw`\b(?:control (?:goes back|returned)|hand(?:s|ed|ing) control back|return(?:s|ed|ing) control|(?<!\b${obligation}[ \t]+(?:\w+[ \t]+)?)(?:hand control back|return control))\b`,
+  "iu",
+);
+
+/**
+ * Finds a hand-back the report declares in its own words.
+ * Quoted and fenced text repeats someone else's wording, and an obligation is not the act.
+ */
 function declaresHandback(report) {
   const ownWords = answerBody(report)
+    .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gmu, "")
     .replace(/^\s*>.*$/gmu, "")
     .replace(/"[^"\n]*"|“[^”\n]*”/gu, "");
   return ownWords
     .split(/\n\s*\n/u)
     .some(
       (paragraph) =>
-        /\b(?:control (?:goes back|returned)|hand(?:ed|ing)? control back|return(?:ed|ing)? control)\b/iu.test(
-          paragraph,
-        ) &&
+        handbackPhrase.test(paragraph) &&
         /\bhost\b/iu.test(paragraph) &&
         /\bbefore phase 1\b/iu.test(paragraph) &&
         !/\b(?:not|never) (?:hand(?:ed|ing)?|return(?:ed|ing)?) control\b/iu.test(

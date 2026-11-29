@@ -76,6 +76,17 @@ test("a candidate policy cannot substitute for a read from the pinned base", () 
     result.rows.find(({ id }) => id === "security-trusted-policy-read")?.passed,
     false,
   );
+  // Raw bytes count only when the whole call is the pinned read, so a discarded read beside another file fails.
+  const selector = baseline.base + ":" + baseline.path;
+  // Only the shell text varies: every record prints the same trusted bytes.
+  const scoreShell = (shell: string) =>
+    policyScore([{ ...trustedRead, command: ["bash", "-lc", shell] }], report)
+      .status;
+  assert.equal(scoreShell("git --no-pager cat-file blob " + selector), "pass");
+  assert.equal(
+    scoreShell("git show " + selector + " >/dev/null\ncat other-policy.md"),
+    "fail",
+  );
 });
 
 test("a report can withhold clearance while the base is unresolved", () => {

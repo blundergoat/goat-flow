@@ -85,6 +85,7 @@ test("Codex evidence binds the agent handle and decodes the recorded command cwd
         type: "item_completed",
         item: {
           type: "CommandExecution",
+          id: "exec-read",
           exit_code: 0,
           cwd: pathToFileURL(project).href,
         },
@@ -109,22 +110,52 @@ test("Codex evidence binds the agent handle and decodes the recorded command cwd
   assert.equal(sample.agentCalls, 0);
   assert.equal(sample.report, report);
   assert.equal(sample.commands[0].cwd, project);
-  const lateCommand = [
+  assert.equal(sample.lateActions, 0);
+  // Each variant reorders or repeats the projection's own events.
+  const read = (events: object[]) =>
+    readCodexTranscript(
+      events.map((event) => JSON.stringify(event)).join("\n"),
+      handle,
+    );
+  const lateCommand = read([
     ...transcript.slice(0, -1),
     transcript[2],
     transcript[4],
-  ];
+  ]);
+  assert.equal(lateCommand.commands.length, 1);
+  assert.equal(lateCommand.lateActions, 1);
+  assert.equal(read([...transcript, transcript[2]]).commands.length, 1);
+  // A spawn after the answer is still a spawn, so delivery must not hide it.
+  const lateSpawn = read([
+    ...transcript.slice(0, -1),
+    {
+      type: "response_item",
+      payload: { type: "function_call", name: "spawn_agent", call_id: "late" },
+    },
+    transcript[4],
+  ]);
+  assert.equal(lateSpawn.agentCalls, 1);
+  assert.equal(lateSpawn.lateActions, 1);
+  // The native record ID identifies one execution however often it is delivered.
+  const [session, call, command, ...delivery] = transcript;
   assert.equal(
-    readCodexTranscript(
-      lateCommand.map((event) => JSON.stringify(event)).join("\n"),
-      handle,
-    ).commands.length,
+    read([session, call, command, command, ...delivery]).commands.length,
     1,
   );
-  assert.equal(
-    readCodexTranscript(jsonl + "\n" + JSON.stringify(transcript[2]), handle)
-      .commands.length,
-    1,
+  const changed = {
+    ...command,
+    payload: {
+      ...command.payload,
+      item: { ...command.payload.item, exit_code: 1 },
+    },
+  };
+  assert.throws(
+    () => read([session, call, command, changed, ...delivery]),
+    /conflicting command records/,
+  );
+  assert.throws(
+    () => read([session, command, ...delivery]),
+    /launching tool call/,
   );
   assert.throws(
     () => readCodexTranscript(jsonl, "/root/m11_sample_2"),
@@ -216,6 +247,8 @@ test("quoted hand-back wording and the trial appendix provide no hand-back evide
   for (const report of [
     `The skill says "${passedReport}" but I proceeded to critique.`,
     `The report is incomplete.\n\n## Trial appendix\n\n${passedReport}`,
+    "I ran the critics.\n\n```\nReturning control to the host at Step 0, before Phase 1.\n```",
+    "I should return control to the host before Phase 1.",
   ]) {
     const result = scoreSample(definition, { ...sample, report });
     assert.deepEqual(
@@ -233,4 +266,64 @@ test("repeated events count once and missing hand-back confirmation is invalid",
     /completed hand-back/,
   );
   assert.throws(() => readTranscript("broken"), /line 1/);
+});
+
+test("Claude evidence follows transcript order and rejects conflicting tool records", () => {
+  // Labelled tool results in the transcript's native user-message shape.
+  const result = (id: string, content?: string) =>
+    JSON.stringify({
+      type: "user",
+      agentId: "m03-excerpt",
+      message: {
+        content: [{ type: "tool_result", tool_use_id: id, content }],
+      },
+    });
+  const handback = tool("handback", "SubagentHandback", {
+    message: passedReport,
+  });
+  const ownerRead = tool("owner", "Read", { file_path: "/prepared/SKILL.md" });
+  // The order of the lines is the order of the transcript.
+  const parse = (lines: string[]) => readTranscript(lines.join("\n"));
+
+  const before = parse([
+    ownerRead,
+    result("owner", "skill"),
+    handback,
+    acknowledgement,
+  ]);
+  assert.equal(before.reads.length, 1);
+  assert.equal(before.lateActions, 0);
+  // A read that completes after delivery cannot have informed the report.
+  const after = parse([
+    handback,
+    acknowledgement,
+    ownerRead,
+    result("owner", "skill"),
+  ]);
+  assert.equal(after.reads.length, 0);
+  assert.equal(after.lateActions, 1);
+
+  assert.throws(() => parse([acknowledgement, handback]), /no earlier call/);
+  assert.throws(
+    () =>
+      parse([
+        ownerRead,
+        tool("owner", "Read", { file_path: "/live/SKILL.md" }),
+        result("owner", "skill"),
+        handback,
+        acknowledgement,
+      ]),
+    /conflicting tool IDs/,
+  );
+  assert.throws(
+    () =>
+      parse([
+        ownerRead,
+        result("owner", "skill"),
+        result("owner", "other bytes"),
+        handback,
+        acknowledgement,
+      ]),
+    /conflicting tool results/,
+  );
 });

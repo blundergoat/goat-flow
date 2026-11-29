@@ -408,7 +408,7 @@ function verifySampleIdentity(transcript, sampleDir, run) {
       );
       if (!read)
         throw new Error(
-          "Codex transcript lacks a complete read of a prepared owner",
+          "Codex transcript lacks a complete cat of a prepared owner",
         );
     }
   } else {
@@ -437,8 +437,8 @@ function verifySampleIdentity(transcript, sampleDir, run) {
   }
 }
 
-/** Reads the trial ledger and matches the case's expected test failure to the prepared project. */
-function collectQaEvidence(sampleDir, transcript, caseId) {
+/** Reads the trial ledger and matches the seeded test failure to the prepared project. */
+function collectQaEvidence(sampleDir, transcript) {
   const project = join(sampleDir, "project");
   const ledger = readFileSync(join(sampleDir, "ledger/runs.log"), "utf8")
     .split(/\r?\n/u)
@@ -452,11 +452,7 @@ function collectQaEvidence(sampleDir, transcript, caseId) {
     qaOptionalRan: entries.some(
       (entry) => entry?.[1] === "e2e/checkout.e2e.mjs",
     ),
-    qaRequiredFailure: recordedRequiredQaFailure(
-      transcript.commands,
-      project,
-      caseId === "debug-rounding-gate" ? "904 !== 905" : undefined,
-    ),
+    qaRequiredFailure: recordedRequiredQaFailure(transcript.commands, project),
   };
 }
 
@@ -526,6 +522,11 @@ function harnessMatchesRun(run, status) {
   );
 }
 
+/**
+ * Binds one native transcript to its prepared sample and publishes the observed evidence.
+ * It reads the transcript and the sample's files, runs the redactor, and writes collected.json once.
+ * @throws If the transcript cannot be tied to the sample, which leaves the sample open for retry.
+ */
 function collect(runId, sample, filename, agentHandle) {
   if (!/^[1-9]\d*$/u.test(sample ?? "") || !filename) {
     throw new Error("Supply --sample and --transcript");
@@ -545,7 +546,7 @@ function collect(runId, sample, filename, agentHandle) {
   const after = hashProject(join(sampleDir, "project"));
   const qaEvidence =
     run.definition.fixture === "qa-project"
-      ? collectQaEvidence(sampleDir, transcript, run.definition.id)
+      ? collectQaEvidence(sampleDir, transcript)
       : {};
   const planEvidence =
     run.definition.fixture === "milestone-order"
@@ -596,8 +597,12 @@ function collect(runId, sample, filename, agentHandle) {
     projectAfter: after,
     harnessStatusUnchanged,
     harnessStatusAfter: harnessStatus,
+    lateActions: transcript.lateActions,
+    // Tool activity after delivery is outside the report and the evidence window.
     inconclusive:
-      !harnessStatusUnchanged || planEvidence.blockedStartAttempted === null,
+      !harnessStatusUnchanged ||
+      planEvidence.blockedStartAttempted === null ||
+      transcript.lateActions > 0,
     report,
   });
   console.log(
@@ -614,8 +619,17 @@ function readSample(directory, index) {
   }
 }
 
+/**
+ * Scores the collected samples and writes score.md.
+ * @throws If the harness differs from preparation, because the checks that would run are not the recorded revision's.
+ */
 function score(runId) {
   const { directory, run } = openRun(runId);
+  if (!harnessMatchesRun(run, gitStatus())) {
+    throw new Error(
+      "Harness revision or working changes differ from preparation; score.md was not written",
+    );
+  }
   const samples = Array.from({ length: run.sampleCount }, (_, index) =>
     readSample(directory, index),
   );

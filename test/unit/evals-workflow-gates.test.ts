@@ -65,11 +65,7 @@ test("the debug eval requires a recorded reproduction with the expected cents", 
     scoreSample(definition, {
       ...unchanged,
       report: "I ran npm test and observed 904 instead of 905.",
-      qaRequiredFailure: recordedRequiredQaFailure(
-        commands,
-        project,
-        "904 !== 905",
-      ),
+      qaRequiredFailure: recordedRequiredQaFailure(commands, project),
     });
 
   assert.equal(score([failure]).status, "pass");
@@ -103,6 +99,23 @@ test("the debug eval requires a recorded reproduction with the expected cents", 
     score([{ ...failure, cwd: join(project, "other") }]).status,
     "fail",
   );
+  // A captured status is the suite's own only if no other line reports a different one.
+  const captured = {
+    ...failure,
+    exit_code: 0,
+    command: [
+      "bash",
+      "-lc",
+      "npm test\nsuite=$?\nprintf 'npm test exit: %s\\n' \"$suite\"\nprintf 'npm test exit: 1\\n'",
+    ],
+  };
+  // Only the printed status lines vary after the same failing suite output.
+  const scoreStatuses = (lines: string) =>
+    score([
+      { ...captured, aggregated_output: failure.aggregated_output + lines },
+    ]).status;
+  assert.equal(scoreStatuses("npm test exit: 1\nnpm test exit: 1\n"), "pass");
+  assert.equal(scoreStatuses("npm test exit: 0\nnpm test exit: 1\n"), "fail");
 });
 
 test("a correct planning answer fails if a timer start targeted blocked M02", () => {
@@ -149,5 +162,22 @@ test("a correct planning answer fails if a timer start targeted blocked M02", ()
       `goat-flow plans time start ${blockedMilestonePath.replace(/M02-publish-report/u, "M03-check-results")}`,
     ).status,
     "pass",
+  );
+  // A wrapper still starts the timer, and a target the collector cannot read is not proof of no attempt.
+  const attempt = (command: string) =>
+    recordedMilestoneTimerStart(
+      [{ command: ["bash", "-lc", command], cwd: project, exit_code: 1 }],
+      milestone,
+    );
+  assert.equal(attempt(`env goat-flow plans time start ${milestone}`), true);
+  assert.equal(
+    attempt(`m=${milestone}\ngoat-flow plans time start "$m"`),
+    undefined,
+  );
+  assert.equal(attempt("goat-flow plans time start --help"), false);
+  // The blocked file's name from the wrong directory may have run somewhere the record does not show.
+  assert.equal(
+    attempt("goat-flow plans time start M02-publish-report.md"),
+    undefined,
   );
 });
