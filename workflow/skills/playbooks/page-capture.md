@@ -13,7 +13,7 @@ Batch page capture requires Playwright. Playwright is a browser automation libra
 
 **Tier 1 - Playwright MCP** (best: native tool calls, no script needed)
 
-Check if these tools are callable: `browser_navigate`, `browser_screenshot`, `browser_snapshot`, `browser_evaluate`, `browser_resize`, `browser_wait_for`, `browser_console_messages`, `browser_network_requests`. If available, use them directly - the per-page loop in Step 2 maps to these tool calls.
+Check if these tools are callable: `browser_navigate`, `browser_take_screenshot`, `browser_snapshot`, `browser_evaluate`, `browser_resize`, `browser_wait_for`, `browser_console_messages`, `browser_network_requests`. Tool names differ between server versions; match a missing name by its job before treating this tier as unavailable. If available, use them directly - the per-page loop in Step 2 maps to these tool calls.
 
 **Tier 2 - Project-local Playwright** (good: carries project config, fixtures, and browser version expectations)
 
@@ -53,8 +53,8 @@ Only use browser-use for batch capture if no Playwright path (MCP, Node, or Pyth
 
 Choose the branch shown by `browser-use --help`:
 
-- **Current CLI 3.0:** use stdin Python with `new_tab(url)`, `wait_for_load()`, `page_info()`, and `capture_screenshot()`. Clear `drain_events()` before navigation, then count `Runtime.exceptionThrown` plus `Runtime.consoleAPICalled` events whose `params.type` is `error`; record the count without copying message bodies.
-- **Legacy CLI 0.12:** use `browser-use open`, `browser-use state`, and `browser-use screenshot` only when help lists those subcommands. This branch cannot capture console errors; record `Console errors: not captured (Legacy CLI 0.12)` and the reduced evidence quality.
+- **Python-stdin harness:** use stdin Python with `new_tab(url)`, `wait_for_load()`, `page_info()`, and `capture_screenshot()`. Clear `drain_events()` before navigation, then count `Runtime.exceptionThrown` plus `Runtime.consoleAPICalled` events whose `params.type` is `error`; record the count without copying message bodies.
+- **Legacy commands:** use `browser-use open`, `browser-use state`, and `browser-use screenshot` only when help lists those subcommands. This branch cannot capture console errors; record `Console errors: not captured (legacy commands)` and the reduced evidence quality.
 - **Unknown shape:** do not guess. Use manual fallback or ask how to proceed.
 
 **Tier 5 - Manual fallback** (last resort: human provides evidence)
@@ -110,7 +110,7 @@ Adapt to the project's needs (SPA navigation, framework wait conditions, auth fl
 - Tier 1 (MCP): context-level configuration, tool-dependent
 - Tier 2 (Node): `browser.newContext({ storageState: "path/to/state.json" })`
 - Tier 3 (Python): `browser.new_context(storage_state="path/to/state.json")`
-- Tier 4 (browser-use): Current CLI 3.0 uses the approved local Chrome/CDP session and has no local profile-selection flag; Legacy CLI 0.12 may use `browser-use --profile <name>` only when help lists it and the user approves access to that profile
+- Tier 4 (browser-use): the Python-stdin harness uses the approved local Chrome/CDP session and has no local profile-selection flag; legacy commands may use `browser-use --profile <name>` only when help lists it and the user approves access to that profile
 
 ## Project Reference Pattern
 

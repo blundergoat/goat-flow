@@ -1,6 +1,6 @@
 ---
 name: goat-qa
-description: "Use when evaluating test coverage gaps, planning test strategy, or assessing testing risk for code changes."
+description: "Use when evaluating test coverage gaps, planning test strategy, assessing testing risk for code changes, checking a change against the project's existing tests, or verifying that an applied fix works."
 goat-flow-skill-version: "1.19.0"
 ---
 # /goat-qa
@@ -202,7 +202,7 @@ Misaligned effort is an observed test-to-risk mismatch. Evidence must show dupli
 
 ### A4 - Gap Report
 
-Rank each behaviour row by `Risk × uncovered fraction`: CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1; NONE=1.0, STRUCTURAL=0.66, PARTIAL-BEHAVIOURAL=0.33, BEHAVIOURAL=0. Output:
+Rank each behaviour row by `Risk × uncovered fraction` within its matrix tier: CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1; NONE=1.0, STRUCTURAL=0.66, PARTIAL-BEHAVIOURAL=0.33, BEHAVIOURAL=0. Output:
 
 - **Blocking gaps** - every matrix Blocking pair. One line per behaviour/invariant: file + code anchor, missing assertion, value-gated disposition, and intended owning surface or next evidence check.
 - **High-value additions** - every matrix High-value pair; describe the untested path and value-gated disposition.

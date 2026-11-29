@@ -83,7 +83,7 @@ For a bot-only candidate, the host reruns the normal Pass 2 evidence procedure o
 
 Compare in this order: symbol, rule ID, category, root cause, semantic location, then token similarity on the normalized brief. A bot's reported line locates its claim; the semantic anchor decides identity, because line numbers go stale on every edit while anchors survive. File equality is a prerequisite, not proof of one defect. The same line with different root causes stays two findings.
 
-When confidence is insufficient, preserve the existing err-toward-`[new]` bias: keep the bot candidate as a separate annex record and classify the active local finding as `disputed-match`. Keep the pre-ingestion local record unchanged. Never add `local-only` as a second class. Never suppress a finding as overlap.
+When confidence is insufficient, err toward separate records: keep the bot candidate as a separate annex record and classify the active local finding as `disputed-match`. Keep the pre-ingestion local record unchanged. Never add `local-only` as a second class. Never suppress a finding as overlap.
 
 Report both deltas explicitly: "Automated findings the local review missed" lists verified bot-only IDs; "Local findings every bot missed" lists local-only R-IDs. `overlap-confirmed` is confirmation, not independent local yield.
 

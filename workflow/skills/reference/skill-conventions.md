@@ -78,7 +78,7 @@ If 3 consecutive file reads produce no new signal relevant to the current questi
 
 For plan or milestone work, tick each task `- [x]` immediately, never at batch end or closeout. Checkboxes recover state after interruption or compaction; tick any missed completion before continuing.
 
-Compact at ~60% context or 15+ turns. On `/compact` without an active milestone, write current state to `.goat-flow/logs/sessions/`. Milestones are primary continuity; session logs are fallback.
+After context compaction or 15+ turns, checkpoint current state. On `/compact` without an active milestone, write current state to `.goat-flow/logs/sessions/`. Milestones are primary continuity; session logs are fallback.
 
 Handoff receipts: read `.goat-flow/logs/sessions/README.md`; redact before writing.
 
