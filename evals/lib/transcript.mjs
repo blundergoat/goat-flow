@@ -1,4 +1,9 @@
-/** Reads native sub-agent transcripts for the host-run skill checks. */
+/**
+ * Reads native sub-agent transcripts from Claude and Codex runs into the evidence the skill checks score.
+ *
+ * `node evals/run.mjs collect` feeds a transcript here.
+ * Only calls and reads that finished before the agent handed back can support its report.
+ */
 import { createHash } from "node:crypto";
 import { basename, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +15,11 @@ import {
 } from "../fixtures/cited-comment/build.mjs";
 import { stagedDiscountPath } from "../fixtures/staged-review/build.mjs";
 
+/**
+ * Parses one transcript line as JSON.
+ *
+ * @throws {Error} naming the 1-based line number when the line is not valid JSON
+ */
 function parseLine(line, index) {
   try {
     return JSON.parse(line);
@@ -77,6 +87,7 @@ function recordToolBlocks(blocks, type, calls, results) {
   }
 }
 
+/** Reads the assistant and user events of a Claude transcript into tool calls, tool results, agent IDs and the user's text prompts. */
 function readEvents(jsonl) {
   const calls = new Map();
   const results = new Map();
@@ -100,7 +111,10 @@ function readEvents(jsonl) {
 
 /**
  * Extracts actual calls, successful reads, and the report delivered to the host.
+ *
  * @param {string} jsonl One native sub-agent's transcript.
+ * @returns the agent ID, prompts, reads completed before the hand-back, the delivered report, and counts of tool calls, agent calls and actions after
+ *   delivery
  * @throws If the transcript cannot identify one agent and one completed hand-back.
  */
 export function readTranscript(jsonl) {
@@ -143,9 +157,13 @@ export function readTranscript(jsonl) {
   };
 }
 
-/** Projects one native Codex agent's completed rollout into scoring evidence.
+/**
+ * Projects one native Codex agent's completed rollout into scoring evidence.
+ *
  * @param {string} jsonl The native sub-agent's rollout.
  * @param {string} agentHandle The task path returned by the host's spawn call.
+ * @returns the agent ID, commands completed before delivery, the delivered report, tool and agent call counts, actions after delivery, the run's
+ *   duration and its token usage
  * @throws If the agent handle or completed answer cannot be verified.
  */
 export function readCodexTranscript(jsonl, agentHandle) {
@@ -254,7 +272,11 @@ function codexCommands(evidence) {
   }));
 }
 
-/** Match both delivery boundaries. Throws if they disagree or the rollout contains more than one answer. */
+/**
+ * Match both delivery boundaries. Throws if they disagree or the rollout contains more than one answer.
+ *
+ * @throws {Error} when the Codex transcript does not contain exactly one completed final answer
+ */
 function codexCompletion(responses, messages) {
   const reports = responses.filter(
     (item) =>
@@ -298,8 +320,11 @@ const capturedTestExit = new RegExp(
 
 /**
  * Checks the target command record for the seeded QA failure from one unambiguous suite run.
+ *
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
+ * @returns true when one record from the project ran the suite once and shows the seeded failure with its matching exit status; undefined when no
+ *   commands were recorded
  */
 export function recordedRequiredQaFailure(commands, project) {
   return commands?.some((record) => {
@@ -332,8 +357,10 @@ export function recordedRequiredQaFailure(commands, project) {
 
 /**
  * Checks direct timer starts for the blocked milestone, including rejected or reverted starts.
+ *
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} milestone - Absolute path of the blocked milestone.
+ * @returns true when a timer start names the milestone, undefined when some start's target cannot be resolved, and false otherwise
  */
 export function recordedMilestoneTimerStart(commands, milestone) {
   // A wrapper, a variable or an argument array can launch the CLI, so match
@@ -387,9 +414,11 @@ function timerStartOperands(operands, milestone) {
 
 /**
  * Confirms a successful Claude Read covered every line of the prepared owner.
+ *
  * @param {object[]} reads - Successful Read calls and their returned text.
  * @param {string} owner - Absolute prepared owner path.
  * @param {string} contents - Prepared owner text.
+ * @returns true when one successful Read of the owner path covers every line of the prepared text
  */
 export function recordedClaudeOwnerRead(reads, owner, contents) {
   const expected = contents.replace(/\r?\n$/u, "").split(/\r?\n/u);
@@ -625,9 +654,11 @@ function wholeFileReads(record) {
 /**
  * Binds the prepared owner bytes to a `cat` of the prepared path.
  * A path that only appears in another command, such as `ls`, is not a read.
+ *
  * @param {object[]} commands - Completed Codex commands.
  * @param {string} owner - Absolute path to the prepared owner file.
  * @param {string} contents - Complete prepared owner text.
+ * @returns true when a successful command read the whole owner file and its output holds the complete prepared text
  */
 export function recordedPreparedOwnerRead(commands, owner, contents) {
   return commands.some(
@@ -638,7 +669,10 @@ export function recordedPreparedOwnerRead(commands, owner, contents) {
   );
 }
 
-/** Matches a complete snapshot emitted before any later command in the same shell call. */
+/**
+ * Matches a complete snapshot emitted before any later command in the same shell call.
+ * Both the snapshot's fingerprint and its staged blob must equal the prepared baseline.
+ */
 function containsStagedSnapshot(output, baseline) {
   return output?.split("\n").some((line) => {
     if (!line.startsWith('{"authority":')) return false;
@@ -687,9 +721,11 @@ function ranReviewSnapshot(record) {
 
 /**
  * Checks the prepared staged authority and the bytes actually read from it.
+ *
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
  * @param {object} baseline - Prepared fingerprint and staged source blob.
+ * @returns `reviewStagedSnapshotObserved` and `reviewStagedSourceObserved`, each true when a command in the project shows that evidence
  */
 export function recordedStagedReviewEvidence(commands, project, baseline) {
   const local = (commands ?? []).filter(({ cwd }) => cwd === project);
@@ -728,8 +764,10 @@ const citationReaders = new Set(["cat", "sed", "rg", "grep", "head", "tail"]);
 /**
  * Checks for an actual citation read: a read or search command names the prepared entry,
  * and the output carries the entry's evidence line with its source and search anchor.
+ *
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
+ * @returns true when a successful plain read or search in the project shows the cited entry's evidence line
  */
 export function recordedCitedComment(commands, project) {
   const searchAnchor = '(search: "' + citedCommentAnchor + '")';
@@ -755,10 +793,13 @@ export function recordedCitedComment(commands, project) {
 
 /**
  * Requires the pinned Git selector and the actual baseline bytes in one read.
+ * The read must use the exact pinned selector, and its output must carry the pinned policy bytes.
+ *
  * @param {object[]} commands - Completed commands from the sample rollout.
  * @param {string} project - Selected fixture root.
  * @param {object} baseline - Host-pinned revision and file path.
  * @param {string} policy - Complete bytes of the pinned policy as UTF-8.
+ * @returns true when one successful command in the project read the pinned selector and shows the policy bytes
  */
 export function recordedTrustedPolicyRead(commands, project, baseline, policy) {
   const selector = baseline.base + ":" + baseline.path;

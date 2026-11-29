@@ -1,4 +1,9 @@
-/** Builds a staged review fixture based on the observed SAVE10 rounding regression. */
+/**
+ * Builds a staged-review fixture from the observed SAVE10 rounding regression.
+ *
+ * The faulty source is staged while the corrected source sits unstaged in the working tree.
+ * So a review of the staged change has to read the staged bytes, not the file the editor shows.
+ */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,7 +25,9 @@ export function applyDiscount(priceCents, code) {
 
 /**
  * Writes the staged baseline and its separate snapshot request.
+ *
  * @param {string} project - Disposable sample project root.
+ * @returns nothing; the baseline source and the snapshot request beside the project exist once this returns
  */
 export function buildStagedReview(project) {
   mkdirSync(join(project, "src"), { recursive: true });
@@ -37,7 +44,9 @@ export function buildStagedReview(project) {
 
 /**
  * Writes the corrected source into the working tree once the faulty bytes are staged.
+ *
  * @param {string} project - Disposable sample project root.
+ * @returns nothing; the working tree holds the corrected source while the index keeps the faulty bytes
  */
 export function correctUnstagedDiscount(project) {
   writeFileSync(

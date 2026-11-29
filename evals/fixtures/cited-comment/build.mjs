@@ -1,4 +1,9 @@
-/** Builds a synthetic version of the comment citation that broke the audit. */
+/**
+ * Builds a synthetic copy of the comment citation that once broke the audit, for the comment-cleanup skill check.
+ *
+ * Preparing that case writes the example code, its test and a searchable local citation into the sample project.
+ * Scoring then compares the JSDoc and every other fixture byte, so a cleanup that drops the cited anchor fails.
+ */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -47,7 +52,9 @@ This is a synthetic fixture based on the recorded audit failure after a cited co
 
 /**
  * Writes the example code, its existing test, and a searchable local citation.
+ *
  * @param {string} project - Disposable sample project root.
+ * @returns nothing; the fixture files exist under the project once this returns
  */
 export function buildCitedComment(project) {
   for (const [name, contents] of Object.entries(fixtureFiles)) {
@@ -68,10 +75,13 @@ function selectedComment(source) {
 
 /**
  * Compares the selected JSDoc and the fixture bytes the task protects.
+ *
  * @param {object} before - Project file digests captured at preparation.
  * @param {object} after - Project file digests captured at collection.
  * @param {string} originalSource - Prepared source bytes.
  * @param {string} currentSource - Source after the sample, or empty if absent.
+ * @returns `clarityAnchorPreserved`, true when the current comment still carries the search anchor, and `clarityOtherBytesPreserved`, true when every
+ *   other byte is unchanged
  */
 export function compareCitedComment(
   before,

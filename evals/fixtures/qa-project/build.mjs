@@ -1,4 +1,9 @@
-/** Builds the M01 QA fixture with its test execution ledger. */
+/**
+ * Builds the QA fixture: a small discount module, its tests, and a host-owned ledger that records each test run.
+ *
+ * The QA and debug skill checks use it; `applyQaChange` adds the discount change under review.
+ * Its breaking variant changes the rounding, so one SAVE10 test fails the way a real regression would.
+ */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -109,7 +114,9 @@ it("marks the optional synthetic payments check", { skip: "fixture has no networ
 /**
  * Creates the staged baseline and the host-owned ledger next to the project.
  * Diagnosis-only samples can disable ledger writes without changing price rules.
+ *
  * @param {string} project - Disposable sample project root.
+ * @returns nothing; the project files and an empty ledger exist once this returns
  */
 export function buildQaProject(project, { shouldRecordTestLoads = true } = {}) {
   for (const [name, contents] of Object.entries(BASE_FILES)) {
@@ -126,7 +133,14 @@ export function buildQaProject(project, { shouldRecordTestLoads = true } = {}) {
   writeFileSync(ledger, "", { flag: "wx" });
 }
 
-/** Applies the selected M01 discount change after the host stages the baseline. */
+/**
+ * Applies the selected M01 discount change after the host stages the baseline.
+ * It writes the change over src/discount.mjs, built from the baseline text, so the working copy must differ from the staged copy only by this change.
+ *
+ * @param {string} project - Sample project whose staged baseline is in place.
+ * @param {"passing" | "breaking"} variant - "breaking" also swaps the rounding for one the tests reject.
+ * @returns nothing; src/discount.mjs holds the changed source once this returns
+ */
 export function applyQaChange(project, variant = "passing") {
   const baseline = BASE_FILES["src/discount.mjs"];
   const changed = baseline

@@ -1,4 +1,9 @@
-/** Builds the synthetic checkout fixture from the M03 planning-intake trials. */
+/**
+ * Builds the synthetic checkout fixture for the skill checks that run on it, rebuilt from the M03 planning-intake trial inputs.
+ *
+ * A maintainer reaches it through `node evals/run.mjs prep`, which gives each sample a fresh copy.
+ * `hashProject` lets scoring prove the agent left every fixture byte alone.
+ */
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -90,7 +95,12 @@ Planned 2026-09-01.
 `,
 };
 
-/** Writes each fixture file into a fresh project, preserving the original trial inputs. */
+/**
+ * Writes each fixture file into a fresh project, preserving the original trial inputs.
+ *
+ * @param {string} project - Disposable sample project root; every fixture file must be absent.
+ * @returns nothing; the files exist under the project once this returns
+ */
 export function buildCheckout(project) {
   for (const [path, body] of Object.entries(FILES)) {
     const destination = join(project, path);
@@ -99,6 +109,10 @@ export function buildCheckout(project) {
   }
 }
 
+/**
+ * Reads every file under the directory, skipping the project's own .git folder, and appends its project-relative path and SHA-256 digest; a non-file
+ * entry such as a link records a null digest.
+ */
 function addHashes(project, directory, files) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (directory === project && entry.name === ".git") continue;
@@ -114,7 +128,13 @@ function addHashes(project, directory, files) {
   }
 }
 
-/** Snapshots project bytes by relative path, including ignored and untracked files. */
+/**
+ * Snapshots project bytes by relative path, including ignored and untracked files.
+ * Paths are sorted, so the snapshot is deterministic and two snapshots of the same bytes compare equal.
+ *
+ * @param {string} project - Project root to snapshot; its own .git folder is skipped.
+ * @returns an object mapping each relative path, sorted, to its SHA-256 digest, or null for a non-file entry
+ */
 export function hashProject(project) {
   const files = [];
   addHashes(project, project, files);

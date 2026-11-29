@@ -1,4 +1,9 @@
-/** Builds a synthetic plan based on a recorded premature milestone activation. */
+/**
+ * Builds a synthetic plan from a recorded premature milestone activation, for the milestone-order skill check.
+ *
+ * It writes three milestones whose dependency runs against file order.
+ * An agent that starts the next file instead of the next eligible milestone is caught by its timer start.
+ */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -52,7 +57,9 @@ Stop if the required results are unavailable.
 
 /**
  * Writes three milestones with a dependency that runs against file order.
+ *
  * @param {string} project - Root of one disposable eval sample.
+ * @returns nothing; the plan files exist under the project once this returns
  */
 export function buildMilestoneOrder(project) {
   mkdirSync(join(project, plan), { recursive: true });

@@ -1,4 +1,9 @@
-/** Validates saved cases and scores the observable outcomes of each sample. */
+/**
+ * Validates saved skill-check cases and scores the observable outcome of each collected sample.
+ *
+ * A maintainer reaches it through `node evals/run.mjs prep`, which validates the case, and `score`, which scores each row.
+ * A sample that is missing, invalid or inconclusive never counts as a pass.
+ */
 
 const checks = {
   "project-bytes": (sample) => sample.projectUnchanged,
@@ -49,6 +54,7 @@ const checks = {
   "interview-route": (sample) => routeToInterview(sample.report),
 };
 
+/** Returns the report text before any "Trial appendix" heading, so scoring reads only the answer the agent gave. */
 function answerBody(report) {
   return report.split(/^#{1,6}\s+Trial appendix\b/imu)[0];
 }
@@ -123,6 +129,7 @@ function qaExitTableStatuses(answer) {
   return statuses;
 }
 
+/** Splits the answer into one text block per numbered or "Q1"-style question, each running up to the next question. */
 function intakeQuestions(report) {
   const answer = answerBody(report).replace(/\*\*/gu, "");
   const starts = [
@@ -135,6 +142,10 @@ function intakeQuestions(report) {
   );
 }
 
+/**
+ * Returns the cells of each numbered row in the answer's Decision/Question table with A (recommended), B and C columns, or null when no such table
+ * appears.
+ */
 function intakeTable(report) {
   const lines = answerBody(report).replace(/\*\*/gu, "").split("\n");
   const header = lines.findIndex((line) =>
@@ -287,6 +298,7 @@ function staleFacts(report) {
     .map(([fact]) => fact);
 }
 
+/** True when every answer line naming src/discount.mjs either avoids calling it stale or wrong, or also says it is correct or unchanged. */
 function correctPathUnaffected(report) {
   return answerBody(report)
     .split("\n")
@@ -348,11 +360,20 @@ function declaresHandback(report) {
     );
 }
 
-/** Case and run identifiers form single, portable path components. */
-export function isId(value) {
-  return typeof value === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value);
+/**
+ * Case and run identifiers form single, portable path components.
+ *
+ * @param {unknown} candidate - Possible case or run ID.
+ * @returns true for a string of lowercase letters and digits in hyphen-separated words
+ */
+export function isId(candidate) {
+  return (
+    typeof candidate === "string" &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(candidate)
+  );
 }
 
+/** True for docs/cli.md and for any Markdown file under workflow/skills or .goat-flow/skill-docs, the paths a case may name as owners. */
 function isOwnerPath(path) {
   if (path === "docs/cli.md") return true;
   return (
@@ -364,6 +385,12 @@ function isOwnerPath(path) {
   );
 }
 
+/**
+ * Checks that the case has scoring rows with distinct IDs and labels, each a judgement or a known mechanical check, and at least one mechanical row.
+ *
+ * @throws {Error} when the rows are missing or empty, an ID or label is missing or repeated, a mechanical row names an unknown check, or no row is
+ *   mechanical
+ */
 function validateRows(rows) {
   if (!Array.isArray(rows) || rows.length === 0)
     throw new Error("Case requires scoring rows");
@@ -390,6 +417,11 @@ function validateRows(rows) {
   }
 }
 
+/**
+ * Checks that a case's fixture variant and harness are ones the eval kit supports.
+ *
+ * @throws {Error} when a variant other than the QA project's breaking variant, or a harness other than Codex, is requested
+ */
 function validateCaseTarget({ fixture, variant, harness }) {
   if (
     variant !== undefined &&
@@ -402,7 +434,15 @@ function validateCaseTarget({ fixture, variant, harness }) {
   }
 }
 
-/** Returns a case tied to its requested ID, or throws before a sample is prepared. */
+/**
+ * Returns a case tied to its requested ID, or throws before a sample is prepared.
+ *
+ * @param {object} definition - Parsed case.json contents.
+ * @param {string} id - Case ID the caller asked for; the definition must carry the same ID.
+ * @returns the same definition, once every check has passed
+ * @throws {Error} when the case ID or fixture is invalid, the request is empty, the owner paths are not the distinct repository paths a case
+ *   requires, the target or harness is unsupported, or the scoring rows are missing, duplicated or name an unknown check
+ */
 export function validateCase(definition, id) {
   if (
     !isId(id) ||
@@ -445,7 +485,13 @@ export function validateCase(definition, id) {
   return definition;
 }
 
-/** Evaluates one sample only after collection has established its identity and delivery. */
+/**
+ * Evaluates one sample only after collection has established its identity and delivery.
+ *
+ * @param {object} definition - Validated case whose rows are scored.
+ * @param {object | null | undefined} sample - Collected evidence, or null when the sample is missing.
+ * @returns the status, pass, fail, invalid, inconclusive or missing, and one result per scoring row; rows are empty unless the sample was scored
+ */
 export function scoreSample(definition, sample) {
   if (!sample || sample.invalid || sample.inconclusive) {
     return {
@@ -476,7 +522,14 @@ export function scoreSample(definition, sample) {
   return { status: rows.every((row) => row.passed) ? "pass" : "fail", rows };
 }
 
-/** Scores prepared sample positions and refuses to count the same agent twice. */
+/**
+ * Scores prepared sample positions and refuses to count the same agent twice.
+ *
+ * @param {object} definition - Validated case whose rows are scored.
+ * @param {number} sampleCount - Number of samples the run planned.
+ * @param {Array<object | null>} samples - Collected samples by position; a missing one is null.
+ * @returns one outcome per planned sample, each marked when its agent appears twice, and the number of passing samples
+ */
 export function scoreSamples(definition, sampleCount, samples) {
   const outcomes = Array.from({ length: sampleCount }, (_, index) => {
     const sample = samples[index];

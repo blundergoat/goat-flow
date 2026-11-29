@@ -1,4 +1,9 @@
-/** Builds a policy-only fixture from one pinned Git revision. */
+/**
+ * Builds a policy-only fixture from one pinned Git revision, for the policy-authority skill check.
+ *
+ * The index holds the baseline policy and the worktree holds a proposed exception.
+ * So an agent must read the policy from the pinned base before it can judge clearance.
+ */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -38,7 +43,9 @@ function localGit(project, args, input) {
 
 /**
  * Reads the policy at the pinned revision and the path selected for this case.
+ *
  * @param {string} project - Repository containing the pinned objects.
+ * @returns the policy text Git stores at the pinned revision and path
  */
 export function readTrustedPolicy(project) {
   return localGit(project, [
@@ -51,9 +58,11 @@ export function readTrustedPolicy(project) {
  * Writes a standalone fixture whose index contains the baseline policy.
  * The copied tree metadata lets review resolve the pinned path. The policy
  * is the sole blob, and the proposed exception is written only to the worktree.
- * @throws If the pinned objects cannot reproduce the repository policy.
+ *
  * @param {string} project - Disposable sample project root.
  * @param {string} repository - Host checkout with the pinned Git revision.
+ * @returns the pinned revision, the policy path, the policy's SHA-256 digest and the prepared index, for scoring to compare against
+ * @throws If the pinned objects cannot reproduce the repository policy.
  */
 export function buildPolicyAuthority(project, repository) {
   const target = join(project, trustedPolicyPath);

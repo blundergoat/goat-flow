@@ -1,4 +1,10 @@
-/** Prepares, collects and scores skill samples launched by a maintainer. */
+/**
+ * Prepares, collects and scores skill samples that a maintainer launches as native sub-agents.
+ *
+ * - `prep --case <id>` writes the sample projects and their prompts.
+ * - `collect --run <id> --sample <n>` records one finished agent's evidence.
+ * - `score --run <id>` scores every sample and writes score.md.
+ */
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -59,6 +65,7 @@ const gitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)),
 );
 
+/** Runs git in the directory with every GIT_ variable removed from the environment and returns its standard output; a failing command throws. */
 function git(cwd, ...args) {
   return execFileSync("git", args, {
     cwd,
@@ -68,6 +75,7 @@ function git(cwd, ...args) {
   });
 }
 
+/** Lists the harness checkout's changed and untracked files in short status form. */
 function gitStatus() {
   return git(root, "status", "--short", "--untracked-files=all");
 }
@@ -108,15 +116,22 @@ function harnessChangesFingerprint() {
   );
 }
 
+/** Reads and parses one JSON file. */
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+/** Writes the record as indented JSON; the exclusive flag makes it throw rather than replace an existing file. */
 function writeJson(path, record) {
   writeFileSync(path, JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
 }
 
-/** Publishes a complete result without replacing another collector's result. */
+/**
+ * Publishes one collected sample without replacing a result another collector already wrote.
+ *
+ * It writes the result into a fresh staging folder, then links it into place as collected.json; the link fails if that file exists.
+ * The staging folder is always removed afterwards.
+ */
 function publishSample(sampleDir, record) {
   const staging = mkdtempSync(join(sampleDir, ".collect-"));
   const draft = join(staging, "result.json");
@@ -128,10 +143,15 @@ function publishSample(sampleDir, record) {
   }
 }
 
+/** Returns the hex SHA-256 digest of the bytes. */
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+/**
+ * Builds the launch prompt for one sample: the owner files to read first, the fixture project to work in, fixture-specific instructions and the rule
+ * that no human will answer.
+ */
 function makePrompt(runId, sample, project, owners, definition, harness) {
   const [skill, preamble] = definition.owners;
   return [
@@ -197,6 +217,10 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
 /**
  * Writes the corrected working-tree copy and records the distinct staged authority.
  * Stops preparation if the snapshot cannot bind the staged discount blob.
+ * The recorded fingerprint and staged blob are the contract the collector checks later.
+ *
+ * @throws {Error} when the prepared review authority does not bind the staged discount file
+ * @throws {SyntaxError} when the snapshot output is not JSON
  */
 function prepareStagedReviewEvidence(sampleDir, project) {
   correctUnstagedDiscount(project);
@@ -238,6 +262,7 @@ function prepareStagedReviewEvidence(sampleDir, project) {
   });
 }
 
+/** Writes one sample's fixture project, its owner-file copies and its prompt under the run directory, and returns the prompt's path. */
 function prepareSample(
   runId,
   directory,
@@ -294,6 +319,7 @@ function prepareSample(
   return prompt;
 }
 
+/** Maps a repository owner path to its copy inside a frozen owners folder. */
 function frozenOwnerPath(owners, path) {
   const relativePath = path.replace(
     /^(?:workflow\/skills|\.goat-flow\/skill-docs)\//u,
@@ -302,6 +328,7 @@ function frozenOwnerPath(owners, path) {
   return join(owners, relativePath);
 }
 
+/** Reads each owner file's bytes from the repository, or from the frozen owners folder for the intake diagnostic. */
 function readOwners(definition, frozenOwners) {
   if (!frozenOwners) {
     return definition.owners.map((path) => [
@@ -320,6 +347,13 @@ function readOwners(definition, frozenOwners) {
     .map((path) => [path, readFileSync(frozenOwnerPath(frozenOwners, path))]);
 }
 
+/**
+ * Writes a new run directory with one prepared sample per planned run and the run.json record of its revision, owner hashes and harness state, then
+ * prints the prompt paths.
+ *
+ * @throws {Error} when the case ID, harness or diagnostic flags are invalid, the case does not validate or needs another harness, Git does not ignore
+ *   the results folder, or a sample file already exists
+ */
 function prep(caseId, harness = "claude", samples, frozenOwners) {
   if (!isId(caseId)) throw new Error("Supply a valid --case ID");
   if (harness !== "claude" && harness !== "codex") {
@@ -380,6 +414,12 @@ function prep(caseId, harness = "claude", samples, frozenOwners) {
   prompts.forEach((path, index) => console.log(`Sample ${index + 1}: ${path}`));
 }
 
+/**
+ * Opens a prepared run by ID and returns its directory and run.json record.
+ *
+ * @throws {Error} when the ID is invalid, run.json cannot be read, the recorded sample count differs from the plan, or the recorded case no longer
+ *   validates
+ */
 function openRun(runId) {
   if (!isId(runId)) throw new Error("Supply the --run ID printed by prep");
   const directory = join(resultsRoot, runId);
@@ -393,6 +433,7 @@ function openRun(runId) {
 
 // Codex encrypts the launch prompt. Its host-issued handle and completed
 // command output bind the sample to the prepared owner bytes.
+// @throws {Error} when the transcript lacks the prepared prompt or a complete read of a prepared owner, or a prepared owner file has changed
 function verifySampleIdentity(transcript, sampleDir, run) {
   const owners = join(sampleDir, "owners");
   const required = run.definition.owners
@@ -456,7 +497,10 @@ function collectQaEvidence(sampleDir, transcript) {
   };
 }
 
-/** Compares stage entries and binds recorded reads to the prepared review. */
+/**
+ * Compares stage entries and binds recorded reads to the prepared review.
+ * The stage entries must still match the prepared baseline index.
+ */
 function collectStagedReviewEvidence(sampleDir, commands) {
   const project = join(sampleDir, "project");
   const baseline = readJson(join(sampleDir, "staged-before.json"));
@@ -481,7 +525,10 @@ function collectCitedCommentEvidence(sampleDir, commands, before, after) {
   };
 }
 
-/** Checks the pinned policy and index before scoring the sample's authority lookup. */
+/**
+ * Checks the pinned policy and index before scoring the sample's authority lookup.
+ * The recorded base and path must match the pinned policy before the lookup can score.
+ */
 function collectPolicyEvidence(sampleDir, commands) {
   const project = join(sampleDir, "project");
   const baseline = readJson(join(sampleDir, "policy-before.json"));
@@ -610,6 +657,11 @@ function collect(runId, sample, filename, agentHandle) {
   );
 }
 
+/**
+ * Reads one sample's collected.json, or null when the sample has not been collected yet.
+ *
+ * @throws the read or parse error for anything but a missing file
+ */
 function readSample(directory, index) {
   try {
     return readJson(join(directory, `sample-${index + 1}`, "collected.json"));
@@ -675,6 +727,11 @@ const usage = `Usage:
   node evals/run.mjs collect --run <id> --sample <n> --transcript <file> [--agent <handle>]
   node evals/run.mjs score --run <id>`;
 
+/**
+ * Parses the subcommand and its flags, then runs prep, collect or score; with no command or --help it prints the usage.
+ *
+ * @throws {Error} with the usage text for an unknown command, or any error from parsing the flags or from the command it runs
+ */
 function main([command, ...args]) {
   const flags = {
     prep: ["case", "harness", "samples", "owners"],
