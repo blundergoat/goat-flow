@@ -1354,6 +1354,7 @@ const files = [
   ] },
   { cap: 3000, paths: [
     ...[
+      "ai-image-creation.md",
       "browser-use.md",
       "changelog.md",
       "code-comments.md",
@@ -2306,6 +2307,12 @@ if [[ -f workflow/skills/playbooks/README.md ]] && [[ -f .goat-flow/skill-docs/p
     fi
 else
     skip "skill-docs playbooks README.md sync (one or both files missing)"
+fi
+# A built-in playbook needs both the source and the installed copy.
+if cmp -s workflow/skills/playbooks/ai-image-creation.md .goat-flow/skill-docs/playbooks/ai-image-creation.md; then
+    pass "ai-image-creation.md: template and installed copy match"
+else
+    fail "ai-image-creation.md: template and installed copy differ or a copy is missing"
 fi
 # Matching canonical and installed bytes keep the agent's reference guidance consistent.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then

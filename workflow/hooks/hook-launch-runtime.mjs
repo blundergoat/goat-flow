@@ -224,7 +224,6 @@ function stopRecoveryRecordMatchesTurn(record, cycleKey) {
  * @param {object} stopContext - Verified project and cycle; missing context is rejected before calling.
  * @param {number | null} ownerId - Current OS owner; null on native Windows, where workspace ACLs replace the owner and mode checks.
  * @returns {string | null} Owned record path, or null when a substituted directory makes recovery unavailable.
- * @throws the mkdir or lstat error for anything but an existing directory
  */
 function prepareStopRecoveryStatePath(stopContext, ownerId) {
   let stateDirectory = stopContext.projectRoot;

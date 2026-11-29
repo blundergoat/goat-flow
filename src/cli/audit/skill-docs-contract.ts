@@ -20,6 +20,7 @@ const ROUTER_POINTER_PATTERNS = [
 ];
 
 export const STANDALONE_PLAYBOOK_FILES = [
+  ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",

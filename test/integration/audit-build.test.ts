@@ -40,6 +40,7 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/skill-conventions.md",
   // Standalone playbooks
   ".goat-flow/skill-docs/playbooks/README.md",
+  ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",

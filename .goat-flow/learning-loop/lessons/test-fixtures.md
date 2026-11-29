@@ -155,9 +155,11 @@ last_reviewed: 2026-11-29
 **Decision changed:** Before a focused run, enumerate and create every fixture-owned file, browser global, and source input the assertion reaches.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 38 | **Latest occurrence:** 2026-11-15
+**Incident count:** 39 | **Latest occurrence:** 2026-11-29
 
 **Prevention:** Create every dependency, keep controls valid and prove the intended failure without borrowing checkout state.
+
+**Recurrence 2026-11-29 (playbook discovery):** Adding `ai-image-creation.md` before `browser-use.md` made the empty README fixture report the new playbook first. The fixture now starts with a complete index and omits only the browser row. Evidence: `test/unit/playbook-contract.test.ts` (search: `fails when the README omits a registered playbook row`).
 
 **Recurrence 2026-11-15 (PID readiness):** Two process tests saw a marker before its PID bytes, so the full suite parsed an empty file. Poll for a positive PID. Evidence: `test/unit/hook-process-tree.test.ts` and `test/unit/hook-supervisor.test.ts` (search: `waitForReadyPid`).
 

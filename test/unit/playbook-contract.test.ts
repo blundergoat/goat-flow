@@ -25,6 +25,7 @@ import { assertExists } from "../helpers/assert-exists.js";
 const BROWSER_TOOLS_UNSAFE_TARGET_EXIT = 4;
 
 const standalonePlaybookPaths = [
+  ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",
@@ -117,9 +118,11 @@ Load this documentary reference when its named authoring task begins.
 `;
 }
 
-/** Render the installed README table that lets users discover every registered playbook. */
-function compliantPlaybookReadme(): string {
-  const tableRows = standalonePlaybookPaths.map((playbookPath) => {
+/** Render the installed README, with an optional omission to isolate a missing discovery row. */
+function compliantPlaybookReadme(
+  playbookPaths: readonly string[] = standalonePlaybookPaths,
+): string {
+  const tableRows = playbookPaths.map((playbookPath) => {
     const filename = playbookPath.split("/").at(-1) ?? playbookPath;
     return `| [\`${filename}\`](./${filename}) | Contract fixture | n/a |`;
   });
@@ -260,6 +263,16 @@ function playbookContractContext(
 }
 
 describe("standalone playbook audit contract", () => {
+  it("registers ai-image-creation.md for audit and consumer discovery", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some(
+        (path) =>
+          path === ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
+      ),
+      "ai-image-creation.md must be registered before users can discover it",
+    );
+  });
+
   it("keeps agent-facing instruction scope complete across discovery surfaces", () => {
     for (const scopePath of agentFacingInstructionScopePaths) {
       const scopeText = readFileSync(join(process.cwd(), scopePath), "utf8");
@@ -529,18 +542,14 @@ Observe a page.
   });
 
   it("fails when the README omits a registered playbook row", () => {
+    const discoverablePlaybooks = standalonePlaybookPaths.filter(
+      (playbookPath) => !playbookPath.endsWith("/browser-use.md"),
+    );
     const result = playbookContractCheck.run(
       playbookContractContext({
-        ".goat-flow/skill-docs/playbooks/README.md": `---
-goat-flow-reference-version: "${AUDIT_VERSION}"
----
-# Skill Playbooks
-
-## Available playbooks
-
-| Playbook | When to use | Tool / capability |
-|---|---|---|
-`,
+        ".goat-flow/skill-docs/playbooks/README.md": compliantPlaybookReadme(
+          discoverablePlaybooks,
+        ),
       }),
     );
 

@@ -273,7 +273,7 @@ workflow/                        = packaged template source copied into target p
 │   ├── goat-qa/references/       = progressive output templates loaded only when rendering QA results
 │   ├── goat-clarity/SKILL.md    = bounded comment, naming, and private-placement remediation template
 │   ├── reference/               = skill-preamble.md and skill-conventions.md templates
-│   └── playbooks/               = browser-use, changelog, code-comments, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, page-capture, release-notes, skill-playbook-authoring-sync, test-selection, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
+│   └── playbooks/               = ai-image-creation, browser-use, changelog, code-comments, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, page-capture, release-notes, skill-playbook-authoring-sync, test-selection, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
 │
 ├── hooks/                       = hook templates and agent hook config templates
 │   ├── run-hook.mjs             = generated native launcher API and CLI from src/hooks
@@ -456,6 +456,7 @@ docs/                            = user and maintainer documentation
 │   │   └── tdd-iteration.md     = TDD loop and iteration discipline
 │   └── playbooks/               = installed standalone tool/capability playbooks
 │       ├── README.md            = playbook index
+│       ├── ai-image-creation.md = art direction, generation, editing, and visual review
 │       ├── browser-use.md       = browser evidence capture and availability checks
 │       ├── changelog.md         = CHANGELOG.md discipline
 │       ├── code-comments.md     = inline comments, docstrings, TODO/FIXME/HACK rules

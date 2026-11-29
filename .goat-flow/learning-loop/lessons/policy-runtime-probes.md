@@ -1,6 +1,6 @@
 ---
 category: policy-runtime-probes
-last_reviewed: 2026-10-29
+last_reviewed: 2026-11-29
 ---
 
 ## Lesson: Policy feature changes must include the frozen expectation owner
@@ -32,14 +32,17 @@ last_reviewed: 2026-10-29
 ## Lesson: Finish runtime edits before running broad verification
 
 **Status:** active | **Created:** 2026-10-29
-**Decision changed:** Keep the generated runtime stable for the full duration of integration, touched-file and preflight checks.
+**Decision changed:** Keep installable source and generated runtime stable for the full duration of integration, touched-file and preflight checks.
 **Trigger phase:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-11-29
 
-**Prevention:** Finish source edits, generate both runtime trees and check their hashes before starting broad checks. If a required correction changes source or runtime during a run, retain its output as invalidated evidence and rerun on stable final bytes.
+**Prevention:** Finish edits to installable source, including Markdown, before starting broad checks. For runtime changes, generate both runtime trees and check their hashes. If source or runtime changes during a run, preserve its output and rerun on stable final bytes.
 
 **What happened:** During the native-policy repair, broad checks were still running when the PowerShell helpers were simplified. Typecheck observed stale generated output, and hook-sync integration observed files changing during admission. Those runs could not verify the final implementation. The separate complexity failures were real and required source refactoring; they were not dismissed as concurrency noise.
 
 **Evidence:** `scripts/generate-hook-runtime.mjs` (`writeOrCheckRuntimeFiles`); `src/cli/server/hook-operation.ts` (search: `Hook files or choices changed during admission`); `test/integration/hook-sync-recovery.test.ts` (search: `migrates only the`).
+
+**Recurrence 2026-11-29:** A built-in playbook edit overlapped preflight. The fresh-install fixture reported changed inputs after admission, then passed on stable files. Evidence in `test/integration/managed-install-status.test.ts` (search: `renders confirmed and orphan evidence`) and `src/cli/install-command.ts` (search: `Managed install inputs changed after claim admission`).
 
 ## Lesson: Unicode policy probes need valid request encoding
 

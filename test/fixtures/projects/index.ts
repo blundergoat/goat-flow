@@ -27,6 +27,7 @@ const HEALTHY_GOAT_FLOW_GITIGNORE = [
 
 // Healthy projects expose every required playbook; tests override only the missing or invalid files relevant to their finding.
 const HEALTHY_STANDALONE_PLAYBOOK_FILENAMES = [
+  "ai-image-creation.md",
   "browser-use.md",
   "changelog.md",
   "code-comments.md",

@@ -14,6 +14,7 @@ const PLAYBOOK_ROOTS = [
 ] as const;
 
 const AUTHORITY_PLAYBOOKS = [
+  "ai-image-creation.md",
   "code-comments.md",
   "changelog.md",
   "release-notes.md",

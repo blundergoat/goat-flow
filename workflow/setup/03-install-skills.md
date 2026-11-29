@@ -41,6 +41,7 @@ Install the meta references from `workflow/skills/reference/`:
 
 Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/README.md` from `workflow/skills/playbooks/README.md` - index for tool/capability playbooks and availability-check discipline
+- `.goat-flow/skill-docs/playbooks/ai-image-creation.md` from `workflow/skills/playbooks/ai-image-creation.md` - art direction, generation, editing, and visual review
 - `.goat-flow/skill-docs/playbooks/browser-use.md` from `workflow/skills/playbooks/browser-use.md` - browser evidence capture reference used when tasks involve URLs, local HTML, screenshots, localhost pages, or rendered UI
 - `.goat-flow/skill-docs/playbooks/changelog.md` from `workflow/skills/playbooks/changelog.md` - changelog writing discipline for Keep a Changelog, SemVer, breaking markers, and version-surface sync
 - `.goat-flow/skill-docs/playbooks/code-comments.md` from `workflow/skills/playbooks/code-comments.md` - inline comment, docstring, TODO/FIXME/HACK, and annotation discipline
@@ -108,6 +109,7 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/skill-preamble.md` exists
 - [ ] `.goat-flow/skill-docs/skill-conventions.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/README.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/ai-image-creation.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/browser-use.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/changelog.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/code-comments.md` exists
