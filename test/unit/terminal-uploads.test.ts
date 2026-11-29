@@ -1,5 +1,8 @@
 /**
- * Unit tests for terminal image upload validation, limits, and persistence.
+ * Unit tests for terminal image upload validation, limits and persistence.
+ *
+ * An image pasted into a dashboard terminal gets a safe file name, a recognised image type, and a size limit before it is saved.
+ * Run it after changing upload limits, accepted image types or where uploads are saved.
  */
 import { describe, it } from "node:test";
 import type { TestContext } from "node:test";
@@ -16,7 +19,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 
-/** Symlink with EPERM-skip for Windows hosts that block unprivileged symlinks; it swallows that failure into a skip rather than a red test. */
+/**
+ * Symlink with EPERM-skip for Windows hosts that block unprivileged symlinks; it swallows that failure into a skip rather than a red test.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
+ */
 function symlinkOrSkip(
   testContext: TestContext,
   target: string,

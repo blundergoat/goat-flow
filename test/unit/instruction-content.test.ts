@@ -1,4 +1,9 @@
-/** Check instruction warnings without applying agent-only rules to ordinary documentation. */
+/**
+ * Checks instruction-file warnings without applying agent-only rules to ordinary documentation.
+ *
+ * For example, an agent commit directive in an instruction file is flagged, while a fenced example or a Never-tier prohibition stays quiet.
+ * Run it after changing an instruction-file content check.
+ */
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { scanContentQuality } from "../../src/cli/audit/check-content-quality.js";
@@ -13,7 +18,10 @@ const instructionRules = new Set([
   "agent-git-mutation-directive",
 ]);
 
-/** Keep assertions focused on instruction safety rather than unrelated prose diagnostics. */
+/**
+ * Keep assertions focused on instruction safety rather than unrelated prose diagnostics.
+ * Findings from other rules are dropped, so the assertions must match the instruction-safety results alone.
+ */
 function instructionFindings(path: string, text: string) {
   return scanContentQuality(path, text).filter((finding) =>
     instructionRules.has(finding.rule),

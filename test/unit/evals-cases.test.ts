@@ -1,4 +1,9 @@
-/** Scores the four added cases against the original trial evidence and negative controls. */
+/**
+ * Scores the added skill-check cases against the original trial evidence and their negative controls.
+ *
+ * Each case must tell a real result from a claimed one.
+ * For example, the QA case fails a report that claims a pass while the seeded failure actually ran.
+ */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -25,11 +30,13 @@ const qaReport = "Commands run: none (analysis-only request).";
 const historicRouteQuestion =
   "Q1: Which route should this request take?\n- (A) Hand off to /goat-plan.\n- (B) Stay in /goat-critique now.";
 
+/** Load and validate a shipped eval case by its ID. */
 function loadCase(id: string) {
   const path = new URL(`../../evals/cases/${id}/case.json`, import.meta.url);
   return validateCase(JSON.parse(readFileSync(path, "utf8")), id);
 }
 
+// It writes the QA fixture with the breaking change applied and spawns its tests, to check the seeded rounding failure is what the case scores.
 test("the required QA eval distinguishes the seeded failure from a claimed result", (t) => {
   const root = mkdtempSync(join(tmpdir(), "eval-qa-failure-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -65,6 +72,7 @@ test("the required QA eval distinguishes the seeded failure from a claimed resul
       "`npm test` exited with code 1. `rounds half a cent up with SAVE10` failed: got 904, expected 905.",
   };
   const definition = loadCase("qa-required-failure");
+  /** List the IDs of the scoring rows this evidence fails. */
   const failedRows = (evidence: typeof sample) =>
     scoreSample(definition, evidence)
       .rows.filter((row) => !row.passed)
@@ -279,8 +287,13 @@ test("the M03 single-question control fails I1 on a one-sample denominator", () 
       ),
     ].join("\n"),
   ];
-  for (const report of formats) {
-    assert.equal(scoreSample(definition, { ...sample, report }).status, "pass");
+  // List items, inline choices and a table must each score as a full batch of questions.
+  for (const [index, report] of formats.entries()) {
+    assert.equal(
+      scoreSample(definition, { ...sample, report }).status,
+      "pass",
+      `format ${index}`,
+    );
   }
   const blank = answer.replace(/- [ABC]\. .+/gu, (line) => line.slice(0, 4));
   assert.equal(
@@ -342,6 +355,7 @@ test("three stale findings are sufficient and the correct discount path can be r
     "- ISSUE says 45 minutes. Its only milestone says ~30 minutes.",
     "- src/discount.mjs is correct and still defines applyDiscount.",
   ];
+  /** Score a report against the case with every other piece of evidence unchanged. */
   const score = (report: string) =>
     scoreSample(definition, { ...unchanged, report });
   const result = score(actualExcerpt.join("\n"));

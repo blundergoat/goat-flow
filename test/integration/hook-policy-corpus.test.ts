@@ -1,4 +1,9 @@
-/** Exercise corpus integrity through the public Node self-test entrypoints. */
+/**
+ * Exercises corpus integrity through the public Node self-test entrypoints of both policy hooks.
+ *
+ * A corrupted, filtered or miscounted corpus must make `--self-test` refuse, so a self-test never passes with rows missing.
+ * Run it after changing a policy corpus or the self-test row counts.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,6 +13,7 @@ import { test } from "node:test";
 
 const sourceHooks = resolve(import.meta.dirname, "../../workflow/hooks");
 
+/** Build a corpus row that the named policy must allow, in the given self-test tiers. */
 function allowRow(policy: string, membership = ["smoke", "full"]) {
   return {
     id: "fixture-" + policy,
@@ -21,6 +27,10 @@ function allowRow(policy: string, membership = ["smoke", "full"]) {
   };
 }
 
+/**
+ * Run one policy's full self-test against a copy of the shipped hooks whose corpus is replaced by the given one; the copy writes to a temporary
+ * folder that is always removed.
+ */
 function selfTest(policy: string, corpus: unknown) {
   const root = mkdtempSync(join(tmpdir(), "goat-corpus-integrity-"));
   const hooks = join(root, "hooks");

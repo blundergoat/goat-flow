@@ -1043,6 +1043,7 @@ describe("quality report contract: staged-draft persistence variant", () => {
 
 describe("quality report contract: rejected persistence", () => {
   // Fixture purpose: writes partial bytes, throws, and proves cleanup removes only that owned filesystem path.
+  // @throws never; its stub writer throws an Error that the code under test must clean up after
   it("removes an owned allocation when report writing fails", () => {
     const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-rejected-"));
     execFileSync("git", ["-C", projectRoot, "init", "--quiet"], {
@@ -1089,7 +1090,11 @@ describe("quality report contract: rejected persistence", () => {
             },
             {
               CLIError,
-              /** Writes partial bytes to the allocated descriptor, then throws the transient failure under test. */
+              /**
+               * Writes partial bytes to the allocated descriptor, then throws the transient failure under test.
+               *
+               * @throws {Error} always, after writing partial bytes, to simulate a failed write
+               */
               writeReportFile(reportDescriptor: number): void {
                 writeFileSync(reportDescriptor, "partial report bytes");
                 throw new Error("fixture report write failure");

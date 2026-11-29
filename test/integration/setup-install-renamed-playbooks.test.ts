@@ -1,6 +1,8 @@
 /**
- * Exercise the shipped writing-playbook cleanup against disposable project files.
- * Writer cases use disposable files; public install also proves that cleanup retains legacy baseline rows.
+ * Exercises cleanup of the renamed writing playbooks against disposable project files.
+ *
+ * Writer cases use disposable files, and public install proves that cleanup keeps legacy baseline rows.
+ * An edited copy is never deleted unless the user names it with --force-path.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -34,6 +36,7 @@ function writeTarget(root: string, path: string, text: string): void {
 /**
  * Write a 1.16.0-shaped per-agent record whose hash for each path is the given bytes' hash, as that release recorded on install.
  * Side effects: writes `.goat-flow/state/install/codex.json` in the temporary project.
+ * The record uses the v1 install-state schema that release wrote.
  *
  * @param root - temporary project root
  * @param recorded - each recorded path with the bytes its release installed; the file on disk may differ
@@ -64,6 +67,8 @@ function writeLegacyRecord(
 /**
  * Run the Node installer with an optional failure at the named playbook copy.
  * The failure proves replacements are copied before their old paths are removed.
+ *
+ * @throws never; an injected copy failure comes back as a failed installer result
  */
 function runPlaybookInstaller(root: string, failedCopy = "") {
   const copyFile = fs.copyFileSync;
@@ -112,6 +117,7 @@ function recordedPaths(root: string): string[] {
 
 describe("renamed writing playbook cleanup", () => {
   // Writes both unrecorded old copies and all distinct manifest instruction paths; nothing proves the copies unedited, so both stay named.
+  // An unrecorded copy must stay, because no hash proves it unedited.
   it("keeps unrecorded copies and reports stale instruction lines without editing them", () => {
     const root = makeTempProject();
     for (const [oldName] of RENAMES)
@@ -141,6 +147,7 @@ describe("renamed writing playbook cleanup", () => {
       assert.equal(
         readFileSync(join(root, PLAYBOOK_ROOT, oldName), "utf-8"),
         "# Locally edited guidance\n",
+        `${oldName}`,
       );
       assert.equal(
         readFileSync(join(root, PLAYBOOK_ROOT, newName), "utf-8"),
@@ -148,17 +155,19 @@ describe("renamed writing playbook cleanup", () => {
           join(PROJECT_ROOT, "workflow/skills/playbooks", newName),
           "utf-8",
         ),
+        `${oldName}`,
       );
       assert.ok(
         result.stdout.includes(
           `${oldName} (kept: edited or unrecorded old playbook; it will not be updated. Carry over needed edits to ${PLAYBOOK_ROOT}/${newName}`,
         ),
+        `${oldName}`,
       );
     }
     for (const [path, text] of instructions) {
       assert.equal(readFileSync(join(root, path), "utf-8"), text);
-      assert.ok(result.stdout.includes(`${path}:1: `));
-      assert.ok(!result.stdout.includes(text.trim()));
+      assert.ok(result.stdout.includes(`${path}:1: `), `${path}`);
+      assert.ok(!result.stdout.includes(text.trim()), `${path}`);
     }
     assert.ok(
       result.stdout.includes(
@@ -241,6 +250,7 @@ describe("renamed writing playbook cleanup", () => {
   });
 
   // Installs a 1.16.0-shaped legacy history with one unchanged and one edited copy, then reruns naming the edited copy.
+  // The unedited copy matches the baseline bytes; the edited copy must stay until --force-path names it.
   it("removes the unedited legacy copy and its row, and the edited one only when --force-path names it", () => {
     const root = makeTempProject();
     const baseline =
@@ -262,23 +272,31 @@ describe("renamed writing playbook cleanup", () => {
       const finding = before.find(
         (item) => item.path === `${PLAYBOOK_ROOT}/${oldName}`,
       );
-      assert.ok(finding);
+      assert.ok(finding, `${oldName}`);
       assert.ok(
         finding.message.includes(`was renamed to ${PLAYBOOK_ROOT}/${newName}`),
+        `${oldName}`,
       );
       assert.match(
         finding.message,
         /Install removes an unedited managed copy/u,
+        `${oldName}`,
       );
       assert.match(
         finding.message,
         /For an edited regular copy, .*--force-path/u,
+        `${oldName}`,
       );
       assert.match(
         finding.message,
         /Remove a linked copy manually after review/u,
+        `${oldName}`,
       );
-      assert.doesNotMatch(finding.message, /SHARED_ARTIFACT_MIRRORS/u);
+      assert.doesNotMatch(
+        finding.message,
+        /SHARED_ARTIFACT_MIRRORS/u,
+        `${oldName}`,
+      );
     }
     const edited = `${PLAYBOOK_ROOT}/writing-for-agents.md`;
     const unedited = `${PLAYBOOK_ROOT}/writing-style.md`;

@@ -115,60 +115,79 @@ it("terminates owned tool descendants on overflow and timeout without stopping u
   t.after(() => control.kill("SIGKILL"));
   const controlPid = control.pid;
   assert.ok(controlPid);
-  for (const kind of ["overflow", "timeout"]) {
-    const marker = join(root, `${kind}.pid`);
-    const worker =
-      "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)";
-    const program =
-      `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(worker)}, process.argv[1]], { stdio: ['ignore', 'inherit', 'inherit'] });` +
-      (kind === "overflow"
-        ? "const ready = setInterval(() => { if (require('node:fs').existsSync(process.argv[1])) { clearInterval(ready); process.stdout.write(Buffer.alloc(8192)); } }, 10);"
-        : "") +
-      "setInterval(() => {}, 1000);";
-    let workerPid: number | undefined;
-    try {
-      const result = await captureCommand(
-        [process.execPath, "-e", program, marker],
-        {
-          cwd: root,
-          maxBuffer: 4096,
-          timeout: 2000,
-        },
+  // Each capture failure kind runs in its own pass, with the same unrelated control process still running.
+  for (const kind of ["overflow", "timeout"] as const)
+    await assertOwnedDescendantCleanup(root, kind, controlPid);
+});
+
+/**
+ * Run one capture failure against a worker that starts a descendant, then check the descendant stopped and the control process did not.
+ * It writes the worker's PID marker into the folder and spawns the worker through Node.
+ *
+ * @param root - Temporary folder that holds the worker's PID marker.
+ * @param kind - `overflow` passes the output limit; `timeout` passes the time limit.
+ * @param controlPid - Unrelated process that must still be running afterwards.
+ * @returns a promise that settles once every check for this kind has passed
+ */
+async function assertOwnedDescendantCleanup(
+  root: string,
+  kind: "overflow" | "timeout",
+  controlPid: number,
+): Promise<void> {
+  const marker = join(root, `${kind}.pid`);
+  const worker =
+    "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)";
+  const program =
+    `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(worker)}, process.argv[1]], { stdio: ['ignore', 'inherit', 'inherit'] });` +
+    (kind === "overflow"
+      ? "const ready = setInterval(() => { if (require('node:fs').existsSync(process.argv[1])) { clearInterval(ready); process.stdout.write(Buffer.alloc(8192)); } }, 10);"
+      : "") +
+    "setInterval(() => {}, 1000);";
+  let workerPid: number | undefined;
+  try {
+    const result = await captureCommand(
+      [process.execPath, "-e", program, marker],
+      {
+        cwd: root,
+        maxBuffer: 4096,
+        timeout: 2000,
+      },
+    );
+    const readyPid = Number(readFileSync(marker, "utf8"));
+    assert.ok(Number.isSafeInteger(readyPid) && readyPid > 0, `${kind}`);
+    workerPid = readyPid;
+    assert.equal(
+      result.error?.code,
+      kind === "overflow" ? "ENOBUFS" : "ETIMEDOUT",
+      `${kind}`,
+    );
+    // Windows removes a stopped process at once; elsewhere it can linger as an unreaped zombie, so ps reads its state.
+    if (process.platform === "win32") {
+      assert.throws(() => process.kill(readyPid, 0));
+    } else {
+      const state = spawnSync("ps", ["-p", String(workerPid), "-o", "stat="], {
+        encoding: "utf8",
+      });
+      assert.equal(state.error, undefined, `${kind}`);
+      assert.ok(
+        state.status === 1 || /^Z/u.test(state.stdout.trim()),
+        `${kind}: owned descendant survived capture failure`,
       );
-      const readyPid = Number(readFileSync(marker, "utf8"));
-      assert.ok(Number.isSafeInteger(readyPid) && readyPid > 0);
-      workerPid = readyPid;
-      assert.equal(
-        result.error?.code,
-        kind === "overflow" ? "ENOBUFS" : "ETIMEDOUT",
-      );
-      if (process.platform === "win32") {
-        assert.throws(() => process.kill(readyPid, 0));
-      } else {
-        const state = spawnSync(
-          "ps",
-          ["-p", String(workerPid), "-o", "stat="],
-          { encoding: "utf8" },
-        );
-        assert.equal(state.error, undefined);
-        assert.ok(
-          state.status === 1 || /^Z/u.test(state.stdout.trim()),
-          "owned descendant survived capture failure",
-        );
-      }
-      assert.doesNotThrow(() => process.kill(controlPid, 0));
-    } finally {
-      if (workerPid) {
-        try {
-          process.kill(workerPid, "SIGKILL");
-        } catch (error) {
-          assert.ok(error instanceof Error && "code" in error);
-          assert.equal(error.code, "ESRCH");
-        }
+    }
+    assert.doesNotThrow(() => process.kill(controlPid, 0), `${kind}`);
+  } finally {
+    // Only a worker that started needs cleanup when a check above failed.
+    if (workerPid) {
+      try {
+        process.kill(workerPid, "SIGKILL");
+      } catch (error) {
+        // ESRCH means the worker had already gone, for example because the capture's own cleanup stopped it; any other error fails.
+        assert.ok(error instanceof Error && "code" in error, `${kind}`);
+        assert.equal(error.code, "ESRCH", `${kind}`);
       }
     }
   }
-});
+}
 
 /** Create a private temporary filesystem folder that the test removes when it finishes. */
 function directory(t: TestContext): string {
@@ -368,19 +387,21 @@ it("accepts completed Git output with EPERM metadata while rejecting failed or i
         ),
       );
       syncBuiltinESMExports();
-      if (scenario.accepted) {
-        assert.deepEqual(
-          await collectChangedPaths(repo),
-          [{ status: "M", paths: ["README.md"] }],
-          `accepted scenario ${JSON.stringify(scenario)}`,
-        );
-      } else {
-        await assert.rejects(
-          () => collectChangedPaths(repo),
-          /Git diff failed/,
-          `rejected scenario ${JSON.stringify(scenario)}`,
-        );
-      }
+      // Settle the inventory into paths or a failure message, so both outcomes are checked without branching on the scenario.
+      const settled = await collectChangedPaths(repo).then(
+        (paths) => ({ paths, failure: "" }),
+        (error: unknown) => ({ paths: null, failure: String(error) }),
+      );
+      assert.deepEqual(
+        settled.paths,
+        scenario.accepted ? [{ status: "M", paths: ["README.md"] }] : null,
+        `scenario ${JSON.stringify(scenario)}`,
+      );
+      assert.match(
+        settled.failure,
+        scenario.accepted ? /^$/u : /Git diff failed/,
+        `scenario ${JSON.stringify(scenario)}`,
+      );
       t.mock.restoreAll();
     }
   } finally {

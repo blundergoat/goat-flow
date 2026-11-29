@@ -906,7 +906,11 @@ describe("plans check: active cap input and project authority", () => {
     }
   });
 
-  /** Writes symlinked operands readable without authority over the apparent project's config; EPERM skips, and any other error throws. */
+  /**
+   * Writes symlinked operands readable without authority over the apparent project's config; EPERM skips, and any other error throws.
+   *
+   * @throws the symlink error for anything but EPERM, which skips the test
+   */
   it("requires physical containment of both the plans root and selected directory", (context) => {
     const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-policy-links-"));
     try {

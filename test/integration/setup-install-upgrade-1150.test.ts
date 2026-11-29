@@ -34,7 +34,11 @@ import {
 } from "./setup-install.helpers.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 
-/** Create a file symlink, or skip when the host forbids the fixture; it swallows that platform failure into a skip rather than a red test. */
+/**
+ * Create a file symlink, or skip when the host forbids the fixture; it swallows that platform failure into a skip rather than a red test.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
+ */
 function symlinkFileOrSkip(
   testContext: TestContext,
   target: string,

@@ -75,6 +75,7 @@ function providerHookResult(
  *
  * @param hookResult - complete fixture; null or malformed values belong in rejection tests
  * @returns decoded result object; a rejection fails the fixture with its user-facing reason
+ * @throws {Error} carrying the decoder's reason when the result is not valid
  */
 function decodeFixtureResult(hookResult: HookResultEnvelope) {
   const decodedResult = decodeHookResultOutput(JSON.stringify(hookResult));
@@ -134,6 +135,7 @@ function gruffNonApplicableResult(
  *
  * @param providerOutput - adapter result for one host
  * @returns feedback text with real line breaks, not JSON escape sequences
+ * @throws {Error} when adaptation fails, the JSON is malformed, or the feedback text is missing
  */
 function providerFeedbackText(
   providerOutput: ReturnType<typeof adaptHookResultForProvider>,
@@ -425,12 +427,16 @@ describe("hook provider adapters", () => {
         providerIdentifier,
         "turn-stop",
       );
-      assert.equal(providerOutput.state, "adapted");
-      assert.equal(providerOutput.exitCode, 0);
-      assert.deepEqual(JSON.parse(providerOutput.stdout ?? ""), {
-        systemMessage:
-          "post-turn-safety: coverage-gap-reentry-ended; no clean scan was recorded; coverage none. Unscanned binary paths: 2.",
-      });
+      assert.equal(providerOutput.state, "adapted", `${providerIdentifier}`);
+      assert.equal(providerOutput.exitCode, 0, `${providerIdentifier}`);
+      assert.deepEqual(
+        JSON.parse(providerOutput.stdout ?? ""),
+        {
+          systemMessage:
+            "post-turn-safety: coverage-gap-reentry-ended; no clean scan was recorded; coverage none. Unscanned binary paths: 2.",
+        },
+        `${providerIdentifier}`,
+      );
       assert.deepEqual(
         decodeHookResultOutput(JSON.stringify({ ...result, outcome: "block" })),
         {
@@ -438,6 +444,7 @@ describe("hook provider adapters", () => {
           reason:
             "coverage-gap-reentry-ended requires an incomplete result without infrastructure recovery",
         },
+        `${providerIdentifier}`,
       );
     }
   });

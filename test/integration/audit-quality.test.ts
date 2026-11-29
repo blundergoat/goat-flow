@@ -495,7 +495,7 @@ describe("deny-hook-registered harness check", () => {
 // Zero footguns/lessons passes harness (fresh install regression)
 // ---------------------------------------------------------------------------
 describe("zero-entry fresh install", () => {
-  // Create, audit, then remove an empty temporary project so repository review dates cannot affect this case.
+  // Write, audit, then remove an empty temporary project on the filesystem so repository review dates cannot affect this case.
   it("a project with zero footguns and lessons passes harness", async () => {
     const projectRoot = await mkdtemp(
       join(tmpdir(), "goat-flow-empty-learning-loop-"),

@@ -139,7 +139,7 @@ describe("review integrity through the CLI and recorded gates", () => {
       );
       assert.ok(
         result.violations.some((issue) => pattern.test(issue.message)),
-        JSON.stringify(result.violations),
+        `${field}: ${JSON.stringify(result.violations)}`,
       );
     }
     assertReviewResult(
@@ -156,6 +156,7 @@ describe("review integrity through the CLI and recorded gates", () => {
       "ship-verdict-contradiction",
     );
     // The same observed failure needs different report consequences once the host establishes its cause.
+    let preExistingWithoutDisclosure = "";
     for (const outcome of ["changed-code", "pre-existing"] as const) {
       failed.outcome = outcome;
       failed.reason =
@@ -186,10 +187,11 @@ describe("review integrity through the CLI and recorded gates", () => {
         }),
         "gate-state",
       );
-      // A pre-existing classification still needs its own nearby-issue disclosure in a diff review.
-      if (outcome === "pre-existing")
-        assertReviewResult(root, classified, "gate-state");
+      // Keep the pre-existing report without its disclosure, to prove below that the disclosure is required.
+      if (outcome === "pre-existing") preExistingWithoutDisclosure = classified;
     }
+    // A pre-existing classification still needs its own nearby-issue disclosure in a diff review.
+    assertReviewResult(root, preExistingWithoutDisclosure, "gate-state");
     failed.outcome = "skipped";
     failed.attempts = [];
     failed.reason = "The operator did not select this command for execution.";

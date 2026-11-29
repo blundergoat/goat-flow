@@ -1,4 +1,9 @@
-/** Actual processes prove each import form observes denials and preload propagation. */
+/**
+ * Real processes prove each import form records denied launches and carries the preload into stripped child environments.
+ *
+ * A clean consumer that runs only Node, Git and the analyzer must finish with zero denials in its journal.
+ * Run it after changing the restricted test environment or its preload.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -85,6 +90,7 @@ for (const form of ["named", "namespace", "require"]) {
   });
 }
 
+// A consumer script that runs only Node, Git and the mock analyzer under the restricted environment must journal no denied spawn.
 test("clean restricted consumer journals allowed Node and Git with zero denials", () => {
   const directory = mkdtempSync(join(tmpdir(), "goat-spawn-clean-"));
   try {

@@ -1,4 +1,9 @@
-/** Real filesystem regressions for untrusted evidence and history inputs. */
+/**
+ * Real filesystem regressions for untrusted evidence and quality-history inputs.
+ *
+ * Linked parents, linked files, FIFOs and oversized entries are refused or skipped with a visible warning, never read silently.
+ * Run it after changing the bounded project-file readers or the quality-history readers.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -43,6 +48,8 @@ it("bounds regular evidence reads and refuses linked parents, linked leaves and 
   }
 });
 
+// It writes a valid report, an oversized one and, outside Windows, a symlink and a FIFO into the quality folder, which every reader must skip with a
+// warning.
 it("all quality history readers skip unsafe and oversized entries with visible warnings", (t) => {
   const root = mkdtempSync(join(tmpdir(), "goat-history-inputs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

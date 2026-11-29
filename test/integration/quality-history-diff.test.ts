@@ -222,6 +222,7 @@ describe("retained quality evidence admission", () => {
     );
   });
 
+  // It writes captures that each break one field and then rehash it, so the fingerprint stays valid and only field validation can reject the capture.
   it("rejects correctly rehashed malformed captures without rejecting valid claims", () => {
     const fixture = makeFixProject();
     const mutations = [
@@ -259,7 +260,8 @@ describe("retained quality evidence admission", () => {
         capture.workspace = "invented";
       },
     ];
-    for (const mutate of mutations) {
+    // Each mutation breaks one field of an otherwise valid capture.
+    for (const [mutation, mutate] of mutations.entries()) {
       const capture = structuredClone(fixture.capture.authority);
       mutate(capture);
       const { fingerprint: _old, ...unsigned } = capture;
@@ -286,6 +288,7 @@ describe("retained quality evidence admission", () => {
       assert.deepEqual(
         saved.fixes.map((fix: QualityFix) => fix.reference_check?.status),
         ["confirmed", "unconfirmed"],
+        `mutation ${mutation}`,
       );
     }
   });
@@ -508,7 +511,8 @@ describe("quality history and diff CLI", () => {
         exit_code: 0,
       },
     };
-    for (const fix of [fixture.fix, runtimeFix]) {
+    // Both evidence kinds must hash the original bytes, before any text decoding.
+    for (const [index, fix] of [fixture.fix, runtimeFix].entries()) {
       const saved = JSON.parse(
         readFileSync(saveFixReport(fixture, [fix]), "utf8"),
       );
@@ -517,7 +521,7 @@ describe("quality history and diff CLI", () => {
         "confirmed",
         fix.evidence?.method,
       );
-      assert.ok(fix.evidence);
+      assert.ok(fix.evidence, `fix ${index}`);
       const normalized = {
         ...fix,
         evidence: { ...fix.evidence, sha256: digest(source.toString("utf8")) },

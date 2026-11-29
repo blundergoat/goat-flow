@@ -38,6 +38,7 @@ function readReleaseFile(relativePath: string): string | null {
 /**
  * Runs the Node writer's permission migration in process to rewrite one disposable config when needed.
  * Full-install cases below retain staging, validation, hook registration and repeat-install coverage.
+ * It writes the migrated text back only when it changed.
  */
 function runCodexPermissionMigration(root: string) {
   const path = join(root, ".codex/config.toml");

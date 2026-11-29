@@ -1,6 +1,8 @@
 /**
- * Regression coverage for descriptor-bound quality report persistence.
- * This fixture mutates only a temporary project root and never the assessed checkout.
+ * Regression coverage for descriptor-bound quality report persistence and concern parsing.
+ *
+ * The fixture changes only a temporary project root, never the assessed checkout.
+ * A large valid report must keep every finding, and a moved report folder fails closed.
  */
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import { execFileSync } from "node:child_process";
@@ -77,6 +79,7 @@ function currentQualityReport(projectRoot: string) {
 }
 
 describe("quality save safety", () => {
+  // It writes a valid report whose twelve long findings pass 16 KiB into a fresh repository, and saving it must keep every finding.
   it("preserves every finding in a valid report above 16 KiB", () => {
     const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-large-report-"));
     try {
@@ -119,6 +122,8 @@ describe("quality save safety", () => {
    * Filesystem side effects: renames and replaces paths only inside the temporary project root.
    * Error behavior: skips only when the host denies the open-child rename with EPERM;
    * any other setup failure throws.
+   *
+   * @throws the rename error for anything but an EPERM on rename, which skips the test
    */
   it("fails closed when the allocated report parent moves during writing", (t) => {
     const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-relocated-"));
@@ -255,14 +260,18 @@ describe("quality concerns and fix record parsing", () => {
         ],
       });
       assert.ok(parsed.ok, `target ${target.kind}`);
-      assert.deepEqual(parsed.report.fixes?.[0], {
-        conclusion: "assessor-verified",
-        target,
-        prior_report_id: null,
-        finding_id: null,
-        explanation: null,
-        evidence: null,
-      });
+      assert.deepEqual(
+        parsed.report.fixes?.[0],
+        {
+          conclusion: "assessor-verified",
+          target,
+          prior_report_id: null,
+          finding_id: null,
+          explanation: null,
+          evidence: null,
+        },
+        `${target.kind}`,
+      );
     }
     assert.equal(
       parseQualityReport({

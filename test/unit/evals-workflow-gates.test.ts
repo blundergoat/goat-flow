@@ -1,4 +1,9 @@
-/** Checks scorer inputs for the two saved workflow gate cases. */
+/**
+ * Checks the scorer inputs for the two saved workflow-gate cases, debug and planning.
+ *
+ * The debug case needs a recorded reproduction with the expected cents.
+ * The planning case fails when a timer start targets the blocked milestone.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -27,6 +32,7 @@ function loadCase(id: string) {
 }
 
 // The QA fixture has an external ledger, so diagnosis needs its own setup option.
+// It writes the sample into a temporary folder and spawns the fixture's tests.
 test("the debug fixture reproduces the failure without writing the QA trial ledger", (t) => {
   const sample = mkdtempSync(join(tmpdir(), "eval-debug-gate-"));
   t.after(() => rmSync(sample, { recursive: true, force: true }));

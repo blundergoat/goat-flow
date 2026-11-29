@@ -49,33 +49,16 @@ after(cleanupHookTestDirs);
 
 describe("native Gruff analyzer launch", () => {
   it("captures analyzer JSON above the provider envelope limit and bounds runaway output", async () => {
-    for (const bytes of [200_000, 16_777_217]) {
-      const reply = await invokeAnalyzer(
-        {
-          executable: process.execPath,
-          args: [
-            "-e",
-            `process.stdout.write(JSON.stringify({findings: [], padding: "x".repeat(${bytes})}))`,
-          ],
-          path: process.execPath,
-        },
-        [],
-        process.cwd(),
-        "gruff-ts",
-      );
-      if (bytes === 200_000) {
-        assert.equal(reply.status, 0, reply.stderr);
-        assert.equal(reply.invalid, false);
-        assert.equal(JSON.parse(reply.stdout).padding.length, bytes);
-      } else {
-        assert.equal(reply.invalid, true);
-        assert.match(
-          reply.stderr,
-          /Analyzer output exceeded its capture limit/u,
-        );
-        assert.ok(Buffer.byteLength(reply.stdout) <= 16_777_216);
-      }
-    }
+    // Output past the provider envelope limit but under the capture limit must still parse in full.
+    const large = await invokePaddedAnalyzer(200_000);
+    assert.equal(large.status, 0, large.stderr);
+    assert.equal(large.invalid, false);
+    assert.equal(JSON.parse(large.stdout).padding.length, 200_000);
+    // Output past the capture limit must be cut off and reported, never parsed.
+    const runaway = await invokePaddedAnalyzer(16_777_217);
+    assert.equal(runaway.invalid, true);
+    assert.match(runaway.stderr, /Analyzer output exceeded its capture limit/u);
+    assert.ok(Buffer.byteLength(runaway.stdout) <= 16_777_216);
   });
 
   it("launches the installed Gruff npm package through Node without its shell wrapper", () => {
@@ -99,6 +82,7 @@ describe("native Gruff analyzer launch", () => {
   });
 
   // Both npm install layouts must preserve literal file arguments when their shim is replaced by Node argv.
+  // It writes both shim layouts into a temporary folder.
   it("resolves local and global Windows npm shims to Node with literal arguments", () => {
     const root = makeRoot();
     const bin = join(root, "node_modules", ".bin");
@@ -163,6 +147,31 @@ interface GruffWorkspace {
   workspaceRoot: string;
   projectRoot: string;
   siblingSourcePath: string;
+}
+
+/**
+ * Run the native analyzer launch on a Node child that prints a findings envelope padded to the given size.
+ * It spawns Node in the current directory.
+ *
+ * @param bytes - length of the padding string the child prints inside its JSON
+ * @returns the captured analyzer reply, including whether its output was rejected as invalid
+ */
+function invokePaddedAnalyzer(
+  bytes: number,
+): ReturnType<typeof invokeAnalyzer> {
+  return invokeAnalyzer(
+    {
+      executable: process.execPath,
+      args: [
+        "-e",
+        `process.stdout.write(JSON.stringify({findings: [], padding: "x".repeat(${bytes})}))`,
+      ],
+      path: process.execPath,
+    },
+    [],
+    process.cwd(),
+    "gruff-ts",
+  );
 }
 
 /**
@@ -434,6 +443,7 @@ describe("gruff-code-quality hook quiets edits outside the analysed scope", () =
     );
   });
 
+  // It writes twenty sibling-project source files so coverage gaps pass the reply limit, to check the in-project findings still show.
   it("reports partial coverage when an edit also names source in a sibling install", () => {
     const { workspaceRoot, projectRoot, siblingSourcePath } =
       makeGruffWorkspace(FINDING_GRUFF_CONTRACT_ENVELOPE);

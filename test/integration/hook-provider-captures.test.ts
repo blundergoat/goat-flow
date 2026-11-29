@@ -97,8 +97,8 @@ describe("host-specific hook provider captures", () => {
       );
       const receipt = row.capture ?? row.historicalCapture;
       if (!receipt) continue;
-      assert.match(receipt.artifactSha256, /^[a-f0-9]{64}$/u);
-      assert.match(receipt.approvalPacketSha256, /^[a-f0-9]{64}$/u);
+      assert.match(receipt.artifactSha256, /^[a-f0-9]{64}$/u, row.caseId);
+      assert.match(receipt.approvalPacketSha256, /^[a-f0-9]{64}$/u, row.caseId);
       // Rows share one map, so dropping a key would silently stop every row from noticing a change to that file.
       assert.equal(
         Object.keys(receipt.runtimeSha256).length,
@@ -155,17 +155,22 @@ describe("host-specific hook provider captures", () => {
         assert.equal(
           currentHookProviderSupportGate(evidence),
           currentHookProviderSupportGate({ ...evidence, hostCaptures: [] }),
+          `${hook.id} ${provider}`,
         );
         for (const row of evidence.hostCaptures ?? []) {
-          assert.equal(row.provider, provider);
+          const label = `${hook.id} ${provider} ${row.caseId}`;
+          assert.equal(row.provider, provider, label);
           assert.equal(
             row.providerEventName.toLowerCase(),
             hook.event.toLowerCase(),
+            label,
           );
-          if (row.capture) {
-            for (const file of hook.scriptFiles)
-              assert.ok(file in row.capture.runtimeSha256, file);
-          }
+          // A row without a current capture records no runtime hashes, so it has no files to check.
+          const runtime = row.capture?.runtimeSha256;
+          const unhashedFiles = runtime
+            ? hook.scriptFiles.filter((file) => !(file in runtime))
+            : [];
+          assert.deepEqual(unhashedFiles, [], label);
         }
       }
     }

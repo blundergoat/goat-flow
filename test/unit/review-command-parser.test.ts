@@ -590,7 +590,10 @@ describe("review CLI metadata boundaries", () => {
     const root = createReviewedProject(test);
     const compact = cleanReview(root);
     // Both presentations share the map contract, including the legitimate no-entry state.
-    for (const report of [compact, fullCleanReview(compact)]) {
+    for (const [form, report] of [
+      ["compact", compact],
+      ["full", fullCleanReview(compact)],
+    ] as const) {
       const omitted = reviewCli(root, ["review", "validate"], report);
       assert.equal(omitted.status, 0, omitted.stdout + omitted.stderr);
       const empty = reviewCli(
@@ -601,7 +604,7 @@ describe("review CLI metadata boundaries", () => {
           "Refuter outcomes": "{}",
         }),
       );
-      assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+      assert.equal(empty.status, 0, `${form}: ${empty.stdout + empty.stderr}`);
       // Null explicitly supplies the wrong JSON type; it cannot stand in for an omitted optional map.
       for (const field of ["Gate findings", "Refuter outcomes"]) {
         const result = reviewCli(
@@ -609,10 +612,14 @@ describe("review CLI metadata boundaries", () => {
           ["review", "validate"],
           withIntegrityFields(report, { [field]: "null" }),
         );
-        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.equal(
+          result.status,
+          1,
+          `${form} ${field}: ${result.stdout + result.stderr}`,
+        );
         assert.ok(
           result.stdout.includes(field + " must be an object"),
-          result.stdout,
+          `${form} ${field}: ${result.stdout}`,
         );
       }
     }

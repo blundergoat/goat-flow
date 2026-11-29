@@ -263,96 +263,67 @@ describe("dashboard terminal launch flow", () => {
     );
   });
 
-  it("detects Codex workspace trust prompt from captured PTY bytes (CUP layout)", () => {
+  // One test per captured terminal sample: a trust prompt reads as awaiting input, running output does not.
+  for (const [name, fixtureName, isAwaiting] of [
     // Codex lays each word out with `ESC[r;cH` (CUP) instead of CHA, and never
     // emits an inter-line `\r\n`. Without the CUP→newline normalisation the
     // numbered-choices regex never sees a newline between `1.` and `2.`.
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("codex-startup.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), true);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    [
+      "detects Codex workspace trust prompt from captured PTY bytes (CUP layout)",
+      "codex-startup.txt",
       true,
-    );
-  });
-
-  it("detects Copilot workspace trust prompt from captured PTY bytes (boxed layout)", () => {
+    ],
     // Copilot renders the prompt inside a `│ ... │` border. Without the
     // box-drawing strip the numbered-choices regex never sees `\n\s*1.`.
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("copilot-startup.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), true);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    [
+      "detects Copilot workspace trust prompt from captured PTY bytes (boxed layout)",
+      "copilot-startup.txt",
       true,
-    );
-  });
-
-  it("detects Gemini workspace trust prompt from captured PTY bytes (● bullet + box)", () => {
+    ],
     // Gemini uses `●` as the selection bullet (not `❯`) and wraps the menu in
     // a `│ ... │` border. The fix extends the bullet class and strips box.
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("gemini-startup.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), true);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    [
+      "detects Gemini workspace trust prompt from captured PTY bytes (● bullet + box)",
+      "gemini-startup.txt",
       true,
-    );
-  });
-
-  it("does NOT false-fire on captured running output from Claude Code", () => {
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("claude-running.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), false);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    ],
+    [
+      "does NOT false-fire on captured running output from Claude Code",
+      "claude-running.txt",
       false,
-    );
-  });
-
-  it("does NOT false-fire on captured running output from Codex", () => {
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("codex-running.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), false);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    ],
+    [
+      "does NOT false-fire on captured running output from Codex",
+      "codex-running.txt",
       false,
-    );
-  });
-
-  it("does NOT false-fire on captured running output from Copilot", () => {
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("copilot-running.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), false);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    ],
+    [
+      "does NOT false-fire on captured running output from Copilot",
+      "copilot-running.txt",
       false,
-    );
-  });
-
-  it("does NOT false-fire on captured running output from Gemini", () => {
-    const helpers = loadHelpers(
-      async () => ({ json: async () => ({}) }) as Response,
-    );
-    const bytes = loadFixture("gemini-running.txt");
-    assert.equal(helpers.dashboardOutputLooksAwaitingInput(bytes), false);
-    assert.equal(
-      helpers.dashboardNextAwaitingInputState(false, "", bytes),
+    ],
+    [
+      "does NOT false-fire on captured running output from Gemini",
+      "gemini-running.txt",
       false,
-    );
-  });
+    ],
+  ] as const) {
+    // Each row is one agent's captured terminal bytes: a trust prompt must read as awaiting input, and running output must not.
+    it(name, () => {
+      const helpers = loadHelpers(
+        async () => ({ json: async () => ({}) }) as Response,
+      );
+      const bytes = loadFixture(fixtureName);
+      assert.equal(
+        helpers.dashboardOutputLooksAwaitingInput(bytes),
+        isAwaiting,
+      );
+      assert.equal(
+        helpers.dashboardNextAwaitingInputState(false, "", bytes),
+        isAwaiting,
+      );
+    });
+  }
 
   it("keeps awaiting state across Claude Code's lone-bullet spinner frame", () => {
     // Live investigation (browser console, 2026-05-21) traced the milestone badge

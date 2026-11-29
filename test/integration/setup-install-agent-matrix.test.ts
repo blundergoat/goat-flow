@@ -786,19 +786,21 @@ describe("cross-agent install smoke matrix", () => {
           1,
           `${agentProfile.id} ${fixture.state} must retain the policy registration even when off`,
         );
-        // A conflicting saved state must preserve all destination bytes instead of partially refreshing the user's setup.
-        if (fixture.expectedResult === "blocked-conflict") {
-          assert.deepEqual(
-            expectedWritePaths,
-            [],
-            `${agentProfile.id} ${fixture.state} writes despite a blocked conflict`,
-          );
-          assert.equal(
-            fixture.expectedManagedFiles,
-            "preserved-local",
-            `${agentProfile.id} ${fixture.state} does not preserve local managed files`,
-          );
-        }
+      }
+      // A conflicting saved state must preserve all destination bytes instead of partially refreshing the user's setup.
+      for (const fixture of MANAGED_HOOK_DESIRED_STATE_FIXTURES.filter(
+        (candidate) => candidate.expectedResult === "blocked-conflict",
+      )) {
+        assert.deepEqual(
+          expectedManagedHookWritePaths(fixture, agentProfile),
+          [],
+          `${agentProfile.id} ${fixture.state} writes despite a blocked conflict`,
+        );
+        assert.equal(
+          fixture.expectedManagedFiles,
+          "preserved-local",
+          `${agentProfile.id} ${fixture.state} does not preserve local managed files`,
+        );
       }
     }
   });

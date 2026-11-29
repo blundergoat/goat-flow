@@ -66,6 +66,8 @@ function restoreRuntimeFs(): void {
 /**
  * Force the initial flush and one selected cleanup operation to fail in-process.
  * Error behavior: the injected built-in throws EIO only at the named fixture stages.
+ *
+ * @throws never; the functions it installs throw an EIO Error at the named fault stage
  */
 function injectRejectedAllocationCleanupFault(
   fault: RejectedAllocationCleanupFault,
@@ -151,6 +153,8 @@ function runRedact(
  * Create a directory symlink or skip only when Windows forbids the fixture.
  *
  * Error behavior: throws unexpected filesystem errors; an EPERM skips the fixture.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 function symlinkDirectoryOrSkip(
   testContext: TestContext,

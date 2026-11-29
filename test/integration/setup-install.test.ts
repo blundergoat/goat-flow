@@ -136,7 +136,10 @@ function withGruffBinaryOverride(config: string, binaryPath: string): string {
   return next;
 }
 
-/** Run the actual permission transform without spawning an otherwise unrelated install. */
+/**
+ * Run the actual permission transform without spawning an otherwise unrelated install.
+ * It writes the transformed settings back only when they changed.
+ */
 function runClaudePermissionMigration(targetPath: string) {
   const before = readFileSync(targetPath, "utf8");
   const messages: string[] = [];

@@ -1,4 +1,9 @@
-/** Child-only process controls; the developer shell keeps its normal environment. */
+/**
+ * Process controls for child processes only; the developer's shell keeps its normal environment.
+ *
+ * Fixtures use them to give a child an explicit PATH and a preload journal.
+ * A test can then prove exactly which programs a consumer was allowed to launch.
+ */
 import {
   constants,
   accessSync,
@@ -16,7 +21,11 @@ import {
 } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** Find an executable without invoking a shell or accepting a PATH fallback. */
+/**
+ * Find an executable without invoking a shell or accepting a PATH fallback.
+ *
+ * @throws {Error} when no admitted location holds an executable with that name
+ */
 export function resolveExecutable(
   command: string,
   environment = process.env,
@@ -51,6 +60,8 @@ export function resolveExecutable(
  * Only Node, Git, native cleanup/provider tools and declared analyzers are admitted.
  * Antigravity fixtures explicitly opt into the shell their provider starts.
  * This observes Node child-process APIs, not subprocesses inside native tools or workers.
+ *
+ * @throws {Error} when a declared analyzer path is not absolute or a required executable is not found
  */
 export function restrictedConsumerEnvironment(
   directory: string,

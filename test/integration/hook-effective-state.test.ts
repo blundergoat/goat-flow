@@ -355,16 +355,18 @@ describe("effective hook state", () => {
     });
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
-      for (const [evidence, expected] of [
-        [denyCodexEvidence, "provider-capture-stale"],
+      // Every Codex capture stays stale in both years, so advancing the clock alone never restores support.
+      for (const [hookId, evidence, expected] of [
+        ["deny-dangerous", denyCodexEvidence, "provider-capture-stale"],
         [
+          "deny-git-mutations",
           getHookSpec("deny-git-mutations")?.providerEvidence?.codex,
           "provider-capture-stale",
         ],
-        [gruffCodexEvidence, "provider-capture-stale"],
-        [postTurnCodexEvidence, "provider-capture-stale"],
+        ["gruff-code-quality", gruffCodexEvidence, "provider-capture-stale"],
+        ["post-turn-safety", postTurnCodexEvidence, "provider-capture-stale"],
       ] as const) {
-        assert.ok(evidence);
+        assert.ok(evidence, `${hookId} at ${now}`);
         assert.equal(
           currentHookProviderSupportGate(evidence),
           expected,

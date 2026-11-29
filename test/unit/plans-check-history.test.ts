@@ -1,6 +1,8 @@
 /**
- * Registered history contracts through real project files and the CLI.
- * Synthetic timestamps isolate provenance and scope behavior; fixtures are never forecasting evidence.
+ * Tests the registered forecast-history contracts through real project files and the CLI.
+ *
+ * Synthetic timestamps isolate provenance and scope behaviour; these fixtures are never forecasting evidence.
+ * Run it after changing how `plans check` discovers or selects earlier milestones for forecasting.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -93,7 +95,11 @@ describe("plans check: bounded project history", () => {
     }
   });
 
-  /** Writes file and directory links that exercise separate containment checks; EPERM skips setup, and any other link error throws. */
+  /**
+   * Writes file and directory links that exercise separate containment checks; EPERM skips setup, and any other link error throws.
+   *
+   * @throws the symlink error for anything but EPERM, which skips the test
+   */
   it("excludes directory and milestone symlinks, including a selected plan that escapes", (t) => {
     const root = mkdtempSync(join(tmpdir(), "goat-flow-history-links-"));
     try {
@@ -352,6 +358,8 @@ describe("plans check: registered history selection", () => {
   /**
    * Writes links proving matching frozen bytes outside the plan cannot enter through a linked evaluation directory or registration file.
    * EPERM skips the symlink setup, and any other link error throws.
+   *
+   * @throws the symlink error for anything but EPERM, which skips the test
    */
   it("keeps symlinked registrations diagnostic-only", (t) => {
     const root = mkdtempSync(

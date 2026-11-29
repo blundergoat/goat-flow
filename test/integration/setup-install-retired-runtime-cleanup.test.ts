@@ -1,4 +1,9 @@
-/** Exercise retirement against saved release bytes, real files and preserved user choices. */
+/**
+ * Exercises runtime-file retirement against saved release bytes, real files and the user's preserved choices.
+ *
+ * Only copies that match the stored release bytes are removed; edited, unclassified or still-registered files are kept and reported.
+ * A runtime customization that a provider still registers waits for the user's migration consent.
+ */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -46,12 +51,16 @@ import {
 const ENTRY = ".goat-flow/hooks/deny-dangerous.sh";
 const LIBRARY = ".goat-flow/hooks/deny-dangerous/guard-runtime.sh";
 
+/** Writes the bytes to a project-relative path, creating its parent folders. */
 function write(project: string, path: string, bytes: string | Buffer): void {
   mkdirSync(dirname(join(project, path)), { recursive: true });
   writeFileSync(join(project, path), bytes);
 }
 
-/** Tagged bytes establish the old package identity rather than guessing a historical script. */
+/**
+ * Tagged bytes establish the old package identity rather than guessing a historical script.
+ * It spawns `git show` to read the bytes from the release tag.
+ */
 function released(path: string): Buffer {
   const result = spawnSync("git", ["show", `v1.18.0:workflow/hooks/${path}`], {
     cwd: PROJECT_ROOT,
@@ -60,6 +69,10 @@ function released(path: string): Buffer {
   return result.stdout;
 }
 
+/**
+ * Create a project holding the 1.18.0 Bash guard files and an install-state record in the v2 schema that vouches for their hashes, and return the
+ * expected hashes read back.
+ */
 function fixture() {
   const project = makeTempProject();
   write(project, ENTRY, released("deny-dangerous.sh"));
@@ -440,6 +453,7 @@ function expectedPendingCleanup(
 
 /**
  * Install each provider in one order and check every step's exit, pending notice, retired files and backup.
+ * Pending paths are sorted, so the comparison is stable.
  *
  * @returns the upgraded project and the retired runtime paths still on disk after the last install; empty means cleanup finished
  */

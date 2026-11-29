@@ -81,6 +81,40 @@ function runStatus(projectPath: string, format: "json" | "text" | "markdown") {
   }
 }
 
+/**
+ * Save a config version, or no version for null, then run the status command in process and return what it wrote.
+ * It writes `.goat-flow/config.yaml` and the status output file in the project.
+ *
+ * @param projectPath - temporary project whose `.goat-flow` directory already exists
+ * @param version - version scalar to save, or null for a config without one
+ * @param format - status output format to request
+ * @returns the text the status command wrote to its output file
+ */
+async function savedStatus(
+  projectPath: string,
+  version: string | null,
+  format: "json" | "text" | "markdown",
+): Promise<string> {
+  writeFileSync(
+    join(projectPath, ".goat-flow/config.yaml"),
+    version === null
+      ? "# no version\n"
+      : `version: "${version}" # keep the whole scalar\n`,
+  );
+  const outputPath = join(projectPath, "status-output.txt");
+  await dispatchCommand(
+    parseCLIArgs([
+      "status",
+      projectPath,
+      "--format",
+      format,
+      "--output",
+      outputPath,
+    ]),
+  );
+  return readFileSync(outputPath, "utf8");
+}
+
 /** Parse status JSON and require the managed evidence envelope. */
 function readEvidence(projectPath: string): ManagedInstallEvidenceReport {
   const result = runStatus(projectPath, "json");
@@ -163,71 +197,60 @@ describe("managed install status evidence", () => {
   /**
    * Fixture purpose: distinguish complete saved scalars and absent versions from the CLI version in all formats.
    * Run every format through the real dispatcher; one version also proves identical public CLI output.
+   * It writes the saved config into the temporary project.
    */
   it("distinguishes complete project and CLI versions in JSON, text and Markdown", async () => {
     const projectPath = makeTempProject();
     mkdirSync(join(projectPath, ".goat-flow"));
     const [major, minor, patch] = AUDIT_VERSION.split(".").map(Number);
-    for (const version of [
-      "0.0.0",
-      AUDIT_VERSION,
+    // Versions that cannot be refreshed by this CLI: newer, pre-release, or not a release at all.
+    const blockedVersions = [
       `${major}.${minor}.${patch + 1}`,
       `${AUDIT_VERSION}-rc.1`,
       "not-a-release",
-      null,
-    ]) {
-      writeFileSync(
-        join(projectPath, ".goat-flow/config.yaml"),
-        version === null
-          ? "# no version\n"
-          : `version: "${version}" # keep the whole scalar\n`,
+    ];
+    const versions = ["0.0.0", AUDIT_VERSION, ...blockedVersions, null];
+    // JSON keeps the saved scalar whole and always reports the running CLI version.
+    for (const version of versions) {
+      const report = JSON.parse(
+        await savedStatus(projectPath, version, "json"),
       );
-      for (const format of ["json", "text", "markdown"] as const) {
-        const outputPath = join(projectPath, "status-output.txt");
-        await dispatchCommand(
-          parseCLIArgs([
-            "status",
-            projectPath,
-            "--format",
-            format,
-            "--output",
-            outputPath,
-          ]),
-        );
-        const output = readFileSync(outputPath, "utf8");
-        if (version === "0.0.0") {
-          const cli = runStatus(projectPath, format);
-          assert.equal(cli.status, 0, cli.stderr);
-          assert.equal(cli.stdout, output);
-        }
-        if (format === "json") {
-          const report = JSON.parse(output);
-          assert.equal(report.version, AUDIT_VERSION);
-          assert.equal(report.projectVersion, version);
-          if (
-            version !== null &&
-            version !== "0.0.0" &&
-            version !== AUDIT_VERSION
-          ) {
-            assert.equal(report.state, "error");
-            assert.equal(report.action, "none");
-            assert.match(report.details, /CLI|review.*version/iu);
-          }
-          continue;
-        }
+      assert.equal(report.version, AUDIT_VERSION, `${version}`);
+      assert.equal(report.projectVersion, version, `${version}`);
+    }
+    // A version this CLI cannot refresh is an error with no install action.
+    for (const version of blockedVersions) {
+      const report = JSON.parse(
+        await savedStatus(projectPath, version, "json"),
+      );
+      assert.equal(report.state, "error", version);
+      assert.equal(report.action, "none", version);
+      assert.match(report.details, /CLI|review.*version/iu, version);
+    }
+    // Text and Markdown name both versions, or say the project recorded none.
+    for (const version of versions) {
+      // Markdown wraps each label in bold; text prints it plain.
+      for (const format of ["text", "markdown"] as const) {
+        const output = await savedStatus(projectPath, version, format);
+        const bold = format === "markdown" ? "**" : "";
         assert.ok(
           output.includes(
-            `Project version:${format === "markdown" ? "**" : ""} ${version ?? "not recorded"}`,
+            `Project version:${bold} ${version ?? "not recorded"}`,
           ),
-          output,
+          `${version} ${format}: ${output}`,
         );
         assert.ok(
-          output.includes(
-            `CLI version:${format === "markdown" ? "**" : ""} ${AUDIT_VERSION}`,
-          ),
-          output,
+          output.includes(`CLI version:${bold} ${AUDIT_VERSION}`),
+          `${version} ${format}: ${output}`,
         );
       }
+    }
+    // The public CLI prints exactly what the in-process dispatcher wrote, in every format.
+    for (const format of ["json", "text", "markdown"] as const) {
+      const output = await savedStatus(projectPath, "0.0.0", format);
+      const cli = runStatus(projectPath, format);
+      assert.equal(cli.status, 0, `${format}: ${cli.stderr}`);
+      assert.equal(cli.stdout, output, format);
     }
   });
 

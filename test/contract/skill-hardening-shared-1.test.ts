@@ -519,7 +519,12 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
       /explicit goal and scope continue without waiting/u,
     );
     assert.doesNotMatch(debugDocumentation, /I1 -->\|"BLOCKING GATE"\| I2/u);
-    assert.match(debugDocumentation, /S0 -->\|"Existing fix"\| D4/u);
+    // Verifying a fix that is already applied is documented as goat-qa's job, so the diagram has no intake edge into D4.
+    assert.doesNotMatch(debugDocumentation, /S0 -->\|"Existing fix"\| D4/u);
+    assert.match(
+      debugDocumentation,
+      /verify a fix that is already applied goes to `\/goat-qa`/u,
+    );
     assert.match(debugDocumentation, /D3 -->\|"BLOCKING GATE"\| Implement/u);
     assert.match(debugDocumentation, /Implement --> D4/u);
     assert.match(

@@ -388,7 +388,7 @@ describe("hooks runtime evidence", () => {
     );
   });
 
-  // M17 shipped a parser that returned a scenario when the flag was absent; the batch must not reintroduce a default.
+  // Omitting --scenario stays an error beside other verify flags; a default group would run proof the user never chose.
   it("keeps the batch selection opt-in when --scenario is omitted", () => {
     assert.throws(
       () =>
@@ -814,8 +814,8 @@ describe("hooks runtime evidence", () => {
     });
   }
 
-  // An explicit untrusted-target choice suppresses checkout code execution and records no pass.
-  it("skips target hook execution when the user marks the checkout untrusted", () => {
+  // Without the trusted-target choice the checkout's code is never executed and no pass is recorded.
+  it("skips target hook execution when the checkout is not marked trusted", () => {
     let executionCount = 0;
     let evidenceRecordCount = 0;
     const report = verifyManagedDenyHook(

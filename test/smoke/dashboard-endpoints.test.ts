@@ -289,6 +289,7 @@ describe("terminal manager", () => {
   });
 
   // Fixture purpose: covers PATH lookup without runner execution; the mock throws if anything but lookup runs.
+  // @throws never; the stub throws an Error if anything other than the path lookup runs, which fails the test
   it("resolves POSIX runner paths without executing the runner binary", () => {
     // Windows uses a different runner lookup; this scenario checks the POSIX command only.
     if (process.platform === "win32") return;

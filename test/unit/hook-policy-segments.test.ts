@@ -1,4 +1,9 @@
-/** Native segment and context parsing preserves the frozen command boundaries. */
+/**
+ * Native segment and context parsing keeps the frozen command boundaries the policy hooks rely on.
+ *
+ * They cover how Bash, PowerShell and cmd command lists split into segments, and when unresolved syntax is refused rather than guessed.
+ * Run it after changing command splitting or how a directory change is tracked between segments.
+ */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -882,6 +887,7 @@ const directoryContextCases = [
 ] as const;
 
 describe("tracked Git segment context", () => {
+  // It writes a temporary folder with spaces, a child folder and a plain file, so each directory-tracking case resolves against real paths.
   it("tracks literal directories and preserves uncertainty for dynamic, backgrounded or missing destinations", (t) => {
     const root = mkdtempSync(join(tmpdir(), "goat-git-segment with spaces-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));

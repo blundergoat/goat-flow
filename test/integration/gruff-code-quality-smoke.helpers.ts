@@ -136,6 +136,7 @@ function nodeAnalyzerSource(program: string): string {
  * Programs live outside analyzed projects, so installing a mock creates no source edits.
  * Native fixtures use Node with its absolute program path; restricted proof
  * never admits the shim. Payload logic and timeouts live entirely in Node.
+ * It writes both files and creates the binary's folder.
  */
 function writeNodeAnalyzer(binary: string, program: string): void {
   mkdirSync(dirname(binary), { recursive: true });
@@ -151,7 +152,11 @@ function writeNodeAnalyzer(binary: string, program: string): void {
   chmodSync(binary, 0o755);
 }
 
-/** Resolve a declared analyzer for native Node fixtures without its POSIX adapter. */
+/**
+ * Resolve a declared analyzer for native Node fixtures without its POSIX adapter.
+ *
+ * @throws {Error} when the analyzer was not declared for this fixture
+ */
 export function fixtureAnalyzerInvocation(binary: string) {
   const program = analyzerPrograms.get(binary);
   if (!program) throw new Error(`fixture analyzer not declared: ${binary}`);
@@ -866,6 +871,7 @@ process.exit(${behavior.exitStatus ?? 0});
  * @param root - test root holding gruff-invocations.log
  * @returns analysed file paths in invocation order; a missing log file is the
  *   no-invocations fallback (empty list) while any other read error throws
+ * @throws the read error for anything but a missing log
  */
 export function readInvocations(root: string): string[] {
   try {
@@ -887,6 +893,7 @@ export function readInvocations(root: string): string[] {
  * @param root - test root holding gruff-args.log
  * @returns one argv string per invocation; a missing log file is the
  *   no-invocations fallback (empty list) while any other read error throws
+ * @throws the read error for anything but a missing log
  */
 export function readArgumentInvocations(root: string): string[] {
   try {

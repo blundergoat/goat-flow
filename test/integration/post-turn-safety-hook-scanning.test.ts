@@ -86,8 +86,10 @@ function nonUtf8NameTestOptions(): { skip: string | false } {
 }
 
 describe("post-turn-safety hook: git states and batched scanning", () => {
-  it("scans raw added content when a textconv driver hides the secret", () => {
-    for (const staged of [false, true]) {
+  // One test per index state, so a failure says whether the secret was staged.
+  for (const staged of [false, true]) {
+    // It writes a committed file whose textconv driver shows only safe text, then adds a secret to it, staged or not.
+    it(`scans raw added content when a textconv driver hides the secret (${staged ? "staged" : "unstaged"})`, () => {
       withTempRepo((root) => {
         writeFile(root, ".gitattributes", "settings.env diff=hidden\n");
         writeFile(root, "settings.env", "safe=1\n");
@@ -101,8 +103,8 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
         if (staged) runGit(root, ["add", "settings.env"]);
         assertHookBlocks(root, /API token in settings\.env/u);
       });
-    }
-  });
+    });
+  }
 
   it(
     "scans a regular file replacing a tracked symlink",
@@ -289,49 +291,45 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
   });
 
   // Fixture: writes untracked paths the scanner cannot read.
-  // Reporting them as clean would tell a user their tree was checked when it was not.
-  it("reports unscannable untracked paths as incomplete", () => {
-    const fixtures = [
-      {
-        path: "binary.dat",
-        content: Buffer.from([0, 1, 2]),
-      },
-      {
-        path: "large.txt",
-        content: `${"a".repeat(1024 * 1024 + 1)}\n${TEST_AWS_ACCESS_KEY}\n`,
-      },
-    ];
-    // Each excluded path must block independently instead of borrowing the other's result.
-    for (const fixture of fixtures) {
-      withTempRepo((root) => {
-        writeFile(root, fixture.path, fixture.content);
-        assertIncompleteScan(root);
-        if (fixture.path === "large.txt") {
-          const first = runHook(
-            root,
-            {},
-            buildStopPayload("large-file", false),
-          );
-          const repeated = runHook(
-            root,
-            {},
-            buildStopPayload("large-file", true),
-          );
-          for (const result of [first, repeated]) {
-            assert.equal(result.status, 2, result.stderr);
-            assert.match(
-              result.stderr,
-              /large\.txt \(\d+ bytes; limit 1048576;/u,
-            );
-            assert.match(
-              result.stderr,
-              /review the file and raise GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES if appropriate/u,
-            );
-            assert.doesNotMatch(result.stderr, /ending repeated Stop/u);
-          }
-        }
-      });
-    }
+  // Reporting them as clean would tell a user their tree was checked when it was not; each path blocks on its own.
+  it("reports an unscannable untracked binary file as incomplete", () => {
+    withTempRepo((root) => {
+      writeFile(root, "binary.dat", Buffer.from([0, 1, 2]));
+      assertIncompleteScan(root);
+    });
+  });
+
+  // Fixture: writes one untracked text file just past the 1 MiB scan limit, with a key after the limit.
+  // The first and the repeated Stop must both name the limit and how to raise it, without ending the repeat.
+  it("reports an oversized untracked file as incomplete and names its size limit on every Stop", () => {
+    withTempRepo((root) => {
+      writeFile(
+        root,
+        "large.txt",
+        `${"a".repeat(1024 * 1024 + 1)}\n${TEST_AWS_ACCESS_KEY}\n`,
+      );
+      assertIncompleteScan(root);
+      const first = runHook(root, {}, buildStopPayload("large-file", false));
+      const repeated = runHook(root, {}, buildStopPayload("large-file", true));
+      // The repeated Stop must give the same advice as the first, without ending the repeat.
+      for (const [stop, result] of [
+        ["first", first],
+        ["repeated", repeated],
+      ] as const) {
+        assert.equal(result.status, 2, `${stop}: ${result.stderr}`);
+        assert.match(
+          result.stderr,
+          /large\.txt \(\d+ bytes; limit 1048576;/u,
+          stop,
+        );
+        assert.match(
+          result.stderr,
+          /review the file and raise GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES if appropriate/u,
+          stop,
+        );
+        assert.doesNotMatch(result.stderr, /ending repeated Stop/u, stop);
+      }
+    });
   });
 
   it("allows rename and delete-only changes without content findings", () => {

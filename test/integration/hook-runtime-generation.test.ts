@@ -1,4 +1,9 @@
-/** Real filesystem fixtures protect shipped generation, mirror drift and fail-closed checks. */
+/**
+ * Real filesystem fixtures protect hook runtime generation, mirror drift checks and their fail-closed refusals.
+ *
+ * They cover what a maintainer sees from `node scripts/generate-hook-runtime.mjs --write` or `--check` after editing a hook source.
+ * Generation must never write partial output when a source, mirror or compiler version is wrong.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -18,6 +23,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { generateHookRuntime } from "../../scripts/generate-hook-runtime.mjs";
 
+/** Create a temporary project with only the package metadata generation reads, removed when the test ends. */
 function fixture(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), "goat-hook-generation-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -35,6 +41,7 @@ function fixture(t: TestContext): string {
   return root;
 }
 
+/** Writes one hook source that imports a nested module, plus one hand-maintained workflow hook, into the temporary project. */
 function addSources(root: string): void {
   mkdirSync(join(root, "src/hooks/nested"), { recursive: true });
   writeFileSync(
@@ -52,6 +59,8 @@ function addSources(root: string): void {
   );
 }
 
+// It writes each shorthand class, in a literal and in both RegExp constructor forms, as hook source; generation must stop before any output is
+// written.
 test("generation rejects shorthand pattern classes but preserves explicit ASCII and literal backslashes", (t) => {
   for (const pattern of [
     String.raw`/\s+/u`,
@@ -136,8 +145,9 @@ test("check refuses byte drift, missing mirrors, version drift and orphan module
     assert.throws(
       () => generateHookRuntime(root, "--check"),
       /Hook runtime is stale/u,
+      `${path}`,
     );
-    assert.equal(readFileSync(path, "utf8"), "stale output\n");
+    assert.equal(readFileSync(path, "utf8"), "stale output\n", `${path}`);
     generateHookRuntime(root, "--write");
   }
   unlinkSync(mirror);
@@ -164,8 +174,9 @@ test("check refuses byte drift, missing mirrors, version drift and orphan module
     assert.throws(
       () => generateHookRuntime(root, mode),
       /Orphan installed hook/u,
+      `${mode}`,
     );
-    assert.equal(readFileSync(orphan, "utf8"), "orphan runtime\n");
+    assert.equal(readFileSync(orphan, "utf8"), "orphan runtime\n", `${mode}`);
   }
 });
 

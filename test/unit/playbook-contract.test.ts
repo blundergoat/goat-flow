@@ -617,8 +617,8 @@ describe("skill playbook safety and evidence contracts", () => {
       /\bnpx\s+playwright\s+--version\b/u,
       playbookPath,
     );
-    assert.match(content, /Current CLI 3\.0/u, playbookPath);
-    assert.match(content, /Legacy CLI 0\.12/u, playbookPath);
+    assert.match(content, /Python-stdin harness/u, playbookPath);
+    assert.match(content, /Legacy commands/u, playbookPath);
     assert.match(content, /capture_screenshot\(\)/u, playbookPath);
   };
 

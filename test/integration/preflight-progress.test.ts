@@ -184,6 +184,7 @@ function runPreflightRunnerFixture(
  *
  * @param processId - fixture PID; zero or absent is never registered by these tests
  * @returns true while the process exists; false after cleanup removes it
+ * @throws the process check error for anything but ESRCH, which means the process is gone
  */
 function fixtureProcessIsAlive(processId: number): boolean {
   try {

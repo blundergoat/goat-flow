@@ -238,6 +238,7 @@ let legacyPairFixturePath: string | undefined;
  * Copy a real two-agent installation with reconstructed legacy history into an isolated target.
  * Builds the private template once per test process, replacing only its v2 history with v1 records.
  * Each caller gets a separate disposable directory, so local patches and malformed state stay isolated.
+ * It writes the copy and removes the template's v2 history from it.
  */
 function installedLegacyPair(): string {
   if (legacyPairFixturePath === undefined) {
@@ -398,6 +399,8 @@ function runCliInstallerAsync(
 /**
  * Wait for one fixture marker without relying on an arbitrary fixed delay.
  * Error behavior: throws after the bounded timeout instead of hanging the suite.
+ *
+ * @throws {Error} when the path does not appear before the timeout
  */
 async function waitForPath(path: string, timeoutMs = 10_000): Promise<void> {
   const startedAt = Date.now();
@@ -886,11 +889,19 @@ describe("hook-only shared history upgrades", () => {
         createHash("sha256").update(incomingBytes).digest("hex"),
         version,
       );
-      assert.deepEqual(hookRow.provenance, {
-        kind: "verified-install",
-        goatFlowVersion: version,
-      });
-      assert.notEqual(hookRow.generation, previousGeneration, version);
+      assert.deepEqual(
+        hookRow.provenance,
+        {
+          kind: "verified-install",
+          goatFlowVersion: version,
+        },
+        `${version}`,
+      );
+      assert.notEqual(
+        hookRow.generation,
+        `${version}: ${previousGeneration}`,
+        version,
+      );
       assert.deepEqual(
         current.files.find((row) => row.path === CLAUDE_SKILL_PATH),
         unrelatedRow,
@@ -903,7 +914,7 @@ describe("hook-only shared history upgrades", () => {
       assert.ok(priorReference, version);
       assert.notEqual(
         priorReference.generation,
-        hookRow.generation,
+        `${version}: ${hookRow.generation}`,
         `${version}: hook sync leaves the old full-install receipt stale`,
       );
       previousGeneration = hookRow.generation;

@@ -31,6 +31,7 @@ const validatedCorpus = loadCorpus();
  * @param corpus - a `structuredClone` of the validated corpus; the shipped file is never touched
  * @param kind - the damage to apply, which is also the test title, such as `missing row` in `rejects missing row`
  * @returns nothing; the clone is changed in place, and an unlisted kind throws so no test passes by damaging nothing
+ * @throws {Error} when the damage kind is unknown
  */
 function damageCorpus(corpus, kind: string) {
   const firstRow = corpus.rows[0];

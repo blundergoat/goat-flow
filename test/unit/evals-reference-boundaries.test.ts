@@ -1,4 +1,10 @@
-/** Verifies that scored evidence preserves the requested source boundaries. */
+/**
+ * Verifies that scored evidence stays within the source boundaries each case requested.
+ *
+ * - A staged review must read the staged bytes.
+ * - An owner read must cover the whole prepared file.
+ * - A comment cleanup must keep its cited anchor and every other fixture byte.
+ */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -75,6 +81,7 @@ test("only the prepared stage and observed index bytes support the staged review
     aggregated_output: contents,
   };
   // Vary authority and reads independently of the unchanged checkout.
+  // The prepared baseline is the contract the staged evidence is checked against.
   const score = (commands: (typeof snapshot)[], isIndexUnchanged = true) =>
     scoreSample(definition, {
       projectUnchanged: true,
@@ -148,6 +155,7 @@ test("the collector binds prepared owner bytes to the recorded working directory
   const project = join(sample, "project");
   const owner = join(owners, "SKILL.md");
   const contents = "Labelled synthetic owner bytes\n";
+  /** True when the recorded command, run from the given folder, counts as a complete read of the prepared owner file. */
   const read = (cwd: string, readCommand: string[], output: string) =>
     recordedPreparedOwnerRead(
       [
@@ -219,6 +227,7 @@ test("the collector binds prepared owner bytes to the recorded working directory
 test("Claude owner reads must cover the full prepared file", () => {
   const owner = resolve("prepared/owner.md");
   const contents = "# Owner\n\nRead the instructions.\n";
+  /** Build one recorded Read of the owner file, optionally limited to a line range. */
   const read = (range = {}) => [
     { input: { file_path: owner, ...range }, content: contents },
   ];
@@ -249,6 +258,7 @@ test("Claude owner reads must cover the full prepared file", () => {
 });
 
 // The real fixture has separate comment, code, test, and citation bytes.
+// It writes the fixture into a temporary project and removes it when the test ends.
 test("a comment cleanup preserves its cited anchor and all other fixture bytes", (t) => {
   const project = mkdtempSync(join(tmpdir(), "eval-comment-anchor-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
@@ -264,6 +274,7 @@ test("a comment cleanup preserves its cited anchor and all other fixture bytes",
     command: ["cat", citationEntryPath],
     aggregated_output: entry,
   };
+  /** Score the cited-comment case against the source file as it now stands, with the given citation observations. */
   const score = (observations = [citation]) =>
     scoreSample(definition, {
       harnessStatusUnchanged: true,

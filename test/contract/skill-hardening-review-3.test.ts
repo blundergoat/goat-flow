@@ -527,7 +527,7 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
     for (const skillName of ["goat-review", "goat-clarity"]) {
       assertForEachTarget(canonicalSkillPaths(skillName), (skillPath) => {
         const skill = readProjectFile(skillPath);
-        assert.match(skill, /Use when /iu, skillPath);
+        assert.match(skill, /Use when /iu, `${skillName}: ${skillPath}`);
       });
     }
   });

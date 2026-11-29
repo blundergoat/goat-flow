@@ -1,5 +1,8 @@
 /**
  * Unit tests for local path validation and symlink escape protection.
+ *
+ * System roots, and links that resolve into them, are refused for projects and terminals, while passive browsing stays permissive.
+ * Writes resolve only under the selected project.
  */
 import { describe, it } from "node:test";
 import type { TestContext } from "node:test";
@@ -22,6 +25,7 @@ import {
 } from "../../src/cli/server/local-paths.js";
 
 // Create a symlink, or skip when the host forbids unprivileged links; it swallows that platform failure so an unsupported host never fails the suite.
+// @throws the symlink error for anything but EPERM, which skips the test
 function symlinkOrSkip(
   testContext: TestContext,
   target: string,

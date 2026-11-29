@@ -9,7 +9,7 @@ import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -159,6 +159,7 @@ console.log(JSON.stringify({
         'process.stdout.write("x".repeat(70000));',
       );
       // Launch only this disposable controller; its children and retry state remain inside the fixture tree.
+      // It spawns the controller through Node.
       const launchController = (turnId: string) =>
         spawnSync(
           process.execPath,
@@ -754,14 +755,19 @@ describe("post-turn-safety hook: controller binary coverage gaps", () => {
           "coverage-gap-reentry-ended",
         ],
       );
-      for (const envelope of envelopes) {
-        assert.equal(envelope.outcome, "incomplete");
-        assert.deepEqual(envelope.coverage, {
-          status: "partial",
-          attemptedUnits: 2,
-          completedUnits: 1,
-          skippedUnits: 1,
-        });
+      // Every Stop in the replay reports the same partial coverage: two units tried, one skipped.
+      for (const [stop, envelope] of envelopes.entries()) {
+        assert.equal(envelope.outcome, "incomplete", `stop ${stop}`);
+        assert.deepEqual(
+          envelope.coverage,
+          {
+            status: "partial",
+            attemptedUnits: 2,
+            completedUnits: 1,
+            skippedUnits: 1,
+          },
+          `stop ${stop}`,
+        );
       }
 
       const direct = [false, true].map((isActive) =>

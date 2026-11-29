@@ -1,5 +1,8 @@
 /**
- * Integration tests for the package entrypoint guard that prevents accidental direct execution.
+ * Integration tests for the package entrypoint guard that decides when the CLI module runs as a program.
+ *
+ * A user who starts the CLI through a symlinked bin, or through its real path, must get a working CLI.
+ * Run it after changing the bin entry or how the CLI decides it is the main module.
  */
 import { describe, it, after } from "node:test";
 import type { TestContext } from "node:test";
@@ -17,6 +20,8 @@ const REAL_CLI = join(PROJECT_ROOT, "dist", "cli", "cli.js");
  * host blocks unprivileged symlinks (Windows without Developer Mode). The
  * production code path being tested still works on Windows; only the test
  * fixture is unreachable. Throws only for unexpected symlink failures.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 function symlinkOrSkip(
   testContext: TestContext,

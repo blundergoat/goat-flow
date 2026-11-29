@@ -490,6 +490,7 @@ export function makeCtx(overrides: Partial<AuditContext> = {}): AuditContext {
  *
  * @param init - callback that populates the fresh project
  * @returns the project root and the cleanup function the test must call
+ * @throws the setup function's error, after removing the temporary project
  */
 export async function makeTempProject(
   init: (root: string) => Promise<void>,

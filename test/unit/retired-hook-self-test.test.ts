@@ -1,4 +1,9 @@
-/** Instruction audits must replace obsolete policy probes without rewriting a consumer's guidance. */
+/**
+ * Instruction audits must replace obsolete policy self-test probes without rewriting a consumer's guidance.
+ *
+ * A project whose instructions, scripts or CI still call a retired hook file is warned with the replacement, and its files stay unchanged.
+ * Run it after adding or retiring a hook entrypoint that instructions might still call.
+ */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -127,6 +132,7 @@ test("instruction audit covers all four retired hook entrypoints", () => {
 });
 
 // Builds an in-memory project whose script, CI workflow and package.json call removed hook files; a lesson and a Node fixture string stay quiet.
+// Each reported call must carry its path, line and suggested replacement.
 test("content audit reports each retired-path call in scripts, CI workflows and package.json", () => {
   const files = new Map([
     [

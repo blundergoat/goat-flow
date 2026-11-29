@@ -1,4 +1,9 @@
-/** Real Node evaluator fixtures protect final native replies, buffered policy decisions and failure recovery. */
+/**
+ * Real Node evaluator fixtures protect final native replies, buffered policy decisions and failure recovery.
+ *
+ * They cover what each provider receives: adapted findings, quiet clean results, and refusals of malformed or flooded output.
+ * Run it after changing how a hook result is adapted to a provider's reply format.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +15,10 @@ const codexStop = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 const antigravityPolicy =
   "antigravity:policy:goat-flow.hook-result.v1:pre-tool:1:25000";
 
-/** Own the selected root and every evaluator/recovery file until the case finishes. */
+/**
+ * Own the selected root and every evaluator/recovery file until the case finishes.
+ * It writes the project folder to the filesystem and removes it when the test ends.
+ */
 function projectFixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "goat-native-result-"));
   mkdirSync(join(root, ".goat-flow"));
@@ -53,7 +61,10 @@ function resultEnvelope(mode: string, outcome = "block", adapterVersion = "1") {
   };
 }
 
-/** Send the fixture through real native execution and rendering with no shell on PATH. */
+/**
+ * Send the fixture through real native execution and rendering with no shell on PATH.
+ * It writes the fixture script and spawns it through Node.
+ */
 function execute(
   root: string,
   mode: string,
@@ -165,6 +176,7 @@ test("native clean results keep quiet replies and Antigravity explicit allow", (
   }
 });
 
+// Each fixture child prints one kind of bad result: broken JSON, invalid UTF-8, a wrong adapter version, a failed status or too much output.
 test("native invalid results refuse malformed bytes, stale identity, failed status and output floods", (t) => {
   const root = projectFixture(t);
   for (const [body, reason, diagnostic] of [
@@ -210,19 +222,20 @@ test("native legacy policies retain valid decisions and withhold untrusted child
       mode,
       'process.stdout.write("accepted\\n");process.stderr.write("diagnostic\\n");',
     );
-    assert.equal(allowed.status, 0, allowed.stderr);
-    assert.equal(allowed.stdout, "accepted\n");
-    assert.equal(allowed.stderr, "diagnostic\n");
+    assert.equal(allowed.status, 0, `${mode}: ${allowed.stderr}`);
+    assert.equal(allowed.stdout, "accepted\n", `${mode}`);
+    assert.equal(allowed.stderr, "diagnostic\n", `${mode}`);
     const failed = execute(
       root,
       mode,
       'process.stdout.write("untrusted child output");process.exitCode=7;',
     );
-    assert.equal(failed.status, mode === "policy" ? 2 : 0);
-    assert.doesNotMatch(failed.stdout, /untrusted child output/u);
+    assert.equal(failed.status, mode === "policy" ? 2 : 0, `${mode}`);
+    assert.doesNotMatch(failed.stdout, /untrusted child output/u, `${mode}`);
     assert.match(
       failed.stdout + failed.stderr,
       /policy exited with status 7 without a decision/u,
+      `${mode}`,
     );
   }
   const denied = execute(

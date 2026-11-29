@@ -1,4 +1,9 @@
-/** Native output capture protects byte budgets and strict EOF decoding before launcher integration. */
+/**
+ * Native output capture protects byte budgets and strict end-of-stream UTF-8 decoding before launcher integration.
+ *
+ * A hook that prints too much or sends broken bytes is reported, never passed to the provider as a decision.
+ * Run it after changing output limits or how the launcher decodes a hook's result.
+ */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -14,14 +19,16 @@ test("retains split result bytes and rejects damaged or incomplete UTF-8", () =>
     assert.equal(
       appendBoundedHookOutput(capture, "stdout", bytes.subarray(0, offset)),
       true,
+      `${offset}`,
     );
     assert.equal(
       appendBoundedHookOutput(capture, "stdout", bytes.subarray(offset)),
       true,
+      `${offset}`,
     );
-    assert.equal(finishCapturedHookOutput(capture), false);
-    assert.equal(capture.stdout, "a🐐z");
-    assert.equal(capture.output?.stdoutBytes, bytes.length);
+    assert.equal(finishCapturedHookOutput(capture), false, `${offset}`);
+    assert.equal(capture.stdout, "a🐐z", `${offset}`);
+    assert.equal(capture.output?.stdoutBytes, bytes.length, `${offset}`);
   }
   for (const damaged of [
     Buffer.from([0xff]),

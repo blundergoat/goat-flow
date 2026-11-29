@@ -1,4 +1,9 @@
-/** Public install proof for the decisions guide ownership transfer, including inherited content and history. */
+/**
+ * Public install proof for handing the decisions guide over from a legacy folder, including inherited content and history.
+ *
+ * A user's custom guide survives migration and repeat installs until they adopt it by name.
+ * A later package template change never overwrites it.
+ */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -37,7 +42,11 @@ const CUSTOM_GUIDE =
   RELEASED_GUIDE +
   "\n## Project decision process\n\nKeep the team's approval checklist.\n";
 
-/** Seed a previously user-owned guide, with optional legacy history that never recorded its hash. */
+/**
+ * Seed a guide the user owned earlier, optionally with legacy install history that never recorded its hash.
+ *
+ * It writes the guide and, when asked, the history file in the v1 install-state schema.
+ */
 function inheritedTarget(
   content: string,
   history: boolean,
@@ -234,7 +243,7 @@ describe("decisions guide ownership transfer", () => {
     apply(root);
     const packageRoot = makeTempProject();
     for (const path of ["src", "workflow", "package.json"]) {
-      assert.equal(existsSync(join(packageRoot, path)), false);
+      assert.equal(existsSync(join(packageRoot, path)), false, `${path}`);
       cpSync(join(PROJECT_ROOT, path), join(packageRoot, path), {
         recursive: true,
         errorOnExist: true,
@@ -252,6 +261,8 @@ describe("decisions guide ownership transfer", () => {
         "\nUpdated decision guidance.\n",
     );
     const before = readFileSync(join(root, STATE), "utf8");
+    let previewStdout = "";
+    // A preview and a real install must both leave the inherited guide and its install history untouched.
     for (const flags of [["--dry-run", "--format", "json"], []]) {
       const result = spawnSync(
         "node",
@@ -271,16 +282,29 @@ describe("decisions guide ownership transfer", () => {
           timeout: process.platform === "win32" ? 120_000 : 30_000,
         },
       );
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      if (flags.length) {
-        const row = JSON.parse(result.stdout).files.find(
-          (file: { path: string }) => file.path === GUIDE,
-        );
-        assert.equal(row.state, "local-preserved");
-      }
-      assert.equal(readFileSync(join(root, GUIDE), "utf8"), CUSTOM_GUIDE);
-      assert.equal(readFileSync(join(root, STATE), "utf8"), before);
+      assert.equal(
+        result.status,
+        0,
+        `${flags.join(" ")}: ${result.stdout + result.stderr}`,
+      );
+      // Keep the preview's JSON, which lists what install would do to each file.
+      if (flags.length) previewStdout = result.stdout;
+      assert.equal(
+        readFileSync(join(root, GUIDE), "utf8"),
+        CUSTOM_GUIDE,
+        `${flags.join(" ")}`,
+      );
+      assert.equal(
+        readFileSync(join(root, STATE), "utf8"),
+        before,
+        `${flags.join(" ")}`,
+      );
     }
+    // The preview lists the guide as a preserved local file.
+    const row = JSON.parse(previewStdout).files.find(
+      (file: { path: string }) => file.path === GUIDE,
+    );
+    assert.equal(row.state, "local-preserved");
   });
 
   it("keeps existing unrelated rows and the stale receipt when the guide has no baseline", () => {

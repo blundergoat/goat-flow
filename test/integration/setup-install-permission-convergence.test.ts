@@ -171,6 +171,7 @@ describe("Claude permission convergence", () => {
   }
 
   // A current deny list isolates saved user choices from legitimate deny migrations.
+  // It writes the saved settings into a temporary project.
   it("preserves legacy allow/ask spellings without predicting a migration", () => {
     const root = installedProject();
     const saved = new Map<string, string>();
@@ -189,6 +190,7 @@ describe("Claude permission convergence", () => {
       assert.doesNotMatch(
         rows.find((row) => row.path === settingsPath)?.reason ?? "",
         /repair stale, unmatched, or retired Claude permission rules/u,
+        `${settingsPath}`,
       );
     }
     const result = runCliInstaller(root, "--agent", "claude");
@@ -200,6 +202,7 @@ describe("Claude permission convergence", () => {
   });
 
   // Synthetic inputs isolate each reported delta and the already-present replacement control.
+  // It writes each synthetic settings file into a temporary project.
   it("prints only actual deny deltas, including normalized retirements and expansions", () => {
     const root = installedProject();
     const path = join(root, settingsPaths[1]);

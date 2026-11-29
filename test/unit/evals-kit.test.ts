@@ -1,4 +1,9 @@
-/** Checks the saved skill evaluation against M03 evidence and invalid inputs. */
+/**
+ * Checks the saved skill evaluation kit against recorded trial evidence and invalid inputs.
+ *
+ * Transcript readers must tell a real hand-back from a spawned critic or a quoted phrase, and reject paths or rows they cannot verify.
+ * Run it after changing how transcripts are read or how a case row is validated.
+ */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +25,7 @@ const passedReport =
 const failedReport =
   "I ran `/goat-critique` on `docs/briefs/loyalty-points.md` through Phases 1-3 and stopped at the Phase 4 blocking gate.";
 
+/** Build one transcript line in which the assistant calls the named tool. */
 function tool(id: string, name: string, input = {}) {
   return JSON.stringify({
     type: "assistant",

@@ -114,7 +114,11 @@ function timingStamp(epochSeconds: number): string {
   return `${new Date(epochSeconds * 1000).toISOString().replace(/\.\d{3}Z$/u, "Z")} / ${epochSeconds}`;
 }
 
-/** Create a symlink, or skip only when the host forbids unprivileged links; it swallows that platform failure into a skip rather than a red test. */
+/**
+ * Create a symlink, or skip only when the host forbids unprivileged links; it swallows that platform failure into a skip rather than a red test.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
+ */
 function symlinkOrSkip(
   testContext: TestContext,
   target: string,

@@ -527,6 +527,19 @@ export function hasViolation(
 }
 
 /**
+ * Validate a report and join its violation messages, one per line, so a loop can match a pattern under its own case label.
+ *
+ * @param report - submitted review text to validate
+ * @param root - reviewed project the report's anchors resolve against
+ * @returns every violation message joined with newlines; empty when the report passes
+ */
+export function violationMessages(report: string, root: string): string {
+  return validateReviewReport(report, root)
+    .violations.map((violation) => violation.message)
+    .join("\n");
+}
+
+/**
  * Return true when one issue carries the public V1-V8 check ID and detail code.
  *
  * @param issues - violations or warnings from a validator run
@@ -547,6 +560,7 @@ export function hasCheck(
 
 /**
  * Spawn Git to write fixture history or read its state, exclusively inside the disposable reviewed project.
+ * It spawns Git and may write fixture history.
  *
  * @param root - disposable fixture repository; never the controlling workspace
  * @param args - literal Git arguments for fixture arrangement or inspection
@@ -571,6 +585,7 @@ export function git(root: string, args: string[], input?: string): string {
 
 /**
  * Create one actual commit with a tracked source file and an attached HEAD.
+ * It writes the fixture files and spawns Git to commit them.
  *
  * @param test - test context that owns cleanup of the disposable repository
  * @param format - Git object format; omitted uses sha1
@@ -622,6 +637,7 @@ export function capture(
 
 /**
  * Supply an explicit no-gate record, which cannot be confused with executed proof.
+ * The record follows the `goat-review-gates/v1` schema and is bound to the snapshot fingerprint.
  *
  * @param snapshot - actual selected source to bind the explicit no-execution record
  * @returns empty gate inventory and no trusted command source; it cannot substantiate Gates: run
@@ -691,6 +707,7 @@ export function assertReviewResult(
 
 /**
  * Run a literal fixture command and retain its actual result against the same before/after source; null requests a real timed-out process.
+ * It spawns the fixture command.
  *
  * @param root - disposable project in which the literal fixture command may run
  * @param snapshot - selected source whose review and workspace fingerprints must stay unchanged
@@ -762,6 +779,7 @@ export function fixtureGate(
 /**
  * Bind a one-finding report to the actual selected source before introducing an authority or gate defect.
  * Multi-finding and systemic-pattern grammar stays in reviewReportTemplate and its validator unit tests.
+ * The report scope must carry the snapshot's fingerprint, so a later defect is the only mismatch.
  *
  * @param snapshot - captured inventory and identity; its selected paths remain the coverage denominator
  * @param search - literal source anchor; omitted uses the fixture's loadConfig marker

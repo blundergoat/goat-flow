@@ -707,6 +707,7 @@ describe("plans export: forecast context", () => {
     document.records[0]!.basis.source = pastedToken;
     document.records[0]!.selectionReason = pastedToken;
     try {
+      let supportedMarkdown = "";
       // Scrubbing must protect both usable records and unsupported raw input an author still needs to inspect.
       for (const schemaVersion of [1, 2]) {
         // A pasted JSON escape must receive the same protection as the plain token copies in the other fields.
@@ -719,7 +720,11 @@ describe("plans export: forecast context", () => {
         // A pasted token must stay private whether the author previews structured JSON or readable Markdown.
         for (const format of ["json", "markdown"]) {
           const result = runPlansExport(root, "--format", format);
-          assert.equal(result.status, 0, result.stderr);
+          assert.equal(
+            result.status,
+            0,
+            `${schemaVersion} ${format}: ${result.stderr}`,
+          );
           assert.ok(
             !result.stdout.includes(pastedToken),
             `schema ${schemaVersion} ${format}`,
@@ -743,26 +748,26 @@ describe("plans export: forecast context", () => {
             !JSON.stringify(decoded).includes(pastedToken),
             `${format}, schema ${schemaVersion}: decoded raw source must be scrubbed`,
           );
-          // Supported Markdown must remain a usable forecast after scrubbing; rejected versions stay diagnostic evidence.
-          if (format === "markdown" && schemaVersion === 1) {
-            const parsed = parseMilestoneMarkdown(
-              result.stdout,
-              "M01-redacted.md",
-            );
-            assert.equal(
-              parsed.forecastContext?.method,
-              "contextual-v1",
-              JSON.stringify(parsed.warnings),
-            );
-            // Scrubbing a pasted token must leave the fixture's six-minute numerical forecast intact.
-            assert.equal(
-              parsed.forecastContext?.document?.records[0]?.range.likelyMinutes,
-              6,
-              `schema ${schemaVersion} ${format}`,
-            );
-          }
+          // Only schema 1 Markdown is a supported forecast, so keep it to parse once both formats are checked.
+          if (format === "markdown" && schemaVersion === 1)
+            supportedMarkdown = result.stdout;
         }
       }
+      // Supported Markdown must remain a usable forecast after scrubbing; rejected versions stay diagnostic evidence.
+      const parsed = parseMilestoneMarkdown(
+        supportedMarkdown,
+        "M01-redacted.md",
+      );
+      assert.equal(
+        parsed.forecastContext?.method,
+        "contextual-v1",
+        JSON.stringify(parsed.warnings),
+      );
+      // Scrubbing a pasted token must leave the fixture's six-minute numerical forecast intact.
+      assert.equal(
+        parsed.forecastContext?.document?.records[0]?.range.likelyMinutes,
+        6,
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

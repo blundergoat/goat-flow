@@ -153,6 +153,7 @@ describe("native policy request routing", () => {
 
   // The Antigravity CLI reads, writes and edits through three tools that share one Path field; each must reach the secret policy.
   // Throws when a hook returns no response, so a crashed evaluator fails the case instead of passing silently.
+  // @throws {Error} when a hook returns no response, which fails the test
   it("protects the Antigravity CLI file-tool Path and refuses uninspectable requests", async () => {
     for (const name of ["read_file", "write_file", "edit_file"]) {
       for (const [Path, decision, reason] of [
@@ -567,7 +568,7 @@ it("keeps query and prefixed quoted-heredoc data out of secret and execution che
   for (const guard of ["deny-dangerous", "deny-git-mutations"] as const) {
     for (const command of commands) {
       const outcome = await hook(guard, ["--check", command]);
-      assert.equal(outcome.kind, "response");
+      assert.equal(outcome.kind, "response", `${guard} ${command}`);
       if (outcome.kind !== "response") throw new Error(command);
       assert.equal(
         outcome.exitCode,

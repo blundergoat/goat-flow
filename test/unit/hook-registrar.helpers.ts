@@ -574,6 +574,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
 /** Writes a cleaned temporary target project for hook-registrar assertions.
  *
  * @param scenario - the case body, given the project root; the directory is removed afterwards even on throw
+ * @throws the scenario's own error, or a removal error other than a Windows EBUSY that clears within five attempts
  */
 export function withTempProject(scenario: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "goat-flow-hook-registrar-"));

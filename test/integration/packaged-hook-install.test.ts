@@ -583,6 +583,7 @@ describe("packaged hook installation canary", () => {
   });
 
   // A new user must be able to install and run the archived CLI even when CI has no historical Git tags.
+  // It spawns the archived CLI bin.
   it("runs fresh install through the archived CLI bin", () => {
     const { packedPackageRoot, packedCliLaunchPath } = preparePackedCliLaunch();
     const packedVersionResult = runPackedCli(
@@ -856,6 +857,7 @@ describe("packaged hook installation canary", () => {
       assertInstalledCodexPolicy(upgradedProjectPath);
     },
   );
+  // It spawns the archived installer with a preload that pauses at its second staging folder, so a real claim is left behind for recovery to confirm.
   it("recovers an interrupted archived installer only after confirmed claim recovery", async () => {
     const { packedCliLaunchPath } = preparePackedCliLaunch();
     const project = makeDisposablePackageWorkspace("interrupted-install");
@@ -875,6 +877,7 @@ fs.mkdtempSync = (prefix, ...args) => {
 require("node:module").syncBuiltinESMExports();
 `,
     );
+    /** Start the packaged install with the claim-holding preload, writing its standard output and error to fresh files the test reads later. */
     const spawnClaimOwner = () => {
       const streams = ["stdout", "stderr"].map((name) =>
         fs.openSync(join(output, name), "wx", 0o600),
@@ -993,8 +996,12 @@ require("node:module").syncBuiltinESMExports();
       // The terminated owner is now explicitly confirmed absent; use the same recovery primitive for the remaining inspected markers.
       for (const target of targets.slice(1)) {
         const claim = inspectPathWriteClaim(project, target);
-        assert.ok(claim);
-        assert.equal(removeConfirmedAbandonedPathWriteClaim(claim), "removed");
+        assert.ok(claim, `${target}`);
+        assert.equal(
+          removeConfirmedAbandonedPathWriteClaim(claim),
+          "removed",
+          `${target}`,
+        );
       }
       const reapplied = runPackedCli(
         packedCliLaunchPath,
@@ -1013,6 +1020,8 @@ require("node:module").syncBuiltinESMExports();
   });
 
   // Complete released state proves the archived upgrade keeps saved opt-outs and user files.
+  // The install-state schema must stay at v2 across the upgrade.
+  // It spawns Git and the archived CLIs and writes the project files.
   it("upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files", (t) => {
     const predecessor = "bd800f792968b0243eecd6983bc6f0ad9f84af3c";
     if (

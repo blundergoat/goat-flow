@@ -240,7 +240,11 @@ describe("preflight Tests failure details", () => {
   });
 });
 
-/** Wait for a scheduler fixture's child to disappear after the parent cancels its workers. */
+/**
+ * Wait for a scheduler fixture's child to disappear after the parent cancels its workers.
+ *
+ * @throws the process check error for anything but ESRCH, which means the process is gone
+ */
 async function waitForFixtureProcessExit(processId: number): Promise<boolean> {
   const deadline = Date.now() + 1500;
   while (Date.now() <= deadline) {
@@ -256,7 +260,10 @@ async function waitForFixtureProcessExit(processId: number): Promise<boolean> {
   return false;
 }
 
-/** Build a harmless workload around the production scheduler, keeping its process and ledger boundaries real. */
+/**
+ * Build a harmless workload around the production scheduler, keeping its process and ledger boundaries real.
+ * It writes the workload files into a temporary folder.
+ */
 function preflightSchedulerFixture({
   failingWorker = false,
   lingeringWorker = false,
@@ -381,20 +388,23 @@ describe("preflight parallel scheduler", () => {
       .trim()
       .split("\n");
     assert.ok(events.indexOf("start gruff") > events.indexOf("end typescript"));
-    const started = new Set<string>();
+    // Every event names the check it belongs to.
+    for (const event of events) {
+      assert.ok(event.split(" ")[1], event);
+    }
+    // Each of the twelve checks starts exactly once.
+    const startedNames = events
+      .filter((event) => event.startsWith("start "))
+      .map((event) => event.split(" ")[1]);
+    assert.equal(startedNames.length, 12, JSON.stringify(startedNames));
+    assert.equal(new Set(startedNames).size, 12, JSON.stringify(startedNames));
+    // Replay the events to measure how many checks ran at once; every start is matched by an end.
     let active = 0;
     let maximumActive = 0;
     for (const event of events) {
-      const [operation, name] = event.split(" ");
-      assert.ok(name);
-      if (operation === "start") {
-        assert.ok(!started.has(name));
-        started.add(name);
-        active++;
-        maximumActive = Math.max(maximumActive, active);
-      } else active--;
+      active += event.startsWith("start ") ? 1 : -1;
+      maximumActive = Math.max(maximumActive, active);
     }
-    assert.equal(started.size, 12);
     assert.equal(active, 0);
     assert.ok(
       maximumActive > 1 && maximumActive <= 4,
@@ -461,6 +471,8 @@ describe("preflight parallel scheduler", () => {
     assert.doesNotMatch(result.stdout, /PASS\s+13 checks/u);
   });
 
+  // It writes a shell worker that exits before signalling readiness and spawns the scheduler; the overlap partner must still finish inside the
+  // timeout.
   it("reports a worker that exits before opening a report section", () => {
     // The failed shell never signals readiness; its overlap partner must exit before the outer timeout.
     const fixture = preflightSchedulerFixture({ requireOverlap: true });

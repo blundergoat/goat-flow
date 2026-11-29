@@ -142,7 +142,8 @@ describe("goat-qa existing-test execution", () => {
   });
 
   it("shows real results at the Phase 2 gate and keeps Regression Guard report-only", () => {
-    // The gate is where the user decides, so it must carry the run results; fix verification stays with goat-debug.
+    // The gate is where the user decides, so it must carry the run results.
+    // Regression Guard starts from a verified fix and leaves verifying it to Fix Replay.
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
       const skillPath = `${qaRoot}/SKILL.md`;
       const phase2 = readMarkdownSection(skillPath, "Phase 2 - Gap Analysis");

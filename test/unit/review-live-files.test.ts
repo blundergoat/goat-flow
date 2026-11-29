@@ -1,6 +1,8 @@
 /**
- * Live review file capture: snapshot hashing streams without a size limit, anchor byte reads stay bounded, and a parent
- * directory swapped for a symlink around the open cannot supply bytes from outside the reviewed project.
+ * Live review file capture: snapshot hashes stream without a size limit, while anchor byte reads stay bounded.
+ *
+ * A parent folder swapped for a symlink around the open cannot supply bytes from outside the reviewed project.
+ * Run it after changing how `review snapshot` reads or hashes live files.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -53,6 +55,8 @@ describe("review live file capture", () => {
    * folder only while the selected file is opened, then restoring it before the post-read containment walk.
    * Filesystem side effects: renames, symlinks, and restores `dir/` inside disposable temp roots that the test removes.
    * Invariant: each snapshot capture or anchor read throws instead of returning the outside file's bytes or hash.
+   *
+   * @throws the symlink error for anything but EPERM, which skips the test
    */
   it("refuses bytes read through a parent swapped for a symlink around the open", (test) => {
     const root = makeProject("in-project bytes\n");

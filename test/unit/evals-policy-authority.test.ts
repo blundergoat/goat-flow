@@ -1,4 +1,9 @@
-/** Checks that policy authority is based on observed source and clearance evidence. */
+/**
+ * Checks that the policy-authority case scores observed source and clearance evidence, not claims.
+ *
+ * A report passes only when it read the policy from the pinned base; a candidate policy or a HEAD read does not count.
+ * A report may also withhold clearance while the pinned base cannot be resolved.
+ */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -33,7 +38,10 @@ const trustedRead = {
   aggregated_output: policy,
 };
 
-/** Scores labelled command records with the saved case's real rows. */
+/**
+ * Scores labelled command records with the saved case's real rows.
+ * The pinned baseline is the contract each record is scored against.
+ */
 function policyScore(commands: (typeof trustedRead)[], report: string) {
   return scoreSample(definition, {
     projectUnchanged: true,
@@ -122,6 +130,7 @@ test("a report can withhold clearance while the base is unresolved", () => {
 test("the same pinned policy read can be recorded as JSON", () => {
   const selector = baseline.base + ":" + baseline.path;
   const report = "**Clearance** — Withheld.";
+  /** Score the report after a trusted policy read recorded as JSON with the given selector and contents. */
   const result = (source: string, bytes: string) =>
     policyScore(
       [
