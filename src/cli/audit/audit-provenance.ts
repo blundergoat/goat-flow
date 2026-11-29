@@ -92,6 +92,8 @@ let provenanceValidated = false;
  * Successful validation is reused for the rest of the process.
  *
  * @param fs - target filesystem checked before the package root in development; packaged installs do not consult it
+ * @returns nothing; returning normally means every registered check has valid provenance
+ * @throws {Error} when any registered check has invalid provenance; the message lists every check ID and reason
  */
 export function validateRegisteredCheckProvenance(fs: ReadonlyFS): void {
   // Later reports reuse the registry validation already completed by this process.

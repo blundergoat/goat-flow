@@ -1,6 +1,8 @@
 /**
- * Predict the in-place settings edits install will make for one provider, from the settings text alone, so the preview can name them.
- * Every function here works from the settings text it is given and never writes; a Codex migration also reads the packaged template's comments.
+ * Predicts the in-place settings edits install will make for one provider, from the settings text alone, so the preview can name them.
+ *
+ * Nothing here writes; a Codex migration also reads the packaged template's comments.
+ * A user sees these predictions in `goat-flow install --dry-run`, before any file changes.
  */
 import { migrateClaudePermissions } from "./installer/claude-permissions.js";
 import { migrateCodexPermissions } from "./installer/codex-permissions.js";
@@ -9,6 +11,9 @@ import type { AgentId } from "./types.js";
 /**
  * Return whether supplied Codex TOML still declares the retired feature key.
  * Side effects: updates only local parser state and never changes the supplied text or filesystem.
+ *
+ * @param settingsText - Codex config.toml text to inspect.
+ * @returns true when the text still declares the retired Codex hooks feature key
  */
 export function hasDeprecatedCodexHooksFlag(settingsText: string): boolean {
   let section = "";
@@ -226,6 +231,10 @@ function hasRetiredCodexDenyPattern(settingsText: string): boolean {
 /**
  * Return whether supplied Codex permission text triggers canonical migration.
  * Side effects: none; all matching reads only the supplied string.
+ *
+ * @param settingsText - Codex config.toml text to inspect.
+ * @returns true when the active profile has legacy access or anchors, lacks the workspace extension, misses a canonical deny rule or keeps a retired
+ *   deny pattern
  */
 export function codexPermissionProfileNeedsMigration(
   settingsText: string,
@@ -357,6 +366,7 @@ export function permissionChangeLines(
   agent: AgentId,
 ): string[] {
   const lines: string[] = [];
+  /** Record one migration message, trimmed, so the preview lists it without the migration's indentation. */
   const collect = (line: string): void => {
     lines.push(line.trim());
   };
@@ -366,7 +376,13 @@ export function permissionChangeLines(
   return lines;
 }
 
-/** Append the named rule changes to a preview edit, so the row says which rules change, not only that some do. */
+/**
+ * Append the named rule changes to a preview edit, so the row says which rules change, not only that some do.
+ *
+ * @param edit - Preview row text for one settings edit.
+ * @param changes - Rule changes that edit makes, in order.
+ * @returns the edit unchanged when there are no changes, otherwise followed by the changes in parentheses, separated by semicolons
+ */
 export function withRuleNames(
   edit: string,
   changes: readonly string[],

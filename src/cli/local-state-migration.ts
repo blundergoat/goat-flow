@@ -1,4 +1,9 @@
-/** Relocate legacy operational state, and save install state before an upgrade, during a quiescent, all-writers-upgraded install. */
+/**
+ * Moves legacy operational state to its current place, and backs up install state before a version-changing install.
+ *
+ * It runs only during a quiet install, after every writer is upgraded, so no other process is writing the old folders.
+ * The backup is taken before a version-changing install first writes the state, so the user's previous state stays recoverable.
+ */
 import {
   cpSync,
   lstatSync,
@@ -273,6 +278,9 @@ export function backUpInstallState(
 /**
  * Move the finished copy and receipt into place after saving any previous pair in staging.
  * Throws on a publish error after attempting to restore the previous pair.
+ * All three moves are renames on the filesystem.
+ *
+ * @throws {Error} when the previous receipt is not a regular file; a publish error is rethrown after trying to restore the previous pair
  */
 function publishInstallBackup(
   projectPath: string,

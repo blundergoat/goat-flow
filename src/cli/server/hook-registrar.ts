@@ -172,6 +172,8 @@ const HOOK_GATE_FACT_OVERRIDES: Record<
 /**
  * Resolve the hook selected by the user.
  * Throws HTTP 400 for invalid IDs and HTTP 404 when a valid ID names no shipped hook.
+ *
+ * @throws {HookRegistrarError} with status 400 for an invalid id, or 404 when no shipped hook has that id
  */
 function resolveSpec(hookId: string): HookSpec {
   // Reject an invalid hook ID before it can select a registration or filesystem destination.

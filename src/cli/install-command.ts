@@ -582,6 +582,8 @@ function managedInstallClaimError(
 /**
  * Capture and acquire the previewed target-and-state write set, excluding retired paths that will be preserved.
  * Error behavior: throws an install-specific CLI error for reusable claim refusals; unexpected failures propagate.
+ *
+ * @throws {CLIError} when a path-write claim is refused; any other error is rethrown unchanged
  */
 function acquireManagedInstallClaims(
   projectPath: string,
@@ -607,6 +609,8 @@ function acquireManagedInstallClaims(
 /**
  * Release one completed batch without masking a transaction failure already in flight.
  * Error behavior: throws a CLI error for an unconfirmed release unless another error is already propagating, in which case it prints the recovery.
+ *
+ * @throws {CLIError} when a claim release cannot be confirmed and no other error is already propagating
  */
 function releaseManagedInstallClaims(
   claims: PathWriteClaimBatch,
@@ -699,6 +703,8 @@ function buildInstallPreview(
 /**
  * Rebuild and repeat admission while every previewed destination is claimed.
  * Error behavior: throws a CLI error when admission or any preview input changed before mutation.
+ *
+ * @throws {CLIError} when an overwrite is blocked or the preview inputs changed after the claims were taken
  */
 function revalidateManagedInstallPreview(
   options: ParsedCLI,
@@ -781,6 +787,9 @@ function blockedInstallPreview(
  *
  * Error behavior: preserves installer exits and translates verified-but-unrecorded state into the accepted recovery error.
  * @returns verified closing text after post-install writes, or null after preserving a non-zero child status
+ * @throws {CLIError} when admission or an overwrite is blocked, the preview inputs changed, install state cannot be recorded, or installed files
+ *   differ from their templates
+ * @throws {Error} when the install state is malformed or conflicting or the installer refuses the project; other errors are rethrown
  */
 function runClaimedManagedInstall(
   options: ParsedCLI,

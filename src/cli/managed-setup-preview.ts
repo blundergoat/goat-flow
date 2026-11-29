@@ -234,6 +234,8 @@ function legacyProvenanceAgents(state: ManagedInstallStateV2): AgentId[] {
  * Write one provider's migration marker atomically so older installers stop using its retired hash store.
  *
  * Writes and flushes a private temporary file, then renames it; an unsafe path or failed publication throws without replacing the prior marker.
+ *
+ * @throws {Error} when the marker path holds something other than a safe regular file; a failed write is rethrown
  */
 function writeManagedInstallCutoverMarker(
   projectPath: string,
@@ -327,6 +329,9 @@ function managedInstallMigratedAgents(
  * The shared baseline must be durable before markers change; this receipt-free order lets install recover after a later write fails.
  *
  * @param projectPath - selected target root whose complete state paths are already held by the caller's write claims
+ * @returns nothing; the shared install state is published once this returns
+ * @throws {Error} when the install state is malformed or conflicting, fails its schema or path checks when written, or a provider marker path is not
+ *   a safe regular file
  */
 export function prepareManagedInstallStateForApply(projectPath: string): void {
   const facade = readManagedInstallStateFacade(projectPath);
@@ -549,6 +554,8 @@ export function classifyManagedSetupFile(
 /**
  * Add one exact-copy template while rejecting conflicting manifest destinations.
  * Use while building the path list users inspect before install; it throws on a collision instead of guessing which template wins.
+ *
+ * @throws {Error} when one destination maps to two different template sources
  */
 function addManagedTemplate(
   definitions: Map<string, ManagedTemplateDefinition>,
@@ -570,6 +577,8 @@ function addManagedTemplate(
 /**
  * Build a path-sorted exact-copy contract from manifest ownership and the selected skill mirror.
  * Throws when package metadata cannot map one user-visible destination to one canonical source.
+ *
+ * @throws {Error} when the manifest has no profile for the agent or one destination maps to two template sources
  */
 function collectManagedTemplates(agent: AgentId): ManagedTemplateDefinition[] {
   const manifest = loadManifest();
@@ -1138,6 +1147,8 @@ export function buildManagedSetupPreview(
  * Build verified baseline rows and a full-install receipt after checking the user's installed files.
  *
  * Every selected exact-copy file must verify before its receipt changes; throws if a required row is missing and preserves unrelated history.
+ *
+ * @throws {Error} when a verified managed path has no state row or a row cannot be built from its fields
  */
 function buildManagedInstallReceiptCandidate(
   projectPath: string,
@@ -1221,6 +1232,7 @@ function buildManagedInstallReceiptCandidate(
  * @param projectPath - selected project whose state and file claims are held by the hook operation
  *
  * @param officialFiles - bundled dependency hashes; an empty list has no history to publish
+ * @returns nothing; the install state records the verified hook files once this returns
  * @throws when file verification, cutover validation, or atomic publication fails
  */
 export function recordManagedHookAfterVerification(

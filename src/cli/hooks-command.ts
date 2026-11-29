@@ -47,6 +47,8 @@ function renderHooksText(hooks: HookState[]): string {
 /**
  * Require the hook ID chosen by an enable or disable command.
  * Throws a usage error with exit 2 when the ID is missing, including for callers that bypass argument parsing.
+ *
+ * @throws {CLIError} when the hook id is missing
  */
 function requireHookId(options: ParsedCLI): string {
   // An explicit hook ID identifies the row the user wants to enable or disable.
@@ -180,6 +182,7 @@ function renderHookFailure(error: HookRegistrarError): string {
  *
  * @param options - parsed CLI options; reads `hookSubcommand`, `hookId`, `projectPath`, and `format`
  * @returns a promise that resolves once output is written; rejects (throws) on the error paths above
+ * @throws {CLIError} when the registrar reports a hook failure or the subcommand is unknown; any other error is rethrown unchanged
  */
 export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
   const {

@@ -170,6 +170,7 @@ const MILESTONE_COMMANDS_METRIC_LIMIT =
  *
  * @param concern - the concern whose caveat list the reader will see
  * @param limit - the caveat text; a duplicate is dropped silently so the report stays readable
+ * @returns nothing; the concern's caveat list gains the limit unless it already holds it
  */
 export function addUniqueConcernLimit(
   concern: AuditConcern,
@@ -187,6 +188,7 @@ export function addUniqueConcernLimit(
  *
  * @param concerns - the five concerns about to be shown; each gains the caveats that apply
  *   to it, and a concern that already failed keeps its findings as the louder signal
+ * @returns nothing; each concern's caveat list gains the limits that apply to it
  */
 export function addStructuralAssuranceLimits(
   concerns: Record<AuditConcernKey, AuditConcern>,
@@ -261,6 +263,7 @@ function applyAdvisoryCheck(
  * @param result - what the check found on this project
  * @param acknowledged - whether the user opted out of this advisory in their config; true
  *   records the gap without failing their audit
+ * @returns nothing; the concern's score, status and findings change in place
  */
 export function applyCheckToConcern(
   concern: AuditConcern,

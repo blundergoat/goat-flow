@@ -445,6 +445,7 @@ async function loadXtermScript(src: string, label: string): Promise<void> {
  * @param ctx - terminal dashboard state; already-loaded state returns immediately
  * @returns nothing; it throws the underlying load failure after removing the asset tags, so the caller reports it
  *   and the next explicit launch starts from a clean slate
+ * @throws the asset load error, after removing the failed asset tags
  */
 async function dashboardLoadXterm(
   ctx: DashboardTerminalContext,
@@ -824,6 +825,8 @@ interface BackendSessionRequest {
  * @param request - the launch choices to create the session with
  * @returns the new session id and the WebSocket URL to connect to; it throws the server's own message when it
  *   reports one, and throws when the reply omits either field, so an unusable session never reaches the workspace
+ * @throws {Error} when the request fails, the reply is not a JSON object, the backend reports an error, or it returns no session id
+ *   or WebSocket URL
  */
 async function requestBackendSession(
   request: BackendSessionRequest,
@@ -968,6 +971,7 @@ function discardFailedSession(
  *   report still has somewhere to persist
  * @returns nothing; the session appears in `ctx.sessions` once the backend accepts it. It never throws: a rejected
  *   create, an error payload, or an incomplete reply reports as a toast and tears down any session already created.
+ * @throws never; a failed launch is shown as a toast and any session already created is torn down
  */
 async function dashboardLaunchInTerminal(
   ctx: DashboardTerminalContext,

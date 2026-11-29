@@ -306,7 +306,11 @@ export function renderPlanExportMarkdown(record: PlanExportRecord): string {
   return lines.join("\n");
 }
 
-/** Refuse implicit regeneration when any generated destination already exists; it throws on the first collision so nothing is part-written. */
+/**
+ * Refuse implicit regeneration when any generated destination already exists; it throws on the first collision so nothing is part-written.
+ *
+ * @throws {PlansExportInputError} when a generated destination already exists
+ */
 function assertOutputPathsAvailable(
   outputPaths: string[],
   shouldForce: boolean,
@@ -353,7 +357,11 @@ function assertWritableDestinations(outputPaths: string[]): void {
   }
 }
 
-/** Require every existing export-directory component to be a real directory; it throws on a symlink or file where a directory must be. */
+/**
+ * Require every existing export-directory component to be a real directory; it throws on a symlink or file where a directory must be.
+ *
+ * @throws {PlansExportInputError} when an existing path component cannot be inspected or is not a real directory
+ */
 function assertRealDirectoryPathOrAbsent(
   directoryPath: string,
   outputLabel: string,
@@ -391,6 +399,8 @@ function assertRealDirectoryPathOrAbsent(
 /**
  * Reject filename sanitization or redaction collisions before any export is written.
  * Throws when two milestones resolve to one destination, so no partial bundle lands.
+ *
+ * @throws {PlansExportInputError} when two milestones resolve to the same export filename
  */
 function assertUniqueOutputPaths(outputPaths: string[]): void {
   const uniqueOutputPaths = new Set(outputPaths);
@@ -401,7 +411,11 @@ function assertUniqueOutputPaths(outputPaths: string[]): void {
   );
 }
 
-/** Reject any existing destination that resolves to one of the source milestones; it throws rather than let an export overwrite its own input. */
+/**
+ * Reject any existing destination that resolves to one of the source milestones; it throws rather than let an export overwrite its own input.
+ *
+ * @throws {PlansExportInputError} when an output cannot be inspected or resolves to a source milestone
+ */
 function assertOutputPathsDoNotAliasSources(
   outputPaths: string[],
   sourceFiles: readonly string[],
@@ -480,6 +494,8 @@ export function writeMarkdownExports(
  * @param sourceDirectory - selected plan directory whose milestones must remain read-only
  * @param sourceFiles - original unredacted milestone names used only for overwrite protection
  * @returns the path written, so the caller can report it back to the user
+ * @throws {PlansExportInputError} when the output path is a directory, is already taken without force, aliases a source milestone, or a destination
+ *   or path component is unreadable, redirected, shared or not the expected type
  */
 export function writeJsonExport(
   records: PlanExportRecord[],

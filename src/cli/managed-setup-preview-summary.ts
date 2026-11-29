@@ -128,6 +128,7 @@ export function peerSkillOwners(
  *
  * @param row - preview row first classified as removed; changed in place
  * @param owners - peer agents whose install ships the path; never empty
+ * @returns nothing; the row is relabelled in place
  */
 export function labelPeerManagedRow(
   row: ManagedSetupPreviewFile,
@@ -163,6 +164,7 @@ function isSettledRow(file: ManagedSetupPreviewFile): boolean {
  * @param mayPass - false when the caller already knows this install is unfinished, such as a stale receipt for the selected agent or a
  *   preview that was not `pass` before more rows were added
  * @param peerAgentWrites - other agents' configs this install edits; empty when it edits none
+ * @returns nothing; the preview's summary and verdict are set in place
  */
 export function settleManagedSetupPreview(
   projectPath: string,

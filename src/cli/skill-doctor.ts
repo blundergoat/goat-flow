@@ -517,6 +517,8 @@ function applyDuplicateNameBlockers(skills: MutableSkillDoctorEntry[]): void {
  * Validate the canonical skill filter users asked to focus on.
  * It throws when the named skill is not canonical.
  * The filter narrows only the rendered rows, because duplicate-name evidence is collected across the whole inventory first.
+ *
+ * @throws {SkillDoctorInputError} when the named skill is not canonical
  */
 function selectedSkillNames(
   canonicalSkillNames: readonly string[],

@@ -191,7 +191,6 @@ export interface ParsedCLI extends CLIOptions {
   checkDrift: boolean;
   checkContent: boolean;
   isTargetTrusted: boolean;
-  isTargetUntrusted: boolean;
   includeAuditDetails: boolean;
   shouldCheck: boolean;
   shouldApply: boolean;

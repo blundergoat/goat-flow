@@ -45,7 +45,11 @@ function readObservedSkillDirs(): string[] {
     .sort();
 }
 
-/** Read the manifest canonical skill list; throws when manifest/schema or template dirs drift. */
+/**
+ * Read the manifest canonical skill list; throws when manifest/schema or template dirs drift.
+ *
+ * @throws {Error} when the manifest's canonical skill list is not an array of strings or differs from the workflow/skills folders
+ */
 function readCanonicalSkillNames(): readonly string[] {
   const manifest = readSkillsManifest();
   const canonical = manifest.skills?.canonical;
@@ -80,7 +84,11 @@ function readCanonicalSkillNames(): readonly string[] {
   return canonical;
 }
 
-/** Read the manifest stale skill-name list; throws when the manifest schema stops being an array of strings. */
+/**
+ * Read the manifest stale skill-name list; throws when the manifest schema stops being an array of strings.
+ *
+ * @throws {Error} when the manifest's stale skill-name list is not an array of strings
+ */
 function readStaleSkillNames(): readonly string[] {
   const manifest = readSkillsManifest();
   const staleNames = manifest.skills?.stale_names;

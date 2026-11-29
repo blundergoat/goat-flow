@@ -42,6 +42,7 @@ const FOCUSED_ASSESSMENT_SCOPE_LABELS: Record<FocusedQualityMode, string> = {
  * Use before mode-specific instructions so CLI and dashboard users receive the same safety and evidence contract.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts the Rules section at the beginning
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendRules(lines: string[]): void {
   lines.push("## Rules");
@@ -83,6 +84,7 @@ export function appendRules(lines: string[]): void {
  * Use after Rules to explain the local artifacts, advisory plan pointer, task state, lean config, and audit boundaries users may encounter.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts these notes at the beginning
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendDesignNotes(lines: string[]): void {
   lines.push(
@@ -114,6 +116,7 @@ export function appendDesignNotes(lines: string[]): void {
  * Use in the full setup review so users can see what was exercised and whether a probe attempted an unauthorized tracked-file change.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts skill testing at the beginning
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendSkillTesting(lines: string[]): void {
   lines.push("---");
@@ -176,6 +179,7 @@ export function appendSkillTesting(lines: string[]): void {
  * Use near the end of setup review so users can separate a broken installation from weak skill behavior.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts template checks at the beginning
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendSkillTemplateIntegrity(lines: string[]): void {
   lines.push("---");
@@ -199,6 +203,7 @@ export function appendSkillTemplateIntegrity(lines: string[]): void {
  * Use after setup evidence so the reviewer turns verified behavior into scores a user can compare across runs.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts the ratings at the beginning
+ * @returns nothing; the sections are appended to `lines`
  */
 export function appendRatingSections(lines: string[]): void {
   lines.push("### Setup Quality");
@@ -248,6 +253,7 @@ export function appendRatingSections(lines: string[]): void {
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts the calibration at the beginning
  * @param qualityMode - focused area the user selected; it bounds every score in this section
+ * @returns nothing; the sections are appended to `lines`
  */
 export function appendFocusedRatingSections(
   lines: string[],
@@ -394,6 +400,7 @@ function appendRatingBands(lines: string[]): void {
  * Use as the final prompt section so the user gets readable findings without tracked-file edits or an inline JSON dump.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer makes this reminder the whole prompt
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendClosing(lines: string[]): void {
   lines.push("---");

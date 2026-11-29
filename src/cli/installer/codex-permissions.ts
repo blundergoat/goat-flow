@@ -1,4 +1,9 @@
-/** Preserve active Codex permissions while migrating supported historical forms. */
+/**
+ * Keeps the active Codex permission profile while migrating the historical forms install still supports.
+ *
+ * Install runs it on the Codex config; deny rules the user added are kept.
+ * Active entries Codex no longer supports are reported before install records success.
+ */
 import { readFileSync } from "node:fs";
 import { getTemplatePath } from "../paths.js";
 
@@ -65,23 +70,27 @@ const oldGeneratedPatterns = new Set([
   "**/credentials*",
 ]);
 
-function parseTomlBasicString(value: string) {
+/** Decode a TOML basic-string body, falling back to plain quote and backslash unescaping when JSON cannot read its escapes. */
+function parseTomlBasicString(quotedText: string) {
   try {
-    return JSON.parse(`"${value}"`) as string;
+    return JSON.parse(`"${quotedText}"`) as string;
     // A quoted TOML value with escapes JSON cannot decode keeps the simple quote/backslash fallback for profile matching.
   } catch {
-    return value.replace(/\\"/gu, '"').replace(/\\\\/gu, "\\");
+    return quotedText.replace(/\\"/gu, '"').replace(/\\\\/gu, "\\");
   }
 }
 
+/** Read the permission key from a deny-rule match, whichever of the quoted or bare key groups matched. */
 function tomlKeyFromMatch(match: RegExpMatchArray) {
   return match[1] ?? match[2] ?? "";
 }
 
+/** Read the access mode from a deny-rule match, whichever of the quoted or bare mode groups matched. */
 function tomlModeFromMatch(match: RegExpMatchArray) {
   return match[3] ?? match[4] ?? "";
 }
 
+/** Return the profile `default_permissions` names, or `goat-flow` when the config names none. */
 function readActivePermissionProfile(configLines: string[]) {
   // Find the user's explicit active permission profile before falling back to the managed profile.
   for (const line of configLines) {
@@ -104,28 +113,36 @@ function readActivePermissionProfile(configLines: string[]) {
   return "goat-flow";
 }
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+/** Escape every regular-expression metacharacter so the text matches only itself. */
+function escapeRegExp(literalText: string) {
+  return literalText.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
+/** A `none` rule key with a glob is invalid unless its only glob is a trailing `/**`. */
 function isInvalidNoneKey(key: string) {
   // An exact path contains no unsupported glob and does not need this compatibility repair.
   if (!key.includes("*")) return false;
   return !key.endsWith("/**");
 }
 
-function escapeTomlString(value: string) {
-  return value.replace(/\\/gu, "\\\\").replace(/"/gu, '\\"');
+/** Escape backslashes and double quotes for a TOML basic string. */
+function escapeTomlString(rawText: string) {
+  return rawText.replace(/\\/gu, "\\\\").replace(/"/gu, '\\"');
 }
 
+/** One table in the Codex config, as a half-open line range: `start` is its header line and `end` the next table's header. */
 interface Region {
   start: number;
   end: number;
 }
+
+/** The active permission profile's tables: `regions` are its filesystem tables, `profileRegions` its own metadata table. */
 interface PermissionRegions {
   regions: Region[];
   profileRegions: Region[];
 }
+
+/** What the active profile's tables were found to contain, collected before any permission entry is rewritten. */
 interface PermissionEvidence {
   hasInvalidEntry: boolean;
   usesLegacyAccess: boolean;
@@ -440,7 +457,13 @@ function reportPermissionMigration(
   }
 }
 
-/** Refresh the active profile without rewriting current bytes or losing extra user denies. */
+/**
+ * Refresh the active profile without rewriting current bytes or losing extra user denies.
+ *
+ * @param content - Codex config.toml text.
+ * @param report - Receives one message per refreshed entry.
+ * @returns the original text when the active profile is current, otherwise the refreshed text
+ */
 export function migrateCodexPermissions(
   content: string,
   report: (message: string) => void = () => {},
@@ -521,7 +544,12 @@ function inlinePermissionProblems(line: string): string[] {
   return problems;
 }
 
-/** Report unsupported active entries before installation records success. */
+/**
+ * Report unsupported active entries before installation records success.
+ *
+ * @param content - Codex config.toml text.
+ * @returns null when the active profile has no unsupported entries, otherwise the problems joined with semicolons
+ */
 export function validateCodexPermissions(content: string): string | null {
   const lines = content.split(/\r?\n/u);
   const activeProfile = readActivePermissionProfile(lines);

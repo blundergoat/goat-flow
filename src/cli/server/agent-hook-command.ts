@@ -271,8 +271,17 @@ function hookLaunchBootstrap(hookResponseMode: string): string {
  * @returns Node source ending in a newline; setup writes this non-empty source as the runnable bootstrap
  */
 export function antigravityHookBootstrapSource(): string {
+  // Only this file copy carries comments; the same launcher text inlined into other agents' hook commands stays unchanged.
+  const launcher = hookLaunchBootstrap("antigravity").replace(
+    "const reportUnavailable=",
+    "\n// Deny the tool call with the reason, in the decision shape Antigravity reads, when the hook cannot start.\nconst reportUnavailable=",
+  );
   return (
-    "process.argv.splice(1,1);" + hookLaunchBootstrap("antigravity") + "\n"
+    "// Antigravity hook bootstrap, written by scripts/generate-managed-hook-desired-state.mjs: checks the hook registration and\n" +
+    "// project root named in its arguments, then starts the managed hook launcher.\n" +
+    "process.argv.splice(1,1);" +
+    launcher +
+    "\n"
   );
 }
 

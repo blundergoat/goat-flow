@@ -129,7 +129,11 @@ export function handleReviewCommand(options: ParsedCLI): void {
   if (exitCode !== 0) process.exitCode = exitCode;
 }
 
-/** Refuse unsupported operations or validator versions before reading the operator's input; each refusal throws a usage error. */
+/**
+ * Refuse unsupported operations or validator versions before reading the operator's input; each refusal throws a usage error.
+ *
+ * @throws {CLIError} when the expected validator version differs, no subcommand is given, or snapshot is given --output
+ */
 function validateReviewCommandUsage(options: ParsedCLI): void {
   const actualVersion = getPackageVersion();
   // A skill can reject an older PATH binary before it reads report data or asks the operator for stdin.
@@ -192,7 +196,11 @@ function renderReviewInput(
   return { rendered, exitCode: result.status === "fail" ? 1 : 0 };
 }
 
-/** Resolve the operator's chosen project once before any saved input is read; a missing directory throws a usage error. */
+/**
+ * Resolve the operator's chosen project once before any saved input is read; a missing directory throws a usage error.
+ *
+ * @throws {CLIError} when the path cannot be opened or is not a directory
+ */
 function resolveReviewedProject(selectedPath: string): string {
   try {
     const projectRoot = realpathSync(selectedPath);

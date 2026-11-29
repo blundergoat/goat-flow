@@ -396,7 +396,7 @@
     "mayWriteFiles": true,
     "artifactRequired": false,
     "bestTargetSurfaces": ["ui", "app"],
-    "fallbackPrompt": "If no Playwright path (MCP, Node, or Python) is available, ask whether to use the detected browser-use CLI branch without project Playwright config or fixtures, or use manual fallback. Current CLI 3.0 can count Runtime console errors; Legacy CLI 0.12 records them as not captured.",
+    "fallbackPrompt": "If no Playwright path (MCP, Node, or Python) is available, ask whether to use the detected browser-use CLI branch without project Playwright config or fixtures, or use manual fallback. The Python-stdin harness can count Runtime console errors; legacy commands record them as not captured.",
     "costTier": "medium"
   },
   {

@@ -1,6 +1,8 @@
 /**
- * Describe completed install changes using the admitted preview and observed registrations.
- * Build the closing text after verification while claims are held; the caller prints it only after successful claim release.
+ * Describes what install changed, using the admitted preview and the hook registrations observed before apply.
+ *
+ * It builds the closing text after verification, while write claims are still held.
+ * The caller prints it only after those claims are released, as the summary a user reads at the end of `goat-flow install`.
  */
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
@@ -152,6 +154,7 @@ function modeOnlyChangeLines(
  * List removed paths Git still tracks, so the user stages the deletions before a commit or a `git ls-files` check sees them.
  *
  * Error behavior: throws nothing; outside a repository, or when Git cannot run, nothing is reported as tracked.
+ * It spawns `git ls-files` in the project to read which removed paths are still tracked.
  *
  * @param projectPath - installed project root
  * @param removedPaths - previewed paths install deleted
@@ -464,6 +467,7 @@ export function renderInstallSummary(
  * Print prepared completion only after its caller successfully releases write claims.
  *
  * @param summary - verified closing text; null keeps a failed installer silent here
+ * @returns nothing; the summary is printed once this returns
  */
 export function emitInstallSummary(summary: string | null): void {
   if (summary !== null) console.log(summary);

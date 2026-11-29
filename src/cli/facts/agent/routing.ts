@@ -23,6 +23,7 @@ function hasGlobChars(candidate: string): boolean {
  *
  * @param paths - mutable path accumulator for one instruction file
  * @param path - router path candidate to append when not already present
+ * @returns nothing; the path is appended to `paths` unless it is already there
  */
 export function pushUniquePath(paths: string[], path: string): void {
   if (paths.includes(path) === false) {

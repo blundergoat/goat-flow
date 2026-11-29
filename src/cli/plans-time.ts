@@ -187,7 +187,11 @@ function requirePlansRoot(milestonePath: string): string {
   return plansRoot;
 }
 
-/** Reject a milestone path that does not remain below the resolved plans directory; it throws rather than write outside the selected plan. */
+/**
+ * Reject a milestone path that does not remain below the resolved plans directory; it throws rather than write outside the selected plan.
+ *
+ * @throws {CLIError} when the milestone path does not stay below the plans directory
+ */
 function requireNestedMilestone(
   plansRoot: string,
   milestonePath: string,
@@ -219,7 +223,11 @@ function requireProjectDirectory(projectRoot: string): void {
     throw new CLIError("Containing project root must be a directory.", 2);
 }
 
-/** Validate one milestone path component; it throws on a symlink or a shared-identity destination that timing must not replace. */
+/**
+ * Validate one milestone path component; it throws on a symlink or a shared-identity destination that timing must not replace.
+ *
+ * @throws {CLIError} when a component is a symlink, the destination is not a single-link regular file, or a parent is not a directory
+ */
 function validateMilestoneComponent(
   stats: Stats,
   isDestination: boolean,
@@ -244,7 +252,11 @@ function validateMilestoneComponent(
   }
 }
 
-/** Inspect each component without following redirects; it throws as soon as one fails, so no write is attempted through a redirected parent. */
+/**
+ * Inspect each component without following redirects; it throws as soon as one fails, so no write is attempted through a redirected parent.
+ *
+ * @throws {CLIError} when the path has no destination component, or a component cannot be inspected or fails validation
+ */
 function inspectMilestonePath(
   projectRoot: string,
   milestonePath: string,
@@ -350,6 +362,7 @@ function writeActualField(content: string, actualLine: string): string {
  * @param updatedMilestoneContent - generated receipt and Actual content; never empty after a valid transition
  * @param beforeMilestoneReplacement - test-only editor-save simulation; omitted in the user-facing CLI flow
  * @returns nothing; it throws when the file changed under the user, which leaves their selected milestone exactly as their editor saved it
+ * @throws {CLIError} when the milestone changed since it was read; a failed write is rethrown
  */
 function writeMilestoneAtomically(
   initialContext: PlanFileContext,
@@ -461,7 +474,11 @@ function transitionReceipt(
   return stopReceipt(receipt, openSegment, transition, stamp);
 }
 
-/** Add one open span, dropping any old final summary while preserving raw history; it throws on a second Start or a clock behind the history. */
+/**
+ * Add one open span, dropping any old final summary while preserving raw history; it throws on a second Start or a clock behind the history.
+ *
+ * @throws {CLIError} when a segment is already open or the clock is behind the recorded history
+ */
 function startReceipt(
   receipt: PlanTimingReceipt,
   openSegment: PlanTimingSegment | null,
@@ -528,7 +545,11 @@ function stopReceipt(
   };
 }
 
-/** Reject contradictory recovery, empty finalization, and backwards clocks before mutation; it throws so no partial timing is written. */
+/**
+ * Reject contradictory recovery, empty finalization, and backwards clocks before mutation; it throws so no partial timing is written.
+ *
+ * @throws {CLIError} when --discard-open and --finalize are combined, there is nothing to finalize or stop, or the clock is behind the open segment
+ */
 function validateStopTransition(
   receipt: PlanTimingReceipt,
   openSegment: PlanTimingSegment | null,
@@ -762,8 +783,11 @@ function renderPlanTimeResult(
   ].join("\n");
 }
 
-/** Dispatch parsed `plans time` fields into the safe timing transition.
+/**
+ * Dispatch parsed `plans time` fields into the safe timing transition.
+ *
  * @param options - parsed CLI request; absent timing fields produce a usage error
+ * @returns nothing; the timing change is written and its result printed
  * @throws CLIError - when the action or its required category is missing or invalid
  */
 export function handlePlansTimeCommand(options: ParsedCLI): void {

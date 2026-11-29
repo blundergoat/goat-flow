@@ -18,6 +18,7 @@ import { CLIError } from "./cli-error.js";
  *
  * @param options - parsed CLI options; a non-null output path writes a file, while null sends the result to stdout
  * @param rendered - formatted command result without its trailing newline; an empty result writes a single newline
+ * @returns nothing; the text is in the output file or on stdout once this returns
  */
 export function writeOutput(options: ParsedCLI, rendered: string): void {
   // A requested export is saved on disk; otherwise the result stays available for terminal display or piping.
@@ -37,6 +38,8 @@ export function writeOutput(options: ParsedCLI, rendered: string): void {
  *
  * @param outputPath - requested result file; null keeps output in the terminal and needs no alias check
  * @param inputPath - saved evidence path or input descriptor, including 0 for redirected stdin
+ * @returns nothing; returning normally means writing the output cannot overwrite the input
+ * @throws {CLIError} when the output path names the input file, or the two paths cannot be compared
  */
 export function assertOutputPreservesInput(
   outputPath: string | null,

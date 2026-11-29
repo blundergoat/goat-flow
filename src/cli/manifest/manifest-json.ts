@@ -202,6 +202,7 @@ function ownershipEntryFindings(
  *
  * @param json - raw manifest; absent ownership means the installation needs explicit migration
  * @returns nothing on success; throws with every actionable ownership finding
+ * @throws {ManifestValidationError} when file_ownership is missing or any file's ownership metadata is invalid; the error lists every finding
  */
 export function validateFileOwnershipSchema(json: ManifestJson): void {
   const ownershipValue: unknown = json.file_ownership;
@@ -436,6 +437,7 @@ function skillReferenceFindings(json: ManifestJson): string[] {
  *
  * @param findings - artifact errors to report; empty means manifest loading may continue
  * @returns nothing; throws `ManifestValidationError` when one or more findings exist
+ * @throws {ManifestValidationError} when any artifact finding was collected; the error lists them all
  */
 function throwForArtifactFindings(findings: readonly string[]): void {
   // A clean manifest continues silently into the normal derived-fact checks.

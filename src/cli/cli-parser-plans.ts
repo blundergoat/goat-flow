@@ -1,6 +1,8 @@
 /**
- * Parse plan-only flags before dispatch, keeping timing writes and read-only checks on their permitted routes.
- * Usage errors name the misplaced or malformed flag and exit with code 2.
+ * Parses the flags of `goat-flow plans` commands before dispatch, keeping timing writes and read-only checks on their own routes.
+ *
+ * A user who types, for example, `plans check --category product` gets a usage error that names the misplaced flag.
+ * Usage errors exit with code 2.
  */
 import { CLIError } from "./cli-error.js";
 import { isForecastBandQuantiles } from "./config/config-vocabulary.js";
@@ -69,6 +71,7 @@ export function validatePlansFlags(
  * @param values - parsed flag map; only `--strict` is inspected here
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @returns nothing; returning means the flag is on its only valid route
+ * @throws {CLIError} when --strict is used outside plans check
  */
 function validatePlansStrictFlag(
   command: Command,
@@ -94,6 +97,7 @@ function validatePlansStrictFlag(
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @param plansTimeAction - timing action, or null when the subcommand is not `time`
  * @returns nothing; returning means the category is present exactly where it is required
+ * @throws {CLIError} when --category is used outside plans time start or learn new, or plans time start omits it
  */
 function validatePlansCategoryFlag(
   command: Command,
@@ -130,6 +134,7 @@ function validatePlansCategoryFlag(
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @param plansTimeAction - timing action, or null when the subcommand is not `time`
  * @returns nothing; returning means at most one stop flag is set, on the stop route
+ * @throws {CLIError} when --finalize or --discard-open is used outside plans time stop, or both are given
  */
 function validatePlansStopFlags(
   command: Command,
@@ -165,6 +170,7 @@ function validatePlansStopFlags(
  * @param values - parsed flag map; only `--force` is inspected here
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @returns nothing; returning means force is absent or on the export route
+ * @throws {CLIError} when --force is used with a plans subcommand other than export
  */
 function validatePlansForceFlag(
   command: Command,
@@ -187,6 +193,7 @@ function validatePlansForceFlag(
  * @param rawCategory - flag text as typed; undefined is only valid on a non-start action
  * @param action - timing action; anything but `start` yields null without inspecting the text
  * @returns the category, or null when this action does not carry one
+ * @throws {CLIError} when the category is not product, proof or other
  */
 export function parsePlansTimeCategoryArg(
   rawCategory: string | undefined,

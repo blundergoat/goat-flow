@@ -344,12 +344,19 @@ function renderTextDriftFindings(drift: DriftReport, lines: string[]): void {
 
 // === JSON renderer ===
 
+/**
+ * Render an audit report as indented JSON, the output of `audit --format json` that scripts parse.
+ *
+ * @param report - the report to print; the caller has already removed detail fields the user did not ask for
+ * @returns the whole report as two-space-indented JSON text with no trailing newline
+ */
 export function renderAuditJson(report: AuditReport): string {
   return JSON.stringify(report, null, 2);
 }
 
 // === Markdown renderer ===
 
+/** Spell a scope status the way the Markdown report shows it: PASS, WARNING or FAIL. */
 function mdScopeStatus(status: "pass" | "warning" | "fail"): string {
   if (status === "warning") return "WARNING";
   return status === "pass" ? "PASS" : "FAIL";

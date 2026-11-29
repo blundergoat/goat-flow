@@ -1,4 +1,9 @@
-/** Parse optional assessor fix claims without promoting missing proof into confirmation. */
+/**
+ * Parses the optional fix claims in a quality report, without turning missing proof into a confirmation.
+ *
+ * An older report with no fixes section stays readable, and supplied claims are bounded on their own, apart from the finding totals.
+ * Use it when reading a saved report, so a fix claim shows as unconfirmed until its reference is checked.
+ */
 import {
   QUALITY_EVIDENCE_METHODS,
   type QualityEvidenceReference,
@@ -16,13 +21,21 @@ import {
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** Throws the first field error for the public parser to convert into a checked result. */
+/**
+ * Throws the first field error for the public parser to convert into a checked result.
+ *
+ * @throws {Error} carrying the result's first field error, when the result failed
+ */
 function requireValue<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error);
   return result.value;
 }
 
-/** Reject unknown nested keys so retained claims cannot hide unsupported evidence fields; throws on a non-object or an unknown key. */
+/**
+ * Reject unknown nested keys so retained claims cannot hide unsupported evidence fields; throws on a non-object or an unknown key.
+ *
+ * @throws {Error} when the value is not an object or has an unknown key
+ */
 function objectFields(
   raw: unknown,
   path: string,
@@ -34,7 +47,11 @@ function objectFields(
   return raw;
 }
 
-/** Preserve omitted proof as null; throws on empty, multiline, unsafe or oversized supplied text. */
+/**
+ * Preserve omitted proof as null; throws on empty, multiline, unsafe or oversized supplied text.
+ *
+ * @throws {Error} when supplied text is empty, multiline, unsafe or longer than 2000 characters
+ */
 function optionalText(raw: unknown, path: string): string | null {
   if (raw === undefined || raw === null) return null;
   const text = requireValue(expectSingleLineString(raw, path));
@@ -42,14 +59,22 @@ function optionalText(raw: unknown, path: string): string | null {
   return text;
 }
 
-/** Required evidence fields cannot masquerade as a usable empty reference; an absent or malformed field throws. */
+/**
+ * Required evidence fields cannot masquerade as a usable empty reference; an absent or malformed field throws.
+ *
+ * @throws {Error} when the field is absent or malformed
+ */
 function requiredText(raw: unknown, path: string): string {
   const text = optionalText(raw, path);
   if (text === null) throw new Error(`${path} is required`);
   return text;
 }
 
-/** Parse a retained file's path and exact digest, leaving resolution to the saver; throws when either is missing or malformed. */
+/**
+ * Parse a retained file's path and exact digest, leaving resolution to the saver; throws when either is missing or malformed.
+ *
+ * @throws {Error} when the path or the lowercase SHA-256 digest is missing or malformed
+ */
 function parseReference(
   raw: Record<string, unknown>,
   path: string,
@@ -61,7 +86,12 @@ function parseReference(
   return { file, sha256 };
 }
 
-/** Parse the capture reference and fingerprint; throws on malformed fields without reading source files. */
+/**
+ * Parse the capture reference and fingerprint; throws on malformed fields without reading source files.
+ *
+ * @throws {Error} when the value is not an object or has an unknown key, the kind is not workspace-snapshot, a field is malformed, or the fingerprint
+ *   does not identify a review capture
+ */
 function parseWorkspaceTarget(raw: unknown, path: string): QualityFixTarget {
   const fields = objectFields(raw, path, ["kind", "fingerprint", "capture"]);
   if (fields.kind !== "workspace-snapshot")
@@ -76,7 +106,11 @@ function parseWorkspaceTarget(raw: unknown, path: string): QualityFixTarget {
   return { kind: "workspace-snapshot", fingerprint, capture };
 }
 
-/** Preserve missing targets as null; throws on malformed supplied targets or mutable revisions such as HEAD. */
+/**
+ * Preserve missing targets as null; throws on malformed supplied targets or mutable revisions such as HEAD.
+ *
+ * @throws {Error} when a supplied target is not an object, has an unknown key or a malformed field, or its revision is not a full commit ID
+ */
 function parseTarget(raw: unknown, path: string): QualityFixTarget | null {
   if (raw === undefined || raw === null) return null;
   if (!isRecord(raw) || raw.kind !== "commit")
@@ -88,7 +122,11 @@ function parseTarget(raw: unknown, path: string): QualityFixTarget | null {
   return { kind: "commit", revision };
 }
 
-/** Keep method-specific proof optional so unsupported claims show as unconfirmed; throws only on malformed text or a non-integer exit code. */
+/**
+ * Keep method-specific proof optional so unsupported claims show as unconfirmed; throws only on malformed text or a non-integer exit code.
+ *
+ * @throws {Error} when supplied proof text is malformed or the exit code is not an integer
+ */
 function parseProofDetails(
   raw: Record<string, unknown>,
   path: string,

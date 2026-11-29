@@ -135,6 +135,9 @@ function claimInspectionError(
 /**
  * Require the complete parser-owned command shape for programmatic dispatch callers too.
  * Error behavior: throws a usage error before marker access when required fields, terminal output, or format constraints are bypassed.
+ *
+ * @throws {CLIError} when the subcommand or target is missing, the target holds a terminal control character, --output is given, or the format is
+ *   neither text nor json
  */
 function validateClaimsOptions(
   options: ParsedCLI,
@@ -164,6 +167,8 @@ function validateClaimsOptions(
 /**
  * Inspect one marker and preserve the helper's fail-closed diagnostics as a public CLI error.
  * Error behavior: throws CLIError for known claim errors; unexpected filesystem errors propagate.
+ *
+ * @throws {CLIError} when the claim helper reports a known claim error; any other error is rethrown unchanged
  */
 function inspectClaim(
   options: ValidatedClaimsOptions,
@@ -201,6 +206,10 @@ function writeClaimReport(
 /**
  * Require matching inspected evidence and remove only that unchanged abandoned marker.
  * Error behavior: throws CLIError without removal for invalid evidence or a busy recovery guard; unexpected helper errors propagate.
+ *
+ * @throws {CLIError} when the confirmation flags are missing, no claim exists, the marker hash differs, recovery is busy, or the marker changed after
+ *   inspection
+ * @throws {Error} when the supplied evidence was not issued by this process
  */
 function recoverClaim(
   options: ValidatedClaimsOptions,

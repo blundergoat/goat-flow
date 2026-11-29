@@ -74,9 +74,9 @@ function readGateReceiptField(
   const locatedLine = lines.find(({ text }) => pattern.test(text));
   // Missing fields have no execution evidence; the integrity pass reports whether that omission is allowed.
   if (!locatedLine) return null;
-  const value = locatedLine.text.match(pattern)?.[1] ?? "";
+  const fieldText = locatedLine.text.match(pattern)?.[1] ?? "";
   return {
-    value: isFullReceipt ? value.trim() : value,
+    value: isFullReceipt ? fieldText.trim() : fieldText,
     line: locatedLine.line,
   };
 }
@@ -558,7 +558,13 @@ function validateDraftLedgerEnvelope(
   }
 }
 
-/** Validate one pending report and its transient ledger together before persistence. */
+/**
+ * Validate one pending report and its transient ledger together before persistence.
+ *
+ * @param input - Draft envelope text holding the report and its transient ledger.
+ * @param projectRoot - Reviewed project root the report's anchors resolve against.
+ * @returns the validation result for the report and ledger together
+ */
 export function validateReviewDraftEnvelope(
   input: string,
   projectRoot: string,
@@ -637,8 +643,8 @@ export function renderReviewValidationResult(
 }
 
 /** Require an origin's literal raw hash rather than accepting an arbitrary label as command provenance. */
-function sha256Field(value: JsonValue | undefined, label: string): string {
-  const hash = textField(value, label);
+function sha256Field(hashField: JsonValue | undefined, label: string): string {
+  const hash = textField(hashField, label);
   requireAuthority(
     /^[0-9a-f]{64}$/u.test(hash),
     `${label} must be a lowercase raw SHA-256`,
@@ -648,14 +654,16 @@ function sha256Field(value: JsonValue | undefined, label: string): string {
 }
 
 /** Validate host declarations as provenance records; this cannot authenticate human consent or historic execution. */
-function hostInstructions(value: JsonValue | undefined): JsonRecord[] {
+function hostInstructions(
+  instructionsField: JsonValue | undefined,
+): JsonRecord[] {
   requireAuthority(
-    Array.isArray(value),
+    Array.isArray(instructionsField),
     "hostInstructions must be an array",
     "gate-origin",
   );
   const references = new Set<string>();
-  return value.map((item) => {
+  return instructionsField.map((item) => {
     const instruction = record(item, "host instruction");
     exactKeys(instruction, ["reference", "sha256"]);
     const reference = textField(instruction.reference, "host reference");
@@ -754,9 +762,9 @@ function validateGateAttempt(
     "skipped or unavailable gate needs a reason",
     "gate-state",
   );
-  const value = gate.attempts[0];
+  const firstAttempt = gate.attempts[0];
   // No command was run, so only a disclosed skip or unavailability can be reported.
-  if (value === undefined) {
+  if (firstAttempt === undefined) {
     requireAuthority(
       uncredited,
       "unattempted gate cannot receive execution credit",
@@ -764,7 +772,7 @@ function validateGateAttempt(
     );
     return;
   }
-  validateRecordedAttempt(value, gate, snapshot, uncredited);
+  validateRecordedAttempt(firstAttempt, gate, snapshot, uncredited);
 }
 
 /** A recorded before/after state must match the selected review fingerprint and full execution source. */
@@ -792,11 +800,13 @@ function validateAttemptFingerprints(attempt: JsonRecord): void {
     ["workspaceBefore", "workspace"],
     ["workspaceAfter", "workspace"],
   ] as const) {
-    const value = attempt[field];
+    const fingerprint = attempt[field];
     requireAuthority(
-      value === null ||
-        (typeof value === "string" &&
-          new RegExp(`^${kind}-v1:sha256:[0-9a-f]{64}$`, "u").test(value)),
+      fingerprint === null ||
+        (typeof fingerprint === "string" &&
+          new RegExp(`^${kind}-v1:sha256:[0-9a-f]{64}$`, "u").test(
+            fingerprint,
+          )),
       "gate attempt fingerprints must use their tagged format or null for an unavailable measurement",
       "gate-state",
     );
@@ -805,12 +815,12 @@ function validateAttemptFingerprints(attempt: JsonRecord): void {
 
 /** Check a retained process result; null exitCode means it did not complete and cannot prove a pass. */
 function validateRecordedAttempt(
-  value: JsonValue,
+  attemptField: JsonValue,
   gate: JsonRecord,
   snapshot: ReviewAuthoritySnapshot,
   uncredited: boolean,
 ): void {
-  const attempt = record(value, "gate attempt");
+  const attempt = record(attemptField, "gate attempt");
   exactKeys(attempt, [
     "number",
     "reviewBefore",
@@ -874,13 +884,13 @@ function validateFailureOutcome(gate: JsonRecord, attempt: JsonRecord): void {
 /** Validate one command identity, origin, and attempt under the report's fixed authority. */
 function validateGate(
   context: GitContext,
-  value: JsonValue,
+  gateField: JsonValue,
   snapshot: ReviewAuthoritySnapshot,
   trustedBase: string | null,
   instructions: JsonRecord[],
   identities: Set<string>,
 ): void {
-  const gate = record(value, "gate");
+  const gate = record(gateField, "gate");
   exactKeys(gate, [
     "id",
     "argv",

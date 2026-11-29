@@ -141,6 +141,7 @@ async function handleQualityHistorySubcommand(
  * @param options - parsed CLI options selecting the report pair, agent, and mode
  * @param deps - injected CLI error type and output writer
  * @returns nothing; the diff is written through `deps.writeOutput`
+ * @throws {CLIError} when the requested report pair cannot be resolved
  */
 async function handleQualityDiffSubcommand(
   options: ParsedCLI,
@@ -177,6 +178,8 @@ async function handleQualityDiffSubcommand(
  * @param options - parsed CLI options carrying the draft path or description text
  * @param deps - injected CLI error type, artifact formatter, and output writer
  * @returns nothing; the recommendation is written through `deps.writeOutput`
+ * @throws {CLIError} when no draft or description is supplied, or the draft file does not exist
+ * @throws the read error when the draft path exists but cannot be read as a file, such as a directory
  */
 async function handleQualityCandidacySubcommand(
   options: ParsedCLI,
@@ -244,6 +247,7 @@ async function handleQualityCandidacySubcommand(
  * @param options - parsed CLI options carrying the report path to validate
  * @param deps - injected CLI error type and output writer
  * @returns nothing; writes `OK <path>` for a current report, or `OK LEGACY-COMPATIBLE <path>` for a compatibility-only one
+ * @throws {CLIError} when no path is given, the file does not exist, or it holds invalid JSON or fails the schema
  */
 async function handleQualityValidateSubcommand(
   options: ParsedCLI,
@@ -338,6 +342,7 @@ function qualitySaveTimestamp(date: Date = new Date()): string {
  * @param deps - injected CLI error type
  * @returns the stat result, or null when the directory does not exist yet. It throws CLIError with exit code 2 for any failure other than a
  *   missing path, so an unreadable or redirected component blocks the save instead of being treated as absent.
+ * @throws {CLIError} when the directory component cannot be inspected for any reason other than being absent
  */
 function qualitySaveDirectoryStats(
   path: string,
@@ -365,6 +370,8 @@ function qualitySaveDirectoryStats(
  * @param component - absolute path plus the project-relative label used in errors
  * @param deps - injected CLI error type and optional directory creator used by tests
  * @returns nothing; returning means the directory now exists
+ * @throws {CLIError} when the component cannot be inspected, or another save left something other than a real directory; errors other than EEXIST are
+ *   rethrown
  */
 function createMissingQualitySaveDirectory(
   component: { path: string; display: string },
@@ -400,6 +407,7 @@ function createMissingQualitySaveDirectory(
  * @param components - directory chain to recheck, outermost first
  * @param deps - injected CLI error type
  * @returns nothing; returning means every component is a real directory
+ * @throws {CLIError} when a component cannot be inspected, is missing, or is no longer a real directory
  */
 function assertCurrentQualitySaveDirectories(
   components: Array<{ path: string; display: string }>,
@@ -448,6 +456,7 @@ function qualitySaveDirectoryComponents(projectRoot: string): Array<{
  * @param relativeReportPath - prospective report path relative to `projectRoot`
  * @param deps - injected CLI error type and optional directory creator used by tests
  * @returns the absolute directory the report may be written into
+ * @throws {CLIError} when a component cannot be inspected or created or is not a real directory, or the report path is not gitignored
  */
 function ensureQualitySaveDirectory(
   projectRoot: string,
@@ -515,6 +524,8 @@ function isExpectedQualityReportAllocation(
  * Confirm an allocated report still belongs to the checked directory chain.
  * Comparing the descriptor with the path closes the check-to-write redirect gap before report bytes are written.
  * Error behavior: throws CLIError with exit code 2 when the directory chain, inode identity, link count, type, or expected byte count changed.
+ *
+ * @throws {CLIError} when the directory chain is no longer made of real directories, or the allocated report no longer matches it
  */
 function assertAllocatedQualityReport(
   projectRoot: string,
@@ -590,6 +601,8 @@ function readRejectedQualityReportSnapshot(
 /**
  * Zero, close, and owner-safely unlink a rejected project-local allocation.
  * Throws on truncation, close, or unlink failures, but preserves unsafe or changed paths for inspection.
+ *
+ * @throws the truncation, close or unlink error; an unsafe or changed path is left in place for inspection
  */
 function discardRejectedQualityReport(
   projectRoot: string,
@@ -643,6 +656,8 @@ function discardRejectedQualityReport(
  * @param serializedReport - validated report JSON written verbatim
  * @param deps - injected CLI error type plus optional directory creator and file allocator used by tests
  * @returns the absolute path of the written report
+ * @throws {CLIError} when the report directory is unsafe or not gitignored, a rejected allocation cannot be discarded, the report cannot be
+ *   persisted, or no unique filename is available
  */
 function writeQualityReport(
   projectRoot: string,
@@ -728,6 +743,7 @@ function writeQualityReport(
  * @param projectPath - project path as the user supplied it
  * @param deps - injected CLI error type
  * @returns the realpath-resolved project root; never empty
+ * @throws {CLIError} when the path is missing, not a directory, or cannot be resolved
  */
 function resolveSelectedProjectRoot(
   projectPath: string,
@@ -753,6 +769,7 @@ function resolveSelectedProjectRoot(
  * @param report - the report's own project path and version fields
  * @param projectRoot - realpath of the selected project the caller named
  * @param deps - CLIError constructor used for every rejection
+ * @throws {CLIError} when report.project_path is invalid or names another project, or the report version differs
  */
 function assertReportOwnership(
   report: {
@@ -820,6 +837,8 @@ function scrubQualityReportStrings(reportNode: unknown): unknown {
  * @param input - Project, raw report, and source label; empty text means the user supplied no report.
  * @param deps - Error type plus optional directory creator; omission uses the production filesystem.
  * @returns Absolute persisted report path; this method throws instead of returning an empty path.
+ * @throws {CLIError} when the input is empty, is not valid JSON, fails the schema, belongs to another project or version, redaction produces an
+ *   invalid report, or the report cannot be saved
  */
 export function persistQualityReportText(
   input: PersistQualityReportOptions,

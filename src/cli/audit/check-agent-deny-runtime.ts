@@ -804,6 +804,8 @@ function configuredHookProbeFailureFromResult(
 /**
  * Spawns an explicitly selected native handler; writes and removes finite Windows input to preserve EOF.
  * Throws on non-native operands or filesystem failures rather than manufacturing a policy result.
+ *
+ * @throws {Error} when the configured policy script is not a managed .mjs file, or the replay would name Bash operands or a noncanonical command
  */
 function spawnNativeConfiguredHookProbe(
   configured: ConfiguredHookCommand,

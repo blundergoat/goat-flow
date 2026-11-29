@@ -9,7 +9,11 @@ import { dirname, join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** Find the goat-flow project root by walking up from this file's directory; throws when no package root is found. */
+/**
+ * Find the goat-flow project root by walking up from this file's directory; throws when no package root is found.
+ *
+ * @throws {Error} when no package root is found above this file
+ */
 function findGoatFlowRoot(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 10; i++) {
@@ -62,6 +66,7 @@ export function getTemplatePath(relative: string): string {
  *
  * @param relatives - package-relative candidate paths in preference order
  * @returns absolute path for the first candidate present on disk
+ * @throws {Error} when none of the listed paths exists
  */
 export function resolveFirstExistingPackagePath(
   relatives: readonly string[],

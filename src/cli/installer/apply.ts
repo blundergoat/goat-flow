@@ -1,4 +1,9 @@
-/** Apply the admitted install decisions; the public caller owns claims and verified state. */
+/**
+ * Applies the install decisions the public preview admitted: templates, migrations, settings transforms and retired-file cleanup.
+ *
+ * The public install command owns the write claims and the verified state; nothing here widens a per-path decision.
+ * A user reaches it by running `goat-flow install` on a project whose preview has no blockers.
+ */
 import {
   lstatSync,
   readFileSync,
@@ -79,7 +84,12 @@ export interface InstallerApplyOptions {
   diagnostic?: (message: string) => void;
 }
 
-/** A version refusal happens before directories, migrations or payloads can change. */
+/**
+ * A version refusal happens before directories, migrations or payloads can change.
+ *
+ * @param project - Project root whose saved config version is compared with this CLI.
+ * @returns null when install may proceed, otherwise the message that explains why the saved version blocks it
+ */
 export function installerVersionBlocker(project: string): string | null {
   const config = installerDestination(project, ".goat-flow/config.yaml");
   if (!lstatSync(config, { throwIfNoEntry: false })) return null;
@@ -109,11 +119,13 @@ export function installerVersionBlocker(project: string): string | null {
 }
 
 /** Sibling settings enroll only through an actual managed command, including grouped rows. */
-function containsManagedRegistration(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  if (listHookSpecs().some((spec) => entryReferencesSpec(value, spec)))
+function containsManagedRegistration(settingsNode: unknown): boolean {
+  // A string, number or empty value in the user's settings cannot hold a hook command.
+  if (!settingsNode || typeof settingsNode !== "object") return false;
+  // A goat-flow managed command anywhere in this part of the settings means the file is enrolled.
+  if (listHookSpecs().some((spec) => entryReferencesSpec(settingsNode, spec)))
     return true;
-  return Object.values(value).some(containsManagedRegistration);
+  return Object.values(settingsNode).some(containsManagedRegistration);
 }
 
 /** Preserve unknown or malformed user JSON; public verification reports unusable registrations. */
@@ -194,7 +206,15 @@ function isUnsupportedHook(agent: AgentProfile, hookId: string): boolean {
   );
 }
 
-/** Refresh an admitted project with native filesystem operations and narrow settings transforms. */
+/**
+ * Refresh an admitted project with native filesystem operations and narrow settings transforms.
+ *
+ * @param options - The project, agent, paths to preserve or replace, and whether to refresh the config version, clean deprecated files, or rely on
+ *   the caller's claim admission.
+ * @returns nothing; the project holds the refreshed files once this returns
+ * @throws {Error} when the manifest has no complete profile for the agent, an installer template is missing, the project fails admission, a retired
+ *   file has unreviewed edits or is still in use, or the Codex settings keep invalid permission entries
+ */
 export function applyInstaller(options: InstallerApplyOptions): void {
   const project = options.projectPath;
   const output = options.output ?? console.log;
@@ -212,6 +232,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   let skipped = 0;
   let removed = 0;
   // Copy one template, skipping preserved destinations and existing user-owned files; path admission throws on an unsafe destination.
+  // @throws {Error} when the template file is missing or path admission rejects the destination
   const copy = (
     source: string,
     destination: string,
@@ -447,6 +468,10 @@ function pruneSkillReferences(
   output: (message: string) => void,
 ): number {
   let removed = 0;
+  /**
+   * Remove every reference file under the directory that the skill's manifest no longer lists, descending into subfolders; it writes to the
+   * filesystem by unlinking each stale file.
+   */
   const walk = (directory: string): void => {
     const absolute = join(project, directory);
     const stat = lstatSync(absolute, { throwIfNoEntry: false });
@@ -651,7 +676,12 @@ function configureProject(
   }
 }
 
-/** Preserve provider settings while applying the installer's narrowly scoped migrations. */
+/**
+ * Preserve provider settings while applying the installer's narrowly scoped migrations.
+ *
+ * @throws {Error} when the Codex settings still hold invalid permission entries after migration, or a template is missing or its destination is
+ *   unsafe
+ */
 function installSettings(
   options: InstallerApplyOptions,
   settingsPath: string | undefined,
@@ -737,7 +767,12 @@ type CopyTemplate = (
   isUserOwned?: boolean,
 ) => void;
 
-/** Refuse unsafe projects, incomplete profiles and unresolved version or policy decisions before writes. */
+/**
+ * Refuse unsafe projects, incomplete profiles and unresolved version or policy decisions before writes.
+ *
+ * @throws {Error} when the project is not a directory, the hook profile is incomplete, a version or policy decision blocks install, a policy review
+ *   is pending, or config or ownership files cannot be inspected safely
+ */
 function assertProjectAdmission(
   options: InstallerApplyOptions,
   profile: InstallManifest["agents"][AgentId],
@@ -762,7 +797,11 @@ function assertProjectAdmission(
   }
 }
 
-/** Keep direct writer calls out of managed or legacy local state; the public caller owns migration and claims. */
+/**
+ * Keep direct writer calls out of managed or legacy local state; the public caller owns migration and claims.
+ *
+ * @throws {Error} when a direct call meets legacy or managed local state that the public CLI must migrate, or the state baseline is malformed
+ */
 function assertManagedAdmission(
   options: InstallerApplyOptions,
 ): ReturnType<typeof readManagedInstallStateFacade> {
@@ -833,7 +872,10 @@ function copyManifestTemplates(
   }
 }
 
-/** Refresh manifest skills, then honor explicit deprecated-skill cleanup. */
+/**
+ * Refresh manifest skills, then honor explicit deprecated-skill cleanup.
+ * It writes the skill files, and when cleanup is requested it removes deprecated skill folders from the filesystem.
+ */
 function installSkillFiles(
   options: InstallerApplyOptions,
   manifest: InstallManifest,
@@ -897,7 +939,11 @@ function repairLocalSettings(
   }
 }
 
-/** Invalid enrolled provider JSON refuses migration; unrelated malformed settings stay untouched. */
+/**
+ * Invalid enrolled provider JSON refuses migration; unrelated malformed settings stay untouched.
+ *
+ * @throws {Error} when an enrolled provider's settings file is invalid JSON, so Git protection cannot be established
+ */
 function readRegistrationObject(
   content: string,
   selectedHook: string | null,

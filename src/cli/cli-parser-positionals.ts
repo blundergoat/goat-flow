@@ -91,6 +91,7 @@ export function resolveOutputPath(
  * @param rest - remaining positionals, joined into the description so an unquoted sentence still works
  * @param draftFlag - path from `--draft`; null means the user is describing the artifact instead
  * @returns the selected input, tagged with which form the user used
+ * @throws {CLIError} when both --draft and a description are given, or neither is
  */
 function parseCandidacyInput(
   second: string | undefined,
@@ -254,6 +255,7 @@ function isQualitySubcommand(
  * @param draftFlag - value of `--draft`, which only `candidacy` consumes; null means it was not supplied
  * @returns the resolved subcommand and its arguments. It throws CLIError with exit code 2 for the removed `capture` subcommand, or when a
  *   subcommand's own argument rules are broken.
+ * @throws {CLIError} when the removed capture subcommand is requested
  */
 export function parseQualityPositionals(
   positionals: string[],
@@ -313,6 +315,8 @@ export function parseEventsPositionals(positionals: string[]): {
  *
  * @param label - public claim field named by a refusal
  * @param argumentValue - exact operator-supplied path checked before display
+ * @returns nothing; returning normally means the path is safe to show
+ * @throws {CLIError} when the argument contains a terminal control character
  */
 export function assertTerminalSafeClaimArgument(
   label: "project path" | "target path",
@@ -489,7 +493,11 @@ function parsePlansTimePositionals(
   };
 }
 
-/** Parse the single plan directory consumed by export and check; it throws a usage error naming the accepted subcommands rather than guessing one. */
+/**
+ * Parse the single plan directory consumed by export and check; it throws a usage error naming the accepted subcommands rather than guessing one.
+ *
+ * @throws {CLIError} when the subcommand is neither export nor check, or the plan path is missing or followed by extra arguments
+ */
 function parsePlansReadPositionals(
   subcommand: string | undefined,
   planPath: string | undefined,
@@ -526,6 +534,7 @@ function parsePlansReadPositionals(
  * @param projectPath - project the user named; missing defaults to the current directory
  * @param rest - any further words typed, which have no meaning here and are rejected
  * @returns the resolved toggle request
+ * @throws {CLIError} when the hook id is missing or extra arguments follow
  */
 function parseHookTogglePositionals(
   subcommand: "enable" | "disable",
@@ -578,6 +587,7 @@ export function parseCommandPositionals(
  *
  * @param positionals - project-relative files or directories typed after `recall`
  * @returns the operands in caller order; path safety and canonicalization happen against the selected filesystem
+ * @throws {CLIError} when no file or directory is named
  */
 export function parseRecallPositionals(
   positionals: string[],

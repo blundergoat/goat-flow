@@ -1,4 +1,9 @@
-/** Selects local hook replay commands without loading registration writers or audit owners. */
+/**
+ * Chooses the process that replays a registered hook, without loading the registration writers or audit owners.
+ *
+ * `goat-flow hooks verify` uses it to run each saved hook command the way the provider would on this platform.
+ * Change it when a provider changes how it launches registered hook commands.
+ */
 import type {
   AgentHookHandlerDescriptor,
   AgentHookSpawnDescriptor,
@@ -71,7 +76,11 @@ function nativeArgvReplay(
   return { command: descriptor.command, args: [...descriptor.args] };
 }
 
-/** Replay the managed-file command through Antigravity's shell; reject altered operands before launch. */
+/**
+ * Replay the managed-file command through Antigravity's shell; reject altered operands before launch.
+ *
+ * @throws {Error} when the command is not the canonical managed-file command
+ */
 function antigravityShellReplay(
   command: string,
   platform: NodeJS.Platform,
@@ -100,7 +109,11 @@ function antigravityShellReplay(
     : { command: "sh", args: ["-c", command], cwd: ".agents" };
 }
 
-/** Validate native registration operands; throws instead of replaying a Bash entrypoint. */
+/**
+ * Validate native registration operands; throws instead of replaying a Bash entrypoint.
+ *
+ * @throws {Error} when the operands are not the native hook and launcher operands
+ */
 function assertNativeOperands(args: string[], executable: string): void {
   if (
     executable !== "node" ||
@@ -114,7 +127,11 @@ function assertNativeOperands(args: string[], executable: string): void {
   }
 }
 
-/** Decode the writer's JSON-quoted Node command into literal argv; throws on other shapes or non-native operands. */
+/**
+ * Decode the writer's JSON-quoted Node command into literal argv; throws on other shapes or non-native operands.
+ *
+ * @throws {Error} when the text is not the canonical Node command or its operands are not the native hook and launcher operands
+ */
 function nativeShellReplay(commandText: string): AgentHookSpawnDescriptor {
   const scanBudgetPrefix = "GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES=4194304 ";
   const hasScanBudget = commandText.startsWith(scanBudgetPrefix);

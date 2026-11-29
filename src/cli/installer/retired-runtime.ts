@@ -1,4 +1,9 @@
-/** Retired-file cleanup: classify each path in the shared retired table, preview its outcome, delete proven files and forget their records. */
+/**
+ * Retired-file cleanup for runtime files the package no longer ships.
+ *
+ * Each path in the shared retired table is classified and previewed, deleted only when its bytes match the saved hash, then forgotten.
+ * A user sees each outcome in the install preview as removed, kept or needing review.
+ */
 import { readFileSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getAgentProfiles } from "../agents/registry.js";
@@ -35,13 +40,24 @@ function forcedReason(path: string): string {
   return `--force-path names this edited file, so install deletes it${timing}; restore it from Git history if needed.`;
 }
 
-/** A filename alone never authorizes removal: current package membership and stored hashes also participate. */
+/**
+ * A filename alone never authorizes removal: current package membership and stored hashes also participate.
+ *
+ * @param packagePaths - Paths the installed package ships.
+ * @returns the retired runtime paths this package no longer ships
+ */
 export function retiredRuntimePaths(
   packagePaths: ReadonlySet<string>,
 ): string[] {
   return RETIRED_RUNTIME_PATHS.filter((path) => !packagePaths.has(path));
 }
 
+/**
+ * One retired runtime file found in the project, and what install may do with it.
+ *
+ * - `canRemove`: a regular file whose bytes match the recorded hash, so install can delete it safely.
+ * - `needsMigrationReview`: a provider config still runs the file, so it cannot be removed safely.
+ */
 export interface RuntimeRetirementFile {
   path: string;
   expectedSha256: string | null;
@@ -122,16 +138,29 @@ export function retiredRuntimeReferences(
 }
 
 /** Inspect decoded command strings so JSON-escaped quotes cannot hide a dependency. */
-function containsRetiredRuntime(value: unknown, pattern: RegExp): boolean {
-  if (typeof value === "string") return pattern.test(value);
+function containsRetiredRuntime(
+  settingsNode: unknown,
+  pattern: RegExp,
+): boolean {
+  // A command string in the user's settings is checked directly for the retired runtime path.
+  if (typeof settingsNode === "string") return pattern.test(settingsNode);
   return (
-    value !== null &&
-    typeof value === "object" &&
-    Object.values(value).some((entry) => containsRetiredRuntime(entry, pattern))
+    settingsNode !== null &&
+    typeof settingsNode === "object" &&
+    Object.values(settingsNode).some((entry) =>
+      containsRetiredRuntime(entry, pattern),
+    )
   );
 }
 
-/** A registered runtime customization needs review before its registration or dependencies change. */
+/**
+ * A registered runtime customization needs review before its registration or dependencies change.
+ *
+ * @param project - Project root to inspect.
+ * @param expected - Stored hash for each managed path.
+ * @param packagePaths - Paths the installed package ships.
+ * @returns one entry per retired file present in the project, with whether install may remove it or must ask for review first
+ */
 export function inspectRuntimeRetirement(
   project: string,
   expected: ReadonlyMap<string, string>,
@@ -378,6 +407,7 @@ function isUserOwnedTarget(
  * @param expected - recorded hashes from shared or older per-agent install state
  * @param packagePaths - paths the current package ships
  * @param authority - every authority the user supplied
+ * @returns nothing; the preview gains one row per retired file
  */
 export function applyRetirementPreview(
   project: string,

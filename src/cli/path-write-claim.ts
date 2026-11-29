@@ -499,6 +499,8 @@ function ensureCoordinationDirectory(
 /**
  * Require one coordination path to retain the exact directory entry captured before a child operation.
  * Error behavior: throws a typed integrity or availability refusal without exposing the absolute path.
+ *
+ * @throws {PathWriteClaimError} when the directory entry changed since the snapshot, or cannot be inspected
  */
 function assertCoordinationDirectorySnapshot(
   snapshot: CoordinationDirectorySnapshot,
@@ -1030,6 +1032,8 @@ function createClaimMarker(
  *
  * Invariant: schema-tagged random owner bytes stay bound to the open descriptor until release can prove this command still owns the marker.
  * Error behavior: throws a categorized claim refusal after ownership-checked cleanup when creation or verification fails.
+ *
+ * @throws {PathWriteClaimError} when the marker cannot be created, bound, written or flushed, or does not read back as present
  */
 function acquireOneClaim(
   claimDirectory: ClaimDirectory,
@@ -1176,6 +1180,9 @@ function prevalidateClaimTargets(
 /**
  * Acquire every sorted marker, then compare user-visible file identities while the full batch is held.
  * Error behavior: throws one typed admission failure with every partial cleanup result attached for operator recovery.
+ *
+ * @throws {PathWriteClaimError} when a target's identity changed after its claim was taken, or acquisition fails; the error carries each cleanup
+ *   result
  */
 function acquireAndValidateClaims(
   projectRoot: string,

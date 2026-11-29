@@ -769,6 +769,8 @@ export function writeAgentHookState(
 /**
  * Parse captured provider settings before preparing the user's hook change.
  * Missing settings start empty; malformed or non-object JSON throws before replacement can discard user commands.
+ *
+ * @throws {Error} when the captured settings are not valid JSON or not a JSON object
  */
 function readPreparedAgentHookConfig(
   text: string | null,

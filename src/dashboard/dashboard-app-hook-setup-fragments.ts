@@ -69,6 +69,7 @@ function dashboardHookRequestFailureMessage(error: unknown): string {
  *
  * @param shouldPreserveError - true after a partial write; false lets a deliberate refresh clear the previous error
  * @returns nothing; stale replies are ignored and a failed read leaves an error in the Hooks panel
+ * @throws never; a failed read is shown in the Hooks banner
  */
 async function dashboardLoadHookStates(
   ctx: DashboardAppContext,
@@ -297,6 +298,7 @@ function dashboardHookActionSuccessMessage(action: HookUserAction): string {
  *
  * @param review - matching server review; absent means no permission to discard differing local bytes
  * @returns nothing; a refusal stays visible and partial writes trigger a read of current rows
+ * @throws never; a failed or incomplete hook change is shown in the Hooks banner
  */
 async function dashboardRunHookAction(
   ctx: DashboardAppContext,
@@ -402,6 +404,7 @@ async function dashboardToggleHookState(
  *
  * @param supportedAgents - agents the server can launch, used to scope installed-agent detection
  * @returns the fragment object of agent/plans/hooks loader methods merged into the Alpine app
+ * @throws never; its loadTasks and setActiveTaskPlan methods show request errors in the plan panel
  */
 function dashboardAgentPlanHookLoadersFragment(
   supportedAgents: SupportedAgent[],
@@ -489,6 +492,7 @@ function dashboardAgentPlanHookLoadersFragment(
      *
      * @param planName - optional plan to load; absent means use the currently selected plan
      * @returns nothing; endpoint errors recover into the plan banner and stale responses are ignored
+     * @throws never; a failed request is shown in the plan panel
      */
     async loadTasks(planName?: string) {
       this.tasksLoading = true;
@@ -543,6 +547,7 @@ function dashboardAgentPlanHookLoadersFragment(
      *
      * @param planName - plan to activate; empty means no save is attempted
      * @returns nothing; endpoint errors recover into the plan banner and leave the prior selection intact
+     * @throws never; a failed save is shown in the plan panel and a toast
      */
     async setActiveTaskPlan(planName: string) {
       // Empty names or an active save should not start another plan activation.

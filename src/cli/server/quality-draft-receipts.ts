@@ -33,6 +33,8 @@ function qualityCaptureReceiptPath(
  *
  * @param stagingDir - private capture directory; empty cannot locate a valid receipt
  * @param draftName - contract-shaped draft identity; empty cannot produce a valid result name
+ * @returns nothing; returning normally proves the receipt path is free
+ * @throws {Error} when the destination cannot be inspected or already exists
  */
 export function assertQualityCaptureReceiptAvailable(
   stagingDir: string,
@@ -111,6 +113,8 @@ function removeUnsafeReceiptEntry(resultPath: string): boolean {
  * @param stagingDir - private capture directory; empty causes the filesystem write to throw
  * @param draftName - source draft identity; empty cannot satisfy the filename contract
  * @param body - bounded outcome shown to the agent; never contains raw draft text
+ * @returns nothing; the receipt file exists once this returns
+ * @throws {Error} when the destination already exists, cannot be written, or is not a single-link regular file
  */
 export function writeQualityCaptureReceipt(
   stagingDir: string,

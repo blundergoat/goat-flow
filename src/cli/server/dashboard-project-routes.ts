@@ -125,6 +125,7 @@ type ProjectArchiveAction = "archive" | "restore";
  * @param action - `archive` may name a deleted saved row; `restore` always needs a folder that exists
  * @param state - saved dashboard state the stale-row check looks the path up in
  * @returns absolute path to archive or restore; never empty
+ * @throws {LocalPathValidationError} when the path fails validation, except a missing folder that Archive finds as an exact saved path
  */
 function resolveArchiveRequestPath(
   rawPath: string,

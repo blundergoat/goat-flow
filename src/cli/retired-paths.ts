@@ -248,6 +248,7 @@ const WORKFLOW_FILE = /\.ya?ml$/u;
  * List the project files that can call a retired path: `package.json`, shell scripts under `scripts/` and workflow files under
  * `.github/workflows/`. Learning-loop entries and documentation prose are not callers. Source files such as `.mjs` are skipped too,
  * because a path inside a string literal there is as often test data as a command.
+ * The list is sorted, so the report order is stable.
  *
  * @param fs - read-only project filesystem
  * @returns sorted project-relative paths that exist; empty when the project has none of them

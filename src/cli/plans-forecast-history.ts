@@ -105,17 +105,21 @@ function historyId(root: string, path: string): string {
 }
 
 /** Deterministic compact JSON: sorts object keys recursively and preserves array order. Input comes only from JSON or parsed records. */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    return `{${Object.entries(value)
+function canonicalJson(jsonValue: unknown): string {
+  // Arrays keep their order, because entry order is part of what a saved forecast record says.
+  if (Array.isArray(jsonValue))
+    return `[${jsonValue.map(canonicalJson).join(",")}]`;
+  // Objects get sorted keys and lose undefined fields, so two equal records always produce the same text.
+  if (jsonValue !== null && typeof jsonValue === "object") {
+    return `{${Object.entries(jsonValue)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([key, child]) => `${JSON.stringify(key)}:${canonicalJson(child)}`)
       .join(",")}}`;
   }
-  if (value === undefined) return "null";
-  return JSON.stringify(value);
+  // A missing value is written as null, so a record with an absent field still hashes the same way every time.
+  if (jsonValue === undefined) return "null";
+  return JSON.stringify(jsonValue);
 }
 
 /** Registration failures stay local to a history source; never follow a linked evaluation folder or file. */
@@ -134,7 +138,10 @@ function readRegistration(root: string, directory: string): unknown {
   }
 }
 
-/** Read directory names without promoting an inaccessible sibling into a current-plan failure. */
+/**
+ * Read directory names without promoting an inaccessible sibling into a current-plan failure.
+ * Names are sorted, so history order is stable across platforms.
+ */
 function historyEntries(
   history: PlanForecastHistory,
   root: string,
@@ -224,6 +231,7 @@ function readHistoryLayer(
 
 /**
  * Discover source milestones using the same canonical project owner as selected-plan policy.
+ * Sources are sorted by ID, so the history is deterministic.
  *
  * @param projectRoot - trusted selected-project root, or null for an external/escaped operand
  * @param selectedPlan - selected directory, checked again before siblings are read
@@ -340,14 +348,16 @@ function basisExclusion(record: PlanExportRecord): string | null {
 }
 
 /** Treat only objects as registration entries; malformed or unsupported envelopes provide no frozen evidence. */
-function registrationEntries(value: unknown): ForecastRegistration[] | null {
+function registrationEntries(
+  parsedRegistrations: unknown,
+): ForecastRegistration[] | null {
   if (
-    !value ||
-    typeof value !== "object" ||
-    Reflect.get(value, "schemaVersion") !== 1
+    !parsedRegistrations ||
+    typeof parsedRegistrations !== "object" ||
+    Reflect.get(parsedRegistrations, "schemaVersion") !== 1
   )
     return null;
-  const entries: unknown = Reflect.get(value, "forecasts");
+  const entries: unknown = Reflect.get(parsedRegistrations, "forecasts");
   if (
     !Array.isArray(entries) ||
     entries.some(
@@ -463,7 +473,10 @@ function matchRegistrations(
   return { reason: null, entries: matched };
 }
 
-/** Group sources sharing exact closed segments or a registered receipt identity, including transitive copies. Equal durations create no key. */
+/**
+ * Group sources sharing exact closed segments or a registered receipt identity, including transitive copies. Equal durations create no key.
+ * Each group is sorted by source ID, so grouping is deterministic.
+ */
 function groupMeasurements(
   measurements: HistoryMeasurement[],
 ): HistoryMeasurement[][] {
@@ -696,6 +709,7 @@ function validTargetForecast(
 /**
  * Select registered, strictly earlier measurements for one opted-in target; keep sparse or unknown context on the existing numerical fallback.
  * This returns evidence only. It never mutates history, validates sibling lifecycle, or computes replacement estimates.
+ * Samples and exclusions are sorted, so the selected evidence is deterministic.
  *
  * @param history - discovery from the target's canonical project; a null root retains selected-plan fallback
  * @param target - selected milestone whose latest valid contextual snapshot supplies the issue time and matching scope
