@@ -1,6 +1,6 @@
 ---
 category: preflight-plumbing
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Data crossing the Node-to-shell boundary inside preflight and CI scripts: command substitution, formatting that shell arithmetic cannot parse, and stdout fed into pattern matchers. What the audit checks mean lives in [auditor.md](auditor.md).
@@ -109,6 +109,17 @@ Its `npm pack --dry-run` read `dist/cli/cli-parser.js` while TypeScript rewrote 
 with a delayed compiler and a build requirement for links, fails before adding links to the build-dependent list and passes afterward.
 Keep every generated-file consumer behind that marker. Evidence: `scripts/preflight-checks.sh` (search: `run_preflight_workers`) and
 `test/integration/preflight-test-diagnostics.test.ts` (search: `waits for a complete build before checking packaged README links`).
+
+## Footgun: A sub-second heartbeat test fails when the machine is busy
+
+**Status:** active | **Created:** 2026-11-29 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When preflight fails only on the quiet-short-command case, read the machine load and rerun that file alone before suspecting the change under test.
+
+**Prevention:** `test/integration/preflight-progress.test.ts` (search: `keeps short successful commands quiet`) gives a child a 0.2-second heartbeat and expects no progress line. A child that needs longer than that to start and exit prints one, so the case fails on a loaded machine whatever the change. Rerun the file alone, then rerun preflight, and treat the failure as real only if it repeats at normal load.
+
+**Symptoms:** Preflight reported `Tests failed (1/3835 failures)`: the case expected empty progress and got `[preflight] Tests still running (0.22s elapsed)`. The one-minute load average was 22.60. The file then passed 24 of 24 three times alone, and the next preflight run passed.
+
+**Why it happens:** The case asserts on elapsed wall-clock time, and process start-up takes longer as load rises.
 
 ## Resolved Entries
 

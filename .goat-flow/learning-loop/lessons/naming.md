@@ -1,6 +1,6 @@
 ---
 category: naming
-last_reviewed: 2026-08-31
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Renaming and naming identifiers under an analyzer - which names are real placeholders, which abbreviations the project accepts, and what a mechanical rename sweep breaks. Running the analyzer itself is [gruff-cleanup.md](gruff-cleanup.md); what a split or rename breaks downstream is [refactor-fallout.md](refactor-fallout.md).
@@ -42,9 +42,9 @@ last_reviewed: 2026-08-31
 
 ## Lesson: Boolean state prefixes differ from domain flags
 
-**Status:** active | **Created:** 2026-05-30
+**Status:** historical | **Created:** 2026-05-30 | **Reason:** gruff-ts 0.6.0 retired `naming.boolean-prefix` and its two allowlist keys, so no config applies this rule now; the principle that a boolean mirroring a JSON field, query parameter or command-line switch keeps that name still applies to any naming pass.
 
-**Prevention:** Use `.gruff-ts.yaml` `acceptedBooleanNames` for exact boundary flags and reserve `booleanPrefixes` for genuine project-wide prefix grammar. Do not use the prefix list to hide exact lowercase flag names because gruff requires an uppercase boundary after a prefix. Evidence anchors: `.gruff-ts.yaml` (search: `acceptedBooleanNames:`), `.gruff-ts.yaml` (search: `booleanPrefixes:`).
+**Prevention:** Keep a boolean that mirrors a persisted JSON field, a query parameter or a command-line switch under the name of the thing it mirrors, and reserve `is`, `has` and `can` prefixes for booleans the code owns. Evidence anchor: `src/cli/server/setup-detect.ts` (search: `instructionsPathScoped`).
 
 **What happened:** During the boolean-prefix pass, gruff reported 156 advisory findings across dashboard state, CLI flags, hook JSON, setup-detect DTOs, and tests. Many were not ambiguous booleans; they mirrored persisted JSON or operator flags such as `show*`, `loading*`, `fresh`, `verbose`, `enabled`, `instructionsPathScoped`, and `customPromptSubmitAttempted`.
 

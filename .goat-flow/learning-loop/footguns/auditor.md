@@ -1,6 +1,6 @@
 ---
 category: auditor
-last_reviewed: 2026-10-23
+last_reviewed: 2026-11-29
 ---
 
 ## Footgun: Audit does not prove end-to-end deny enforcement at runtime
@@ -25,9 +25,9 @@ last_reviewed: 2026-10-23
 
 **Symptoms:** Before the 1.16.0 correction, `goat-flow audit --agent <id>` piped a blocked payload into the launcher string taken verbatim from the checkout's `.claude/settings.json`, `.codex/hooks.json`, or `.agents/hooks.json` unless the user passed `--untrusted-target`, so auditing a hostile checkout could run arbitrary shell before the smoke classified anything.
 
-**Why it happens:** Full execution is deliberate because it validates the real `$root` resolution and `cd` glue that a sanitized re-invocation would skip. The current contract makes omission static: only `--trusted-target` enables the configured launcher, managed self-test, and runtime-shaped probes. The deprecated `--untrusted-target` flag remains a static alias, still parsed at 1.17.0, and combining both flags is a usage error.
+**Why it happens:** Full execution is deliberate because it validates the real `$root` resolution and `cd` glue that a sanitized re-invocation would skip. The current contract makes omission static: only `--trusted-target` enables the configured launcher, managed self-test, and runtime-shaped probes. The `--untrusted-target` alias has since been removed, and the parser rejects it as an unknown option.
 
-**Evidence:** `src/cli/audit/check-agent-deny-runtime.ts` (search: `verifyConfiguredHookRuntime`) replays the exact configured command only under `denyMechanismEvidenceLevel: "full"`; `src/cli/cli-handlers.ts` (search: `options.isTargetTrusted`) maps `--trusted-target` to `"full"` and omission or the alias to `"static"`; `src/cli/audit/audit.ts` (search: `denyMechanismEvidenceLevel`) resolves omission to `"static"`. Dashboard: a 2026-08-07 correction recorded `buildDashboardAuditReport` selecting `"full"`, and commit `19046c08` changed that branch to `"static"` the same day; `src/cli/server/dashboard-audit-routes.ts` (search: `agentFilter === null ? "present-only" : "static"`) leaves runtime proof to an explicit CLI audit, and `test/integration/dashboard-audit-api.test.ts` (search: `does not execute selected-project hook launcher in /api/audit`) installs a marker-writing launcher and proves the endpoint does not run it. Reach measured 2026-08-16: `test/unit/audit-deny-runtime-flag.test.ts` (search: `does not run a managed self-test or configured launcher`) records zero runtime calls when the library level is omitted and configured launcher calls under explicit full. Side-effect cousin: [internal-run-isolation.md](internal-run-isolation.md).
+**Evidence:** `src/cli/audit/check-agent-deny-runtime.ts` (search: `verifyConfiguredHookRuntime`) replays the exact configured command only under `denyMechanismEvidenceLevel: "full"`; `src/cli/cli-handlers.ts` (search: `options.isTargetTrusted`) maps `--trusted-target` to `"full"` and omission to `"static"`; `src/cli/audit/audit.ts` (search: `denyMechanismEvidenceLevel`) resolves omission to `"static"`. Dashboard: a 2026-08-07 correction recorded `buildDashboardAuditReport` selecting `"full"`, and commit `19046c08` changed that branch to `"static"` the same day; `src/cli/server/dashboard-audit-routes.ts` (search: `agentFilter === null ? "present-only" : "static"`) leaves runtime proof to an explicit CLI audit, and `test/integration/dashboard-audit-api.test.ts` (search: `does not execute selected-project hook launcher in /api/audit`) installs a marker-writing launcher and proves the endpoint does not run it. Reach measured 2026-08-16: `test/unit/audit-deny-runtime-flag.test.ts` (search: `does not run a managed self-test or configured launcher`) records zero runtime calls when the library level is omitted and configured launcher calls under explicit full. Side-effect cousin: [internal-run-isolation.md](internal-run-isolation.md).
 
 ---
 

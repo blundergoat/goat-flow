@@ -1,6 +1,6 @@
 ---
 category: hook-support-evidence
-last_reviewed: 2026-11-17
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** What a hook run proves about a provider - separating payload extraction, local availability, result delivery and model visibility before choosing a support label, keeping manual matrices clear of the live guard that inspects them, and the command shape a provider can execute. Test coverage strategy for hook changes is [hook-testing.md](hook-testing.md); driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -162,7 +162,7 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.
 ## Lesson: Check live-capture hash pins before planning a hook runtime change
 
 **Status:** active | **Created:** 2026-11-03 | **Evidence:** OBSERVED
-**Incident count:** 2 | **Latest occurrence:** 2026-11-17
+**Incident count:** 3 | **Latest occurrence:** 2026-11-29
 **Decision changed:** Before planning any edit to a shipped hook runtime file, decide which live captures it invalidates and when they will be redone.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
@@ -172,6 +172,8 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.
 **What happened:** A post-turn repair planned its owning tests, generation and replay proof, but not the capture pins. Its focused suites passed, then the fast suite failed `retains runtime hashes for all required host captures` because 5 of the 41 pinned files changed, invalidating all 18 verified Windows and WSL captures. Preflight failed on the same test.
 
 **Recurrence 2026-11-17:** Startup hardening changed `workflow/hooks/policy-evaluation.mjs`, `workflow/hooks/policy-input.mjs` and `workflow/hooks/antigravity-hook-bootstrap.cjs`. The focused run, `npm test` and preflight each failed the capture-hash assertion for C1, C4, C7, C9, C10, C13, C16 and C18. The changelog still claimed all 18 rows covered the current runtime. Keep release claims aligned with capture validity; local classifier tests cannot renew provider delivery evidence.
+
+**Recurrence 2026-11-29:** An advisory Gruff pass added `@throws` tags and renamed a parameter in `workflow/hooks/hook-policy-state.cjs`, added one tag in `workflow/hooks/hook-launch-runtime.mjs`, and changed two `return` statements to `break` in `src/hooks/post-turn/scanner.mts`. None of these changes alter behaviour, but `npm test` and preflight failed `retains runtime hashes for all required host captures` for C2, C3, C8, C11, C12 and C17. The approval covered hook byte changes, but the request did not say a required test would stay red until those rows were recaptured. When asking to change shipped hook bytes, name the rows that go stale and that the suite fails until they are recaptured.
 
 **Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
 

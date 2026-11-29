@@ -28,10 +28,6 @@ Agents and authors rationalise away proportionate skill testing the same way the
 
 All of these mean: **select and run proof proportionate to the change before deploying.**
 
-## Skill deployment checklist
-
-For a new skill or a material behavioural change to an existing skill, this checklist is a release gate before merging. Behaviour-neutral typo, link, citation, and formatting corrections use a focused contract proving behaviour stayed unchanged. For already-shipped skills where a later audit finds missing TDD evidence, record the gap as hardening debt and do not claim three-pass pressure evidence until fresh logs satisfy the checklist. Track each applicable item as a todo in your agent's planning tool - don't work from memory.
-
 ## Evidence classification
 
 Use these labels when summarising existing TDD logs:
@@ -75,6 +71,10 @@ the skill was authored against, and surface cost or rate-limit budgets before
 fan-out. goat-flow core treats these as authoring guardrails, not generic
 deterministic scorer rules.
 
+## Skill deployment checklist
+
+For a new skill or a material behavioural change to an existing skill, this checklist is a release gate before merging. Behaviour-neutral typo, link, citation, and formatting corrections use a focused contract proving behaviour stayed unchanged. For already-shipped skills where a later audit finds missing TDD evidence, record the gap as hardening debt and do not claim three-pass pressure evidence until fresh logs satisfy the checklist. Track each applicable item as a todo in your agent's planning tool - don't work from memory.
+
 **RED phase - write failing test:**
 - [ ] Create pressure scenarios (3+ combined pressures for discipline skills)
 - [ ] Run scenarios WITHOUT skill - document baseline behaviour verbatim
@@ -86,7 +86,7 @@ deterministic scorer rules.
 - [ ] Frontmatter has `goat-flow-skill-version: "1.19.0"` and trigger-only `description`
 - [ ] `description` is CSO-optimised (Context Search Optimization): "Use when [trigger]", not a workflow summary
 - [ ] Keywords throughout for search (error messages, symptoms, tool names)
-- [ ] Overview states the core principle in 1–2 sentences
+- [ ] `When to Use` states the core principle in 1–2 sentences
 - [ ] Addresses specific baseline failures identified in RED
 - [ ] One excellent example - not multi-language dilution
 - [ ] Run scenarios WITH skill - verify agents now comply
@@ -101,7 +101,7 @@ deterministic scorer rules.
 **Quality checks:**
 - [ ] Small flowchart only if decision non-obvious
 - [ ] Quick-reference table for scanning
-- [ ] "NOT this skill" boundary section listing what routes elsewhere
+- [ ] Boundary names what routes elsewhere: a `NOT this skill` line or a complete `Boundary Commands` triplet
 - [ ] No narrative storytelling ("in session 2025-10-03 we found...")
 - [ ] Supporting files only for executable tools or heavy reference (100+ lines)
 - [ ] Token budget met per the four-tier model: dispatcher ≤600 words, functional skill <2500 words, always-loaded shared content <1500 words per file, progressive reference pack <3000 words per file. Skills or packs that exceed their tier must either shed content or split into a sub-pack.

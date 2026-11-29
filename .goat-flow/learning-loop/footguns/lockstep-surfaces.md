@@ -1,6 +1,6 @@
 ---
 category: lockstep-surfaces
-last_reviewed: 2026-10-18
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Changes where adding or renaming one artifact obliges a matching edit on several other surfaces at once, and the partial-update failures that follow. Stale pointers, path validation, and evidence rot live in [docs-and-crossrefs.md](docs-and-crossrefs.md).
@@ -28,9 +28,11 @@ last_reviewed: 2026-10-18
 
 **Status:** active | **Created:** 2026-05-29 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-08-16
+**Incident count:** 3 | **Latest occurrence:** 2026-11-29
 
 **Prevention:** When you flip or extract a doctrine, grep sibling playbooks, instruction files, reference docs, and the full test tree for the old stance's exact wording and for every file that cites the changed owner by name, then reconcile them in one change. Grep the actual old phrase, not a guessed token: the first pass missed "Default to writing no comments" by grepping for "default-no-comment". Before paraphrasing a semantic anchor, find any contract outside the focused suite that pins it. A doc that says `X says "..."` must match X, and a qualifier's grammatical scope needs a contract test, because keyword presence cannot distinguish "A or B with Q" from "A, or B with Q".
+
+- **Recurrence 2026-11-29:** A residue search for a removed command option covered `src`, `test`, `docs` and `workflow`, and missed `SECURITY.md` (search: `Target Checkout Execution`) and an active footgun entry. Search every tracked file with `git grep`, then exclude what you mean to keep.
 
 **Symptoms:** A policy change passes its own review while a sibling still encodes and triages by the old stance, sometimes quoting a sentence that no longer exists. Drift parity and path resolution stay green because nothing moved; only the meaning changed.
 

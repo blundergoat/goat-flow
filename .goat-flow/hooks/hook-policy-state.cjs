@@ -25,17 +25,21 @@ function isPolicyHook(hookId) {
 }
 
 // Recognize plain YAML mappings; nulls and lists cannot hold the user's named policy choices.
-function isMapping(value) {
+function isMapping(candidate) {
   return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    (Object.getPrototypeOf(value) === Object.prototype ||
-      Object.getPrototypeOf(value) === null)
+    candidate !== null &&
+    typeof candidate === "object" &&
+    !Array.isArray(candidate) &&
+    (Object.getPrototypeOf(candidate) === Object.prototype ||
+      Object.getPrototypeOf(candidate) === null)
   );
 }
 
-/** Validate an alias before conflict resolution; invalid shape or a nonboolean choice throws. */
+/**
+ * Validate an alias before conflict resolution; invalid shape or a nonboolean choice throws.
+ *
+ * @throws {Error} when the row is not a mapping or its enabled value is not a boolean
+ */
 function readEntryChoice(entry, alias) {
   // A malformed saved hook row cannot authorize disabling its protection.
   if (!isMapping(entry))
@@ -48,7 +52,12 @@ function readEntryChoice(entry, alias) {
   return entry.enabled;
 }
 
-/** Read explicit saved policy choices; throws on malformed YAML or conflicting aliases so ambiguous config cannot authorize an off switch. */
+/**
+ * Read explicit saved policy choices; throws on malformed YAML or conflicting aliases so ambiguous config cannot authorize an off switch.
+ *
+ * @throws {Error} when the config is not one valid YAML document, is not a mapping, its hooks value is not a mapping, or a saved choice is malformed
+ *   or conflicts with another spelling
+ */
 function parsePolicyChoices(text) {
   let config;
   try {
@@ -76,7 +85,11 @@ function parsePolicyChoices(text) {
   return normalizePolicyChoices(config.hooks);
 }
 
-/** Resolve current and retired policy spellings; throws on conflicting choices so iteration order cannot disable the user's protection. */
+/**
+ * Resolve current and retired policy spellings; throws on conflicting choices so iteration order cannot disable the user's protection.
+ *
+ * @throws {Error} when a saved row is malformed or two spellings of one switch hold different choices
+ */
 function normalizePolicyChoices(hooks) {
   const choices = {};
   // Resolve both policy switches before deciding whether the user's launcher must enforce protection.
@@ -98,7 +111,11 @@ function normalizePolicyChoices(hooks) {
   return choices;
 }
 
-/** Missing paths alone default on; throws on other read failures. A dangling link remains present for validation. */
+/**
+ * Missing paths alone default on; throws on other read failures. A dangling link remains present for validation.
+ *
+ * @throws the lstat error for anything but a missing path
+ */
 function statIfPresent(file) {
   try {
     return fs.lstatSync(file);
@@ -122,7 +139,11 @@ function sameIdentity(before, after) {
   );
 }
 
-/** Require the captured config identity; throws if it changed so the launcher cannot skip protection using a replaced file. */
+/**
+ * Require the captured config identity; throws if it changed so the launcher cannot skip protection using a replaced file.
+ *
+ * @throws {Error} when the file is missing after the read or its identity changed during it
+ */
 function requireIdentity(before, after) {
   // A changed or missing file invalidates the policy choice instead of granting permission to skip enforcement.
   if (!after || !sameIdentity(before, after))

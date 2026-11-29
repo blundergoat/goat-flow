@@ -81,7 +81,7 @@ last_reviewed: 2026-11-14
 Formatted empty sample exclusions and a different filename containing the missing path also passed; a literal `anchor=` filename in disclosure metadata falsely failed.
 `src/cli/review-validate-common.ts` (search: `readFindingPrefixTags`; `disclosureNamesPath`) and `src/cli/review-validate-sections.ts`
 (search: `validateAreaSampleBoundary`) retain the boundaries. `test/unit/review-command-parser.test.ts` (search: `review CLI metadata boundaries`)
-and `test/unit/review-validate.test.ts` (search: `retains all five selected files`) exercise valid controls and specific refusals.
+and `test/unit/review-validate-integrity.test.ts` (search: `retains all five selected files`) exercise valid controls and specific refusals.
 
 **Recurrence 2026-09-14:** Removing a forecast method's whole source line also removed an attached multiline comment opener. The section parser then treated commented Forecast records and Tasks headings as live input. `src/cli/plans-forecast-context.ts` (search: `maskForecastMethodLines`) keeps the comment opener at column zero with its remaining source. `test/unit/plans-effort.test.ts` (search: `keeps multiline comments attached to forecast methods hidden`) checks the original failure, a standalone-opener control, both checker modes and a Markdown round trip. Preserve delimiter state when transforming source before another Markdown parse.
 

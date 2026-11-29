@@ -1,6 +1,6 @@
 ---
 category: gruff-cleanup
-last_reviewed: 2026-11-09
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Using the Gruff analyzer - reading its findings before acting on them, capturing clean JSON, working around masker blind spots, and not converting a fix request into threshold tuning. What breaks downstream when code is split or renamed is [refactor-fallout.md](refactor-fallout.md); proving comment fixes satisfy the analyzer is [verification-gruff.md](verification-gruff.md).
@@ -55,7 +55,7 @@ Evidence: `workflow/hooks/hook-launch-runtime.mjs` (search: `pruneStaleStopRecov
 
 **Incident count:** 5 | **Latest occurrence:** 2026-09-05
 
-**Prevention:** When adding or changing a throw, return fallback, or swallowed failure, update the function's error-behavior contract in the same patch. If `docs.missing-error-behavior-doc` survives, read the installed rule vocabulary and use an explicit `@throws` tag or accepted recovery words such as `swallows`, `fallback`, or `recover` when truthful. Evidence anchors: `src/cli/facts/fs.ts` (search: `swallows read errors as a cached null fallback`) and `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasErrorBehaviorMarker`).
+**Prevention:** When adding or changing a throw, return fallback, or swallowed failure, update the function's error-behavior contract in the same patch. If `docs.missing-error-behavior-doc` survives, read the installed rule's description and add an explicit `@throws` tag. Since gruff-ts 0.6.0 the tag is the only form the rule accepts; recovery words such as `swallows` or `fallback` still belong in the comment when truthful, but they no longer clear the finding. Evidence anchors: `src/cli/learn-scaffold.ts` (search: `@throws`) and `.gruff-ts.yaml` (search: `Flags commented functions that throw without an @throws tag`).
 
 **What happened:** During gruff cleanup, I extracted `src/cli/facts/fs.ts` cache helpers and added comments that said "read errors cache and return null", "stat errors cache and return false", and "readdir errors cache and return []". Humans could infer the behavior, but `gruff-ts` still reported `docs.missing-error-behavior-doc` until the comments used the installed rule vocabulary: `swallows ... fallback`.
 
@@ -76,7 +76,9 @@ The reference check also caught three rewritten comments used as search anchors 
 Restoring the cited phrases within the clearer descriptions returned `stats --check` to `"status": "pass"` without changing the cited lessons.
 Preserve cited substrings before editing, then check references as well as Gruff after each batch.
 
-Evidence anchors: `src/cli/learn-scaffold.ts` (search: `@throws`) and `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasErrorBehaviorMarker`).
+Evidence anchors: `src/cli/learn-scaffold.ts` (search: `@throws`) and, for the rule as gruff-ts 0.6.0 states it, `.gruff-ts.yaml` (search: `Flags commented functions that throw without an @throws tag`).
+
+**Recurrence 2026-11-29:** gruff-ts 0.6.0 replaced the marker-word check with a plain `@throws` requirement. 343 commented functions that throw then reported, many of which already described the failure in prose. Evidence: `.gruff-ts.yaml` (search: `docs.missing-error-behavior-doc:`). The first pass named only each function's own `throw` statements. An independent sample found 7 of 40 tags wrong or incomplete. Listing the project callees that throw outside a catching try then completed 76 more tags. The rule clears on any `@throws` text, so it cannot catch a missing callee error. Read each callee's own tag before writing one, and record a caught throw as `@throws never; <where the failure goes>`.
 The reference repairs are in `test/contract/skill-hardening.helpers.ts` (search: `angle-bracket token`),
 `test/contract/dispatcher-routing-fixture.test.ts` (search: `Guards deterministic dispatcher-corpus integrity`),
 and `src/cli/server/decoders.ts` (search: `This stays explicit because`).
@@ -88,11 +90,13 @@ and `src/cli/server/decoders.ts` (search: `This stays explicit because`).
 **Status:** active | **Created:** 2026-06-09
 **Severity:** INTEGRATION
 
-**Prevention:** Before running `gruff-ts init --force`, classify it as a config policy rewrite and capture/compare the diff immediately. If it was only a probe, merge current generated defaults with the still-supported project tuning before broad verification; do not revive rules removed by the installed version. Evidence anchors: `.gruff-ts.yaml` (search: `acceptedAbbreviations:`), `.gruff-ts.yaml` (search: `acceptedBooleanNames:`), `scripts/preflight-checks.sh` (search: `Learning-loop schema`).
+**Prevention:** Before running `gruff-ts init --force`, classify it as a config policy rewrite and capture/compare the diff immediately. If it was only a probe, merge current generated defaults with the still-supported project tuning before broad verification; do not revive rules removed by the installed version. Evidence anchors: `.gruff-ts.yaml` (search: `acceptedAbbreviations:`), `scripts/preflight-checks.sh` (search: `Learning-loop schema`).
 
 **What happened:** After running `gruff-ts init --force` as a probe, I left the generated default `.gruff-ts.yaml` in place while continuing hook work. Preflight later failed `Learning-loop schema` because the generated config removed project-specific tuning anchors such as `repo-standard short names` and `dashboard state and CLI option DTOs`.
 
 **Recurrence 2026-08-02:** Regenerating the config after the 0.4.0 upgrade removed the same project allowlists. Six stale anchors then failed both `stats --check` and the support bundle's harness audit. The retired `test-quality.setup-bloat` block was not restored; its historical lesson was resolved instead.
+
+**Recurrence 2026-11-29:** The maintainer asked for a regeneration for gruff-ts 0.6.0. The generated file dropped the keys of 40 retired rules and set 12 surviving rules to `enabled: false`, which preflight rejects. Nine citations in four lesson files went stale and failed both `stats --check` and the content audit. The 12 rules were switched back on and the citations re-anchored. `scripts/gruff-warning-ratchet-checks.mjs` (search: `REQUIRED_EXPLICIT_RULES`) now fails the gate when one of those rules is disabled or missing from the config.
 
 **Root cause:** I treated `init --force` as a harmless command run instead of a policy rewrite. In goat-flow, `.gruff-ts.yaml` carries durable tuning plus semantic anchors referenced by lessons, so a generated-default reset can break verification even when the hook implementation is correct.
 
@@ -176,12 +180,12 @@ Evidence anchor: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-r
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 11 | **Latest occurrence:** 2026-11-09
+**Incident count:** 12 | **Latest occurrence:** 2026-11-29
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Run `bash scripts/gruff-ts.sh analyse <file>` before editing a source or test file near 950 substantive lines. Comments do not count, but a one-line assertion that gains a message wraps to five lines once it passes Prettier's print width; prefer a short existing variable as the label, or put a new test in the smaller suite that owns the same contract. Evidence anchors: `test/unit/hooks-runtime-evidence.test.ts` (search: `fails a Codex Stop hook that never delivers a scan`) and `test/unit/review-validate.test.ts` (search: `validateReviewReport(short, root).violations, [], flag`).
+**Prevention:** Run `bash scripts/gruff-ts.sh analyse <file>` before editing a source or test file near 950 substantive lines. Comments do not count, but a one-line assertion that gains a message wraps to five lines once it passes Prettier's print width; prefer a short existing variable as the label, or put a new test in the smaller suite that owns the same contract. Evidence anchors: `test/unit/hooks-runtime-evidence.test.ts` (search: `fails a Codex Stop hook that never delivers a scan`) and `test/unit/review-validate-integrity.test.ts` (search: `validateReviewReport(short, root).violations, [], flag`).
 
 **What happened:** Two edits on 2026-10-03 pushed test files past Gruff's 1,000-line limit, an error-level finding that fails the warning ratchet. A new Codex Stop test pushed `test/integration/hook-effective-state.test.ts` to 1,017 substantive lines, so the test moved to the smaller hooks runtime evidence suite. Case labels on loop assertions then pushed `test/unit/review-validate.test.ts` to 1,006, and one-line labels brought it back under the limit.
 
@@ -209,6 +213,8 @@ The same batch put the controller YAML bundle in every temporary project, which 
 
 - **Recurrence 2026-11-09 (source file):** Adding a cause-naming refusal to `requireRawComparison` in `src/cli/review-validate-anchors.ts` took the file from exactly 1,000 to 1,004 substantive lines; it was already at the limit before the edit. Naming the attribute list as `CONVERTING_ATTRS` collapsed an eight-line argument array and left 997 lines with the owning integration suite still passing 29 of 29. The rule covers source files as well as tests: measure the touched file's headroom before the first edit. Anchor: `src/cli/review-validate-anchors.ts` (search: `CONVERTING_ATTRS`).
 
+- **Recurrence 2026-11-29 (loop labels):** Adding a case label to a status assertion in `test/integration/hook-command-spawn-matrix.test.ts` let Prettier wrap it over four lines, taking the file from exactly 1,000 to 1,003 substantive lines. Naming the case once as `label` (search: `label + handlerDiagnostics(result)`) put the assertion back on one line at 1,000. In `test/unit/review-validate.test.ts`, two `[form, report]` tuples cleared two loop advisories but took the file from 998 to 1,004. Moving its integrity family into `test/unit/review-validate-integrity.test.ts` (search: `selected review integrity relationships`) left 759 lines, enough room to label those loops.
+
 ## Lesson: Check each Gruff-driven comment against the code it describes
 
 **Status:** active | **Created:** 2026-10-03
@@ -224,3 +230,17 @@ The same batch put the controller YAML bundle in every temporary project, which 
 **What happened:** A 2026-10-03 Gruff sweep across 95 files added rule vocabulary and purpose comments. Two independent read-only reviews and my own read-through then found 12 claims the code did not support. `managedPolicyRuntimeIdentity` said its catch swallowed redirected files, but an explicit trust check returns null first; `copyOfficial` documented `hookIds` as "listed in a stable order" although the method sorts them itself; `selectPaths` said its results were sorted when only the resolved path list is. Gruff, Prettier, typecheck and the owning tests all passed with these comments in place.
 
 **Root cause:** I checked each new word against the rule's vocabulary instead of against the code the clause described.
+
+## Lesson: A first comment turns on Gruff's context rules for that function
+
+**Status:** active | **Created:** 2026-11-29 | **Evidence:** OBSERVED
+**Severity:** INTEGRATION
+
+**Incident count:** 2 | **Latest occurrence:** 2026-11-29
+**Decision changed:** When adding the first comment to an undocumented helper or test, write its `@throws` tag, side effects and ordering contract in the same edit, and compare finding identities after each batch.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** gruff-ts 0.6.0 checks `docs.missing-error-behavior-doc`, `docs.missing-side-effect-doc` and `docs.missing-invariant-doc` only on commented declarations (`node_modules/@blundergoat/gruff-ts/src/rules.ts`, search: `Flags commented functions that throw without an @throws tag`). Clearing `docs.missing-internal-function-doc` or `docs.fixture-purpose-missing` therefore exposes the function to three more rules. Before writing the comment, check the body for `throw`, filesystem or process calls (`writeFileSync`, `mkdirSync`, `rmSync`, `spawnSync`, `execFileSync`) and `sort`, `baseline` or `fingerprint`, and describe what is there truthfully. Then rescan and compare stable identities against the starting scan; a nonzero `introduced` count means the batch is not done.
+
+**What happened:** Comments added to 66 undocumented helpers cleared that rule but introduced 15 findings: 9 missing `@throws` tags, 5 side-effect gaps and 1 invariant gap. Purpose comments added above 31 large tests then introduced 26 more, 25 of them side-effect gaps, because most of those tests write fixtures or spawn processes. Each batch was caught only by the identity comparison against the starting scan.

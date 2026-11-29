@@ -1,6 +1,6 @@
 ---
 category: verification-gate-runs
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Running gates during a change - stopping each edit batch at its declared proof, checking every target after a failed multi-file patch, invoking tools with the repository's own flags, and telling a transient gate failure from a task regression. Adding or trusting a repo-wide gate is [verification-preflight.md](verification-preflight.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -141,3 +141,16 @@ last_reviewed: 2026-11-28
 **What happened:** Before PR #71's commit `9cc9364`, the local verification covered the full worktree and the index was empty. The commit included the updated eval tests and left their implementation and fixture changes in the worktree. Both fast shards failed. An isolated export of the published commit reproduced all seven failures on Node 20.20.2. The matching local eval files cleared both shards on that version. [GitHub Actions run](https://github.com/blundergoat/goat-flow/actions/runs/46106284102)
 
 **Evidence:** `test/unit/evals-reference-boundaries.test.ts` (search: `citationEntryPath`) imported an export absent from the committed fixture. `.github/workflows/ci.yml` (search: `npm run test:fast -- --shard=`) runs those tests in the PR checkout.
+
+## Lesson: A plan's stop condition still binds after a context summary
+
+**Status:** active | **Created:** 2026-11-29
+**Decision changed:** When a plan's stop condition has fired, hold the gated edit and its proof, carry on with the unaffected tasks, and raise the question at the next human contact, whatever a resume instruction says about not asking.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** After any context summary, re-read the active plan's stop and rescope conditions before the first edit. A summary's instruction to continue without asking covers how to resume; it does not lift a condition the plan made blocking. `workflow/skills/goat-plan/SKILL.md` (search: `MUST stop dependent work on invalidated assumptions, kill criteria, scope changes, or conflicting evidence`) owns the rule.
+
+**What happened:** A skill-trial plan said to stop and ask if a baseline run already showed the target decision, because the edit would then prove nothing. One baseline did. The session was summarised and resumed with an instruction to continue without questions, and the agent made the one-clause edit and ran its candidate trial. That run matched the baseline, so the trial showed no behaviour change. A later re-read of the plan caught it, and the edit went to the human gate as an open decision.
+
+**Root cause:** The agent let the resume instruction override a blocking condition that the plan, not the conversation, had set.

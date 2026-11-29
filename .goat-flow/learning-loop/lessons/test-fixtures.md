@@ -1,6 +1,6 @@
 ---
 category: test-fixtures
-last_reviewed: 2026-11-14
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Building and keeping fixtures true - collision branches, semantic operands, in-memory against disk-backed corpora, and fixtures that drift from the code they model. Parser-specific coverage and producer shapes are [test-fixtures-parsers.md](test-fixtures-parsers.md). Runner behaviour is [test-execution-environment.md](test-execution-environment.md); fixtures for skill-evaluation trials are [test-fixtures-evaluators.md](test-fixtures-evaluators.md).
@@ -179,7 +179,7 @@ last_reviewed: 2026-11-14
 
 **Recurrence 2026-10-17 (fresh worktree):** Native wrapper tests and hook typecheck passed in an isolated checkout, but Gruff rejected the absent package binary with `design.package-bin-missing`. Build the checkout before the production ratchet; a dependency link does not create ignored output. The lesson's first draft then cited warning text absent from its named producer; read each citation before indexing. Evidence: `package.json` (search: `dist/cli/cli.js`) and `scripts/check-gruff-warning-ratchet.mjs` (search: `compareScanAgainstAcceptedDebt`).
 
-**Recurrence 2026-10-17 (learning-patch validation):** An isolated stats check copied the learning buckets but omitted their repository citations. Adding tracked source still omitted cited installed Gruff source. After both failures, validation was rewound to a complete source-context copy with the existing dependencies available read-only. Enumerate reference dependencies before claiming an isolated learning patch passes. `src/cli/stats/stats.ts` (search: `stale-ref`) and `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasErrorBehaviorMarker`).
+**Recurrence 2026-10-17 (learning-patch validation):** An isolated stats check copied the learning buckets but omitted their repository citations. Adding tracked source still omitted cited installed Gruff source. After both failures, validation was rewound to a complete source-context copy with the existing dependencies available read-only. Enumerate reference dependencies before claiming an isolated learning patch passes. `src/cli/stats/stats.ts` (search: `stale-ref`) and, for a citation into installed Gruff source, `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasInvariantMarker`).
 
 **Recurrence 2026-10-17 (CI recipe validation):** A comparison used raw YAML indentation to remove a command from an already parsed shell block, so the validation failed on its own normalization. Extracted-shell lint also lacked its known Bash dialect. Compare the parsed representation and select the declared shell before judging a workflow edit; baseline diagnostics from GitHub expression syntax remain separate. `.github/workflows/ci.yml` (search: `WSL floor and LTS controls`).
 
