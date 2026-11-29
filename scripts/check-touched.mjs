@@ -66,7 +66,11 @@ function processCompleted(result) {
   );
 }
 
-/** Run Git with private captures; throws on a capture or command failure, so a failed run never supplies raw bytes. */
+/**
+ * Run Git with private captures; throws on a capture or command failure, so a failed run never supplies raw bytes.
+ *
+ * @throws {Error} when the Git command or its output capture fails
+ */
 async function gitOutput(root, args) {
   const result = await captureCommand(["git", ...args], {
     cwd: root,
@@ -83,6 +87,7 @@ async function gitOutput(root, args) {
  * Parse Git's NUL records without splitting whitespace inside a filename.
  *
  * @param output - Git name-status text with a trailing NUL, or empty for no changes.
+ * @returns one record per change, with its status and its paths, both endpoints for a rename
  * @throws When a malformed record prevents a complete changed-path inventory.
  */
 export function parseNameStatus(output) {
@@ -110,6 +115,8 @@ export function parseNameStatus(output) {
  * Untracked files use status ?. Throws on a malformed record, a Git failure or a UTF-8 decoding error.
  *
  * @param root - Git working-tree root used as the child processes' working directory.
+ * @returns a promise of the change records for tracked changes against HEAD plus untracked files with status `?`
+ * @throws {Error} when Git fails, a status record is malformed, or the untracked inventory is not NUL-terminated or holds an empty path
  */
 export async function collectChangedPaths(root) {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -140,7 +147,11 @@ export async function collectChangedPaths(root) {
   return changes;
 }
 
-/** Missing paths still trigger project checks but cannot be file arguments; any other filesystem error throws. */
+/**
+ * Missing paths still trigger project checks but cannot be file arguments; any other filesystem error throws.
+ *
+ * @throws the original filesystem error, unless the path is simply missing
+ */
 function isRegularFile(root, path) {
   try {
     return lstatSync(join(root, path)).isFile();
@@ -176,6 +187,8 @@ function excludesUnicode(path) {
  *
  * @param root - Working-tree root used to check which paths still exist as regular files.
  * @param changes - Git status/path records, including deleted paths and both rename endpoints.
+ * @returns the sorted changed paths, the live files for Prettier, ESLint and the Unicode scan, and whether typecheck, Gruff and the guidance checks
+ *   run
  */
 export function selectChecks(root, changes) {
   const paths = [...new Set(changes.flatMap((change) => change.paths))].sort();
@@ -208,6 +221,7 @@ export function selectChecks(root, changes) {
  *
  * @param root - Working-tree root containing the selected text candidates.
  * @param paths - Existing regular files relative to root; callers filter deleted paths first.
+ * @returns the control-character diagnostics, how many there are, and how many files were scanned
  * @throws When a selected file cannot be read; unreadable text must not receive a pass.
  */
 export function scanUnicodeFiles(root, paths) {
@@ -274,7 +288,11 @@ function packageCommand(root, name, args) {
   return [process.execPath, join(dirname(manifestPath), entry), ...args];
 }
 
-/** Windows npm shims need their Node entrypoint when shell execution is disabled; this throws when no installed npm-cli.js is found. */
+/**
+ * Windows npm shims need their Node entrypoint when shell execution is disabled; this throws when no installed npm-cli.js is found.
+ *
+ * @throws {Error} when no installed npm-cli.js is found
+ */
 function typecheckCommand() {
   if (process.platform !== "win32") return ["npm", "run", "typecheck"];
   const candidates = [
@@ -292,7 +310,11 @@ function typecheckCommand() {
   return [process.execPath, entry, "run", "typecheck"];
 }
 
-/** Include the word-budget owner once as part of the complete contract suite; throws when no contract test exists. */
+/**
+ * Include the word-budget owner once as part of the complete contract suite; throws when no contract test exists.
+ *
+ * @throws {Error} when no guidance contract test exists
+ */
 function contractCommand(root) {
   const tests = readdirSync(join(root, "test/contract"), { recursive: true })
     .filter((path) => path.endsWith(".test.ts"))
@@ -456,7 +478,11 @@ async function runTouchedChecks(root) {
   return failures ? 1 : 0;
 }
 
-/** Reject unsupported options before running checks; help states the byte scope, and a selection error reports FAIL with status 1. */
+/**
+ * Reject unsupported options before running checks; help states the byte scope, and a selection error reports FAIL with status 1.
+ *
+ * @throws never; a bad argument or a Git or check failure is reported as a FAIL line with status 1
+ */
 async function main() {
   if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
     console.log(

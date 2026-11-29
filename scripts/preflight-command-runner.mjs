@@ -58,6 +58,7 @@ function applyRunnerOption(options, optionName, optionValue) {
  * @param {{timeoutSeconds: number, heartbeatSeconds: number, progressLabel: string, progressFileDescriptor: number | null}} options - parsed
  *   runner options; a null descriptor disables progress output
  * @returns {void} successful validation leaves the parsed values unchanged
+ * @throws {Error} when the timeout, heartbeat, progress label or progress file descriptor is invalid
  */
 function validateRunnerOptions(options) {
   // Invalid timeout input cannot masquerade as a bounded verification run.
@@ -99,6 +100,8 @@ function validateRunnerOptions(options) {
  *   childCommand: string,
  *   childArguments: string[]
  * }} parsed options; null descriptor means no progress is shown
+ * @throws {Error} when the -- separator is missing, an option is unknown or lacks its value, an option value is invalid, or the child command is
+ *   empty
  */
 function parseRunnerOptions(commandLineArguments) {
   const childCommandSeparator = commandLineArguments.indexOf("--");

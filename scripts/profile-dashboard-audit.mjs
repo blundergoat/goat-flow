@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
  * Profiles dashboard audit reads against a synthetic project to expose filesystem hot paths.
+ *
+ * A maintainer runs it by hand when the dashboard's audit view is slow, to see which reads cost the most.
+ * It creates its own synthetic project, so profiling never touches a real checkout.
  */
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,7 +38,11 @@ function consumeProjectArg(argv, index, args) {
   return next.nextIndex;
 }
 
-/** Parse --endpoint and throws when the mode is not one of the supported profile endpoints. */
+/**
+ * Parse --endpoint and throws when the mode is not one of the supported profile endpoints.
+ *
+ * @throws {Error} when --endpoint is not fresh, cached or both
+ */
 function consumeEndpointArg(argv, index, args) {
   const next = readOptionValue(argv, index, args.endpoint);
   if (!["fresh", "cached", "both"].includes(next.value)) {
@@ -51,7 +58,11 @@ function consumeSyntheticLargeArg(_argv, index, args) {
   return index;
 }
 
-/** Parse --synthetic-files and throws when it is not a positive integer. */
+/**
+ * Parse --synthetic-files and throws when it is not a positive integer.
+ *
+ * @throws {Error} when --synthetic-files is not a positive integer
+ */
 function consumeSyntheticFilesArg(argv, index, args) {
   const next = readOptionValue(argv, index, "");
   args.syntheticFiles = Number.parseInt(next.value, 10);
@@ -83,7 +94,11 @@ const ARGUMENT_HANDLERS = new Map([
   ["-h", consumeHelpArg],
 ]);
 
-/** Dispatch one CLI flag to its parser and throws on unknown options. */
+/**
+ * Dispatch one CLI flag to its parser and throws on unknown options.
+ *
+ * @throws {Error} when the argument is not a known option
+ */
 function consumeArg(argv, index, args) {
   const arg = argv[index];
   const handler = ARGUMENT_HANDLERS.get(arg);
@@ -121,7 +136,11 @@ Options:
 `);
 }
 
-/** Fail before profiling when dashboard imports would resolve to missing built runtime files; throws with rebuild hint. */
+/**
+ * Fail before profiling when dashboard imports would resolve to missing built runtime files; throws with rebuild hint.
+ *
+ * @throws {Error} when a built runtime file is missing
+ */
 function ensureBuiltRuntime() {
   const required = [
     "dist/cli/server/dashboard.js",

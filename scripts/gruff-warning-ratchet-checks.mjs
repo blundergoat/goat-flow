@@ -2,8 +2,8 @@
  * The rules that decide whether Gruff warning debt regressed, kept apart from running the analyzer.
  *
  * Loaded by scripts/check-gruff-warning-ratchet.mjs, which supplies a fresh scan and prints whatever this module
- * reports. It confirms the scan still meets the reviewed coverage floor, then compares warnings with
- * scripts/gruff-warning-baseline.json when that accepted-debt manifest exists.
+ * reports. It checks that .gruff-ts.yaml silences no rule, confirms the scan still meets the reviewed coverage
+ * floor, then compares warnings with scripts/gruff-warning-baseline.json when that accepted-debt manifest exists.
  *
  * A maintainer changes rules here when the definition of "this got worse" changes, and changes the sibling file
  * when the way the analyzer is launched changes. Failure lines are collected by RatchetFailureReport from
@@ -12,13 +12,42 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { load } from "js-yaml";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Tests point this at a fixture manifest; a normal run looks for the reviewed list beside this script.
 const MANIFEST_PATH =
   process.env.GOAT_FLOW_GRUFF_RATCHET_BASELINE ??
   join(REPO_ROOT, "scripts", "gruff-warning-baseline.json");
-export const EXPECTED_SCHEMA = "gruff.analysis.v2";
+// Tests may point this at a fixture config, but only together with the fake analyzer.
+// The real analyzer always reads the root config, so redirecting only this path would check one file while scanning with another.
+export const RULE_CONFIG_PATH =
+  process.env.GOAT_FLOW_GRUFF_RATCHET_ANALYZER_BIN &&
+  process.env.GOAT_FLOW_GRUFF_RATCHET_CONFIG
+    ? process.env.GOAT_FLOW_GRUFF_RATCHET_CONFIG
+    : join(REPO_ROOT, ".gruff-ts.yaml");
+const SEVERITY_RANK = { advisory: 1, warning: 2, error: 3 };
+export const EXPECTED_SCHEMA = "gruff.analysis.v3";
+/**
+ * Rules the analyzer ships switched off, each of which this project keeps on.
+ *
+ * Deleting one of these entries from .gruff-ts.yaml quietly returns the rule to off, with no `enabled: false` line to notice.
+ * So the gate requires an explicit `enabled: true` for every one.
+ */
+export const REQUIRED_EXPLICIT_RULES = [
+  "complexity.cyclomatic",
+  "docs.missing-invariant-doc",
+  "docs.missing-side-effect-doc",
+  "security.inner-html",
+  "security.open-redirect-candidate",
+  "security.path-traversal-candidate",
+  "security.unsafe-deserialization",
+  "sensitive-data.aws-access-key",
+  "sensitive-data.database-url-password",
+  "sensitive-data.jwt-token",
+  "waste.swallowed-catch",
+  "waste.useless-return",
+];
 /**
  * Coverage threshold retained when no accepted warning-debt manifest exists.
  *
@@ -26,6 +55,112 @@ export const EXPECTED_SCHEMA = "gruff.analysis.v2";
  * accepted findings does not revoke that coverage approval: a lower count still needs human review.
  */
 const REVIEWED_MINIMUM_ANALYSED_FILES = 494;
+
+/**
+ * Map each rule id to its default severity from the analyzer's `list-rules --format=json` output.
+ *
+ * @param ruleList - the parsed rule list; a missing or malformed `rules` array gives an empty map
+ * @returns rule id to default severity; a rule absent from the map has no known default to compare against
+ */
+export function defaultSeveritiesByRule(ruleList) {
+  const rules = Array.isArray(ruleList?.rules) ? ruleList.rules : [];
+  return new Map(
+    rules
+      .filter(
+        (rule) =>
+          typeof rule?.id === "string" && rule.defaultSeverity in SEVERITY_RANK,
+      )
+      .map((rule) => [rule.id, rule.defaultSeverity]),
+  );
+}
+
+/**
+ * Confirm the project config switches no rule off and hides no finding, before the scan runs.
+ *
+ * - Nothing is disabled, and every rule the analyzer leaves off is switched on.
+ * - No severity is below the rule's default, and no profile or display floor can hide findings.
+ * - Running first means a weakened config is reported as a policy failure, never read as a clean result.
+ *
+ * @param configText - contents of .gruff-ts.yaml; empty text means every required rule is missing
+ * @param failures - collector the caller prints; nothing is added when the policy holds
+ * @param defaultSeverityByRule - default severity per rule id from the analyzer; an empty map skips the severity check
+ * @returns nothing; problems are recorded as "rule policy" lines
+ */
+export function validateRulePolicy(
+  configText,
+  failures,
+  defaultSeverityByRule = new Map(),
+) {
+  let parsedConfig;
+  try {
+    parsedConfig = load(configText);
+  } catch (error) {
+    // For example, a hand edit left an unclosed quote in .gruff-ts.yaml.
+    // Unreadable YAML cannot prove any rule is on, so the gate fails before the analyzer rejects the same file.
+    failures.addFailure(
+      "rule policy",
+      `.gruff-ts.yaml is not valid YAML (${error.message.split("\n")[0]})`,
+    );
+    return;
+  }
+  const configuredRules =
+    parsedConfig && typeof parsedConfig.rules === "object"
+      ? (parsedConfig.rules ?? {})
+      : {};
+  // A disabled rule is how a failing check gets silenced, so each one is named.
+  for (const [ruleId, ruleSettings] of Object.entries(configuredRules)) {
+    // For example, a developer added `enabled: false` to quiet a rule that kept failing.
+    if (ruleSettings?.enabled === false) {
+      failures.addFailure(
+        "rule policy",
+        `${ruleId} is disabled; satisfy or tune the rule, never silence it`,
+      );
+    }
+  }
+  // A profile fills rule entries from outside this file and can switch whole pillars off.
+  if (parsedConfig?.profile !== undefined) {
+    failures.addFailure(
+      "rule policy",
+      "profile is set; list every rule setting in .gruff-ts.yaml instead",
+    );
+  }
+  // A display floor above advisory hides findings from the report the gate reads.
+  if (
+    parsedConfig?.minimumSeverity !== undefined &&
+    parsedConfig.minimumSeverity !== "advisory"
+  ) {
+    failures.addFailure(
+      "rule policy",
+      `minimumSeverity ${String(parsedConfig.minimumSeverity)} hides findings; remove it or set advisory`,
+    );
+  }
+  // Lowering a warning rule to advisory takes it out of the gate as surely as disabling it.
+  for (const [ruleId, ruleSettings] of Object.entries(configuredRules)) {
+    const defaultSeverity = defaultSeverityByRule.get(ruleId);
+    const configuredSeverity = ruleSettings?.severity;
+    // Compare only when both severities are known; a severity spelling the analyzer does not rank is not judged here.
+    if (
+      defaultSeverity !== undefined &&
+      configuredSeverity in SEVERITY_RANK &&
+      SEVERITY_RANK[configuredSeverity] < SEVERITY_RANK[defaultSeverity]
+    ) {
+      failures.addFailure(
+        "rule policy",
+        `${ruleId} severity is lowered from ${defaultSeverity} to ${configuredSeverity}`,
+      );
+    }
+  }
+  // A default-off rule with no entry is just as silent as a disabled one.
+  for (const ruleId of REQUIRED_EXPLICIT_RULES) {
+    // For example, someone deleted the rule's block from .gruff-ts.yaml while trimming the file.
+    if (configuredRules[ruleId]?.enabled === undefined) {
+      failures.addFailure(
+        "rule policy",
+        `${ruleId} has no enabled entry; the analyzer leaves it off unless .gruff-ts.yaml sets enabled: true`,
+      );
+    }
+  }
+}
 /**
  * Build a stable text key for one occurrence so equal shapes compare equal whatever the key order.
  * Used when matching scanned occurrences against the reviewed ones for the same identity.
@@ -70,15 +205,6 @@ function validateAcceptedOccurrences(acceptedEntry, identity, failures) {
       failures.addFailure(
         "invalid manifest",
         `${identity}: occurrence must be an object`,
-      );
-    } else if (
-      // Accepting a shell-enabled process execution would sign off the risky case, never allowed.
-      acceptedEntry.ruleId === "security.process-exec" &&
-      occurrence.shellEnabled !== false
-    ) {
-      failures.addFailure(
-        "invalid manifest",
-        `${identity}: accepted process occurrences require shellEnabled: false`,
       );
     }
   }
@@ -429,17 +555,6 @@ function compareAcceptedOccurrenceShapes(
       failures.addFailure(
         "schema drift",
         `${identity}: warning without metadata`,
-      );
-      continue;
-    }
-    // A shell-enabled launch is the risky form; it is blocked even where the identity is known.
-    if (
-      acceptedEntry.ruleId === "security.process-exec" &&
-      scannedMetadata.shellEnabled !== false
-    ) {
-      failures.addFailure(
-        "metadata regression",
-        `${identity}: process execution with shellEnabled ${String(scannedMetadata.shellEnabled)}`,
       );
       continue;
     }

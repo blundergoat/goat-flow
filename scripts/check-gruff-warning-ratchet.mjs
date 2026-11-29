@@ -16,7 +16,10 @@ import {
   compareScanAgainstAcceptedDebt,
   loadReviewedDebtManifest,
   REPO_ROOT,
+  RULE_CONFIG_PATH,
+  defaultSeveritiesByRule,
   splitFindingsBySeverity,
+  validateRulePolicy,
   validateScanShape,
 } from "./gruff-warning-ratchet-checks.mjs";
 import { RatchetFailureReport } from "./ratchet-failure-report.mjs";
@@ -48,18 +51,30 @@ function resolveAnalyzerLaunchCommand() {
     : { command: analyzerEntry, prefixArgs: [] };
 }
 
+// `--fail-on none`: ordinary findings are what this gate measures, so they must not look like the analyzer failing.
+// `--min-severity advisory`: a display floor set in the config cannot hide warnings from the gate.
+const SCAN_ARGUMENTS = [
+  "analyse",
+  "--format=json",
+  "--fail-on",
+  "none",
+  "--min-severity",
+  "advisory",
+];
+// The rule list supplies each rule's default severity, so the policy check can refuse a config that lowers one.
+const RULE_LIST_ARGUMENTS = ["list-rules", "--format=json"];
+
 /**
- * Scan the whole repository once and hand back the analyzer's JSON report.
- * This is the evidence every comparison reads, so it asks for `--fail-on none`: ordinary findings are
- * this gate's subject matter and must not look like the analyzer breaking.
- * Side effect: starts one analyzer child process at the repository root.
- * Error behavior: never throws - a missing analyzer, non-zero exit, or unreadable output each come
- * back as a `failure` line so the gate exits through one path.
+ * Run the installed analyzer once at the repository root and hand back its parsed JSON output.
+ * Side effect: starts one analyzer child process.
  *
- * @returns the parsed report, or a `failure` message when the analyzer could not produce one;
- *   `scan` absent means the maintainer sees an analyzer problem rather than a debt verdict
+ * @param analyzerArguments - the analyzer subcommand and flags, such as SCAN_ARGUMENTS
+ * @returns `{ json }` with the parsed output, or `{ failure }` when the analyzer could not produce it, so the maintainer
+ *   sees an analyzer problem rather than a debt verdict
+ * @throws never; a missing analyzer, a non-zero exit or unreadable output comes back as a `failure` line, so the gate
+ *   exits through one path
  */
-async function scanRepositoryWithAnalyzer() {
+async function runAnalyzerForJson(analyzerArguments) {
   let launchCommand;
   try {
     launchCommand = resolveAnalyzerLaunchCommand();
@@ -72,7 +87,7 @@ async function scanRepositoryWithAnalyzer() {
   let analyzerRun;
   try {
     analyzerRun = await captureCommand(
-      [command, ...prefixArgs, "analyse", "--format=json", "--fail-on", "none"],
+      [command, ...prefixArgs, ...analyzerArguments],
       { cwd: REPO_ROOT, maxBuffer: 64 * 1024 * 1024 },
     );
   } catch (error) {
@@ -97,7 +112,7 @@ async function scanRepositoryWithAnalyzer() {
     };
   }
   try {
-    return { scan: JSON.parse(analyzerRun.stdout.toString("utf8")) };
+    return { json: JSON.parse(analyzerRun.stdout.toString("utf8")) };
   } catch (error) {
     // Output was not JSON - for example a plugin printed a banner onto stdout ahead of the report.
     const outputStart = (analyzerRun.stdout ?? "")
@@ -167,13 +182,35 @@ async function main() {
     for (const line of failures.renderReportLines()) console.error(line);
     return 1;
   }
-  const analyzerResult = await scanRepositoryWithAnalyzer();
+  const ruleList = await runAnalyzerForJson(RULE_LIST_ARGUMENTS);
+  // Without the rule list the policy cannot tell a lowered severity from a default one, so the analyzer counts as unusable.
+  if (ruleList.failure) {
+    console.error(ruleList.failure);
+    return 2;
+  }
+  try {
+    validateRulePolicy(
+      readFileSync(RULE_CONFIG_PATH, "utf8"),
+      failures,
+      defaultSeveritiesByRule(ruleList.json),
+    );
+  } catch (error) {
+    // For example, .gruff-ts.yaml was deleted or renamed; the analyzer would then scan on defaults that leave the required rules off.
+    failures.addFailure("rule policy", error.message);
+  }
+  // A silenced or missing rule makes any scan result meaningless, so stop before scanning.
+  if (failures.hasFailures()) {
+    // Print every policy problem, so the developer can fix .gruff-ts.yaml in one pass before rerunning the gate.
+    for (const line of failures.renderReportLines()) console.error(line);
+    return 1;
+  }
+  const analyzerResult = await runAnalyzerForJson(SCAN_ARGUMENTS);
   // No usable scan means an operational problem to fix, told apart from a debt regression by exit 2.
   if (analyzerResult.failure) {
     console.error(analyzerResult.failure);
     return 2;
   }
-  const scan = analyzerResult.scan;
+  const scan = analyzerResult.json;
   validateScanShape(scan, manifest.minimumAnalysedFiles, failures);
   const findings = Array.isArray(scan.findings) ? scan.findings : [];
   const { comparableWarnings, advisoryCount } = splitFindingsBySeverity(
