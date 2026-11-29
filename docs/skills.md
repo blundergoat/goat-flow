@@ -135,7 +135,6 @@ Diagnosis-first debugging and codebase investigation.
 ```mermaid
 flowchart TD
     S0["Step 0\nGather context\nFootgun check\nUI bug detection"] --> D1
-    S0 -->|"Existing fix"| D4
 
     subgraph Diagnose["Diagnose Mode"]
         D1["D1: Investigate\nHypotheses (2+ categories)\nRank, then trace code paths"] --> BrowserCheck{UI bug?}
@@ -157,7 +156,7 @@ flowchart TD
 
 No fixes until human reviews diagnosis, and approval to write D3 authorizes planning only - implementation needs its own approval. Symptom reproduction is not root-cause proof: HIGH requires a traced mechanism plus a distinguishing counterfactual or intervention, or deterministic proof that entails the symptom; MEDIUM means the mechanism is traced but distinguishing proof is unavailable or unsafe, and LOW rests on a load-bearing inferred link. For UI bugs, Step 0 detects browser-visible symptoms and loads `.goat-flow/skill-docs/playbooks/browser-use.md` on-demand. D1 uses browser evidence (screenshots, DOM state) to confirm or eliminate hypotheses after initial code reading. D4 reruns the browser reproduction post-fix as proof. Browser evidence is OBSERVED data; interpretations remain INFERRED until mapped to `file + semantic anchor`. When `browser-use` is unavailable, [the browser-use playbook](../.goat-flow/skill-docs/playbooks/browser-use.md) owns the manual fallback using OS screenshot tools and browser DevTools. Learning-loop updates are conditional: write them when verification catches a failure, the agent corrects course, or the user requests one.
 
-To verify an existing fix, identify the change and environment, original failing steps and expected result, historical proof as context, and execution authority; enter D4 directly, complete approved cleanup first, confirm the intended state, and rerun the original reproduction plus adjacent checks, marking unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner.
+A request only to verify a fix that is already applied goes to `/goat-qa`, which replays the fix's recorded failure (Fix Replay); `/goat-debug` hands it over with the change, the original failing steps and the expected result. After its own approved implementation, D4 completes approved cleanup first, confirms the intended state, and reruns the original reproduction plus adjacent checks, marking unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner.
 
 **Investigate mode:**
 
