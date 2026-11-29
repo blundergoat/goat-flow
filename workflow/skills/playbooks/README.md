@@ -21,7 +21,7 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 
 | Playbook | When to use | Tool / capability |
 |---|---|---|
-| [`ai-image-creation.md`](./ai-image-creation.md) | Art-directing, generating, editing, or reviewing AI images using a brief, visual references, and checks at the intended size and crop | ImageGen where available, or the active image provider |
+| [`ai-image-creation.md`](./ai-image-creation.md) | Art-directing, generating, editing, or reviewing AI images using a brief, visual references, and checks at the intended size and crop | An image tool or skill the harness lists, or an image integration the project documents |
 | [`browser-use.md`](./browser-use.md) | One-off browser observation: load a URL, screenshot, click, inspect DOM, capture state mid-investigation | `browser-use` CLI, typically at `~/.local/bin/browser-use` |
 | [`page-capture.md`](./page-capture.md) | Batch capture: visit N known pages, screenshot each, emit one MD record per page, for documentation, before/after evidence, or audit snapshots | Playwright (MCP / Node / Python tier), or `browser-use` CLI as a downgrade |
 | [`observability.md`](./observability.md) | Instrumenting code with logs, metrics, span events, or trace context: severity, structured fields, naming, cardinality budget, sensitive-data rules, and the log-vs-metric decision | n/a (instrumentation discipline) |

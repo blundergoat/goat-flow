@@ -1,6 +1,6 @@
 ---
 category: agent-tooling
-last_reviewed: 2026-11-20
+last_reviewed: 2026-11-30
 ---
 
 **Scope:** How the agent uses its tools and environment - resolving install-copy against source paths, recovering rather than bypassing a blocked command, variable scoping under `set -u`, and which artifact is the source of truth. Reading instructions and retrieving memory is [agent-behavior.md](agent-behavior.md).
@@ -31,10 +31,10 @@ last_reviewed: 2026-11-20
 
 **Created:** 2026-03-28
 **Severity:** INTEGRATION
-**Updated:** 2026-11-15
+**Updated:** 2026-11-30
 **Decision changed:** After a guard rejects cleanup syntax, keep every destructive target literal and use the narrowest permitted file and directory operations.
 **Trigger phase:** ACT
-**Incident count:** 19 | **Latest occurrence:** 2026-11-15
+**Incident count:** 20 | **Latest occurrence:** 2026-11-30
 
 **Prevention:** When a command is blocked, use the narrow unblocked equivalent instead of bypassing the guard or stopping prematurely. Keep cleanup targets literal in destructive command operands even after validating a shell variable. Prefer individual file removal followed by `rmdir`; use `mv -n` for moves. This entry owns recovery after a block; authoring a search pattern that avoids the block is `.goat-flow/learning-loop/lessons/verification-preflight.md` (search: `Verification grep patterns must not carry Markdown backticks into Bash`).
 
@@ -66,6 +66,7 @@ For read-only reconciliation, run Git and checksum commands directly and compare
 
 - **Recurrence 2026-11-15:** M57 hosted-CI capture embedded all job steps in one redactor command and exceeded the 16,384-byte inspection limit before writing. A compact record retained job timestamps, result rows, runner images and cache identity. Read-only gh help/status forms also met the write guard; plain API reads succeeded. Check command byte length before submission and keep evidence to fields needed for the claim. Evidence: `workflow/hooks/policy-input.mjs` (search: `policyCommandSizeRefusal`) and `workflow/hooks/deny-dangerous/github-command.mjs` (search: `GitHub write via gh is blocked`).
 - **Recurrence 2026-11-15 (CI proposal):** The six-shard follow-up embedded the full CI YAML in a validator command and hit the same inspection limit before execution. Generating the candidate from the existing file and bounded replacements passed the parsed-YAML check without changing source. Measure the complete command before submitting it, even when its source data was already reviewed. Evidence: `workflow/hooks/policy-input.mjs` (search: `policyCommandSizeRefusal`).
+- **Recurrence 2026-11-30:** The secret-file guard rejected `node --env-file=.env` for the repository's image script, and the agent told the user to export the API key before each session. The untracked `.env.example` beside the script already described its use, and the user wanted the script to load the repository's settings file in its own process, as a sibling project's image helper does. Read a credentialed tool's example settings file and helper before calling it blocked; a helper that reads its key internally is the unblocked equivalent. Never wrap the blocked flag to get past the guard. Evidence: `workflow/hooks/deny-dangerous/patterns-paths.mjs` (search: `Secret-file access`).
 
 ---
 

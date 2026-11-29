@@ -1,6 +1,6 @@
 ---
 category: evidence-attribution
-last_reviewed: 2026-11-13
+last_reviewed: 2026-11-30
 ---
 
 **Scope:** Attributing guarantees to the implementation that supplies them, attributing readiness and run details to the host row or command output that recorded them, checking whether reused evidence still describes current bytes, and keeping committed incident evidence readable from a fresh clone. General guidance remains in [agent-evidence-claims.md](agent-evidence-claims.md).
@@ -183,3 +183,31 @@ A recorded state is a snapshot. Before giving an approval hash, replay the consu
 **What happened:** A test of a terminal renderer piped a client's screen through a `sed` that removed email addresses, and the screen's sign-in line printed a GitHub handle into the session output. The same session's scan found six address-like strings in the terminal frames of an earlier capture receipt, which had been saved through the redactor. That file is gitignored and stays as pinned evidence, and no other receipt or extract in the scan held one.
 
 **Root cause:** Both filters were built for one shape of account detail and passed everything else. Saving through the redactor was treated as proof the frames held no account details, although it targets secrets.
+
+---
+
+## Lesson: A link's reason to open it is a claim about that page
+
+**Status:** active | **Created:** 2026-11-30
+**Decision changed:** Write each link's reason to open it from what that page was seen to contain, and check a shared sentence against every page it covers.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** A sentence telling an agent when to open a link promises what it will find there. Read the page, or a fetch report of it, and give each link only the coverage that page shows. When one sentence covers two pages, check the claim against each page separately.
+
+**What happened:** While removing stale links from the AI image playbook, the agent kept two provider guides behind one sentence telling agents to open them "for parameter names, reference inputs, and exact-text advice". The fetch report it had just read said the Google guide has no API parameters, and a review download found no mention of "parameter" or "API" on that page. The sentence now names what each guide covers. Evidence: `workflow/skills/playbooks/ai-image-creation.md` (search: `For Gemini image models, open the`).
+
+**Root cause:** The clause was written from the OpenAI guide, which does list API parameters, and stretched over both links to save words.
+
+## Lesson: A summary of several agents' replies is a claim about each run
+
+**Status:** active | **Created:** 2026-11-30
+**Decision changed:** Before writing that every run did something, or how agents described their work, check each run's own record and keep the words the replies used.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** "Every run did X" and "all agents called it Y" are claims about each run. Check them against each run's tool records rather than a memory of the replies as a group. When reporting how agents described their work, quote or closely follow their own wording; a keyword count shows which replies match, not what they said.
+
+**What happened:** Writing up a blind comparison of the AI image playbook, the agent wrote that every series run made its first cover and edited it into the other two. The image records showed one run had generated all three covers separately, and the reviewer ranked that run first. The same draft said all eight playbook agents "called their own check self-review", but three had written "checked it myself only" or similar. The committed result now follows the replies' wording. Evidence: `docs/skill-authoring.md` (search: `reported that only they had checked their images`).
+
+**Root cause:** Both sentences were written from a remembered impression of sixteen replies, and a keyword match was read as the replies' wording.

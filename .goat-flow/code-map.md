@@ -342,6 +342,7 @@ scripts/                         = development, release, test, and maintenance s
 ├── install-browser-tools.sh     = browser-use and Playwright install helper
 ├── mutation-test.sh             = opt-in Stryker mutation-testing helper
 ├── npm-publish.sh               = npm publish sanity wrapper
+├── openai-images.mjs            = OpenAI Images API helper for image playbook trials
 ├── prettier.sh                  = formatting wrapper
 ├── prettier-check.sh            = formatting check wrapper
 ├── profile-dashboard-audit.mjs  = dashboard audit cache/fresh profiling helper

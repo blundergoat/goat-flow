@@ -20,6 +20,7 @@
 - **Browser checks launch their own headless Chrome** - When no browser is running but Chrome is installed, the browser-use playbook starts an isolated headless instance with a scratch profile once browser control is approved, instead of asking you to start a browser.
 - **`/goat-critique` interviews you before planning** - It asks about open choices in batches of three to five, then hands the answers to `/goat-plan`. Ask to save the plan if you want it written to disk.
 - **`/goat-critique` checks existing plans for stale facts** - It checks cited paths, totals, dates and dependencies, and lists open choices when you request no questions. It edits the named plan only when you request or approve the update.
+- **AI image playbook** - A playbook guides agents asked to art-direct, generate, edit or review images: check for an image tool or documented integration, ask before uploading a private reference or depicting a real person or brand, stop after a set number of failed attempts, keep every version, check a series as a set, and measure reserved space and untouched pixels rather than judging them by eye.
 
 ### Changed
 
