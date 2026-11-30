@@ -114,9 +114,15 @@ export function isEdit(request) {
     ].includes(request.tool.toLowerCase()) ||
         request.patches.some((patch) => patch.includes("apply_patch") && patch.includes("*** Begin Patch")));
 }
+/**
+ * Name the Gruff analyzer that scans a file, or "" when none does.
+ *
+ * gruff-ts 0.6.0 scans no `.mts` or `.cts` file (its `SCRIPT_FILE_EXTENSIONS`), so routing one to it would report a coverage
+ * gap on every edit.
+ */
 export function variant(path) {
     const extension = extname(path).slice(1);
-    if (["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].includes(extension))
+    if (["ts", "tsx", "js", "jsx", "mjs", "cjs"].includes(extension))
         return "gruff-ts";
     return ({
         php: "gruff-php",

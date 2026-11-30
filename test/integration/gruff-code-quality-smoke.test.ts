@@ -217,31 +217,41 @@ describe("gruff-code-quality hook", () => {
     assert.deepEqual(readInvocations(root), ["src/example.ts"]);
   });
 
-  // Fixture purpose: writes/stages a dirty supported file to prove unsupported payload paths skip analysis.
+  // Fixture purpose: writes/stages dirty files to prove unsupported payload paths skip analysis.
   it("skips analysis when payload paths are unsupported even though supported files are dirty", () => {
     const root = makeRoot();
     initGit(root);
     writeMockGruff(root);
     writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
     mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(
-      join(root, "src", "fallback.ts"),
-      "const existingDebt = true;\nconst unchanged = 1;\nconst touched = 'before';\n",
-    );
-    git(root, ["add", "src/fallback.ts"]);
-    writeFileSync(
-      join(root, "src", "fallback.ts"),
-      "const existingDebt = true;\nconst unchanged = 1;\nconst touched = 'after';\n",
-    );
+    // gruff-ts 0.6.0 scans no .mts or .cts file, so sending one to it reports a coverage gap on every edit.
+    const sources = ["src/fallback.ts", "src/module.mts", "src/module.cts"];
+    for (const source of sources) {
+      writeFileSync(
+        join(root, source),
+        "const existingDebt = true;\nconst unchanged = 1;\nconst touched = 'before';\n",
+      );
+      git(root, ["add", source]);
+      writeFileSync(
+        join(root, source),
+        "const existingDebt = true;\nconst unchanged = 1;\nconst touched = 'after';\n",
+      );
+    }
 
-    const result = runHook(
-      root,
-      { tool_name: "Edit", tool_input: { file_path: "package.json" } },
-      "/usr/bin:/bin",
-    );
+    for (const filePath of [
+      "package.json",
+      "src/module.mts",
+      "src/module.cts",
+    ]) {
+      const result = runHook(
+        root,
+        { tool_name: "Edit", tool_input: { file_path: filePath } },
+        "/usr/bin:/bin",
+      );
 
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, "");
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, "", filePath);
+    }
     assert.deepEqual(readInvocations(root), []);
   });
 

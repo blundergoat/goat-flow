@@ -539,6 +539,32 @@ describe("native policy dispatch and shell state", () => {
     }
   });
 
+  // Claude's Monitor can watch a WebSocket instead of running a command; refusing it would make that mode unusable.
+  // @throws {Error} when a hook returns no response, which fails the test
+  it("leaves a command-free Monitor WebSocket watch alone but still refuses an empty Monitor request", async () => {
+    for (const guard of ["deny-dangerous", "deny-git-mutations"] as const) {
+      for (const [toolInput, refused] of [
+        [
+          { ws: { url: "wss://example.invalid/events" }, timeout_ms: 1000 },
+          false,
+        ],
+        [{ description: "events", timeout_ms: 1000 }, true],
+      ] as const) {
+        const row = `${guard} ${JSON.stringify(toolInput)}`;
+        const outcome = await hook(
+          guard,
+          [],
+          JSON.stringify({ tool_name: "Monitor", tool_input: toolInput }),
+        );
+        assert.equal(outcome.kind, "response", row);
+        if (outcome.kind !== "response") throw new Error(row);
+        assert.equal(outcome.exitCode, refused ? 2 : 0, row);
+        if (refused) assert.match(outcome.stderr, /did not expose/u, row);
+        else assert.equal(outcome.stderr, "", row);
+      }
+    }
+  });
+
   it("keeps directory and config-source changes inside the subshell that made them", async () => {
     for (const [command, denied] of [
       ['cd "$x"; git saved', true],

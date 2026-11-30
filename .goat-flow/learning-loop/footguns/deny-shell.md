@@ -1,6 +1,6 @@
 ---
 category: deny-shell
-last_reviewed: 2026-11-03
+last_reviewed: 2026-11-30
 ---
 
 Command-grammar and parser traps in the deny hook: how a command string is split into segments, stages, substitutions, and heredoc bodies before any policy runs. A miss here silently un-guards every policy layered on top.
@@ -173,6 +173,19 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 **Why it happens:** Copilot `preToolUse` delivers Bash and non-Bash payloads through one hook, so Bash-only deny logic that ignores `toolName` either denies safe file tools or regexes structured payloads.
 
 **Evidence:** `src/hooks/policy-input.mts` (search: `detectPolicyOutputMode`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `def extract_path(value)`); `workflow/hooks/deny-dangerous/corpus.json` (search: `stringified non-bash file read`). Current Node owner: `src/hooks/policy-input.mts` (search: `export function detectPolicyOutputMode`).
+
+## Footgun: A provider's tool name does not say which shell or input mode will run
+
+**Status:** active | **Created:** 2026-11-30 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Choose policy grammar and request ownership from what the provider actually runs on each platform and in each input mode, not from the tool label alone.
+
+**Prevention:** When adding a tool name or a deny rule, check which shell executes that tool on Windows and give every command-free input mode its own ownership case. Pair each new deny row with a POSIX allow control such as `rm -rf build` or `rmdir build`, because PowerShell aliases share those names.
+
+**Symptoms:** On 2026-11-30, provider payloads replayed through the configured handlers allowed `Remove-Item -Recurse -Force C:\`, `ri -r -fo C:\` and `Format-Volume -DriveLetter D` when they arrived as Codex `Bash` or Antigravity `run_command`. The same text was denied through Claude's `PowerShell` tool and Copilot's `powershell` tool. In the same session, a live Claude `Monitor` WebSocket watch carried no command, and both deny hooks refused it with `Hook payload did not expose a bash command to evaluate`.
+
+**Why it happens:** The evaluator applied PowerShell verbs only when the tool was named `PowerShell`. OpenAI documents that Codex's Windows-native agent runs commands in PowerShell, and Antigravity users report that `run_command` uses PowerShell on Windows, so a generic shell label can carry PowerShell text. `Monitor` is owned as a shell tool, so its command-free `ws` mode looked like an empty shell request.
+
+**Evidence:** `src/hooks/deny-dangerous/patterns-shell.mts` (search: `powerShellOnlyVerbs`), `src/hooks/policy-input.mts` (search: `isPolicyWebSocketMonitor`), `test/unit/hook-policy-shell.test.ts` (search: `Remove-Item -Recurse -Force build`), `test/unit/hook-policy-evaluation.test.ts` (search: `Monitor WebSocket watch`).
 
 ---
 

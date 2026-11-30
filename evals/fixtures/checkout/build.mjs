@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 const FILES = {
   "AGENTS.md": `# checkout-page (goat-flow M03 trial fixture)
@@ -123,7 +123,8 @@ function addHashes(project, directory, files) {
       const digest = entry.isFile()
         ? createHash("sha256").update(readFileSync(path)).digest("hex")
         : null;
-      files.push([relative(project, path), digest]);
+      // Scoring looks files up by `/` paths such as `src/skill-stub.mjs`, so Windows separators are converted.
+      files.push([relative(project, path).split(sep).join("/"), digest]);
     }
   }
 }
@@ -133,7 +134,7 @@ function addHashes(project, directory, files) {
  * Paths are sorted, so the snapshot is deterministic and two snapshots of the same bytes compare equal.
  *
  * @param {string} project - Project root to snapshot; its own .git folder is skipped.
- * @returns an object mapping each relative path, sorted, to its SHA-256 digest, or null for a non-file entry
+ * @returns an object mapping each `/`-separated relative path, sorted, to its SHA-256 digest, or null for a non-file entry
  */
 export function hashProject(project) {
   const files = [];

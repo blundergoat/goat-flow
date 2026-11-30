@@ -166,6 +166,17 @@ export function isPolicyShellTool(tool: string): boolean {
   );
 }
 
+/** Claude's Monitor can watch a WebSocket instead of running a command; that request starts no shell for either policy to inspect. */
+export function isPolicyWebSocketMonitor(payload: PolicyObject): boolean {
+  const toolInput = objectRecord(payload.tool_input);
+  return (
+    asciiLowerCase(extractPolicyToolName(payload)) === "monitor" &&
+    toolInput !== null &&
+    toolInput.command === undefined &&
+    objectRecord(toolInput.ws) !== null
+  );
+}
+
 /** Identify native PowerShell requests so ownership and grammar selection agree. */
 export function isPolicyPowerShellTool(tool: string): boolean {
   return asciiLowerCase(tool) === "powershell";

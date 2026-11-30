@@ -7,10 +7,11 @@
  * maintainer reads one summary line on pass, or a short bounded list of what regressed on fail.
  * Exit codes: 0 debt unchanged or reduced, 1 policy or manifest failure, 2 analyzer could not run.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { captureCommand } from "./capture-command.mjs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   compareScanAgainstAcceptedDebt,
@@ -29,7 +30,8 @@ import { RatchetFailureReport } from "./ratchet-failure-report.mjs";
  * Used before every scan so the gate runs the project's own installed analyzer, not one a hostile
  * config could substitute.
  *
- * @returns executable and prefix arguments for the installed entrypoint or a Node test fixture
+ * @returns executable and prefix arguments for the installed analyzer's TypeScript CLI or a Node test fixture
+ * @throws when gruff-ts, its CLI or tsx cannot be found; the caller reports it as an analyzer resolution failure
  */
 function resolveAnalyzerLaunchCommand() {
   const fixtureAnalyzerPath = process.env.GOAT_FLOW_GRUFF_RATCHET_ANALYZER_BIN;
@@ -40,15 +42,19 @@ function resolveAnalyzerLaunchCommand() {
   const require = createRequire(import.meta.url);
   const analyzerPackagePath =
     require.resolve("@blundergoat/gruff-ts/package.json");
-  const analyzerPackage = JSON.parse(readFileSync(analyzerPackagePath, "utf8"));
-  const analyzerEntry = join(
-    dirname(analyzerPackagePath),
-    analyzerPackage.bin["gruff-ts"],
-  );
-  // Git Bash runs the package's real entrypoint with literal argv, including paths containing spaces.
-  return process.platform === "win32"
-    ? { command: "bash", prefixArgs: [analyzerEntry.replaceAll("\\", "/")] }
-    : { command: analyzerEntry, prefixArgs: [] };
+  // The package's bin is a sh shim that hands tsx's absolute path to `node --import`. Windows Node reads that path's
+  // drive letter as a URL scheme, so start the CLI the shim runs directly and pass tsx as a file URL.
+  const analyzerCli = join(dirname(analyzerPackagePath), "src", "cli.ts");
+  if (!existsSync(analyzerCli)) {
+    throw new Error(
+      `${analyzerCli} is missing; the installed gruff-ts layout changed`,
+    );
+  }
+  const tsxLoader = createRequire(analyzerPackagePath).resolve("tsx");
+  return {
+    command: process.execPath,
+    prefixArgs: ["--import", pathToFileURL(tsxLoader).href, analyzerCli],
+  };
 }
 
 // `--fail-on none`: ordinary findings are what this gate measures, so they must not look like the analyzer failing.

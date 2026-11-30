@@ -21,6 +21,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
@@ -98,6 +99,29 @@ describe("native Gruff analyzer launch", () => {
       shim,
       '@ECHO off\r\nSET dp0=%~dp0\r\nSET _prog=node.exe\r\n"%_prog%" "%dp0%\\..\\fixture\\cli.mjs" %*\r\n',
     );
+    if (process.platform === "win32") {
+      writeFileSync(join(bin, "gruff-ts"), "#!/bin/sh\n");
+      // A GRUFF_TS_BIN override skips the search, so discover in a child whose environment omits it.
+      const environment = { ...process.env };
+      delete environment.GRUFF_TS_BIN;
+      const analyzerModule = pathToFileURL(
+        join(PROJECT_ROOT, "workflow", "hooks", "gruff", "analyzer.mjs"),
+      ).href;
+      const discovery = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          `import { discoverAnalyzer } from ${JSON.stringify(analyzerModule)};\n` +
+            "const root = process.argv[1];\n" +
+            'process.stdout.write(discoverAnalyzer(root, root, root, "gruff-ts").command?.path ?? "");\n',
+          root,
+        ],
+        { encoding: "utf8", env: environment },
+      );
+      assert.equal(discovery.status, 0, discovery.stderr);
+      assert.equal(discovery.stdout, shim);
+    }
     const command = analyzerCommand(shim, "win32");
     assert.ok(command);
     assert.equal(command.executable, process.execPath);

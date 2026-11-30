@@ -37,6 +37,10 @@
 
 - **BREAKING: `--untrusted-target` removed** - `audit`, `setup`, `quality` and `hooks verify` now reject it as an unknown option. Delete the flag from your scripts: static inspection is the default, and the alias has been deprecated since 1.16.0.
 
+### Security
+
+- **PowerShell deletes are blocked in Codex and Antigravity shell commands** - On Windows both run commands through PowerShell, and `deny-dangerous` now refuses `Remove-Item`, `rd`, `del`, `erase`, `Clear-Disk`, `Format-Volume`, `Stop-Computer`, `Restart-Computer`, `Set-ExecutionPolicy Unrestricted` or `Bypass`, and `rmdir` or `ri` with `-Recurse` there. Plain `rm`, `rmdir` and `ri` keep their bash meaning. Run `goat-flow hooks sync` to update existing installs.
+
 ### Fixed
 
 - **`/goat-critique` run by any sub-agent hands control back** - Every sub-agent now stops after intake and leaves the critics and gates to the main session; before, the rule named only a forked sub-agent.
@@ -55,6 +59,8 @@
 - **Install preview drops plan marker and commit guide rows install would skip** - Without one version-named plan folder or a Git repository, the preview no longer shows a `create` row for them.
 - **Install recommends only verify commands that can pass** - The summary prints `hooks verify --scenario all` only when every hook group is registered, otherwise one per registered group.
 - **`hooks verify` names an edited hook as changed** - A locally edited, registered hook reports `installed-content-diverged`, as the Hooks page does, instead of `hook-not-installed`.
+- **Claude `Monitor` WebSocket watches are no longer blocked** - Both policy hooks now allow a `Monitor` call that sets `ws` and no command; a call with neither is still refused. Run `goat-flow hooks sync` to update existing installs.
+- **Gruff edit hook skips `.mts` and `.cts` files** - gruff-ts does not scan them, so these edits no longer return `INCOMPLETE` with `analyzer-analysed-nothing`. Run `goat-flow hooks sync` to update existing installs.
 
 ## v1.19.0 - 2026-11-22
 

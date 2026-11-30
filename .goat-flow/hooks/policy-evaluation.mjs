@@ -9,7 +9,7 @@ import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
 import { checkCommandChainPolicy, checkDestructiveSegment, findHasDestructiveAction, isDownloaderPipeSource, isShellCommand, checkPipelineShellConsumers, } from "./deny-dangerous/patterns-shell.mjs";
 import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, } from "./policy-git.mjs";
 import { largeQualitySaveHeredocIsBoundedData, maskSafeQuotedHeredocBodies, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
-import { asciiLowerCase, detectPolicyOutputMode, extractPolicyCommandText, extractPolicyToolName, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, parsePolicyPayload, policyCommandSizeRefusal, policySegmentCountRefusal, RAW_POLICY_PAYLOAD_LIMIT_BYTES, readBoundedPolicyStdin, readPolicyPayload, } from "./policy-input.mjs";
+import { asciiLowerCase, detectPolicyOutputMode, extractPolicyCommandText, extractPolicyToolName, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, isPolicyWebSocketMonitor, parsePolicyPayload, policyCommandSizeRefusal, policySegmentCountRefusal, RAW_POLICY_PAYLOAD_LIMIT_BYTES, readBoundedPolicyStdin, readPolicyPayload, } from "./policy-input.mjs";
 import { findPolicyNativeLaunchedCommands, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, } from "./policy-segments.mjs";
 import { checkPolicyCommandSubstitutions, } from "./policy-substitutions.mjs";
 import { countPolicySubstitutionOpeners, findPolicyNativeConditionalCommands, findPolicyNativeShellCommand, stripPolicyCasePrefix, findUnmatchedPolicyClosingParen, normalizePolicyCommandCandidate, stripPolicySubshellParentheses, stripUnquotedPolicyShellComments, } from "./policy-syntax.mjs";
@@ -647,7 +647,13 @@ function readPolicyRequest(args, input) {
     const structured = args.check === "" && payload.replace(leadingSpace, "").startsWith("{");
     if (!structured)
         return {
-            request: { mode: "stderr-exit", tool: "", command: payload, structured },
+            request: {
+                mode: "stderr-exit",
+                tool: "",
+                command: payload,
+                structured,
+                webSocketOnly: false,
+            },
         };
     const mode = detectPolicyOutputMode(payload);
     try {
@@ -658,6 +664,7 @@ function readPolicyRequest(args, input) {
                 tool: extractPolicyToolName(parsed),
                 command: extractPolicyCommandText(parsed),
                 structured,
+                webSocketOnly: isPolicyWebSocketMonitor(parsed),
             },
         };
     }
@@ -670,6 +677,8 @@ function readPolicyRequest(args, input) {
 }
 /** Decide whether this guard owns the request: unknown and shell tools always, file tools only for deny-dangerous. */
 function ownsPolicyRequest(run, request) {
+    if (request.webSocketOnly)
+        return false;
     return (request.tool === "" ||
         isPolicyShellTool(request.tool) ||
         isPolicyPowerShellTool(request.tool) ||
