@@ -5,7 +5,7 @@
 
 ## Context
 
-In the M03 planning-intake trials, a critique sub-agent sometimes spawned critics instead of handing control to its host. The two failing transcripts each recorded three Agent calls. After the host-ownership rule changed, three independent samples handed control back with zero Agent calls. The M03 milestone records the trials under `C1 after the host-ownership fix` in `evidence/M03-trials-20261127T2315Z/run-critique-4-score.md` within the local 1.20.0 plan.
+In the planning-intake trials, a critique sub-agent sometimes spawned critics instead of handing control to its host. The two failing transcripts each recorded three Agent calls. After the host-ownership rule changed, three independent samples handed control back with zero Agent calls.
 
 ## Decision
 
