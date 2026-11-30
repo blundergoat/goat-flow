@@ -413,7 +413,7 @@ function reportFirstRealApiToken(
     // The first real labelled or standalone key blocks the Stop; one finding per family is enough.
     if ((isLabelled || isStandalone) && !isPlaceholderToken(match[0])) {
       reportFinding(state, path, "API token");
-      return;
+      break;
     }
   }
 }
@@ -439,7 +439,7 @@ function reportFirstRealToken(
     // A placeholder or example value is skipped, so a real token later on the line still reports.
     if (!isPlaceholderToken(match[0])) {
       reportFinding(state, path, family);
-      return;
+      break;
     }
   }
 }

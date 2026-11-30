@@ -18,13 +18,23 @@ import {
 /**
  * File tokens and search needles in citation order.
  *
- * Match the author's citation in one of three forms:
- * - Combined path and needle in one parenthesis group (groups 1-3), including the comma between them.
- * - A bare file token (group 4) that a following search anchor may use.
- * - A standalone search anchor (groups 5-6) whose target depends on the preceding text.
+ * Match the author's citation in one of three forms; each search group holds one or more comma-separated needles:
+ * - Combined path and needles in one parenthesis group (path in group 1, needle list in group 2).
+ * - A bare file token (group 3) that a following search anchor may use.
+ * - A standalone search anchor (needle list in group 4) whose target depends on the preceding text.
  */
 const SEARCH_CITATION_TOKEN_REGEX =
-  /\(\s*`([^`]+)`\s*,\s*search:\s*(?:`([^`]+)`|"((?:\\.|[^"\\])*)")\s*\)|`((?:[^`]+\.[a-zA-Z0-9]{1,10}|\.[a-zA-Z0-9_-]+))`|\(search:\s*(?:`([^`]+)`|"((?:\\.|[^"\\])*)")\)/g;
+  /\(\s*`([^`]+)`\s*,\s*search:\s*((?:`[^`]+`|"(?:\\.|[^"\\])*")(?:\s*,\s*(?:`[^`]+`|"(?:\\.|[^"\\])*"))*)\s*\)|`((?:[^`]+\.[a-zA-Z0-9]{1,10}|\.[a-zA-Z0-9_-]+))`|\(search:\s*((?:`[^`]+`|"(?:\\.|[^"\\])*")(?:\s*,\s*(?:`[^`]+`|"(?:\\.|[^"\\])*"))*)\s*\)/g;
+
+/** One needle in a search group's list: backtick text (group 1) or a double-quoted string with escapes (group 2). */
+const CITATION_NEEDLE_REGEX = /`([^`]+)`|"((?:\\.|[^"\\])*)"/g;
+
+/**
+ * Whole search citations, combined or standalone, with one or more backtick or quoted needles.
+ * Needle quoting is matched so a `)` inside a needle does not end the citation early.
+ */
+const SEARCH_CITATION_SPAN_REGEX =
+  /\((?:\s*`[^`]+`\s*,)?\s*search:(?:\s|,|`[^`]*`|"(?:\\.|[^"\\])*")*\)/g;
 
 /** One concrete `(search: ...)` citation after filesystem validation. */
 export interface SearchAnchorEvaluation {
@@ -163,23 +173,45 @@ function lineNumberAtOffset(content: string, offset: number): number {
   return line;
 }
 
-/** Read a combined path-and-needle citation; null means it lacks a usable file target or search text. */
-function combinedCitationAt(
+/**
+ * Turn one search group into a citation per needle, all on the group's line.
+ *
+ * @param filePath - the file the group cites
+ * @param needleList - the group's comma-separated needles, as the token regex captured them
+ * @param content - the author's text, used to find the group's line
+ * @param matchIndex - where the group starts in that text
+ * @returns one citation per needle, in the author's order
+ */
+function searchGroupCitations(
+  filePath: string,
+  needleList: string,
+  content: string,
+  matchIndex: number,
+): SearchAnchorCitation[] {
+  const line = lineNumberAtOffset(content, matchIndex);
+  return [...needleList.matchAll(CITATION_NEEDLE_REGEX)].map((needle) => ({
+    filePath,
+    needle: normalizeCitationNeedle(
+      needle[1] ?? needle[2] ?? "",
+      needle[2] !== undefined,
+    ),
+    line,
+  }));
+}
+
+/** Read a combined path-and-needles citation; an empty list means it lacks a usable file target or search text. */
+function combinedCitationsAt(
   match: RegExpMatchArray,
   content: string,
   matchIndex: number,
-): SearchAnchorCitation | null {
+): SearchAnchorCitation[] {
   const combinedPath = match[1];
-  const rawNeedle = match[2] ?? match[3];
+  const needleList = match[2];
   // Both the target and the search text are needed before this part of the author's prose can become a citation.
-  if (combinedPath === undefined || rawNeedle === undefined) return null;
+  if (combinedPath === undefined || needleList === undefined) return [];
   // A label that is not a file reference must not send the audit looking for an invented target.
-  if (!isFileRef(combinedPath)) return null;
-  return {
-    filePath: combinedPath,
-    needle: normalizeCitationNeedle(rawNeedle, match[3] !== undefined),
-    line: lineNumberAtOffset(content, matchIndex),
-  };
+  if (!isFileRef(combinedPath)) return [];
+  return searchGroupCitations(combinedPath, needleList, content, matchIndex);
 }
 
 /** Keep a citation's preceding file target only while the intervening prose still connects them; null means no target can be inferred. */
@@ -215,16 +247,15 @@ function extractVisibleSearchAnchorCitations(
 
     // A combined citation already names its target; it must not lend that target to a later standalone anchor.
     if (match[1] !== undefined) {
-      const combined = combinedCitationAt(match, content, matchIndex);
-      // Keep only a complete citation; malformed combined text remains ordinary prose.
-      if (combined !== null) citations.push(combined);
+      // A combined group with no usable target contributes nothing; malformed combined text remains ordinary prose.
+      citations.push(...combinedCitationsAt(match, content, matchIndex));
       activeFilePath = null;
       isAwaitingDirectSearch = false;
       previousTokenEnd = tokenEnd;
       continue;
     }
 
-    const filePath = match[4];
+    const filePath = match[3];
     // A new file token replaces the prior target, so the next anchor follows the file the author most recently named.
     if (filePath !== undefined) {
       activeFilePath = isFileRef(filePath) ? filePath : null;
@@ -238,14 +269,17 @@ function extractVisibleSearchAnchorCitations(
       isAwaitingDirectSearch,
       activeFilePath,
     );
-    const rawNeedle = match[5] ?? match[6];
-    // Record an anchor only when the author's text supplies both a connected target and a search needle.
-    if (activeFilePath !== null && rawNeedle !== undefined) {
-      citations.push({
-        filePath: activeFilePath,
-        needle: normalizeCitationNeedle(rawNeedle, match[6] !== undefined),
-        line: lineNumberAtOffset(content, matchIndex),
-      });
+    const needleList = match[4];
+    // Record anchors only when the author's text supplies both a connected target and search needles.
+    if (activeFilePath !== null && needleList !== undefined) {
+      citations.push(
+        ...searchGroupCitations(
+          activeFilePath,
+          needleList,
+          content,
+          matchIndex,
+        ),
+      );
     }
     isAwaitingDirectSearch = false;
     previousTokenEnd = tokenEnd;
@@ -318,6 +352,27 @@ function resolveSearchAnchorPath(
   return isEscapedSearchAnchorPath(normalized) ? null : normalized;
 }
 
+/**
+ * Text that can prove a needle still exists in its cited file.
+ * When a document cites itself, its own search citations would always supply the needle, so they are removed first.
+ *
+ * @param fileContent - the cited file's text
+ * @param filePath - the cited file, already resolved to a project path
+ * @param sourcePath - the citing document, when the caller knows it
+ * @returns the cited text, without search citations when the cited file is the citing document
+ */
+function anchorEvidenceText(
+  fileContent: string,
+  filePath: string,
+  sourcePath: string | undefined,
+): string {
+  // A citation of another file reads that file as written; only a self-citation can supply its own needle.
+  if (sourcePath === undefined || pathPosix.normalize(sourcePath) !== filePath)
+    return fileContent;
+  // A line break replaces each citation so text on either side cannot join into a needle that was never written.
+  return fileContent.replace(SEARCH_CITATION_SPAN_REGEX, "\n");
+}
+
 /** Validate one parsed citation for the content audit; null means policy excludes it, not that the author's evidence was verified. */
 function evaluateSearchAnchor(
   fs: ReadonlyFS,
@@ -368,7 +423,13 @@ function evaluateSearchAnchor(
     );
   }
   // The file still exists, but the quoted text has moved or changed; the author needs a current semantic anchor.
-  if (!fileContent.includes(resolvedAnchor.needle)) {
+  if (
+    !anchorEvidenceText(
+      fileContent,
+      resolvedAnchor.filePath,
+      options.sourcePath,
+    ).includes(resolvedAnchor.needle)
+  ) {
     return staleSearchAnchorEvaluation(
       resolvedAnchor,
       "missing-needle",

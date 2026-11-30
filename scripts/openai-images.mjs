@@ -144,6 +144,13 @@ function parseFields(fieldOptions, format) {
   return fields;
 }
 
+/**
+ * Check for an occupied output path before a paid request. A dangling symlink also counts as occupied.
+ *
+ * @param {string} path - Planned image or JSON record path.
+ * @returns {Promise<void>} Resolves only when the path is absent.
+ * @throws {Error} When the path is occupied or its status cannot be read.
+ */
 async function requireUnusedPath(path) {
   try {
     await lstat(path);
@@ -154,17 +161,34 @@ async function requireUnusedPath(path) {
   throw new Error(`Output already exists: ${path}. Choose a new --out path.`);
 }
 
+/**
+ * Fingerprint image contents so the JSON record can identify the files from the run.
+ *
+ * @param {Buffer} bytes - Original input or decoded output image bytes.
+ * @returns {string} Lowercase hexadecimal SHA-256 digest for the record.
+ */
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+/**
+ * Read an edit reference and derive its upload media type from the filename extension.
+ *
+ * @param {string} path - Reference image path supplied with `--image`.
+ * @returns {Promise<object>} Path, format, and bytes for the upload and the JSON record.
+ * @throws {Error} When the extension is unsupported or the file cannot be read.
+ */
 async function readInput(path) {
   const format = FORMATS.get(extname(path).toLowerCase());
   if (!format) throw new Error(`Use a PNG, JPEG, or WebP input: ${path}`);
   return { path, format, bytes: await readFile(path) };
 }
 
-/** Send a JSON generation or multipart edit request and return the API's JSON response. */
+/**
+ * Send a JSON generation or multipart edit request. Unreadable JSON on a successful response yields null for the decoder.
+ *
+ * @throws {Error} When fetch fails or the API responds with a non-success status.
+ */
 async function requestImage(endpoint, payload, inputs, apiKey) {
   const headers = { Authorization: `Bearer ${apiKey}` };
   let body;
@@ -201,7 +225,11 @@ async function requestImage(endpoint, payload, inputs, apiKey) {
   return result;
 }
 
-/** Claim both output paths before writing so concurrent runs cannot overwrite one another. */
+/**
+ * Writes the image and record after claiming both paths exclusively, so concurrent runs cannot overwrite one another.
+ *
+ * @throws {Error} When an open, write, or close fails. Attempts to remove every path claimed by this run before rethrowing.
+ */
 async function saveOutputs(files) {
   const opened = [];
   try {
@@ -225,6 +253,12 @@ async function saveOutputs(files) {
   }
 }
 
+/**
+ * Validate command options before loading settings or sending a request.
+ *
+ * @returns {object | null} Validated options, or null when the caller should print help.
+ * @throws {Error} When the arguments or image settings are invalid.
+ */
 function parseOptions() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -279,6 +313,13 @@ function parseOptions() {
   };
 }
 
+/**
+ * Check that the first API image round-trips through base64 decoding before writing any output.
+ *
+ * @param {object | null} result - API response body, or null when its JSON could not be read.
+ * @returns {Buffer} Decoded bytes ready to write and hash.
+ * @throws {Error} When the image data is missing or is not canonical base64.
+ */
 function decodeImage(result) {
   const encoded = result?.data?.[0]?.b64_json;
   if (typeof encoded !== "string" || !encoded) {
@@ -293,6 +334,12 @@ function decodeImage(result) {
   return bytes;
 }
 
+/**
+ * Run the CLI. It writes the image and record before printing their paths, or exits with code 2 for missing credentials.
+ *
+ * @returns {Promise<void>} Resolves after printing help, reporting missing credentials, or completing the run.
+ * @throws {Error} When validation, the API request, response decoding, or filesystem I/O fails.
+ */
 async function main() {
   const options = parseOptions();
   if (!options) {

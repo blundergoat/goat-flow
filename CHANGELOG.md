@@ -49,6 +49,8 @@
 - **An older CLI no longer advises a downgrade** - When the project is on a newer goat-flow release, `audit` reports only the version mismatch and skips every other check and hook repair.
 - **Stale provider evidence says who refreshes it** - The Hooks page and audit say goat-flow refreshes a stale provider capture in a release; nothing in the project clears it.
 - **`stats --check` shows the accepted anchor form** - A footgun missing an evidence anchor now gets a backticked path and `(search: …)` example.
+- **`stats --check` flags citations of a deleted entry in the same file** - A `(search: …)` citation of its own file now fails once that text is gone; `recall` and `audit --check-content` report it too.
+- **`stats --check` checks every needle in ``(search: `a`, `b`)``** - A group listing several needles was skipped whole and can now report stale needles it hid; `recall` and `audit --check-content` check each needle too.
 - **Install preview no longer calls other agents' skills removed** - Files another installed agent manages read `peer-managed` with no action and no longer raise a `warning`.
 - **Install preview drops plan marker and commit guide rows install would skip** - Without one version-named plan folder or a Git repository, the preview no longer shows a `create` row for them.
 - **Install recommends only verify commands that can pass** - The summary prints `hooks verify --scenario all` only when every hook group is registered, otherwise one per registered group.
