@@ -64,25 +64,3 @@ last_reviewed: 2026-09-05
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Project-browser modal is reachable only via header-span click, not from the add-project flow
-
-**Status:** resolved | **Created:** 2026-04-18 | **Resolved:** 2026-08-18 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** The Add Project form now has a Browse button that opens the same picker: `src/dashboard/views/projects.html` (search: `showAddProject = false; openBrowser()`). The header span in `src/dashboard/index.html` (search: `@click="openBrowser()"`) remains as a second trigger.
-
-**Original symptoms:** Users adding a project found only a text input. The picker existed, but its only trigger was the header span labelled "Switch project", and a 2026-04-18 tester had to set `showBrowser = true` in Alpine state to reach it.
-
-**Prevention retained:** When adding a modal behind Alpine `x-show`, add a smoke test or manual-test note proving the intended visible trigger opens it.
-
----
-
-## Footgun: Alpine.js string `:style` replaces static `style` attribute
-
-**Status:** resolved | **Created:** 2026-04-05 | **Resolved:** 2026-04-18 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** Both live violations in `src/dashboard/index.html` were converted to object `:style` syntax. Remaining string `:style` usages in other views sit on elements without a static `style=`, so they do not trigger the trap.
-
-**Original symptoms:** Inline padding, border-radius, and colours vanished at runtime while the source looked correct. A string `:style` replaces the whole `style` attribute; an object `:style` merges with it. The browser-directory button's `:style="dir.isProject ? 'font-weight: 600' : ''"` cleared its static padding and radius whenever the condition was false.
-
-**Prevention retained:** Never pair a static `style="..."` with a string `:style`. Use `:style="{ prop: value }"` or move static styles to a class. When an element looks wrong at runtime but right in source, check the rendered `style` attribute in devtools.

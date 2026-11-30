@@ -99,6 +99,7 @@ last_reviewed: 2026-11-29
 
 **Status:** active | **Created:** 2026-10-22 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Gate Gruff on the build marker and preserve the package build's executable CLI permission before writing that marker.
+**Incident count:** 2 | **Latest occurrence:** 2026-11-15
 
 **Prevention:** `scripts/preflight-checks.sh` (search: `check_typescript`, `tests|audit|memory|content|drift|gruff|links`) must complete both compiler output and the CLI permission step before Gruff starts. Test a checkout with no `dist`, not only an existing development build. `test/integration/preflight-test-diagnostics.test.ts` (search: `start gruff`) checks the scheduler order.
 
@@ -124,13 +125,3 @@ Keep every generated-file consumer behind that marker. Evidence: `scripts/prefli
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Preflight node-to-grep pipeline passes unsanitized stdout into regex patterns
-
-**Status:** resolved | **Created:** 2026-04-21 | **Resolved:** 2026-04-21 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** Node output is piped through `grep -oE '^[0-9]+$' | tail -1` to keep only numeric lines, architecture doc matching switched from `grep -q` to `grep -Fq`, and `setup_count` is initialized before the conditional block to avoid a `set -u` crash: `scripts/preflight-checks.sh` (search: `grep -oE '^[0-9]+$'`).
-
-**Original symptoms:** `npm publish` failed because `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `installs fixture-backed references`) intermittently crashed with `grep: Unmatched [, [^, [:, [., or [=` in the Doc/Code Drift section. `node --input-type=module` commands that compute check counts captured stray diagnostic lines containing `[`, which grep then read as a character class, and the first fix left `setup_count` unset when the sanitized pipeline returned empty in a fixture without a working `dist/`.
-
----

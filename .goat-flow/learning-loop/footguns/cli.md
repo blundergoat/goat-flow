@@ -81,31 +81,3 @@ last_reviewed: 2026-09-26
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: POSIX absolute checks admit Windows drive-relative file operands
-
-**Status:** resolved | **Created:** 2026-08-24 | **Resolved:** 2026-08-27 | **Evidence:** OBSERVED
-**Decision changed:** Reject every Windows drive prefix before passing a project-relative CLI operand to a project-rooted filesystem.
-**Trigger phase:** ACT
-**Caught at:** VERIFY
-
-**Resolution:** `src/cli/learning-loop-recall.ts` (search: `function normalizeRecallPath`) rejects a drive prefix before the read-only filesystem classifies the operand; `test/unit/learning-loop-recall.test.ts` (search: `rejects absolute, parent-escaping, and Windows drive-relative operands`) pins POSIX absolute, parent escape, drive-absolute, drive-relative, and UNC forms.
-
-**Original symptoms:** A CLI that accepted only project-relative paths admitted `C:outside`. Replacing backslashes and calling `path.posix.normalize()` did not make Windows drive syntax POSIX-absolute, and a guard for `C:/...` missed `C:...` because `path.posix.isAbsolute("C:outside")` is false.
-
-**Safe handling now:** Interfaces that promise project-relative paths reject `^[A-Za-z]:` and UNC prefixes before any host-native resolution; coverage includes both `C:\\path` and `C:path`.
-
----
-
-## Footgun: Zero-duration filesystem leases can look live at the clock boundary
-
-**Status:** resolved | **Created:** 2026-08-03 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Handle a zero-duration lease as an explicit immediate-expiry state instead of deriving it from wall-clock subtraction.
-**Trigger phase:** ACT
-**Caught at:** VERIFY
-
-**Original symptoms:** Identical CI runs at one commit disagreed on `rejects an orphaned stale claim when its draft is already gone`. A local 10,000-sample probe found 93 freshly written marker timestamps ahead of `Date.now()`, the most negative by about 0.6 ms, so a just-created marker under `staleMs: 0` could read as live.
-
-**Resolved by:** `src/cli/server/quality-draft-claims.ts` (search: `if (staleMs <= 0) return snapshot`) bypasses timestamp arithmetic for non-positive leases, replacing the `Date.now() - snapshot.mtimeMs >= staleMs` classification in `src/cli/server/quality-draft-claims.ts` (search: `function staleClaimSnapshot`); `test/unit/quality-draft-orphan-recovery.test.ts` (search: `rejects an orphaned stale claim when its draft is already gone`) forces a future marker mtime.
-
-**Safe handling now:** Treat non-positive lease durations as immediate expiry before timestamp arithmetic, and force boundary conditions in tests rather than relying on scheduler delay or filesystem timestamp rounding.
