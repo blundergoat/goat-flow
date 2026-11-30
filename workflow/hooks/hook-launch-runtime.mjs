@@ -218,12 +218,12 @@ function stopRecoveryRecordMatchesTurn(record, cycleKey) {
 
 /** Establish private, owned directories before the launcher records the user's allowance.
  *
- * Side effects: creates missing managed directories; existing safe directories stay intact.
- * Error behavior: throws filesystem failures to the caller's unavailable-state fallback.
+ * Creates missing managed directories in the filesystem and leaves existing safe directories intact.
  *
  * @param {object} stopContext - Verified project and cycle; missing context is rejected before calling.
  * @param {number | null} ownerId - Current OS owner; null on native Windows, where workspace ACLs replace the owner and mode checks.
  * @returns {string | null} Owned record path, or null when a substituted directory makes recovery unavailable.
+ * @throws {Error} When directory creation or inspection fails, sending the caller to its unavailable-state fallback.
  */
 function prepareStopRecoveryStatePath(stopContext, ownerId) {
   let stateDirectory = stopContext.projectRoot;
