@@ -139,6 +139,6 @@ last_reviewed: 2026-11-14
 
 **Prevention:** After `expect_popup`, use `popup.wait_for_url(expected_url, wait_until="domcontentloaded")` before asserting its URL, title or content. A load-state wait alone can complete for the initial document.
 
-**What happened:** The first M58 browser check inspected an empty popup URL after `wait_for_load_state("domcontentloaded")` and failed. A diagnostic captured the empty URL before an explicit navigation wait and the correct issue URL afterward. Waiting for that URL made all four page/theme cases pass without a product-code change.
+**What happened:** The first browser check inspected an empty popup URL after `wait_for_load_state("domcontentloaded")` and failed. A diagnostic captured the empty URL before an explicit navigation wait and the correct issue URL afterward. Waiting for that URL made all four page/theme cases pass without a product-code change.
 
 **Evidence:** `src/dashboard/views/prompts.html` and `src/dashboard/views/workspace.html` (search: `tell us how you use it`) contain the exercised new-tab links. The [Playwright Page API](https://playwright.dev/python/docs/api/class-page#page-wait-for-url) defines the URL wait; its load-state contract permits an immediate return when the current document already reached that state.

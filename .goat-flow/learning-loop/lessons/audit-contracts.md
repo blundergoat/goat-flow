@@ -12,7 +12,7 @@ last_reviewed: 2026-11-25
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 **Incident count:** 1 | **Latest occurrence:** 2026-07-12
-**Merged:** 2026-09-05 - six plan-parsing, human-gate, lifecycle-baseline, and negative-proof recurrences moved to the entries that own them in `.goat-flow/learning-loop/lessons/milestone-accounting.md` and `.goat-flow/learning-loop/lessons/verification.md`; none of them were artifact-scanner incidents.
+**Merged:** 2026-09-05 - six plan-parsing, human-gate, lifecycle-baseline, and negative-proof recurrences moved to the entries that own them in `.goat-flow/learning-loop/lessons/milestone-accounting.md` and `.goat-flow/learning-loop/lessons/verification.md` (the three plan-parsing recurrences moved again on 2026-11-30, to `.goat-flow/learning-loop/lessons/milestone-estimates.md`); none of them were artifact-scanner incidents.
 
 **Prevention:** Resolve artifact references through the exact installed-to-canonical mirror map before applying any path convention. Removed-command checks must distinguish executable code-span and shell grammar from product prose, with paired positive and negative fixtures. Run the live combined audit after focused tests, because real documentation supplies exceptions synthetic fixtures miss. Evidence anchors: `src/cli/audit/check-artifact-integrity.ts` (search: `SHARED_ARTIFACT_MIRRORS`), `src/cli/audit/check-factual-claims.ts` (search: `REMOVED_COMMAND_CHECKS`), `test/integration/audit-drift-artifact-integrity.test.ts` (search: `resolves installed shared-document paths`).
 
@@ -26,6 +26,7 @@ last_reviewed: 2026-11-25
 
 **Status:** active | **Created:** 2026-05-20
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-07-13
 
 **Prevention:** When changing an audit check from optional/skippable to mandatory, grep for both the check id and `skip?.` before verification. Update unit report expectations and integration `BuildCheck` assertions in the same edit, then run `npm run typecheck` before `npm test`. Evidence anchors: `src/cli/audit/check-goat-flow.ts` (search: `instruction-file-skill-docs-pointer`), `test/integration/audit-build.test.ts` (search: `fails when the project has no shared reference/playbook pack`).
 
@@ -41,6 +42,7 @@ last_reviewed: 2026-11-25
 
 **Status:** active | **Created:** 2026-05-17
 **Severity:** INTEGRATION
+**Incident count:** 3 | **Latest occurrence:** 2026-08-10
 
 **Prevention:** When adding fields to `AuditReport` or other shared CLI/dashboard payloads, grep for direct renderer/reader fixture construction and either update every fixture or make consumers default missing additive fields. Evidence anchors: `src/cli/audit/render.ts` (search: `Array.isArray(report.enforcement)`), `test/contract/command-phrases.test.ts` (search: `renderAuditText does not mention scan`).
 
@@ -134,7 +136,7 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Pin inverse metrics with endpoint and monotonic assertions: no coverage must maximize uncovered fraction, full behavioural coverage must make it zero, and the value must decrease at every intermediate level as coverage improves. Re-run application scenarios with varied risk/coverage combinations rather than checking one literal sequence. Evidence: `workflow/skills/goat-qa/SKILL.md` (search: `Risk × uncovered fraction`), `test/contract/skill-hardening-skills-2.test.ts` (search: `uncovered fraction must decrease`), and local receipt `.goat-flow/logs/sessions/2026-07-18-goat-qa-tdd.md`.
+**Prevention:** Pin inverse metrics with endpoint and monotonic assertions: no coverage must maximize uncovered fraction, full behavioural coverage must make it zero, and the value must decrease at every intermediate level as coverage improves. Re-run application scenarios with varied risk/coverage combinations rather than checking one literal sequence. Evidence: `workflow/skills/goat-qa/SKILL.md` (search: `Risk × uncovered fraction`) and `test/contract/skill-hardening-skills-2.test.ts` (search: `uncovered fraction must decrease`).
 
 **What happened:** goat-qa A4 called its multiplier `uncovered fraction` but assigned NONE=0 and BEHAVIOURAL=1.0. The formula therefore ranked a CRITICAL fully covered path above a HIGH path with no coverage. Two isolated RED evaluators preserved the bad result because the explicit arithmetic and release-pressure framing outweighed the contradictory metric name.
 
@@ -148,7 +150,7 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Decision changed:** A required specialist phase must define admissible independence, authorization, return shape, and non-blocking unavailable behavior beside the trigger.
 **Trigger phase:** SCOPE
 
-**Prevention:** Put admission and failure behavior next to every mandatory orchestration trigger: independent tool/reviewer, named failure class, structured return, current-session authorization, bounded attempts, and an explicit unavailable outcome that preserves uncertainty without waiting. Evidence: `workflow/skills/goat-security/SKILL.md` (search: `An admissible specialist`; search: `specialist-unavailable`), `test/contract/skill-hardening-security-1.test.ts` (search: `defines goat-security specialist admission and unavailable fallback`), and local receipt `.goat-flow/logs/sessions/2026-07-18-goat-security-tdd.md`.
+**Prevention:** Put admission and failure behavior next to every mandatory orchestration trigger: independent tool/reviewer, named failure class, structured return, current-session authorization, bounded attempts, and an explicit unavailable outcome that preserves uncertainty without waiting. Evidence: `workflow/skills/goat-security/SKILL.md` (search: `An admissible specialist`; search: `specialist-unavailable`) and `test/contract/skill-hardening-security-1.test.ts` (search: `defines goat-security specialist admission and unavailable fallback`).
 
 **What happened:** goat-security required a narrow specialist cross-check when Full Assessment triggers fired but did not define who qualified, whether delegation was authorized, what evidence the specialist returned, or what happened when none was available. In isolated RED runs, one evaluator counted same-context rereading as the specialist while another blocked release indefinitely.
 
@@ -169,7 +171,7 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Evidence:** `docs/cli.md` (search: `live comparisons needing content conversion`), `src/cli/quality/schema-assessment.ts` (search: `parseSnapshotFingerprint`), `src/cli/quality/history-render.ts` (search: `assessment:`), and `test/integration/quality-assessment.test.ts` (search: `retains recommendations and provenance through real save`).
 
 
-**Recurrence 2026-09-18:** The Codex 0.154.0 Stop capture reached two trusted active handlers, returned the clean-control reply and saved nine live input field names. The packet retained only a sibling observer, so neither that event nor the inspected native transcript established the production handler's completion result. The agent stopped before the conflict trial and retained an inconclusive result. Native review also required restoring the two approved handlers after batched shortcut/Enter input temporarily toggled them off; both were active before the prompt. Contract owners: `src/cli/hook-contracts.ts` (search: `HookProviderCaptureEvidence`, `resultDelivery`, `modelResultVisibility`) and `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptStopResult`). The local milestone capture records the actual observation; no provider defect or support promotion was established.
+**Recurrence 2026-09-18:** The Codex 0.154.0 Stop capture reached two trusted active handlers, returned the clean-control reply and saved nine live input field names. The packet retained only a sibling observer, so neither that event nor the inspected native transcript established the production handler's completion result. The agent stopped before the conflict trial and retained an inconclusive result. Native review also required restoring the two approved handlers after batched shortcut/Enter input temporarily toggled them off; both were active before the prompt. Contract owners: `src/cli/hook-contracts.ts` (search: `HookProviderCaptureEvidence`, `resultDelivery`, `modelResultVisibility`) and `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptStopResult`). No provider defect or support promotion was established.
 
 **Recurrence 2026-09-18 (clean-output assertion):** The revised recorder forwarded the direct clean command's empty stdout, empty stderr and exit zero unchanged. The comparison helper nevertheless tried to decode clean stdout as JSON and failed. `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptCleanResult`) explicitly returns those empty channels for Codex Stop. Correcting only the helper expectation and repeating the clean comparison verified the contract; the conflict comparison also preserved both output streams and exit. The subsequent live capture delivered the conflict finding, received a one-file model repair and completed cleanly. This establishes the reviewed instrumented capture, not forced-timeout recovery or other provider modes.
 

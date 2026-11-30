@@ -3,7 +3,7 @@ category: verification
 last_reviewed: 2026-11-15
 ---
 
-**Scope:** General verification discipline - what counts as proof, reading before claiming, and checking the thing you actually changed. Siblings own the narrower surfaces: [verification-outcomes.md](verification-outcomes.md) for interpreting execution and semantic outcomes, [verification-validators.md](verification-validators.md) for getting a checker right, [verification-scanners.md](verification-scanners.md) for proving a guard guards, [verification-testing.md](verification-testing.md) for what a test must establish, [verification-gate-runs.md](verification-gate-runs.md) for ordering edits and gate runs during a change, [verification-size-gates.md](verification-size-gates.md) for size limits crossed by added text, [verification-preflight.md](verification-preflight.md) and [verification-formatting.md](verification-formatting.md) for repo-wide gates, [verification-gruff.md](verification-gruff.md) for the analyzer, [verification-environment.md](verification-environment.md) for whether the build, tree, or sandbox you measured is the one your claim is about, [milestone-accounting.md](milestone-accounting.md) for plan arithmetic, [milestone-timing.md](milestone-timing.md) for timing receipts, and [skill-trial-evidence.md](skill-trial-evidence.md) for skill-trial baselines and scoring.
+**Scope:** General verification discipline - what counts as proof, reading before claiming, and checking the thing you actually changed. Siblings own the narrower surfaces: [verification-outcomes.md](verification-outcomes.md) for interpreting execution and semantic outcomes, [verification-validators.md](verification-validators.md) for getting a checker right, [verification-scanners.md](verification-scanners.md) for proving a guard guards, [verification-testing.md](verification-testing.md) for what a test must establish, [verification-gate-runs.md](verification-gate-runs.md) for ordering edits and gate runs during a change, [verification-size-gates.md](verification-size-gates.md) for size limits crossed by added text, [verification-preflight.md](verification-preflight.md) and [verification-formatting.md](verification-formatting.md) for repo-wide gates, [verification-touched-gates.md](verification-touched-gates.md) for the static gates a touched TypeScript file must pass, [verification-gruff.md](verification-gruff.md) for the analyzer, [verification-environment.md](verification-environment.md) for whether the build, tree, or sandbox you measured is the one your claim is about, [milestone-estimates.md](milestone-estimates.md) for plan arithmetic, [milestone-timing.md](milestone-timing.md) for timing receipts, [skill-trial-evidence.md](skill-trial-evidence.md) for skill-trial baselines and behavioural claims, and [skill-trial-scoring.md](skill-trial-scoring.md) for scoring trial results.
 
 ## Lesson: A plan's named defect is a claim to verify, not a finding to implement
 
@@ -22,9 +22,9 @@ last_reviewed: 2026-11-15
 
 **Evidence:** The replacement control case passed against unchanged route code, and a real defect surfaced from the same reading: `ctx.validatedPath` substitutes the server default for an empty value, so a request sending no target still rendered one. Anchors: `src/dashboard/dashboard-setup-quality.ts` (search: `function dashboardQualityReportProjectPath`), `src/cli/server/dashboard-quality-routes.ts` (search: `const requestedTarget`), `test/integration/dashboard-server-dashboard-api-quality.test.ts` (search: `names a selected target only when the request sent one`).
 
-**Recurrence 2026-08-30 (delegated runner):** A cross-harness runner closed its assessment by reporting that the shipped `quality save` heredoc is unusable because the command parser rejects any heredoc containing an object-literal opener as expansion obfuscation, and supplied a reproduction. All three checks disagreed: the reproduction ran clean, a search for that diagnostic across both hook trees returned nothing, and the hook admits exactly that form. The runner hit a real failure and misattributed its cause; recording it unverified would have entered a phantom contract defect into a release gate's evidence. Anchor: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `large_quality_save_heredoc_is_bounded_data`).
+**Recurrence 2026-08-30 (delegated runner):** A cross-harness runner closed its assessment by reporting that the shipped `quality save` heredoc is unusable because the command parser rejects any heredoc containing an object-literal opener as expansion obfuscation, and supplied a reproduction. All three checks disagreed: the reproduction ran clean, a search for that diagnostic across both hook trees returned nothing, and the hook admits exactly that form. The runner hit a real failure and misattributed its cause; recording it unverified would have entered a phantom contract defect into a release gate's evidence. Anchor: `src/hooks/policy-heredoc.mts` (search: `largeQualitySaveHeredocIsBoundedData`).
 
-**Recurrence 2026-10-02 (Stop result boundaries):** Reviewing Stop recovery, the agent initially treated empty final provider output as a missing managed-child envelope. A current-runtime check returned `childEnvelopeState=valid`, `providerStdoutBytes=0` and `emptyChildEnvelopeState=invalid`: these are different boundaries. Clarify acceptance wording instead of adding an empty-child success exception. Evidence: `workflow/hooks/hook-provider-adapters.mjs` (search: `decodeHookResultOutput`, `adaptCleanResult`) and `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `emit_post_turn_hook_result`).
+**Recurrence 2026-10-02 (Stop result boundaries):** Reviewing Stop recovery, the agent initially treated empty final provider output as a missing managed-child envelope. A current-runtime check returned `childEnvelopeState=valid`, `providerStdoutBytes=0` and `emptyChildEnvelopeState=invalid`: these are different boundaries. Clarify acceptance wording instead of adding an empty-child success exception. Evidence: `workflow/hooks/hook-provider-adapters.mjs` (search: `decodeHookResultOutput`, `adaptCleanResult`) and `src/hooks/post-turn/context.mts` (search: `emitPostTurnHookResult`).
 
 ---
 
@@ -35,6 +35,7 @@ last_reviewed: 2026-11-15
 **Decision changed:** On a validator rejection, open the assertion and read its pattern before editing the input a second time.
 **Trigger phase:** READ
 **Caught at:** VERIFY
+**Incident count:** 9 | **Latest occurrence:** 2026-11-15
 
 **Prevention:** When a validator rejects text that appears to satisfy its message, grep the emitting message in source and read the pattern before the next edit; error copy describes intent, not grammar, and only the pattern is authoritative. Where a caveat is worth keeping, put it in adjacent prose the validator does not parse rather than bending the pinned field.
 
@@ -93,6 +94,7 @@ Check the fixture's ready-marker guard instead. Evidence: `scripts/preflight-che
 **Decision changed:** Before changing behaviour in a script with capability detection, prove which branch actually executes for the installed tool.
 **Trigger phase:** READ
 **Caught at:** ACT
+**Incident count:** 3 | **Latest occurrence:** 2026-10-04
 
 **Prevention:** When a script branches on capability detection, run the detection first and confirm which branch is taken before editing; here `gruff-ts hook --capabilities` answers it in one command. A behaviour change that produces no observable difference is evidence of a dead edit rather than a stubborn bug, so re-check the branch before stacking more changes on top. Evidence anchors: `test/fixtures/hooks-bash/.goat-flow/hooks/gruff-code-quality.sh` (search: `supports_native_changed_regions`), `test/fixtures/hooks-bash/.goat-flow/hooks/gruff-code-quality.sh` (search: `process_file_contract`).
 
@@ -105,7 +107,7 @@ A later mirror write overlapped a running corpus and invalidated that run. Finis
 The alias fixture also expected attached `-Cpath` to execute, but Git's read-only config probe rejected it with exit 129; keep only valid command forms.
 A first integration-test placement crossed Gruff's file-size threshold; the regressions moved to the existing central corpus.
 Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `GOAT_HOOK_LIB_DIR`) and
-`test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `selected repository commit alias`).
+`workflow/hooks/deny-dangerous/corpus.json` (search: `selected repository commit alias`).
 
 **Recurrence 2026-10-04:** A patched module copy run from this checkout loaded the installed module; a working fix read as ruled out. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `GOAT_HOOK_LIB_DIR`).
 
@@ -126,7 +128,7 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `
 **Recurrence 2026-08-07:** A usage-insights plan set passed strict validation while a cold-start reread found contradictions the validator cannot see: a nonexistent quality `proof_class` field, a placeholder response mode with an under-scoped live sync command, two milestones racing on the same instruction files, and an assumption that persistent markers were needed after current Claude documentation added skill-scoped hook cleanup.
 **Recurrence 2026-08-09:** The revised roadmap passed strict validation with zero exporter warnings, but a path-and-anchor audit found a task naming `runConfiguredHookCommandSmoke`, which does not exist in the deny-runtime source; the plan now uses the live anchor. The first lesson draft then failed learning-loop validation for citing the gitignored roadmap as durable evidence. `src/cli/audit/check-agent-deny-runtime.ts` (search: `verifyConfiguredHookRuntime`).
 **Recurrence 2026-08-16:** Reforecasting the task moved its calibrated centre from 45 to 47 minutes in the basis and range while leaving the estimate and checklist totals at 45; strict validation rejected the two conflicting centres before product work began.
-**Recurrence 2026-08-26:** During the 1.17.0 reconciliation, the first correction updated dependency and authority statements but left body text saying a corrected contract still pinned the wrong candidate, approval was pending, and rollback restored an absent critique log. The same pass rederived the ISSUE bands correctly but measured 63 nonblank lines against the 60-line target; a snapshot diff and exact counter caught both before delivery. The final closeout then used a `## Proof closure` heading, which the export parser treats as a second canonical Proof section, and strict validation reported conflicting proof representations until it became `## Closure evidence`. The plan is gitignored local evidence.
+**Recurrence 2026-08-26:** During the 1.17.0 reconciliation, the first correction updated dependency and authority statements but left body text saying a corrected contract still pinned the wrong candidate, approval was pending, and rollback restored an absent critique log. The same pass rederived the ISSUE bands correctly but measured 63 nonblank lines against the 60-line target; a snapshot diff and exact counter caught both before delivery. The final closeout then used a `## Proof closure` heading, which the export parser treats as a second canonical Proof section, and strict validation reported conflicting proof representations until it became `## Closure evidence`.
 
 ---
 
@@ -166,11 +168,16 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `
 **Status:** active | **Created:** 2026-03-31
 **Severity:** INTEGRATION
 **Incident count:** 4 | **Latest occurrence:** 2026-04-07
-**Recurrences:** (2026-03-31), (2026-04-04), (2026-04-05), (2026-04-07)
 
 **Prevention:** Treat checkbox state as part of each task's write transaction: update the active milestone immediately after the task result and before starting another task. Do not reintroduce a Stop-hook reminder without a new decision that satisfies ADR-037's rejection list.
 
-**What happens:** The agent completes milestone tasks and ticks zero checkboxes, and the user discovers it during review. The instruction exists in three places and is ignored every time.
+**What happens:** The agent completes milestone tasks and ticks zero checkboxes, and the user discovers it during review. The instruction exists in three places and is ignored every time. The first recorded incident was on 2026-03-31.
+
+**Incident ledger:** each recurrence below added a stronger rule, as the "Why stronger rules haven't worked" paragraph describes.
+
+- **Recurrence 2026-04-04:** Completed milestone tasks were again left unticked.
+- **Recurrence 2026-04-05:** Completed milestone tasks were again left unticked.
+- **Recurrence 2026-04-07:** Completed milestone tasks were again left unticked.
 
 **Root cause:** When parallelizing work or context-switching to user messages, ticking as you go competes with doing the next thing and loses; completion is tracked mentally and never written to the file.
 
@@ -187,6 +194,7 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `
 **Decision changed:** For a focused installer migration test, execute the smallest production-owned block or helper that contains the migration; reserve the full installer round trip for its end-to-end gate.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-09-13
 
 **Prevention:** Bind the focused fixture to semantic anchors around the production block, run that exact block with only the primitives it needs, and assert both final filesystem state and operation order. Do not copy the migration sequence into the test, and keep the full installer run as separate repository proof because it covers unrelated stages. Evidence anchors: `src/cli/installer/apply.ts` (search: `removed renamed playbook`), `test/integration/setup-install-migrations.test.ts` (search: `preserves retired writing playbooks when installing replacements`), `test/integration/setup-install.helpers.ts` (search: `runInstallerWithEnvironment`).
 

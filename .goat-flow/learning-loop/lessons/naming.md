@@ -76,12 +76,16 @@ Evidence anchor: `test/unit/audit-command/json-contract.test.ts` (search: `has c
 Typecheck, focused tests, and gruff were green, but `npm test` failed because two learning-loop anchors still used the old names.
 `stats --check` exposed the stale anchors; the sweep was incomplete even though the code checks were green.
 
-**Recurrence 2026-08-18:** Comment and identifier rewrites caused the same stale-anchor failure twice in one session.
+**Recurrence 2026-08-18:** A comment and identifier rewrite caused the stale-anchor failure.
 Focused checks were green, but `test/unit/support-bundle.test.ts` failed because its embedded audit runs `stats --check`.
 Keep a cited comment substring or update its learning-loop entry in the same change; do the same for renamed identifiers.
 
-**Recurrence 2026-08-31:** An under-anchored `selection`→`selectedContext` patch matched earlier declarations instead of the new test twice.
-Diff inspection exposed both wrong edits; the correction used the unique test title as its patch anchor and reran the complete file.
+**Recurrence 2026-08-18 (second rewrite):** A later rewrite in the same session caused the same stale-anchor failure again.
+
+**Recurrence 2026-08-31:** An under-anchored `selection`→`selectedContext` patch matched an earlier declaration instead of the new test.
+Diff inspection exposed the wrong edit; the correction used the unique test title as its patch anchor and reran the complete file.
+
+**Recurrence 2026-08-31 (second wrong edit):** The same patch made a second wrong edit against an earlier declaration, which the same diff inspection caught.
 Evidence anchor: `test/unit/learning-loop-context.test.ts` (search: `recomputes task zero-hit after the global byte budget drops the only match`).
 
 **Earlier anchor-drift evidence:**

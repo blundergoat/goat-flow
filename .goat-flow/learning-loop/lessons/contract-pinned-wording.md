@@ -21,7 +21,9 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 - **Recurrence 2026-11-28 (PR #71 evals):** A dispatcher-route negative control landed in the preceding stale-plan test and failed with `report is not defined`. Anchor edits to the test name and run the owning suite after adding the assertion. Evidence: `test/unit/evals-cases.test.ts` (search: `the dispatcher case checks the interview route field`).
 - **Recurrence 2026-11-28 (PR #71 retirement diagnostics):** Two existing assertions still expected old audit advice and raw caller lines after install began reporting only the location, retired token and replacement. Update every output assertion in the owning suite when the report changes. Preserve checks that diagnostics identify the caller and leave its bytes intact. Evidence: `test/integration/setup-install-renamed-playbooks.test.ts` (search: `lists each retired token and replacement`).
 
-**What happened:** Removing one forbidden phrase and changing dashboard quality-report ownership failed two contract checks in the first full `npm test`: a skill-hardening contract still required the "hardening debt" evidence language, and a dashboard prompt-source assertion still expected the old relative quality-report path message. `test/contract/skill-hardening-shared-3.test.ts` (search: `hardening debt`).
+**What happened:** Removing one forbidden phrase and changing dashboard quality-report ownership failed a contract check in the first full `npm test`: a skill-hardening contract still required the "hardening debt" evidence language. `test/contract/skill-hardening-shared-3.test.ts` (search: `hardening debt`).
+
+**Recurrence (date not recorded, same run):** In that run, a dashboard prompt-source assertion also still expected the old relative quality-report path message.
 
 **Root cause:** Wording cleanup and path-semantics changes were treated as local edits, but these surfaces are pinned by tests because agents consume the exact phrasing.
 
@@ -60,15 +62,17 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 - **Recurrence 2026-08-23:** Compressing the evidence matrix to restore its word budget changed a phrase cited by the new proof-boundary lesson;
   `stats --check` rejected the stale reference, retargeted to the live anchor. `.goat-flow/learning-loop/lessons/verification-gate-runs.md` (search:
   `Mid-implementation proof gates split edit batches`).
-- **Recurrence 2026-08-23 (report schema):** The first full fast suite failed nine tests: one goat-qa contract still pinned the old gate sentence, and
-  the shared dashboard capture fixture omitted the newly required `refuted_candidates` field. Updating the doctrine assertion and the one
+- **Recurrence 2026-08-23 (report schema):** The first full fast suite failed nine tests, one of them a goat-qa contract that still pinned the old gate sentence.
+- **Recurrence 2026-08-23 (capture fixture):** In the same suite, the shared dashboard capture fixture omitted the newly required `refuted_candidates` field. Updating the doctrine assertion and the one
   current-report fixture restored `# pass 2174`; legacy fixtures stay field-optional. `test/contract/skill-hardening-skills-1.test.ts` (search:
   `requires goat-qa Standard-mode gap output`), `test/unit/quality-draft-capture.test.ts` (search: `function validReport`).
 - **Recurrence 2026-08-24:** Adding a heading to the INDEX unit fixture fixed the parser regression but changed the fixture's byte-derived token
-  estimate from 70 to 80, failing the adjacent expectation; the first lesson record then cited the guessed field `tokenEstimate` until a source read
+  estimate from 70 to 80, failing the adjacent expectation.
+- **Recurrence 2026-08-24 (guessed field):** The first lesson record then cited the guessed field `tokenEstimate` until a source read
   gave the real name. `test/unit/learning-loop-index.test.ts` (search: `approxTokenEstimate`).
 - **Recurrence 2026-08-24 (goat-plan):** A budget-neutral trim removed the adjacent Step 0 ordering contract's exact anchor; `Pick exactly one mode.
-  First match:` restored both goat-plan contract files at 2,149 words, and the first evidence search omitted the Markdown bold boundary until narrowed
+  First match:` restored both goat-plan contract files at 2,149 words.
+- **Recurrence 2026-08-24 (bold boundary):** The first evidence search omitted the Markdown bold boundary until it was narrowed
   to a raw-text substring. `workflow/skills/goat-plan/SKILL.md` (search: `Pick exactly one mode.`), `test/contract/skill-hardening-plan-1.test.ts`
   (search: `missing mode selection`).
 - **Recurrence 2026-08-29:** Changing the code-comment playbook's tag doctrine failed one adjacent contract that required the superseded sentence; the
@@ -100,7 +104,7 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 
 - **Recurrence 2026-09-26:** Documenting the recovery guard changed the architecture claim path and the manifest's claim recovery wording. The full fast suite failed its local-data contract, which pins both phrases. Restoring the claim contract and adding guard detail beside it passed the focused contract. `test/contract/local-data-contract.test.ts` (search: `registers path-write claims as transient fail-closed coordination`), `.goat-flow/architecture.md` (search: `Local coordination state`), `workflow/manifest.json` (search: `exclusive path-write coordination`).
 
-**Recurrence 2026-10-01:** A new Gruff test guessed the result label as `clean` instead of the observed `pass`, and native launch fixtures put `call` and `start` outside the explicit cmd body. The first assertions failed before proving the intended regressions. Read the result vocabulary and interpreter boundary before extending a fixture. For native WSL-to-cmd probes, inspect the transported bytes: argv quoting inserted backslashes into a quoted echo control, while stdin preserved the intended command and established the literal-caret result. A quality-diff wording change also left a row-integrity assertion matching the old prefix; preserve its control-character invariant while updating the displayed text. Owners: `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `cmd caret-obfuscated publication`), and `test/unit/quality-diff-delta-tag.test.ts` (search: `keeps line-feed and carriage-return summaries on their own rows`).
+**Recurrence 2026-10-01:** A new Gruff test guessed the result label as `clean` instead of the observed `pass`, and native launch fixtures put `call` and `start` outside the explicit cmd body. The first assertions failed before proving the intended regressions. Read the result vocabulary and interpreter boundary before extending a fixture. For native WSL-to-cmd probes, inspect the transported bytes: argv quoting inserted backslashes into a quoted echo control, while stdin preserved the intended command and established the literal-caret result. A quality-diff wording change also left a row-integrity assertion matching the old prefix; preserve its control-character invariant while updating the displayed text. Owners: `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`), `workflow/hooks/deny-dangerous/corpus.json` (search: `cmd caret-obfuscated publication`), and `test/unit/quality-diff-delta-tag.test.ts` (search: `keeps line-feed and carriage-return summaries on their own rows`).
 
 **Recurrence 2026-10-01:** Three text assertions failed against the CLI's default JSON output. Read format defaults; explicit `--format text` restored the suite. `test/integration/quality-history-diff.test.ts` (search: `retains workspace conclusions`).
 

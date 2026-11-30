@@ -3,7 +3,7 @@ category: milestone-timing
 last_reviewed: 2026-10-16
 ---
 
-**Scope:** Milestone timing receipts - prospective measurement, category changes, activation and finalization. Plan state, estimates and release accounting are in [milestone-accounting.md](milestone-accounting.md).
+**Scope:** Milestone timing receipts - prospective measurement, category changes, activation and finalization. Plan state and release accounting are in [milestone-accounting.md](milestone-accounting.md); estimates are in [milestone-estimates.md](milestone-estimates.md).
 
 ## Lesson: Actual time must come from prospective active-time segments
 
@@ -31,10 +31,14 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 
 **Recurrences 2026-08-10, 2026-08-17, 2026-08-24, 2026-08-30 (span open across a yield):** Four milestones left a span open while control was elsewhere, and each had to be discarded rather than corrected by subtracting an inferred idle duration. A hook-coverage receipt stayed open overnight across approval pauses. Another receipt stayed open across a human approval wait. Another receipt stayed open across an inactive gap until a normal stop counted 30,762 seconds, where restoring the last pre-stop state and using `--discard-open` preserved the valid 933. Another receipt stayed open across three backgrounded verification runs, so about twenty minutes of suite and preflight wall-clock shared one span with reading and reconciliation, and the same flag preserved 3,038 seconds. A human gate, an inactive gap, and a backgrounded command are all yields: stop before yielding. `src/cli/plans-time.ts` (search: `receipt contains a discarded open span`).
 **Recurrences 2026-08-23 and 2026-08-28 (finalized before the gates):** One task finalized a 465-second receipt before strict validation and learning-loop closeout, and strict validation then rejected an added proof row twice. Another task finalized a 2,529-second receipt before the plan-wide check found it and a paused task simultaneously active. Both receipts exclude the correction and index work that followed, so both label Actual incomplete. `src/cli/plans-check-structure.ts` (search: `multiple active milestones`).
+**Recurrence 2026-08-09 (details not recorded):** Commit `38f99235` raised the count from 1 to 2 and the latest occurrence to 2026-08-09 without recording what happened.
+
+**Recurrence 2026-08-14:** `plans time start` ran while the rendered status was still `not-started`, and the CLI rejected the clock before writing a segment. `src/cli/plans-time.ts` (search: `Timing Start requires exactly one rendered Status field`).
+
 **Recurrence 2026-08-10 (file path):** `plans time stop` was given a display identifier instead of the milestone-file path and rejected it. `src/cli/plans-time.ts` (search: `requires an M*.md milestone file`).
 **Recurrence 2026-08-17 (grammar):** The abandoned task’s Actual read `unavailable - timing was never started`; strict validation rejected the separator until the canonical `unavailable: timing was never started` form. `test/unit/plans-effort.test.ts` (search: `unavailable: timing was never started`), `test/unit/plans-export-parsing.test.ts` (search: `rejects Start with`).
 
-**Recurrence 2026-09-16:** The quality follow-up left product segment S04 open across an interrupted handoff. Recovery used `plans time stop --discard-open`, preserving the closed segments and marking Actual incomplete. Human acceptance cannot turn this into a measured calibration sample or a scored prospective case; rerun the outcome check and keep the invalid case visible. `src/cli/plans-time.ts` (search: `receipt contains a discarded open span`) owns the incomplete Actual; `src/cli/plans-check-summary.ts` (search: `function readCalibrationSample`) excludes non-measured outcomes.
+**Recurrence 2026-09-16:** One milestone left a product timing segment open across an interrupted session. Recovery used `plans time stop --discard-open`, preserving the closed segments and marking Actual incomplete. Human acceptance cannot turn this into a measured calibration sample or a scored prospective case; rerun the outcome check and keep the invalid case visible. `src/cli/plans-time.ts` (search: `receipt contains a discarded open span`) owns the incomplete Actual; `src/cli/plans-check-summary.ts` (search: `function readCalibrationSample`) excludes non-measured outcomes.
 
 **Recurrence 2026-09-18:** During quality follow-up, `plans time switch` exited 2 before changing the receipt. The documented stop/start sequence succeeded, preserving the original timestamps without backfill. Read the command grammar before scripting a transition: `src/cli/cli-parser-positionals.ts` (search: `parsePlansTimePositionals`) accepts only start, stop and status; `workflow/skills/goat-plan/references/milestone-examples.md` (search: `Change category`) gives the sequence.
 
@@ -91,9 +95,11 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 
 **Recurrences 2026-08-21, 2026-08-23, 2026-08-24, 2026-08-24:** The same order error, timer before status, on four later activations; each time the guard opened no receipt and the prospective retry after `in-progress` succeeded with no interval backfilled. `src/cli/plans-time.ts` (search: `Timing Start requires exactly one rendered Status field`).
 **Recurrence 2026-08-23 (inactive transition):** The change moved from `in-progress` to `blocked` while its product span stayed open; strict validation rejected the inactive milestone with an active receipt until the span was stopped, leaving a paused 466-second receipt.
-**Recurrence 2026-08-24 (reset):** Resetting the Windows hook task to `not-started` while preserving its paused receipt failed `not-started milestone must not include a Timing Receipt`; moving the closed S01 row to Reset history and reopening the checked task passed without erasing measured effort.
+**Recurrence 2026-08-24 (reset):** Resetting the Windows hook task to `not-started` while preserving its paused receipt failed `not-started milestone must not include a Timing Receipt`; moving the closed first segment row to Reset history and reopening the checked task passed without erasing measured effort.
 **Recurrence 2026-09-03 (activation):** The unsupported status `active` was written first, then the frozen-contract task was checked while the milestone still read `not-started`. `src/cli/plans-check-structure.ts` (search: `export const VALID_STATUSES`), `src/cli/plans-check.ts` (search: `not-started milestone has checked implementation tasks`).
-**Recurrence 2026-09-04 (go-live activation):** Timing started while a go-live milestone was still `not-started`, and later a reopen attempt for release-candidate acceptance after `human-verification-pending` was refused by the same guard; the accepted lifecycle update stays unmeasured instead of moving status backward.
+**Recurrence 2026-09-04 (go-live activation):** Timing started while a go-live milestone was still `not-started`; the prospective retry followed activation.
+
+**Recurrence 2026-09-04 (reopen after pending):** A later reopen attempt for release-candidate acceptance after `human-verification-pending` was refused by the same guard; the accepted lifecycle update stays unmeasured instead of moving status backward.
 
 **Recurrence 2026-09-06 (go-live proposal label):** A narrative `Status:` label created a second rendered lifecycle field. Timing start refused the file until the narrative used `Proposal state:`. Keep reserved field names out of handoff prose; the forty-second gap stayed unmeasured. `src/cli/plans-time.ts` (search: `Timing Start requires exactly one rendered Status field`) retains the refusal.
 

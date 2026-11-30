@@ -1,9 +1,9 @@
 ---
 category: test-fixtures
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 ---
 
-**Scope:** Building and keeping fixtures true - collision branches, semantic operands, in-memory against disk-backed corpora, and fixtures that drift from the code they model. Parser-specific coverage and producer shapes are [test-fixtures-parsers.md](test-fixtures-parsers.md). Runner behaviour is [test-execution-environment.md](test-execution-environment.md); fixtures for skill-evaluation trials are [test-fixtures-evaluators.md](test-fixtures-evaluators.md).
+**Scope:** Building and keeping fixtures true - collision branches, semantic operands, in-memory against disk-backed corpora, and fixtures that drift from the code they model. Creating every dependency an isolated fixture's assertion reaches is [test-fixtures-isolation.md](test-fixtures-isolation.md). Parser-specific coverage and producer shapes are [test-fixtures-parsers.md](test-fixtures-parsers.md). Runner behaviour is [test-execution-environment.md](test-execution-environment.md); fixtures for skill-evaluation trials are [test-fixtures-evaluators.md](test-fixtures-evaluators.md).
 
 ## Lesson: Generated child-program fixtures need proof of the emitted syntax
 
@@ -17,9 +17,11 @@ last_reviewed: 2026-11-29
 
 **What happened:** Both configured audit fixture cases failed while parsing their generated runner. Ordinary template interpolation turned the child source's newline escapes into literal newlines inside quoted strings. String.raw preserves those escapes; rerunning both cases reached and verified their saved handlers. Evidence: `test/integration/hook-native-audit-configured.test.ts` (search: `String.raw`).
 
-**Recurrence 2026-10-18:** A generated shell-parser fixture supplied two backslashes but expected both after decoding. The first focused run correctly collapsed them to one. Checking against frozen Bash confirmed the expected value; a separate dangling-backslash control preserves the distinct case. Evidence: `test/unit/hook-policy-shell.test.ts` (search: `stripPolicyShellQuotesForPathScanCases`). A later inline-program fixture omitted the existing space before a masked string: both native code and frozen Bash produced two spaces. Keep exact decoded whitespace when writing expected parser output. Evidence: the same file (search: `inlineProgramVisibleCodeCases`).
+**Recurrence 2026-10-18:** A generated shell-parser fixture supplied two backslashes but expected both after decoding. The first focused run correctly collapsed them to one. Checking against frozen Bash confirmed the expected value; a separate dangling-backslash control preserves the distinct case. Evidence: `test/unit/hook-policy-shell.test.ts` (search: `stripPolicyShellQuotesForPathScanCases`).
 
-**Recurrence 2026-10-18 (path prefixes):** Generated M12 expectations omitted the extra trailing space emitted when Bash prints an empty redirect array. Both native and frozen `literal_output_prefix_candidate` returned the same two-space suffix after a wrapper; only the fixture expected one. Compare raw classifier output before normalizing whitespace. Evidence: `test/unit/hook-policy-paths.test.ts` (search: `keeps wrapper files and redirects outside literal-output exemptions`) retains the measured wrapper prefixes.
+**Recurrence 2026-10-18 (inline program):** A later inline-program fixture omitted the existing space before a masked string: both native code and frozen Bash produced two spaces. Keep exact decoded whitespace when writing expected parser output. Evidence: the same file (search: `inlineProgramVisibleCodeCases`).
+
+**Recurrence 2026-10-18 (path prefixes):** Generated path-rule expectations omitted the extra trailing space emitted when Bash prints an empty redirect array. Both native and frozen `literal_output_prefix_candidate` returned the same two-space suffix after a wrapper; only the fixture expected one. Compare raw classifier output before normalizing whitespace. Evidence: `test/unit/hook-policy-paths.test.ts` (search: `keeps wrapper files and redirects outside literal-output exemptions`) retains the measured wrapper prefixes.
 
 **Recurrence 2026-10-18 (temporary path spelling):** The directory parser fixture inserted an unquoted temporary root into a `cd` command. A run with spaces in TMPDIR failed because the parser correctly saw extra operands. Keep absolute-path controls independent of temporary names, and exercise space-containing fixture roots in the existing case. Evidence: `test/unit/hook-policy-segments.test.ts` (search: `directoryContextCases`, `goat-git-segment with spaces-`) uses `cd /` for the absolute controls.
 
@@ -102,6 +104,8 @@ last_reviewed: 2026-11-29
 
 **Recurrence 2026-10-09:** The change expected `2 removed`; the helper printed `2 stale removed` after removal/history passed. Shell rejected CLI-only `--dry-run`. Audit also promised removal for symlinks; advice now names regular copies and says links stay. Anchors: `test/integration/setup-install-renamed-playbooks.test.ts` (search: `HELPER DONE:`), `src/cli/audit/check-artifact-integrity.ts` (search: `RENAMED_PLAYBOOKS.get`).
 
+**Recurrence 2026-10-10 (details not recorded):** Commit `5182b5d2` raised the count from 2 to 3 and the latest occurrence to 2026-10-10 without recording what happened.
+
 ---
 
 ## Lesson: Nested tests should import production helpers through the test facade
@@ -148,96 +152,6 @@ last_reviewed: 2026-11-29
 
 ---
 
-## Lesson: Isolated fixtures must create every dependency they assert
-
-**Status:** active | **Created:** 2026-04-27
-**Severity:** CORRECTNESS
-**Decision changed:** Before a focused run, enumerate and create every fixture-owned file, browser global, and source input the assertion reaches.
-**Trigger phase:** ACT
-**Caught at:** VERIFY
-**Incident count:** 39 | **Latest occurrence:** 2026-11-29
-
-**Prevention:** Create every dependency, keep controls valid and prove the intended failure without borrowing checkout state.
-
-**Recurrence 2026-11-29 (playbook discovery):** Adding `ai-image-creation.md` before `browser-use.md` made the empty README fixture report the new playbook first. The fixture now starts with a complete index and omits only the browser row. Evidence: `test/unit/playbook-contract.test.ts` (search: `fails when the README omits a registered playbook row`).
-
-**Recurrence 2026-11-15 (PID readiness):** Two process tests saw a marker before its PID bytes, so the full suite parsed an empty file. Poll for a positive PID. Evidence: `test/unit/hook-process-tree.test.ts` and `test/unit/hook-supervisor.test.ts` (search: `waitForReadyPid`).
-
-**Recurrence 2026-11-14:** M57 found four drift failures because `test/integration/audit-drift.helpers.ts` omitted the new playbook (search: `SHARED_PLAYBOOK_FILENAMES`).
-
-**Recurrence 2026-11-14:** M54 trials omitted required plan sections. Validate before delegation. Evidence: `src/cli/plans-check.ts` (search: `missing scope`).
-
-**Recurrence 2026-11-13 (live checkout):** An empty-project audit reused this checkout and failed when its lessons aged; it now builds its own project. Evidence: `test/integration/audit-quality.test.ts` (search: `goat-flow-empty-learning-loop-`).
-
-**Recurrence 2026-11-13:** A preset-badge VM omitted the custom-prompt module, so its global was undefined before product behavior ran. Load the real dependency. Evidence: `test/unit/dashboard-preset-flags.test.ts` (search: `"dashboard-custom-prompts.ts"`).
-
-**Recurrence 2026-10-23 (shallow CI history):** PR #69's shallow checkout lacked the `v1.18.0` tag required by four upgrade fixtures. Fetch and verify the named ref, not only its commit. Evidence: `.github/workflows/ci.yml` (search: `Fetch pinned upgrade fixture`); `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `released`); `test/integration/packaged-hook-install.test.ts` (search: `upgrades a complete pinned 1.18.0 install`).
-
-**Recurrence 2026-10-23 (shallow package canary):** A diagnostic clone linked dependencies but skipped the build, so its archive lacked the CLI entry. Build before packing; links do not create `dist/`. Evidence: `test/integration/packaged-hook-install.test.ts` (search: `preparePackedCliLaunch`, `declaredCliEntryPath`); `.github/workflows/ci.yml` (search: `npm run build`).
-
-**Recurrence 2026-10-18 (compiler-fixture control):** An invalid module suffix made a deletion test pass although the fixture already failed with TS2307. Compile the intact fixture before mutation and keep that control in the same case. Evidence: `test/unit/check-touched.test.ts` (search: `healthy.status`).
-
-**Recurrence 2026-10-18 (installer convergence):** A CI runtime prototype removed the first repeat install because the next invocation was a no-op. A before-first-call snapshot showed that the removed invocation still changed `.claude/settings.json` after user content was planted. Retain the convergence call; shorten only Sync after the existing install pair has converged. Before removing setup, compare its input and output rather than inferring redundancy from a later no-op. Evidence: `test/integration/setup-install-write-set.test.ts` (search: `plantUserHookContent`, `assertRepeatIsNoOp`, `beforeSync`).
-
-**Recurrence 2026-10-17 (fresh worktree):** Native wrapper tests and hook typecheck passed in an isolated checkout, but Gruff rejected the absent package binary with `design.package-bin-missing`. Build the checkout before the production ratchet; a dependency link does not create ignored output. The lesson's first draft then cited warning text absent from its named producer; read each citation before indexing. Evidence: `package.json` (search: `dist/cli/cli.js`) and `scripts/check-gruff-warning-ratchet.mjs` (search: `compareScanAgainstAcceptedDebt`).
-
-**Recurrence 2026-10-17 (learning-patch validation):** An isolated stats check copied the learning buckets but omitted their repository citations. Adding tracked source still omitted cited installed Gruff source. After both failures, validation was rewound to a complete source-context copy with the existing dependencies available read-only. Enumerate reference dependencies before claiming an isolated learning patch passes. `src/cli/stats/stats.ts` (search: `stale-ref`) and, for a citation into installed Gruff source, `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasInvariantMarker`).
-
-**Recurrence 2026-10-17 (CI recipe validation):** A comparison used raw YAML indentation to remove a command from an already parsed shell block, so the validation failed on its own normalization. Extracted-shell lint also lacked its known Bash dialect. Compare the parsed representation and select the declared shell before judging a workflow edit; baseline diagnostics from GitHub expression syntax remain separate. `.github/workflows/ci.yml` (search: `WSL floor and LTS controls`).
-
-**Recurrence 2026-10-17 (packaged candidates):** Adding native entrypoints made a missing-policy fixture valid; its saved opt-out correctly returned zero, breaking the expected missing-path refusal. Remove the candidate only inside that fixture before asserting the refusal, preserving production opt-out behavior. A reused CI verifier also expected an ignored workspace receipt absent from the copy; explicit command/suite inputs removed that dependency. `test/unit/run-hook.test.ts` (search: `native CLI rejects missing, escaped and non-file scripts before an opt-out`).
-
-**What happened:** An ADR-024 stats fixture cited absent `package.json`; stale-reference validation failed before its intended assertion. Evidence: `test/integration/stats-command.test.ts` (search: `missing semantic anchor`).
-
-**Recurrence 2026-11-02:** Windows fixtures used a POSIX command, and recursive copy/removal silently missed emoji-containing paths. Gate transport by host, copy declared files, and verify readiness or absence. Evidence: `test/unit/agent-hook-command.test.ts` (search: `Stop scan budget inheritance`); `test/integration/hook-command-native-replay.test.ts` (search: `createNativePolicyFixture`); `test/unit/run-hook.test.ts` (search: `function fixture`).
-
-**Recurrence 2026-08-01:** Three PR #57 fixtures failed before the product assertions: an ignored-root temp repo asserted `.goat-flow/plans/README.md` without creating it, the launch VM reached `window.__GOAT_FLOW_DEFAULT_PATH__` without injecting `window`, and a source-shape test searched `readDashboardAppSource()` although that helper excludes `views/home.html`. `test/unit/terminal-spawn.test.ts` (search: `grants build-directory writes only when Git proves they are ignored`), `test/unit/dashboard-terminal-launch/launch-flow-01.test.ts` (search: `__GOAT_FLOW_DEFAULT_PATH__`), `test/unit/dashboard-terminal-launch/launch-flow-06.test.ts` (search: `launches Home setup and harness repair with workspace access`).
-**Recurrence 2026-08-01 (full suite):** `test/unit/dashboard-home.test.ts` (search: `Setup Claude Code via Claude Code`) deep-compared the complete setup launch-options object with its old two-field fixture and failed until it required `accessMode: "workspace"`.
-**Recurrence 2026-08-02:** The exact Git-ignore precondition failed the real-path/symlink-alias fixture, which initialized Git only in the parent; the nested project needed its own repository and ignore rule, both persistence helpers now finish read-only component inspection before the ignore gate, and an over-escaped digit regex in the D4 counter printed a false zero. `test/unit/quality-draft-capture.test.ts` (search: `shares one capture across real-path and symlink aliases`), `test/unit/quality-draft-capture.test.ts` (search: `preserves a draft while its open writer is still changing it`), `test/unit/quality-subcommands.test.ts` (search: `refuses a redirected quality-report directory`), `src/cli/quality/quality-command.ts` (search: `inspectedComponents`).
-**Recurrence 2026-08-02 (plans time):** The first timing fixture declared one minute of other work in its headline while its counted entries held zero, so the strict check failed on the accounting mismatch before the event-deletion assertion could run. `test/unit/plans-time.test.ts` (search: `function writeTimingFixture`).
-**Recurrence 2026-08-07:** A dashboard-reader regression added a Codex session while the VM fixture registered only Claude; `readServerSessionInfo` rejected the unknown runner and optional chaining made it look like a missing-field bug. `test/unit/dashboard-readers.test.ts` (search: `preserves report ownership with and without Claude draft capture`).
-**Recurrence 2026-08-07 (plans time):** Replacing the inline milestone body with the shared builder made the editor-save substitution a no-op, so the expected concurrent-edit error disappeared until the edit anchored to text the builder emits and the test asserted the replacement changed the fixture. `test/unit/plans-time.test.ts` (search: `preserves an in-place user edit detected before atomic replacement`).
-**Recurrence 2026-08-07 (quality history):** An impossible-date streak fixture placed `2026-02-30` beside a June report, so the existing 30-day cutoff already broke continuity and the test passed without proving the rule; moving the dates within 30 days isolated it. `test/unit/quality-diff-delta-tag.test.ts` (search: `an invalid legacy date`).
-**Recurrence 2026-08-09:** The first goat-plan RED asked the H2-only `readMarkdownSection` helper for an H3 section and failed before reaching the write-target contradiction. `test/contract/skill-hardening-plan-2.test.ts` (search: `writes the user-facing ISSUE artifact`).
-**Recurrence 2026-08-10:** A configured-hook drift fixture installed the optional Gruff script without its registry-declared provider adapter, and two direct audit-renderer fixtures lacked the required `hookCoverage` field that source typecheck never sees. `test/integration/audit-drift.helpers.ts` (search: `hook-provider-adapters.mjs`), `test/contract/command-phrases.test.ts` (search: `hookCoverage:`), `test/unit/audit-command/helpers.ts` (search: `This minimal fixture selects no agent surfaces`), `src/cli/server/hooks-registry.ts` (search: `scriptFiles:`).
-**Recurrence 2026-08-28 (managed-state helper):** PR #61's Linux slow shard failed nine force-authority cases because `recordStaleBaselineHashes` cast an agent's v1-cutover marker as legacy state with a `files` array; the helper now follows the marker to canonical `managed.json` and rebuilds rows through the production generation function. `test/integration/setup-install-force-authority.test.ts` (search: `describe("install force authority"`), `test/integration/setup-install.helpers.ts` (search: `recordStaleBaselineHashes`), `src/cli/managed-setup-state.ts` (search: `createManagedInstallStateRow`).
-**Recurrence 2026-08-28 (configured hook timeout):** The Windows contract job timed out four exact Codex deny replays near the five-second direct-probe cap although the registered deny hook owns a longer deadline; configured replay now derives its timeout from the registry. `test/integration/hook-effective-state.test.ts` (search: `replays Codex deny scenarios through the Windows override`), `src/cli/hooks-runtime-evidence.ts` (search: `MANAGED_CONFIGURED_PROBE_TIMEOUT_MS`), `src/cli/server/hooks-registry.ts` (search: `id: "deny-dangerous"`).
-**Recurrence 2026-08-28 (Markdown escaping):** A generated-index assertion counted source-literal backslashes instead of checking the rendered row; comparing the runtime title with the generated Markdown separated literal syntax from the escaping contract. `test/unit/learning-loop-index.test.ts` (search: `escapes Markdown delimiters in link labels without changing anchors`).
-**Recurrence 2026-08-28 (one-shot failure injection):** A path-claim regression re-armed its readback failure after every `fsyncSync`, so the retry failed after the marker was removed; a one-shot flag limits the injected `EIO` to the initialization attempt. `test/unit/path-write-claim.test.ts` (search: `removes an unchanged marker after transient ownership readback failure`).
-**Recurrence 2026-08-30:** A recall sanitization check rejected every C0 character in the rendered output, so the renderer's own newlines failed; restricting the assertion to controls forbidden inside dynamic fields proved the terminal boundary. `test/unit/learning-loop-recall.test.ts` (search: `escapes repository-controlled terminal sequences in text output`).
-**Recurrence 2026-08-31:** The pre-release full suite found the lifecycle fixture still creating a non-Git consumer without the current Commit Messages section; audit rejected the missing post-turn scan root first, then the incomplete instruction contract. `test/integration/setup-quality-lifecycle.test.ts` (search: `The passing lifecycle needs Git's implicit post-turn scan root`), `test/integration/setup-quality-lifecycle.test.ts` (search: `## Commit Messages`), `test/integration/setup-install-nongit-hooks.test.ts` (search: `names the blocked post-turn registration and its fix`).
-**Recurrence 2026-09-03:** A recovery test wrote arbitrary non-JSON bytes expecting rejection, but the helper treats any bounded regular-file bytes as opaque identity; writing 4,097 bytes crossed the 4,096-byte bound and exercised the structural-unsafe branch. `src/cli/path-write-claim.ts` (search: `const MAX_CLAIM_BYTES = 4096`), `test/integration/path-write-claim-recovery.test.ts` (search: `Oversized marker bytes violate`).
-
-**Recurrence 2026-09-12:** The malformed-path fixtures passed a trailing directory separator to `writeFile` and `symlink`, failing before the audit assertions. Strip the manifest separator when constructing the filesystem operand, then rerun to distinguish fixture failures from product failures. `test/unit/audit-command/main.test.ts` (search: `claimDirectory.slice(0, -1)`).
-
-
-**Recurrence 2026-09-16:** The change first changed a stored hash without rebuilding its generation, then hand-serialized managed state. The strict reader refused both fixtures before policy consent could be tested. Use the production row builder and writer for a pristine prior install, and compare parsed YAML choices when formatting is not the contract. Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `mixedPolicyProject`), `src/cli/managed-setup-state.ts` (search: `createManagedInstallStateRow`).
-
-**Recurrence 2026-09-17:** Packaged 1.15.0 and 1.16.0 upgrade fixtures supplied old launcher bytes without install history, then expected automatic Sync.
-The changed launcher correctly required replacement review. Keep that refusal and preservation proof, then exercise exact consent before expecting Sync.
-Evidence: `test/integration/packaged-hook-install.test.ts` (search: `V1_16_0_BASH_RUNNER`) and
-`src/cli/server/hook-operation.ts` (search: `reviewMessage`). The corrected cases verify refusal, exact replacement consent and archived CLI convergence.
-
-
-**Recurrence 2026-09-17 (archived recovery):** The change first imported a spawn helper from its consumer, then assumed the archived package had current hook files, then treated registration order after a toggle as fixed.
-Read the exported owner and pinned manifest before writing an archived fixture; compare the contract the operation preserves and require a second Sync to converge exactly.
-The corrected fixture captures the old general-policy handler before upgrade and the new Git handler afterward; it preserves all commands, user rows and unrelated files.
-Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `installArchivedCodexProject`, `savedCodexPolicyCommand`, `syncedConfig`) and `src/cli/server/agent-hook-command.ts` (search: `agentHookSpawnDescriptor`).
-
-The state-only follow-up repeated the fixture mistake with a noncanonical legacy receipt and an assumed clean full install after Sync.
-Use the reader's canonical receipt bytes; preserve the separate unmanaged-file refusal, then approve only the named replacement before checking convergence.
-Evidence: `test/integration/setup-install-preflight.test.ts` (search: `legacyReceipt`, `unapprovedInstall`) and `src/cli/managed-setup-state.ts` (search: `normalizedLegacyBytes`).
-Read the full changed test file as well as the selected cases: the focused migration pattern missed a second removal expectation and stale disabled-row metadata.
-Evidence: `test/integration/setup-install-agent-matrix.test.ts` (search: `reads inline and quoted hook toggles`, `MANAGED_HOOK_DESIRED_STATE_FIXTURES`).
-
-**Recurrence 2026-09-25 (policy directory fixture):** New directory-pathspec assertions passed in this checkout but failed in a disposable Git root that lacked `src/cli`. Moving the assertions into a temporary repository first used a relative dispatcher path, then omitted the policy store, so they failed before classifying the target commands. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `expect_git_directory_pathspecs`) now stages its own tree, copies the complete policy fixture, and resolves the selected dispatcher absolutely. Both full corpora passed from a disposable Git root after correction.
-
-**Recurrence 2026-09-28:** The byte-preservation assertions tried to read the dependency symlink as a file because Git's directory-only ignore rule did not exclude it. Add `/node_modules` to the disposable checkout's local exclude file before collecting fixture paths. The corrected focused suite reported 15 passes and zero failures. Evidence: `test/unit/check-touched.test.ts` (search: `A dependency symlink is not matched by Git`, `snapshot`).
-
-**Recurrence 2026-10-09 (content-audit fixture):** The disabled-scan test supplied an in-memory filesystem and a nonexistent physical root. Hook coverage reads policy from disk, so the audit threw before the content assertions. Use a physical project with valid policy for this dispatcher boundary. The corrected slice reported 71 passes and zero failures. Evidence: `test/unit/content-audit-coverage.test.ts` (search: `omits content coverage when the scan is disabled`), `src/cli/audit/audit.ts` (search: `buildHookCoverageReport`), and `src/cli/server/hook-registrar.ts` (search: `readDesiredHookEnabled`).
-
----
-
 ## Lesson: Current-version fixtures must derive from package metadata
 
 **Status:** active | **Created:** 2026-07-16 | **Evidence:** OBSERVED
@@ -245,7 +159,7 @@ Evidence: `test/integration/setup-install-agent-matrix.test.ts` (search: `reads 
 **Decision changed:** Derive current fixture versions from package metadata.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-10-23
+**Incident count:** 6 | **Latest occurrence:** 2026-10-23
 
 **Prevention:** Import current versions; reserve literals for historical or mismatched installs. Anchors: `test/unit/skill-doctor.test.ts` (search: `skillMarkdown`), `src/cli/constants.ts` (search: `export const AUDIT_VERSION`).
 
@@ -288,7 +202,7 @@ Evidence: `test/integration/setup-install-agent-matrix.test.ts` (search: `reads 
 
 **Prevention:** Run new protection/control pairs on the unchanged policy first. A control already denied by another rule cannot establish a new false positive; replace the fixture without weakening that rule.
 
-**What happened:** M31 initially used a printed secret filename as a caret-whitespace control. The unchanged secret policy already denied it. The corrected fixture uses PR inspection beside PR merge; RED then failed only eight new protections, and GREEN passed all 156 native-host cases.
+**What happened:** A corpus update initially used a printed secret filename as a caret-whitespace control. The unchanged secret policy already denied it. The corrected fixture uses PR inspection beside PR merge; RED then failed only eight new protections, and GREEN passed all 156 native-host cases.
 
 **Evidence:** `test/integration/deny-native-shells.test.ts` (search: `cmd caret whitespace`, `gh pr view`).
 
@@ -303,6 +217,6 @@ Evidence: `test/integration/setup-install-agent-matrix.test.ts` (search: `reads 
 
 **Prevention:** Sort new and retained rows with the canonical comparator, regenerate the named-difference inventory in that order, and compare every case by its stable ID. Preserve escaped controls as required by the existing CLI-contract lesson. Run the integrity suite before presenting the artifact patch.
 
-**What happened:** M31 appended generated caret rows after the sorted corpus. Classifier comparisons passed, but the coverage-integrity test removed the new final supplemental row instead of an original self-test row and no longer detected missing original coverage. Rebuilding the canonical order restored that control without changing any case value or weakening an assertion.
+**What happened:** A corpus update appended generated caret rows after the sorted corpus. Classifier comparisons passed, but the coverage-integrity test removed the new final supplemental row instead of an original self-test row and no longer detected missing original coverage. Rebuilding the canonical order restored that control without changing any case value or weakening an assertion.
 
 **Evidence:** ~~`scripts/check-hook-parity.mjs` (search: `buildCorpora`, `localeCompare`)~~ (retired at commit `2cc5b6d2`); `test/integration/hook-parity.test.ts` (search: `rejects`, `incomplete coverage`); [escaped-control incident](cli-contracts.md#lesson-preserve-escaped-controls-when-rewriting-saved-policy-evidence).

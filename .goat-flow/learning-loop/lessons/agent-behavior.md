@@ -124,7 +124,7 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Status:** active | **Created:** 2026-06-10
 
-**Prevention:** `skill-preamble.md` now requires every functional goat-* skill Step 0 to emit `Relevant prior learnings:`; a miss must also emit `Terms searched:`. `test/contract/skill-hardening-contracts.test.ts` pins both preamble copies, and `test/contract/skill-hardening-clarity.test.ts` (search: `runs visible learning-loop retrieval before freezing write authority`) closes the goat-clarity omission. Local TDD receipt filename: `2026-08-18-goat-clarity-tdd.md`.
+**Prevention:** `skill-preamble.md` now requires every functional goat-* skill Step 0 to emit `Relevant prior learnings:`; a miss must also emit `Terms searched:`. `test/contract/skill-hardening-contracts.test.ts` pins both preamble copies, and `test/contract/skill-hardening-clarity.test.ts` (search: `runs visible learning-loop retrieval before freezing write authority`) closes the goat-clarity omission.
 
 **What happened:** Agents skipped the learning loop and re-tripped on documented traps. Old doctrine required retrieval but no visible Step 0 output, so a skip stayed silent until the user noticed.
 
@@ -152,14 +152,23 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Status:** active | **Created:** 2026-04-08 | **Merged during:** learning-loop consolidation
 **Severity:** INTEGRATION
+**Incident count:** 7 | **Latest occurrence:** 2026-08-09
 
 **Prevention:** Make closing gates part of the deliverable, not an optional afterword. Separate executor and human proof into distinct rows: close automated evidence before promotion and mark each remaining human-owned row with leading `[human]`. After completing milestone tasks, run the named testing gate and strict plan validation before lifecycle promotion. Report what was done and stop; do not make commits, pushes, PRs, staging commands, or follow-on Git write workflows the default next action. Coding agents never run `git commit` or `git push`, even when asked; hand those operations back to the user. If asked "what's next" after verified work, default to non-mutating options: review the diff, inspect a file, or wait for the requested handoff. Providing a suggested commit message is allowed only when asked for one.
 
-**What happened:** Multiple incidents shared the same shape: the agent skipped an AI testing gate after completing milestone tasks, treated an AI gate's "14/14 checks passed" as proof real-world setup worked, skipped session/learning-loop closure steps, or offered to commit after completing work. On 2026-08-01, the change was promoted before strict validation caught a human proof row with no estimate, then an estimate outside the declared split.
+**What happened:** Merged incidents share one shape. In the first, the agent skipped an AI testing gate after completing milestone tasks.
+
+**Recurrence (date not recorded, setup proof):** The agent treated an AI gate's "14/14 checks passed" as proof that real-world setup worked.
+
+**Recurrence (date not recorded, closure steps):** The agent skipped session and learning-loop closure steps.
+
+**Recurrence (date not recorded, commit offer):** The agent offered to commit after completing work.
 
 **Root cause:** Closing rules fire after the primary work feels done, so attention shifts to reporting instead of executing the gate.
 
 **Recurrence update 2026-05-30:** After completing the deny-dangerous hook consolidation, the user asked "whats next". The agent responded with `git add` / `git commit` sequences and a PR follow-up path, even though the user had not asked to commit, stage, push, or open a PR. No commit was executed, but the answer still steered the user into a write workflow as the default next action. The current rule is stronger and unambiguous: `AGENTS.md` (search: `Coding agents never run`) reserves commits and pushes for the user.
+
+**Recurrence 2026-08-01:** The change was promoted before strict validation caught a human proof row with no estimate, then an estimate outside the declared split.
 
 **Recurrence update 2026-08-09:** Automated proof passed, but its final compatibility row combined `[automated, HUMAN-PENDING: ...]` metadata and remained unchecked. Strict plan validation correctly rejected the row as executor-owned because human ownership requires a leading `[human]` marker. The correction closed the automated row and added a separate open `[human]` native-runtime row before presenting the gate.
 
@@ -169,6 +178,7 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Status:** active | **Created:** 2026-04-24 | **Merged during:** learning-loop consolidation
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-07-12
 
 **Prevention:** When rerunning a fresh-eyes critique after leak-scan discard, instruct the sub-agent to cite section titles or neutral labels only. Do not include repository-local paths in the output unless the phase permits them.
 

@@ -29,8 +29,13 @@ When a cut changes a decision or makes a rule ambiguous, restore it and remove l
 
 **What happened:** Repeated prose edits removed or changed durable or contract-pinned anchors:
 
-- **2026-07-12–19:** Four compactions removed anchors; stats/contracts restored them. Evidence: `workflow/skills/reference/skill-preamble.md` (search: `Routing rule`).
-- **2026-08-01:** A review-contract rollout changed pinned wording, split one code span, and removed “with R-ID”; contracts restored all. Evidence: `test/contract/skill-hardening-review-2.test.ts` (search: `gives goat-review findings stable IDs, harm, and distinct evidence axes`).
+- **2026-07-12:** A milestone compaction removed the cited `Use when work needs milestone tracking` phrase, and stats caught the footgun that cited it.
+- **2026-07-13:** A preamble compaction removed a cited anchor that stats restored; `workflow/skills/reference/skill-preamble.md` (search: `Routing rule`).
+- **2026-07-16:** A dispatcher compaction removed a cited anchor; `workflow/skills/goat/SKILL.md` (search: `Emit a Route Snapshot`).
+- **2026-07-17:** A goat-qa compaction removed a cited anchor; `workflow/skills/goat-qa/SKILL.md` (search: `safe to skip more PTY timing tests`).
+- **2026-07-19:** A second preamble compaction removed two anchors that stats and `test/integration/preamble-sync.test.ts` restored; `workflow/skills/reference/skill-preamble.md` (search: `If stale, emit`).
+- **2026-08-01:** A review-contract rollout changed pinned wording and split one code span; focused contracts corrected both.
+- **2026-08-01 (R-ID):** A follow-up change removed “with R-ID”, and contracts restored it. Evidence: `test/contract/skill-hardening-review-2.test.ts` (search: `gives goat-review findings stable IDs, harm, and distinct evidence axes`).
 - **2026-08-09:** A prose-style pass changed `Decide First` to sentence case and broke a learning-loop semantic anchor. The midpoint content audit caught `stale-semantic-anchor`; restoring `docs/skill-authoring.md` (search: `## Decide First`) preserved the reference.
 - **2026-08-09 v1.15.1 goat-critique:** The new clean-attestation contract passed within budget, but the first compaction removed four phrases pinned by the adjacent meta-rubric contract. The focused suite reported 17/18 until those phrases were restored and unpinned output-list prose paid the word cost. Evidence: `test/contract/skill-hardening-skills-2.test.ts` (search: `uses one reproducible goat-critique meta-audit rubric`).
 - **2026-09-04:** the content audit found that ADR-006 still cited a shared-preamble phrase shortened during compaction. Updating the decision's needle to the current wording restored the semantic-anchor contract. Evidence: `.goat-flow/learning-loop/decisions/ADR-006-autonomous-skill-mode.md` (search: `an invoked skill runs its full protocol`) and `.goat-flow/skill-docs/skill-preamble.md` (search: `an invoked skill runs its full protocol`).
@@ -72,6 +77,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 
 **Status:** active | **Created:** 2026-05-11
 **Severity:** INTEGRATION
+**Incident count:** 6 | **Latest occurrence:** 2026-08-14
 
 **Prevention:** After changing source-grep tests for dashboard classic scripts, run Prettier before the focused test rerun. If a regex only protects structure, make whitespace flexible enough for formatter reflow or use a small VM helper test instead.
 
@@ -119,6 +125,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 
 **Status:** active | **Created:** 2026-08-27
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-08-28
 
 **Decision changed:** Stop emitting predecessor-only values at the new boundary first; narrow a shared type only after every producer and consumer has migrated.
 
@@ -128,7 +135,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 
 **What happened:** The first v2 status-union migration removed `"invalid"` from `ManagedSetupBaselineStatus` while the v1 state reader still returned it and admission still compared against it. TypeScript rejected both predecessor consumers. The correction retained `"invalid"` as an internal compatibility member while the v2 preview reports the granular replacement statuses and never emits it.
 
-**Recurrence 2026-08-28:** Task 8 migrated the final direct per-agent reader, after which Knip proved that no module imported the status union. The union and its `"invalid"` compatibility member remain module-local because preview and admission still classify that conservative internal state; only the obsolete export was retired. Run the exact consumer search and Knip immediately after the final import disappears, then refresh durable anchors in the same slice.
+**Recurrence 2026-08-28:** One task migrated the final direct per-agent reader, after which Knip proved that no module imported the status union. The union and its `"invalid"` compatibility member remain module-local because preview and admission still classify that conservative internal state; only the obsolete export was retired. Run the exact consumer search and Knip immediately after the final import disappears, then refresh durable anchors in the same slice.
 
 **Root cause:** I changed the shared type at the migrated producer boundary without first accounting for consumers that still owned predecessor behavior.
 
@@ -140,6 +147,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 
 **Status:** active | **Created:** 2026-04-05
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-08-14
 
 **Prevention:**
 1. Consider an optional post-write hook that runs the project's test command after file changes (configured via `config.yaml`, off by default)
@@ -175,6 +183,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 
 **Status:** active | **Created:** 2026-04-21
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-07-04
 
 **Prevention:**
 1. After refactoring manifest/registry code that filters ids and then indexes a `Record`, run `npm run typecheck` even if the focused unit tests already pass.

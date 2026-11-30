@@ -68,7 +68,9 @@ last_reviewed: 2026-11-30
 
 **Prevention:** Model and effort commands leave output lines in the conversation. Find them, quote their values, and tie each change to its timing segment. A harness notice naming a new model is the effect of such a command: look for the command just before it. Write "not observable" only for a setting no output mentions; never say a command was not seen without searching.
 
-**What happened:** One closeout recorded effort xhigh and an unseen model switch; the requester had set effort max and switched models in visible commands. The next closeout corrected it, then missed a second model switch and a new effort command in one turn. A requested second check caught it.
+**What happened:** One closeout recorded effort xhigh and an unseen model switch; the requester had set effort max and switched models in visible commands.
+
+**Recurrence 2026-09-19 (second closeout):** The next closeout corrected it, then missed a second model switch and a new effort command in one turn. A requested second check caught it.
 
 **Recurrence 2026-09-19:** The next closeout, written after this lesson, again claimed no command for a switch to Opus 5; its "Set model to Opus 5" output sat just before the notice the record cited. A second check caught it.
 
@@ -101,7 +103,7 @@ A recorded state is a snapshot. Before giving an approval hash, replay the consu
 
 **Recurrence 2026-11-02:** Codex 0.166.0 readiness inherited `TERM=dumb`, warned that its interactive TUI might not work, and stopped at `Continue anyway? [y/N]`. The approved input protocol could not answer that startup prompt. The provider exited without a model task. With `TERM=xterm-256color` pinned, native Windows and WSL stand-ins both printed `TERM=xterm-256color` despite inheriting `dumb`. This verifies environment delivery; it does not prove live Codex startup or hook delivery.
 
-**Recurrence 2026-11-11:** A staged metadata proposal for a Codex Stop capture on WSL was recommended for approval after checking only the hashes an earlier status note listed: the proposal, its helper and the before and after digests. A read-only replay of the capture controller's prepared-state checks then failed one of nine external pins. The user's Codex configuration had changed one minute after that note was saved, so the staged bundle carried a stale hash and readiness would have stopped before launch. The recommendation was withdrawn, and a replacement proposal re-pinned the file before the session ran. The Codex WSL Stop row is maintained in `src/cli/hook-provider-captures.ts` (search: `caseId: "C15"`); later recaptures replace its timestamp and receipt hashes.
+**Recurrence 2026-11-11:** A staged metadata proposal for a Codex Stop capture on WSL was recommended for approval after checking only a previously recorded list of hashes: the proposal, its helper and the before and after digests. A read-only replay of the capture controller's prepared-state checks then failed one of nine external pins. The user's Codex configuration had changed one minute after that list was recorded, so the staged bundle carried a stale hash and readiness would have stopped before launch. The recommendation was withdrawn, and a replacement proposal re-pinned the file before the session ran. The Codex WSL Stop row is maintained in `src/cli/hook-provider-captures.ts` (search: `caseId: "C15"`); later recaptures replace its timestamp and receipt hashes.
 
 ---
 

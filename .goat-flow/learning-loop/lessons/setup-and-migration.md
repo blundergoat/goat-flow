@@ -149,6 +149,7 @@ last_reviewed: 2026-11-26
 ## Lesson: mv/rename overwrites destination file without checking if it exists
 
 **Status:** active | **Created:** 2026-03-21
+**Incident count:** 2 | **Latest occurrence:** 2026-10-20
 
 **Prevention:** Before any `mv`, `cp`, or Write that targets an existing path, run `ls` on the destination first and stop to ask if it exists; `mv -n` refuses to clobber. This is already a Never-tier rule in the instruction files, which forbid overwriting without checking the destination. Evidence anchor: `CLAUDE.md` (search: `Check the destination before overwrite`).
 
@@ -156,7 +157,7 @@ last_reviewed: 2026-11-26
 
 **Root cause:** A rename was treated as a move of one file rather than a write to a path that might already hold something.
 
-**Recurrence 2026-10-20:** Preparing an M13 patch in a scratch tree exported from HEAD, the agent wrote a supposedly new integration test over an existing tracked suite. The Write result said "updated" rather than "created", so the original was restored before any patch was built. A scratch copy of HEAD holds every tracked file, so check the destination there as well. Evidence: `test/integration/hook-policy-node.test.ts` (search: `honors the saved ${policyIdentifier} opt-out`).
+**Recurrence 2026-10-20:** Preparing a patch in a scratch tree exported from HEAD, the agent wrote a supposedly new integration test over an existing tracked suite. The Write result said "updated" rather than "created", so the original was restored before any patch was built. A scratch copy of HEAD holds every tracked file, so check the destination there as well. Evidence: `test/integration/hook-policy-node.test.ts` (search: `honors the saved ${policyIdentifier} opt-out`).
 
 ---
 
@@ -184,6 +185,7 @@ last_reviewed: 2026-11-26
 **Decision changed:** Before reusing a check that treats unknown input as still dependent for user-facing output, require the reported condition to exist first.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-11-25
 
 **Prevention:** Counting an unreadable config as a dependency is right before deleting files, because unknown means keep. The same answer in a closing summary becomes a false instruction. Before reusing such a check in a report, decide what the reader should see when the input is unreadable, and check that the reported condition exists. Evidence anchors: `src/cli/installer/retired-runtime.ts` (search: `an unreadable config alone must not report a pending runtime`), `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `lists an unreadable config only while a retired runtime file remains`).
 

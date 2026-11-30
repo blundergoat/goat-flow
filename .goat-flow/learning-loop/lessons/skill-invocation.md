@@ -69,7 +69,11 @@ last_reviewed: 2026-11-28
 
 **Prevention:** Use `goat*` without the dash for glob patterns, iterate literal canonical names rather than deriving them by prefixing, and test the dispatcher first in any skill enumeration.
 
-**What happened:** Three incidents missed the dispatcher: `find -name 'goat-*.md'` skipped `goat.md`, a CI template looping `for skill in ...; do goat-$skill` produced `goat-goat`, and the v0.9.3 consolidation miscounted by omitting it.
+**What happened:** `find -name 'goat-*.md'` skipped the dispatcher's `goat.md`.
+
+**Recurrence (date not recorded, CI template):** A CI template looping `for skill in ...; do goat-$skill` produced `goat-goat`.
+
+**Recurrence (date not recorded, consolidation count):** The v0.9.3 consolidation miscounted the skills by omitting the dispatcher.
 
 **Root cause:** The dispatcher's name is the prefix every other skill extends, so any pattern or derivation built from that prefix excludes it.
 
