@@ -962,7 +962,7 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures) records delivery on both hosts. Claude Code PostToolUse and Stop and Copilot CLI PostToolUse have verified captures of the current hook runtime, so their registry entries report `scenario-unverified` until `hooks verify` passes for the project. Policy hooks and all Codex CLI entries report `provider-capture-stale` while their delivery evidence is pending.
+The registry reports `provider-capture-stale` for Claude Code PostToolUse and Stop, Copilot CLI PostToolUse, the policy hooks, and all Codex CLI entries. Their delivery evidence needs fresh captures of the current runtime. Earlier observations are recorded in the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
 The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 

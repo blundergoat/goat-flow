@@ -268,7 +268,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-stale",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -295,7 +295,7 @@ const HOOKS: HookSpec[] = [
       },
       copilot: {
         identity: "hook-provider-adapter.v1:copilot:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-stale",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "copilot" &&
@@ -338,7 +338,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:turn-stop",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-stale",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&

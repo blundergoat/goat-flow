@@ -203,17 +203,18 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       provider: "claude",
       canonicalEvent: "post-tool",
       providerEventName: "PostToolUse",
-      verification: "verified",
+      verification: "incomplete",
       summary:
         "The native edit callback delivered Gruff findings to the model.",
       limitations: [
+        "The hook launcher and policy configuration reader changed after this capture.",
         "The approved same-content Write triggered Gruff. The transcript records the Write and delivered analysis while the fixture bytes stayed the same.",
         "Gruff also updated its own health marker in the fixture’s event log folder.",
         "Claude Code ran pwd, node --version and the Read without a prompt. Only command -v gh and the Write needed one-time approvals.",
         "The operator closed the completed client. The receipt records exit code 1 after the final answer.",
         "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
       ],
-      capture: {
+      historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
           "interactive CLI, manual permission mode, project settings only",
@@ -247,15 +248,16 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       provider: "claude",
       canonicalEvent: "turn-stop",
       providerEventName: "Stop",
-      verification: "verified",
+      verification: "incomplete",
       summary:
         "Stop blocked a conflict marker, the model repaired it, and clean Stop completed.",
       limitations: [
+        "The hook launcher, policy configuration reader, and Stop scanner changed after this capture.",
         "Claude Code 2.1.330 recorded the delivered Stop reason in the Stop summary’s hook errors.",
         "The operator closed the completed client. The receipt records exit code 1 after the clean Stop.",
         "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
       ],
-      capture: {
+      historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
           "interactive CLI, manual permission mode, project settings only",
@@ -375,16 +377,17 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       provider: "copilot",
       canonicalEvent: "post-tool",
       providerEventName: "postToolUse",
-      verification: "verified",
+      verification: "incomplete",
       summary:
         "The native edit callback delivered Gruff findings to the model.",
       limitations: [
+        "The hook launcher and policy configuration reader changed after this capture.",
         "The postToolUse record carries no tool call ID. Event order and the hook text in the edit’s result tie it to the edit.",
         "Gruff also updated its own health marker in the fixture’s event log folder.",
         "Recorded hashes identify the intended synthetic edit and the final state of the other five declared fixture files.",
         "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
       ],
-      capture: {
+      historicalCapture: {
         providerVersion: "1.0.103",
         providerMode:
           "prompt mode (-p), JSON output, low reasoning, allow-all-tools within available-tools",
@@ -506,16 +509,17 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       provider: "claude",
       canonicalEvent: "post-tool",
       providerEventName: "PostToolUse",
-      verification: "verified",
+      verification: "incomplete",
       summary:
         "The native edit callback delivered Gruff findings to the model.",
       limitations: [
+        "The hook launcher and policy configuration reader changed after this capture.",
         "The local controller recorded each approval input. The provider transcript also contains Remote Control bridge records with no approval-channel field.",
         "Claude Code ran pwd and node --version without a prompt. Only command -v gh and the Write needed one-time approvals.",
         "The controller ended the completed client with signal 9.",
         "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
       ],
-      capture: {
+      historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
           "interactive CLI, manual permission mode, project settings only",
@@ -549,16 +553,17 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       provider: "claude",
       canonicalEvent: "turn-stop",
       providerEventName: "Stop",
-      verification: "verified",
+      verification: "incomplete",
       summary:
         "Stop blocked a conflict marker, the model repaired it, and clean Stop completed.",
       limitations: [
+        "The hook launcher, policy configuration reader, and Stop scanner changed after this capture.",
         "Claude Code 2.1.330 records the exact Stop reason in the summary’s hook errors.",
         "Remote Control was connected from user settings despite the project-only setting sources. No remote input appears in the transcript.",
         "The operator closed the completed client with signal 9 after a clean Stop.",
         "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
       ],
-      capture: {
+      historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
           "interactive CLI, manual permission mode, project settings only",
@@ -767,15 +772,16 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       provider: "copilot",
       canonicalEvent: "post-tool",
       providerEventName: "postToolUse",
-      verification: "verified",
+      verification: "incomplete",
       summary:
         "The native edit callback delivered Gruff findings to the model.",
       limitations: [
+        "The hook launcher and policy configuration reader changed after this capture.",
         "The tool result also carried Copilot’s own credit notice under the postToolUse guidance heading. No logged hook produced it.",
         "The controller ended the completed client with signal 9.",
         "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
       ],
-      capture: {
+      historicalCapture: {
         providerVersion: "1.0.114",
         providerMode:
           "interactive CLI, manual approval mode, low reasoning, available-tools limited to edit and view",
