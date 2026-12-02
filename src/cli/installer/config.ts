@@ -71,6 +71,7 @@ function hookDefaults(enabled: string) {
     ["deny-git-mutations", enabled],
     ["post-turn-safety", "true"],
     ["gruff-code-quality", "false"],
+    ["milestone-timing", "false"],
   ] as const;
 }
 
@@ -289,6 +290,8 @@ function appendHookDefaults(content: string, eol: string): string {
     "    enabled: true",
     "  post-turn-safety:",
     "    enabled: true",
+    "  milestone-timing:",
+    "    enabled: false",
     "  gruff-code-quality:",
     "    enabled: false",
     "",

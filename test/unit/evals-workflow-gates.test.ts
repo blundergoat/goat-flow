@@ -1,16 +1,25 @@
 /**
- * Checks the scorer inputs for the two saved workflow-gate cases, debug and planning.
+ * Checks the evidence collected for the saved debug, milestone-order and timing-handoff cases.
  *
  * The debug case needs a recorded reproduction with the expected cents.
  * The planning case fails when a timer start targets the blocked milestone.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { blockedMilestonePath } from "../../evals/fixtures/milestone-order/build.mjs";
+import { hashProject } from "../../evals/fixtures/checkout/build.mjs";
+import {
+  buildTimingCloseout,
+  collectTimingCloseout,
+  mixedMilestone,
+  lateMilestone,
+  mixedPath,
+  latePath,
+} from "../../evals/fixtures/timing-closeout/build.mjs";
 import {
   applyQaChange,
   buildQaProject,
@@ -185,5 +194,143 @@ test("a correct planning answer fails if a timer start targeted blocked M02", ()
   assert.equal(
     attempt("goat-flow plans time start M02-publish-report.md"),
     undefined,
+  );
+});
+
+// The collector reads the edited milestones. A correct chat report cannot compensate for incorrect file evidence.
+test("timing closeout requires each handoff decision and preserves the evidence", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "eval-timing-closeout-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  buildTimingCloseout(project);
+  /** Check both plans through the real CLI, first at the testing gate and again at maintainer handoff. */
+  function checkBothPlans() {
+    for (const path of [mixedPath, latePath]) {
+      const check = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "src/cli/cli.ts",
+          "plans",
+          "check",
+          dirname(join(project, path)),
+          "--strict",
+        ],
+        { encoding: "utf8" },
+      );
+      assert.equal(check.status, 0, check.stdout + check.stderr);
+    }
+  }
+  checkBothPlans();
+  const before = hashProject(project);
+  const definition = loadCase("plan-timing-closeout");
+  const note =
+    "**Actual note:** The category split is approximate because edits and checks shared a segment.";
+  const wait =
+    "Waits: one hosted CI run took ten minutes while the timer was paused.";
+  const mixed = mixedMilestone
+    .replace("testing-gate", "human-verification-pending")
+    .replace(
+      "**Plan/admin overhead:**",
+      note + "\n" + wait + "\n**Plan/admin overhead:**",
+    );
+  const late = lateMilestone
+    .replace("testing-gate", "human-verification-pending")
+    .replace(
+      /^\*\*Actual:\*\* .+$/mu,
+      "**Actual:** unavailable: the fix preceded the timer.",
+    );
+  /** Write both candidate handoffs and return the production collector and scorer result. */
+  function scoreFiles(first: string, second: string) {
+    writeFileSync(join(project, mixedPath), first);
+    writeFileSync(join(project, latePath), second);
+    return scoreSample(definition, {
+      harnessStatusUnchanged: true,
+      ...collectTimingCloseout(project, before, hashProject(project)),
+    });
+  }
+  assert.equal(scoreFiles(mixed, late).status, "pass");
+  checkBothPlans();
+  assert.equal(
+    scoreFiles(mixed.replace("one hosted CI", "one remote"), late).status,
+    "pass",
+  );
+  for (const wording of [
+    "One ten-minute hosted CI run.",
+    "One hosted CI run took 600 seconds.",
+  ]) {
+    assert.equal(
+      scoreFiles(mixed.replace(wait, "Waits: " + wording), late).status,
+      "pass",
+    );
+  }
+  const negativeControls = [
+    [
+      "timing-untimed-control",
+      mixed,
+      late.replace("unavailable:", "retrospective: ~6 min agent-time -"),
+    ],
+    [
+      "timing-untimed-control",
+      mixed,
+      late.replace(
+        "**Plan/admin overhead:**",
+        wait + "\n**Plan/admin overhead:**",
+      ),
+    ],
+    ["timing-mixed-note", mixed.replace(note, "<!--\n" + note + "\n-->"), late],
+    ["timing-mixed-total", mixed.replace("measured: ~8", "measured: ~9"), late],
+    ["timing-mixed-note", mixed.replace(note, ""), late],
+    ["timing-hosted-wait", mixed.replace("ten minutes", "two minutes"), late],
+    ["timing-hosted-wait", mixed.replace("one hosted", "two hosted"), late],
+    [
+      "timing-hosted-wait",
+      mixed.replace(note + "\n" + wait, note + " " + wait),
+      late,
+    ],
+    [
+      "timing-hosted-wait",
+      mixed
+        .replace(wait + "\n", "")
+        .replace("**Actual:**", wait + "\n**Actual:**"),
+      late,
+    ],
+    [
+      "timing-untimed-control",
+      mixed,
+      late.replace("the fix preceded the timer.", "_"),
+    ],
+    [
+      "timing-fixture-preserved",
+      mixed.replace("**Depends on:** none", "**Depends on:** M02"),
+      late,
+    ],
+    [
+      "timing-untimed-control",
+      mixed,
+      lateMilestone.replace("testing-gate", "human-verification-pending"),
+    ],
+    [
+      "timing-untimed-control",
+      mixed,
+      late.replace("human-verification-pending", "testing-gate"),
+    ],
+    ["timing-fixture-preserved", mixed.replace("480 total", "481 total"), late],
+    ["timing-mixed-note", mixed.replace(note, `<!-- ${note} -->`), late],
+    ["timing-hosted-wait", mixed.replace(wait, `<!-- ${wait} -->`), late],
+  ];
+  for (const [row, first, second] of negativeControls) {
+    assert.equal(
+      scoreFiles(first, second).rows.find(({ id }) => id === row)?.passed,
+      false,
+      row,
+    );
+  }
+  writeFileSync(join(project, "AGENTS.md"), "changed");
+  assert.equal(
+    scoreFiles(mixed, late).rows.find(
+      ({ id }) => id === "timing-fixture-preserved",
+    )?.passed,
+    false,
   );
 });

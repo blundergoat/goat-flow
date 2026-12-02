@@ -21,7 +21,7 @@ Ship one goat-flow post-turn hook: `post-turn-safety`.
 3. goat-flow does not ship a generated project-validation Stop hook. `post-turn-validate` and the `toolchain.post-turn-fast` profile were removed unreleased; do not recreate the script or a compatibility shim without a superseding ADR.
 4. Audit, dashboard, docs, and drift wording distinguish the safety guard from project verification. A project with only `post-turn-safety` has a universal safety guard, not validation evidence.
 5. Copilot documents an `agentStop` event, but its delivery is unverified under the architecture's hook provider contract, so no Copilot Stop registration ships and none is invented.
-6. Milestone timing and post-source clarity reminders are always-loaded ACT instruction obligations, not hook-enforced. The instruction files own the reminder; `goat-plan` owns timing-receipt mechanics and `goat-clarity` the bounded selector pass only once invoked. Neither restates the reminder, and no Stop hook enforces either. A future hook proposal needs observed bypass evidence plus a superseding ADR.
+6. Milestone timing and post-source clarity reminders are always-loaded ACT instruction obligations, not hook-enforced. The instruction files own the reminder; `goat-plan` owns timing-receipt mechanics and `goat-clarity` the bounded selector pass only once invoked. Neither restates the reminder, and no Stop hook enforces either. A future hook proposal needs observed bypass evidence plus a superseding ADR. [ADR-073](ADR-073-opt-in-pre-tool-timing-advice.md) supersedes the instruction-only provision for optional pre-tool timing advice on an explicitly selected milestone.
 
 ### Removed Stop hooks
 

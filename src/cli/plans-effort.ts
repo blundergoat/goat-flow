@@ -144,6 +144,27 @@ const FORECAST_BASIS_GRAMMAR =
 /** A `[HUMAN]` prefix keeps approval time outside coding-agent forecasts. */
 const HUMAN_ONLY_WORK_PATTERN = /^\s*\[human\](?:\s|$)/iu;
 
+/** Fixed proof keeps its authored whole minutes outside the ordinary unit count. */
+const FIXED_PROOF_PATTERN = /^\s*\[fixed\](?:\s|$)/iu;
+const MIXED_OWNERSHIP_PATTERN =
+  /^\s*(?:\[human\]\s+\[fixed\]|\[fixed\]\s+\[human\])(?:\s|$)/iu;
+
+/** Only positive agent-run Proof and Mid-implementation proof rows can reserve minutes. */
+function isInvalidFixedEstimate(
+  text: string,
+  section: string,
+  minutes: number | undefined,
+  category: PlanEffortCategory | undefined,
+): boolean {
+  if (MIXED_OWNERSHIP_PATTERN.test(text)) return true;
+  if (!FIXED_PROOF_PATTERN.test(text)) return false;
+  return (
+    (section !== "testing gate item" && section !== "mid-proof item") ||
+    category !== "proof" ||
+    !minutes
+  );
+}
+
 /**
  * Build a parse warning that tells a plan author both how to fix the field and what the checker received.
  * JSON string encoding keeps pasted control characters visible as escaped text instead of executing them in the user's terminal.
@@ -200,7 +221,7 @@ function readCapturedSplit(
 }
 
 /** Parse decimal minute text without admitting precision-losing integers. */
-function readSafeMinutes(minutesText: string): number | undefined {
+function readSafeMinutes(minutesText: string | undefined): number | undefined {
   const parsed = Number(minutesText);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
@@ -286,9 +307,13 @@ export function readTaskEstimate(
     : undefined;
 
   // A well-formed entry gives the task the minutes and category later sums rely on.
-  const estimateMinutes = estimateMatch?.[1]
-    ? readSafeMinutes(estimateMatch[1])
-    : undefined;
+  const estimateMinutes = readSafeMinutes(estimateMatch?.[1]);
+  if (isInvalidFixedEstimate(text, itemLabel, estimateMinutes, category)) {
+    warnings.push(
+      `${itemLabel} ${taskIndex + 1}: fixed proof estimate not parseable; [FIXED] requires a positive agent-owned proof estimate in Proof or Mid-implementation proof`,
+    );
+    return {};
+  }
   // A complete estimate gives the user's task both minutes and a category for later reconciliation.
   if (estimateMinutes !== undefined && category) {
     return {
@@ -421,15 +446,17 @@ interface ForecastBasisCandidate {
 /**
  * Confirm that a candidate contains every value users need to audit a forecast.
  * Use before exports or checks treat user-authored basis text as trusted plan data.
- * @param candidate - parsed fields; undefined or zero values mean the text was incomplete
- * @returns true when every numeric value is positive and the source is non-empty
+ * @param candidate - parsed fields; undefined numeric fields mean the text was incomplete
+ * @param fixedProofMinutes - positive for a milestone with valid fixed proof
+ * @returns true when the basis can account for work and names its source
  */
 function hasCompleteForecastBasis(
   candidate: ForecastBasisCandidate,
+  fixedProofMinutes: number,
 ): candidate is PlanEffortForecastBasis {
   return (
     candidate.agentWorkUnits !== undefined &&
-    candidate.agentWorkUnits > 0 &&
+    (candidate.agentWorkUnits > 0 || fixedProofMinutes > 0) &&
     candidate.lowMinutesPerUnit !== undefined &&
     candidate.likelyMinutesPerUnit !== undefined &&
     candidate.highMinutesPerUnit !== undefined &&
@@ -442,11 +469,13 @@ function hasCompleteForecastBasis(
  * Parse the countable units and evidence source behind an optional forecast.
  * @param basisText - text after `Forecast basis:`; empty means a legacy or point estimate
  * @param warnings - fixed warning sink; empty stays unchanged for users
+ * @param fixedProofMinutes - checklist evidence that supports a fixed-only basis
  * @returns parsed basis; undefined means the field is absent or cannot be reviewed safely
  */
 function parseForecastBasisValue(
   basisText: string,
   warnings: string[],
+  fixedProofMinutes = 0,
 ): PlanEffortForecastBasis | undefined {
   const normalizedBasis = basisText.trim();
   // No basis is valid compatibility state for plans written before work-unit forecasting.
@@ -454,17 +483,15 @@ function parseForecastBasisValue(
 
   const basisMatch = normalizedBasis.match(FORECAST_BASIS_PATTERN);
   const forecastBasisCandidate: ForecastBasisCandidate = {
-    agentWorkUnits: basisMatch?.[1]
-      ? readSafeMinutes(basisMatch[1])
-      : undefined,
+    agentWorkUnits: readSafeMinutes(basisMatch?.[1]),
     lowMinutesPerUnit: readSafePositiveRate(basisMatch?.[2]),
     likelyMinutesPerUnit: readSafePositiveRate(basisMatch?.[3]),
     highMinutesPerUnit: readSafePositiveRate(basisMatch?.[4]),
     source: basisMatch?.[5]?.trim(),
   };
 
-  // A partial or zero-unit basis cannot explain the duration shown to the user.
-  if (!hasCompleteForecastBasis(forecastBasisCandidate)) {
+  // A fixed-only milestone can explain its forecast with zero ordinary units.
+  if (!hasCompleteForecastBasis(forecastBasisCandidate, fixedProofMinutes)) {
     warnings.push(
       formatActionableParseWarning(
         "forecast basis",
@@ -483,11 +510,24 @@ interface AgentWorkUnitCandidate extends TaskEstimateFields {
   text?: string;
 }
 
+/** Sum reserved minutes from the proof rows. The authored estimate supplies the duration. */
+export function sumFixedProofMinutes(
+  items: readonly AgentWorkUnitCandidate[],
+): number {
+  return items.reduce(
+    (sum, item) =>
+      FIXED_PROOF_PATTERN.test(item.text ?? "")
+        ? sum + (item.estimateMinutes ?? 0)
+        : sum,
+    0,
+  );
+}
+
 /**
  * Count positive-time agent-owned checklist and plan/admin items.
  *
  * @param workItems - estimate-bearing items; empty means the plan declares zero agent units
- * @returns countable agent work units; `[HUMAN]` and zero-minute items contribute zero
+ * @returns ordinary agent work units, excluding human, fixed and zero-minute items
  */
 export function countAgentWorkUnits(
   workItems: readonly AgentWorkUnitCandidate[],
@@ -497,78 +537,46 @@ export function countAgentWorkUnits(
     // Missing minutes are unestimated from the user's view, so they cannot become forecast units.
     const estimatedAgentMinutes = workItem.estimateMinutes ?? 0;
     const hasPositiveAgentTime = estimatedAgentMinutes > 0;
-    // Plan/admin has no checkbox text; only an explicit `[HUMAN]` label removes a timed item.
+    // Admin overhead has no checkbox prefix and counts as ordinary work when positive.
     const visibleWorkItemText = workItem.text ?? "";
     const isHumanOnly = HUMAN_ONLY_WORK_PATTERN.test(visibleWorkItemText);
-    return hasPositiveAgentTime && !isHumanOnly;
+    return (
+      hasPositiveAgentTime &&
+      !isHumanOnly &&
+      !FIXED_PROOF_PATTERN.test(visibleWorkItemText)
+    );
   }).length;
 }
 
 /**
  * Convert one work-unit basis into the whole-minute range shown in a plan.
  *
- * @param basis - positive unit count and rates; absent is handled before calling
+ * @param basis - ordinary unit count and positive rates
+ * @param fixedProofMinutes - reserved proof minutes added after rounding
  * @returns outward-rounded low/high minutes and nearest-minute likely duration
  */
 export function deriveForecastRangeFromBasis(
   basis: PlanEffortForecastBasis,
+  fixedProofMinutes = 0,
 ): Omit<PlanEffortForecastRange, "rationale"> {
+  const minimum = basis.agentWorkUnits === 0 ? 0 : 1;
   const lowMinutes = Math.max(
-    1,
+    minimum,
     Math.floor(basis.agentWorkUnits * basis.lowMinutesPerUnit),
   );
   const likelyMinutes = Math.max(
-    1,
+    minimum,
     Math.round(basis.agentWorkUnits * basis.likelyMinutesPerUnit),
   );
   const highMinutes = Math.max(
-    1,
+    minimum,
     Math.ceil(basis.agentWorkUnits * basis.highMinutesPerUnit),
   );
-  return { lowMinutes, likelyMinutes, highMinutes };
-}
-
-/** The lowest likely rate whole-minute items can express: every counted unit carries at least one minute. */
-const WHOLE_MINUTE_LIKELY_RATE_FLOOR = 1;
-
-/** A basis whose likely rate was raised to the whole-minute floor, with the measured rate it replaced. */
-export interface FlooredForecastBasis {
-  basis: PlanEffortForecastBasis;
-  computedLikelyMinutesPerUnit: number;
-}
-
-/**
- * Floor a basis's likely rate at one minute per unit when the likely is the only bound whole-minute items cannot express.
- * History under one minute per unit otherwise yields a likely below the unit count, which no set of positive whole-minute items can sum to.
- *
- * @param basis - published low, likely and high rates with the counted units
- * @param likelyMinutes - likely minutes already derived from that basis
- * @returns the floored basis and the rate it replaced; undefined when the likely already fits or the high rate is under the floor
- */
-export function floorUnallocatableLikely(
-  basis: PlanEffortForecastBasis,
-  likelyMinutes: number,
-): FlooredForecastBasis | undefined {
-  if (
-    likelyMinutes >= basis.agentWorkUnits ||
-    basis.highMinutesPerUnit < WHOLE_MINUTE_LIKELY_RATE_FLOOR
-  ) {
-    return undefined;
-  }
   return {
-    basis: { ...basis, likelyMinutesPerUnit: WHOLE_MINUTE_LIKELY_RATE_FLOOR },
-    computedLikelyMinutesPerUnit: basis.likelyMinutesPerUnit,
+    lowMinutes: lowMinutes + fixedProofMinutes,
+    likelyMinutes: likelyMinutes + fixedProofMinutes,
+    highMinutes: highMinutes + fixedProofMinutes,
   };
-}
-
-/**
- * Say in an advice line that the likely is a floor, naming the measured rate so an author can copy it into `source:`.
- *
- * @param floored - result of {@link floorUnallocatableLikely}
- * @returns a clause without leading punctuation
- */
-export function renderLikelyFloorNote(floored: FlooredForecastBasis): string {
-  return `likely floored at ${floored.basis.likelyMinutesPerUnit.toFixed(2)} min/unit from ${floored.computedLikelyMinutesPerUnit.toFixed(2)} because whole-minute items cannot sum lower`;
 }
 
 /**
@@ -576,13 +584,15 @@ export function renderLikelyFloorNote(floored: FlooredForecastBasis): string {
  *
  * @param forecastBasis - parsed units and rates the user supplied
  * @param forecastRange - displayed output; undefined means the user omitted the derived range
- * @param countedAgentWorkUnits - current positive agent-owned items; zero means no agent work remains declared
+ * @param countedAgentWorkUnits - number of ordinary agent-owned items
+ * @param fixedProofMinutes - reserved minutes to reconcile with the displayed range
  * @returns plain user-facing problems; empty means the basis and displayed range agree
  */
 export function validateForecastBasis(
   forecastBasis: PlanEffortForecastBasis,
   forecastRange: PlanEffortForecastRange | undefined,
   countedAgentWorkUnits: number,
+  fixedProofMinutes = 0,
 ): string[] {
   const validationProblems: string[] = [];
 
@@ -609,7 +619,10 @@ export function validateForecastBasis(
     return validationProblems;
   }
 
-  const derivedRange = deriveForecastRangeFromBasis(forecastBasis);
+  const derivedRange = deriveForecastRangeFromBasis(
+    forecastBasis,
+    fixedProofMinutes,
+  );
   // Changed units or rates must flow through to all three displayed forecast values.
   if (
     derivedRange.lowMinutes !== forecastRange.lowMinutes ||
@@ -664,6 +677,7 @@ export function sumTaskEstimates(
  * @param actualFieldValue - optional structured Actual text; empty means no completed-work comparison is available
  * @param forecastRangeFieldValue - optional `Forecast range:` text; empty means the milestone forecasts one point
  * @param forecastBasisFieldValue - optional countable forecast inputs; empty preserves legacy plans
+ * @param fixedProofMinutes - reserved checklist minutes that can support a zero-unit basis
  * @returns parsed effort fields; undefined means the line is absent or unusable
  */
 export function parseEffortLineValue(
@@ -672,11 +686,13 @@ export function parseEffortLineValue(
   actualFieldValue = "",
   forecastRangeFieldValue = "",
   forecastBasisFieldValue = "",
+  fixedProofMinutes?: number,
 ): PlanExportEffort | undefined {
   // Parse the basis first so malformed user input warns even when the effort headline is absent.
   const forecastBasis = parseForecastBasisValue(
     forecastBasisFieldValue,
     warnings,
+    fixedProofMinutes,
   );
 
   // Parse the band first so drifted range notation still warns on a legacy milestone.
@@ -750,7 +766,7 @@ function parseActualValue(
 }
 
 /** Parse an explicit honest state that intentionally carries no minute value. */
-function parseUnknownActual(
+export function parseUnknownActual(
   normalized: string,
 ): PlanEffortUnknownActual | undefined {
   const unknownMatch = normalized.match(ACTUAL_UNKNOWN_STATE_PATTERN);

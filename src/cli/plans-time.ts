@@ -28,7 +28,13 @@ import {
   recordEvidenceEvent,
   type AppendEvidenceEnvelopeResult,
 } from "./evidence/envelope.js";
-import { renderActualLine } from "./plans-effort.js";
+import {
+  isNumericActual,
+  parseEffortLineValue,
+  parseUnknownActual,
+  renderActualLine,
+} from "./plans-effort.js";
+import { renderRecordedBudget } from "./plans-budget.js";
 import {
   latestRecordedTimingEpoch,
   parseTimingReceiptMarkdown,
@@ -43,6 +49,25 @@ import {
   maskNonRenderedMarkdown,
   readRenderedMarkdownFieldValues,
 } from "./rendered-markdown.js";
+
+// Use the same portable binding implementation shipped to target projects.
+// Loading the workflow asset also keeps hook candidates outside the CLI build's dist tree.
+const timingBindings = (await import(
+  new URL("../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
+    .href
+)) as {
+  selectTimingMilestone(
+    root: string,
+    provider: "claude" | "codex",
+    session: string,
+    milestone: string,
+  ): void;
+  releaseTimingMilestone(
+    root: string,
+    provider: "claude" | "codex",
+    session: string,
+  ): void;
+};
 
 /** Stable CLI errors that tell users how to recover without echoing milestone content. */
 const TIMING_ERROR = {
@@ -59,6 +84,7 @@ const TIMING_ERROR = {
   emptyFinalization: "Cannot finalize before recording a timing segment.",
   openClock: "System clock moved backwards in the open span; discard it.",
 } as const;
+const MAX_UNCONFIRMED_SPAN_SECONDS = 2 * 60 * 60;
 const RECEIPT_ATX = /^ {0,3}##[ \t]+Timing Receipt(?:[ \t]+#+)?[ \t]*$/gimu;
 const LEVEL_TWO_ATX = /^ {0,3}##(?:[ \t]+|$)/mu;
 
@@ -74,7 +100,12 @@ export type {
 /** User-facing timing operations; stop options distinguish pause from recovery/finalization. */
 export type PlanTimeTransition =
   | { action: "start"; category: PlanTimeCategory }
-  | { action: "stop"; finalize?: boolean; discardOpen?: boolean }
+  | {
+      action: "stop";
+      finalize?: boolean;
+      discardOpen?: boolean;
+      confirmLongSpan?: boolean;
+    }
   | { action: "status" };
 
 /** Result returned to the CLI after the milestone write and event attempt. */
@@ -83,6 +114,7 @@ export interface PlanTimeCommandResult {
   milestonePath: string;
   projectRoot: string;
   receipt: PlanTimingReceipt;
+  estimatedMinutes?: number;
   event: AppendEvidenceEnvelopeResult;
 }
 
@@ -314,8 +346,13 @@ function findReceiptSection(content: string): ReceiptSection | null {
 function writeReceiptSection(
   content: string,
   receipt: PlanTimingReceipt,
+  estimatedMinutes: number | undefined,
 ): string {
-  const rendered = `## Timing Receipt\n\n${renderTimingReceiptMarkdown(receipt)}\n\n`;
+  const comparison =
+    estimatedMinutes === undefined
+      ? ""
+      : `**Budget comparison:** ${renderRecordedBudget(estimatedMinutes, receipt)}\n`;
+  const rendered = `## Timing Receipt\n\n${comparison}${renderTimingReceiptMarkdown(receipt)}\n\n`;
   const existing = findReceiptSection(content);
   if (existing) {
     return `${content.slice(0, existing.headingStart)}${rendered}${content.slice(existing.sectionEnd)}`;
@@ -546,9 +583,9 @@ function stopReceipt(
 }
 
 /**
- * Reject contradictory recovery, empty finalization, and backwards clocks before mutation; it throws so no partial timing is written.
+ * Check recovery flags, clock order, and long spans before any receipt write.
  *
- * @throws {CLIError} when --discard-open and --finalize are combined, there is nothing to finalize or stop, or the clock is behind the open segment
+ * @throws {CLIError} when flags conflict, there is nothing to close, the clock reversed, or a span over two hours needs confirmation
  */
 function validateStopTransition(
   receipt: PlanTimingReceipt,
@@ -557,22 +594,51 @@ function validateStopTransition(
   stamp: TimingStamp,
 ): void {
   // Contradictory flags cannot tell the user whether the running span should count or be discarded.
-  if (transition.discardOpen && transition.finalize)
-    throw new CLIError("--discard-open and --finalize cannot be combined.", 2);
-  // Finalizing before Start would publish a measured zero even though no clock ever ran.
-  if (transition.finalize && receipt.segments.length === 0) {
-    throw new CLIError(TIMING_ERROR.emptyFinalization, 2);
+  if (transition.discardOpen) {
+    if (transition.finalize)
+      throw new CLIError(
+        "--discard-open and --finalize cannot be combined.",
+        2,
+      );
+    if (transition.confirmLongSpan)
+      throw new CLIError(
+        "--confirm-long-span and --discard-open cannot be combined.",
+        2,
+      );
   }
-  // A normal Stop needs the active span the user expects it to close.
-  if (!openSegment && !transition.finalize)
-    throw new CLIError("Timing Receipt has no open segment to stop.", 2);
-  // Finalizing an already paused nonempty receipt is valid and needs no active-span clock check.
-  if (!openSegment) return;
-
+  if (!openSegment) {
+    // A paused receipt can finalize after the first span has been recorded.
+    if (transition.finalize && receipt.segments.length > 0) return;
+    throw new CLIError(
+      transition.finalize
+        ? TIMING_ERROR.emptyFinalization
+        : "Timing Receipt has no open segment to stop.",
+      2,
+    );
+  }
   // Discard derives no duration, so skipping clock order preserves rollback recovery.
   if (transition.discardOpen) return;
-  if (stamp.epochSeconds >= openSegment.startEpochSeconds) return;
-  throw new CLIError(TIMING_ERROR.openClock, 2);
+  validateClosingDuration(
+    stamp.epochSeconds - openSegment.startEpochSeconds,
+    transition.confirmLongSpan === true,
+  );
+}
+
+/**
+ * Require an ordered clock and an explicit decision before recording more than two hours.
+ * @throws {CLIError} when elapsed time is negative or an open span over two hours lacks confirmation
+ */
+function validateClosingDuration(
+  elapsedSeconds: number,
+  confirmLongSpan: boolean,
+): void {
+  if (elapsedSeconds < 0) throw new CLIError(TIMING_ERROR.openClock, 2);
+  if (elapsedSeconds > MAX_UNCONFIRMED_SPAN_SECONDS && !confirmLongSpan) {
+    throw new CLIError(
+      "The open timing span exceeds two hours. Use --confirm-long-span to record it or --discard-open to discard it (omit --finalize when discarding).",
+      2,
+    );
+  }
 }
 
 /** Preserve incomplete state after any discarded span. */
@@ -616,7 +682,10 @@ function actualForReceipt(
   previousState: PlanTimingReceiptState,
   transition: Exclude<PlanTimeTransition, { action: "status" }>,
   receipt: PlanTimingReceipt,
+  hasDeclaredGap: boolean,
 ): string | null {
+  // Finalizing closed spans or resuming their clock cannot recover previously missed work.
+  if (hasDeclaredGap) return null;
   if (transition.action === "start" && previousState === "finalized") {
     return "**Actual:** _";
   }
@@ -703,6 +772,7 @@ export function applyPlanTimeTransition(
   }
 
   const receipt = readReceipt(content);
+  const { budget, hasDeclaredGap } = readTimingBudget(content);
 
   // Status lets the author inspect existing evidence without changing the milestone or its clock.
   if (transition.action === "status") {
@@ -715,6 +785,7 @@ export function applyPlanTimeTransition(
       milestonePath: context.milestonePath,
       projectRoot: context.projectRoot,
       receipt,
+      ...budget,
       event: { ok: true, path: null },
     };
   }
@@ -729,11 +800,16 @@ export function applyPlanTimeTransition(
     stamp,
     context.milestonePath,
   );
-  let nextContent = writeReceiptSection(content, transitioned.receipt);
+  let nextContent = writeReceiptSection(
+    content,
+    transitioned.receipt,
+    budget.estimatedMinutes,
+  );
   const actualLine = actualForReceipt(
     receipt.state,
     transition,
     transitioned.receipt,
+    hasDeclaredGap,
   );
   // Finalize or discard updates the Actual line the author reads beside the estimate.
   if (actualLine) nextContent = writeActualField(nextContent, actualLine);
@@ -755,7 +831,25 @@ export function applyPlanTimeTransition(
     milestonePath: context.milestonePath,
     projectRoot: context.projectRoot,
     receipt: transitioned.receipt,
+    ...budget,
     event,
+  };
+}
+
+/** Read the issued minutes and the owner's explicit coverage gap from the same pre-write snapshot. */
+function readTimingBudget(content: string) {
+  const estimates = readRenderedMarkdownFieldValues(content, "Effort estimate");
+  const effort =
+    estimates.length === 1
+      ? parseEffortLineValue(estimates[0] ?? "", [])
+      : undefined;
+  const actuals = readRenderedMarkdownFieldValues(content, "Actual");
+  const actual = actuals.length
+    ? parseUnknownActual(actuals[0] ?? "")
+    : effort?.actual;
+  return {
+    budget: effort ? { estimatedMinutes: effort.totalMinutes } : {},
+    hasDeclaredGap: actuals.length <= 1 && !!actual && !isNumericActual(actual),
   };
 }
 
@@ -764,12 +858,18 @@ function renderPlanTimeResult(
   options: ParsedCLI,
   result: PlanTimeCommandResult,
 ): string {
-  if (options.format === "json") return JSON.stringify(result, null, 2);
+  const comparison =
+    result.estimatedMinutes === undefined
+      ? undefined
+      : renderRecordedBudget(result.estimatedMinutes, result.receipt);
+  if (options.format === "json")
+    return JSON.stringify({ budgetComparison: comparison, ...result }, null, 2);
   if (options.format === "markdown") {
     return [
       `**Action:** ${result.action}`,
       `**Milestone:** ${result.milestonePath}`,
       `**Receipt state:** ${result.receipt.state}`,
+      ...(comparison ? [`**Budget comparison:** ${comparison}`] : []),
       `**Segments:** ${result.receipt.segments.length}`,
       `**Event recorded:** ${result.event.ok ? "yes" : "no"}`,
     ].join("\n");
@@ -778,9 +878,44 @@ function renderPlanTimeResult(
     `action: ${result.action}`,
     `milestone: ${result.milestonePath}`,
     `receipt: ${result.receipt.state}`,
+    ...(comparison ? [`budget: ${comparison}`] : []),
     `segments: ${result.receipt.segments.length}`,
     `event: ${result.event.ok ? "recorded" : "not recorded"}`,
   ].join("\n");
+}
+
+/** Bind or release the named host session, leaving the receipt untouched. */
+function handleTimingSelection(
+  options: ParsedCLI,
+  action: "select" | "release",
+): void {
+  const provider = options.agent;
+  const session = options.plansTimeSessionId;
+  if ((provider !== "claude" && provider !== "codex") || !session) {
+    throw new CLIError(
+      "Timing selection requires --agent codex or claude and --session-id.",
+      2,
+    );
+  }
+  if (action === "select") {
+    const target = resolvePlanFileContext(options.projectPath);
+    timingBindings.selectTimingMilestone(
+      target.projectRoot,
+      provider,
+      session,
+      target.milestonePath,
+    );
+  } else {
+    timingBindings.releaseTimingMilestone(
+      options.projectPath,
+      provider,
+      session,
+    );
+  }
+  writeOutput(
+    options,
+    JSON.stringify({ action, provider, projectPath: options.projectPath }),
+  );
 }
 
 /**
@@ -795,6 +930,10 @@ export function handlePlansTimeCommand(options: ParsedCLI): void {
   if (action === null) {
     throw new CLIError("plans time requires start, stop, or status.", 2);
   }
+  if (action === "select" || action === "release") {
+    handleTimingSelection(options, action);
+    return;
+  }
   let transition: PlanTimeTransition;
   if (action === "start") {
     if (options.plansTimeCategory === null) {
@@ -806,6 +945,7 @@ export function handlePlansTimeCommand(options: ParsedCLI): void {
       action,
       finalize: options.plansTimeFinalize,
       discardOpen: options.plansTimeDiscardOpen,
+      confirmLongSpan: options.plansTimeConfirmLongSpan,
     };
   } else {
     transition = { action };

@@ -679,7 +679,9 @@ describe("guarded hook sync", () => {
       assert.equal(readFileSync(hookPath, "utf-8"), official);
       assert.ok(
         hookRows.every(
-          (hook) => hook.enabled === (hook.id !== "gruff-code-quality"),
+          (hook) =>
+            hook.enabled ===
+            !["gruff-code-quality", "milestone-timing"].includes(hook.id),
         ),
       );
       const stateBytes = readFileSync(

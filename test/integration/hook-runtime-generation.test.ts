@@ -245,3 +245,20 @@ test("version bump leaves package metadata intact when the hook compiler differs
     before,
   );
 });
+
+test("the installed timing state module can read shared CLI code without the source tree", async (t) => {
+  const root = fixture(t);
+  addSources(root);
+  mkdirSync(join(root, "src/cli"));
+  writeFileSync(
+    join(root, "src/cli/reader.ts"),
+    "export const state = 'paused';",
+  );
+  writeFileSync(
+    join(root, "src/hooks/milestone-timing-state.mts"),
+    'export {state} from "../cli/reader.js";',
+  );
+  generateHookRuntime(root, "--write");
+  const installed = join(root, ".goat-flow/hooks/milestone-timing-state.mjs");
+  assert.equal((await import(pathToFileURL(installed).href)).state, "paused");
+});

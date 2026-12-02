@@ -8,25 +8,21 @@
  * - Slots and readiness: `active:` rows above cap one, then one `ready:` or `waiting:` line per unstarted milestone.
  * - Calibration: estimate-to-Actual ratios and work-unit rates need at least three eligible finished milestones.
  * - Coverage and plan-total lines describe smaller cohorts with their sample counts; they do not establish estimator bias.
- * - Forecast history: `history ...` lines for unfinished milestones that use the contextual forecast method.
  */
-import { scrubDurableText } from "./evidence/redaction.js";
-import {
-  selectPlanForecastHistory,
-  type PlanForecastHistory,
-} from "./plans-forecast-history.js";
 import {
   countAgentWorkUnits,
+  sumFixedProofMinutes,
   deriveForecastRangeFromBasis,
-  floorUnallocatableLikely,
   isNumericActual,
-  renderLikelyFloorNote,
-  type FlooredForecastBasis,
-  type PlanEffortForecastBasis,
+  type PlanEffortActual,
   type PlanEffortSplit,
 } from "./plans-effort.js";
-import type { PlanForecastRecord } from "./plans-forecast-context.js";
 import type { PlanExportRecord } from "./plans-export.js";
+import {
+  closedReceiptSeconds,
+  hasInvalidReceipt,
+  renderRecordedBudget,
+} from "./plans-budget.js";
 import {
   isMilestoneIdShared,
   readActiveMilestones,
@@ -74,14 +70,28 @@ function renderSplit(split: PlanEffortSplit): string {
   return `(${split.product} product / ${split.proof} proof / ${split.other} other)`;
 }
 
+/** Keep the owner's explanation next to the comparison, including missed work or idle spans. */
+function renderMilestoneActual(actual: PlanEffortActual | undefined): string {
+  if (!actual) return "";
+  if (!isNumericActual(actual))
+    return ` | actual: ${actual.state} - ${actual.reason}`;
+  const split = actual.split ? ` ${renderSplit(actual.split)}` : "";
+  const reason = actual.reason ? ` - ${actual.reason}` : "";
+  return ` | actual: ${actual.state} ~${actual.totalMinutes} min${split}${reason}`;
+}
+
 /**
  * Build one stdout report line for a milestone that declared effort data.
  * Gives the plan author a per-milestone estimate/actual overview at a glance.
  *
  * @param record - parsed milestone; one without effort fields produces no line
+ * @param invalidMeasured - the reported Actual failed the checker's reconciliation
  * @returns the line, or null when the milestone has no effort fields to show
  */
-export function renderMilestoneLine(record: PlanExportRecord): string | null {
+export function renderMilestoneLine(
+  record: PlanExportRecord,
+  invalidMeasured = false,
+): string | null {
   // Legacy milestones stay off the report entirely rather than showing empty columns.
   if (!record.effort) return null;
 
@@ -89,22 +99,57 @@ export function renderMilestoneLine(record: PlanExportRecord): string | null {
   const splitText = record.effort.split
     ? ` ${renderSplit(record.effort.split)}`
     : "";
-  const actual = record.effort.actual;
-  let actualText = "";
-  // An `unavailable` or `incomplete` Actual has no minutes, so the row shows the author's reason instead.
-  if (actual && !isNumericActual(actual)) {
-    actualText = ` | actual: ${actual.state} - ${actual.reason}`;
-  } else if (actual && isNumericActual(actual)) {
-    // A `measured` or `retrospective` Actual shows its minutes, plus its split and reason when the author recorded them.
-    const actualSplitText = actual.split ? ` ${renderSplit(actual.split)}` : "";
-    const actualReasonText = actual.reason ? ` - ${actual.reason}` : "";
-    actualText = ` | actual: ${actual.state} ~${actual.totalMinutes} min${actualSplitText}${actualReasonText}`;
-  }
+  const range = record.effort.forecastRange;
+  const rangeText = range
+    ? ` | forecast range: ${range.lowMinutes}-${range.highMinutes} min`
+    : "";
+  const actualText = invalidMeasured
+    ? " | actual: measured claim failed validation"
+    : renderMilestoneActual(record.effort.actual);
   // A terminal row says why its minutes are missing from the plan total instead of silently dropping out.
   const exclusionText = isExcludedFromTotal(record)
     ? ` | ${record.status.trim().toLowerCase()} - excluded from the plan total`
     : "";
-  return `${record.sourceFile}: ~${record.effort.totalMinutes} min${splitText}${actualText}${exclusionText}`;
+  const budget = renderMilestoneBudget(record, record.effort.totalMinutes);
+  return `${record.sourceFile}: ${budget}${splitText}${rangeText}${actualText}${exclusionText}`;
+}
+
+/** Show the issued estimate even when a clock is missing or invalid. */
+function renderMilestoneBudget(
+  record: PlanExportRecord,
+  estimate: number,
+): string {
+  if (hasInvalidReceipt(record.warnings))
+    return `~${estimate} min (invalid timing receipt)`;
+  if (record.timingReceipt)
+    return renderRecordedBudget(estimate, record.timingReceipt);
+  return `~${estimate} min`;
+}
+
+/**
+ * Prompt the owner at a plan check while the next authorized work can still be timed prospectively.
+ * @param records - milestones from the checked plan
+ * @returns an advisory for each executing milestone with a missing or paused clock
+ */
+export function renderTimingAdvice(records: PlanExportRecord[]): string[] {
+  const lines: string[] = [];
+  for (const record of records) {
+    if (
+      !record.effort ||
+      !["in-progress", "testing-gate"].includes(
+        record.status.trim().toLowerCase(),
+      ) ||
+      readStatusIssue(record) ||
+      hasInvalidReceipt(record.warnings)
+    )
+      continue;
+    const clock = record.timingReceipt?.state ?? "missing";
+    if (clock !== "missing" && clock !== "paused") continue;
+    lines.push(
+      `timing: ${record.sourceFile} - clock ${clock}. Before the next authorized task read, the owner runs plans time start <milestone-file> --category <product|proof|other>.`,
+    );
+  }
+  return lines;
 }
 
 /**
@@ -429,7 +474,7 @@ function renderExcludedSummary(records: PlanExportRecord[]): string[] {
     `excluded: ${excludedMinutes} min in ${excludedRecords.length} superseded or deferred milestone${excludedRecords.length === 1 ? "" : "s"} - ${excludedRows}`,
   ];
 }
-/** Eligible finished milestones needed before the calibration lines stop reading `uncalibrated` and local rates replace the cold-start prior. */
+/** Minimum number of eligible finished milestones for reporting local calibration rates. */
 const MINIMUM_CALIBRATION_SAMPLES = 3;
 
 /** One milestone's measured-versus-estimated outcome, expressed as a raw-seconds ratio. */
@@ -484,8 +529,7 @@ function readCalibrationDisposition(
   // A zero-minute estimate has no ratio to report, so it contributes nothing.
   if (effort.totalMinutes <= 0) return { reason: "estimate is not positive" };
 
-  // `plans time` permits a same-second receipt, whose 0.00 min/unit rate would be advised as a reforecast that `readSafePositiveRate` rejects.
-  // That advice would block the milestone indefinitely.
+  // Same-second receipts provide no positive elapsed time for calibration.
   if (summary.totalSeconds <= 0) {
     return { reason: "raw receipt seconds are not positive" };
   }
@@ -589,6 +633,34 @@ function renderPlanTotalSummary(samples: CalibrationSample[]): string {
   return `plan total: ${actualMinutes.toFixed(2)}/${forecastMinutes} = ${renderRatio(actualMinutes / forecastMinutes)} over ${samples.length} measured`;
 }
 
+/** Report closed time in completed milestones without a measured Actual, including incomplete receipts without summaries. */
+function renderUnmeasuredTimingSuffix(records: PlanExportRecord[]): string {
+  let seconds = 0;
+  let count = 0;
+  for (const record of records) {
+    if (
+      record.status.trim().toLowerCase() !== "complete" ||
+      record.effort?.actual?.state === "measured"
+    )
+      continue;
+    const closedSeconds = validClosedSeconds(record);
+    if (closedSeconds > 0) {
+      count += 1;
+      seconds += closedSeconds;
+    }
+  }
+  if (count === 0) return "";
+  const noun = count === 1 ? "milestone" : "milestones";
+  return `; ${(seconds / 60).toFixed(2)} recorded min in ${count} unmeasured ${noun}`;
+}
+
+/** Exclude clock evidence the receipt parser could not verify from the partial subtotal. */
+function validClosedSeconds(record: PlanExportRecord): number {
+  return hasInvalidReceipt(record.warnings)
+    ? 0
+    : (closedReceiptSeconds(record.timingReceipt) ?? 0);
+}
+
 /** Count the agent-owned units on a milestone's checklist today; missing plan/admin time contributes no unit. */
 function countRecordAgentWorkUnits(record: PlanExportRecord): number {
   return countAgentWorkUnits([
@@ -599,128 +671,21 @@ function countRecordAgentWorkUnits(record: PlanExportRecord): number {
   ]);
 }
 
-/** Work one milestone registered at issue and in later revisions, counted by saved item identity. */
-interface RegisteredUnitGrowth {
-  issuedUnits: number;
-  addedUnits: number;
-  hasRevision: boolean;
-}
-
-/**
- * Read the work a milestone registered in its forecast records.
- * Saved records count under either declared forecast method, and an item added, dropped and added again still counts once.
- *
- * @param record - parsed milestone; one without saved records, or with rejected forecast metadata, has no registered work
- * @returns units in the original forecast and distinct item IDs added by later revisions; undefined without a trusted original
- */
-function readRegisteredUnitGrowth(
-  record: PlanExportRecord,
-): RegisteredUnitGrowth | undefined {
-  const context = record.forecastContext;
-  // The parser nulls the method when it rejects the metadata, so those records are not evidence.
-  if (!context?.method) return undefined;
-  const [original, ...revisions] = context.document?.records ?? [];
-  // With no saved original forecast there is no issued unit count for later revisions to grow from.
-  if (!original) return undefined;
-  const addedIds = new Set(
-    revisions.flatMap((revision) => revision.scopeDelta.added),
-  );
-  return {
-    issuedUnits: original.items.length,
-    addedUnits: addedIds.size,
-    hasRevision: revisions.length > 0,
-  };
-}
-
-/**
- * Decide whether a finished checklist left its forecast basis with nothing registered to explain it.
- *
- * @param record - finished milestone; one without a forecast basis has no count to compare
- * @param growth - the milestone's registered work; a saved revision already explains a moved count
- * @returns true when the count moved with no recorded direction: the work may have been added, removed or re-split
- */
-function hasUnexplainedUnitCount(
-  record: PlanExportRecord,
-  growth: RegisteredUnitGrowth | undefined,
-): boolean {
-  const forecastBasis = record.effort?.forecastBasis;
-  // A saved revision already explains a changed count, and without a forecast basis there is no declared count to drift from.
-  if (growth?.hasRevision || !forecastBasis) return false;
-  return forecastBasis.agentWorkUnits !== countRecordAgentWorkUnits(record);
-}
-
-/** Plan-wide counts behind the `unit growth:` line; units are summed only over milestones with trusted saved records. */
-interface UnitGrowthTally {
-  registeredCount: number;
-  grownCount: number;
-  issuedUnits: number;
-  addedUnits: number;
-  unexplainedCount: number;
-}
-
-/**
- * Add up registered growth and unexplained count changes across the plan's finished milestones.
- *
- * @param records - every parsed milestone in the plan directory; only `complete` ones are read
- * @returns the tally; all zeros means the plan has no growth to report
- */
-function tallyUnitGrowth(records: PlanExportRecord[]): UnitGrowthTally {
-  const tally: UnitGrowthTally = {
-    registeredCount: 0,
-    grownCount: 0,
-    issuedUnits: 0,
-    addedUnits: 0,
-    unexplainedCount: 0,
-  };
-  // Each finished milestone adds its registered and unexplained unit changes to the `unit growth:` totals.
-  for (const record of records) {
-    // Only finished milestones count, so growth on work still under way cannot skew the `unit growth:` line.
-    if (record.status.trim().toLowerCase() !== "complete") continue;
-    const growth = readRegisteredUnitGrowth(record);
-    // Only milestones with trusted saved forecast records add to the issued and added unit totals.
-    if (growth) {
-      tally.registeredCount++;
-      tally.issuedUnits += growth.issuedUnits;
-      tally.addedUnits += growth.addedUnits;
-      // A milestone whose later revisions added work counts once toward the "registered added work" figure.
-      if (growth.addedUnits > 0) tally.grownCount++;
-    }
-    // A changed checklist with no saved revision is counted separately, because nobody recorded whether work was added or removed.
-    if (hasUnexplainedUnitCount(record, growth)) tally.unexplainedCount++;
-  }
-  return tally;
-}
-
-/**
- * Report work added after forecasts, so an overrun caused by new scope is not read as a bad estimate.
- *
- * Registered revisions are the only trusted source. A finished checklist that left its basis is counted without a direction.
- * Unregistered additions leave no trace, which makes the reported growth a floor.
- *
- * @param records - every parsed milestone in the plan directory; only `complete` ones are read
- * @returns one line, or none when no finished milestone registered additions or left its basis
- */
+/** A finished checklist can differ from its issued count after items are added, removed or split. */
 function renderUnitGrowthSummary(records: PlanExportRecord[]): string[] {
-  const tally = tallyUnitGrowth(records);
-  const clauses: string[] = [];
-  // Registered additions show how far the issued unit count grew; the percentage is a floor because unregistered additions leave no trace.
-  if (tally.grownCount > 0) {
-    const addedShare = ((tally.addedUnits / tally.issuedUnits) * 100).toFixed(
-      1,
-    );
-    clauses.push(
-      `${tally.grownCount} of ${tally.registeredCount} finished milestones registered added work - ${tally.issuedUnits} units at issue, ${tally.issuedUnits + tally.addedUnits} after additions (+${addedShare}%, unregistered additions not counted)`,
-    );
-  }
-  // Checklists that drifted from their basis without a revision get their own clause, since the direction of the change is unknown.
-  if (tally.unexplainedCount > 0) {
-    clauses.push(
-      tally.unexplainedCount === 1
-        ? "1 finished milestone counts differently from its forecast basis with no registered revision (direction unknown)"
-        : `${tally.unexplainedCount} finished milestones count differently from their forecast basis with no registered revision (direction unknown)`,
-    );
-  }
-  return clauses.length === 0 ? [] : [`unit growth: ${clauses.join("; ")}`];
+  const count = records.filter(
+    (record) =>
+      record.status.trim().toLowerCase() === "complete" &&
+      record.effort?.forecastBasis !== undefined &&
+      record.effort.forecastBasis.agentWorkUnits !==
+        countRecordAgentWorkUnits(record),
+  ).length;
+  if (count === 0) return [];
+  const description =
+    count === 1
+      ? "1 finished milestone counts differently from its forecast basis"
+      : `${count} finished milestones count differently from their forecast bases`;
+  return [`unit growth: ${description} (direction unknown)`];
 }
 
 /**
@@ -737,6 +702,20 @@ function readWorkUnitCalibrationDisposition(
 
   // Both a receipt-backed Actual and a parsed basis are required to compare like with like.
   if (!calibration.sample) return { reason: calibration.reason };
+  if (
+    sumFixedProofMinutes([
+      ...record.testingGateItems,
+      ...record.midProofItems,
+    ]) > 0 ||
+    record.warnings.some((warning) =>
+      warning.includes("fixed proof estimate not parseable"),
+    )
+  ) {
+    return {
+      reason:
+        "fixed proof time cannot be separated from ordinary work in the receipt",
+    };
+  }
   if (!forecastBasis) return { reason: "missing countable forecast basis" };
 
   const countedAgentWorkUnits = countRecordAgentWorkUnits(record);
@@ -770,7 +749,10 @@ function readWorkUnitCalibrationSample(
  * Print the `calibration eligibility:`, `calibration exclusion:` and `calibration note:` lines that explain which finished milestones count.
  * Plans with no `complete` milestone print none of these, so early plans are not flooded with exclusions.
  */
-function renderCalibrationEligibility(records: PlanExportRecord[]): string[] {
+function renderCalibrationEligibility(
+  records: PlanExportRecord[],
+  invalidMeasured: ReadonlySet<string>,
+): string[] {
   const completed = records.filter(
     (record) => record.status.trim().toLowerCase() === "complete",
   );
@@ -786,7 +768,9 @@ function renderCalibrationEligibility(records: PlanExportRecord[]): string[] {
   }
   // A finished milestone gets a line only when a pool excludes it or its receipt displays as 0 min.
   for (const record of completed) {
-    const calibration = readCalibrationDisposition(record);
+    const calibration = invalidMeasured.has(record.sourceFile)
+      ? { reason: "measured Actual and receipt do not reconcile" }
+      : readCalibrationDisposition(record);
     // Failing the shared rules removes it from both pools, so the work-unit check is not run.
     if (!calibration.sample) {
       lines.push(
@@ -821,102 +805,6 @@ function collectWorkUnitCalibrationSamples(
     .filter(
       (sample): sample is WorkUnitCalibrationSample => sample !== undefined,
     );
-}
-
-/**
- * Rebuild the per-unit rates this plan's own history offered when a saved forecast was issued; the contextual forecast falls back to them.
- *
- * Only milestones whose closed timing ended before that moment count, with the same eligibility and rounding as `reforecast required:` advice.
- * Under the minimum sample count, the shipped cold-start rates apply instead.
- *
- * @param records - selected-folder records only; later outcomes cannot train this origin
- * @param target - frozen work count and registered percentile pair
- * @returns the unchanged selected-plan method, including its cold prior when sparse
- */
-export function selectedPlanForecastBasis(
-  records: PlanExportRecord[],
-  target: PlanForecastRecord,
-) {
-  // A milestone finished after the forecast was issued could not have informed it, so only earlier finishes count.
-  const finishedBeforeIssue = records.filter((record) => {
-    const ends =
-      record.timingReceipt?.segments
-        .filter((segment) => segment.state === "closed")
-        .map((segment) => segment.endEpochSeconds ?? Infinity) ?? [];
-    return (
-      ends.length > 0 && Math.max(...ends) * 1000 < Date.parse(target.issuedAt)
-    );
-  });
-  const samples = collectWorkUnitCalibrationSamples(finishedBeforeIssue);
-  // Enough eligible earlier receipts let this plan's own rates replace the cold-start default.
-  const hasLocalHistory = samples.length >= MINIMUM_CALIBRATION_SAMPLES;
-  const rates = hasLocalHistory
-    ? readLocalWorkUnitRates(samples, target.quantiles)
-    : {
-        // Shipped cold-start default. The goat-plan skill, its milestone reference and the CLI and skills docs state the same three rates as text,
-        // and nothing compares that text with this literal, so change them together.
-        lowMinutesPerUnit: 1,
-        likelyMinutesPerUnit: 2.5,
-        highMinutesPerUnit: 6,
-      };
-  return {
-    samples,
-    selection: hasLocalHistory
-      ? ("selected-plan" as const)
-      : ("cold-prior" as const),
-    basis: {
-      agentWorkUnits: target.items.length,
-      lowMinutesPerUnit: Number(rates.lowMinutesPerUnit.toFixed(2)),
-      likelyMinutesPerUnit: Number(rates.likelyMinutesPerUnit.toFixed(2)),
-      highMinutesPerUnit: Number(rates.highMinutesPerUnit.toFixed(2)),
-      source: hasLocalHistory
-        ? "selected-plan earlier measured receipts"
-        : "cold-start prior",
-    },
-  };
-}
-
-/**
- * Print the `history ...` lines showing which past milestones in this project feed each unfinished contextual forecast, and which were rejected.
- *
- * They explain selection only, apart from issued forecasts and selected-plan rates; every line passes through redaction before printing.
- *
- * @param records - selected-plan milestones; completed or non-contextual records emit no history advice
- * @param history - bounded same-project discovery, including failures that remain advisory
- * @returns readable redacted selection, provenance and exclusion lines without replacement numerical forecasts
- */
-export function renderForecastHistorySummary(
-  records: PlanExportRecord[],
-  history: PlanForecastHistory,
-): string[] {
-  const lines: string[] = [];
-  // Each open `contextual-v1` milestone gets its own history lines, in plan file order.
-  for (const record of records) {
-    // Finished milestones and those without the `contextual-v1` forecast method get no history lines.
-    if (
-      record.forecastContext?.method !== "contextual-v1" ||
-      record.status.trim().toLowerCase() === "complete"
-    )
-      continue;
-    const selected = selectPlanForecastHistory(history, record);
-    lines.push(
-      `history selection: ${record.sourceFile} - pool ${selected.selection}; ${selected.samples.length} matched samples; ${selected.intactCount} intact measurements before deduplication; ${selected.reason}`,
-    );
-    // One `history sample:` line per matched past milestone lets the author trace each rate to its saved forecast and hash.
-    for (const sample of selected.samples)
-      lines.push(
-        `history sample: ${record.sourceFile} <- ${sample.id}; forecast ${sample.forecastId}; sha256 ${sample.sha256}; registered ${sample.registeredAt}; completed ${sample.completedAt}; ${sample.measuredSeconds}s / ${sample.agentWorkUnits} units`,
-      );
-    // Each rejected candidate is named with its reason, so a missing sample is never silent.
-    for (const exclusion of selected.exclusions)
-      lines.push(
-        `history exclusion: ${record.sourceFile} <- ${exclusion.id} - ${exclusion.reason}`,
-      );
-    lines.push(
-      `history limitation: ${record.sourceFile} - selection checks provided registration consistency, not independent timestamp authenticity; issued forecasts remain unchanged`,
-    );
-  }
-  return lines.map((line) => scrubDurableText(line));
 }
 
 /** Middle value of a sorted ratio list, averaging the pair when the count is even. */
@@ -980,139 +868,12 @@ function readLocalWorkUnitRates(
 }
 
 /**
- * Decide whether a milestone's saved basis already gives the same low, likely and high minutes as the published local rates.
- * Comparing minutes rather than rates means a rate shift that leaves the range unchanged asks the author for nothing.
- */
-function basisMatchesLocalRates(
-  forecastBasis: PlanEffortForecastBasis,
-  localMinutesPerUnitRates: LocalWorkUnitRates,
-): boolean {
-  const recordedRange = deriveForecastRangeFromBasis(forecastBasis);
-  const localRange = deriveForecastRangeFromBasis({
-    ...forecastBasis,
-    ...localMinutesPerUnitRates,
-  });
-  return (
-    recordedRange.lowMinutes === localRange.lowMinutes &&
-    recordedRange.likelyMinutes === localRange.likelyMinutes &&
-    recordedRange.highMinutes === localRange.highMinutes
-  );
-}
-
-/** Lifecycle states where a fresh forecast can still guide remaining agent work. */
-const REFORECASTABLE_STATUSES = new Set([
-  "not-started",
-  "in-progress",
-  "testing-gate",
-]);
-
-/**
- * Print a `reforecast required:` line for each unfinished milestone whose saved basis no longer matches this plan's measured rates.
- * Example: three measured milestones finish faster than the cold-start rates assumed, so a not-started milestone is told the new rates to copy.
- *
- * @param records - plan milestones; completed and human-wait states are skipped
- * @param localMinutesPerUnitRates - receipt-derived rates; never empty after three samples
- * @returns one actionable line per stale milestone; empty means no reforecast is needed
- */
-function renderRequiredReforecasts(
-  records: PlanExportRecord[],
-  localMinutesPerUnitRates: LocalWorkUnitRates,
-): string[] {
-  // Review each milestone separately so the CLI names exactly where the user must edit.
-  return records.flatMap((milestoneRecord) => {
-    // Contextual advice owns its frozen origin and residual scope; legacy whole-work replacement would conflict with it.
-    if (milestoneRecord.forecastContext?.method === "contextual-v1") return [];
-    const forecastBasis = milestoneRecord.effort?.forecastBasis;
-    const milestoneStatus = milestoneRecord.status.trim().toLowerCase();
-
-    // Finished, blocked, abandoned, and basis-free milestones have no actionable unit forecast here.
-    if (!forecastBasis || !REFORECASTABLE_STATUSES.has(milestoneStatus)) {
-      return [];
-    }
-
-    const countedAgentWorkUnits = countRecordAgentWorkUnits(milestoneRecord);
-
-    // Count drift already has a strict error, so do not layer a misleading duration on top.
-    if (countedAgentWorkUnits !== forecastBasis.agentWorkUnits) return [];
-
-    const advised = readAdvisedLocalBasis(
-      forecastBasis,
-      localMinutesPerUnitRates,
-    );
-    // Copyable rates that preserve all three bounds require no new forecast.
-    if (basisMatchesLocalRates(forecastBasis, advised.basis)) return [];
-    return [
-      renderReforecastLine(
-        milestoneRecord.sourceFile,
-        countedAgentWorkUnits,
-        advised,
-      ),
-    ];
-  });
-}
-
-/** The rates an author can copy from local history, with the floor applied to the likely when one was needed. */
-interface AdvisedLocalBasis {
-  basis: PlanEffortForecastBasis;
-  floored: FlooredForecastBasis | undefined;
-}
-
-/**
- * Publish local rates at the precision authors copy, flooring the likely when whole-minute items cannot express it.
- *
- * @param forecastBasis - the milestone's saved basis, which supplies the unit count and source text
- * @param localMinutesPerUnitRates - receipt-derived rates before rounding
- * @returns the advised basis; `floored` is set when history ran under one minute per unit and its high rate could hold the floor
- */
-function readAdvisedLocalBasis(
-  forecastBasis: PlanEffortForecastBasis,
-  localMinutesPerUnitRates: LocalWorkUnitRates,
-): AdvisedLocalBasis {
-  const publishedBasis: PlanEffortForecastBasis = {
-    ...forecastBasis,
-    lowMinutesPerUnit: Number(
-      renderMinutesPerUnit(localMinutesPerUnitRates.lowMinutesPerUnit),
-    ),
-    likelyMinutesPerUnit: Number(
-      renderMinutesPerUnit(localMinutesPerUnitRates.likelyMinutesPerUnit),
-    ),
-    highMinutesPerUnit: Number(
-      renderMinutesPerUnit(localMinutesPerUnitRates.highMinutesPerUnit),
-    ),
-  };
-  const floored = floorUnallocatableLikely(
-    publishedBasis,
-    deriveForecastRangeFromBasis(publishedBasis).likelyMinutes,
-  );
-  return { basis: floored?.basis ?? publishedBasis, floored };
-}
-
-/**
- * Render the advice an author copies into a stale milestone.
- *
- * @param sourceFile - the milestone to edit
- * @param countedAgentWorkUnits - units on its checklist, already equal to its basis
- * @param advised - the rates to copy; a floored likely is named with the measured rate it replaced
- * @returns one `reforecast required:` line
- */
-function renderReforecastLine(
-  sourceFile: string,
-  countedAgentWorkUnits: number,
-  advised: AdvisedLocalBasis,
-): string {
-  const { basis, floored } = advised;
-  const range = deriveForecastRangeFromBasis(basis);
-  const floorNote = floored ? `; ${renderLikelyFloorNote(floored)}` : "";
-  return `reforecast required: ${sourceFile} - ${countedAgentWorkUnits} agent work units imply ${range.lowMinutes}-${range.highMinutes} agent-time minutes; likely ${range.likelyMinutes} from local evidence; use ${renderMinutesPerUnit(basis.lowMinutesPerUnit)}-${renderMinutesPerUnit(basis.likelyMinutesPerUnit)}-${renderMinutesPerUnit(basis.highMinutesPerUnit)} min/unit before implementation${floorNote}`;
-}
-
-/**
- * Print the `work-unit calibration:` line, one `work-unit sample:` line per eligible receipt, and any `reforecast required:` advice.
- * Below the minimum sample count it prints only the `uncalibrated` line and no reforecast advice.
+ * Print the `work-unit calibration:` line and one `work-unit sample:` line per eligible receipt.
+ * Below the minimum sample count it prints only the `uncalibrated` line.
  *
  * @param records - every milestone in the plan directory; empty yields uncalibrated
  * @param quantiles - selected historical percentiles; the median and rounding rules stay fixed
- * @returns unit evidence and advisories; these lines never mutate files or fail the check
+ * @returns unit evidence; these lines never mutate files or fail the check
  */
 function renderWorkUnitCalibrationSummary(
   records: PlanExportRecord[],
@@ -1120,7 +881,7 @@ function renderWorkUnitCalibrationSummary(
 ): string[] {
   const workUnitSamples = collectWorkUnitCalibrationSamples(records);
 
-  // Fewer than three receipts cannot replace the conservative cold-start prior.
+  // Below the sample threshold, report the count without estimating local rates.
   if (workUnitSamples.length < MINIMUM_CALIBRATION_SAMPLES) {
     return [
       `work-unit calibration: uncalibrated - ${workUnitSamples.length} of ${MINIMUM_CALIBRATION_SAMPLES} eligible measured samples with countable bases`,
@@ -1138,7 +899,6 @@ function renderWorkUnitCalibrationSummary(
       (workUnitSample) =>
         `work-unit sample: ${workUnitSample.sourceFile} ${renderMinutesPerUnit(workUnitSample.minutesPerUnit)} min/unit (${workUnitSample.measuredSeconds}s / ${workUnitSample.agentWorkUnits} units)`,
     ),
-    ...renderRequiredReforecasts(records, localMinutesPerUnitRates),
   ];
 }
 
@@ -1188,10 +948,108 @@ function collectReplaySamples(records: PlanExportRecord[]): {
 }
 
 /**
+ * Select the newest 40 earlier receipts, breaking completion ties by project-relative path.
+ * @param records - project milestones with reconciled timing evidence
+ * @param cutoffEpoch - exclusive issuance time in Unix seconds
+ * @returns ordered samples and the count eligible before the limit
+ */
+export function selectProjectRatePool(
+  records: PlanExportRecord[],
+  cutoffEpoch: number,
+) {
+  const earlier = collectReplaySamples(records).timed.filter(
+    (sample) => sample.completionEpoch < cutoffEpoch,
+  );
+  earlier.sort((left, right) => {
+    if (left.completionEpoch !== right.completionEpoch)
+      return right.completionEpoch - left.completionEpoch;
+    if (left.sourceFile === right.sourceFile) return 0;
+    return left.sourceFile < right.sourceFile ? -1 : 1;
+  });
+  return { samples: earlier.slice(0, 40), eligible: earlier.length };
+}
+
+/**
+ * Publish rates authors can copy into a new forecast basis.
+ * @param pool - eligible project history at issuance, or null for an external plan
+ * @param quantiles - configured percentiles for the low and high rates
+ * @param unstarted - unstarted milestones whose issued forecasts passed validation
+ * @returns the rate source and any changed budgets for the same unstarted scope
+ */
+export function renderAdvisedRates(
+  pool: ReturnType<typeof selectProjectRatePool> | null,
+  quantiles: ForecastBandQuantiles,
+  unstarted: PlanExportRecord[],
+): string[] {
+  const fallback = "advised rates: 0.50-2.50-6.00 min/unit - default; ";
+  if (!pool) return [fallback + "no owning project"];
+  if (pool.eligible < MINIMUM_CALIBRATION_SAMPLES) {
+    return [
+      fallback +
+        `${pool.eligible} of ${MINIMUM_CALIBRATION_SAMPLES} required eligible project samples`,
+    ];
+  }
+  const source = `newest ${pool.samples.length} of ${pool.eligible} eligible project samples`;
+  const rates = readLocalWorkUnitRates(pool.samples, quantiles);
+  const low = renderMinutesPerUnit(rates.lowMinutesPerUnit);
+  const median = renderMinutesPerUnit(rates.likelyMinutesPerUnit);
+  const high = renderMinutesPerUnit(rates.highMinutesPerUnit);
+  if (Number(low) === 0 || Number(high) < 1)
+    return [fallback + "unusable published band from " + source];
+  const floored = Number(median) < 1;
+  const likely = floored ? "1.00" : median;
+  const advice =
+    `advised rates: ${low}-${likely}-${high} min/unit - ${source}; p${quantiles[0]}/median/p${quantiles[1]}` +
+    (floored ? `; likely floored from ${median}` : "");
+  const published = {
+    lowMinutesPerUnit: Number(low),
+    likelyMinutesPerUnit: Number(likely),
+    highMinutesPerUnit: Number(high),
+  };
+  return [
+    advice,
+    ...unstarted.flatMap((record) => previewUnstartedBudget(record, published)),
+  ];
+}
+
+/** Price the issued checklist at today's published rates while preserving its fixed proof and original scoring baseline. */
+function previewUnstartedBudget(
+  record: PlanExportRecord,
+  rates: LocalWorkUnitRates,
+): string[] {
+  const effort = record.effort;
+  if (
+    !effort?.forecastBasis ||
+    !effort.forecastRange ||
+    effort.actual ||
+    record.timingReceipt
+  )
+    return [];
+  const fixedMinutes = sumFixedProofMinutes([
+    ...record.testingGateItems,
+    ...record.midProofItems,
+  ]);
+  const current = deriveForecastRangeFromBasis(
+    { ...effort.forecastBasis, ...rates },
+    fixedMinutes,
+  );
+  const issued = effort.forecastRange;
+  if (
+    current.lowMinutes === issued.lowMinutes &&
+    current.likelyMinutes === issued.likelyMinutes &&
+    current.highMinutes === issued.highMinutes
+  )
+    return [];
+  return [
+    `planning comparison: ${record.sourceFile} - ${current.likelyMinutes} min likely (${current.lowMinutes}-${current.highMinutes} min) at current project rates; issued ${effort.totalMinutes} min (${issued.lowMinutes}-${issued.highMinutes} min)`,
+  ];
+}
+
+/**
  * Score one past milestone against the band its earlier history would have given: `inside`, `below` or `above`.
  *
  * Replay predictions use the rounded low and high rates a planner could have copied at that time.
- * The likely is shown as measured, without the whole-minute floor that advice applies, because coverage reads only the band.
+ * Coverage uses the endpoints; the median is reported as measured.
  *
  * @param sample - the finished milestone being scored
  * @param prior - eligible samples that completed strictly earlier; the caller skips milestones with fewer than eight
@@ -1305,14 +1163,19 @@ function renderRuleCoverage(
  * Contract: this block is advisory-only; it never contributes errors, never changes a forecast, and leaves the judgement to the author.
  * Below three eligible samples the `calibration:` line says `uncalibrated`; coverage and plan-total lines still report the available cohort.
  *
- * @param records - every parsed milestone in the plan directory
+ * @param allRecords - every parsed milestone in the plan directory
  * @param quantiles - validated historical percentiles; omitted uses p10/p90 without changing the median
+ * @param invalidMeasured - measured claims the CLI could not reconcile with their receipts
  * @returns report lines; always at least the count line once the plan has milestones
  */
 export function renderCalibrationSummary(
-  records: PlanExportRecord[],
+  allRecords: PlanExportRecord[],
   quantiles: ForecastBandQuantiles = DEFAULT_FORECAST_BAND_QUANTILES,
+  invalidMeasured: ReadonlySet<string> = new Set(),
 ): string[] {
+  const records = allRecords.filter(
+    (record) => !invalidMeasured.has(record.sourceFile),
+  );
   const estimateComparisonSamples = collectCalibrationSamples(records);
   let estimateComparisonLines: string[];
 
@@ -1340,11 +1203,34 @@ export function renderCalibrationSummary(
   }
   return [
     ...estimateComparisonLines,
+    ...budgetAccuracyLines(allRecords, estimateComparisonSamples),
     renderBandCoverageSummary(records),
-    renderPlanTotalSummary(estimateComparisonSamples),
-    ...renderUnitGrowthSummary(records),
+    renderPlanTotalSummary(estimateComparisonSamples) +
+      renderUnmeasuredTimingSuffix(records),
+    ...renderUnitGrowthSummary(allRecords),
     ...renderWorkUnitCalibrationSummary(records, quantiles),
     ...renderRuleCoverage(records, quantiles),
-    ...renderCalibrationEligibility(records),
+    ...renderCalibrationEligibility(allRecords, invalidMeasured),
+  ];
+}
+
+/** Score only reconciled outcomes, count every completed estimate in coverage, and compare raw seconds before rounding for display. */
+function budgetAccuracyLines(
+  records: PlanExportRecord[],
+  samples: CalibrationSample[],
+): string[] {
+  const completed = records.filter(
+    (r) => r.status.trim().toLowerCase() === "complete" && r.effort,
+  ).length;
+  if (!completed) return [];
+  const label = `budget accuracy: ${samples.length} measured of ${completed} completed with estimates`;
+  if (!samples.length) return [`${label}; no measured comparison`];
+  const errors = samples.map(
+    (s) => s.measuredSeconds - s.estimatedMinutes * 60,
+  );
+  const absolute = errors.map(Math.abs).sort((a, b) => a - b);
+  const over = errors.filter((seconds) => seconds > 0).length;
+  return [
+    `${label}; median absolute miss ${(medianRatio(absolute) / 60).toFixed(2)} min; ${over} over budget`,
   ];
 }

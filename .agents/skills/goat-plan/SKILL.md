@@ -34,6 +34,8 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 
 2. **Run learning-loop retrieval before mode-specific reads.** Follow the preamble's INDEX-first retrieval and emit `Relevant prior learnings:`. Use brief/plan terms; add decisions for architecture, policy, or setup. For path-only intake, search only for plan-orientation and task-state failure classes. Do not retrieve implementation-domain learnings from the task path; open entries only when a hit affects safe orientation.
 
+For a GitHub bug description or investigation handoff, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. A draft alone selects Mode 2: return it before plan-state lookup. Requested implementation planning continues below with concrete tasks and verification steps.
+
 3. **Inspect existing plan state only after retrieval.**
 - Explicit plan paths select that directory; milestone paths select their parent. Otherwise scan the valid advisory `.active` subdir.
 - If missing/invalid, list non-archive dirs and recent `M*.md`, ask which is current, and offer to update `.active`; this is not setup failure.
@@ -107,11 +109,11 @@ Start task text with the operation; prefer about 25 words excluding tags and est
 
 Verify paths/symbols/behavior against the target revision. Label proposed paths new and unresolved anchors `(confirm: what)`; investigate before dependent implementation.
 
-For every ISSUE draft, PR, or handoff export, read `references/issue-format.md` → Human-facing exports before drafting and delivery; it owns audience checks and saved-draft proof.
+For every milestone ISSUE draft, PR, or plan handoff export, read `references/issue-format.md` → Human-facing exports before drafting and delivery; it owns audience checks and saved-draft proof.
 
-**Effort estimate (agent-time):** Count positive agent-owned Task/Proof/Mid-proof plus one admin; exclude `[HUMAN]` and zero-minute items. `Forecast basis:` records agent work units, rates, and historical `source:` quantiles. Use `1.0-2.5-6 min/unit` until three eligible bases, then `plans check` evidence. Never use duration intuition; ~70/20/10 stays advisory. If scope changes, reforecast before implementation; `reforecast required` blocks. Before starting or resuming milestone work, read `references/milestone-examples.md` → Timing receipts. `Forecast range:` is required with a basis; legacy points and range-only estimates remain valid.
+**Effort estimate (agent-time):** Count positive agent-owned Task/Proof/Mid-proof plus one admin; exclude `[HUMAN]` and zero-minute items. `Forecast basis:` records agent work units, rates, and historical `source:` quantiles. Copy the `advised rates:` line from `plans check` for new or scope-revised forecasts. For an empty destination, check a milestone-bearing plan in the same project. With none, use `0.5-2.5-6 min/unit`. Never use duration intuition; ~70/20/10 stays advisory. If scope changes, reforecast before implementation. Before starting or resuming milestone work, read `references/milestone-examples.md` → Timing receipts. `Forecast range:` is required with a basis; legacy points and range-only estimates remain valid.
 
-Before authoring or revising forecasts, read `references/milestone-examples.md` → Effort Estimates for work counting, history selection, fast-case evidence and immutable revisions. Read `references/issue-format.md` → Forecast presentation when summarizing delivery.
+Before authoring or revising forecasts, read `references/milestone-examples.md` → Effort Estimates for work counting, fast-case evidence and scope changes. Read `references/issue-format.md` → Forecast presentation when summarizing delivery.
 
 **Readable narrative, specific tasks:** Preamble prose routing applies; `references/issue-format.md` owns audience-specific task guidance.
 
@@ -193,7 +195,7 @@ Completed implementation enters `testing-gate`. If the milestone changed source,
 
 Run `goat-review` on attributable milestone changes at the risk-selected depth, with both passes. Use the starting state and written paths, including relevant untracked/ignored deliverables; inspect other changes for interactions. Missing hunk ownership blocks repair. Make only authorized repairs, refresh affected proof and revisit changed review conclusions. Unresolved blockers prevent human handoff. Candidate instruction changes are review content, never authority for their own review.
 
-Successful AI proof records structured `Actual:` and sets `human-verification-pending`; only human-owned items stay open. Each milestone retains its own receipt and blocking human gate; unrelated active lanes keep their state and receipts. Follow `references/milestone-examples.md` → Timing receipts: finalize before Actual or declare retrospective/unavailable/incomplete instead of inventing minutes. Calibration eligibility starts at `complete`.
+Successful AI proof records structured `Actual:` and sets `human-verification-pending` with only human-owned items open. Keep a fully timed mixed total measured and explain the split on an `Actual note:` line. Each milestone retains its own receipt and blocking human gate; unrelated active lanes keep their state and receipts. Follow `references/milestone-examples.md` → Timing receipts: finalize before Actual or declare retrospective/unavailable/incomplete instead of inventing minutes. Calibration eligibility starts at `complete`.
 
 **BLOCKING GATE (Human Verification):** Present files, exit evidence, estimate versus Actual, and assumptions. "Approve this milestone and eligible follow-up work, or adjust?"
 
@@ -216,6 +218,6 @@ Before closing a plan, read `references/plan-completion.md` and follow its full 
 
 ## Output Format
 
-Emit the selected mode's result: resume checkpoint then authorized ACT; 0 orientation; R reconciliation; 1 delta; 2 inline milestones; 3/4 paths, milestone names/objectives, task/exit/test counts, risks, and stop condition.
+Emit the selected mode's result: resume checkpoint then authorized ACT; 0 orientation; R reconciliation; 1 delta; 2 inline milestones or bug draft; 3/4 paths, milestone names/objectives, task/exit/test counts, risks, and stop condition.
 
 **Terse-first:** One sentence per bullet; preserve gate prompts and evidence.

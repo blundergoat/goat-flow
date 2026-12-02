@@ -23,73 +23,6 @@ import {
   type PlanExportEffort,
 } from "./plans-effort.js";
 import type { PlanExportRecord } from "./plans-export.js";
-import type { PlanForecastContext } from "./plans-forecast-context.js";
-
-/**
- * Decode a saved JSON section before scrubbing so escaped credential text cannot survive in a portable forecast record.
- * Preserve the author's original formatting when decoded values need no redaction; malformed JSON receives the readable-text scrubbing fallback.
- */
-function redactForecastRecordSection(section: string): string {
-  const fence = section.match(
-    /^(`{3,}|~{3,})json[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/u,
-  );
-  // An incomplete pasted section remains available for repair through the existing readable-text redaction boundary.
-  if (!fence) return scrubDurableText(section);
-  try {
-    const parsed: unknown = JSON.parse(fence[2] ?? "");
-    const normalized = JSON.stringify(parsed, null, 2);
-    const redacted = scrubDurableText(
-      JSON.stringify(
-        parsed,
-        (_key, field: unknown) =>
-          typeof field === "string" ? scrubDurableText(field) : field,
-        2,
-      ),
-    );
-    // Re-emit decoded JSON only when scrubbing changed a value; otherwise preserve the author's source representation.
-    if (redacted === normalized) return scrubDurableText(section);
-    return `${fence[1]}json\n${redacted}\n${fence[1]}`;
-  } catch {
-    // A pasted record with a missing comma cannot be decoded; keep its repair context and scrub recognizable text patterns.
-    return scrubDurableText(section);
-  }
-}
-
-/**
- * Scrub strings in parsed forecast records and rejected raw text before the author previews or shares an export.
- */
-function redactForecastContext(
-  context: PlanForecastContext,
-): PlanForecastContext {
-  const serialized = JSON.stringify(context, (_key, field: unknown) =>
-    typeof field === "string" ? scrubDurableText(field) : field,
-  );
-  const redacted = JSON.parse(serialized) as PlanForecastContext; // -- rationale: string-to-string scrubbing preserves the parsed JSON shape and numbers.
-  return {
-    ...redacted,
-    recordSections: context.recordSections.map(redactForecastRecordSection),
-  };
-}
-
-/**
- * Keep authored forecast sections in Markdown even when invalid; method declarations render separately in the header.
- */
-function renderForecastContext(
-  context: PlanForecastContext | undefined,
-): string[] {
-  // Older plans have no forecast history section to add to their Markdown export.
-  if (!context) return [];
-  return [
-    ...context.recordSections.flatMap((section) => [
-      "",
-      "## Forecast records",
-      "",
-      section,
-      "",
-    ]),
-  ];
-}
-
 /**
  * Scrub the optional explanations nested inside effort metadata before a preview or file export.
  * Numeric estimates stay unchanged, while absent Actuals or forecast bands remain absent for users.
@@ -192,9 +125,6 @@ export function redactPlanExportRecord(
     ...(record.effort && {
       effort: redactExportEffort(record.effort),
     }),
-    ...(record.forecastContext && {
-      forecastContext: redactForecastContext(record.forecastContext),
-    }),
   };
 }
 
@@ -256,15 +186,11 @@ export function renderPlanExportMarkdown(record: PlanExportRecord): string {
       ? []
       : [record.lane === "" ? "**Lane:**" : `**Lane:** ${record.lane}`]),
     ...renderEffortMetadata(record),
-    ...(record.forecastContext?.declaredMethods.map(
-      (method) => `**Forecast method:** ${method}`,
-    ) ?? []),
     `**Objective:** ${providedOrMissing(record.objective, missingText)}`,
     "",
     ...(record.timingReceiptMarkdown
       ? ["## Timing Receipt", "", record.timingReceiptMarkdown, ""]
       : []),
-    ...renderForecastContext(record.forecastContext),
     "## Scope",
     "",
     providedOrMissing(record.scopeMarkdown, missingText),

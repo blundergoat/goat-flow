@@ -12,6 +12,7 @@ Copyable hook scripts and agent-config templates for the GOAT Flow enforcement l
 | `deny-dangerous.mjs` | PreToolUse | Default on | Blocks destructive shell commands and direct secret-path access |
 | `deny-git-mutations.mjs` | PreToolUse | Default on | Blocks Git commits, publication, remote lock changes, destructive Git operations, and GitHub writes; permits GitHub reads and issue/PR comments |
 | `policy-*.mjs`, `deny-dangerous/` | Shared policy runtime | Required with either policy hook | `policy-*.mjs` parse and evaluate commands; the `deny-dangerous/` modules hold the policy rules, and `corpus.json` backs both self-tests |
+| `milestone-timing.mjs` | PreToolUse | Default off | Reminds an explicitly bound Codex or Claude session to start a missing or paused milestone clock before its first eligible work tool |
 | `gruff-code-quality.mjs` | PostToolUse | Optional | Checks each edited source file with its nearest package config and returns attributable line, symbol, file, and project findings through a bounded provider result |
 | `post-turn-safety.mjs` | Stop | Default for supported Stop agents | Scans changed text content for built-in safety hazards such as obvious secrets, private keys, credential assignments, and merge conflict markers |
 
@@ -26,6 +27,8 @@ GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `den
 | Universal post-turn safety | Registered Stop with `post-turn-safety.mjs`; host-specific delivery is recorded below | Registered Stop; host-specific delivery is recorded below | Disabled because execution was not captured past the hook trust gate | Disabled because `agentStop` delivery and a Goat Flow registration adapter are unverified |
 | Permission deny list | `.claude/settings.json` deny patterns | Filesystem permission profile in `.codex/config.toml`; command denies in the policy hooks | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed |
 | Config format | JSON | TOML + JSON | JSON | JSON |
+
+The packaged timing reminder delivered a selected milestone filename in Codex CLI 0.173.0 (`codex exec`) and Claude Code 2.1.333 (`claude -p`) on WSL2. Both hosts read the allowed fixture, honored a separate pre-tool denial and completed the turn.
 
 ### Windows and WSL delivery captures
 

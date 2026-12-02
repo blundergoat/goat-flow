@@ -414,7 +414,7 @@ export function parseHookScenarioArg(
   // Verification must not choose a proof group the user did not explicitly request.
   if (scenarioArg === undefined) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -424,11 +424,12 @@ export function parseHookScenarioArg(
     scenarioArg !== "deny-hook" &&
     scenarioArg !== "git-mutations-hook" &&
     scenarioArg !== "post-turn-hook" &&
+    scenarioArg !== "timing-hook" &&
     scenarioArg !== "gruff-hook" &&
     scenarioArg !== "all"
   ) {
     throw new CLIError(
-      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
+      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -474,11 +475,26 @@ function parsePlansTimePositionals(
   plansTimeAction: PlansTimeAction;
   projectPath: string;
 } {
-  if (action !== "start" && action !== "stop" && action !== "status") {
+  const validActions: readonly string[] = [
+    "start",
+    "stop",
+    "status",
+    "select",
+    "release",
+  ];
+  if (!action || !validActions.includes(action))
     throw new CLIError(
-      'plans time requires action "start", "stop", or "status".',
+      'plans time requires action "start", "stop", or "status", or an explicit "select" or "release".',
       2,
     );
+  if (action === "release") {
+    if (extraPositionals.length)
+      throw new CLIError("plans time release accepts one checkout path.", 2);
+    return {
+      plansSubcommand: "time",
+      plansTimeAction: action,
+      projectPath: resolve(milestonePath ?? "."),
+    };
   }
   if (!milestonePath || extraPositionals.length > 0) {
     throw new CLIError(
@@ -488,7 +504,7 @@ function parsePlansTimePositionals(
   }
   return {
     plansSubcommand: "time",
-    plansTimeAction: action,
+    plansTimeAction: action as PlansTimeAction,
     projectPath: resolve(milestonePath),
   };
 }

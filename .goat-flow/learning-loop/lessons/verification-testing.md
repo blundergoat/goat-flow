@@ -103,7 +103,7 @@ Related evidence moved intact to [platform-verification.md](platform-verificatio
 **Severity:** CORRECTNESS
 **Incident count:** 2 | **Latest occurrence:** 2026-10-01
 
-**Prevention:** Hash the file buffer before decoding. Malformed UTF-8 changed the hash in `src/cli/plans-forecast-history.ts` (search: `readHistoryPlan`); the raw-buffer correction passed the same reproduction. `test/unit/plans-check-history.test.ts` (search: `Buffer.from([0xff])`) preserves that case.
+**Prevention:** Hash the file buffer before decoding. Malformed UTF-8 changed the hash in readHistoryPlan in src/cli/plans-forecast-history.ts; the raw-buffer correction passed the same reproduction. At Git revision 64389d44, test/unit/plans-check-history.test.ts preserved that case with a Buffer.from([0xff]) input; both files were removed with contextual forecasting.
 
 **Recurrence 2026-10-01:** The change rejected a raw hash after decoding `0xff`. `test/integration/quality-history-diff.test.ts` (search: `hashes original evidence bytes`) failed before correction. `src/cli/project-file.ts` (search: `readProjectFileBytes`) supplies guarded bytes to `src/cli/quality/fix-references.ts` (search: `function sha256`); Git output also stays raw until hashed.
 

@@ -1,6 +1,6 @@
 ---
 category: milestone-estimates
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 **Scope:** Milestone effort estimates - counting work units instead of writing durations, phase totals that must derive from their breakdowns, and task sections that hold only estimated work the parser can read. Milestone state and gates are [milestone-accounting.md](milestone-accounting.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md).
@@ -18,11 +18,11 @@ last_reviewed: 2026-11-30
 1. Count positive agent-owned Task, Proof, Mid-proof, and admin entries before writing any minute figure; exclude `[HUMAN]` and zero-minute items. The headline is the result, never the input.
 2. Treat any estimate expressed first as hours as unvalidated; decomposing a duration into categories does not convert it into agent-time.
 3. Record `<units> agent work units; <low>-<likely>-<high> min/unit low-likely-high; source: <evidence>` in `Forecast basis:`; derive low by flooring (minimum one), likely by rounding, high by ceiling.
-4. Below three matching completed measured bases, use the conservative cold-start prior; at three or more, use the observed low, median, and high minutes per unit reported by `plans check`. Do not carry an inflated plan's estimates into calibration.
-5. Recount and reforecast before implementation whenever scope changes or the CLI prints `reforecast required`, preserving the original estimate. Derive an ISSUE task's likely minutes from its milestone forecasts, never the reverse.
+4. For a new forecast or an approved scope change, copy the `advised rates:` and source from `plans check`. The checker draws on up to 40 measured project receipts, reports any whole-minute floor and supplies the default when usable history is insufficient. Before writing the first milestone in a plan, check an existing plan in the same project or use the default if none exists. During M29 review an empty plan returned exit 2 before it could print advice. `src/cli/plans-export.ts` (search: `No M*.md milestone files found`) owns that input check.
+5. Recount and reforecast before implementation whenever scope changes, preserving the original estimate. Derive an ISSUE task's likely minutes from its milestone forecasts, never the reverse.
 6. At activation after prerequisite handoff, classify each unit as fresh, inherited complete, or reconciliation-only; forecast the residual agent work and keep the cold estimate separately.
 
-Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgentWorkUnits`) owns the unit definition and range math; `src/cli/plans-check-summary.ts` (search: `function renderRequiredReforecasts`) turns three receipt-backed bases into a visible next action; `workflow/skills/goat-plan/SKILL.md` (search: `Effort estimate (agent-time)`) makes that action block implementation.
+Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgentWorkUnits`) owns the unit definition and (search: `function deriveForecastRangeFromBasis`) the range math; `src/cli/plans-check-summary.ts` (search: `function renderAdvisedRates`) owns the published rates and current fallback. At Git revision 64389d44, function renderRequiredReforecasts in src/cli/plans-check-summary.ts turned three receipt-backed bases into a visible `reforecast required` action that the SKILL.md "Effort estimate (agent-time)" text made block implementation; that rate-drift advice was retired with contextual forecasting.
 
 **What happened:** Two plans authored days apart under the same guidance calibrated in opposite directions. goat-debug-improve budgeted 715 minutes; its two receipt-backed milestones measured 273s and 1043s (0.05x and 0.13x), and its three earlier milestones show the same shape (180/190/120 minutes estimated against 15/10/4 reported). effort-estimation-timing measured 1.54x, 1.13x, and 0.79x, every milestone inside its declared range.
 

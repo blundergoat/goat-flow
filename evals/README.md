@@ -16,7 +16,7 @@ Use the case ID for the behavior you want to check.
 |---|---|
 | Critique and planning intake | `critique-handback`, `intake-question-shape`, `existing-plan-check`, `interview-routing` |
 | Existing tests | `qa-analysis-only`, `qa-required-failure` |
-| Diagnosis and milestone gates | `debug-rounding-gate`, `plan-blocked-milestone` |
+| Diagnosis and milestone gates | `debug-rounding-gate`, `plan-blocked-milestone`, `plan-timing-closeout` |
 | Staged review and comment citations | `review-staged-authority`, `clarity-cited-comment` |
 | Trusted security policy | `security-trusted-policy` |
 

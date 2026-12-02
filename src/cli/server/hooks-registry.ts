@@ -244,6 +244,33 @@ const HOOKS: HookSpec[] = [
     },
   },
   {
+    id: "milestone-timing",
+    displayName: "milestone timing",
+    description:
+      "Remind a bound session to start its missing or paused milestone clock before work.",
+    event: "PreToolUse",
+    matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+    scriptFiles: [
+      ...NATIVE_LAUNCH_RUNTIME_FILES,
+      "milestone-timing.mjs",
+      "milestone-timing-state.mjs",
+    ],
+    primaryScript: "milestone-timing.mjs",
+    togglable: true,
+    defaultEnabled: false,
+    requiresConfirmDialog: false,
+    deliveryContract: {
+      resultProtocol: "legacy",
+      adapterVersion: "1",
+      launcherDeadlineMs: 5000,
+    },
+    unsupportedAgents: {
+      antigravity:
+        "Antigravity pre-tool timing delivery has not been qualified.",
+      copilot: "Copilot pre-tool timing delivery has not been qualified.",
+    },
+  },
+  {
     id: "gruff-code-quality",
     displayName: "gruff code quality",
     description:

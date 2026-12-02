@@ -31,6 +31,7 @@ const HEALTHY_STANDALONE_PLAYBOOK_FILENAMES = [
   "browser-use.md",
   "changelog.md",
   "code-comments.md",
+  "github-bug-issues.md",
   "gruff-code-quality.md",
   "hook-policy-testing.md",
   "naming-and-placement.md",

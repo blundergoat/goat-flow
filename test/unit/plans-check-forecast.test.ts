@@ -6,10 +6,17 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
+import { projectRatePoolAt } from "../../src/cli/plans-check.js";
 import { CLIError } from "../../src/cli/cli-error.js";
 import {
   interpolatedQuantile,
@@ -28,6 +35,162 @@ import {
   eligibleWorkUnitSampleBody,
   receiptStamp,
 } from "./plans-check.helpers.js";
+
+describe("plans check: project rate advice", () => {
+  /** Two complete clocks, one missed intake and one contradicted claim exercise the printed coverage denominator. */
+  it("compares recorded time with the issued budget and scores only reconciled totals", () => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-issued-budget-"));
+    try {
+      const plan = writeCheckPlan(root, {
+        "M01-fast.md": eligibleSampleBody(300),
+        "M02-over.md": eligibleSampleBody(601, "M02"),
+        "M03-partial.md": eligibleSampleBody(650, "M03").replace(
+          /^Actual:.*$/mu,
+          "Actual: unavailable: initial intake was untimed",
+        ),
+        "M04-invalid.md": eligibleSampleBody(900, "M04").replace(
+          "receipt 900 recorded-unpaused seconds",
+          "receipt 1 recorded-unpaused seconds",
+        ),
+      });
+      const { stdout } = runPlansCheck(plan);
+      assert.match(
+        stdout,
+        /M03-partial\.md:.*10m 50s recorded \/ 10m estimated.*actual: unavailable - initial intake was untimed/u,
+      );
+      assert.match(
+        stdout,
+        /budget accuracy: 2 measured of 4 completed with estimates; median absolute miss 2\.51 min; 1 over budget/u,
+      );
+      assert.doesNotMatch(stdout, /calibration sample: M04-invalid/u);
+      assert.match(
+        stdout,
+        /M04-invalid\.md:.*actual: measured claim failed validation/u,
+      );
+      assert.match(
+        stdout,
+        /calibration exclusion: M04-invalid\.md - both pools: measured Actual and receipt do not reconcile/u,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("uses sibling and archived history, floors the likely, and preserves the issued basis", () => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-project-rates-"));
+    try {
+      const plans = join(root, ".goat-flow", "plans");
+      const unstarted = estimatedMilestoneBody(
+        "Effort estimate: ~14 min agent-time (3 product / 8 proof / 3 other)",
+        ["- [ ] Build the thing (est: 3 min product)"],
+        {
+          title: "M02: Upcoming work",
+          forecastBasisLine:
+            "Forecast basis: 2 agent work units; 0.5-3-10 min/unit low-likely-high; source: issued rates",
+          forecastRangeLine:
+            "Forecast range: 9-28 agent-time minutes on one recorded-unpaused milestone timeline; likely 14",
+          testingGateLines: [
+            "- [ ] [FIXED] Run the timed check (est: 8 min proof)",
+          ],
+          planAdminOverhead: "3 min other",
+        },
+      );
+      const selected = writeCheckPlan(plans, {
+        "M01-sample.md": eligibleWorkUnitSampleBody(90),
+        "M02-upcoming.md": unstarted,
+      });
+      const file = join(selected, "M01-sample.md");
+      const issued = readFileSync(file, "utf8");
+      writeCheckPlan(join(plans, "_done", "prior"), {
+        "M01-sample.md": eligibleWorkUnitSampleBody(144),
+        "M02-sample.md": eligibleWorkUnitSampleBody(360, "M02"),
+      });
+      const external = writeCheckPlan(join(root, "outside"), {
+        "M01-sample.md": eligibleWorkUnitSampleBody(1800),
+      });
+      symlinkSync(external, join(plans, "_done", "external-link"), "junction");
+      const result = runPlansCheck(selected);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(
+        result.stdout
+          .split("\n")
+          .filter((line) => line.startsWith("advised rates:")),
+        [
+          "advised rates: 0.56-1.00-1.76 min/unit - newest 3 of 3 eligible project samples; p10/median/p90; likely floored from 0.80",
+        ],
+      );
+      assert.equal(readFileSync(file, "utf8"), issued);
+      assert.deepEqual(
+        result.stdout
+          .split("\n")
+          .filter((line) => line.startsWith("planning comparison:")),
+        [
+          "planning comparison: M02-upcoming.md - 10 min likely (9-12 min) at current project rates; issued 14 min (9-28 min)",
+        ],
+      );
+      assert.equal(
+        readFileSync(join(selected, "M02-upcoming.md"), "utf8"),
+        unstarted,
+      );
+      assert.match(
+        runPlansCheck(external).stdout,
+        /advised rates: 0\.50-2\.50-6\.00 min\/unit - default; no owning project/u,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("uses only earlier completions and breaks ties by file path at the fortieth place", () => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-rate-cutoff-"));
+    try {
+      const files: Record<string, string> = {};
+      const expected: string[] = [];
+      for (let index = 1; index <= 41; index++) {
+        const id = "M" + String(index).padStart(2, "0");
+        const filename = id + "-tied.md";
+        files[filename] = eligibleWorkUnitSampleBody(90, id);
+        expected.push("plan/" + filename);
+      }
+      files["M42-cutoff.md"] = eligibleWorkUnitSampleBody(100, "M42");
+      files["M43-after.md"] = eligibleWorkUnitSampleBody(101, "M43");
+      writeCheckPlan(join(root, ".goat-flow", "plans"), files);
+      const pool = projectRatePoolAt(root, 200);
+      assert.ok(pool);
+      assert.equal(pool.eligible, 41);
+      assert.deepEqual(
+        pool.samples.map((sample) => sample.sourceFile),
+        expected.slice(0, 40),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back for thin history and a historical band too fast for whole-minute estimates", () => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-rate-fallback-"));
+    try {
+      const plans = join(root, ".goat-flow", "plans");
+      const selected = writeCheckPlan(plans, {
+        "M01-sample.md": eligibleWorkUnitSampleBody(60),
+      });
+      assert.match(
+        runPlansCheck(selected).stdout,
+        /advised rates: 0\.50-2\.50-6\.00 min\/unit - default; 1 of 3 required eligible project samples/u,
+      );
+      writeCheckPlan(join(plans, "_done"), {
+        "M01-sample.md": eligibleWorkUnitSampleBody(90),
+        "M02-sample.md": eligibleWorkUnitSampleBody(100, "M02"),
+      });
+      assert.match(
+        runPlansCheck(selected).stdout,
+        /advised rates: 0\.50-2\.50-6\.00 min\/unit - default; unusable published band from newest 3 of 3 eligible project samples/u,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("plans check: configured forecast bands", () => {
   it("rejects malformed percentile flags and flags outside the check route", () => {
@@ -411,7 +574,8 @@ describe("plans check: historical forecast diagnostics", () => {
       },
       coverage:
         "band coverage: 1 of 1 inside (100.0%) - 0 below, 0 above; median width 10.00x",
-      total: "plan total: 15.02/20 = 0.75x over 2 measured",
+      total:
+        "plan total: 15.02/20 = 0.75x over 2 measured; 600.00 recorded min in 1 unmeasured milestone",
     },
     {
       name: "reports unavailable diagnostics when no milestone is scoreable",
@@ -433,6 +597,43 @@ describe("plans check: historical forecast diagnostics", () => {
         "band coverage: 1 of 1 inside (100.0%) - 0 below, 0 above; median width unbounded",
       total: "plan total: 5.00/10 = 0.50x over 1 measured",
     },
+    {
+      name: "counts closed time in a discarded receipt even without measured milestones",
+      files: {
+        "M01-partial.md": eligibleSampleBody(91, "M01")
+          .replace(
+            /^Actual:.*$/mu,
+            "Actual: incomplete: discarded an interrupted span",
+          )
+          .replace(
+            "**Receipt state:** finalized",
+            "**Receipt state:** incomplete",
+          )
+          .replace(
+            /^\*\*(?:Recorded seconds|Allocated minutes):\*\*.*\n/gmu,
+            "",
+          )
+          .replace(
+            "## Scope",
+            `| M01-S02 | proof | ${receiptStamp(200)} | _ | _ | discarded ${receiptStamp(400)} |\n\n## Scope`,
+          )
+          .replace("| 91 | closed |\n\n", "| 91 | closed |\n"),
+        "M02-pending.md": eligibleSampleBody(
+          180,
+          "M02",
+          "human-verification-pending",
+        )
+          .replace(
+            /^Actual:.*$/mu,
+            "Actual: unavailable: split could not be determined",
+          )
+          .replace("Depends on: none", "Depends on: M01"),
+      },
+      coverage:
+        "band coverage: 0 of 0 inside (n/a) - 0 below, 0 above; median width n/a",
+      total:
+        "plan total: unavailable over 0 measured; 1.52 recorded min in 1 unmeasured milestone",
+    },
   ];
 
   for (const testCase of cases) {
@@ -443,7 +644,13 @@ describe("plans check: historical forecast diagnostics", () => {
         const result = runPlansCheck(plan, "--strict");
         assert.equal(result.status, 0, result.stdout + result.stderr);
         assert.ok(result.stdout.includes(testCase.coverage), result.stdout);
-        assert.ok(result.stdout.includes(testCase.total), result.stdout);
+        assert.equal(
+          result.stdout
+            .split("\n")
+            .find((line) => line.startsWith("plan total:")),
+          testCase.total,
+          result.stdout,
+        );
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
@@ -451,46 +658,7 @@ describe("plans check: historical forecast diagnostics", () => {
   }
 });
 
-describe("plans check: quantile-based reforecasting", () => {
-  /**
-   * Three short receipts must clamp advice to one minute while the authored plan stays valid.
-   * Writes temporary plan files, runs the CLI, then removes the fixtures.
-   */
-  it("keeps the one-minute clamp for sub-minute quantile forecasts", () => {
-    const root = mkdtempSync(join(tmpdir(), "goat-flow-quantile-clamp-"));
-    const plan = writeCheckPlan(root, {
-      "M01-fast.md": eligibleWorkUnitSampleBody(18),
-      "M02-middle.md": eligibleWorkUnitSampleBody(36, "M02"),
-      "M03-slow.md": eligibleWorkUnitSampleBody(54, "M03"),
-      "M04-future.md": estimatedMilestoneBody(
-        "Effort estimate: ~9 min agent-time (3 product / 3 proof / 3 other)",
-        ["- [ ] Build the result (est: 3 min product)"],
-        {
-          title: "M04: Future milestone",
-          dependsOn: "M01, M02, M03",
-          forecastBasisLine:
-            "Forecast basis: 3 agent work units; 0.5-3-10 min/unit low-likely-high; source: recorded fixture basis",
-          forecastRangeLine:
-            "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 9; recorded fixture range",
-          planAdminOverhead: "3 min other",
-          testingGateLines: ["- [ ] Prove the result (est: 3 min proof)"],
-        },
-      ),
-    });
-    try {
-      const result = runPlansCheck(plan, "--strict");
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.ok(
-        result.stdout.includes(
-          "3 agent work units imply 1-1 agent-time minutes; likely 1 from local evidence; use 0.12-0.20-0.28 min/unit",
-        ),
-        result.stdout,
-      );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
+describe("plans check: quantile interpolation", () => {
   const quantileCases = [
     { name: "empty sample", values: [], p: 0.9, expected: 0 },
     { name: "single sample", values: [7], p: 0.1, expected: 7 },
@@ -521,91 +689,6 @@ describe("plans check: quantile-based reforecasting", () => {
         interpolatedQuantile(testCase.values, testCase.p),
         testCase.expected,
       );
-    });
-  }
-
-  const cases = [
-    {
-      name: "suppresses changed rates when all published derived bounds agree",
-      rates: "2.01-3.01-3.99",
-      low: 6,
-      high: 12,
-      likely: 9,
-      product: 3,
-      requiresReforecast: false,
-    },
-    {
-      name: "reports a changed derived lower bound",
-      rates: "1.99-3.01-3.99",
-      low: 5,
-      high: 12,
-      likely: 9,
-      product: 3,
-      requiresReforecast: true,
-    },
-    {
-      name: "reports a changed derived likely value",
-      rates: "2.01-3.20-3.99",
-      low: 6,
-      high: 12,
-      likely: 10,
-      product: 4,
-      requiresReforecast: true,
-    },
-    {
-      name: "reports a changed derived upper bound",
-      rates: "2.01-3.01-4.01",
-      low: 6,
-      high: 13,
-      likely: 9,
-      product: 3,
-      requiresReforecast: true,
-    },
-  ];
-
-  for (const testCase of cases) {
-    it(testCase.name, () => {
-      const root = mkdtempSync(join(tmpdir(), "goat-flow-derived-reforecast-"));
-      // Raw quantiles exceed 2 and 4 slightly; copied rates must still derive 6-12.
-      const plan = writeCheckPlan(root, {
-        "M01-fast.md": eligibleWorkUnitSampleBody(315),
-        "M02-middle.md": eligibleWorkUnitSampleBody(543, "M02"),
-        "M03-slow.md": eligibleWorkUnitSampleBody(765, "M03"),
-        "M04-future.md": estimatedMilestoneBody(
-          `Effort estimate: ~${testCase.likely} min agent-time (${testCase.product} product / 3 proof / 3 other)`,
-          [`- [ ] Build the result (est: ${testCase.product} min product)`],
-          {
-            title: "M04: Future milestone",
-            dependsOn: "M01, M02, M03",
-            forecastBasisLine: `Forecast basis: 3 agent work units; ${testCase.rates} min/unit low-likely-high; source: recorded fixture basis`,
-            forecastRangeLine: `Forecast range: ${testCase.low}-${testCase.high} agent-time minutes on one recorded-unpaused milestone timeline; likely ${testCase.likely}; recorded fixture range`,
-            planAdminOverhead: "3 min other",
-            testingGateLines: ["- [ ] Prove the result (est: 3 min proof)"],
-          },
-        ),
-      });
-      try {
-        const result = runPlansCheck(plan, "--strict");
-        assert.equal(result.status, 0, result.stdout + result.stderr);
-        const advice = result.stdout
-          .split("\n")
-          .find((line) =>
-            line.startsWith("reforecast required: M04-future.md"),
-          );
-        assert.equal(
-          advice !== undefined,
-          testCase.requiresReforecast,
-          result.stdout,
-        );
-        if (testCase.requiresReforecast) {
-          assert.equal(
-            advice,
-            "reforecast required: M04-future.md - 3 agent work units imply 6-12 agent-time minutes; likely 9 from local evidence; use 2.00-3.02-4.00 min/unit before implementation",
-          );
-        }
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
     });
   }
 });
@@ -661,6 +744,7 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
     try {
       const result = runPlansCheck(planPath, "--strict");
       assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /~10 min .*forecast range: 4-30 min/u);
     } finally {
       rmSync(temporaryRoot, { recursive: true, force: true });
     }
@@ -913,7 +997,7 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
   });
 
   // Writes four temporary milestones, runs the CLI feedback loop, then removes every fixture.
-  it("reports minutes-per-unit evidence and requires a stale unfinished forecast to be revised", () => {
+  it("reports minutes per unit without requesting revisions when rates change", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-units-"));
     const futureMilestone = estimatedMilestoneBody(
       "Effort estimate: ~10 min agent-time (4 product / 2 proof / 4 other)",
@@ -946,10 +1030,7 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
         result.stdout,
         /work-unit calibration: 3 eligible measured samples - median 3\.33 min\/unit, p10-p90 2\.00-6\.00 min\/unit/u,
       );
-      assert.match(
-        result.stdout,
-        /reforecast required: M04-future\.md - 4 agent work units imply 8-24 agent-time minutes; likely 13 from local evidence/u,
-      );
+      assert.doesNotMatch(result.stdout, /reforecast required:/u);
     } finally {
       rmSync(temporaryRoot, { recursive: true, force: true });
     }

@@ -193,11 +193,11 @@ Each task's minutes are the likely figure from the milestones it covers, the hea
 
 ### Forecast presentation
 
-Read `milestone-examples.md` → Effort Estimates before taking likely figures. Keep forecast schemas, ranges, hashes and registration commands in the milestone and its evidence; ISSUE shows likely minutes only.
+Read `milestone-examples.md` → Effort Estimates before taking likely figures. Keep the forecast basis, range and supporting evidence in the milestone. Show likely minutes in ISSUE.
 
 - For work that has not started, a task's minutes are the sum of its milestones' likely figures; count each milestone once and keep labelled prerequisites outside the sum.
 - For active work, tick finished tasks, keep their issued minutes, and state the cutoff for the remaining sum.
-- For completed work, keep the issued minutes; recorded Actual and calibration stay in the milestones and the plan's forecast history.
+- For completed work, show the issued minutes. Keep recorded Actuals in the milestones and use `plans check` for calibration.
 - The "How long will it take?" answer equals the Tasks sum; summed likely figures are a planning estimate, not a calendar schedule or a probability guarantee.
 
 Name the main uncertainty in "Biggest risk?" or one sentence beside the headline: what makes the likely figure fragile and what the next investigation resolves. When scope or required proof changes, revise the affected milestone first, then refresh its task minutes and the headline together. Never shorten a figure by omitting mandatory checks or changing stable Requirements to disguise scope changes.

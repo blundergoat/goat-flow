@@ -29,6 +29,31 @@ function parsedString(
   return typeof parsedEntry === "string" ? parsedEntry : undefined;
 }
 
+/** Check provider and session identity only for explicit milestone selection. */
+function validateBindingFlags(
+  values: ParsedArgValues,
+  plansTimeAction: PlansTimeAction | null,
+): void {
+  const isBinding =
+    plansTimeAction === "select" || plansTimeAction === "release";
+  const session = parsedString(values, "session-id");
+  if (
+    isBinding &&
+    (!session ||
+      !["codex", "claude"].includes(parsedString(values, "agent") ?? ""))
+  ) {
+    throw new CLIError(
+      "Timing selection requires --agent codex or claude and --session-id.",
+      2,
+    );
+  }
+  if (session !== undefined && !isBinding)
+    throw new CLIError(
+      "--session-id is only valid for plans time select or release.",
+      2,
+    );
+}
+
 /**
  * Validate plan flags before dispatch so a check cannot acquire timing or export write semantics.
  *
@@ -45,6 +70,7 @@ export function validatePlansFlags(
   plansSubcommand: PlansSubcommand | null,
   plansTimeAction: PlansTimeAction | null,
 ): void {
+  validateBindingFlags(values, plansTimeAction);
   validatePlansStrictFlag(command, values, plansSubcommand);
   if (
     parsedString(values, "band-quantiles") !== undefined &&
@@ -124,17 +150,16 @@ function validatePlansCategoryFlag(
 }
 
 /**
- * Keep pause recovery and finalization flags on timing stops, and mutually exclusive.
+ * Keep timing stop flags on the stop route. A span may be retained or discarded.
  *
- * Error behavior: throws CLIError with exit code 2 for a misplaced flag and again for the combined pair, because finalizing and discarding open
- * entries are opposite resolutions of the same state.
+ * Finalization can retain a confirmed long span. Discarding leaves the receipt incomplete.
  *
  * @param command - command the user invoked
- * @param values - parsed flag map; `--finalize` and `--discard-open` are inspected here
+ * @param values - parsed flag map containing the stop options
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @param plansTimeAction - timing action, or null when the subcommand is not `time`
- * @returns nothing; returning means at most one stop flag is set, on the stop route
- * @throws {CLIError} when --finalize or --discard-open is used outside plans time stop, or both are given
+ * @returns nothing; returning means the stop options can be applied together on this route
+ * @throws {CLIError} when a stop flag is used outside plans time stop or discard conflicts with confirmation or finalization
  */
 function validatePlansStopFlags(
   command: Command,
@@ -144,19 +169,36 @@ function validatePlansStopFlags(
 ): void {
   const shouldFinalize = parsedFlag(values, "finalize");
   const shouldDiscardOpen = parsedFlag(values, "discard-open");
-  const hasStopFlag = shouldFinalize || shouldDiscardOpen;
+  const shouldConfirmLongSpan = parsedFlag(values, "confirm-long-span");
   const isTimingStop =
     command === "plans" &&
     plansSubcommand === "time" &&
     plansTimeAction === "stop";
-  if (hasStopFlag && !isTimingStop) {
+  if (isTimingStop) {
+    if (!shouldDiscardOpen) return;
+    if (shouldFinalize)
+      throw new CLIError(
+        "--finalize and --discard-open cannot be combined.",
+        2,
+      );
+    if (shouldConfirmLongSpan)
+      throw new CLIError(
+        "--confirm-long-span and --discard-open cannot be combined.",
+        2,
+      );
+    return;
+  }
+  if (shouldFinalize || shouldDiscardOpen) {
     throw new CLIError(
       "--finalize and --discard-open are only valid for plans time stop.",
       2,
     );
   }
-  if (shouldFinalize && shouldDiscardOpen) {
-    throw new CLIError("--finalize and --discard-open cannot be combined.", 2);
+  if (shouldConfirmLongSpan) {
+    throw new CLIError(
+      "--confirm-long-span is only valid for plans time stop.",
+      2,
+    );
   }
 }
 

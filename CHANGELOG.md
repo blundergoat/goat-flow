@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Opt-in milestone timing reminders for Codex and Claude** - Select a milestone for your session to receive a reminder before a work tool runs with a missing or paused clock. You still start, pause and finalize the clock yourself.
+- **Reserve minutes for long foreground proof** - A `[FIXED]` proof checkbox adds its estimate once to each forecast bound. Its milestone still counts in whole-work comparisons.
+- **New milestone forecasts use recent project history** - `plans check` advises low, likely and high rates from up to 40 measured milestones, including archived plans. When usable history is insufficient, it gives 0.5 / 2.5 / 6 minutes per work unit.
 - **Antigravity on WSL: missing Node warning** - `audit` and `hooks verify` warn before a missing `node` blocks Antigravity's command and file tools.
 - **Install backs up its records before an upgrade** - Install saves its records in `.goat-flow/state/install-before-upgrade/` and reuses the first backup on retry. Save local edits before upgrading. A rollback restores tracked files from Git and install records from the backup.
 - **Install and audit report calls to retired files** - Install reports the location, retired path and replacement or removal advice in instructions, shell scripts, CI workflows and `package.json`. `audit --check-content` also checks shell scripts, workflows and `package.json`.
@@ -24,6 +27,10 @@
 
 ### Changed
 
+- **BREAKING: Long milestone timing spans require confirmation** - A stop on an open span over two hours exits 2. Verify its duration and confirm with `--confirm-long-span`, or discard it with `--discard-open`.
+- **Plan totals show recorded work with unmeasured Actuals** - `plans check` reports the closed-span minutes and count of completed milestones whose Actual is unmeasured.
+- **Mixed milestone timing keeps its measured total** - When edits and checks share a segment, its recorded allocation stays intact and an Actual note explains the approximate split. Work done before the timer started still needs a non-measured Actual.
+- **Short machine waits stay on the milestone clock** - Pause for human input, unrelated work and passive waits expected to exceed about five minutes. Resume before collecting results and list long waits and delegated runs below Actual.
 - **BREAKING: `--force-path <path>` can delete an edited retired hook** - In 1.19.0 this flag kept the file after switching registrations. Install now deletes it once every provider is off the retired runtime and the bytes still match the preview. Use `--force-managed` to switch registrations and keep the file.
 - **Printed fix commands name the running release** - Fix commands from audit, setup, `stats`, `status`, `index`, `skill doctor`, install refusals, the quality prompt and the Hooks page print `npx @blundergoat/goat-flow@<version> …`, not a bare `goat-flow` or `@latest`. Setup's audit gates keep the path of the CLI that printed them.
 - **A finished install previews `pass`** - `install --dry-run` reports `pass` when nothing is left to write or remove beyond rebuilt generated files such as indexes and install records; `ready` now means safe writes are waiting.
@@ -35,6 +42,8 @@
 
 ### Removed
 
+- **BREAKING: Experimental contextual forecasts retired** - `plans check` now validates live checklists and omits registered additions. `plans export` drops `forecastContext`. Keep archived records in the original milestone and use `Forecast basis:` and `Forecast range:` for current estimates.
+- **BREAKING: Rate-drift reforecast advice removed** - `plans check` still reports measured rates. Reforecast when scope changes and migrate scripts that consume the old advice to the `work-unit calibration:` line.
 - **BREAKING: `--untrusted-target` removed** - `audit`, `setup`, `quality` and `hooks verify` now reject it as an unknown option. Delete the flag from your scripts: static inspection is the default, and the alias has been deprecated since 1.16.0.
 
 ### Security

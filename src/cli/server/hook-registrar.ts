@@ -1143,6 +1143,32 @@ function assertDisabledPolicyReady(change: PreparedHookChange): void {
     assertPolicyDisableReady(change, resolveSpec(intent.hookId));
 }
 
+const timingState = (await import(
+  new URL("../../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
+    .href
+)) as { clearTimingSelections(root: string): void };
+
+/** Clear ephemeral timing selections after the admitted opt-out, while installer claims are still held. */
+class TimingOptOutChange extends PreparedHookChange {
+  override apply(): void {
+    super.apply();
+    timingState.clearTimingSelections(this.projectPath);
+  }
+}
+
+function createHookChange(
+  projectPath: string,
+  intent: HookChangeIntent,
+): PreparedHookChange {
+  const clearsTiming =
+    intent.kind === "toggle"
+      ? intent.hookId === "milestone-timing" && !intent.enabled
+      : !readHookEnabled(projectPath, "milestone-timing", false);
+  return clearsTiming
+    ? new TimingOptOutChange(projectPath, intent)
+    : new PreparedHookChange(projectPath, intent);
+}
+
 /**
  * Prepare the complete Sync or toggle result before any destination mutation.
  *
@@ -1156,7 +1182,7 @@ function prepareHookChange(
   projectPath: string,
   intent: HookChangeIntent,
 ): PreparedHookChange {
-  const change = new PreparedHookChange(projectPath, intent);
+  const change = createHookChange(projectPath, intent);
   assertDisabledPolicyReady(change);
   const configPath = ".goat-flow/config.yaml";
   const config = prepareHookConfig(

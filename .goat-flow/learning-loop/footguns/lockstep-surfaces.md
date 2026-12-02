@@ -1,6 +1,6 @@
 ---
 category: lockstep-surfaces
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-03
 ---
 
 **Scope:** Changes where adding or renaming one artifact obliges a matching edit on several other surfaces at once, and the partial-update failures that follow. Stale pointers, path validation, and evidence rot live in [docs-and-crossrefs.md](docs-and-crossrefs.md).
@@ -58,9 +58,9 @@ last_reviewed: 2026-11-29
 
 **Status:** active | **Created:** 2026-05-25 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 4 | **Latest occurrence:** 2026-09-16
+**Incident count:** 6 | **Latest occurrence:** 2026-12-03
 
-**Prevention:** When adding, renaming, deleting, or moving policy ownership between hooks, update the whole lock-step list: canonical scripts, central self-test, registry entry, config default, installer copy list, the generated desired-state contract in `scripts/generate-managed-hook-desired-state.mjs`, managed installation and retirement in `src/cli/server/hook-managed-installation.ts`, scenario mapping in `src/cli/hook-verification-contracts.ts`, launch runtime and provider adapters in `workflow/hooks/hook-launch-runtime.mjs` and `workflow/hooks/hook-provider-adapters.mjs`, manifest `hooks[]`, per-agent config templates, installed mirrors, audit fact extraction, preflight self-test, parity, and runtime smoke, packaged-install coverage in `test/integration/packaged-hook-install.test.ts`, dashboard view and API when the response shape changes, CLI help, docs, code-map, architecture, changelog, and tests. Then grep the old hook id and run a runtime-shaped smoke through an installed hook.
+**Prevention:** When adding, renaming, deleting, or moving policy ownership between hooks, update the whole lock-step list: canonical scripts, central self-test, registry entry, config default, installer copy list, the generated desired-state contract in `scripts/generate-managed-hook-desired-state.mjs`, managed installation and retirement in `src/cli/server/hook-managed-installation.ts`, scenario mapping in `src/cli/hook-verification-contracts.ts`, launch runtime and provider adapters in `workflow/hooks/hook-launch-runtime.mjs` and `workflow/hooks/hook-provider-adapters.mjs`, manifest `hooks[]`, per-agent config templates, installed mirrors, audit fact extraction, preflight self-test, parity, and runtime smoke, packaged-install coverage in `test/integration/packaged-hook-install.test.ts`, dashboard view and API when the response shape changes, CLI help, docs, code-map, architecture, changelog, and tests. Then grep the old hook id and run a runtime-shaped smoke through an installed hook. If a hook's ownership is checkout-local, exercise a separately initialized child Git checkout and require the feature to stay silent there even when the shared launcher resolves an enclosing managed root.
 
 **Symptoms:** A hook script exists and passes its own smoke test while the registry, installer, manifest, preflight parity, audit facts, config templates, mirrors, and docs disagree about whether it is installed or togglable.
 
@@ -68,6 +68,8 @@ last_reviewed: 2026-11-29
 
 
 **Recurrence 2026-09-16:** The change moved GitHub enforcement and verification scenarios but missed the audit probe and a scenario-count contract. The full suite caught four failures; final reference review also found a stale general-hook description and README scenario summary. Before freezing scope, trace the operand through audit probes, contract counts and every current ownership description. Evidence: `src/cli/audit/check-agent-deny-runtime.ts` (search: `configuredRuntimeProbes`), `test/contract/command-phrases.test.ts` (search: `three dangerous, six Git`), `src/cli/server/hooks-registry.ts` (search: `Block risky shell operations`), `workflow/hooks/README.md` (search: `covers shell secrets`).
+
+**Recurrence 2026-12-03:** The optional milestone timing hook added a second default-off choice, two provider exclusions and a fifth verification group. Three exhaustive tests still described the earlier registry. Packaged disable removed its registrations but retained session selections. Check opt-out against both provider configuration and the hook's local state. A later packaged replay showed the same hook naming its parent milestone during a Read inside an independent child Git checkout because the launcher and timing evaluator assigned checkout ownership at different boundaries. The evaluator now rejects a nested repository before it claims the reminder episode. Evidence: `src/hooks/milestone-timing-state.mts` (search: `isCheckoutWorkPath`), `test/unit/milestone-timing.test.ts` (search: `a child checkout cannot consume the parent reminder`), `test/integration/packaged-hook-install.test.ts` (search: `releases session selections`), `test/integration/managed-divergence-messaging.test.ts` (search: `requires a fresh exact review`), `test/unit/dashboard-hooks-view.test.ts` (search: `keeps current provider exclusions paired with reasons`), and `test/unit/hooks-runtime-evidence.test.ts` (search: `five fixed scenario groups`).
 
 ---
 

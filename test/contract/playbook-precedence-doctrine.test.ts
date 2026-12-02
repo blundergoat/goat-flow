@@ -19,6 +19,7 @@ const AUTHORITY_PLAYBOOKS = [
   "changelog.md",
   "release-notes.md",
   "observability.md",
+  "github-bug-issues.md",
   "gruff-code-quality.md",
   "skill-playbook-authoring-sync.md",
   "naming-and-placement.md",

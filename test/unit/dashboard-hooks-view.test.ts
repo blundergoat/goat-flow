@@ -72,6 +72,8 @@ describe("dashboard Hooks view", () => {
         .sort(),
       [
         "gruff-code-quality/antigravity",
+        "milestone-timing/antigravity",
+        "milestone-timing/copilot",
         "post-turn-safety/antigravity",
         "post-turn-safety/copilot",
       ],
@@ -79,10 +81,10 @@ describe("dashboard Hooks view", () => {
     // Every excluded provider gives the Hooks screen a practical reason beside its non-green state.
     for (const providerExclusion of providerExclusions) {
       const exclusionId = `${providerExclusion.hookId}/${providerExclusion.providerId}`;
-      assert.notEqual(
-        providerExclusion.event,
-        "PreToolUse",
-        `${exclusionId} excludes a PreToolUse hook`,
+      assert.equal(
+        providerExclusion.event === "PreToolUse",
+        providerExclusion.hookId === "milestone-timing",
+        `${exclusionId} must preserve existing pre-tool policy coverage`,
       );
       assert.match(
         providerExclusion.reason,

@@ -85,6 +85,10 @@ export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
  * @returns The finished hook result. Startup errors are reported in it, and synchronous spawn errors reach the caller.
  */
 export function runNativeHookProcessUntilDeadline(hookScriptPath, projectRoot, hookEnvironment, launchTimeout, hostPlatform, { shouldCaptureResult, acceptedStopInput = null, }) {
+    // Timing evaluators supply text only. Capture it before wrapping it as host context.
+    if (hookScriptPath.endsWith("/milestone-timing.mjs") ||
+        hookScriptPath.endsWith("\\milestone-timing.mjs"))
+        shouldCaptureResult = true;
     const hookProcess = spawn(process.execPath, [hookScriptPath, "--root", projectRoot], {
         cwd: projectRoot,
         detached: hostPlatform !== "win32",
@@ -112,6 +116,8 @@ const LEGACY_HOOK_DEADLINES_MS = new Map([
     ["policy", 25_000],
     ["antigravity", 25_000],
     ["copilot", 25_000],
+    ["timing-codex", 5_000],
+    ["timing-claude", 5_000],
     ["gruff", 75_000],
     ["post-turn", 75_000],
 ]);
@@ -147,7 +153,12 @@ export async function prepareHookLaunchRuntime(hookResponseMode, initialHookEnvi
         }
         return {
             failureReason: null,
-            hookEnvironment: initialHookEnvironment,
+            hookEnvironment: hookResponseMode.startsWith("timing-")
+                ? {
+                    ...initialHookEnvironment,
+                    GOAT_FLOW_HOOK_PROVIDER: hookResponseMode.slice(7),
+                }
+                : initialHookEnvironment,
             launchContract: null,
             providerAdapterRuntime: null,
             launchTimeout,
@@ -209,6 +220,8 @@ function reportProviderPolicyUnavailable(provider, reason) {
 }
 /** Report the existing policy refusal, blocking post-turn failure or advisory Gruff skip; returns the host status. */
 function reportNativeHookUnavailable(mode, reason, hookIdentifier) {
+    if (["timing-codex", "timing-claude"].includes(mode))
+        return 0;
     const parts = mode.split(":");
     const provider = ["antigravity", "copilot"].includes(mode)
         ? mode
@@ -340,12 +353,34 @@ function renderNativeLegacyPolicyExecution(mode, execution, hookIdentifier) {
         process.stderr.write(execution.stderr);
     return status;
 }
+/** Emit only bounded context from a successful timing evaluator, preserving every permission decision. */
+function renderTimingContext(execution) {
+    const text = execution.stdout;
+    if (!execution.timedOut &&
+        !execution.launchError &&
+        execution.status === 0 &&
+        !execution.hasExceededOutputLimit &&
+        !execution.hasInvalidUtf8Output &&
+        text.length > 0 &&
+        text.length <= 4096 &&
+        !/[\x00-\x1f\x7f]/u.test(text)) {
+        process.stdout.write(JSON.stringify({
+            hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                additionalContext: text,
+            },
+        }) + "\n");
+    }
+    return 0;
+}
 /**
  * Deliver one native execution through its existing provider or legacy response contract.
  * Keep the prepared adapter/contract paired; legacy feedback is already relayed during execution.
  * Writes captured provider/policy output and returns host status; shared-runtime errors propagate.
  */
 export async function renderNativeHookExecutionResult(mode, adapter, contract, execution, launchTimeout, hookIdentifier, stopContext = null) {
+    if (["timing-codex", "timing-claude"].includes(mode))
+        return renderTimingContext(execution);
     if (execution.timedOut) {
         return reportNativeLauncherUnavailable(mode, adapter, contract, hookIdentifier, {
             unavailableReasonCode: "execution-timeout",

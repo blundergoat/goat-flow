@@ -199,9 +199,10 @@ export function deriveManagedHookDesiredState(
   const providerMatcher = matcherForAgent(agent, spec);
   // Keep one policy handler per event; Claude's alternation covers both shell tools without duplicating the launcher.
   if (
+    spec.id === "milestone-timing" ||
     agent.id === "antigravity" ||
     (agent.id === "claude" &&
-      (spec.id === "deny-dangerous" || spec.id === "deny-git-mutations"))
+      ["deny-dangerous", "deny-git-mutations"].includes(spec.id))
   ) {
     return {
       managedScriptFiles,

@@ -29,6 +29,7 @@ const standalonePlaybookPaths = [
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",
+  ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
   ".goat-flow/skill-docs/playbooks/gruff-code-quality.md",
   ".goat-flow/skill-docs/playbooks/hook-policy-testing.md",
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
@@ -263,6 +264,16 @@ function playbookContractContext(
 }
 
 describe("standalone playbook audit contract", () => {
+  it("routes goat-debug and goat-plan to the installed GitHub bug issue playbook", () => {
+    const playbookPath = ".goat-flow/skill-docs/playbooks/github-bug-issues.md";
+    assert.ok(STANDALONE_PLAYBOOK_FILES.some((path) => path === playbookPath));
+    for (const skill of ["goat-debug", "goat-plan"]) {
+      const skillPath = join("workflow", "skills", skill, "SKILL.md");
+      const guidance = readFileSync(skillPath, "utf8");
+      assert.ok(guidance.includes(playbookPath), skillPath);
+    }
+  });
+
   it("registers ai-image-creation.md for audit and consumer discovery", () => {
     assert.ok(
       STANDALONE_PLAYBOOK_FILES.some(

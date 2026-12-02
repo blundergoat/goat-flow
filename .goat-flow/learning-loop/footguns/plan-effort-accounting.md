@@ -1,6 +1,6 @@
 ---
 category: plan-effort-accounting
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-02
 ---
 
 **Scope:** Effort accounting in plan artifacts - checklist estimates the parser can strip, forecast and reforecast arithmetic, and Actual time a receipt cannot represent. Other plan, milestone, and review artifact grammar is [plan-artifacts.md](plan-artifacts.md); CLI process behaviour and output streams live in [cli.md](cli.md).
@@ -31,37 +31,23 @@ last_reviewed: 2026-11-30
 
 ---
 
-## Footgun: Matching forecast totals can hide replacement work
-
-**Status:** active | **Created:** 2026-09-14 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Bind counted live work to unique saved item identities before accepting residual counts and category budgets.
-**Trigger phase:** ACT
-**Caught at:** VERIFY
-
-**Prevention:** For forecast-context work, compare the live description and category to saved identities; require an appended revision for reopened or replacement scope. Reject ambiguous descriptions instead of matching by position or allocated minutes. Redaction fixtures must preserve the same description on both sides of this relation, and JSON escape substitutions must target JSON rather than the live checklist.
-
-**Symptoms:** Completing the remaining export task and reopening the removed parser task preserved counts and category totals, so both checker modes accepted a stale remaining forecast. Adding identity validation also exposed a redaction fixture whose saved description differed from the checklist; its first repair escaped the checklist marker rather than the intended JSON marker.
-
-**Evidence:** `src/cli/plans-forecast-context.ts` (search: `collectLiveItemProblems`) validates unique identities across issued records and membership in the current snapshot. `test/unit/plans-effort.test.ts` (search: `binds remaining work to saved identities before accepting matching totals`) exercises both checker modes and the appended-revision control; (search: `scrubs context strings in JSON and Markdown while preserving numerical inputs`) preserves the matching description through readable redaction.
-
----
-
 ## Footgun: A partial reforecast fails strict validation, and integer estimates cannot express sub-minute unit rates
 
 **Status:** active | **Created:** 2026-08-19 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Decision changed:** Reforecast positive agent-owned estimates together; preserve zero-minute and human-owned items. Reconcile derived `ISSUE.md` bands, copy stated floored rates, and name measured rates in `source:`.
+**Decision changed:** Reforecast positive agent-owned estimates together; preserve zero-minute and human-owned items. Reconcile derived `ISSUE.md` bands. While rate-drift advice shipped (through Git revision 64389d44), this also meant copying stated floored rates and naming measured rates in `source:`.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 12 | **Latest occurrence:** 2026-11-14
+**Incident count:** 13 | **Latest occurrence:** 2026-12-02
 
-**Prevention:** Reforecast basis, range, headline, category split and every positive agent-owned `(est: ...)` allocation atomically; preserve zero-minute and human-owned items. Validate before timing. Derive ISSUE headline/task bands and forecast rows from saved headers; strict does not check ISSUE. After receipts, reconcile measured-plus-remaining totals; retain issued estimates beside Actual. Copy stated floored rates; keep measured rates in `source:`. Owner: `src/cli/plans-effort.ts` (search: `function floorUnallocatableLikely`). Preserve issued allocations only when advice leaves a likely below one minute without a floor note, or says `issued values retained`. Use floor/nearest/ceiling for low/likely/high. Never reforecast in-progress or completed milestones to newer calibration.
+**Prevention:** When scope changes, reforecast basis, range, headline, category split and every positive agent-owned `(est: ...)` allocation atomically; preserve zero-minute and human-owned items. Validate before timing. Derive ISSUE headline/task bands and forecast rows from saved headers; strict does not check ISSUE. After receipts, reconcile measured-plus-remaining totals; retain issued estimates beside Actual. Use floor/nearest/ceiling for low/likely/high; owner: `src/cli/plans-effort.ts` (search: `function deriveForecastRangeFromBasis`). Keep the issued rates until scope changes. For a new or scope-revised basis, copy the project’s `advised rates:` and record the source, including the measured median when the likely is floored. The current rule lives in `src/cli/plans-check-summary.ts` (search: `function renderAdvisedRates`).
 
 **Symptoms:** `plans check --strict` printed the advisory `reforecast required: ... use 0.61-0.93-1.04 min/unit before implementation`. Updating only `**Forecast basis:**` and `**Forecast range:**` flipped the plan to exit 1 with `forecast range likely (8 min) must equal the Effort estimate total (22 min)`. Measured 2026-08-19 on two release-verification tasks with 9 and 8 units.
 
-**Why it happens:** `src/cli/plans-check-summary.ts` (search: `renderRequiredReforecasts`) advises the new rates, but `src/cli/plans-effort.ts` (search: `forecast basis derives`) requires the range to derive from the basis, `src/cli/plans-check.ts` (search: `must equal the Effort estimate total`) requires the headline to equal the range's likely value, and the headline is the sum of integer-only `(est: n min category)` entries in `src/cli/plans-effort.ts` (search: `TASK_ESTIMATE_PATTERN`). With a likely rate under 1 min/unit, N positive integer items cannot sum below N minutes, so the strict shape is unsatisfiable. Since 2026-09-20 the advice floors that likely: `src/cli/plans-effort.ts` (search: `function floorUnallocatableLikely`). `.claude/skills/goat-plan/references/milestone-examples.md` (search: `Reforecast all estimates`) already says "all".
+**Why it happens:** At Git revision 64389d44, function renderRequiredReforecasts in src/cli/plans-check-summary.ts advised the new rates, but `src/cli/plans-effort.ts` (search: `forecast basis derives`) requires the range to derive from the basis, `src/cli/plans-check.ts` (search: `must equal the Effort estimate total`) requires the headline to equal the range's likely value, and the headline is the sum of integer-only `(est: n min category)` entries in `src/cli/plans-effort.ts` (search: `TASK_ESTIMATE_PATTERN`). With a likely rate under 1 min/unit, N positive integer items cannot sum below N minutes, so the strict shape is unsatisfiable. From 2026-09-20 until rate-drift advice was retired, the advice floored that likely (at Git revision 64389d44, function floorUnallocatableLikely in src/cli/plans-effort.ts). The current scope-change rule is in `workflow/skills/goat-plan/references/milestone-examples.md` (search: `reforecast all estimates before implementation resumes`).
 
 **Incident ledger:**
+- **Recurrence 2026-12-02:** During M30 review, removing the basis from a milestone with 20 reserved proof minutes let a one-minute lower bound pass strict validation. The missing-basis branch skipped the combined-range check. Require a basis whenever a valid fixed-proof row exists, including in default mode. The guard lives in `src/cli/plans-check.ts` (search: `fixed proof requires a Forecast basis`). The regression in `test/unit/plans-effort.test.ts` (search: `const withoutBasis`) exercises both modes.
 - **Recurrence 2026-09-14:** The latest receipt recorded 4198 seconds, displayed as 70 minutes, while ISSUE and EXECUTION still used the earlier 3503 seconds / 58 minutes and a 308-minute measured-plus-remaining total. Strict validation exited 0 because `src/cli/plans-check.ts` (search: `loadPlanExportRecords(options.projectPath)`) reads milestone records, not the overview. The unchanged 210-minute remaining allocation yielded 320 displayed minutes before closeout work; receipt extensions require overview reconciliation even when no forecast changes.
 - **Recurrence 2026-08-23:** A descriptive basis omitted the canonical semicolon-delimited shape; `forecast basis is not parseable` until rewritten per `src/cli/plans-effort.ts` (search: `FORECAST_BASIS_PATTERN`).
 - **Recurrence 2026-08-23:** Headline and product split rose to 21/15 while product tasks totaled 14; assigning one minute to a product task reconciled it.
@@ -71,7 +57,7 @@ last_reviewed: 2026-11-30
 - **Recurrence 2026-08-26:** The basis declared 14 units for 16 counted items with a mismatched high bound; `src/cli/plans-effort.ts` (search: `forecast basis declares`) owns the unit check.
 - **Recurrence 2026-08-28:** Activation moved the derived likely value to 36 minutes while `Effort estimate` stayed at 34, failing `src/cli/plans-check.ts` (search: `must equal the Effort estimate total`).
 - **Recurrence 2026-09-13:** Expanding repeated skill trials and adding default activation changed the counted work to 35 and 14 units, but a header replacement without multiline matching left the bases at 18 and 13. Strict validation caught both, including `forecast basis declares 18 agent work units but the plan contains 35`; the independent overview check also rejected the stale unit total. Correcting both bases restored 103 units and 277 likely minutes. `src/cli/plans-effort.ts` (search: `forecast basis declares`) owns the reproduced diagnostic. After scripted reforecasts, assert that every intended field was replaced and derive the overview from parsed saved headers before delivery.
-- **Recurrence 2026-09-07:** The loud half failed first, `forecast range likely (30 min) must equal the Effort estimate total (33 min)`, and was fixed by cutting three task estimates. Strict validation then passed while four `ISSUE.md` figures stayed stale, because `src/cli/plans-check-summary.ts` (search: `renderRequiredReforecasts`) advises rates without reading any ISSUE band, and the plan's own reconciliation milestone owns that check only at the end of the plan. Recomputing all sixty milestone headers matched every band except the three affected bands: `Whole plan` 1907/913, `Remaining work` 1166/504 and `Shared, disclosure and hooks` 229/103 each needed minus 3 likely and minus 3 product. The same pass exposed an older stale headline claiming 37 unfinished milestones after three tasks completed.
+- **Recurrence 2026-09-07:** The loud half failed first, `forecast range likely (30 min) must equal the Effort estimate total (33 min)`, and was fixed by cutting three task estimates. Strict validation then passed while four `ISSUE.md` figures stayed stale, because function renderRequiredReforecasts in src/cli/plans-check-summary.ts (at Git revision 64389d44) advised rates without reading any ISSUE band, and the plan's own reconciliation milestone owns that check only at the end of the plan. Recomputing all sixty milestone headers matched every band except the three affected bands: `Whole plan` 1907/913, `Remaining work` 1166/504 and `Shared, disclosure and hooks` 229/103 each needed minus 3 likely and minus 3 product. The same pass exposed an older stale headline claiming 37 unfinished milestones after three tasks completed.
 - **Recurrence 2026-11-14:** A plan helper changed a zero-minute human gate to one; strict rejected proof 18 versus 17. Restoring zero resolved it. Evidence: `src/cli/plans-check.ts` (search: `counted work (`).
 
 ---
@@ -79,3 +65,18 @@ last_reviewed: 2026-11-30
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: Matching forecast totals can hide replacement work
+
+**Status:** resolved | **Created:** 2026-09-14 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Bind counted live work to unique saved item identities before accepting residual counts and category budgets.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** For forecast-context work, compare the live description and category to saved identities; require an appended revision for reopened or replacement scope. Reject ambiguous descriptions instead of matching by position or allocated minutes. Redaction fixtures must preserve the same description on both sides of this relation, and JSON escape substitutions must target JSON rather than the live checklist.
+
+**Symptoms:** Completing the remaining export task and reopening the removed parser task preserved counts and category totals, so both checker modes accepted a stale remaining forecast. Adding identity validation also exposed a redaction fixture whose saved description differed from the checklist; its first repair escaped the checklist marker rather than the intended JSON marker.
+
+**Evidence:** At Git revision 64389d44, function collectLiveItemProblems in src/cli/plans-forecast-context.ts validated unique identities across issued records and membership in the current snapshot. At the same revision, the test/unit/plans-effort.test.ts case "binds remaining work to saved identities before accepting matching totals" exercised both checker modes and the appended-revision control, and the case "scrubs context strings in JSON and Markdown while preserving numerical inputs" preserved the matching description through readable redaction. That module was removed with contextual forecasting.
+
+**Resolution:** Saved item identities and revisions were retired. The compatibility case in `test/unit/plans-effort.test.ts` (search: `ignores old declarations and records`) verifies that archived metadata is omitted from both export formats.

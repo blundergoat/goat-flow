@@ -374,12 +374,13 @@ describe("hooks runtime evidence", () => {
 
   // Invariant: BATCH_HOOK_SCENARIOS and HOOK_VERIFICATION_CONTRACTS must list the same shipped proof groups.
   // Compare both sets so adding a group to only one cannot silently omit its protection checks from the user's batch.
-  it("expands the all selection to the four fixed scenario groups", () => {
+  it("expands the all selection to the five fixed scenario groups", () => {
     assert.deepEqual(BATCH_HOOK_SCENARIOS, [
       "deny-hook",
       "git-mutations-hook",
       "post-turn-hook",
       "gruff-hook",
+      "timing-hook",
     ]);
     // Membership must match the shipped contracts; execution order stays a deliberate user-facing choice.
     assert.deepEqual(

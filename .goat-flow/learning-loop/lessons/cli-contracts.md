@@ -1,9 +1,9 @@
 ---
 category: cli-contracts
-last_reviewed: 2026-11-09
+last_reviewed: 2026-12-03
 ---
 
-**Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
+**Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, path-argument shapes, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
 
 ## Lesson: Preserve escaped controls when rewriting saved policy evidence
 
@@ -83,15 +83,21 @@ last_reviewed: 2026-11-09
 
 ---
 
-## Lesson: Quality diff compares saved report IDs, not report file paths
+## Lesson: Read path argument shapes from current CLI help
 
 **Status:** active | **Created:** 2026-07-12
+**Decision changed:** Run the current command help and use its documented example before supplying a file, directory or identifier pair to an auxiliary check.
+**Trigger phase:** VERIFY
+**Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-03
 
-**Prevention:** Run `goat-flow quality diff --agent <id> --mode <mode>` for the latest matching pair, or pass one `<from-id>:<to-id>` argument as documented in `docs/cli.md` (search: `quality diff [<from-id>:<to-id>]`). Do not pass report filesystem paths.
+**Prevention:** Read the current help before inferring an argument's shape from its placeholder. Run `goat-flow quality diff --agent <id> --mode <mode>` for the latest matching pair, or pass one `<from-id>:<to-id>` argument as documented in `docs/cli.md` (search: `quality diff [<from-id>:<to-id>]`). Run `goat-flow plans check` against the plan directory shown by `src/cli/help.ts` (search: `goat-flow plans check .goat-flow/plans/1.17.0 --strict`), not a milestone file accepted by `plans time`.
 
 **What happened:** During final quality-report verification, I passed two JSON file paths to `quality diff`. The CLI exited 2 because an explicit comparison is one colon-delimited `<from-id>:<to-id>` argument; selecting the latest same-agent reports with `--agent codex --mode agent-setup` then completed successfully.
 
-**Root cause:** I inferred a conventional two-path diff interface instead of reading the command contract before the auxiliary close-out check.
+**Recurrence 2026-12-03:** During M33 closeout, I passed its milestone file to `plans check --strict`. The checker tried to scan that file as a directory and exited 2 with `ENOTDIR`. The current help's plan-directory example identified the mismatch; rerunning the command against `.goat-flow/plans/1.20.0-skill-qa-critique` exited 0. `src/cli/cli-parser-positionals.ts` (search: `Read the timing action and milestone file`) distinguishes timing's milestone-file operand from read-only plan-directory consumers.
+
+**Root cause:** I inferred a familiar path shape instead of reading the command contract before the auxiliary closeout check.
 
 ---
 

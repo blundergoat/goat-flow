@@ -240,7 +240,7 @@ const COMMAND_HELP_CATALOG = {
       ["--agent <id>", "Select the agent for hooks verify."],
       [
         "--scenario <name>",
-        "Choose deny-hook, git-mutations-hook, post-turn-hook, gruff-hook, or all.",
+        "Choose deny-hook, git-mutations-hook, post-turn-hook, gruff-hook, timing-hook, or all.",
       ],
       ["--trusted-target", "Allow the selected configured hook to run."],
       ["--format <type>", "Choose text or json output."],
@@ -435,6 +435,8 @@ const COMMAND_HELP_CATALOG = {
       "goat-flow plans export <plan-path> [flags]",
       "goat-flow plans check <plan-path> [--strict] [--max-active <n>] [--band-quantiles <low,high>]",
       "goat-flow plans time <start|stop|status> <milestone-file> [flags]",
+      "goat-flow plans time select <milestone-file> --agent <codex|claude> --session-id <id>",
+      "goat-flow plans time release [checkout] --agent <codex|claude> --session-id <id>",
     ],
     subcommands: [
       ["export", "Create a redacted portable preview or artifact."],
@@ -460,6 +462,10 @@ const COMMAND_HELP_CATALOG = {
       ],
       ["--finalize", "Finalize a stopped timing receipt."],
       ["--discard-open", "Discard an interrupted open timing span."],
+      [
+        "--confirm-long-span",
+        "Record an open timing span longer than two hours on stop.",
+      ],
     ],
     examples: [
       "goat-flow plans check .goat-flow/plans/1.17.0 --strict",

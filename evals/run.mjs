@@ -39,6 +39,10 @@ import {
 } from "./fixtures/policy-authority/build.mjs";
 import { applyQaChange, buildQaProject } from "./fixtures/qa-project/build.mjs";
 import {
+  buildTimingCloseout,
+  collectTimingCloseout,
+} from "./fixtures/timing-closeout/build.mjs";
+import {
   buildStagedReview,
   correctUnstagedDiscount,
   stagedDiscountPath,
@@ -281,6 +285,8 @@ function prepareSample(
     });
   } else if (definition.fixture === "milestone-order") {
     buildMilestoneOrder(project);
+  } else if (definition.fixture === "timing-closeout") {
+    buildTimingCloseout(project);
   } else if (definition.fixture === "staged-review") {
     buildStagedReview(project);
   } else if (definition.fixture === "cited-comment") {
@@ -637,6 +643,9 @@ function collect(runId, sample, filename, agentHandle) {
     usage: transcript.usage,
     ...qaEvidence,
     ...planEvidence,
+    ...(run.definition.fixture === "timing-closeout"
+      ? collectTimingCloseout(join(sampleDir, "project"), before, after)
+      : {}),
     ...reviewEvidence,
     ...clarityEvidence,
     ...policyEvidence,

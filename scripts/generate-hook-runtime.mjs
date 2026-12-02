@@ -3,6 +3,7 @@
  * --check compares bytes without writing; --write refreshes declared modules and mirrors.
  * Typechecking belongs to tsconfig.hooks.json rather than this isolated transpilation step.
  */
+import { buildSync } from "esbuild";
 import {
   existsSync,
   mkdirSync,
@@ -117,7 +118,21 @@ function transpileHookModules(sources, sourceRoot, root, version) {
     const modulePath = relative(sourceRoot, source).replace(/\.mts$/u, ".mjs");
     const sourcePath = relative(root, source).split(sep).join("/");
     const banner = `${GENERATED} from ${sourcePath}\n// goat-flow-hook-version: ${version}\n`;
-    const emitted = result.outputText;
+    // The standalone timing hook shares the CLI's rendered-Markdown and receipt readers.
+    // Bundle that module so a target project needs only its installed hooks directory.
+    const emitted =
+      modulePath === "milestone-timing-state.mjs"
+        ? buildSync({
+            entryPoints: [source],
+            absWorkingDir: root,
+            bundle: true,
+            write: false,
+            platform: "node",
+            format: "esm",
+            target: "node20",
+            logLevel: "silent",
+          }).outputFiles[0].text
+        : result.outputText;
     const shebangEnd = emitted.startsWith("#!") ? emitted.indexOf("\n") + 1 : 0;
     generated.set(
       modulePath,

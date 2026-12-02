@@ -101,6 +101,8 @@ Symptom reproduction is not root-cause proof. HIGH requires a traced mechanism p
 
 For high-stakes diagnoses (production availability, persistent-data loss, or a security boundary at risk), run a 5-Whys chain. Every "because" MUST cite `file + semantic anchor` or a reproduction step, not just prose; the chain ends where cited evidence ends, and a missing link is reported as the gap, never invented to reach five.
 
+When drafting a GitHub investigation comment, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. Prepare the concise comment from D2 findings and keep the full diagnosis available to the developer.
+
 **BLOCKING GATE:** Present diagnosis, then pause. Human decides: dig deeper, propose fix, or stop. If confidence is MEDIUM or LOW with multiple competing hypotheses, consider `/goat-critique` on the hypothesis set before choosing a fix direction.
 
 ### D3 - Fix Plan (only if human approved)

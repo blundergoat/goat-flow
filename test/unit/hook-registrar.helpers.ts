@@ -52,6 +52,23 @@ export const CLAUDE_DANGEROUS_PAYLOAD =
 export const SUPPORTED_PROVIDER_HOOK_CASES = [
   {
     agent: PROFILES.claude,
+    hookId: "milestone-timing",
+    registrationTargets: [
+      {
+        event: "PreToolUse",
+        matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+      },
+    ],
+  },
+  {
+    agent: PROFILES.codex,
+    hookId: "milestone-timing",
+    registrationTargets: [
+      { event: "PreToolUse", matcher: "Bash|^apply_patch$" },
+    ],
+  },
+  {
+    agent: PROFILES.claude,
     hookId: "deny-git-mutations",
     registrationTargets: [
       { event: "PreToolUse", matcher: "Bash|PowerShell|Monitor" },
@@ -327,6 +344,13 @@ function assertHookUnavailableResponse(
   hookSpec: HookSpec,
   installedCommand: string,
 ): void {
+  if (hookSpec.id === "milestone-timing") {
+    assert.match(
+      installedCommand,
+      /reportUnavailable=\(\)=>process.exit\(0\)/u,
+    );
+    return;
+  }
   // Quality-hook startup failures remain advisory instead of blocking the user's edit.
   if (hookSpec.id === "gruff-code-quality") {
     assert.match(installedCommand, /gruff-code-quality: hook unavailable/u);

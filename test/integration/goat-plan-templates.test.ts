@@ -12,7 +12,6 @@ import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
 import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
 import {
   PROJECT_ROOT,
-  registeredHistoryFixture,
   runPlansCheck,
   writeCheckPlan,
 } from "../unit/plans-check.helpers.js";
@@ -330,68 +329,6 @@ describe("shipped goat-plan templates", () => {
       assert.match(task.text, /<[^>]+-file>/u, `supporting path: ${task.text}`);
     }
     expectAccepted(body);
-
-    // Save independently declared scope: allocation estimates are not task identity,
-    // but supporting file and symbol details must survive forecast matching.
-    const { forecast } = registeredHistoryFixture(100, 23, false, {
-      items: [
-        ...descriptions.map((description, index) => ({
-          id: `T${index + 1}`,
-          description,
-          category: "product" as const,
-          units: 1,
-          estimateMinutes: 1,
-        })),
-        {
-          id: "P1",
-          description:
-            "C1: Every planned proof item remains countable → Commands: Source version [RUNTIME] [automated]",
-          category: "proof",
-          units: 1,
-          estimateMinutes: 2,
-        },
-        {
-          id: "P2",
-          description:
-            "C2: The rendered plan preserves human approval → Inspect the rendered approval row [RUNTIME] [manual]",
-          category: "proof",
-          units: 1,
-          estimateMinutes: 2,
-        },
-        {
-          id: "A1",
-          description: "Plan/admin overhead",
-          category: "other",
-          units: 1,
-          estimateMinutes: 1,
-        },
-      ],
-      basis: {
-        agentWorkUnits: 7,
-        lowMinutesPerUnit: 1,
-        likelyMinutesPerUnit: 1.2857,
-        highMinutesPerUnit: 5,
-        source: "declared test inventory",
-      },
-      range: { lowMinutes: 7, likelyMinutes: 9, highMinutes: 35 },
-    });
-    const contextual = `${body}\nForecast method: contextual-v1\n\n## Forecast records\n\n\`\`\`json\n${JSON.stringify({ schemaVersion: 1, records: [forecast] })}\n\`\`\`\n`;
-    expectAccepted(contextual);
-    expectAccepted(
-      contextual.replaceAll(
-        "`<test-file>`.",
-        "`<test-file>` (est: 9 min proof)",
-      ),
-    );
-
-    const changedScope = check(
-      contextual.replace("<validation-file>", "<replacement-file>"),
-    );
-    assert.equal(changedScope.status, 1);
-    assert.match(
-      changedScope.stdout,
-      /live work items must uniquely match the current forecast snapshot/u,
-    );
   });
 
   for (const kind of ["Small", "Standard"] as const) {

@@ -584,6 +584,56 @@ describe("packaged hook installation canary", () => {
 
   // A new user must be able to install and run the archived CLI even when CI has no historical Git tags.
   // It spawns the archived CLI bin.
+  it("preserves custom hooks and releases session selections when packaged timing advice is disabled", () => {
+    const { packedCliLaunchPath } = preparePackedCliLaunch();
+    const project = makeDisposablePackageWorkspace("timing-opt-out");
+    function cli(...args: string[]) {
+      const result = runPackedCli(packedCliLaunchPath, args, project);
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+    }
+    cli("install", project, "--agent", "codex");
+    const configPath = join(project, ".codex", "hooks.json");
+    const settings = JSON.parse(readFileSync(configPath, "utf8"));
+    const original = settings.hooks.PreToolUse;
+    assert.ok(!JSON.stringify(original).includes("milestone-timing.mjs"));
+    original.push({
+      matcher: "Bash",
+      hooks: [{ type: "command", command: "echo custom-hook" }],
+    });
+    writeFileSync(configPath, JSON.stringify(settings));
+    cli("hooks", "enable", "milestone-timing", project);
+    const enabled = JSON.parse(readFileSync(configPath, "utf8")).hooks
+      .PreToolUse;
+    assert.equal(
+      enabled.filter((group: unknown) =>
+        JSON.stringify(group).includes("milestone-timing.mjs"),
+      ).length,
+      1,
+    );
+    const path = join(project, ".goat-flow", "plans", "trial", "M01-clock.md");
+    mkdirSync(dirname(path), { recursive: true });
+    const source = "# M01: Clock\n\n**Status:** in-progress\n**Actual:** _\n";
+    writeFileSync(path, source);
+    cli(
+      "plans",
+      "time",
+      "select",
+      path,
+      "--agent",
+      "codex",
+      "--session-id",
+      "packaged-check",
+    );
+    cli("hooks", "disable", "milestone-timing", project);
+    assert.deepEqual(
+      JSON.parse(readFileSync(configPath, "utf8")).hooks.PreToolUse,
+      original,
+    );
+    assert.equal(readFileSync(path, "utf8"), source);
+    const bindings = join(project, ".goat-flow", "state", "milestone-timing");
+    assert.deepEqual(existsSync(bindings) ? fs.readdirSync(bindings) : [], []);
+  });
+
   it("runs fresh install through the archived CLI bin", () => {
     const { packedPackageRoot, packedCliLaunchPath } = preparePackedCliLaunch();
     const packedVersionResult = runPackedCli(
