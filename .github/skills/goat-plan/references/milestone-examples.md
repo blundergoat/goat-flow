@@ -206,7 +206,7 @@ Before using an older checker, stop every extra open receipt. Keep one milestone
 
 ```markdown
 **Forecast basis:** <units> agent work units; <low>-<likely>-<high> min/unit low-likely-high; source: <project receipt count and quantiles, including any likely floor, or the reported fallback reason>
-**Forecast range:** <low>-<high> agent-time minutes on one recorded-unpaused milestone timeline; likely <n>; <confidence and why>
+**Forecast range:** <low>-<high> agent-time minutes on one recorded-unpaused milestone timeline; likely <n>
 ```
 
 A basis requires its derived range/headline in both modes, excluding `[HUMAN]`/zero-minute units. Legacy points and range-only estimates remain valid.
@@ -217,7 +217,7 @@ Split independently verifiable product changes into separate tasks. Count each r
 
 For foreground proof with evidence of repeatable duration, put `[FIXED]` immediately after the checkbox, before its proof ID. Use a positive `(est: N min proof)` in Proof or Mid-implementation proof. Supply a forecast basis counting ordinary items, then add the fixed minutes once to each rounded bound and include them in the proof split. For fixed-only work, use zero ordinary units and the fixed total for all three bounds. Marked milestones stay eligible for whole-milestone comparisons and are excluded from receipt-based work-unit rates.
 
-For new saved forecasts, identify this decomposition as `observable-change-v1`. Preserve historical `legacy-checkbox-v1` counts and labels. Do not make an implementation forecast smaller by bundling changes or removing required proof.
+Preserve historical counts and labels in saved forecasts. Do not make an implementation forecast smaller by bundling changes or removing required proof.
 
 ### Establish the fast case
 
@@ -256,10 +256,14 @@ Each milestone owns its receipt; separate valid lanes can hold simultaneous span
 
 | State | Use when |
 |---|---|
-| `measured: ~N min agent-time (...) - receipt <n> recorded-unpaused seconds` | The finalized receipt covers all owner work. For mixed work keep its measured total and recorded allocation. Add a separate `Actual note:` explaining the approximate split. |
-| `retrospective: <numbers> - <reason>` | After-the-fact estimates, including untagged legacy numbers; prose never promotes them to measured. |
-| `unavailable: <reason>` | Owner time is unknown, including work done before the timer started. Replace the CLI-written measured Actual when the receipt missed that work. |
+| `measured: ~N min agent-time (...) - receipt <n> recorded-unpaused seconds` | The finalized receipt covers all owner work up to finalize. For mixed work keep its measured total and recorded allocation. Add a separate `Actual note:` explaining the approximate split. |
+| `retrospective: ~N min agent-time (...) - <what the clock missed>` | The receipt missed owner work, such as reads before the timer started, or the figure is an after-the-fact estimate or untagged legacy number. Change only the CLI-written measured Actual's state and reason. Add bounded missed time to total and split; never promote it to measured. |
+| `unavailable: <reason>` | No honest figure exists: no receipt, or unbounded idle time in a span. Put recorded minutes in the reason. |
 | `incomplete: <reason>` | Discarded spans leave elapsed time under-recorded. |
+
+A usable figure outranks a fully justified non-answer: give minutes whenever the receipt holds attributable work. Write an owner's reason in minutes, never raw seconds, ending with the difference from the likely estimate. With missed work of unknown length the figure is a floor: say "at least", and bound the difference ("at most N under", "at least N over"). Timing commands keep a `retrospective` or `unavailable` Actual through resume and finalize: refresh a kept figure before handoff.
+
+At the gate, give effort in one line: budget with range, minutes taken and the difference, floor wording included. Outside the range, add one short reason from evidence or say what is unexplained.
 
 ### Calibration
 
@@ -305,7 +309,7 @@ Successful AI proof records structured Actual and sets `human-verification-pendi
 M01 evidence ready — HUMAN VERIFICATION GATE (BLOCKING)
 
 Files changed: `src/auth/refresh.ts`, `src/auth/session-store.ts`, `test/auth/refresh.test.ts`.
-Effort: estimated 25 minutes; actual 35 minutes because the spike needed another proof cycle.
+Effort: budget 25 min (range 10-60); took about 35, 10 over. The spike needed another proof cycle.
 Evidence: token rotation and stale-token rejection pass; browser session remains signed in.
 Assumption INVALIDATED: concurrent refreshes can restore stale data.
 Proposed M02 amendment: add a per-session lock. No plan file changed yet.

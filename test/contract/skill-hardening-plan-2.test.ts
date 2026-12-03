@@ -125,9 +125,10 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
           /6-25 visible words on one physical line/u,
           issuePath,
         );
-        // Adjective bars ("plain language") measurably fail to bind consuming agents, so the
-        // checkable replacements - banned referents, required subjects, a word swap table, and a
-        // labelled worked sample - are pinned the same way the milestone derivation rules are.
+        // Adjective bars such as "plain language" measurably fail to bind consuming agents.
+        //
+        // Their checkable replacements are pinned the same way the milestone derivation rules are:
+        // banned referents, required subjects, a word swap table and a labelled worked sample.
         assert.match(
           issueGuidance,
           /no milestone ID, ADR number, version number, flag, internal file path, or bare command/u,
@@ -417,6 +418,7 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
           /one current `\*\*Status reason:\*\*`/u,
           referencePath,
         );
+        // Each exceptional state needs its own row, or an owner in that state is not told what reason to give.
         for (const state of [
           "blocked",
           "abandoned",
@@ -734,7 +736,12 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
       /Exclude.*approval waits.*paused.*idle.*unrelated/su,
     );
     assert.match(progress, /delegated.*separate/isu);
-    assert.match(progress, /unmeasured.*missing.*mixed.*coverage/su);
+    assert.match(progress, /timing receipt covers.*otherwise omit the line/su);
+    assert.match(
+      progress,
+      /covers only part.*recorded minutes.*missing part/su,
+    );
+    assert.doesNotMatch(progress, /Agent time for this update: unmeasured/u);
     assert.match(progress, /Never infer.*timestamps.*gaps.*estimates/su);
     assert.match(
       progress,

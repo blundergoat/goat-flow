@@ -1,7 +1,8 @@
 /**
- * Verifies prospective milestone timing from safe path resolution through
- * receipt persistence, final Actual derivation, and non-authoritative events.
- * Authors' Start, Stop, Status, finalize, and discard journeys run against real files.
+ * Check milestone timing the way a plan owner uses it: Start, Stop, Status, finalize and discard, run against real files.
+ *
+ * The cases cover safe path resolution, the receipt saved inside the milestone, and the Actual line written beside the estimate.
+ * They also check that the diagnostic events recorded beside a receipt never decide a timing outcome.
  */
 import { describe, it } from "node:test";
 import type { TestContext } from "node:test";
@@ -149,6 +150,7 @@ describe("plans time", () => {
     try {
       const plan = join(root, ".goat-flow", "plans", "parallel");
       mkdirSync(plan, { recursive: true });
+      // One milestone per lane, so each can hold its own running clock.
       for (const name of [
         "M17-shared-baseline.md",
         "M18-go-precision.md",
@@ -249,6 +251,7 @@ describe("plans time", () => {
       ]).plansTimeConfirmLongSpan,
       true,
     );
+    // The flag only means something on stop, so every other command that carries it is rejected with a pointer to stop.
     for (const args of [
       ["plans", "time", "status", milestonePath, "--confirm-long-span"],
       [
@@ -439,37 +442,40 @@ describe("plans time", () => {
     }
   });
 
+  /** Fixture purpose: an owner's note that the clock missed work must survive finalize and a later resume.
+   * Filesystem side effects: writes and rewrites one temporary milestone. */
   it("keeps an owner's timing gap across finalization and resumed work", () => {
-    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-gap-"));
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-gap-"));
     try {
-      const { milestonePath, planPath } = writeTimingFixture(root);
+      const { milestonePath, planPath } = writeTimingFixture(temporaryRoot);
       assert.match(
         runPlans("check", planPath).stdout,
         /timing: .*clock missing\. Before the next authorized task read/u,
       );
-      const gap =
+      const ownerGapLine =
         "Actual: unavailable: intake happened before starting the clock";
       writeFileSync(
         milestonePath,
         readFileSync(milestonePath, "utf8").replace(
           "## Scope",
-          gap + "\n\n## Scope",
+          ownerGapLine + "\n\n## Scope",
         ),
       );
-      for (const start of [100, 200]) {
+      // Two rounds: a first start and finalize, then a resume and second finalize, as after requested changes.
+      for (const startEpochSeconds of [100, 200]) {
         applyPlanTimeTransition(
           milestonePath,
           { action: "start", category: "product" },
-          start,
+          startEpochSeconds,
         );
         applyPlanTimeTransition(
           milestonePath,
           { action: "stop", finalize: true },
-          start + 60,
+          startEpochSeconds + 60,
         );
-        const saved = readFileSync(milestonePath, "utf8");
-        assert.ok(saved.includes(gap), saved);
-        assert.doesNotMatch(saved, /Actual:\*\* measured:/u);
+        const savedMilestone = readFileSync(milestonePath, "utf8");
+        assert.ok(savedMilestone.includes(ownerGapLine), savedMilestone);
+        assert.doesNotMatch(savedMilestone, /Actual:\*\* measured:/u);
         assert.doesNotMatch(runPlans("check", planPath).stdout, /^timing: /mu);
       }
       assert.match(
@@ -477,7 +483,84 @@ describe("plans time", () => {
         /2m recorded \/ 2m estimated/u,
       );
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
+  /** Fixture purpose: an owner's figure in minutes must survive the same transitions as an unavailable gap.
+   * Filesystem side effects: writes and rewrites one temporary milestone. */
+  it("keeps an owner's retrospective figure across finalization and resumed work", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-figure-"));
+    try {
+      const { milestonePath } = writeTimingFixture(temporaryRoot);
+      const ownerFigureLine =
+        "Actual: retrospective: ~2 min agent-time (1 product / 1 proof / 0 other) - intake happened before starting the clock";
+      writeFileSync(
+        milestonePath,
+        readFileSync(milestonePath, "utf8").replace(
+          "## Scope",
+          ownerFigureLine + "\n\n## Scope",
+        ),
+      );
+      // Two rounds: a first start and finalize, then a resume and second finalize, as after requested changes.
+      for (const startEpochSeconds of [100, 200]) {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "product" },
+          startEpochSeconds,
+        );
+        // A resume must not reset the owner's figure to the empty placeholder.
+        assert.ok(
+          readFileSync(milestonePath, "utf8").includes(ownerFigureLine),
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          startEpochSeconds + 60,
+        );
+        const savedMilestone = readFileSync(milestonePath, "utf8");
+        assert.ok(savedMilestone.includes(ownerFigureLine), savedMilestone);
+        assert.doesNotMatch(savedMilestone, /Actual:\*\* measured:/u);
+      }
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
+  /** Fixture purpose: the same figure must survive when it sits after the estimate on one line, the older inline position.
+   * Filesystem side effects: writes and rewrites one temporary milestone. */
+  it("keeps an owner's inline retrospective figure without adding a second Actual", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-inline-"));
+    try {
+      const { milestonePath } = writeTimingFixture(temporaryRoot);
+      const ownerInlineFigure =
+        " | Actual: retrospective: ~2 min agent-time (1 product / 1 proof / 0 other) - intake happened before starting the clock";
+      writeFileSync(
+        milestonePath,
+        readFileSync(milestonePath, "utf8").replace(
+          /^(Effort estimate:.*)$/mu,
+          (estimateLine) => estimateLine + ownerInlineFigure,
+        ),
+      );
+      // Two rounds: a first start and finalize, then a resume and second finalize, as after requested changes.
+      for (const startEpochSeconds of [100, 200]) {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "product" },
+          startEpochSeconds,
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          startEpochSeconds + 60,
+        );
+        const savedMilestone = readFileSync(milestonePath, "utf8");
+        assert.ok(savedMilestone.includes(ownerInlineFigure), savedMilestone);
+        // A second Actual line beside the inline one would make the plan check reject the milestone.
+        assert.doesNotMatch(savedMilestone, /^(?:\*\*Actual:\*\*|Actual:)/mu);
+      }
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
     }
   });
 
@@ -696,6 +779,7 @@ describe("plans time", () => {
         start,
       );
       const before = readFileSync(milestonePath);
+      // A plain stop and a finalize are both refused until the owner confirms or discards the three-hour span.
       for (const flags of [[], ["--finalize"]]) {
         const refused = runPlans("time", "stop", milestonePath, ...flags);
         assert.equal(refused.status, 2, refused.stdout + refused.stderr);
@@ -859,11 +943,10 @@ describe("plans time", () => {
   });
 
   /*
-   * Covers the intersection a stuck operator actually hits: writes a span the
-   * clock reversed under, then discards it. The clock-reversal error tells the
-   * operator to discard, so the discard has to work under the exact condition
-   * that raises it. Testing reversal and discard on separate spans passes while
-   * their intersection - the only path out - stays broken.
+   * Covers the one way out for a stuck operator: the case writes a span the clock reversed under, then discards it.
+   *
+   * The clock-reversal error tells the operator to discard, so discard has to work under the exact condition that raises the error.
+   * Testing reversal and discard on separate spans passes while their intersection, the only path out, stays broken.
    */
   it("lets discard-open recover a span the clock reversed under", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
@@ -963,6 +1046,7 @@ describe("plans time", () => {
     const linkedVersion = join(projectRoot, ".goat-flow", "plans", "1.15.0");
 
     try {
+      // On a host that forbids unprivileged symlinks, the helper has already marked this case skipped.
       if (!symlinkOrSkip(testContext, outsideVersion, linkedVersion)) return;
       assert.throws(
         () =>

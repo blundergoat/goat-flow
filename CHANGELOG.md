@@ -39,6 +39,10 @@
 - **`/goat-review` continues oversized reviews automatically** - Once the scope is clear, reviews over 20 files or 3,000 changed lines announce their chunks and proceed.
 - **`/goat-debug` hands an applied fix to `/goat-qa`** - Ask only to verify a fix that is already applied and you get QA's fix replay, not a debug report. `/goat-debug` still verifies the fixes it plans itself.
 - **`/goat-plan` progress entries skip the clarity run** - A new `_PROGRESS.md` entry gets a short prose check and redaction, with no `/goat-clarity` run. Source a milestone changes still gets one.
+- **`/goat-plan` milestones give recorded time in minutes** - When the clock missed some work, such as reads before it started, Actual gives the recorded minutes as a `retrospective` figure, marked "at least" when the missed work has no known length. `unavailable` is kept for work with no honest figure.
+- **Milestone timing keeps a `retrospective` Actual through resume and finalize** - `plans time start` and `plans time stop --finalize` leave an owner's `retrospective:` figure in place, as they do for `unavailable:`. Refresh its minutes from the receipt before handoff.
+- **`/goat-plan` handoffs state effort in one line** - The acceptance gate gives the budget with its range, the minutes taken and the difference, and adds one short reason when the result falls outside the range. A closing plan states its forecast and recorded totals.
+- **`/goat-plan` progress entries drop the `unmeasured` time line** - `Agent time for this update:` appears only when a timing receipt covers the work.
 
 ### Removed
 

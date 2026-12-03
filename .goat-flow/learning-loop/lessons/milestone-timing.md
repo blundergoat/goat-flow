@@ -10,12 +10,15 @@ last_reviewed: 2026-12-03
 **Status:** active | **Created:** 2026-12-03 | **Evidence:** OBSERVED
 **Decision changed:** At handoff, compare the issued forecast with the time the receipt can support and name the missing work.
 **Trigger phase:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-03
 
-**Prevention:** Give the likely estimate, the attributable minutes recorded, and any known gap together. When the only gap is omitted work, the recorded time is a lower bound. Crossing the likely estimate already establishes an overrun against that estimate. Finishing the recording below it leaves the outcome open. If the clock ran through an idle period, qualify the affected span before making either comparison. Use complete measured totals to set future rates.
+**Prevention:** Give the likely estimate, the attributable minutes recorded, and any known gap together. Whenever the receipt holds attributable work, write the Actual itself as a figure in minutes and keep `unavailable` for work with no honest figure. When the only gap is omitted work, the recorded time is a lower bound. Crossing the likely estimate already establishes an overrun against that estimate. Finishing the recording below it leaves the outcome open. If the clock ran through an idle period, qualify the affected span before making either comparison. Use complete measured totals to set future rates.
 
 **What happened:** The user asked whether estimates had improved. In the 1.20.0 plan, M33 had a 30-minute likely estimate and 3,883 recorded seconds, with initial intake missing. I emphasized that its Actual was unavailable and recommended pausing M31 to collect three clean receipts. The user had to ask what goal I was pursuing. M33 had already recorded about 35 minutes more than budgeted, even before counting intake. M30 recorded about 12 minutes against 50 estimated and also missed intake. Its final variance was unknown.
 
 **Evidence:** `src/cli/plans-check-summary.ts` (search: `renderMilestoneLine`) prints the state and reason for an unavailable Actual. In the same file, `renderUnmeasuredTimingSuffix` sums closed spans for the plan and `readCalibrationDisposition` checks eligibility for rate calculations. Those functions answer different questions. Exclusion from calibration still leaves the recorded evidence available for the individual handoff.
+
+**Recurrence 2026-12-03:** Asked to make estimates and recorded times more practical, I proposed keeping `unavailable:` in front of the recorded minutes because the checker reads that state word. The user asked for the Actual to give minutes and for practical use ahead of technical correctness. The file format already accepted an after-the-fact figure, and only measured figures feed rates. The guidance now gives recorded minutes as a retrospective figure. `workflow/skills/goat-plan/references/milestone-examples.md` (search: `A usable figure outranks a fully justified non-answer`) states the rule; `src/cli/plans-effort.ts` (search: `readNumericActualState`) keeps such figures out of the measured state.
 
 ---
 
@@ -33,9 +36,9 @@ last_reviewed: 2026-12-03
 2. Preserve raw seconds in the milestone and round once when rendering Actual; the category split comes from segments, not task weights.
 3. Under Actual, list the kind, count and observed elapsed time of long waits and delegated runs on one `Waits:` line. Parallel effort stays outside the owner's total.
 4. If timing was not started prospectively, label Actual a low-confidence retrospective estimate; never call it measured or derive it from the plan.
-5. Calibrate only after at least three comparable measured milestones, using the median `actual / estimate` ratio plus a low/likely/high range.
+5. Calibrate in minutes per work unit. Copy the `advised rates:` line from `plans check`, which draws on eligible measured receipts and reports the default below three samples.
 6. Pass the exact milestone-file path to timing commands, set exactly one rendered status to `in-progress` or `testing-gate` before `plans time start`, and copy the canonical `unavailable: <reason>` Actual grammar exactly when no receipt exists.
-7. Finalize only after strict plan validation and the required learning-loop and index closeout; a finalized segment that excludes later correction work is partial evidence and must be labelled incomplete.
+7. Finalize only after strict plan validation and the required learning-loop and index closeout; a finalized receipt that excludes later correction work must not stay measured: resume the clock for the correction, or label the figure retrospective and name the excluded work.
 
 Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI proof records`) defines the handoff requirement; `src/cli/plans-effort.ts` (search: `renderActualLine`) renders the recorded value but cannot create timing evidence.
 
@@ -71,7 +74,7 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 **Caught at:** VERIFY
 **Incident count:** 9 | **Latest occurrence:** 2026-12-02
 
-**Prevention:** Before finalizing, compare the recorded spans with the work actually done. Tag each segment with its main work. If the clock covered the edits and checks that shared a segment, keep the measured total and its recorded allocation. Explain the approximate split on a separate `Actual note:` line. If a fix preceded the timer and its duration is unknown, use `unavailable:` and give the reason.
+**Prevention:** Before finalizing, compare the recorded spans with the work actually done. Tag each segment with its main work. If the clock covered the edits and checks that shared a segment, keep the measured total and its recorded allocation. Explain the approximate split on a separate `Actual note:` line. If a fix preceded the timer and its duration is unknown, give the recorded minutes as a `retrospective` floor ("at least") and name the untimed fix. Use `unavailable:` only when the clock recorded nothing usable.
 
 **What happened:** The timing implementation left a product span open through implementation and verification. Its finalized record reported 1112 product / 99 proof seconds within a correct 1354-second total. Strict validation accepted the internally consistent categories, although much of the product span contained proof.
 

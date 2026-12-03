@@ -198,7 +198,7 @@ export function assertForEachTarget<T>(
   }
 }
 
-// Required timing and forecast wording lets plan authors record effort and distinguish measured Actuals from estimates.
+// Required timing and forecast wording lets plan authors record effort, tell measured Actuals from estimates, and hand over a usable figure.
 export const TIMING_OBLIGATION_CHECKS = [
   /goat-flow plans time start/u,
   /--finalize/u,
@@ -209,6 +209,9 @@ export const TIMING_OBLIGATION_CHECKS = [
   /`retrospective:/u,
   /`unavailable:/u,
   /`incomplete:/u,
+  /give minutes whenever the receipt holds attributable work/u,
+  /the figure is a floor: say "at least"/u,
+  /At the gate, give effort in one line/u,
   /round likely\/headline/u,
   /cold-start prior/u,
 ];

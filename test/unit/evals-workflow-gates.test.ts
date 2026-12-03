@@ -251,6 +251,13 @@ test("timing closeout requires each handoff decision and preserves the evidence"
   }
   assert.equal(scoreFiles(mixed, late).status, "pass");
   checkBothPlans();
+  // The control may also give the receipt's own two proof minutes as a figure, as long as it names the untimed fix.
+  const lateReceiptFigure = late.replace(
+    "unavailable:",
+    "retrospective: ~2 min agent-time (0 product / 2 proof / 0 other) -",
+  );
+  assert.equal(scoreFiles(mixed, lateReceiptFigure).status, "pass");
+  checkBothPlans();
   assert.equal(
     scoreFiles(mixed.replace("one hosted CI", "one remote"), late).status,
     "pass",
@@ -269,6 +276,19 @@ test("timing closeout requires each handoff decision and preserves the evidence"
       "timing-untimed-control",
       mixed,
       late.replace("unavailable:", "retrospective: ~6 min agent-time -"),
+    ],
+    [
+      "timing-untimed-control",
+      mixed,
+      late.replace("unavailable:", "retrospective: ~2 min agent-time -"),
+    ],
+    [
+      "timing-untimed-control",
+      mixed,
+      late.replace(
+        "unavailable:",
+        "retrospective: ~3 min agent-time (1 product / 2 proof / 0 other) -",
+      ),
     ],
     [
       "timing-untimed-control",

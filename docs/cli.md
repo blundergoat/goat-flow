@@ -725,7 +725,7 @@ Plan-level drift beyond 15 percentage points produces an advisory with exit 0. R
 
 Each timing transition saves a budget comparison inside the milestone's `## Timing Receipt` when it has a readable estimate. Open the file or use `plans time status` to see how much closed time the clock has recorded against the estimate. An open or discarded span contributes no seconds. JSON timing output includes `estimatedMinutes` and `budgetComparison` when available.
 
-If the agent discovers that work began before the clock, it can record `Actual: unavailable: <what the clock missed>` immediately. Finalizing or reopening the clock preserves that explanation. The closed spans still show how much time was recorded toward the budget.
+If the agent discovers that work began before the clock, it can record `Actual: unavailable: <what the clock missed>` immediately, or a `retrospective:` figure in minutes once the receipt holds attributable work. Finalizing or reopening the clock preserves either line as written. Refresh a preserved figure from the receipt's allocated minutes before handoff. The closed spans still show how much time was recorded toward the budget.
 
 To receive timing reminders, enable the hook in the checkout and bind the milestone to the native session ID for Codex or Claude. From the checkout, run:
 

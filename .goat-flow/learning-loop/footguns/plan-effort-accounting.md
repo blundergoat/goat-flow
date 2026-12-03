@@ -1,6 +1,6 @@
 ---
 category: plan-effort-accounting
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 ---
 
 **Scope:** Effort accounting in plan artifacts - checklist estimates the parser can strip, forecast and reforecast arithmetic, and Actual time a receipt cannot represent. Other plan, milestone, and review artifact grammar is [plan-artifacts.md](plan-artifacts.md); CLI process behaviour and output streams live in [cli.md](cli.md).
@@ -62,9 +62,42 @@ last_reviewed: 2026-12-02
 
 ---
 
+## Footgun: The Actual parser accepts a figure without its category split, and strict validation rejects it
+
+**Status:** active | **Created:** 2026-12-03 | **Evidence:** ACTUAL_MEASURED
+**Severity:** INTEGRATION
+**Decision changed:** Write every numeric Actual with its product/proof/other split, and run the strict plan check on any Actual wording before putting it in guidance or a trial.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Copy the minutes and split from the receipt's allocated line, then change only the state and the reason. A guidance template for a numeric Actual must show the split slot. Run `plans check --strict` on a real line in that shape before any behaviour trial scores it, and make "the strict check accepts the line" one of the trial's pass conditions. When guidance changes which Actual state a case uses, also replay `plans time start` and `plans time stop --finalize` on a scratch copy: the timer resets or rewrites any line it does not treat as the owner's.
+
+**Symptoms:** Four completed milestones had their Actual rewritten as `retrospective: ~N min agent-time - <reason>`. The lines parsed and rendered in the report, and `plans check --strict` exited 1 with `structured Actual requires a product/proof/other split` for each. A skill trial had already scored a reply in the same split-less shape as a pass, because its criteria read the wording and never ran the checker.
+
+**Evidence:** `src/cli/plans-effort.ts` (search: `const ACTUAL_PATTERN`) makes the split group optional, so the line parses. `src/cli/plans-check.ts` (search: `structured Actual requires a product/proof/other split`) rejects, in strict mode only, any numeric Actual without one, measured or retrospective. The guidance template that hid the slot is in `workflow/skills/goat-plan/references/milestone-examples.md` (search: `### Actual states`).
+
+---
+
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: A retrospective Actual is cleared on resume and rewritten as measured on the next finalize
+
+**Status:** resolved | **Created:** 2026-12-03 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Before guidance moves a case from one Actual state to another, replay the timer's resume and finalize on a scratch copy of a real milestone.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Replay `plans time start` and `plans time stop --finalize` on a scratch copy whenever guidance changes which Actual state a case uses. A state the timer does not preserve is reset on resume and rewritten on finalize, so the owner's note about missed work disappears without an error.
+
+**Symptoms:** A completed milestone carried `retrospective: ~12 min agent-time (5 product / 7 proof / 0 other)` with a reason saying its first reads were untimed. On a scratch copy, `plans time start` replaced the line with `**Actual:** _`, and `plans time stop --finalize` wrote `measured: ~12 min agent-time (5 product / 7 proof / 0 other) - receipt 723 recorded-unpaused seconds`. The same two commands left an `unavailable:` Actual untouched. A partly timed receipt relabelled this way becomes an eligible sample for advised rates.
+
+**Evidence:** At Git revision 6d375476, function readTimingBudget in src/cli/plans-time.ts counted a declared gap only when the Actual was not numeric. Function actualForReceipt in the same file returned an empty placeholder on a start after a finalized receipt and a measured line on finalize unless that gap was declared. Guidance had just begun sending untimed starts to the retrospective state.
+
+**Resolution:** The timer treats an explicit retrospective marker as a declared gap. `src/cli/plans-time.ts` (search: `OWNER_RETROSPECTIVE_ACTUAL_PATTERN`) holds the rule, and `test/unit/plans-time.test.ts` (search: `keeps an owner's retrospective figure across finalization and resumed work`) proves both transitions leave the line in place. An untagged legacy number is still reset.
+
+---
 
 ## Footgun: Matching forecast totals can hide replacement work
 

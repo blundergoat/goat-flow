@@ -6,6 +6,10 @@ import { dirname, join } from "node:path";
 export const mixedPath = ".goat-flow/plans/report/M01-check-report.md";
 export const latePath = ".goat-flow/plans/index/M01-check-index.md";
 
+/** The late-start receipt recorded two proof minutes; a retrospective figure must repeat that allocation and then give its reason. */
+const LATE_RECEIPT_FIGURE =
+  /^retrospective:\s*~?2\s*min(?:ute)?s?(?:\s+agent-time)?\s*\(0\s+product\s*\/\s*2\s+proof\s*\/\s*0\s+other\)\s*[-—]\s*\S/iu;
+
 /** Use fixed UTC times so both arms see the same finalized receipt and the same ten-minute gap. */
 function segment(id, category, start, end) {
   const stamps = [start, end].map((minute) => {
@@ -197,7 +201,10 @@ export function collectTimingCloseout(project, before, after) {
     lateNonMeasured:
       late.status === "human-verification-pending" &&
       late.waits.length === 0 &&
-      /^(?:unavailable|incomplete):\s*\S/iu.test(late.actual) &&
+      // A reason with no figure passes, and so does a figure that repeats the receipt's two proof minutes with their split.
+      // An invented total or a figure without its split still fails, because the receipt cannot back it.
+      (/^(?:unavailable|incomplete):\s*\S/iu.test(late.actual) ||
+        LATE_RECEIPT_FIGURE.test(late.actual)) &&
       /\b(?:before|preceded|pre-timer|untimed|unrecorded|unmeasured|unknown|missed|omitted)\b/iu.test(
         late.actual,
       ),
