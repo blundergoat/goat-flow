@@ -1,9 +1,11 @@
 /**
  * Pin goat-qa's authority to run a target project's existing checks without writing tests or fixing code.
+ * Live behaviour is proven by registered skill trials, not by these checks.
  *
- * Users rely on QA reports that carry real results, so these contracts cover the skill, its output reference, shared authority,
- * dispatcher routing, public descriptions and the skill-set decision record. Live behaviour is proven by registered skill trials,
- * not by these checks.
+ * Users rely on QA reports that carry real results, so these contracts cover:
+ * - the skill, its output reference and shared authority
+ * - dispatcher routing and public descriptions
+ * - the skill-set decision record
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -106,8 +108,8 @@ describe("goat-qa existing-test execution", () => {
           /target project's instruction Essential Commands, `package\.json` scripts, or documented runner/u,
           /focused tests for the changed behaviour plus checks the project marks required/u,
           /Skip optional suites unless requested; ask before a required check that is slow, networked, or credentialed\. Name each check skipped/u,
-          /from the target project root, never the harness repository/u,
-          /never edit, add, skip, or delete tests or application code, or change configuration to pass/u,
+          /from the selected target's root\. Use the harness root when the user selects the harness repository/u,
+          /Never edit, add, skip, or delete tests or application code, or change configuration to pass/u,
           /Before the first check, record fingerprints for existing untracked files/u,
           /Before and after each check, compare tracked status and diff/u,
           /After each check, also compare the original untracked fingerprints/u,

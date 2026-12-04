@@ -1,3 +1,9 @@
+/**
+ * Check the reminder an agent receives before working on its selected milestone.
+ *
+ * Repeated tool calls share one reminder until the receipt changes.
+ * Other sessions and nested checkouts keep their own timing state.
+ */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -24,6 +30,7 @@ it("offers timing as a default-off pre-tool hook for Codex and Claude", () => {
   ]);
 });
 
+// The fixture writes a milestone, follows its clock through pause and release, and checks that a second checkout receives no reminder.
 it("reminds a bound session once per missing or paused receipt episode", async (t) => {
   const { selectTimingMilestone, preToolTimingAdvice, releaseTimingMilestone } =
     await import("../../src/hooks/milestone-timing-state.mjs");
@@ -52,8 +59,9 @@ it("reminds a bound session once per missing or paused receipt episode", async (
     tool_name: "Read",
     tool_input: { file_path: join(root, "work.txt") },
   };
-  const advice = () => preToolTimingAdvice(root, "claude", payload);
-  assert.equal(advice(), null);
+  /** Read the reminder for this session's next file read. Null means work continues without a prompt. */
+  const nextReminder = () => preToolTimingAdvice(root, "claude", payload);
+  assert.equal(nextReminder(), null);
   selectTimingMilestone(root, "claude", payload.session_id, milestone);
   assert.equal(
     preToolTimingAdvice(other, "claude", { ...payload, cwd: other }),
@@ -94,6 +102,7 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   execFileSync("git", ["init", "--quiet", nested]);
   const childFile = join(nested, "ordinary.txt");
   writeFileSync(childFile, "child checkout");
+  // A read aimed at the nested checkout must leave the parent's reminder available from either working directory.
   for (const cwd of [nested, root]) {
     assert.equal(
       preToolTimingAdvice(root, "claude", {
@@ -102,7 +111,7 @@ it("reminds a bound session once per missing or paused receipt episode", async (
         tool_input: { file_path: childFile },
       }),
       null,
-      "a child checkout cannot consume the parent reminder",
+      `a child checkout cannot consume the parent reminder (working directory: ${cwd})`,
     );
   }
   const cleanMilestone = readFileSync(milestone, "utf8");
@@ -110,20 +119,20 @@ it("reminds a bound session once per missing or paused receipt episode", async (
     milestone,
     cleanMilestone + "\n## Timing Receipt\n\n**Receipt state:** invalid\n",
   );
-  assert.equal(advice(), null);
+  assert.equal(nextReminder(), null);
   writeFileSync(milestone, cleanMilestone);
-  assert.match(advice() ?? "", /plans time start/u);
-  assert.equal(advice(), null);
+  assert.match(nextReminder() ?? "", /plans time start/u);
+  assert.equal(nextReminder(), null);
   applyPlanTimeTransition(milestone, { action: "start", category: "product" });
-  assert.equal(advice(), null);
+  assert.equal(nextReminder(), null);
   applyPlanTimeTransition(milestone, {
     action: "stop",
     finalize: false,
     discardOpen: false,
     confirmLongSpan: false,
   });
-  assert.match(advice() ?? "", /plans time start/u);
-  assert.equal(advice(), null);
+  assert.match(nextReminder() ?? "", /plans time start/u);
+  assert.equal(nextReminder(), null);
   applyPlanTimeTransition(milestone, { action: "start", category: "proof" });
   applyPlanTimeTransition(milestone, {
     action: "stop",
@@ -131,9 +140,9 @@ it("reminds a bound session once per missing or paused receipt episode", async (
     discardOpen: false,
     confirmLongSpan: false,
   });
-  assert.equal(advice(), null);
+  assert.equal(nextReminder(), null);
   const finalized = readFileSync(milestone, "utf8");
   releaseTimingMilestone(root, "claude", payload.session_id);
-  assert.equal(advice(), null);
+  assert.equal(nextReminder(), null);
   assert.equal(readFileSync(milestone, "utf8"), finalized);
 });

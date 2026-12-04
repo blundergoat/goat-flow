@@ -825,7 +825,7 @@ describe("effective hook state", () => {
   });
 
   /**
-   * Fixture purpose: prove complete required rows produce PASS while disabled optional Gruff stays neutral.
+   * Fixture purpose: prove complete required rows produce PASS while the default-disabled optional hooks, Gruff and milestone timing, stay neutral.
    *
    * Filesystem side effects: writes managed hooks, agent settings, verification receipts, and one conflict fixture inside a disposable project.
    * Invariant: optional disabled rows cannot lower an otherwise effective aggregate.
@@ -879,7 +879,7 @@ describe("effective hook state", () => {
       .find((line) => line.includes("Effective Hook Coverage:"));
     assert.equal(auditReport.hookCoverage.status, "pass");
     assert.equal(auditReport.hookCoverage.summary.requiredIneffective, 0);
-    assert.equal(auditReport.hookCoverage.summary.disabled, 1);
+    assert.equal(auditReport.hookCoverage.summary.disabled, 2);
     assert.match(terminalCoverageLine ?? "", /PASS/u);
     assert.match(
       renderAuditMarkdown(auditReport),

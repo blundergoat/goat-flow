@@ -447,6 +447,31 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
     });
   });
 
+  it("assigns the first browser observation to the debug skill", () => {
+    const browserRoute =
+      /\| Browser-visible issue \| `\/goat-debug` gathers browser evidence first/u;
+    assertForEachTarget(canonicalSkillPaths("goat"), (skillPath) => {
+      assert.match(
+        readMarkdownSection(skillPath, "Route Map"),
+        browserRoute,
+        skillPath,
+      );
+    });
+    assert.match(readProjectFile("docs/skills.md"), browserRoute);
+
+    assertForEachTarget(canonicalSkillPaths("goat-debug"), (skillPath) => {
+      const diagnose = readMarkdownSection(skillPath, "Diagnose Mode");
+      const observationIndex = diagnose.indexOf(
+        "Use the browser playbook to observe the symptom before forming hypotheses.",
+      );
+      const hypothesesIndex = diagnose.indexOf("Write 2-3 hypotheses");
+      assert.ok(
+        observationIndex >= 0 && observationIndex < hypothesesIndex,
+        skillPath,
+      );
+    });
+  });
+
   it("records routing depth and direct-execution learnings in the Route Snapshot", () => {
     assertForEachTarget(canonicalSkillPaths("goat"), (skillPath) => {
       const routingFlow = readMarkdownSection(skillPath, "How It Works");
@@ -627,7 +652,7 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
       );
       assert.match(
         retrievalContract,
-        /Cap search output across all four INDEXes at 13 rows; never load one wholesale/u,
+        /Cap search output across the INDEXes you search at 13 rows; never load one wholesale/u,
         preamblePath,
       );
       assert.match(

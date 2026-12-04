@@ -1,4 +1,9 @@
-/** Regression coverage for reviewed Node protections and their ordinary-command controls. */
+/**
+ * Regression coverage for reviewed Node protections and their ordinary-command controls.
+ *
+ * Each case runs one command through the installed `deny-dangerous` and `deny-git-mutations` hooks in a disposable project.
+ * `expected` holds each hook's exit code: 0 allows with empty stderr, 2 refuses with a `BLOCKED: Policy` reason.
+ */
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -642,6 +647,16 @@ const cases = [
     id: "variable-as-data",
     gap: 0,
     command: 'g=git; echo "$g" push origin main',
+    expected: [0, 0],
+  },
+  // Documented limit, not a protection: this recursive delete passes while the literal `rm -rf src` is refused.
+  //
+  // A variable-computed executable name is outside classification (docs/guardrails.md); the shipped corpus pins the same decision for both hooks.
+  // A hook that starts refusing the command fails this test and its own self-test; update both and the limit in the docs together.
+  {
+    id: "variable-command-word",
+    gap: 0,
+    command: "cmd=rm; $cmd -rf src",
     expected: [0, 0],
   },
   {

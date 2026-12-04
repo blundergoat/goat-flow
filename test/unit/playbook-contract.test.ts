@@ -1,8 +1,9 @@
 /**
  * Exercises the standalone-playbook contract exposed through `goat-flow audit`.
- * Use these fixtures when authors change playbook shape or registration rules.
- * Negative cases prove users receive a precise failure before malformed guidance
- * reaches an installed project, while the healthy case protects existing packs.
+ *
+ * - Use these fixtures when authors change playbook shape or registration rules.
+ * - Negative cases prove users receive a precise failure before malformed guidance reaches an installed project.
+ * - The healthy case protects existing packs.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +27,7 @@ const BROWSER_TOOLS_UNSAFE_TARGET_EXIT = 4;
 
 const standalonePlaybookPaths = [
   ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
+  ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",

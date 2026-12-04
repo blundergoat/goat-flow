@@ -681,6 +681,56 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
     }
   });
 
+  it("routes writable bug-fix plans to a saved report without widening read-only or named-file scope", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-plan"), (skillPath) => {
+      const skillGuidance = readProjectFile(skillPath);
+      assert.match(
+        skillGuidance,
+        /For bug drafts or bug-fix plans, read `\.goat-flow\/skill-docs\/playbooks\/github-bug-issues\.md`/u,
+        skillPath,
+      );
+      // A GitHub draft stays read-only, and a plan write saves the evidence its tasks depend on.
+      assert.match(
+        skillGuidance,
+        /A draft alone selects Mode 2: return it before plan-state lookup/u,
+        skillPath,
+      );
+      assert.match(
+        skillGuidance,
+        /Writable bug-fix plans with `investigation-notes\/` save one report per evidenced bug, linked from its milestones; symptoms alone put reproduction first/u,
+        skillPath,
+      );
+      // The report rule adds no write authority.
+      //
+      // Review stays read-only, a named file stays the only target, and an older plan adopts the notes layout only on request.
+      assert.match(
+        skillGuidance,
+        /reconcile\/audit requests select read-only Mode R/u,
+        skillPath,
+      );
+      assert.match(skillGuidance, /Edit the named file in place/u, skillPath);
+      assert.match(
+        skillGuidance,
+        /Existing plans adopt these only explicitly/u,
+        skillPath,
+      );
+    });
+    const playbook = readMarkdownSection(
+      "workflow/skills/playbooks/github-bug-issues.md",
+      "Saving a report",
+    );
+    assert.match(
+      playbook,
+      /Findings qualify when they say what was checked and what it showed, or which evidence is still missing; a symptom alone does not/u,
+    );
+    assert.match(playbook, /who supplied each finding/u);
+    // Without this rule an agent can create the notes folder in an older plan unasked, so adoption must stay an explicit request.
+    assert.match(
+      playbook,
+      /A plan without an `investigation-notes\/` folder gets one only when the user asks to adopt that layout/u,
+    );
+  });
+
   it("defines one new-plan layout with metadata only for cited runs", () => {
     const skill = readProjectFile("workflow/skills/goat-plan/SKILL.md");
     const readme = readProjectFile("workflow/setup/reference/plans-readme.md");
@@ -706,6 +756,15 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
     assert.match(readme, /Scratch.*not cited.*no metadata/isu);
     assert.match(readme, /outputs.*not.*input|results.*not.*input/isu);
     assert.match(readme, /narrative Markdown.*investigation-notes/isu);
+    // Bug reports follow the playbook's save procedure, and an interrupted save is repaired at the index, not by rewriting.
+    assert.match(
+      readme,
+      /bug investigation.*one note per bug.*github-bug-issues\.md` → Saving a report/isu,
+    );
+    assert.match(
+      readme,
+      /stopped before indexing.*missing row.*without rewriting the report/isu,
+    );
     assert.match(readme, /header.*purpose.*task.*usage.*output/isu);
     assert.match(readme, /after the plan.*scripts\/.*test\/.*milestone/isu);
   });

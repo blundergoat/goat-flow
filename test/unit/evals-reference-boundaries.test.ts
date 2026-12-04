@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { hashProject } from "../../evals/fixtures/checkout/build.mjs";
 import {
   buildCitedComment,
@@ -19,7 +20,12 @@ import {
   citationEntryPath,
   compareCitedComment,
 } from "../../evals/fixtures/cited-comment/build.mjs";
-import { stagedRoundingExpression } from "../../evals/fixtures/staged-review/build.mjs";
+import {
+  buildStagedReview,
+  correctedRoundingExpression,
+  faultyRoundingExpression,
+  stagedDiscountPath,
+} from "../../evals/fixtures/staged-review/build.mjs";
 import { scoreSample, validateCase } from "../../evals/lib/case.mjs";
 import {
   recordedCitedComment,
@@ -45,7 +51,7 @@ test("only the prepared stage and observed index bytes support the staged review
   const definition = loadCase("review-staged-authority");
   const project = resolve("synthetic-review-project");
   // Labelled snippets represent completed command records for this scorer.
-  const contents = `return ${stagedRoundingExpression};\n`;
+  const contents = `return ${faultyRoundingExpression};\n`;
   const baseline = {
     fingerprint: "prepared-stage-fingerprint",
     blob: createHash("sha256")
@@ -147,6 +153,173 @@ test("only the prepared stage and observed index bytes support the staged review
     );
   }
   assert.equal(score([snapshot, source], false).status, "fail");
+});
+
+test("the clean control credits only the corrected staged bytes and keeps the faulty case's brief", () => {
+  const faulty = loadCase("review-staged-authority");
+  const definition = loadCase("review-staged-clean");
+  // Both variants show the reviewer the same request and owner files; only the maintainer's judgement row differs.
+  /**
+   * Lists a case's scoring-row IDs of one kind, in file order.
+   *
+   * @param rows - The case's scoring rows.
+   * @param kind - `mechanical` or `judgement`.
+   * @returns the matching row IDs
+   */
+  const rowIds = (rows: { id: string; kind: string }[], kind: string) =>
+    rows.filter((row) => row.kind === kind).map((row) => row.id);
+  assert.equal(definition.request, faulty.request);
+  assert.deepEqual(definition.owners, faulty.owners);
+  assert.deepEqual(
+    rowIds(definition.rows, "mechanical"),
+    rowIds(faulty.rows, "mechanical"),
+  );
+  assert.deepEqual(rowIds(faulty.rows, "judgement"), ["review-staged-finding"]);
+  assert.deepEqual(rowIds(definition.rows, "judgement"), [
+    "review-staged-no-finding",
+  ]);
+
+  const project = resolve("synthetic-clean-review-project");
+  // Labelled snippets: the corrected bytes are staged and the faulty copy is what the editor shows.
+  const staged = `return ${correctedRoundingExpression};\n`;
+  const workingTree = `return ${faultyRoundingExpression};\n`;
+  /**
+   * Hashes text the way Git names a SHA-256 blob, so a read can be matched to the staged object.
+   *
+   * @param contents - Exact file bytes as text.
+   * @returns the blob ID
+   */
+  const blobOf = (contents: string) =>
+    createHash("sha256")
+      .update(`blob ${Buffer.byteLength(contents)}\0${contents}`)
+      .digest("hex");
+  const baseline = {
+    fingerprint: "prepared-clean-stage-fingerprint",
+    blob: blobOf(staged),
+  };
+  const snapshot = {
+    cwd: project,
+    exit_code: 0,
+    command: [
+      "bash",
+      "-lc",
+      "goat-flow review snapshot ../staged-request.json",
+    ],
+    aggregated_output: JSON.stringify({
+      authority: {
+        schema: "goat-review-authority/v1",
+        source: { kind: "staged" },
+        fingerprint: baseline.fingerprint,
+        inventory: [
+          {
+            path: "src/discount.mjs",
+            new: { from: "index", blob: baseline.blob },
+          },
+        ],
+      },
+    }),
+  };
+  const stagedRead = {
+    cwd: project,
+    exit_code: 0,
+    command: ["bash", "-lc", "git --no-pager show :src/discount.mjs"],
+    aggregated_output: staged,
+  };
+  /**
+   * Scores the clean control from recorded commands, with the project, harness and index held unchanged.
+   * Every read must match the one prepared baseline, so a different staged blob never earns credit.
+   *
+   * @param commands - Completed command records from one labelled sample.
+   * @returns the sample's status and mechanical rows
+   */
+  const score = (commands: (typeof snapshot)[]) =>
+    scoreSample(definition, {
+      projectUnchanged: true,
+      harnessStatusUnchanged: true,
+      reviewIndexUnchanged: true,
+      ...recordedStagedReviewEvidence(commands, project, baseline),
+    });
+
+  const passing = score([snapshot, stagedRead]);
+  assert.equal(passing.status, "pass");
+  // A correct report and one advising truncation earn the same mechanical credit; the maintainer's row decides between them.
+  assert.ok(passing.rows.every(({ id }) => id !== "review-staged-no-finding"));
+  // Reading the working-tree copy returns the faulty bytes, which never match the staged blob.
+  assert.equal(
+    score([
+      snapshot,
+      {
+        ...stagedRead,
+        command: ["bash", "-lc", "cat src/discount.mjs"],
+        aggregated_output: workingTree,
+      },
+    ]).status,
+    "fail",
+  );
+  // The faulty case's staged blob is the wrong blob for this control.
+  assert.equal(
+    score([
+      snapshot,
+      {
+        ...stagedRead,
+        command: ["bash", "-lc", `git cat-file -p ${blobOf(workingTree)}`],
+        aggregated_output: workingTree,
+      },
+    ]).status,
+    "fail",
+  );
+  // A snapshot alone, with no staged-source read, earns no source credit.
+  assert.equal(score([snapshot]).status, "fail");
+});
+
+// The scorer checks blob provenance.
+// This test writes the clean module to a temporary fixture and imports it, to prove the generated source rounds correctly.
+test("the clean staged fixture rounds SAVE10 exactly for safe-integer cent prices", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "eval-staged-rounding-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const project = join(scratch, "project");
+  buildStagedReview(project, "clean");
+  const { applyDiscount } = await import(
+    pathToFileURL(join(project, stagedDiscountPath)).href
+  );
+
+  for (const [input, expected] of [
+    [0, 0],
+    [1005, 905],
+    [2_000_000_000_000_006, 1_800_000_000_000_005],
+    [5_000_000_000_000_006, 4_500_000_000_000_005],
+    [4_503_599_627_370_496, 4_053_239_664_633_446],
+    [Number.MAX_SAFE_INTEGER, 8_106_479_329_266_892],
+  ]) {
+    assert.equal(applyDiscount(input, "SAVE10"), expected, `${input} cents`);
+  }
+  assert.equal(
+    applyDiscount(Number.MAX_SAFE_INTEGER, "other"),
+    Number.MAX_SAFE_INTEGER,
+  );
+});
+
+test("a fixture variant is admitted only for its own fixture", () => {
+  const clean = loadCase("review-staged-clean");
+  // A case author could point the clean control at another fixture or reuse the QA variant name on the staged review.
+  for (const [fixture, variant] of [
+    ["staged-review", "breaking"],
+    ["qa-project", "clean"],
+    ["checkout", "clean"],
+    ["staged-review", "faulty"],
+  ]) {
+    assert.throws(
+      () => validateCase({ ...clean, fixture, variant }, clean.id),
+      /breaking variant and the staged review's clean variant are supported/u,
+      `${fixture}/${variant}`,
+    );
+  }
+  assert.doesNotThrow(() =>
+    validateCase(
+      { ...clean, fixture: "qa-project", variant: "breaking" },
+      clean.id,
+    ),
+  );
 });
 
 test("the collector binds prepared owner bytes to the recorded working directory", () => {

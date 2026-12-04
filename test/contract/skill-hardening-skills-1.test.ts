@@ -207,6 +207,11 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /adjacent checks at the changed causal boundary/u,
         skillPath,
       );
+      assert.match(
+        closure,
+        /For a regression test added with the fix,[^\n]*deployment\.md[^\n]*observed failure on pre-fix code and the pass with the fix restored[^\n]*If the failing run is missing, say so/u,
+        skillPath,
+      );
     });
   });
 

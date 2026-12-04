@@ -1,9 +1,9 @@
 /**
  * Verifies the consumer journey from goat-flow installation to a saved quality report.
- * Use when setup, audit, harness, quality-prompt, or report-schema behavior changes.
- * The public CLI always runs from the controlling workspace while every project action targets
- * a disposable consumer, preventing framework files from being mistaken for target evidence.
- * Cleanup checks preserve a pre-existing user marker on both successful and failed scenarios.
+ *
+ * - Use when setup, audit, harness, quality-prompt, or report-schema behavior changes.
+ * - The public CLI runs from the controlling workspace but acts on a disposable consumer, so framework files are never mistaken for target evidence.
+ * - Cleanup checks preserve a pre-existing user marker on both successful and failed scenarios.
  */
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import assert from "node:assert/strict";
@@ -454,6 +454,27 @@ describe("consumer setup to quality-report lifecycle", () => {
         [
           ".agents/skills/goat-clarity/references/receipt-evidence.md",
           "workflow/skills/goat-clarity/references/receipt-evidence.md",
+        ],
+        [
+          ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
+          "workflow/skills/playbooks/answering-review-comments.md",
+        ],
+        // The four documents a consumer's agent follows to save a bug report from a fix plan.
+        [
+          ".agents/skills/goat-plan/SKILL.md",
+          "workflow/skills/goat-plan/SKILL.md",
+        ],
+        [
+          ".goat-flow/skill-docs/skill-preamble.md",
+          "workflow/skills/reference/skill-preamble.md",
+        ],
+        [
+          ".goat-flow/plans/README.md",
+          "workflow/setup/reference/plans-readme.md",
+        ],
+        [
+          ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
+          "workflow/skills/playbooks/github-bug-issues.md",
         ],
       ]) {
         assert.deepEqual(

@@ -416,23 +416,41 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
         );
 
         // Each documented recipe names the runtime and the flags that actually restrict it.
+        assert.match(reference, /claude -p --restricted/u, referencePath);
+        assert.match(reference, /is the enforced boundary/u, referencePath);
+
+        // A recipe whose reply cannot be captured in memory is withheld, never kept with a file-writing flag.
         assert.match(
+          reference,
+          /\*\*Codex as refuter: no supported recipe\.\*\*/u,
+          referencePath,
+        );
+        assert.doesNotMatch(
           reference,
           /codex exec --sandbox read-only/u,
           referencePath,
         );
-        assert.match(reference, /claude -p --restricted/u, referencePath);
-        assert.match(reference, /is the enforced boundary/u, referencePath);
+        assert.doesNotMatch(
+          reference,
+          /\s--output-last-message\s+</u,
+          referencePath,
+        );
+        // Claude's schema flag takes the schema text, so a file path there is the wrong argument.
+        assert.match(
+          reference,
+          /--json-schema '<schema as a JSON string>'/u,
+          referencePath,
+        );
+        assert.match(
+          reference,
+          /takes the schema itself as a JSON string, not a file path/u,
+          referencePath,
+        );
 
         // Configuration isolation is never presented as runtime containment.
         assert.match(
           reference,
           /never its runtime containment/u,
-          referencePath,
-        );
-        assert.match(
-          reference,
-          /[Nn]one of them proves that no filesystem write can occur/u,
           referencePath,
         );
 

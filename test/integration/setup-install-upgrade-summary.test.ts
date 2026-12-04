@@ -1,6 +1,10 @@
 /**
- * Run public installs in disposable targets to check the verified closing summary.
- * Local edits and disabled hooks exercise actual writes; child-only Node filesystem failures reproduce incomplete apply without changing production code.
+ * Run public installs in disposable targets to check the verified closing summary that `goat-flow install` prints.
+ *
+ * - Removed or renamed managed playbooks are counted, and tracked deletions come with a reminder to stage them.
+ * - Each fresh install recommends one all-groups `hooks verify` command that passes and reports each optional group it skipped.
+ * - Local edits and disabled hooks exercise actual writes; the summary names diverged hooks, replaced content and removed registrations.
+ * - Child-only Node filesystem failures reproduce an incomplete apply without changing production code; no verified completion is printed.
  */
 import assert from "node:assert/strict";
 import {
@@ -15,6 +19,7 @@ import {
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import type { HookRuntimeBatchReport } from "../../src/cli/hooks-runtime-evidence.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import {
   git,
@@ -29,12 +34,38 @@ import {
 const LOCAL_PATH = ".goat-flow/hooks/run-hook.mjs";
 const SUMMARY = "Install verified for";
 
-// Groups a fresh install registers for each agent: Gruff is opt-in, and Antigravity and Copilot cannot host the post-turn hook.
-const DEFAULT_REGISTERED_GROUPS: Record<string, string[]> = {
-  claude: ["deny-hook", "git-mutations-hook", "post-turn-hook"],
-  codex: ["deny-hook", "git-mutations-hook", "post-turn-hook"],
-  antigravity: ["deny-hook", "git-mutations-hook"],
-  copilot: ["deny-hook", "git-mutations-hook"],
+// Default fixtures leave timing and Gruff off where those hooks are supported.
+const DEFAULT_VERIFICATION = {
+  claude: {
+    pass: 11,
+    skippedGroups: [
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ],
+  },
+  codex: {
+    pass: 11,
+    skippedGroups: [
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ],
+  },
+  antigravity: {
+    pass: 9,
+    skippedGroups: [
+      { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "gruff-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
+    ],
+  },
+  copilot: {
+    pass: 9,
+    skippedGroups: [
+      { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
+    ],
+  },
 };
 
 let codexFixturePath: string | undefined;
@@ -215,32 +246,34 @@ describe("verified install summary", () => {
     },
   );
 
-  // A default install leaves the Gruff hook off, and two providers cannot host every hook, so one all-groups run would exit 1 here.
-  for (const [agent, groups] of Object.entries(DEFAULT_REGISTERED_GROUPS)) {
-    // Writes a fresh Git project, installs one agent and spawns every verify command its summary recommends.
-    it(`recommends only ${agent}'s registered scenario groups, and each one passes`, () => {
+  // Each fresh install advertises one command that reports exactly why any optional group was skipped.
+  for (const [agent, expected] of Object.entries(DEFAULT_VERIFICATION)) {
+    it(`runs the recommended all-groups check for a fresh ${agent} install`, () => {
       const projectPath = makeTempProject();
       git(projectPath, ["init", "--initial-branch", "fixture"]);
       const install = runCliInstaller(projectPath, "--agent", agent);
       assert.equal(install.status, 0, install.stderr || install.stdout);
-      assert.deepEqual(recommendedScenarios(install.stdout), groups);
-      const outcomes = groups.map((group) => {
-        const verify = runHooksVerify(projectPath, agent, group);
-        return {
-          group,
-          status: verify.status,
-          output: verify.status === 0 ? "" : verify.stdout,
-        };
-      });
-      assert.deepEqual(
-        outcomes,
-        groups.map((group) => ({ group, status: 0, output: "" })),
+      assert.deepEqual(recommendedScenarios(install.stdout), ["all"]);
+      // Both policy hooks start enabled, so a fresh install prints no disabled-policy warning.
+      assert.doesNotMatch(install.stdout, /requires both policy hooks/u);
+
+      const verify = runHooksVerify(
+        projectPath,
+        agent,
+        "all",
+        "--format",
+        "json",
       );
+      assert.equal(verify.status, 0, verify.stderr || verify.stdout);
+      const report = JSON.parse(verify.stdout) as HookRuntimeBatchReport;
+      assert.equal(report.status, "pass");
+      assert.equal(report.summary.pass, expected.pass);
+      assert.deepEqual(report.skippedGroups, expected.skippedGroups);
     });
   }
 
   // Writes a fresh Git project, turns the opt-in Gruff hook on, reinstalls and spawns the single recommended all-groups run.
-  it("recommends one all-groups run once every group is registered, and it passes", () => {
+  it("passes the recommended batch with Gruff enabled and timing disabled", () => {
     const projectPath = makeTempProject();
     git(projectPath, ["init", "--initial-branch", "fixture"]);
     const install = runCliInstaller(projectPath, "--agent", "claude");
@@ -256,8 +289,19 @@ describe("verified install summary", () => {
     const reinstall = runCliInstaller(projectPath, "--agent", "claude");
     assert.equal(reinstall.status, 0, reinstall.stderr || reinstall.stdout);
     assert.deepEqual(recommendedScenarios(reinstall.stdout), ["all"]);
-    const verifyAll = runHooksVerify(projectPath, "claude", "all");
-    assert.equal(verifyAll.status, 0, `${verifyAll.stdout}${verifyAll.stderr}`);
+    const verifyAll = runHooksVerify(
+      projectPath,
+      "claude",
+      "all",
+      "--format",
+      "json",
+    );
+    assert.equal(verifyAll.status, 0, verifyAll.stderr || verifyAll.stdout);
+    const report = JSON.parse(verifyAll.stdout) as HookRuntimeBatchReport;
+    assert.equal(report.summary.pass, 14);
+    assert.deepEqual(report.skippedGroups, [
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ]);
   });
 
   // Installs Codex into a fresh Git project (the post-turn hook registers only there), edits that hook and spawns hooks verify.
@@ -359,14 +403,19 @@ describe("verified install summary", () => {
       closing.includes(`${pinned} stats ${quotedTarget} --check`),
       closing,
     );
-    // The disabled post-turn hook has no registration, so an all-groups run would fail; each registered group gets its own line.
+    // The all-groups command includes the disabled post-turn group in its skip report.
     assert.ok(
       closing.includes(
-        `${pinned} hooks verify ${quotedTarget} --agent claude --trusted-target --scenario deny-hook`,
+        `${pinned} hooks verify ${quotedTarget} --agent claude --trusted-target --scenario all`,
       ),
       closing,
     );
-    assert.doesNotMatch(closing, /--scenario (?:all|post-turn-hook)\b/u);
+    assert.doesNotMatch(closing, /--scenario (?:deny-hook|post-turn-hook)\b/u);
+    // deny-dangerous was disabled above, so the summary explains why that all-groups command will fail.
+    assert.match(
+      closing,
+      /The all-groups check requires both policy hooks, so it fails while deny-dangerous is disabled\./u,
+    );
     assert.match(closing, /audit and runtime checks have not run/u);
     assert.doesNotMatch(install.stdout, /hooks sync/u);
   });

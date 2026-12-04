@@ -1,5 +1,8 @@
 /**
  * Integration tests for `goat-flow audit` build checks across setup and harness scopes.
+ *
+ * Each case runs the setup and agent check functions in-process against a stubbed project context instead of spawning the CLI.
+ * Cases cover `.goat-flow` gitignore rules, agent deny guardrails, skill-docs routing, version skew, and hook dispatcher and policy-file currency.
  */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -41,6 +44,7 @@ const requiredSkillDocsFiles = [
   // Standalone playbooks
   ".goat-flow/skill-docs/playbooks/README.md",
   ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
+  ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",

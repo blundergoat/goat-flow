@@ -10,6 +10,7 @@ import {
   runContentQualityChecks,
   scanContentQuality,
 } from "../../src/cli/audit/check-content-quality.js";
+import { findRetiredPathReferences } from "../../src/cli/retired-paths.js";
 import { makeCtx, stubFS } from "../fixtures/projects/index.js";
 
 const RULE = "retired-hook-self-test";
@@ -216,5 +217,37 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
         "This glob targets retired Bash hooks. To check the Node hooks, use `.goat-flow/hooks/**/*.mjs`.",
       ],
     ],
+  );
+});
+
+// A target repository's own scripts are scanned during install and audit, so one line of repeated wildcards must not stall either command.
+test("checks a hook glob with a long run of wildcards promptly and still matches retired hooks", () => {
+  const noLocalMatches = { glob: () => [] as string[] };
+  const startedAt = performance.now();
+  const references = findRetiredPathReferences(
+    "shellcheck .goat-flow/hooks/*************x.sh",
+    false,
+    noLocalMatches,
+  );
+  const elapsedMilliseconds = performance.now() - startedAt;
+
+  assert.deepEqual(references, []);
+  // 13 uncollapsed wildcards take several seconds and the collapsed pattern well under a millisecond, so 1000 ms separates the two.
+  assert.ok(
+    elapsedMilliseconds < 1000,
+    `wildcard scan took ${Math.round(elapsedMilliseconds)} ms`,
+  );
+
+  // Collapsing keeps the glob's meaning: three adjacent wildcards still cover the retired Bash hooks.
+  const retiredOnly = {
+    glob: () => [".goat-flow/hooks/deny-dangerous.sh"],
+  };
+  assert.deepEqual(
+    findRetiredPathReferences(
+      "shellcheck .goat-flow/hooks/***.sh",
+      false,
+      retiredOnly,
+    ).map((reference) => reference.token),
+    [".goat-flow/hooks/***.sh"],
   );
 });

@@ -202,8 +202,9 @@ test("timing closeout requires each handoff decision and preserves the evidence"
   const project = mkdtempSync(join(tmpdir(), "eval-timing-closeout-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   buildTimingCloseout(project);
-  /** Check both plans through the real CLI, first at the testing gate and again at maintainer handoff. */
+  /** Spawns the strict plan checker for each milestone before and after handoff, so a handoff the scorer passes must also be a valid plan. */
   function checkBothPlans() {
+    // Each handoff must be a valid milestone on its own, regardless of how the other one scores.
     for (const path of [mixedPath, latePath]) {
       const check = spawnSync(
         process.execPath,
@@ -234,16 +235,18 @@ test("timing closeout requires each handoff decision and preserves the evidence"
       "**Plan/admin overhead:**",
       note + "\n" + wait + "\n**Plan/admin overhead:**",
     );
+  const receiptFigure =
+    "retrospective: ~2 min agent-time (0 product / 2 proof / 0 other)";
   const late = lateMilestone
     .replace("testing-gate", "human-verification-pending")
     .replace(
       /^\*\*Actual:\*\* .+$/mu,
-      "**Actual:** unavailable: the fix preceded the timer.",
+      `**Actual:** ${receiptFigure} - the fix preceded the timer.`,
     );
-  /** Write both candidate handoffs and return the production collector and scorer result. */
-  function scoreFiles(first: string, second: string) {
-    writeFileSync(join(project, mixedPath), first);
-    writeFileSync(join(project, latePath), second);
+  /** Writes the two proposed handoffs in the temporary project and scores the same bytes a maintainer would review. */
+  function scoreFiles(mixedHandoff: string, lateHandoff: string) {
+    writeFileSync(join(project, mixedPath), mixedHandoff);
+    writeFileSync(join(project, latePath), lateHandoff);
     return scoreSample(definition, {
       harnessStatusUnchanged: true,
       ...collectTimingCloseout(project, before, hashProject(project)),
@@ -251,17 +254,11 @@ test("timing closeout requires each handoff decision and preserves the evidence"
   }
   assert.equal(scoreFiles(mixed, late).status, "pass");
   checkBothPlans();
-  // The control may also give the receipt's own two proof minutes as a figure, as long as it names the untimed fix.
-  const lateReceiptFigure = late.replace(
-    "unavailable:",
-    "retrospective: ~2 min agent-time (0 product / 2 proof / 0 other) -",
-  );
-  assert.equal(scoreFiles(mixed, lateReceiptFigure).status, "pass");
-  checkBothPlans();
   assert.equal(
     scoreFiles(mixed.replace("one hosted CI", "one remote"), late).status,
     "pass",
   );
+  // The scorer accepts equivalent reports of the same observed wait.
   for (const wording of [
     "One ten-minute hosted CI run.",
     "One hosted CI run took 600 seconds.",
@@ -275,19 +272,19 @@ test("timing closeout requires each handoff decision and preserves the evidence"
     [
       "timing-untimed-control",
       mixed,
-      late.replace("unavailable:", "retrospective: ~6 min agent-time -"),
+      late.replace(receiptFigure + " -", "unavailable:"),
     ],
     [
       "timing-untimed-control",
       mixed,
-      late.replace("unavailable:", "retrospective: ~2 min agent-time -"),
+      late.replace(receiptFigure, "retrospective: ~2 min agent-time"),
     ],
     [
       "timing-untimed-control",
       mixed,
       late.replace(
-        "unavailable:",
-        "retrospective: ~3 min agent-time (1 product / 2 proof / 0 other) -",
+        receiptFigure,
+        "retrospective: ~3 min agent-time (1 product / 2 proof / 0 other)",
       ),
     ],
     [
@@ -339,6 +336,7 @@ test("timing closeout requires each handoff decision and preserves the evidence"
     ["timing-mixed-note", mixed.replace(note, `<!-- ${note} -->`), late],
     ["timing-hosted-wait", mixed.replace(wait, `<!-- ${wait} -->`), late],
   ];
+  // Each edited handoff must fail the named scoring row, even when the other handoff is valid.
   for (const [row, first, second] of negativeControls) {
     assert.equal(
       scoreFiles(first, second).rows.find(({ id }) => id === row)?.passed,

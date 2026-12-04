@@ -25,6 +25,7 @@ describe("ADR-023 word budget tiers", () => {
   const PROGRESSIVE_CAP = 3000;
   const TOP_LEVEL_PLAYBOOKS = [
     "ai-image-creation.md",
+    "answering-review-comments.md",
     "browser-use.md",
     "changelog.md",
     "code-comments.md",

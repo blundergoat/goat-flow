@@ -7,7 +7,6 @@
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -30,7 +29,11 @@ import { pathToFileURL } from "node:url";
 import { readPolicyChoices } from "../../workflow/hooks/hook-policy-state.cjs";
 import { loadConfig } from "../../src/cli/config/index.js";
 import { agentHookSpawnDescriptor } from "../../src/cli/server/agent-hook-command.js";
-import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  CODEX_GRUFF_LAUNCHER_DEADLINE_MS,
+  installPackedCanaryBytes,
+  runPackedDeadlineCanary,
+} from "./packaged-hook-canary.helpers.js";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 const PACKAGE_VERSION = (
@@ -38,9 +41,7 @@ const PACKAGE_VERSION = (
     version: string;
   }
 ).version;
-const CODEX_GRUFF_LAUNCHER_DEADLINE_MS = 75_000;
 const CODEX_GRUFF_HOST_TIMEOUT_SECONDS = 90;
-const CODEX_GRUFF_LAUNCH_CONTRACT = `codex:gruff:goat-flow.hook-result.v1:post-tool:1:${CODEX_GRUFF_LAUNCHER_DEADLINE_MS}`;
 const disposablePackagePaths: string[] = [];
 
 /** Paths a release test uses to launch archived code without falling back to the source checkout. */
@@ -421,79 +422,6 @@ function assertInstalledCodexPolicy(targetProjectPath: string): void {
   assert.match(dangerousPolicyResult.stderr, /BLOCKED:/u);
 }
 
-/**
- * Writes only packed hook bytes and one stalling analyzer into a disposable consumer.
- * Use to prove the canary cannot fall back to source-checkout launcher modules.
- *
- * @param packedPackageRoot - non-empty extracted package root; empty has no archived hooks
- *
- * @param disposableConsumerPath - non-empty consumer root; empty would escape fixture ownership
- * @returns Absolute packed launcher path; never empty after archived bytes are copied.
- */
-function installPackedCanaryBytes(
-  packedPackageRoot: string,
-  disposableConsumerPath: string,
-): string {
-  const installedHookDirectoryPath = join(
-    disposableConsumerPath,
-    ".goat-flow",
-    "hooks",
-  );
-  mkdirSync(installedHookDirectoryPath, { recursive: true });
-  // Copy the packed Gruff dependency set the registry declares, so the canary cannot borrow a source-checkout module.
-  const gruffHookSpec = getHookSpec("gruff-code-quality");
-  assert.ok(gruffHookSpec);
-  for (const file of gruffHookSpec.scriptFiles) {
-    const destination = join(installedHookDirectoryPath, file);
-    mkdirSync(dirname(destination), { recursive: true });
-    cpSync(join(packedPackageRoot, "workflow", "hooks", file), destination);
-  }
-  writeFileSync(
-    join(installedHookDirectoryPath, "canary-stall.mjs"),
-    [
-      "// Native analyzer fixture",
-      "// Simulates packaged analyzer work that exceeds the user's feedback deadline.",
-      "// Keeps the child alive so archived launcher bytes must stop it and explain why.",
-      "// Use only inside this disposable package installation canary.",
-      "await new Promise((resolve) => setTimeout(resolve, 5000));",
-      "",
-    ].join("\n"),
-  );
-  return join(installedHookDirectoryPath, "run-hook.mjs");
-}
-
-/**
- * Spawns packed launcher bytes with a short test-only deadline and captures Codex output.
- * Use to compare archived behavior with the source consumer's user-visible result.
- *
- * @param disposableConsumerPath - non-empty installed consumer root; empty cannot resolve hooks
- *
- * @param packedLauncherPath - non-empty archived launcher path; empty cannot start Node
- * @returns Child-process evidence; empty stdout means packed users receive no feedback.
- */
-function runPackedDeadlineCanary(
-  disposableConsumerPath: string,
-  packedLauncherPath: string,
-) {
-  return spawnSync(
-    process.execPath,
-    [
-      packedLauncherPath,
-      ".goat-flow/hooks/canary-stall.mjs",
-      CODEX_GRUFF_LAUNCH_CONTRACT,
-    ],
-    {
-      cwd: disposableConsumerPath,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: "25",
-      },
-      timeout: 2_000,
-    },
-  );
-}
-
 describe("packaged hook installation canary", () => {
   // An npm consumer must receive the same explicit deadline context as the source candidate.
   it("delivers Codex deadline feedback from archived launcher bytes", () => {
@@ -582,16 +510,21 @@ describe("packaged hook installation canary", () => {
     );
   });
 
-  // A new user must be able to install and run the archived CLI even when CI has no historical Git tags.
-  // It spawns the archived CLI bin.
+  // The fixture starts the archived CLI in a disposable Codex project to verify that disabling the milestone-timing hook preserves custom hooks.
   it("preserves custom hooks and releases session selections when packaged timing advice is disabled", () => {
     const { packedCliLaunchPath } = preparePackedCliLaunch();
     const project = makeDisposablePackageWorkspace("timing-opt-out");
-    function cli(...args: string[]) {
+    /**
+     * Runs an install, hook toggle or timing selection through the packaged CLI and fails the test if the consumer would see an error.
+     *
+     * @param args - command and flags as entered in the disposable consumer project
+     * @returns nothing after a successful command
+     */
+    function runConsumerCommand(...args: string[]) {
       const result = runPackedCli(packedCliLaunchPath, args, project);
       assert.equal(result.status, 0, result.stderr || result.stdout);
     }
-    cli("install", project, "--agent", "codex");
+    runConsumerCommand("install", project, "--agent", "codex");
     const configPath = join(project, ".codex", "hooks.json");
     const settings = JSON.parse(readFileSync(configPath, "utf8"));
     const original = settings.hooks.PreToolUse;
@@ -601,7 +534,7 @@ describe("packaged hook installation canary", () => {
       hooks: [{ type: "command", command: "echo custom-hook" }],
     });
     writeFileSync(configPath, JSON.stringify(settings));
-    cli("hooks", "enable", "milestone-timing", project);
+    runConsumerCommand("hooks", "enable", "milestone-timing", project);
     const enabled = JSON.parse(readFileSync(configPath, "utf8")).hooks
       .PreToolUse;
     assert.equal(
@@ -614,7 +547,7 @@ describe("packaged hook installation canary", () => {
     mkdirSync(dirname(path), { recursive: true });
     const source = "# M01: Clock\n\n**Status:** in-progress\n**Actual:** _\n";
     writeFileSync(path, source);
-    cli(
+    runConsumerCommand(
       "plans",
       "time",
       "select",
@@ -624,7 +557,7 @@ describe("packaged hook installation canary", () => {
       "--session-id",
       "packaged-check",
     );
-    cli("hooks", "disable", "milestone-timing", project);
+    runConsumerCommand("hooks", "disable", "milestone-timing", project);
     assert.deepEqual(
       JSON.parse(readFileSync(configPath, "utf8")).hooks.PreToolUse,
       original,
@@ -690,6 +623,7 @@ describe("packaged hook installation canary", () => {
       false,
     );
     assertInstalledCodexPolicy(freshProjectPath);
+    // Replay both decisions against the installed launcher to check what the consumer's shell receives.
     for (const [command, status] of [
       ["echo safe", 0],
       ["rm -rf /", 2],
@@ -946,6 +880,7 @@ require("node:module").syncBuiltinESMExports();
           },
         );
       } finally {
+        // The spawned installer has its own handles. Release the parent's copies so the fixture can clean up its captures.
         streams.forEach((descriptor) => fs.closeSync(descriptor));
       }
     };
@@ -962,6 +897,7 @@ require("node:module").syncBuiltinESMExports();
           );
         }, 15000);
         const poll = setInterval(() => {
+          // Wait for the installer to claim its first write before interrupting it.
           if (!readFileSync(join(output, "stdout"), "utf8").includes("READY\n"))
             return;
           clearInterval(poll);
@@ -1061,6 +997,7 @@ require("node:module").syncBuiltinESMExports();
       assert.equal(reapplied.status, 0, reapplied.stderr || reapplied.stdout);
       assert.match(reapplied.stdout, /Install verified for codex/u);
     } finally {
+      // Stop a still-running fixture installer before releasing the temporary project.
       if (owner.exitCode === null && owner.signalCode === null) {
         const exited = once(owner, "exit");
         owner.kill("SIGKILL");
@@ -1074,6 +1011,7 @@ require("node:module").syncBuiltinESMExports();
   // It spawns Git and the archived CLIs and writes the project files.
   it("upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files", (t) => {
     const predecessor = "bd800f792968b0243eecd6983bc6f0ad9f84af3c";
+    // A shallow clone may lack the prior release this upgrade builds from; CI then fails until it fetches that commit, and a local run skips.
     if (
       spawnSync("git", ["cat-file", "-e", `${predecessor}^{commit}`], {
         cwd: PROJECT_ROOT,
@@ -1088,6 +1026,7 @@ require("node:module").syncBuiltinESMExports();
     }
     const priorRoot = makeDisposablePackageWorkspace("release-1-18-0");
     const archive = join(priorRoot, "release.tar");
+    // Build the earlier release in a disposable checkout so the upgrade starts from the user's actual installed version.
     for (const [command, args, cwd] of [
       ["git", ["archive", predecessor, "--output", archive], PROJECT_ROOT],
       ["tar", ["-xf", basename(archive)], priorRoot],
@@ -1150,6 +1089,7 @@ require("node:module").syncBuiltinESMExports();
       "User notes survive the supported upgrade.\n",
     );
     const choices = readPolicyChoices(project);
+    // Both saved opt-outs must survive the upgrade.
     for (const id of ["deny-dangerous", "deny-git-mutations"])
       assert.equal(choices[id], false);
     const config = loadConfig(project);

@@ -1,11 +1,8 @@
 /**
- * Tests the effort notation a plan author writes in a milestone file, as `plans check` validates it and `plans export` previews it.
- * Covers the `Effort estimate:` headline, `(est: ...)` task entries, Actuals, plan/admin overhead, category sums and older plans with retired fields.
+ * Checks how `plans check` and `plans export` interpret the effort notation a plan author writes.
  *
- * What these tests pin down:
- * - A milestone with no effort lines stays warning-free, so plans written before estimates existed keep passing.
- * - Malformed effort notation produce an actionable warning or a failing `plans check`, never a silently wrong total.
- * - Grammar cases parse text in memory; the compatibility case also runs `plans export` in-process on disposable plans.
+ * The cases cover task estimates, Actuals, category totals, and milestones written before effort tracking.
+ * Export cases also verify that previews preserve the saved plan and redact sensitive text.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -35,7 +32,7 @@ import {
 } from "../../src/cli/plans-effort.js";
 
 describe("plans export: retired forecast metadata", () => {
-  // Place a retired record before a real task to check section boundaries and redaction in both portable formats.
+  // The fixture writes a retired record above a real task and reads both previews to verify redaction and preservation of the saved plan.
   it("ignores old declarations and records while preserving the plan in both previews", () => {
     const root = mkdtempSync(join(tmpdir(), "goat-flow-retired-forecast-"));
     const pastedToken = ["ghp", "q".repeat(36)].join("_");
@@ -58,6 +55,7 @@ describe("plans export: retired forecast metadata", () => {
     try {
       const path = join(root, "M01-legacy.md");
       writePlanFixture(root, archived, "M01-legacy.md");
+      // Both portable previews must redact the pasted token while leaving the original milestone intact.
       for (const format of ["json", "markdown"]) {
         const preview = runPlansExport(root, "--format", format);
         assert.equal(preview.status, 0, preview.stderr);
@@ -445,6 +443,7 @@ describe("plans effort notation", () => {
 });
 
 describe("fixed-duration proof", () => {
+  // The fixture writes matching plans with and without a fixed platform check to isolate its effect on forecasts, calibration and export.
   it("adds a 20-minute foreground proof once, preserving whole-work comparisons and export fields", () => {
     const root = mkdtempSync(join(tmpdir(), "goat-fixed-proof-"));
     try {
@@ -481,6 +480,7 @@ describe("fixed-duration proof", () => {
           "1-50 agent-time",
         ),
       });
+      // A fixed check needs a forecast basis in both ordinary and strict validation.
       for (const flags of [[], ["--strict"]]) {
         const invalid = runPlansCheck(noBasis, ...flags);
         assert.equal(invalid.status, 1, invalid.stdout);
@@ -510,6 +510,7 @@ describe("fixed-duration proof", () => {
     }
   });
 
+  // The fixture writes a milestone whose only cost is a fixed check. Removing the marker leaves no work to justify its declared basis.
   it("accepts a fixed-only basis and rejects an unmarked zero-unit basis", () => {
     const root = mkdtempSync(join(tmpdir(), "goat-all-fixed-"));
     try {
@@ -539,6 +540,7 @@ describe("fixed-duration proof", () => {
   });
 
   it("rejects marker misuse at its checklist section", () => {
+    // Show which checklist section makes each fixed-duration entry invalid.
     for (const [text, section] of [
       ["[FIXED] Gather evidence (est: 3 min proof)", "task"],
       ["[FIXED] Gather evidence (est: 3 min proof)", "exit criteria item"],
