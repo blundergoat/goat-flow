@@ -30,6 +30,8 @@ paths:
     - "**/*.css"
     - ".goat-flow/logs/**"
     - ".goat-flow/hooks/**"
+    # The standalone timing bundle is generated from src/hooks/milestone-timing-advice.ts and the scanned CLI receipt readers.
+    - "workflow/hooks/milestone-timing-state.mjs"
     - "workflow/hooks/vendor/graphql.cjs"
     - "workflow/hooks/vendor/js-yaml.cjs"
     - "test/fixtures/hooks-bash/**"

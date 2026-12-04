@@ -28,7 +28,7 @@ When the request names an existing plan, check it before asking anything. This i
 - Recompute stated totals from their parts.
 - Compare dated facts and named dependencies with today's date and the plan folder.
 
-Report each stale fact with its evidence and leave correct facts alone. When the user requests no questions, list open choices and stop. Otherwise, ask about stale facts with the same question shape. If the request did not ask for updates, also ask whether to apply them. The named plan's files are the only update target.
+Report each stale fact with its evidence and leave correct facts alone. When the user requests no questions, list open choices and stop, unless the request already asks for updates and no blocking choice remains; then hand the corrections to goat-plan with the open choices listed. Otherwise, ask about stale facts with the same question shape. If the request did not ask for updates, also ask whether to apply them. The named plan's files are the only update target.
 
 ## Hand Off to goat-plan
 

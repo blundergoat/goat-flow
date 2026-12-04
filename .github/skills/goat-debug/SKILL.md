@@ -54,20 +54,19 @@ For Diagnose mode, read `references/diagnostic-techniques.md` only for ranking-m
 
 ### D1 - Investigate (no fixes)
 
+**UI-visible bugs:** Use the browser playbook to observe the symptom before forming hypotheses. Browser output is OBSERVED. Interpretations remain INFERRED until mapped to `file + semantic anchor`.
+
 After reading the primary file (the first relevant file at the entry or failure boundary, not a file named by chance), declare a scope snapshot: symptom boundary (what is failing), affected components (files/modules/services involved), read estimate, and decision-relevant source/runtime/configuration state as the baseline. Drift is material when it touches an affected component or the reproduction; record it without persisting secrets or raw sensitive values.
 
 Write 2-3 hypotheses spanning at least 2 of: Data, Logic, Timing, Environment, Configuration. If the bug involves loops, indices, or pagination, include a boundary/counting hypothesis.
 
 **Hypothesis ranking:** Before expensive tracing, reduction, or experiments, rank the hypotheses by likelihood and cost; re-rank whenever evidence changes.
 
-
 Test cheap-and-likely first; skip expensive-and-unlikely until cheap options are eliminated. When survivors remain, run the cheapest authorized distinguishing check, or cite deterministic proof that entails the symptom; one intervention per hypothesis is never required.
 
 After tracing, mark each: CONFIRMED / ADJUSTED / ELIMINATED / UNRESOLVED with `file + semantic anchor` evidence.
 
 **Multi-component failures:** Record each boundary's input, output, and broken invariant; investigate the failing component. New instrumentation follows diagnostic-experiment authority below.
-
-**UI-visible bugs:** After hypotheses, apply the browser playbook. Browser output is OBSERVED; interpretations remain INFERRED until mapped to `file + semantic anchor`.
 
 **Diagnostic-experiment authority:** Read-only observation may proceed within repository rules, as may execution against disposable state created by this investigation; disclose target-controlled execution (running code or configuration the target project supplies) when required. Experiments affecting existing source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary. Before mutation, state target, expected signal, affected state, rollback, and a cleanup marker; wait for explicit current-session approval. Track diagnostic mutations separately from fixes. Incomplete cleanup blocks a fixed claim, and user-owned diagnostics are never removed without permission.
 
@@ -117,6 +116,8 @@ First complete approved diagnostic cleanup, confirm each marker, retain user-own
 Missing or unsafe original proof: UNVERIFIED; human-owned: HUMAN-PENDING with owner. Remaining symptom: return to D1; no new patch authority. Passing verification does not prove root cause.
 
 Cite the literal reproduction output for any fixed claim.
+
+For a regression test added with the fix, follow `.goat-flow/skill-docs/skill-quality-testing/deployment.md` (search: `Regression test works`). Report the observed failure on pre-fix code and the pass with the fix restored. If the failing run is missing, say so.
 
 **3-fix abort rule:** If three independent fixes have failed to resolve the symptom, STOP and reconsider whether the architecture or the root-cause hypothesis is wrong. Do not attempt a fourth patch without first re-entering D1 with a fresh hypothesis set.
 

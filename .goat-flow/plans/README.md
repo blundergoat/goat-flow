@@ -23,6 +23,8 @@ Index substantive notes in `investigation-notes/README.md` with the columns `Not
 
 For material in another plan, link to it; copy only when the source plan is being deleted. A self-contained sub-investigation may use a subdirectory only with its own README. Read other notes only when needed.
 
+Save a bug investigation as one note per bug, following `.goat-flow/skill-docs/playbooks/github-bug-issues.md` → Saving a report for its name, redacted save and index row. If a save stopped before indexing, add the missing row without rewriting the report.
+
 ## Evidence and scripts
 
 New plans create empty `evidence` and `scripts` directories beside `investigation-notes`; existing plans adopt them only on explicit request.

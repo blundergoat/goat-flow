@@ -15,6 +15,8 @@ Read `.goat-flow/skill-docs/skill-preamble.md`; on full-depth read `.goat-flow/s
 - **ALWAYS:** Reconstruct intent; run both passes; disprove suspicions; emit Review Integrity and verdict.
 - **DEFER TO:** Named security, debug, QA, planning, or dispatcher tasks.
 
+Address your PR's bot comments (`.goat-flow/skill-docs/playbooks/answering-review-comments.md`).
+
 ## Step 0 - Scope, Size, Spec
 
 Select diff (Quick), PR (Quick default), or area audit (Full).
@@ -109,7 +111,7 @@ Prefix: `R-NNN [SEVERITY:ACTION]`.
 
 **Proof Capsule:** use the preamble's proof class. Evidence tags measure certainty, proof classes method, verdicts disposition; `UNVERIFIED` ≠ `NOT-REPRODUCED`. MUST/correctness-SHOULD prefer runtime/grep; NOT-REPRODUCED adds `not-reproduced-findings`.
 
-**Self-consistency check:** extract `{R-id, file, anchor, action}`. Same-file findings sharing a semantic location with opposite prescriptions demote both one rung and add `Tension with R-0NN`.
+**Self-consistency check:** extract `{R-id, file, anchor, action}`. Reconcile same-file findings sharing a semantic location with opposite prescriptions from evidence: merge one harm into one finding, keep distinct harms separate, and give competing repairs to a demonstrated defect `needs-decision` plus `Tension with R-0NN` at unchanged severity. Only evidence that removes the harm lowers it.
 
 ### Systemic Patterns
 
@@ -126,9 +128,9 @@ Use preamble retrieval for footguns; read `references/review-traps.md`.
 
 **BLOCKING GATE:** Present Findings, risks, and Review Integrity; pause. Pending Pass 3 may use `PENDING REFUTER/HUMAN` only without an active MUST/intent-mismatch; final output requires a terminal verdict.
 
-**Review DoD gate:** reporting-only review verifies findings/references/scope and needed implementation tests. “Implement” invokes instruction DoD.
+**Review DoD gate:** In a reporting-only review, verify findings, references, scope and any needed tests. "Implement" invokes the repository's Definition of Done.
 
-**Convergence:** after two review→fix cycles without fewer findings, stop, re-test the original defect, and re-scope with the human.
+**Convergence:** recheck a repair per `references/review-traps.md` → Repair rechecks. After two review→fix cycles without fewer findings, stop, re-test the original defect, and re-scope with the human.
 
 ## Area Audit (Full)
 
@@ -168,7 +170,7 @@ Offer Pass 3 for opt-in, `coverage-degraded`/`high-inference`, or MUST-needs-dec
 
 **Synthesis:** Refuter output is advisory; apply Finding authority to host-reproduced evidence. Host proof tags unverifiable citations `refuter-citation-unverified`, unresolved claims `cross-model-unresolved`, returning leads to Pass 2.
 
-**Constraints:** Before approval, only listed availability/auth checks; versions do not prove auth. Without authenticated refuter, skip with `cross-model-refuter-failed`.
+**Constraints:** Before approval, only listed availability/auth checks; versions do not prove auth. Without authenticated refuter, skip with `cross-model-refuter-failed`; a host with no supported recipe skips without offering or that flag.
 
 **Proof Gate:** Follow `references/examples.md` → `Pre-persistence Proof Envelope` before redaction. Final version-matched CLI `goat-flow review validate` PASS licenses `Review validator: validated`; draft PASS excludes persistence; `validator-unavailable` does not block.
 
@@ -205,7 +207,7 @@ Never emit a whole field for `n/a` except failed PR ingestion; subvalues may.
 - If skipped, record `Spec drift: skipped` without a degradation flag
 - MUST NOT edit files unless user separately says to apply, edit, update, fix, or implement; MUST NOT frame Pass 1/Pass 2 as doer/verifier
 - **Consequence Gate:** every MUST/SHOULD finding MUST state concrete harm. Without named harm, downgrade to MAY.
-- **Ship Verdict (diff/PR or release/merge question):** unresolved MUST or INTENT-MISMATCH -> NO; SHOULD-only -> YES WITH CONDITIONS; MAY-only -> YES. Ladder: YES -> YES WITH CONDITIONS -> PARTIAL -> NO. PENDING REFUTER/HUMAN is a pending state, not a ladder rung. Review Integrity `coverage-degraded`, `high-inference`, or `partial` lowers one rung.
+- **Ship Verdict (diff/PR or release/merge question):** any active MUST or INTENT-MISMATCH -> NO; SHOULD-only -> YES WITH CONDITIONS; MAY-only -> YES. Ladder: YES -> YES WITH CONDITIONS -> PARTIAL -> NO. PENDING REFUTER/HUMAN is a pending state, not a ladder rung. Review Integrity `coverage-degraded`, `high-inference`, or `partial` lowers one rung.
 - **Zero-findings HALT:** Name checked surfaces and why none surfaced.
 
 ## Return to a milestone

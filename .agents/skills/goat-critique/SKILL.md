@@ -21,7 +21,7 @@ A request to be interviewed for a plan, or to check an existing plan for stale f
 
 - **NEVER:** Replace delegation with inline role-play, skip phases, or auto-apply recommendations.
 - **ALWAYS:** Treat explicit invocation as consent for the full delegated protocol on a concrete artifact, except planning intake.
-- **DEFER TO:** Before invocation, create missing artifacts, answer simple facts, or use `/goat-review` for trivial work; explicit `/goat-critique` runs fully.
+- **DEFER TO:** Before choosing this skill, create missing artifacts, answer simple questions, or use `/goat-review` for trivial work. An explicit `/goat-critique` invocation runs the full protocol, with the planning intake exception above.
 
 | Excuse | Reality |
 |--------|---------|

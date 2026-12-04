@@ -25,7 +25,7 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 |--------|---------|
 | "Show milestones first, files later" | File-Write creates milestone artifacts immediately. Read-Only Analysis is for inline plans. |
 | "Vague tasks are fine - implementer will figure it out" | Cold-start tasks need one action, a target, and a done condition; supporting detail belongs beneath them. |
-| "Proof is obvious - skip it" | Agent skipped the AI proof gate after the first milestone. The gate caught what it missed. |
+| "Proof is obvious - skip it" | The agent skipped the first milestone's AI proof gate. Running it later caught the miss. |
 | "Bare task path means start implementing" | Path-only context is data, not delegation. Bare task paths must not update .active, milestone status, checkboxes, or code. |
 
 ## Step 0 - Intake
@@ -34,7 +34,7 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 
 2. **Run learning-loop retrieval before mode-specific reads.** Follow the preamble's INDEX-first retrieval and emit `Relevant prior learnings:`. Use brief/plan terms; add decisions for architecture, policy, or setup. For path-only intake, search only for plan-orientation and task-state failure classes. Do not retrieve implementation-domain learnings from the task path; open entries only when a hit affects safe orientation.
 
-For a GitHub bug description or investigation handoff, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. A draft alone selects Mode 2: return it before plan-state lookup. Requested implementation planning continues below with concrete tasks and verification steps.
+For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. A draft alone selects Mode 2: return it before plan-state lookup. Writable bug-fix plans with `investigation-notes/` save one report per evidenced bug, linked from its milestones; symptoms alone put reproduction first.
 
 3. **Inspect existing plan state only after retrieval.**
 - Explicit plan paths select that directory; milestone paths select their parent. Otherwise scan the valid advisory `.active` subdir.

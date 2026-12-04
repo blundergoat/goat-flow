@@ -76,6 +76,7 @@
     "check-package-links": "node scripts/check-package-readme-links.mjs",
     "generate:managed-hook-contract": "node --import tsx scripts/generate-managed-hook-desired-state.mjs --write",
     "check:managed-hook-contract": "node --import tsx scripts/generate-managed-hook-desired-state.mjs --check",
+    "refresh:install-records": "node --import tsx scripts/refresh-install-records.mjs",
     "check:hook-policy-parser": "node scripts/generate-hook-policy-parser.mjs --check",
     "check:hook-graphql-parser": "node scripts/generate-hook-graphql-parser.mjs --check",
     "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.{ts,mts,js,html}\" \"test/**/*.ts\" \"scripts/**/*.mjs\" \"evals/**/*.mjs\"",

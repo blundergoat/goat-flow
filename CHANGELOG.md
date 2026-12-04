@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Authors can address bot review comments with evidence** - Ask your agent to handle your pull request's bot comments: it applies only verified fixes locally, reports a disposition for each comment and leaves posting to you.
 - **Opt-in milestone timing reminders for Codex and Claude** - Select a milestone for your session to receive a reminder before a work tool runs with a missing or paused clock. You still start, pause and finalize the clock yourself.
 - **Reserve minutes for long foreground proof** - A `[FIXED]` proof checkbox adds its estimate once to each forecast bound. Its milestone still counts in whole-work comparisons.
 - **New milestone forecasts use recent project history** - `plans check` advises low, likely and high rates from up to 40 measured milestones, including archived plans. When usable history is insufficient, it gives 0.5 / 2.5 / 6 minutes per work unit.
@@ -22,11 +23,15 @@
 - **`/goat-qa` verifies the served build before browser testing** - QA confirms the build, account and route before testing and gives human testers page-specific steps. When page text stays the same, it can use a build ID, asset hash or changed behaviour.
 - **Browser checks launch their own headless Chrome** - When no browser is running but Chrome is installed, the browser-use playbook starts an isolated headless instance with a scratch profile once browser control is approved, instead of asking you to start a browser.
 - **`/goat-critique` interviews you before planning** - It asks about open choices in batches of three to five, then hands the answers to `/goat-plan`. Ask to save the plan if you want it written to disk.
-- **`/goat-critique` checks existing plans for stale facts** - It checks cited paths, totals, dates and dependencies, and lists open choices when you request no questions. It edits the named plan only when you request or approve the update.
+- **`/goat-critique` checks existing plans for stale facts** - It checks cited paths, totals, dates and dependencies, and lists open choices when you request no questions. It edits the named plan only when you request or approve the update; a no-questions request that asks for updates applies them when no open choice blocks it.
+- **`/goat-plan` saves a report for each bug a fix plan addresses** - A writable bug-fix plan with findings saves one redacted report per bug in the plan's `investigation-notes/` folder, lists it in that folder's index and links it from the milestones that fix the bug. With only a symptom, the plan starts with reproduction and saves the report once findings arrive. An older plan without that folder gets one only when you ask.
+- **Bug playbook explains how to save and revise a report** - Reports are created with `goat-flow redact --output`, a retry reuses the saved report, and an interrupted save is repaired by adding the missing index row. A report is revised only when you ask.
+- **`/goat-review` rechecks a repair against the earlier report** - A defect that persists keeps its ID, and a finding closes only when the repaired code or a re-run of the original check shows the harm is gone and the repair's callers are traced. Earlier blockers the repair did not touch stay listed as open, and the verdict covers only the repair.
 - **AI image playbook** - A playbook guides agents asked to art-direct, generate, edit or review images: check for an image tool or documented integration, ask before uploading a private reference or depicting a real person or brand, stop after a set number of failed attempts, keep every version, check a series as a set, and measure reserved space and untouched pixels rather than judging them by eye.
 
 ### Changed
 
+- **`/goat-debug` reports both runs for a new regression test** - See the test fail before the fix and pass after it, or see which run is missing.
 - **BREAKING: Long milestone timing spans require confirmation** - A stop on an open span over two hours exits 2. Verify its duration and confirm with `--confirm-long-span`, or discard it with `--discard-open`.
 - **Plan totals show recorded work with unmeasured Actuals** - `plans check` reports the closed-span minutes and count of completed milestones whose Actual is unmeasured.
 - **Mixed milestone timing keeps its measured total** - When edits and checks share a segment, its recorded allocation stays intact and an Actual note explains the approximate split. Work done before the timer started still needs a non-measured Actual.
@@ -36,6 +41,9 @@
 - **A finished install previews `pass`** - `install --dry-run` reports `pass` when nothing is left to write or remove beyond rebuilt generated files such as indexes and install records; `ready` now means safe writes are waiting.
 - **`feedback-loop-active` reports every cause in one run** - Missing directories, stale references, invalid anchors and stale buckets appear together, and the JSON details name each stale bucket and its `last_reviewed` date.
 - **BREAKING: `/goat-qa` runs existing checks by default in Standard mode** - QA reports command exit status and test pass, fail and skip counts, and flags changes to pre-existing untracked files. Ask for analysis only to skip checks, browser journeys and fix replay.
+- **`/goat-review` keeps a proven blocker when two fixes compete** - Findings that propose opposite repairs for a demonstrated defect keep their severity and become `needs-decision`, and any active MUST still gives a `NO` verdict. Before, both were demoted one rung, which could let the defect ship with a condition.
+- **`/goat-review` refuter replies stay in memory until redacted** - A Claude refuter's reply is read from stdout, and only its redacted copy reaches disk. A Claude Code host now skips the refuter pass without marking the review coverage-degraded, because Codex's documented reply channels write raw text to a file or use an undocumented event format.
+- **`/goat-review` compares the sides the selection names** - A regression claim reads both sides from the review authority: index bytes for staged work, an empty old side for an added file or new repository, and no old side for an area review.
 - **`/goat-review` continues oversized reviews automatically** - Once the scope is clear, reviews over 20 files or 3,000 changed lines announce their chunks and proceed.
 - **`/goat-debug` hands an applied fix to `/goat-qa`** - Ask only to verify a fix that is already applied and you get QA's fix replay, not a debug report. `/goat-debug` still verifies the fixes it plans itself.
 - **`/goat-plan` progress entries skip the clarity run** - A new `_PROGRESS.md` entry gets a short prose check and redaction, with no `/goat-clarity` run. Source a milestone changes still gets one.
@@ -43,6 +51,7 @@
 - **Milestone timing keeps a `retrospective` Actual through resume and finalize** - `plans time start` and `plans time stop --finalize` leave an owner's `retrospective:` figure in place, as they do for `unavailable:`. Refresh its minutes from the receipt before handoff.
 - **`/goat-plan` handoffs state effort in one line** - The acceptance gate gives the budget with its range, the minutes taken and the difference, and adds one short reason when the result falls outside the range. A closing plan states its forecast and recorded totals.
 - **`/goat-plan` progress entries drop the `unmeasured` time line** - `Agent time for this update:` appears only when a timing receipt covers the work.
+- **Skills redact with a cached goat-flow when it is not on PATH** - Redaction falls back to `npx --no -- @blundergoat/goat-flow@<release>`, which never downloads, so a project installed with `npx` can still save redacted records instead of reporting `persist-skipped`.
 
 ### Removed
 
@@ -56,6 +65,15 @@
 
 ### Fixed
 
+- **Browser diagnosis starts with an observation** - The dispatcher hands visual symptoms to `/goat-debug`, which gathers browser evidence before forming hypotheses.
+- **All-groups hook verification accepts disabled optional hooks** - The check lists skipped groups with reasons and still requires both policy hooks to pass.
+- **Security review Git reads work with both policy hooks** - `/goat-security` starts each Git read in a cleared `env -i` environment that reads validated repository settings in ordinary checkouts and linked worktrees.
+- **`/goat-qa` test plans link to the manual testing guide** - Plans with steps for a person use the guide's setup, actions, and expected results.
+- **`/goat-qa` runs checks from the selected project root** - Selecting goat-flow itself runs its checks from the goat-flow root.
+- **`/goat-qa` explains why a proposed test was skipped** - A test that fails the value gate gets `SKIP` with the criterion it failed.
+- **GitHub writing guides flag accidental mentions** - Format package names, decorators, and doc tags as code so bare `@name` text does not notify an account.
+- **Page capture records HTTP errors as failed** - Pages that return 4xx or 5xx now carry the HTTP status in the failure record.
+- **The changelog length check reports missing headings** - It names the requested heading and exits with a failure.
 - **`/goat-critique` run by any sub-agent hands control back** - Every sub-agent now stops after intake and leaves the critics and gates to the main session; before, the rule named only a forked sub-agent.
 - **Multi-agent upgrades keep hooks that other providers still use** - Install lists the remaining providers and keeps the retired runtime until the last provider migrates.
 - **Retried `--force-path` no longer refused** - A named path that an earlier run already resolved now prints a warning and the install continues.
@@ -64,16 +82,18 @@
 - **Upgrades from releases before 1.17.0 no longer block on unedited old hooks** - Install trusts those releases' per-agent records, so only edited hook files need review.
 - **Install preserves retired files that need review** - Automatic removal requires a matching install record. Install keeps edited or unrecorded copies, linked or unreadable files, and user-owned playbooks for review, and drops records for retired files that are gone.
 - **An older CLI no longer advises a downgrade** - When the project is on a newer goat-flow release, `audit` reports only the version mismatch and skips every other check and hook repair.
-- **Stale provider evidence says who refreshes it** - The Hooks page and audit say goat-flow refreshes a stale provider capture in a release; nothing in the project clears it.
+- **Stale provider evidence says who refreshes it** - The Hooks page and audit say goat-flow refreshes a stale provider capture in a release; nothing in a consumer project clears it. In the goat-flow checkout they say to recapture it.
 - **`stats --check` shows the accepted anchor form** - A footgun missing an evidence anchor now gets a backticked path and `(search: …)` example.
 - **`stats --check` flags citations of a deleted entry in the same file** - A `(search: …)` citation of its own file now fails once that text is gone; `recall` and `audit --check-content` report it too.
 - **`stats --check` checks every needle in ``(search: `a`, `b`)``** - A group listing several needles was skipped whole and can now report stale needles it hid; `recall` and `audit --check-content` check each needle too.
 - **Install preview no longer calls other agents' skills removed** - Files another installed agent manages read `peer-managed` with no action and no longer raise a `warning`.
-- **Install preview drops plan marker and commit guide rows install would skip** - Without one version-named plan folder or a Git repository, the preview no longer shows a `create` row for them.
-- **Install recommends only verify commands that can pass** - The summary prints `hooks verify --scenario all` only when every hook group is registered, otherwise one per registered group.
+- **Install preview drops plan marker and commit guide rows install would skip** - It shows the plan marker row only when exactly one version-named plan folder remains after install merges `.goat-flow/tasks`, and the commit guide row only in a Git repository.
+- **Install recommends one hook check per agent** - The summary prints `hooks verify --scenario all` and warns when a disabled policy hook will make it fail.
 - **`hooks verify` names an edited hook as changed** - A locally edited, registered hook reports `installed-content-diverged`, as the Hooks page does, instead of `hook-not-installed`.
 - **Claude `Monitor` WebSocket watches are no longer blocked** - Both policy hooks now allow a `Monitor` call that sets `ws` and no command; a call with neither is still refused. Run `goat-flow hooks sync` to update existing installs.
 - **Gruff edit hook skips `.mts` and `.cts` files** - gruff-ts does not scan them, so these edits no longer return `INCOMPLETE` with `analyzer-analysed-nothing`. Run `goat-flow hooks sync` to update existing installs.
+- **`review snapshot` captures `worktree` and `unstaged` reviews under `* text=auto`** - A `text` or `eol` attribute now refuses only a file Git would convert, such as a CRLF save; filters, Git LFS and an enabled `core.autocrlf` still refuse.
+- **Setup keeps your original `docs/` learning-loop files** - Step 05 no longer tells the agent to delete them after migrating; it routes to them and removes one only with your approval.
 
 ## v1.19.0 - 2026-11-22
 

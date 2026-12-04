@@ -50,7 +50,7 @@ Only user-requested depth is forwarded; otherwise destination Step 0 selects. Ma
 | Intent | Route |
 |--------|-------|
 | Bug, failure, unexpected behaviour | `/goat-debug` |
-| Browser-visible issue | Browser evidence first; then `/goat-debug` (Diagnose mode) |
+| Browser-visible issue | `/goat-debug` gathers browser evidence first (Diagnose mode) |
 | Understand, explain, explore unfamiliar code | `/goat-debug` (Investigate mode) |
 | GOAT Flow setup/process/harness/skills quality assessment | `goat-flow quality` CLI/dashboard prompt flow (no goat skill wrapper) |
 | Code quality review, area audit, diff check | `/goat-review` |
