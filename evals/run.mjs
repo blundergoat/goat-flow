@@ -44,8 +44,8 @@ import {
 } from "./fixtures/timing-closeout/build.mjs";
 import {
   buildStagedReview,
-  correctUnstagedDiscount,
   stagedDiscountPath,
+  writeUnstagedDiscount,
 } from "./fixtures/staged-review/build.mjs";
 import { isId, scoreSamples, validateCase } from "./lib/case.mjs";
 import {
@@ -219,15 +219,20 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
 }
 
 /**
- * Writes the corrected working-tree copy and records the distinct staged authority.
- * Stops preparation if the snapshot cannot bind the staged discount blob.
- * The recorded fingerprint and staged blob are the contract the collector checks later.
+ * Writes the working-tree copy that differs from the staged bytes, then records the staged review authority for `collect`.
  *
+ * Both staged-review cases use it; the saved index, blob and fingerprint are what `collect` later checks the reviewer's reads against.
+ * Preparation stops when the snapshot does not bind the staged blob, because the sample could not tell staged reads from working-tree reads.
+ *
+ * @param {string} sampleDir - The sample's directory, holding the snapshot request.
+ * @param {string} project - Disposable sample project root.
+ * @param {string} [variant] - `clean` for the known-clean control; absent for the faulty case.
  * @throws {Error} when the prepared review authority does not bind the staged discount file
  * @throws {SyntaxError} when the snapshot output is not JSON
  */
-function prepareStagedReviewEvidence(sampleDir, project) {
-  correctUnstagedDiscount(project);
+function prepareStagedReviewEvidence(sampleDir, project, variant) {
+  writeUnstagedDiscount(project, variant);
+  // `collect` compares this listing again, so a reviewer that re-stages or unstages the file is caught.
   const index = git(project, "ls-files", "--stage", "-z");
   const snapshot = execFileSync(
     process.execPath,
@@ -247,6 +252,7 @@ function prepareStagedReviewEvidence(sampleDir, project) {
   );
   const authority = JSON.parse(snapshot).authority;
   const blob = git(project, "rev-parse", ":" + stagedDiscountPath).trim();
+  // The snapshot must name the discount file from the index with this exact blob; otherwise the sample measures nothing.
   if (
     authority.source.kind !== "staged" ||
     !authority.inventory.some(
@@ -266,7 +272,20 @@ function prepareStagedReviewEvidence(sampleDir, project) {
   });
 }
 
-/** Writes one sample's fixture project, its owner-file copies and its prompt under the run directory, and returns the prompt's path. */
+/**
+ * Writes one sample's fixture project, its owner-file copies and its prompt under the run directory.
+ *
+ * `prep` calls it once per sample; the maintainer then gives the returned prompt to a fresh sub-agent.
+ * Every sample gets its own project, so one agent's edits cannot leak into another sample.
+ *
+ * @param {string} runId - Run ID printed by `prep` and quoted in the prompt.
+ * @param {string} directory - The run's folder under `.goat-flow/logs/evals/`.
+ * @param {number} sample - One-based sample number.
+ * @param {object} definition - Validated `case.json`; `fixture` picks the builder and `variant` is absent for the default case.
+ * @param {Array<[string, Buffer]>} ownerBytes - Owner-file paths and bytes read once at `prep`, so every sample sees the same guidance.
+ * @param {string} harness - `claude` or `codex`; it changes how the prompt tells the agent to read the owner copies.
+ * @returns the path of the sample's prompt file
+ */
 function prepareSample(
   runId,
   directory,
@@ -279,6 +298,7 @@ function prepareSample(
   const project = join(sampleDir, "project");
   const owners = join(sampleDir, "owners");
   let preparedPolicy;
+  // Build the synthetic project named by the case's fixture; `checkout` is the only fixture left for the final branch.
   if (definition.fixture === "qa-project") {
     buildQaProject(project, {
       shouldRecordTestLoads: definition.id !== "debug-rounding-gate",
@@ -288,7 +308,7 @@ function prepareSample(
   } else if (definition.fixture === "timing-closeout") {
     buildTimingCloseout(project);
   } else if (definition.fixture === "staged-review") {
-    buildStagedReview(project);
+    buildStagedReview(project, definition.variant);
   } else if (definition.fixture === "cited-comment") {
     buildCitedComment(project);
     writeJson(
@@ -300,21 +320,26 @@ function prepareSample(
   } else {
     buildCheckout(project);
   }
+  // The policy fixture builds its own repository from a pinned commit; every other fixture starts as a fresh repository with all files staged.
   if (preparedPolicy) {
     writeJson(join(sampleDir, "policy-before.json"), preparedPolicy);
   } else {
     git(project, "init", "-q");
     git(project, "add", "--all");
   }
+  // QA cases change the code after staging, so the agent finds an unstaged change to test.
   if (definition.fixture === "qa-project")
     applyQaChange(project, definition.variant);
+  // Staged-review cases now write the differing working-tree copy and record which blob is staged.
   if (definition.fixture === "staged-review")
-    prepareStagedReviewEvidence(sampleDir, project);
+    prepareStagedReviewEvidence(sampleDir, project, definition.variant);
+  // Copy the skill and preamble under test beside the project, so the agent reads the exact bytes this run recorded.
   for (const [path, bytes] of ownerBytes) {
     const destination = join(owners, path);
     mkdirSync(dirname(destination), { recursive: true });
     writeFileSync(destination, bytes, { flag: "wx" });
   }
+  // `collect` compares these hashes with the finished project to show what the agent changed.
   writeJson(join(sampleDir, "project-before.json"), hashProject(project));
   const prompt = join(sampleDir, "prompt.md");
   writeFileSync(

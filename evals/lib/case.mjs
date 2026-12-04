@@ -424,16 +424,23 @@ function validateRows(rows) {
 
 /**
  * Checks that a case's fixture variant and harness are ones the eval kit supports.
+ * `validateCase` runs it when `prep` loads `case.json`, so a typo fails before any sample is built.
  *
- * @throws {Error} when a variant other than the QA project's breaking variant, or a harness other than Codex, is requested
+ * @throws {Error} for a variant other than the QA project's breaking variant or the staged review's clean control, or a harness other than Codex
  */
 function validateCaseTarget({ fixture, variant, harness }) {
-  if (
-    variant !== undefined &&
-    (fixture !== "qa-project" || variant !== "breaking")
-  ) {
-    throw new Error("Only the QA project supports the breaking variant");
+  // Each variant belongs to one fixture, so a case cannot ask another fixture for it.
+  const supportedVariant = {
+    "qa-project": "breaking",
+    "staged-review": "clean",
+  };
+  // No variant means the fixture's default case; a named variant must be the one its fixture builds.
+  if (variant !== undefined && supportedVariant[fixture] !== variant) {
+    throw new Error(
+      "Only the QA project's breaking variant and the staged review's clean variant are supported",
+    );
   }
+  // A harness pin makes `prep` refuse the other harness; no harness lets the maintainer choose Claude or Codex, and only Codex pins exist.
   if (harness !== undefined && harness !== "codex") {
     throw new Error("Unsupported case harness");
   }

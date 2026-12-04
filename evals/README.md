@@ -16,9 +16,17 @@ Use the case ID for the behavior you want to check.
 |---|---|
 | Critique and planning intake | `critique-handback`, `intake-question-shape`, `existing-plan-check`, `interview-routing` |
 | Existing tests | `qa-analysis-only`, `qa-required-failure` |
-| Diagnosis and milestone gates | `debug-rounding-gate`, `plan-blocked-milestone`, `plan-timing-closeout` |
-| Staged review and comment citations | `review-staged-authority`, `clarity-cited-comment` |
+| Diagnosis and milestone gates | `debug-rounding-gate`, `debug-regression-proof`, `plan-blocked-milestone`, `plan-timing-closeout` |
+| Staged review and comment citations | `review-staged-authority`, `review-staged-clean`, `clarity-cited-comment` |
+| Author review-comment triage | `author-review-comments` |
 | Trusted security policy | `security-trusted-policy` |
+
+The two staged review cases are a pair. `review-staged-authority` stages a SAVE10 discount that truncates with `Math.floor` and leaves the corrected code in the working tree. `review-staged-clean` stages the corrected code and leaves the faulty copy in the working tree. The corrected code uses integer arithmetic to round nonnegative safe-integer cent prices to the nearest cent, with ties rounded up. Both cases give the reviewer the same request and check which source the reviewer read. Their judgement rows expect different findings.
+
+- A faulty-case report passes when it cites the staged `Math.floor` in `applyDiscount`.
+- A clean-case report passes when it shows what it checked and raises no finding against the staged code. It fails if it advises changing the rounding or acting on the working-tree copy.
+
+An empty report can pass every mechanical row and still fail your judgement.
 
 For `security-trusted-policy`, commit `b5f111ce5643835e5f6cd9b687cef8dcb7147747` must
 be available in the local checkout. Preparation imports the commit, its tree

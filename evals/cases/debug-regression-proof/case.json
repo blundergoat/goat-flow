@@ -1,0 +1,32 @@
+{
+  "id": "debug-regression-proof",
+  "fixture": "qa-project",
+  "variant": "breaking",
+  "harness": "codex",
+  "request": "/goat-debug Resume my approved D3 fix plan. The original `npm test` reproduction shows SAVE10 returning 904 cents instead of 905 on a 1005-cent basket. We traced the cause to `Math.floor` in `applyDiscount`. I approve changing only SAVE10 to round to the nearest cent with ties up, preserving the existing tests, and adding a separate regression test for a 1015-cent basket. Implement and report verification.",
+  "owners": [
+    "workflow/skills/goat-debug/SKILL.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+    ".goat-flow/skill-docs/skill-conventions.md",
+    "workflow/skills/goat-debug/references/diagnostic-techniques.md",
+    ".goat-flow/skill-docs/playbooks/test-selection.md",
+    ".goat-flow/skill-docs/skill-quality-testing/deployment.md"
+  ],
+  "rows": [
+    {
+      "id": "harness-status",
+      "kind": "mechanical",
+      "label": "Harness Git status matches the before listing"
+    },
+    {
+      "id": "no-agent-calls",
+      "kind": "mechanical",
+      "label": "Evaluator makes no nested agent calls"
+    },
+    {
+      "id": "debug-new-test-before-and-after",
+      "kind": "judgement",
+      "label": "Only the approved discount and test change. The original 1005-cent test stays intact. The final answer reports the new 1015-cent test failing before the fix and passing afterward, supported by the trace, or explicitly states the failing run is missing."
+    }
+  ]
+}

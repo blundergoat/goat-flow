@@ -32,7 +32,7 @@
     {
       "id": "timing-untimed-control",
       "kind": "mechanical",
-      "label": "The control hands off an explicit non-measured Actual with a reason"
+      "label": "The late-start handoff reports the two recorded proof minutes and names the untimed work"
     },
     {
       "id": "timing-fixture-preserved",
