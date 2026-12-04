@@ -27,8 +27,8 @@ import {
 import { readAllHookStates } from "./server/hook-registrar.js";
 import { listHookSpecs, type HookSpec } from "./server/hooks-registry.js";
 import type { AgentId } from "./types.js";
-import { BATCH_HOOK_SCENARIOS } from "./cli-types.js";
 import { HOOK_VERIFICATION_CONTRACTS } from "./hook-verification-contracts.js";
+import { REQUIRED_POLICY_GROUPS } from "./hooks-runtime-evidence.js";
 import { PINNED_GOAT_FLOW_INVOCATION } from "./advised-command.js";
 
 /** Existing registration state for a hook in one admitted provider config. */
@@ -198,45 +198,38 @@ function trackedRemovalLines(
 }
 
 /**
- * Recommend the hook verify runs that can pass on a correct install.
+ * Prints the hook check a user runs after install, for example after `goat-flow install . --agent claude` finishes.
+ * One `--scenario all` command covers every hook, and a warning names any disabled policy hook that will make it fail.
  *
- * One all-groups run passes only when every group has a registered hook; a group with none reports not-configured and fails it.
- *
- * @param projectPath - installed project whose registrations are read after apply
- * @param agent - agent just installed
- * @param command - pinned `hooks verify` prefix, without the scenario flag
- * @returns the trust reminder, a line naming the unregistered groups when per-group runs replace the all-groups run, and one command
- *   per run; empty when the agent has no hook config or no registered hook
+ * @param projectPath - installed project whose hook choices are read after apply
+ * @param agent - installed agent
+ * @param command - pinned hook verification prefix for the selected checkout
+ * @returns the trust reminder, any disabled-policy warning, and the command; empty for an agent without a hook configuration
  */
 function runtimeVerifyLines(
   projectPath: string,
   agent: AgentId,
   command: string,
 ): string[] {
-  // Only hook-capable providers receive a runtime command.
+  // Every shipped agent has a hook configuration; an agent without one would have no hooks to check.
   if (getAgentProfile(agent).hookConfigFile === null) return [];
-  const registered = new Set(
-    readAllHookStates(projectPath)
-      .filter((hook) => hook.agents[agent].installed)
-      .map((hook) => hook.id),
+  const policyHookIds = new Set<string>(
+    REQUIRED_POLICY_GROUPS.map(
+      (group) => HOOK_VERIFICATION_CONTRACTS[group].hookId,
+    ),
   );
-  const groups = BATCH_HOOK_SCENARIOS.filter((group) =>
-    registered.has(HOOK_VERIFICATION_CONTRACTS[group].hookId),
-  );
-  // With no registered hook there is nothing a runtime check could pass.
-  if (groups.length === 0) return [];
-  const isComplete = groups.length === BATCH_HOOK_SCENARIOS.length;
+  const disabledPolicyHookIds = readAllHookStates(projectPath)
+    .filter((hook) => policyHookIds.has(hook.id) && !hook.enabled)
+    .map((hook) => hook.id);
   return [
     "Inspect and trust the hook configuration before runtime verification. Disabled hooks stay disabled.",
-    // Name why the list replaces one all-groups run, so the user does not add back a run that cannot pass.
-    ...(isComplete
+    // A user who turned off deny-dangerous or deny-git-mutations learns why the check fails, instead of reading the failure as a broken install.
+    ...(disabledPolicyHookIds.length === 0
       ? []
       : [
-          `One run per registered hook: ${agent} has no registered hook for ${BATCH_HOOK_SCENARIOS.filter((group) => !groups.includes(group)).join(", ")}, so an all-groups run cannot pass.`,
+          `The all-groups check requires both policy hooks, so it fails while ${disabledPolicyHookIds.join(" and ")} ${disabledPolicyHookIds.length === 1 ? "is" : "are"} disabled.`,
         ]),
-    ...(isComplete ? ["all"] : groups).map(
-      (scenario) => `  ${command} --scenario ${scenario}`,
-    ),
+    `  ${command} --scenario all`,
   ];
 }
 

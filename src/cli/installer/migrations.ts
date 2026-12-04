@@ -14,12 +14,15 @@ import {
 import { dirname, join } from "node:path";
 import { installerDestination, installerDirectory } from "./atomic-files.js";
 
+/** Old home of the plans workspace; install merges it into `.goat-flow/plans`, so the install preview counts its version folders too. */
+export const LEGACY_PLANS_DIRECTORY = ".goat-flow/tasks";
+
 const DIRECTORY_MIGRATIONS = [
   [".goat-flow/footguns", ".goat-flow/learning-loop/footguns"],
   [".goat-flow/lessons", ".goat-flow/learning-loop/lessons"],
   [".goat-flow/patterns", ".goat-flow/learning-loop/patterns"],
   [".goat-flow/decisions", ".goat-flow/learning-loop/decisions"],
-  [".goat-flow/tasks", ".goat-flow/plans"],
+  [LEGACY_PLANS_DIRECTORY, ".goat-flow/plans"],
   [".goat-flow/hook-lib", ".goat-flow/hooks/deny-dangerous"],
   [".goat-flow/skill-reference", ".goat-flow/skill-docs"],
   [

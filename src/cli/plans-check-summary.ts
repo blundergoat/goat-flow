@@ -72,7 +72,9 @@ function renderSplit(split: PlanEffortSplit): string {
 
 /** Keep the owner's explanation next to the comparison, including missed work or idle spans. */
 function renderMilestoneActual(actual: PlanEffortActual | undefined): string {
+  // A milestone without an Actual shows its estimate alone.
   if (!actual) return "";
+  // For an incomplete or unavailable Actual, display the owner's explanation in place of a duration.
   if (!isNumericActual(actual))
     return ` | actual: ${actual.state} - ${actual.reason}`;
   const split = actual.split ? ` ${renderSplit(actual.split)}` : "";
@@ -119,8 +121,10 @@ function renderMilestoneBudget(
   record: PlanExportRecord,
   estimate: number,
 ): string {
+  // Keep the issued estimate visible when a damaged receipt prevents a timing comparison.
   if (hasInvalidReceipt(record.warnings))
     return `~${estimate} min (invalid timing receipt)`;
+  // Closed spans can show progress against budget even before the owner finalizes the receipt.
   if (record.timingReceipt)
     return renderRecordedBudget(estimate, record.timingReceipt);
   return `~${estimate} min`;
@@ -133,7 +137,9 @@ function renderMilestoneBudget(
  */
 export function renderTimingAdvice(records: PlanExportRecord[]): string[] {
   const lines: string[] = [];
+  // Each executing milestone can have its own clock and reminder.
   for (const record of records) {
+    // Only advise a start when the milestone has a budget, an active status and a readable timing state.
     if (
       !record.effort ||
       !["in-progress", "testing-gate"].includes(
@@ -144,6 +150,7 @@ export function renderTimingAdvice(records: PlanExportRecord[]): string[] {
     )
       continue;
     const clock = record.timingReceipt?.state ?? "missing";
+    // An active, finalized or incomplete clock does not receive the missing-or-paused reminder.
     if (clock !== "missing" && clock !== "paused") continue;
     lines.push(
       `timing: ${record.sourceFile} - clock ${clock}. Before the next authorized task read, the owner runs plans time start <milestone-file> --category <product|proof|other>.`,
@@ -637,18 +644,22 @@ function renderPlanTotalSummary(samples: CalibrationSample[]): string {
 function renderUnmeasuredTimingSuffix(records: PlanExportRecord[]): string {
   let seconds = 0;
   let count = 0;
+  // A completed milestone may have usable closed spans even when its Actual is unmeasured.
   for (const record of records) {
+    // Measured totals are counted separately, and pending milestones have yet to be accepted.
     if (
       record.status.trim().toLowerCase() !== "complete" ||
       record.effort?.actual?.state === "measured"
     )
       continue;
     const closedSeconds = validClosedSeconds(record);
+    // Count a milestone toward partial coverage only when it contributes recorded time.
     if (closedSeconds > 0) {
       count += 1;
       seconds += closedSeconds;
     }
   }
+  // Omit the partial subtotal when no finished milestone contributes closed seconds.
   if (count === 0) return "";
   const noun = count === 1 ? "milestone" : "milestones";
   return `; ${(seconds / 60).toFixed(2)} recorded min in ${count} unmeasured ${noun}`;
@@ -680,6 +691,7 @@ function renderUnitGrowthSummary(records: PlanExportRecord[]): string[] {
       record.effort.forecastBasis.agentWorkUnits !==
         countRecordAgentWorkUnits(record),
   ).length;
+  // A matching work-unit count needs no change note in the calibration report.
   if (count === 0) return [];
   const description =
     count === 1
@@ -702,6 +714,7 @@ function readWorkUnitCalibrationDisposition(
 
   // Both a receipt-backed Actual and a parsed basis are required to compare like with like.
   if (!calibration.sample) return { reason: calibration.reason };
+  // A fixed-duration check contributes to total effort, but its minutes cannot establish an ordinary work-unit rate.
   if (
     sumFixedProofMinutes([
       ...record.testingGateItems,
@@ -716,6 +729,7 @@ function readWorkUnitCalibrationDisposition(
         "fixed proof time cannot be separated from ordinary work in the receipt",
     };
   }
+  // Without the original unit count, the checker cannot calculate minutes per unit.
   if (!forecastBasis) return { reason: "missing countable forecast basis" };
 
   const countedAgentWorkUnits = countRecordAgentWorkUnits(record);
@@ -948,7 +962,9 @@ function collectReplaySamples(records: PlanExportRecord[]): {
 }
 
 /**
- * Select the newest 40 earlier receipts, breaking completion ties by project-relative path.
+ * Select the newest 40 receipts available when the forecast was issued.
+ * The sample order must stay stable when several milestones finish in the same second.
+ *
  * @param records - project milestones with reconciled timing evidence
  * @param cutoffEpoch - exclusive issuance time in Unix seconds
  * @returns ordered samples and the count eligible before the limit
@@ -961,8 +977,10 @@ export function selectProjectRatePool(
     (sample) => sample.completionEpoch < cutoffEpoch,
   );
   earlier.sort((left, right) => {
+    // More recent work informs the next forecast first.
     if (left.completionEpoch !== right.completionEpoch)
       return right.completionEpoch - left.completionEpoch;
+    // Paths settle ties at the 40-receipt cutoff, regardless of directory traversal order.
     if (left.sourceFile === right.sourceFile) return 0;
     return left.sourceFile < right.sourceFile ? -1 : 1;
   });
@@ -982,7 +1000,9 @@ export function renderAdvisedRates(
   unstarted: PlanExportRecord[],
 ): string[] {
   const fallback = "advised rates: 0.50-2.50-6.00 min/unit - default; ";
+  // A plan outside a known project has no project history from which to advise rates.
   if (!pool) return [fallback + "no owning project"];
+  // Use the published default until enough eligible receipts exist for project-specific advice.
   if (pool.eligible < MINIMUM_CALIBRATION_SAMPLES) {
     return [
       fallback +
@@ -994,6 +1014,7 @@ export function renderAdvisedRates(
   const low = renderMinutesPerUnit(rates.lowMinutesPerUnit);
   const median = renderMinutesPerUnit(rates.likelyMinutesPerUnit);
   const high = renderMinutesPerUnit(rates.highMinutesPerUnit);
+  // A band that rounds to zero at the low end or stays below one minute at the high end cannot price whole-minute checklists.
   if (Number(low) === 0 || Number(high) < 1)
     return [fallback + "unusable published band from " + source];
   const floored = Number(median) < 1;
@@ -1018,6 +1039,7 @@ function previewUnstartedBudget(
   rates: LocalWorkUnitRates,
 ): string[] {
   const effort = record.effort;
+  // Compare rates only for unstarted work with an issued basis and range. An Actual or receipt means the work has already begun.
   if (
     !effort?.forecastBasis ||
     !effort.forecastRange ||
@@ -1034,6 +1056,7 @@ function previewUnstartedBudget(
     fixedMinutes,
   );
   const issued = effort.forecastRange;
+  // Omit a planning comparison when today's rates reproduce every issued bound.
   if (
     current.lowMinutes === issued.lowMinutes &&
     current.likelyMinutes === issued.likelyMinutes &&
@@ -1214,23 +1237,37 @@ export function renderCalibrationSummary(
   ];
 }
 
-/** Score only reconciled outcomes, count every completed estimate in coverage, and compare raw seconds before rounding for display. */
+/**
+ * Build the `budget accuracy:` line of the `plans check` calibration report: how far finished milestones missed their budgets.
+ * Coverage must count every completed estimate; only reconciled receipts feed the median miss and the over-budget count.
+ *
+ * @param records - every milestone in the plan; only completed ones with an estimate count toward coverage
+ * @param samples - reconciled measured receipts; empty means coverage is shown without a numeric miss
+ * @returns one summary line, or no lines when no estimated milestone has finished
+ */
 function budgetAccuracyLines(
   records: PlanExportRecord[],
   samples: CalibrationSample[],
 ): string[] {
   const completed = records.filter(
-    (r) => r.status.trim().toLowerCase() === "complete" && r.effort,
+    (record) =>
+      record.status.trim().toLowerCase() === "complete" && record.effort,
   ).length;
+  // There is no accuracy row until at least one estimated milestone finishes.
   if (!completed) return [];
   const label = `budget accuracy: ${samples.length} measured of ${completed} completed with estimates`;
+  // With no valid receipts the author still sees coverage, but there is no numeric miss to report.
   if (!samples.length) return [`${label}; no measured comparison`];
-  const errors = samples.map(
-    (s) => s.measuredSeconds - s.estimatedMinutes * 60,
+  const differencesInSeconds = samples.map(
+    (sample) => sample.measuredSeconds - sample.estimatedMinutes * 60,
   );
-  const absolute = errors.map(Math.abs).sort((a, b) => a - b);
-  const over = errors.filter((seconds) => seconds > 0).length;
+  const absoluteMisses = differencesInSeconds
+    .map(Math.abs)
+    .sort((a, b) => a - b);
+  const overBudgetCount = differencesInSeconds.filter(
+    (seconds) => seconds > 0,
+  ).length;
   return [
-    `${label}; median absolute miss ${(medianRatio(absolute) / 60).toFixed(2)} min; ${over} over budget`,
+    `${label}; median absolute miss ${(medianRatio(absoluteMisses) / 60).toFixed(2)} min; ${overBudgetCount} over budget`,
   ];
 }

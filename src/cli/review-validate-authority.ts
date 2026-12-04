@@ -50,8 +50,8 @@ import {
   liveState,
   liveFiles,
   untrackedPaths,
-  requireRawComparison,
 } from "./review-validate-anchors.js";
+import { requireRawComparison } from "./review-content-conversion.js";
 export {
   canonicalReviewJson,
   parseReviewJson,

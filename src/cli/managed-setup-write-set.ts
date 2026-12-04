@@ -1,7 +1,8 @@
 /**
  * Enumerates every non-template destination a goat-flow install may write, and inspects one target path without following symlinked components.
- * Managed templates are exact copies compared by hash; the destinations here are user-owned files the installer seeds or migrates in place, plus
- * generated files the CLI rewrites from project state after Bash exits.
+ *
+ * Managed templates are exact copies compared by hash; the destinations here are user-owned files the installer seeds or migrates in place.
+ * They also include generated files the CLI rewrites from project state after Bash exits.
  *
  * Preview consumes both so a user sees the complete write set before authorizing an install.
  *
@@ -21,6 +22,7 @@ import type {
   ManagedSetupChangeDirection,
 } from "./managed-setup-preview.js";
 import { loadConfig } from "./config/reader.js";
+import { LEGACY_PLANS_DIRECTORY } from "./installer/migrations.js";
 import {
   INDEX_BUCKETS,
   resolveIndexBucketPaths,
@@ -243,8 +245,20 @@ function agentProjectWrites(agent: AgentId): ProjectWriteDefinition[] {
  * @throws the read error when the plans folder exists but cannot be listed
  */
 export function versionPlanDirectories(projectPath: string): string[] {
+  return versionDirectoriesIn(projectPath, ".goat-flow/plans");
+}
+
+/**
+ * List the version-named folders directly inside one project folder, such as `1.20.0` under `.goat-flow/plans`.
+ *
+ * @param projectPath - selected target root
+ * @param folder - project-relative folder to list
+ * @returns folder names in directory order; empty when the folder does not exist
+ * @throws the read error when the folder exists but cannot be listed
+ */
+function versionDirectoriesIn(projectPath: string, folder: string): string[] {
   try {
-    return readdirSync(join(projectPath, ".goat-flow/plans"), {
+    return readdirSync(join(projectPath, folder), {
       withFileTypes: true,
     })
       .filter(
@@ -252,7 +266,7 @@ export function versionPlanDirectories(projectPath: string): string[] {
       )
       .map((entry) => entry.name);
   } catch (error) {
-    // A first install has no plans folder yet, so there is no folder to point the marker at.
+    // A missing folder lists no versions, as on a first install with no plans folder or a project with no legacy tasks folder.
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
@@ -262,7 +276,7 @@ export function versionPlanDirectories(projectPath: string): string[] {
  * Report whether the preview lists the plans marker: apply may write it, using apply's own condition, or one already exists.
  *
  * @param projectPath - selected target root
- * @returns true when a marker already exists, exactly one version-named plan folder exists, or the folder cannot be read
+ * @returns true when a marker already exists, exactly one version folder exists after install merges `.goat-flow/tasks`, or a folder cannot be read
  */
 function previewListsPlanMarker(projectPath: string): boolean {
   try {
@@ -271,7 +285,12 @@ function previewListsPlanMarker(projectPath: string): boolean {
       lstatSync(join(projectPath, PLAN_MARKER_PATH), { throwIfNoEntry: false })
     )
       return true;
-    return versionPlanDirectories(projectPath).length === 1;
+    // Apply merges `.goat-flow/tasks/<version>` into plans before counting, so a same-named folder in both places counts once.
+    const versionsAfterMigration = new Set([
+      ...versionPlanDirectories(projectPath),
+      ...versionDirectoriesIn(projectPath, LEGACY_PLANS_DIRECTORY),
+    ]);
+    return versionsAfterMigration.size === 1;
   } catch {
     // An unreadable plans folder keeps the row, so the preview's own path checks report it.
     return true;

@@ -29,7 +29,13 @@ function parsedString(
   return typeof parsedEntry === "string" ? parsedEntry : undefined;
 }
 
-/** Check provider and session identity only for explicit milestone selection. */
+/**
+ * Check that `plans time select` and `release` name the agent session whose reminders change, and that no other command passes `--session-id`.
+ *
+ * @param values - parsed command-line flags; only `--agent` and `--session-id` are read here
+ * @param plansTimeAction - the `plans time` action, or null when the command is not a timing command
+ * @throws {CLIError} with exit 2 for a missing agent or session on select/release, or a session ID on another command
+ */
 function validateBindingFlags(
   values: ParsedArgValues,
   plansTimeAction: PlansTimeAction | null,
@@ -37,6 +43,7 @@ function validateBindingFlags(
   const isBinding =
     plansTimeAction === "select" || plansTimeAction === "release";
   const session = parsedString(values, "session-id");
+  // Selecting or releasing a milestone must name one Codex or Claude session, so the reminder change reaches exactly that agent.
   if (
     isBinding &&
     (!session ||
@@ -47,6 +54,7 @@ function validateBindingFlags(
       2,
     );
   }
+  // Every other command, including `plans time start` and `stop`, works on the milestone directly and has no session reminder to change.
   if (session !== undefined && !isBinding)
     throw new CLIError(
       "--session-id is only valid for plans time select or release.",
@@ -72,12 +80,14 @@ export function validatePlansFlags(
 ): void {
   validateBindingFlags(values, plansTimeAction);
   validatePlansStrictFlag(command, values, plansSubcommand);
+  // Choosing forecast percentiles only makes sense when the user asks for a plan check.
   if (
     parsedString(values, "band-quantiles") !== undefined &&
     (command !== "plans" || plansSubcommand !== "check")
   ) {
     throw new CLIError("--band-quantiles is only valid for plans check.", 2);
   }
+  // Only a plan check compares active milestones with the requested limit.
   if (
     parsedString(values, "max-active") !== undefined &&
     (command !== "plans" || plansSubcommand !== "check")
@@ -104,6 +114,7 @@ function validatePlansStrictFlag(
   values: ParsedArgValues,
   plansSubcommand: PlansSubcommand | null,
 ): void {
+  // Strict validation belongs to a plan check and cannot change how an export or timing command runs.
   if (
     parsedFlag(values, "strict") &&
     (command !== "plans" || plansSubcommand !== "check")
@@ -174,13 +185,17 @@ function validatePlansStopFlags(
     command === "plans" &&
     plansSubcommand === "time" &&
     plansTimeAction === "stop";
+  // Only stopping the clock lets the owner decide what to do with the open span.
   if (isTimingStop) {
+    // Keeping the span allows a normal pause or finalization, including confirmation of a long run.
     if (!shouldDiscardOpen) return;
+    // A discarded span leaves time unknown, so the same command cannot declare the receipt final.
     if (shouldFinalize)
       throw new CLIError(
         "--finalize and --discard-open cannot be combined.",
         2,
       );
+    // Confirming a long span records it. The owner must choose whether to keep or discard that time.
     if (shouldConfirmLongSpan)
       throw new CLIError(
         "--confirm-long-span and --discard-open cannot be combined.",
@@ -188,12 +203,14 @@ function validatePlansStopFlags(
       );
     return;
   }
+  // No command other than `plans time stop` closes a span, so none can finalize or discard one.
   if (shouldFinalize || shouldDiscardOpen) {
     throw new CLIError(
       "--finalize and --discard-open are only valid for plans time stop.",
       2,
     );
   }
+  // The owner confirms a long run when closing it, once its duration is known.
   if (shouldConfirmLongSpan) {
     throw new CLIError(
       "--confirm-long-span is only valid for plans time stop.",
@@ -219,6 +236,7 @@ function validatePlansForceFlag(
   values: ParsedArgValues,
   plansSubcommand: PlansSubcommand | null,
 ): void {
+  // Only a plan export can explicitly replace an existing output file.
   if (
     parsedFlag(values, "force") &&
     command === "plans" &&
@@ -241,7 +259,9 @@ export function parsePlansTimeCategoryArg(
   rawCategory: string | undefined,
   action: PlansTimeAction | null,
 ): PlansTimeCategory | null {
+  // Only a new timing segment needs a category. The start command checks separately that one was supplied.
   if (action !== "start" || rawCategory === undefined) return null;
+  // Reject an unknown category before its minutes can enter the milestone receipt.
   if (
     rawCategory !== "product" &&
     rawCategory !== "proof" &&
@@ -260,8 +280,10 @@ export function parsePlansTimeCategoryArg(
  * @throws CLIError with exit 2 when the value is not a positive safe integer.
  */
 export function parsePlansMaxActive(rawCap: string | undefined): number | null {
+  // Omitting the limit keeps the project's existing cap for this check.
   if (rawCap === undefined) return null;
   const cap = Number(rawCap);
+  // A fractional, zero or oversized limit cannot describe a number of active milestones.
   if (!/^[1-9][0-9]*$/u.test(rawCap) || !Number.isSafeInteger(cap)) {
     throw new CLIError(
       "--max-active must be a positive safe integer in decimal notation.",
@@ -273,6 +295,7 @@ export function parsePlansMaxActive(rawCap: string | undefined): number | null {
 
 /**
  * Parse the one-command historical percentile override; an omitted flag leaves project selection to the checker.
+ *
  * @param rawPair - comma-separated decimal percentiles, or undefined when the flag is absent
  * @returns validated endpoints, or null to use config/defaults
  * @throws CLIError with exit 2 for malformed syntax or a band that does not straddle 50
@@ -280,8 +303,10 @@ export function parsePlansMaxActive(rawCap: string | undefined): number | null {
 export function parsePlansBandQuantiles(
   rawPair: string | undefined,
 ): ForecastBandQuantiles | null {
+  // With no override, the checker uses the project's forecast percentiles.
   if (rawPair === undefined) return null;
   const pair = rawPair.split(",").map(Number);
+  // An invalid pair cannot define the low and high sides of the displayed forecast band.
   if (
     !/^\d+(?:\.\d+)?,\d+(?:\.\d+)?$/u.test(rawPair) ||
     !isForecastBandQuantiles(pair)

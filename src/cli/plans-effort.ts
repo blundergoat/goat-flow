@@ -1,9 +1,8 @@
 /**
- * Effort-estimate notation parser for goat-plan milestones - the shared grammar behind `plans export` (which carries the fields into bundles) and
- * `plans check` (which audits their arithmetic).
- * Owns the `Effort estimate:` line, countable `Forecast basis:`, forecast range, counted-work `(est: n min category)` entries, and category sums.
+ * Effort-estimate notation parser for the figures a plan author sees in `plans check` and `plans export`.
  *
- * This keeps the numbers a plan author reviews consistent across checks and portable exports.
+ * Both commands share the same rules for milestone estimates, forecast ranges, task costs, and Actuals.
+ * Category totals let an author compare the recorded work with the forecast in the saved plan.
  */
 
 /** Effort category vocabulary from goat-plan's estimation notation. */
@@ -156,8 +155,11 @@ function isInvalidFixedEstimate(
   minutes: number | undefined,
   category: PlanEffortCategory | undefined,
 ): boolean {
+  // A fixed proof duration belongs to the agent's work and cannot also be marked human-owned.
   if (MIXED_OWNERSHIP_PATTERN.test(text)) return true;
+  // Ordinary checklist estimates do not have the extra constraints of fixed proof.
   if (!FIXED_PROOF_PATTERN.test(text)) return false;
+  // A [FIXED] row is valid only in Proof or Mid-implementation proof, with a proof category and a nonzero estimate.
   return (
     (section !== "testing gate item" && section !== "mid-proof item") ||
     category !== "proof" ||
@@ -308,6 +310,7 @@ export function readTaskEstimate(
 
   // A well-formed entry gives the task the minutes and category later sums rely on.
   const estimateMinutes = readSafeMinutes(estimateMatch?.[1]);
+  // An invalid fixed-proof entry gets a diagnostic and contributes no minutes to the budget.
   if (isInvalidFixedEstimate(text, itemLabel, estimateMinutes, category)) {
     warnings.push(
       `${itemLabel} ${taskIndex + 1}: fixed proof estimate not parseable; [FIXED] requires a positive agent-owned proof estimate in Proof or Mid-implementation proof`,
@@ -510,10 +513,16 @@ interface AgentWorkUnitCandidate extends TaskEstimateFields {
   text?: string;
 }
 
-/** Sum reserved minutes from the proof rows. The authored estimate supplies the duration. */
+/**
+ * Add the minutes the author set aside for fixed-duration proof before forecasting the remaining work.
+ *
+ * @param items - proof rows from the milestone, including any mid-implementation checks
+ * @returns reserved minutes, or zero when no marked row has an estimate
+ */
 export function sumFixedProofMinutes(
   items: readonly AgentWorkUnitCandidate[],
 ): number {
+  // Only [FIXED] rows reserve their own minutes; other rows are priced later by the work-unit rate.
   return items.reduce(
     (sum, item) =>
       FIXED_PROOF_PATTERN.test(item.text ?? "")
@@ -765,7 +774,12 @@ function parseActualValue(
   return undefined;
 }
 
-/** Parse an explicit honest state that intentionally carries no minute value. */
+/**
+ * Read the owner's explanation when the clock cannot supply a usable Actual.
+ *
+ * @param normalized - text after the Actual label, including the state and reason
+ * @returns the unavailable or incomplete state and its reason, or undefined for an empty field, a missing reason or another state
+ */
 export function parseUnknownActual(
   normalized: string,
 ): PlanEffortUnknownActual | undefined {

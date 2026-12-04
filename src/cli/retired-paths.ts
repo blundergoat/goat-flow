@@ -1,7 +1,8 @@
 /**
  * Files an earlier goat-flow release installed and the current package no longer ships, measured from real projects' install records.
- * A name here never authorizes deletion by itself: install deletes a file only when its bytes match the project's own record or
- * `--force-path` names it, and forgets the record once the file is gone.
+ *
+ * A name here never authorizes deletion by itself.
+ * Install deletes a file only when its bytes match the project's own record or `--force-path` names it, and forgets the record once the file is gone.
  */
 import { load } from "js-yaml";
 import type { ReadonlyFS } from "./types.js";
@@ -206,7 +207,9 @@ function isRetiredHookGlob(
     !path.includes("*")
   )
     return false;
+  // Collapse each run of `*` that is not a `**/` segment into one, so `************x.sh` cannot backtrack for minutes.
   const glob = path
+    .replace(/\*+(?!\/)/gu, "*")
     .split(/(\*\*\/|\*)/u)
     .map((part) => {
       if (part === "**/") return "(?:[^/]+/)*";

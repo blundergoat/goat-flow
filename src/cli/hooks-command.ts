@@ -99,7 +99,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
   // Direct callers must select one bounded offline scenario group before target hook code runs.
   if (options.hookScenario === null) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -133,7 +133,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
           isTargetUntrusted: !options.isTargetTrusted,
         });
 
-  // One batch runs every shipped group in order and keeps each verdict, so a failed group never hides a later one.
+  // Each verifier determines whether its hook can run. The batch retains that evidence and names optional omissions.
   if (options.hookScenario === "all") {
     const batch = summarizeHookRuntimeBatch(
       options.projectPath,
@@ -146,7 +146,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
         ? renderHookRuntimeBatchReportJson(batch)
         : renderHookRuntimeBatchReportText(batch),
     );
-    // CI must receive failure when any group in the batch lacks matching recorded proof.
+    // CI requires both policy proofs and every optional group that was due to run.
     if (batch.status === "fail") process.exitCode = 1;
     return;
   }
