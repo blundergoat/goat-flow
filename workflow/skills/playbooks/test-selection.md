@@ -102,7 +102,7 @@ never collapse or double-count either path.
 | `ADD UNIT` | A new focused deterministic check passes the gate at unit level. |
 | `ADD INTEGRATION` | A real cooperation boundary is necessary to prove the stable contract. |
 | `ADD END-TO-END/MANUAL` | The actual user or operator workflow is the cheapest trustworthy proof. |
-| `SKIP` | Sufficient current protection or a static owner makes a new test unnecessary. |
+| `SKIP` | Current protection or a static check covers the invariant, or the proposed test fails the value gate. Record which criterion failed. |
 | `KEEP` | The existing test protects a distinct valuable invariant, including sole valuable coverage. |
 | `CONSOLIDATE` | Replacement coverage can preserve the same invariants with less duplication. |
 | `MOVE LEVEL` | The invariant is valuable but the current level cannot prove its real boundary. |

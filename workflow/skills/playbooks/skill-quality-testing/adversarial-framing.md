@@ -47,7 +47,7 @@ Deliberate information asymmetry catches more than redundant full-context review
 
 **Critical rule:** the three must **not** share context. Asymmetry is the design principle - if all three see the same material, their outputs collapse to the same finding set.
 
-Subagent failure handling: if any reviewer fails / times out / returns empty, append the layer name to a `failed_layers` list and proceed with the remaining layers. Partial coverage is surfaced in the Review Integrity section.
+If a reviewer fails, times out, or returns empty, record the failed layer as a coverage gap in the skill's own coverage section and proceed with the remaining layers.
 
 goat-critique's Agent C (Fresh Eyes, artefact + rubric only) implements the Blind Reviewer role.
 

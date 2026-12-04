@@ -146,7 +146,7 @@ Map each stated expectation to the code path that implements it. Gaps between in
 
 ## Phase 3 - Targeted Testing Plan
 
-Based on the gaps, produce a focused plan and order by risk.
+Based on the gaps, produce a focused plan and order by risk. When it includes steps for a person, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
 
 **Must test (matrix Blocking):** value-gated recommendations with dispositions, what breaks, and grounded effort estimate; if effort is unknown, write `unknown - needs harness/project context`
 **Should test if time allows (matrix High-value):** same record, lower priority
