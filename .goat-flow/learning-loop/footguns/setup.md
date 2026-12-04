@@ -10,13 +10,14 @@ last_reviewed: 2026-11-28
 **Trigger phase:** ACT | **Caught at:** VERIFY
 **Severity:** INTEGRATION
 
-**Prevention:** Before retiring a shipped file, check each installed mirror against the canonical file at `HEAD` and against its saved hash. A mirror that matches `HEAD` but not its saved hash was copied by a repository sync step, not edited by a person; remove it with an approved tracked deletion instead of waiting for the installer.
+**Prevention:** After copying a file from `workflow/` into an installed mirror by hand, run `npm run refresh:install-records`. Before retiring a shipped file, check each installed mirror against the canonical file at `HEAD` and against its saved hash. A mirror that matches `HEAD` but not its saved hash was copied by a repository sync step, not edited by a person; remove it with an approved tracked deletion instead of waiting for the installer.
+**Enforced-by:** `scripts/bump-version.sh` (search: `refresh-install-records.mjs`) re-records the hashes after its own copies; `test/unit/managed-setup-refresh.test.ts` (search: `re-records a synced template copy`) checks that a synced copy is re-recorded and an edited copy is not. A copy made outside the bump script is not covered.
 
 **Symptoms:** An installer dry run in this repository planned to remove only 4 of 10 retired hook copies. It kept the other 6 as edited or unclassified bytes, although all 10 matched the canonical files exactly.
 
-**Why it happens:** `src/cli/installer/retired-runtime.ts` (search: `A filename alone never authorizes removal`) removes a retired file only when its bytes match the hash saved in `.goat-flow/state/install/managed.json`. `scripts/bump-version.sh` (search: `Syncing installed mirrors`) refreshes the installed mirrors with `cp` and never writes that state file, so its hashes keep describing older bytes. Consumer installs record hashes as they write, so this drift belongs to repositories that sync their own mirrors.
+**Why it happens:** `src/cli/installer/retired-runtime.ts` (search: `A filename alone never authorizes removal`) removes a retired file only when its bytes match the hash saved in `.goat-flow/state/install/managed.json`. `scripts/bump-version.sh` (search: `Syncing installed mirrors`) refreshes the installed mirrors with `cp`, and until 2026-12-04 nothing wrote that state file afterwards, so its hashes kept describing older bytes. A hand copy still leaves them stale. Consumer installs record hashes as they write, so this drift belongs to repositories that sync their own mirrors.
 
-**Evidence:** Measured 2026-11-03: the saved hash for the retired `deny-dangerous.sh` matched an earlier commit's bytes, while the installed copy matched the canonical file at `HEAD`; the dry run listed six such copies as `preserve`.
+**Evidence:** Measured 2026-11-03: the saved hash for the retired `deny-dangerous.sh` matched an earlier commit's bytes, while the installed copy matched the canonical file at `HEAD`; the dry run listed six such copies as `preserve`. Measured 2026-12-04: 75 files per agent matched their template while the state file recorded an older hash; one refresh re-recorded 123 rows and left none.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 category: agent-evidence-claims
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-05
 ---
 
 **Scope:** What counts as citable evidence - mechanism claims need a read source, absence and exact-count claims need untruncated searches, and gitignored paths are never durable anchors. Final verification claims are [agent-gate-claims.md](agent-gate-claims.md). Reading the request and retrieving memory is [agent-behavior.md](agent-behavior.md); using tools and the environment is [agent-tooling.md](agent-tooling.md); skill-trial evidence is [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -76,7 +76,7 @@ Related evidence moved intact to [evidence-attribution.md](evidence-attribution.
 
 **Status:** active | **Created:** 2026-07-03 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
-**Incident count:** 11 | **Latest occurrence:** 2026-11-30
+**Incident count:** 12 | **Latest occurrence:** 2026-12-05
 
 **Prevention:** Before claiming a pattern is absent, rerun the exact single pattern with no `head` or `tail` truncation, or count with `grep -c`. For an exact path claim, use `test -e` on that path or an exact tracked-file query; a filename filter designed for neighbouring names is only a sample. Derive an exact-count claim from the widest search it implies, `git grep` over the tracked tree, before pinning it into a stop condition. When the target text may be assembled at runtime from a template, format string or concatenation, search a stable literal fragment and read the producer before treating zero hits as absence. Evidence anchor: `scripts/preflight-checks.sh` (search: `Learning-Loop Schema`).
 
@@ -98,6 +98,7 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 - **Recurrence 2026-10-10:** During learning-loop cleanup and its subsequent review, a recursive search across ignored logs and plans, whole-draft previews and combined file reads exceeded tool output limits. A growing inline helper then hit the enforced command-inspection limit before execution. Review persistence also rejected a pipe into the source CLI; the version-matched executable and direct stdin supplied allowed input without a raw draft on disk. Restrict discovery to the relevant files, display bounded changed spans, and use a reviewed file helper for large transformations. Complete patch captures and source hashes were checked before writes; truncated captures were not credited as complete evidence. Capture contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `Exact count`).
 - **Recurrence 2026-10-19:** Qualifying a test change, an exact search for `retired Claude deny rule removed` found nothing in the installer's Claude migration block, suggesting the asserted message came from elsewhere. The block builds it as `${label} deny rule removed`, with `label` set to `retired Claude` at runtime; searching the fragment `deny rule removed` found the producer before any assertion changed. `src/cli/installer/claude-permissions.ts` (search: `deny rule removed`).
 - **Recurrence 2026-11-30 (untracked buckets):** An inventory of learning-loop citations built from `git ls-files` missed six bucket files split earlier that day and not yet committed, so a re-point reported 100 fixture citations left when 129 remained. `git ls-files --cached --others --exclude-standard` lists untracked files as well; `CLAUDE.md` (search: `gitignore-aware search tools`) already warns that index-aware searches omit local state.
+- **Recurrence 2026-12-05 (unsearched pack):** An analysis of outside pull-request reviews said no skill or playbook requires a regression test to fail on the pre-fix code. The skill-testing pack's verification table requires exactly that: `workflow/skills/playbooks/skill-quality-testing/deployment.md` (search: `Regression test works`). An earlier outside-ideas review had made the same miss, because its search skipped that pack and its wording ("revert the fix") missed the table's ("revert fix"). Two independent verifiers caught the repeat. Search the `skill-quality-testing/` pack with several phrasings before saying a testing rule is absent.
 
 ---
 

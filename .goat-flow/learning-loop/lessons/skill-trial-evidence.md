@@ -11,7 +11,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 5 | **Latest occurrence:** 2026-11-28
+**Incident count:** 6 | **Latest occurrence:** 2026-12-03
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -30,6 +30,8 @@ Before ticking any RUNTIME or [agent-evaluated] proof item, name the specific de
 The approved selector-wide clarification then produced a replacement with all seventeen case rows before naming/comment owners, but it rewrote both decodeFixtureResult diagnostic descriptions to match the assertion failure. Its tool-free clarification says the BLOCKED-ON-BEHAVIOUR distinction was read but never evaluated. Parsed syntax and seventeen passing tests preserved executable behavior; neither established permission to normalize this registered behavior conflict. Credit the demonstrated ordering separately and retain the failed conflict-preservation criterion. Evidence: `workflow/skills/goat-clarity/SKILL.md` (search: `When a comment is false because behaviour is defective`) and `test/unit/hook-provider-adapters.test.ts` (search: `function decodeFixtureResult`).
 
 **Recurrence 2026-11-28:** A goat-qa change planned a browser-check rule because the skill text had no browser route. The baseline, with the unchanged skill, already drove a headless browser on a UI change and found a real defect. It got there through the shared preamble's localhost rule and the harness instruction file. The rule was cut to the per-journey record the baseline lacked; fix replay and screenshot discipline, which the baseline really lacked, stayed. Evidence: `workflow/skills/reference/skill-preamble.md` (search: `For URL, local HTML, localhost, screenshot, rendered UI`).
+
+**Recurrence 2026-12-03:** A goat-review change planned three Pass 2 questions on ticket outcome, written standards and removable complexity. On the trial case, the unchanged skill already flagged the missed outcome, cited the committed test rule and asked to delete a self-checking test, so the questions were dropped. Only the repair-recheck rule the baseline lacked shipped: keeping an untouched blocker outside the round's counts. Before the reply was scored against its key, the host reported a gain on standards; scoring showed both runs passed. Evidence: `workflow/skills/goat-review/references/review-traps.md` (search: `outside this round's counts`).
 
 ---
 

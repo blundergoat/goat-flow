@@ -1,6 +1,6 @@
 ---
 category: agent-tooling
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-04
 ---
 
 **Scope:** How the agent uses its tools and environment - resolving install-copy against source paths, recovering rather than bypassing a blocked command, variable scoping under `set -u`, and which artifact is the source of truth. Running host processes and driving live clients is [agent-host-processes.md](agent-host-processes.md); reading instructions and retrieving memory is [agent-behavior.md](agent-behavior.md).
@@ -173,3 +173,17 @@ Inspect literals independently when checking renames, as described in
 **What happened:** While evaluating a GitHub PR, the agent staged scratch files in `/tmp` and ran `cd /tmp` to fetch them. From then on every Bash call was blocked by the PreToolUse guard with `BLOCKED: ... git repository root unavailable`, because the launcher runs `git rev-parse` in the session's persistent cwd and `/tmp` is outside any repo. The agent retried Bash several times, then reached for `dangerouslyDisableSandbox` before concluding it was stuck. The block also rejected the recovering `cd <repo>`, since the guard runs before the command's `cd`.
 
 **Root cause:** Two mistakes. (1) It used `/tmp` as scratch space, moving the persistent shell cwd outside the repo, when a repo-local dir (`.goat-flow/scratchpad/`) would have kept cwd inside the tree. (2) On seeing the same `git repository root unavailable` block on every Bash, it treated each as a one-off and retried or hunted for a bypass instead of recognising a cwd-wedge and asking the user to reset the shell. Trap and fix: `.goat-flow/learning-loop/footguns/hook-installation.md` (search: `outside any git repo`).
+
+---
+
+## Lesson: A scripted text edit must not pass replacement text to replace() as a plain string
+
+**Status:** active | **Created:** 2026-12-04
+**Decision changed:** In a one-off edit script, pass the new text to `String.prototype.replace` through a function, or build the result by slicing at the match index, whenever the text can contain a dollar sign.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Write `text.replace(before, () => after)`. A replacement given as a plain string treats a dollar sign followed by a backtick, an apostrophe, an ampersand or a digit as a pattern, even when the search value is a string. After any scripted edit, read the changed lines back instead of trusting the script's "edited" message.
+
+**What happened:** A script added a status section to a gitignored review report. One sentence quoted Git's `ident` keyword in a code span, so the new text held a dollar sign followed by a backtick. JavaScript expanded that pair to everything before the match, and the report's seven opening lines landed in the middle of the sentence. The script printed success, and the damage stayed unseen until the section was reread hours later. A scan of all 101 changed paths found no other file affected, and no other edit script held such a sequence.
+
+**Root cause:** The script checked that its anchor matched exactly once, which guards the search side only. Nothing checked the text it wrote.

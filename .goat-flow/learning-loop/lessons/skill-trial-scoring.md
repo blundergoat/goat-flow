@@ -24,7 +24,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Execute every evaluation fixture and re-derive run counts from artifacts before any claim rests on them; a scorer and its fixtures are graded material, not scaffolding.
-**Incident count:** 22 | **Latest occurrence:** 2026-11-28
+**Incident count:** 23 | **Latest occurrence:** 2026-12-04
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
 
@@ -59,6 +59,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 - **Recurrence 2026-11-28 (dependency fixture):** The synthetic dependency plan showed its second milestone waiting on its third, but strict validation rejected missing stop criteria and the completed milestone's Actual field. Run strict validation before dispatch, and require exit zero alongside the intended dependency state. Evidence: `evals/fixtures/milestone-order/build.mjs` (search: `unavailable: synthetic fixture baseline`).
 - **Recurrence 2026-11-28 (debug fixture):** Two Codex samples tried to avoid the QA fixture's out-of-project ledger append and reached the diagnosis gate without running the original reproduction. Disable QA-only instrumentation in diagnosis fixtures, and keep the first score when rerunning a repaired fixture. Evidence: `test/unit/evals-workflow-gates.test.ts` (search: `without writing the QA trial ledger`).
 - **Recurrence 2026-11-28 (test command scoring):** The scorer missed `npm_config_logs_max=0 npm test`. Recheck the same transcript after recognizing the assignment prefix. Evidence: `evals/lib/transcript.mjs` (search: `testInvocation`).
+- **Recurrence 2026-12-04 (clean rounding control):** The staged SAVE10 control rounded 1005 cents correctly, but all three live reviewers found a one-cent overcharge at large safe-integer prices. The mechanical scorer awarded all three reports credit for reading the staged blob. Before dispatching a review that expects no findings, run the generated control against its documented input boundaries and confirm the expected results independently. Evidence: `test/unit/evals-reference-boundaries.test.ts` (search: `the clean staged fixture rounds SAVE10 exactly for safe-integer cent prices`).
 
 ## Lesson: Recover capped study counts from independent attempt receipts
 

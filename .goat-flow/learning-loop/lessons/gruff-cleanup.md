@@ -183,7 +183,7 @@ Evidence anchor: `src/hooks/policy-input.mts` (search: `16384`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 12 | **Latest occurrence:** 2026-11-29
+**Incident count:** 13 | **Latest occurrence:** 2026-12-04
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -216,9 +216,11 @@ The same batch put the controller YAML bundle in every temporary project, which 
 
 - **Recurrence 2026-10-28 (provider capture metadata):** The approved patch added two cases to `test/integration/hook-provider-contracts.test.ts` and reached 1,013 substantive lines. Both owning suites passed, but the ratchet rejected file size. Shortening the cases exposed five new non-null-assertion warnings. The correction isolates the cases in `test/integration/hook-provider-captures.test.ts` (search: `host-specific hook provider captures`) and uses an asserted host lookup. Check both file size and warning identities before approving a test-file addition.
 
-- **Recurrence 2026-11-09 (source file):** Adding a cause-naming refusal to `requireRawComparison` in `src/cli/review-validate-anchors.ts` took the file from exactly 1,000 to 1,004 substantive lines; it was already at the limit before the edit. Naming the attribute list as `CONVERTING_ATTRS` collapsed an eight-line argument array and left 997 lines with the owning integration suite still passing 29 of 29. The rule covers source files as well as tests: measure the touched file's headroom before the first edit. Anchor: `src/cli/review-validate-anchors.ts` (search: `CONVERTING_ATTRS`).
+- **Recurrence 2026-11-09 (source file):** Adding a cause-naming refusal to `requireRawComparison` in `src/cli/review-validate-anchors.ts` took the file from exactly 1,000 to 1,004 substantive lines; it was already at the limit before the edit. Naming the attribute list as `CONVERTING_ATTRS` collapsed an eight-line argument array and left 997 lines with the owning integration suite still passing 29 of 29. The rule covers source files as well as tests: measure the touched file's headroom before the first edit. Anchor: `src/cli/review-content-conversion.ts` (search: `CONVERTING_ATTRS`), where the check moved on 2026-12-04.
 
 - **Recurrence 2026-11-29 (loop labels):** Adding a case label to a status assertion in `test/integration/hook-command-spawn-matrix.test.ts` let Prettier wrap it over four lines, taking the file from exactly 1,000 to 1,003 substantive lines. Naming the case once as `label` (search: `label + handlerDiagnostics(result)`) put the assertion back on one line at 1,000. In `test/unit/review-validate.test.ts`, two `[form, report]` tuples cleared two loop advisories but took the file from 998 to 1,004. Moving its integrity family into `test/unit/review-validate-integrity.test.ts` (search: `selected review integrity relationships`) left 759 lines, enough room to label those loops.
+
+- **Recurrence 2026-12-04 (three owners in one session):** Three fixes each pushed their first-choice owner over the limit: `test/unit/managed-setup-preview.test.ts` reached 1,004 substantive lines, `test/integration/hook-effective-state.test.ts` 1,014, and `src/cli/review-validate-anchors.ts` 1,044. The per-edit Gruff hook flagged each one before verification. The plan-marker cases moved to `test/unit/managed-setup-preview-paths.test.ts` (search: `managed setup plan marker preview`), the stale-capture case to `test/integration/hook-stale-capture-advice.test.ts`, and the conversion check to `src/cli/review-content-conversion.ts` (search: `requireRawComparison`). The two test files kept their staged contents, and the anchors file ended smaller than it started. Measure headroom when choosing the owner, not after the hook reports it.
 
 ## Lesson: Check each Gruff-driven comment against the code it describes
 

@@ -1,6 +1,6 @@
 ---
 category: skill-guidance
-last_reviewed: 2026-11-09
+last_reviewed: 2026-12-03
 ---
 
 **Scope:** Editing shipped skill and playbook guidance: behavioural wording, authority alignment, contract caps, and load-budget signals. Skill candidacy and runtime authoring traps live in [skill-authoring.md](skill-authoring.md); mirror sync lives in [skills.md](skills.md).
@@ -82,6 +82,22 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Why it happens:** Consumer-installed skills must be self-contained while framework ADRs stay internal, so a skill edit can add operational detail without forcing review of the decision that owns its authority.
 
 **Evidence:** On 2026-08-20 `workflow/skills/goat-clarity/SKILL.md` Scope v2 allowed one public/exported rename while ADR-009 still routed public refactoring outside goat-clarity, and a Codex quality review found the contradiction. The skill (search: `enumerated set of public or exported identifier renames`) and `.goat-flow/learning-loop/decisions/ADR-009-skill-consolidation.md` (search: `enumerated set of public or exported identifier spelling changes`) now align, pinned by `test/contract/skill-hardening-clarity.test.ts` (search: `keeps the accepted clarity authority aligned`).
+
+---
+
+## Footgun: A new write rule in a skill overrides an older scope rule it does not mention
+
+**Status:** active | **Created:** 2026-12-03 | **Evidence:** OBSERVED
+**Severity:** CORRECTNESS
+**Decision changed:** Put the scope condition inside the sentence that adds a write, and trial one case where an existing rule should block that write.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** When guidance tells an agent to create or save something, name in the same sentence where it applies, such as which plans or modes. Then find the rules that already limit writes in that skill and run at least one isolated trial where one of them should win. Contract tests that only check the new phrase exists cannot catch this.
+
+**Symptoms:** goat-plan gained "Writable bug-fix plans save one report per evidenced bug". In a disposable consumer, an agent asked to update an older plan with findings created that plan's `investigation-notes/` folder, a report and an index. The skill already said existing plans adopt that layout only on explicit request; the agent followed the newer, unconditional sentence instead.
+
+**Evidence:** `workflow/skills/goat-plan/SKILL.md` (search: `Writable bug-fix plans with`) now carries the condition, and `workflow/skills/playbooks/github-bug-issues.md` (search: `gets one only when the user asks to adopt that layout`) repeats it where the save procedure starts. `test/contract/skill-hardening-plan-2.test.ts` (search: `adoption must stay an explicit request`) pins both.
 
 ---
 
@@ -181,7 +197,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Trigger phase:** SCOPE
 **Caught at:** ACT
 
-**Prevention:** `requireRawComparison` in `src/cli/review-validate-anchors.ts` runs `git check-attr` over every tracked path, not only the changed ones, and refuses any effective `core.autocrlf` other than `false`. One `filter=lfs` asset, a `* text=auto` line, or the Git for Windows installer default is enough to refuse `worktree` and `unstaged` in a repository whose changed files are plain source. Read the refusal as a selection error: the message names the path and attribute, or the `core.autocrlf` value, and `workflow/skills/goat-review/references/examples.md` (search: `not drift or a waiver request`) gives the `staged` and `paths` re-selection. Do not ask the user for a waiver, and do not add a degradation token for it.
+**Prevention:** `requireRawComparison` in `src/cli/review-content-conversion.ts` runs `git check-attr` over every tracked path, not only the changed ones, and refuses any effective `core.autocrlf` other than `false`. One `filter=lfs` asset, one CRLF file under a `text` or `eol` attribute, or the Git for Windows installer default is enough to refuse `worktree` and `unstaged` in a repository whose changed files are plain source. Since 2026-12-04 a `text` or `eol` attribute refuses only when Git's conversion would change the live bytes, checked with `git hash-object` with and without filters, so LF-only files under `* text=auto eol=lf` no longer refuse. Read the refusal as a selection error: the message names the path and attribute, or the `core.autocrlf` value, and `workflow/skills/goat-review/references/examples.md` (search: `not drift or a waiver request`) gives the `staged` and `paths` re-selection. Do not ask the user for a waiver, and do not add a degradation token for it.
 
 **Symptoms:** `goat-flow review snapshot` exits 2 with `authority-unsupported: live comparison requires unsupported content conversion` on the first `worktree` request and the reviewer reports the review as blocked before Pass 1, while `staged` and `paths` requests on the same tree succeed.
 

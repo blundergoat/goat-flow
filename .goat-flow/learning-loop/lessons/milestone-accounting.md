@@ -1,6 +1,6 @@
 ---
 category: milestone-accounting
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-04
 ---
 
 **Scope:** Milestone state and gates - decision-spike exits, activation order, where human gates belong, exporter checks before handoff, and wiring a new milestone into its train. Effort estimates, phase totals and what a task section may contain are [milestone-estimates.md](milestone-estimates.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md). Multi-agent council coordination is [coordination.md](coordination.md).
@@ -165,3 +165,17 @@ The recurring failure is reaching the pending transition with open work the vali
 **Recurrence 2026-09-07:** Closing a milestone is the same class. A completed task reached `complete` in its own file while the ISSUE.md How-row still read not-started and on hold, the summary row said it remained on hold, and the Remaining-work band still counted its 58 minutes; the pre-handover recheck of three later tasks caught it, so acceptance now re-derives the How-row, summary row, and bands with the milestone file.
 
 **Recurrence 2026-09-09:** The shipped ISSUE headline was 6-9h against 4-8h bands. CLI ignores ISSUE; evidence: `test/integration/goat-plan-templates.test.ts` (search: `plans check leaves ISSUE arithmetic`).
+
+---
+
+## Lesson: Add changelog entries before handing off behaviour changes
+
+**Status:** active | **Created:** 2026-12-04
+**Decision changed:** Record the user-visible behaviour a milestone changed in `CHANGELOG.md` before handing it off.
+**Trigger phase:** VERIFY
+
+**Prevention:** Before handing off a milestone, add its entries for user-visible behaviour changes to the active changelog section. Use the changelog playbook to describe the effect and any required action.
+
+**What happened:** On 2026-09-07, the maintainer found five behaviour-changing commits had landed without changelog entries while the release section was already in place. One later commit added seven entries at once.
+
+**Evidence:** Commits `806a3686`, `43134d1a`, `e7d65f28`, `361b67aa`, and `3d36bbe8` omitted `CHANGELOG.md`. Commit `130a7096` added seven entries to `CHANGELOG.md` (search: `## v1.17.0`).

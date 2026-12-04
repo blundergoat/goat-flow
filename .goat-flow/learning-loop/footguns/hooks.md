@@ -1,6 +1,6 @@
 ---
 category: hooks
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-04
 ---
 
 **Scope:** Hook runtime delivery, provider result adapters, and policy-module correctness. Stop recovery lives in [hook-stop-recovery.md](hook-stop-recovery.md); execution cost and performance live in [hook-performance.md](hook-performance.md); scanner blind spots in [hook-scanning.md](hook-scanning.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md); the `deny-dangerous` policy parser in [deny-shell.md](deny-shell.md), [deny-secrets.md](deny-secrets.md), and [deny-writes.md](deny-writes.md).
@@ -133,6 +133,21 @@ Evidence: `test/integration/post-turn-launcher-recovery.test.ts` (search: `prese
 **Evidence:** `src/hooks/gruff-code-quality.mts` (search: `announceHealth`) exited 1 with empty stdout after valid analysis when its marker was unreadable or obstructed by a directory. Current Node owner: `src/hooks/gruff-code-quality.mts` (search: `Health persistence is optional`).
 
 ---
+
+## Footgun: Both policy hooks can deny a shipped skill's Git command
+
+**Status:** active | **Created:** 2026-12-04 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Replay the exact documented command through both installed policy hooks before shipping a Git read recipe.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Replay the complete command with its environment assignments and arguments. Include the linked-worktree command when the recipe covers linked worktrees. Verify that both hooks allow the documented reads and still deny a control that redirects Git config.
+
+**Symptoms:** On 2026-12-04, both hooks returned exit 2 for the security review recipe. Removing `GIT_CONFIG_GLOBAL` alone left the required `GIT_COMMON_DIR` assignment, which both hooks also denied.
+
+**Why it happens:** The policy treats Git environment overrides as unresolved inputs even when a recipe gives them fixed values. See `src/hooks/policy-git.mts` (search: `isGitConfigEnvironmentUnresolved`).
+
+**Evidence:** Both hooks returned exit 0 for the revised read commands. Linux and Git for Windows read only the fixture's repository settings, including the common and worktree config in a linked checkout. The recipe lives in `workflow/skills/goat-security/references/common-threats.md` (search: `Start shell reads with`).
 
 ## Resolved Entries
 
