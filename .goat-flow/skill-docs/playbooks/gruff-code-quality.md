@@ -49,7 +49,7 @@ do
   if [ -x "$candidate" ]; then found="$candidate"; break; fi
   if command -v "$candidate" >/dev/null 2>&1; then found="$(command -v "$candidate")"; break; fi
 done
-test -n "$found"
+test -n "$found" || { printf '%s\n' 'Gruff unavailable'; exit 1; }
 "$found" --version
 "$found" --help
 ```

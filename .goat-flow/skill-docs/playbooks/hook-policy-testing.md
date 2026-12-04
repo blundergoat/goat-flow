@@ -131,7 +131,7 @@ do
 done
 ```
 
-On 2026-07-14, each shape exited `2` through the then-combined `deny-dangerous.sh` with the result below. The current commands above route those same operands to their native Git owner:
+Expect exit `2` and this output for each command shape.
 
 ```text
 BLOCKED: Policy repository: git push is not allowed. Ask the user to push manually.
@@ -241,10 +241,13 @@ goat-flow hooks verify . --agent <id> --scenario git-mutations-hook --trusted-ta
 goat-flow hooks verify . --agent <id> --scenario all --trusted-target
 ```
 
-Both policy groups send fixed provider-shaped inputs through the exact configured handler; command operands are classified, never executed. `deny-hook` checks secret reads, pipe-to-shell and a read-only control. `git-mutations-hook` checks commit, push, destructive Git, GitHub writes, a command-hosting Git environment variable and a read-only control. `all` runs fourteen scenarios: three dangerous, six Git, three Gruff and two post-turn.
-A proven run exits `0`, reports `pass` for every selected scenario, and records one
-local `hook.verify` event per scenario. `fail`, `unsupported`, `not-configured`,
-`error`, a wrong total, or a missing evidence event means the requested proof is incomplete.
+Both policy groups send fixed provider-shaped inputs through the exact configured handler; command operands are classified, never executed. `deny-hook` checks secret reads, pipe-to-shell and a read-only control. `git-mutations-hook` checks commit, push, destructive Git, GitHub writes, a command-hosting Git environment variable and a read-only control.
+
+`all` considers `deny-hook`, `git-mutations-hook`, `post-turn-hook`, `gruff-hook`, and `timing-hook`.
+It requires both policy groups to pass and lists disabled or provider-unsupported optional groups as skipped with their reasons.
+An enabled group with missing setup or failed proof still fails the batch.
+Each passing scenario requires a local `hook.verify` event. The batch exit code is `0` when every required or runnable scenario passes.
+A single-group check requires every scenario in that group to pass.
 
 The selected checkout's hook code runs only with `--trusted-target`. Omit that
 flag until you have inspected and trust the checkout; the CLI then returns
@@ -268,7 +271,7 @@ After any hook-policy or registration change, require all of the following:
 - both entrypoint and shared-runtime mirrors are identical;
 - configured agents register each enabled policy separately;
 - any requested managed-hook proof reports its selected scenario total and recorded events;
-- manifest, drift audit, shell syntax, and ShellCheck pass;
+- the manifest check, drift audit, and the project's lint gates pass;
 - the original bypass or false-positive reproduction now has the intended exit.
 
 Do not claim a fix from the suite alone. Re-run the exact command shape that

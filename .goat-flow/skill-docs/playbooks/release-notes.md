@@ -34,7 +34,7 @@ You are a coding agent producing or reviewing a release artifact. Your job is to
 
 A reader opens release notes to decide: should I upgrade, what matters to me, and what might break? They may never read the changelog.
 
-Agents default verbose. Counter that deliberately: draft the accurate version, then cut about half the words. Preserve headline impact, breaking changes, upgrade steps, measurements, and links; remove launch-copy, duplicated changelog detail, and implementation trivia.
+Keep headline impact, breaking changes, upgrade steps, measurements, and links. Cut launch copy, repeated changelog detail, and implementation trivia.
 
 ## Audience Gate
 
@@ -91,6 +91,7 @@ Theme names must help a user decide whether to read further. Good: "Windows inst
 - Name a visible regression or limitation plainly; do not hide it behind a positive theme.
 - Do not use "excited to announce", "game-changing", "powerful", or other launch-copy.
 - Do not name internal classes, files, or subsystems for end-user surfaces.
+- Format `@`-prefixed package names, decorators, and doc tags as code because a bare `@name` can link to a GitHub account and notify it in issues, pull requests, and comments.
 
 Bad: "Refactored auth middleware." Good: "**Single sign-on works across subdomains.** Users no longer get logged out between app subdomains."
 
@@ -106,7 +107,7 @@ Breaking changes get top billing. For each one:
 
 1. Lead with user impact.
 2. Show before/after command, config, or code when useful.
-3. Estimate migration effort if non-trivial.
+3. State the steps or commands. Give a duration only when someone measured it.
 4. Link to migration tooling or docs.
 5. Reference prior deprecation if there was one.
 

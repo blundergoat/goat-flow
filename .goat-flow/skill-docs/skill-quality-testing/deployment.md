@@ -83,7 +83,7 @@ For a new skill or a material behavioural change to an existing skill, this chec
 
 **GREEN phase - write minimal skill:**
 - [ ] Name describes what you DO or the core insight
-- [ ] Frontmatter has `goat-flow-skill-version: "1.19.0"` and trigger-only `description`
+- [ ] Frontmatter has `goat-flow-skill-version: CURRENT_VERSION` and trigger-only `description`. Replace `CURRENT_VERSION` with the current quoted release value.
 - [ ] `description` is CSO-optimised (Context Search Optimization): "Use when [trigger]", not a workflow summary
 - [ ] Keywords throughout for search (error messages, symptoms, tool names)
 - [ ] `When to Use` states the core principle in 1–2 sentences
@@ -108,7 +108,7 @@ For a new skill or a material behavioural change to an existing skill, this chec
 
 **Deployment:**
 - [ ] Build the TDD iteration log in memory, pass it through the compatible redactor, then write `.goat-flow/logs/sessions/YYYY-MM-DD-<skill>-tdd.md`
-- [ ] Cross-reference the log filename in the relevant lesson or footgun entry (not in SKILL.md frontmatter - that leaks dev paths to consumer installs)
+- [ ] Summarise the trial outcome (pressures tested, rationalisations closed) in the relevant lesson or footgun entry. Do not cite the log path there or in SKILL.md: logs are gitignored, so the link breaks for other readers and leaks dev paths into consumer installs
 - [ ] Cross-link into sibling SKILL.md files if relevant
 - [ ] Propose a commit message naming which rationalisations were closed and which pressures were tested; the user commits
 

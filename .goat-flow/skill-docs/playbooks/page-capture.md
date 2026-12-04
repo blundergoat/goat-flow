@@ -95,7 +95,9 @@ with sync_playwright() as p:
     errors = []
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
-    page.goto(url)
+    response = page.goto(url)
+    if response is not None and 400 <= response.status < 600:
+        raise RuntimeError(f"HTTP {response.status}")
     page.wait_for_selector(".expected-element", timeout=10000)
     page.screenshot(path="screenshots/slug.png", full_page=True)
     title = page.title()
@@ -103,6 +105,8 @@ with sync_playwright() as p:
 
     browser.close()
 ```
+
+In the per-page loop, catch the HTTP error, record the status in the failed page record, and continue to the next URL. Follow Step 2 for the failure capture.
 
 Adapt to the project's needs (SPA navigation, framework wait conditions, auth flows). The evidence requirements are the same regardless of implementation: consistent viewport, navigate each page, wait for a content anchor, screenshot, collect console error count, write one MD record per page, write an index, verify screenshots exist on disk.
 
@@ -132,7 +136,7 @@ A project reference typically covers:
 A goat-flow skill loading this `page-capture.md` reference should also:
 
 1. Detect and load any project reference at the conventional path
-2. Run the standard footgun grep against `.goat-flow/learning-loop/footguns/` for the target area before capture begins
+2. Run the INDEX-first learning-loop search from `skill-preamble.md` for the target area before capture begins
 
 ## Capture Workflow
 
@@ -144,7 +148,7 @@ Confirm before proceeding. Ask only what's missing.
 2. **Auth** - required? If yes: storage state path, login flow, or none
 3. **Viewport** - default `1280x800` desktop unless stated; `390x844` for mobile checks
 4. **Output dir** - keep records and the index in `<output_dir>`, normally `.goat-flow/logs/sessions/<date>-<label>/` (gitignored, local-only). Use `<output_dir>/screenshots/` as `<screenshot_dir>`. When goat-qa names a plan, use the Screenshot Evidence path under the plan's gitignored `evidence/` folder. **NEVER write captures to the project root, `captures/`, or any tracked directory.** Page captures are session artifacts, not committed project files
-5. **Project reference** - does one exist at `.goat-flow/learning-loop/patterns/<project>-playwright.md`? Read it now if so. Also run the footgun grep for the target area against `.goat-flow/learning-loop/footguns/` per `skill-preamble.md`
+5. **Project reference** - read `.goat-flow/learning-loop/patterns/<project>-playwright.md` if it exists, then run the INDEX-first search above
 6. **Playwright tier** - run the availability check; record which tier will be used
 
 If any answer is unclear, ask. Do not guess URLs or auth flow.
@@ -264,7 +268,7 @@ One MD file per page:
 
 ## Fallback When No Playwright Path Is Available
 
-If none of the Playwright tiers (MCP, Python, Node) are available, capture equivalent evidence manually:
+If tiers 1–3 are unavailable, check tier 4 (`browser-use`) and ask for approval to use it. If tier 4 is unavailable or declined, capture equivalent evidence manually:
 
 - Manual screenshot via OS or browser DevTools
 - Page title and headings via DevTools Console copy

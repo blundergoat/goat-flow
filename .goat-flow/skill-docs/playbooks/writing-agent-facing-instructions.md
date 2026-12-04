@@ -36,7 +36,6 @@ Work in this order:
 5. **Test** it against the baseline in fresh contexts, including variations and near-misses.
 6. **Prune** until every remaining line changes behaviour or carries a hard boundary.
 
-
 ## The Two Loads
 
 Every document, and every line pointing at one, spends one of two budgets:
