@@ -1355,6 +1355,7 @@ const files = [
   { cap: 3000, paths: [
     ...[
       "ai-image-creation.md",
+      "answering-review-comments.md",
       "browser-use.md",
       "changelog.md",
       "code-comments.md",
@@ -2319,6 +2320,11 @@ if cmp -s workflow/skills/playbooks/github-bug-issues.md .goat-flow/skill-docs/p
     pass "github-bug-issues.md: template and installed copy match"
 else
     fail "github-bug-issues.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/answering-review-comments.md .goat-flow/skill-docs/playbooks/answering-review-comments.md; then
+    pass "answering-review-comments.md: template and installed copy match"
+else
+    fail "answering-review-comments.md: template and installed copy differ or a copy is missing"
 fi
 # Matching canonical and installed bytes keep the agent's reference guidance consistent.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then

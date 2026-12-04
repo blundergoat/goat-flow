@@ -223,6 +223,11 @@ export function generateHookRuntime(root, mode) {
   if (sources.length === 0) throw new Error("No hook runtime sources found");
   const canonicalRoot = join(root, "workflow/hooks");
   const mirrorRoot = join(root, ".goat-flow/hooks");
+  // Plain `.ts` helpers in `src/hooks` get the entry points' regex check, so a shorthand class there stops generation.
+  // Helpers bundled from `src/cli` are not checked here and can still carry `\s` or `\d` into the generated hooks.
+  for (const helper of listModules(sourceRoot, ".ts")) {
+    checkHookRegexPatterns(readFileSync(helper, "utf8"), helper);
+  }
   const generated = transpileHookModules(sources, sourceRoot, root, version);
   const expected = collectRuntimeModules(generated, canonicalRoot, mirrorRoot);
   const outputs = new Map();
