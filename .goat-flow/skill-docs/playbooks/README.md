@@ -11,20 +11,24 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 
 ## How agents should use this directory
 
-1. When the request names a tool or discipline (browser, screenshots, changelog, release notes, logging/instrumentation, naming and placement, code comments, prose and writing style, or writing for agents), check this index for a matching playbook. Skill testing and hardening has no playbook row: load `../skill-quality-testing/README.md`, the skill-authoring methodology pack, and open the topical file its table names. Also check it when the work touches a discipline's surface without naming it: editing `CHANGELOG.md`, release notes, README or `docs/` prose, PR/issue text, a learning-loop entry body, or a skill, playbook, or instruction file an agent reads.
+1. When the request names a tool or discipline (browser, screenshots, bug tickets, changelog, release notes, logging/instrumentation, naming and placement, code comments, prose and writing style, or writing for agents), check this index for a matching playbook. For skill testing and hardening, load `skill-quality-testing.md` beside this README in the source tree or `../skill-quality-testing/README.md` in an installed project. Open the topical file its table names. Also check this index when the work touches a discipline's surface without naming it: editing `CHANGELOG.md`, release notes, README or `docs/` prose, PR/issue text, a learning-loop entry body, or a skill, playbook, or instruction file an agent reads.
 2. Open the playbook. If it has an **Availability Check** section, run the exact `command -v <tool>` or equivalent it specifies before falling back.
 3. Only after the availability check fails AND the playbook's fallback path also fails, declare the capability unavailable.
 
-**Anti-pattern (don't do this):** spinning up `ToolSearch` or scanning the harness toolbox alone, finding nothing, and declaring "no tool available". That conflates "no harness tool" with "no tool". The playbooks here exist precisely to surface project-local tools the harness cannot see.
+**Anti-pattern:** Searching only the harness tool list and declaring the capability unavailable when it returns no match. Check the playbook for project-local tools and fallbacks.
 
 ## Available playbooks
 
 | Playbook | When to use | Tool / capability |
 |---|---|---|
+| [`ai-image-creation.md`](./ai-image-creation.md) | Art-directing, generating, editing, or reviewing AI images using a brief, visual references, and checks at the intended size and crop | An image tool or skill the harness lists, or an image integration the project documents |
 | [`browser-use.md`](./browser-use.md) | One-off browser observation: load a URL, screenshot, click, inspect DOM, capture state mid-investigation | `browser-use` CLI, typically at `~/.local/bin/browser-use` |
+| [`manual-test-gif.md`](./manual-test-gif.md) | Recording a requested GIF of an authorized browser action and its visible result | Python Playwright, FFmpeg and ffprobe |
 | [`page-capture.md`](./page-capture.md) | Batch capture: visit N known pages, screenshot each, emit one MD record per page, for documentation, before/after evidence, or audit snapshots | Playwright (MCP / Node / Python tier), or `browser-use` CLI as a downgrade |
 | [`observability.md`](./observability.md) | Instrumenting code with logs, metrics, span events, or trace context: severity, structured fields, naming, cardinality budget, sensitive-data rules, and the log-vs-metric decision | n/a (instrumentation discipline) |
 | [`code-comments.md`](./code-comments.md) | Writing or editing source code: user-perspective doc comments, self-documenting names, context comments above branches/loops/null checks, null/empty tag meaning, journey anchors, TODO/FIXME/HACK markers, and concise comment cleanup | n/a (commenting discipline) |
+| [`github-bug-issues.md`](./github-bug-issues.md) | Drafting a GitHub bug description or handing investigation findings to a developer | n/a (bug reporting discipline) |
+| [`answering-review-comments.md`](./answering-review-comments.md) | Addressing automated comments on your own pull request: verify each claim, apply approved local fixes, and report a disposition per comment | n/a (review feedback) |
 | [`gruff-code-quality.md`](./gruff-code-quality.md) | Running `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, or `gruff-py`; triaging findings and verifying analyzer-driven cleanup without low-value comments or suppressions | gruff CLI family |
 | [`hook-policy-testing.md`](./hook-policy-testing.md) | Verifying dangerous-shell or native Git policy, paired blocked/allowed grammar, shared-runtime parity, and separate registrations after hook changes | Both policy entrypoints' `--self-test` and `--check` |
 | [`naming-and-placement.md`](./naming-and-placement.md) | Choosing or reviewing where code belongs and what symbols should be called: responsibility-first placement, truthful role/cardinality/time claims, guard legitimacy, and verification | n/a (naming and placement discipline) |

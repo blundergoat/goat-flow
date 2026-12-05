@@ -7,16 +7,20 @@
  * maintainer reads one summary line on pass, or a short bounded list of what regressed on fail.
  * Exit codes: 0 debt unchanged or reduced, 1 policy or manifest failure, 2 analyzer could not run.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { captureCommand } from "./capture-command.mjs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   compareScanAgainstAcceptedDebt,
   loadReviewedDebtManifest,
   REPO_ROOT,
+  RULE_CONFIG_PATH,
+  defaultSeveritiesByRule,
   splitFindingsBySeverity,
+  validateRulePolicy,
   validateScanShape,
 } from "./gruff-warning-ratchet-checks.mjs";
 import { RatchetFailureReport } from "./ratchet-failure-report.mjs";
@@ -26,7 +30,8 @@ import { RatchetFailureReport } from "./ratchet-failure-report.mjs";
  * Used before every scan so the gate runs the project's own installed analyzer, not one a hostile
  * config could substitute.
  *
- * @returns executable and prefix arguments for the installed entrypoint or a Node test fixture
+ * @returns executable and prefix arguments for the installed analyzer's TypeScript CLI or a Node test fixture
+ * @throws when gruff-ts, its CLI or tsx cannot be found; the caller reports it as an analyzer resolution failure
  */
 function resolveAnalyzerLaunchCommand() {
   const fixtureAnalyzerPath = process.env.GOAT_FLOW_GRUFF_RATCHET_ANALYZER_BIN;
@@ -37,29 +42,45 @@ function resolveAnalyzerLaunchCommand() {
   const require = createRequire(import.meta.url);
   const analyzerPackagePath =
     require.resolve("@blundergoat/gruff-ts/package.json");
-  const analyzerPackage = JSON.parse(readFileSync(analyzerPackagePath, "utf8"));
-  const analyzerEntry = join(
-    dirname(analyzerPackagePath),
-    analyzerPackage.bin["gruff-ts"],
-  );
-  // Git Bash runs the package's real entrypoint with literal argv, including paths containing spaces.
-  return process.platform === "win32"
-    ? { command: "bash", prefixArgs: [analyzerEntry.replaceAll("\\", "/")] }
-    : { command: analyzerEntry, prefixArgs: [] };
+  // The package's bin is a sh shim that hands tsx's absolute path to `node --import`. Windows Node reads that path's
+  // drive letter as a URL scheme, so start the CLI the shim runs directly and pass tsx as a file URL.
+  const analyzerCli = join(dirname(analyzerPackagePath), "src", "cli.ts");
+  if (!existsSync(analyzerCli)) {
+    throw new Error(
+      `${analyzerCli} is missing; the installed gruff-ts layout changed`,
+    );
+  }
+  const tsxLoader = createRequire(analyzerPackagePath).resolve("tsx");
+  return {
+    command: process.execPath,
+    prefixArgs: ["--import", pathToFileURL(tsxLoader).href, analyzerCli],
+  };
 }
 
+// `--fail-on none`: ordinary findings are what this gate measures, so they must not look like the analyzer failing.
+// `--min-severity advisory`: a display floor set in the config cannot hide warnings from the gate.
+const SCAN_ARGUMENTS = [
+  "analyse",
+  "--format=json",
+  "--fail-on",
+  "none",
+  "--min-severity",
+  "advisory",
+];
+// The rule list supplies each rule's default severity, so the policy check can refuse a config that lowers one.
+const RULE_LIST_ARGUMENTS = ["list-rules", "--format=json"];
+
 /**
- * Scan the whole repository once and hand back the analyzer's JSON report.
- * This is the evidence every comparison reads, so it asks for `--fail-on none`: ordinary findings are
- * this gate's subject matter and must not look like the analyzer breaking.
- * Side effect: starts one analyzer child process at the repository root.
- * Error behavior: never throws - a missing analyzer, non-zero exit, or unreadable output each come
- * back as a `failure` line so the gate exits through one path.
+ * Run the installed analyzer once at the repository root and hand back its parsed JSON output.
+ * Side effect: starts one analyzer child process.
  *
- * @returns the parsed report, or a `failure` message when the analyzer could not produce one;
- *   `scan` absent means the maintainer sees an analyzer problem rather than a debt verdict
+ * @param analyzerArguments - the analyzer subcommand and flags, such as SCAN_ARGUMENTS
+ * @returns `{ json }` with the parsed output, or `{ failure }` when the analyzer could not produce it, so the maintainer
+ *   sees an analyzer problem rather than a debt verdict
+ * @throws never; a missing analyzer, a non-zero exit or unreadable output comes back as a `failure` line, so the gate
+ *   exits through one path
  */
-async function scanRepositoryWithAnalyzer() {
+async function runAnalyzerForJson(analyzerArguments) {
   let launchCommand;
   try {
     launchCommand = resolveAnalyzerLaunchCommand();
@@ -72,7 +93,7 @@ async function scanRepositoryWithAnalyzer() {
   let analyzerRun;
   try {
     analyzerRun = await captureCommand(
-      [command, ...prefixArgs, "analyse", "--format=json", "--fail-on", "none"],
+      [command, ...prefixArgs, ...analyzerArguments],
       { cwd: REPO_ROOT, maxBuffer: 64 * 1024 * 1024 },
     );
   } catch (error) {
@@ -97,7 +118,7 @@ async function scanRepositoryWithAnalyzer() {
     };
   }
   try {
-    return { scan: JSON.parse(analyzerRun.stdout.toString("utf8")) };
+    return { json: JSON.parse(analyzerRun.stdout.toString("utf8")) };
   } catch (error) {
     // Output was not JSON - for example a plugin printed a banner onto stdout ahead of the report.
     const outputStart = (analyzerRun.stdout ?? "")
@@ -167,13 +188,35 @@ async function main() {
     for (const line of failures.renderReportLines()) console.error(line);
     return 1;
   }
-  const analyzerResult = await scanRepositoryWithAnalyzer();
+  const ruleList = await runAnalyzerForJson(RULE_LIST_ARGUMENTS);
+  // Without the rule list the policy cannot tell a lowered severity from a default one, so the analyzer counts as unusable.
+  if (ruleList.failure) {
+    console.error(ruleList.failure);
+    return 2;
+  }
+  try {
+    validateRulePolicy(
+      readFileSync(RULE_CONFIG_PATH, "utf8"),
+      failures,
+      defaultSeveritiesByRule(ruleList.json),
+    );
+  } catch (error) {
+    // For example, .gruff-ts.yaml was deleted or renamed; the analyzer would then scan on defaults that leave the required rules off.
+    failures.addFailure("rule policy", error.message);
+  }
+  // A silenced or missing rule makes any scan result meaningless, so stop before scanning.
+  if (failures.hasFailures()) {
+    // Print every policy problem, so the developer can fix .gruff-ts.yaml in one pass before rerunning the gate.
+    for (const line of failures.renderReportLines()) console.error(line);
+    return 1;
+  }
+  const analyzerResult = await runAnalyzerForJson(SCAN_ARGUMENTS);
   // No usable scan means an operational problem to fix, told apart from a debt regression by exit 2.
   if (analyzerResult.failure) {
     console.error(analyzerResult.failure);
     return 2;
   }
-  const scan = analyzerResult.scan;
+  const scan = analyzerResult.json;
   validateScanShape(scan, manifest.minimumAnalysedFiles, failures);
   const findings = Array.isArray(scan.findings) ? scan.findings : [];
   const { comparableWarnings, advisoryCount } = splitFindingsBySeverity(

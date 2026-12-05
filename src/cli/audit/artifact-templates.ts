@@ -54,8 +54,12 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
     `${INSTALLED_SHARED_ROOT}/playbooks`,
     [
       "README.md",
+      "ai-image-creation.md",
+      "answering-review-comments.md",
+      "manual-test-gif.md",
       "browser-use.md",
       "code-comments.md",
+      "github-bug-issues.md",
       "gruff-code-quality.md",
       "hook-policy-testing.md",
       "naming-and-placement.md",

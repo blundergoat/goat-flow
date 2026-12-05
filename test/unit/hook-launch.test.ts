@@ -1,4 +1,9 @@
-/** Real Node and filesystem boundaries protect native launch before provider integration. */
+/**
+ * Real Node and filesystem boundaries protect native hook launch before provider integration.
+ *
+ * They cover argv, working directory and stdin handling, deadlines that stop an evaluator's whole process tree, and saved policy choices.
+ * Run it after changing the native launcher, its timeout settings or how it reads saved policy choices.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -26,7 +31,10 @@ import {
   runNativeHookProcessUntilDeadline,
 } from "../../workflow/hooks/hook-launch.mjs";
 
-/** Create a caller-owned project with shell punctuation; cleanup removes only this fixture. */
+/**
+ * Create a caller-owned project with shell punctuation; cleanup removes only this fixture.
+ * It writes the fixture folders to the filesystem.
+ */
 function fixture(t: TestContext) {
   const host = mkdtempSync(join(tmpdir(), "goat-native-launch-"));
   t.after(() => rmSync(host, { recursive: true, force: true }));
@@ -41,6 +49,8 @@ const environment = {
   GOAT_FLOW_HOOK_PROVIDER_MODE: "managed",
 };
 
+// It writes an evaluator that echoes its argv, working directory and stdin bytes, and the launcher must pass all three through unchanged with no
+// shell.
 test("native launch preserves selected-root argv, cwd and accepted stdin without a shell", async (t) => {
   const { root, script } = fixture(t);
   // The evaluator records original bytes and argument boundaries; it executes no command text.
@@ -69,6 +79,7 @@ test("native launch preserves selected-root argv, cwd and accepted stdin without
   assert.equal(result.output?.areByteCountsExact, true);
 });
 
+// It writes an evaluator that closes stdin before a large accepted input arrives, and its exit status and output must still come back.
 test("native launch retains evaluator status when stdin closes early", async (t) => {
   const { root, script } = fixture(t);
   writeFileSync(
@@ -89,6 +100,7 @@ test("native launch retains evaluator status when stdin closes early", async (t)
   assert.equal(result.timedOut, false);
 });
 
+// The evaluator starts a child and both record their PIDs, so the deadline must stop the whole tree without leaving output pipes open.
 test("native launch deadline stops a ready evaluator and its owned child", async (t) => {
   const { root, script } = fixture(t);
   const parentMarker = join(root, "parent.pid");
@@ -119,13 +131,16 @@ test("native launch deadline stops a ready evaluator and its owned child", async
     { shouldCaptureResult: true, acceptedStopInput: Buffer.alloc(0) },
   );
   const readyDeadline = Date.now() + 4000;
-  while (!existsSync(parentMarker) || !existsSync(childMarker)) {
-    assert.ok(
-      Date.now() < readyDeadline,
-      "both fixture processes must start before the deadline",
-    );
+  // Poll until both markers exist or the deadline passes, then assert once, so the failure names the missing startup.
+  while (
+    (!existsSync(parentMarker) || !existsSync(childMarker)) &&
+    Date.now() < readyDeadline
+  )
     await delay(10);
-  }
+  assert.ok(
+    existsSync(parentMarker) && existsSync(childMarker),
+    "both fixture processes must start before the deadline",
+  );
   pids = [
     Number(readFileSync(parentMarker, "utf8")),
     Number(readFileSync(childMarker, "utf8")),
@@ -136,16 +151,18 @@ test("native launch deadline stops a ready evaluator and its owned child", async
   assert.equal(result.timedOut, true);
   assert.equal(result.status, null);
   const cleanupDeadline = Date.now() + 5000;
-  while (pids.some(isRunning)) {
-    assert.ok(
-      Date.now() < cleanupDeadline,
-      "owned processes must stop after timeout delivery",
-    );
-    await delay(10);
-  }
+  // Poll until the owned processes are gone or the deadline passes, then assert once.
+  while (pids.some(isRunning) && Date.now() < cleanupDeadline) await delay(10);
+  assert.ok(
+    !pids.some(isRunning),
+    "owned processes must stop after timeout delivery",
+  );
 });
 
-/** Missing processes and unreaped POSIX zombies are stopped for fixture cleanup. */
+/**
+ * Missing processes and unreaped POSIX zombies are stopped for fixture cleanup.
+ * It spawns `ps` to read the process state.
+ */
 function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -159,6 +176,7 @@ function isRunning(pid: number): boolean {
   }
 }
 
+// A real wrapper owns the host's streams and writes after the result, which proves the child relayed feedback without ending them.
 test("native launch inherits stdin and relays feedback without ending host streams", (t) => {
   const { root, script, host } = fixture(t);
   writeFileSync(
@@ -274,17 +292,21 @@ test("native startup preserves legacy ceilings and rejects unusable overrides", 
     ]) {
       const env = { PATH: "", GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: override };
       const prepared = await prepareHookLaunchRuntime(mode, env);
-      assert.equal(prepared.failureReason, null, mode);
-      if (prepared.failureReason !== null) assert.fail(prepared.failureReason);
+      assert.equal(prepared.failureReason, null, `${mode} ${override}`);
       assert.equal(
         prepared.launchTimeout,
         override === undefined || override === ""
           ? ceiling
           : Math.min(Number(override), ceiling),
+        `${mode} ${override}`,
       );
-      assert.equal(prepared.hookEnvironment, env);
-      assert.equal(prepared.launchContract, null);
-      assert.equal(prepared.providerAdapterRuntime, null);
+      assert.equal(prepared.hookEnvironment, env, `${mode} ${override}`);
+      assert.equal(prepared.launchContract, null, `${mode} ${override}`);
+      assert.equal(
+        prepared.providerAdapterRuntime,
+        null,
+        `${mode} ${override}`,
+      );
     }
     for (const override of [
       "0",
@@ -300,9 +322,13 @@ test("native startup preserves legacy ceilings and rejects unusable overrides", 
       const prepared = await prepareHookLaunchRuntime(mode, {
         GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: override,
       });
-      assert.deepEqual(prepared, {
-        failureReason: `hook timeout configuration is invalid: GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS=${JSON.stringify(override)} must be a whole number of milliseconds from 1 to ${ceiling}`,
-      });
+      assert.deepEqual(
+        prepared,
+        {
+          failureReason: `hook timeout configuration is invalid: GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS=${JSON.stringify(override)} must be a whole number of milliseconds from 1 to ${ceiling}`,
+        },
+        `${mode} ${override}`,
+      );
     }
   }
 });
@@ -375,6 +401,7 @@ test("native startup uses the real adapter contract without mutating the caller 
   }
 });
 
+// It writes launcher copies with the adapter module missing and then malformed, and spawns them; the legacy startup path must stay usable.
 test("native startup reports missing or invalid packaged adapters while legacy startup stays usable", (t) => {
   const { root } = fixture(t);
   for (const module of [
@@ -432,7 +459,10 @@ test("native startup reports missing or invalid packaged adapters while legacy s
   }
 });
 
-/** Run the real policy reader in a native process; the marker means the caller may continue to its evaluator. */
+/**
+ * Run the real policy reader in a native process; the marker means the caller may continue to its evaluator.
+ * It spawns the policy reader through Node.
+ */
 function policyChoiceResult(
   root: string,
   hook: string,
@@ -473,21 +503,22 @@ test("native policy choices keep defaults enabled and honor each independent opt
       `hooks:\n  ${disabled}: {enabled: false}\n  ${enabled}: {enabled: true}\n`,
     );
     for (const mode of ["policy", "antigravity", "copilot"]) {
-      const off = policyChoiceResult(root, disabled, mode);
-      assert.equal(off.status, 0, off.stderr);
+      const disabledRun = policyChoiceResult(root, disabled, mode);
+      assert.equal(disabledRun.status, 0, disabledRun.stderr);
       assert.equal(
-        off.stdout,
+        disabledRun.stdout,
         mode === "antigravity" ? '{"decision":"allow"}\n' : "",
       );
-      assert.equal(off.stderr, "");
-      const on = policyChoiceResult(root, enabled, mode);
-      assert.equal(on.status, 0, on.stderr);
-      assert.equal(on.stdout, "continue\n");
-      assert.equal(on.stderr, "");
+      assert.equal(disabledRun.stderr, "");
+      const enabledRun = policyChoiceResult(root, enabled, mode);
+      assert.equal(enabledRun.status, 0, enabledRun.stderr);
+      assert.equal(enabledRun.stdout, "continue\n");
+      assert.equal(enabledRun.stderr, "");
     }
   }
 });
 
+// It writes four broken saved configs and reads each in every policy mode, and each mode must return its existing repair response, never an allow.
 test("native policy choices return the existing provider repair responses for invalid saved settings", (t) => {
   const { root } = fixture(t);
   mkdirSync(join(root, ".goat-flow"));
@@ -502,10 +533,15 @@ test("native policy choices return the existing provider repair responses for in
     writeFileSync(join(root, ".goat-flow/config.yaml"), config);
     for (const mode of ["policy", "antigravity", "copilot"]) {
       const result = policyChoiceResult(root, "deny-dangerous", mode);
-      assert.equal(result.status, mode === "policy" ? 2 : 0, result.stderr);
+      assert.equal(
+        result.status,
+        mode === "policy" ? 2 : 0,
+        `${config} ${mode}: ${result.stderr}`,
+      );
       assert.equal(
         result.stderr,
         mode === "policy" ? "BLOCKED: " + reason + "\n" : "",
+        `${config} ${mode}`,
       );
       assert.equal(
         result.stdout,
@@ -517,11 +553,13 @@ test("native policy choices return the existing provider repair responses for in
                 permissionDecisionReason: reason,
               }) + "\n"
             : "",
+        `${config} ${mode}`,
       );
     }
   }
 });
 
+// Unsupported response modes must keep their existing refusals, and an unrelated hook run through the same reader must still continue.
 test("native policy choices preserve unsupported-mode and unrelated-hook behavior", (t) => {
   const { root } = fixture(t);
   for (const [mode, status, stdout, stderr] of [
@@ -567,6 +605,7 @@ test("native policy choices preserve unsupported-mode and unrelated-hook behavio
   assert.equal(unrelated.stderr, "");
 });
 
+// It writes the policy reader missing and then as a module with no API, and protection must stay on with a repair message.
 test("native policy choices report a missing reader or invalid reader API without disabling protection", (t) => {
   const { root } = fixture(t);
   for (const module of [

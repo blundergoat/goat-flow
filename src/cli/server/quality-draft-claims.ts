@@ -78,7 +78,11 @@ function readClaimOwner(path: string): string | null {
   }
 }
 
-/** Return a non-following identity; missing is null and the function throws on other errors. */
+/**
+ * Return a non-following identity; missing is null and the function throws on other errors.
+ *
+ * @throws the inspection error for anything other than a missing path
+ */
 function claimSnapshot(path: string): ClaimSnapshot | null {
   try {
     const stats = lstatSync(path);
@@ -129,7 +133,11 @@ function staleClaimSnapshot(
   return Date.now() - snapshot.mtimeMs >= staleMs ? snapshot : null;
 }
 
-/** Writes a private marker atomically; `EEXIST` returns false and the function throws otherwise. */
+/**
+ * Writes a private marker atomically; `EEXIST` returns false and the function throws otherwise.
+ *
+ * @throws {Error} when the marker cannot be created for a reason other than EEXIST, or is not a single-link file holding this token
+ */
 function writeExclusiveMarker(path: string, token: string): boolean {
   try {
     writeFileSync(
@@ -302,6 +310,7 @@ export function qualityDraftNameFromOwnershipMarker(
  * stale or abandoned ownership invokes the same fenced terminal-rejection path.
  *
  * @param options - staging paths, lease, draft identity, and bounded rejection action
+ * @returns nothing; a fresh owner is left alone, and stale or abandoned ownership runs the rejection action
  */
 export function rejectStaleQualityDraftClaim(
   options: AcquireQualityDraftClaimOptions,
@@ -356,6 +365,7 @@ export function isQualityDraftClaimOwned(claim: QualityDraftClaim): boolean {
  * Release only this process's claim; missing or replaced markers remain untouched.
  *
  * @param claim - marker to remove; absent or foreign ownership produces no filesystem mutation
+ * @returns nothing; the marker is removed only while this process still owns it
  */
 export function releaseQualityDraftClaim(claim: QualityDraftClaim): void {
   releaseOwnedMarker(claim.path, claim.token);

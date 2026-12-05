@@ -58,6 +58,7 @@ last_reviewed: 2026-11-04
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
 **hallucination-risk:** high
+**Incident count:** 2 | **Latest occurrence:** 2026-10-20
 
 **Prevention:** List what the fixture adds and what it drops before admitting a case. Never copy the campaign's own in-flight learning or planning bytes into a fixture that tests a seeded defect, because those notes describe the defect. Never score a provenance, dangling-reference or absence criterion in a fixture that omits the gitignored plan and log state the repository's own files reference. Run every absence claim on the host over the real scope; a subagent's zero-result search proves only that its sandbox is empty.
 
@@ -72,38 +73,3 @@ last_reviewed: 2026-11-04
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Routing skill-conventions into goat-security overflows the skill-quality composition cap
-
-**Status:** resolved | **Created:** 2026-08-18 | **Resolved:** 2026-08-18 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** The scorer's composition window is 128 KiB, under the 256 KiB artifact ceiling, and measured functional compositions run 40.5 to 79.1 KiB. Goat-security routes Full depth to conventions and names its five packs with explicit `references/` paths; a general contract rejects any truncation and the security contract checks its exact composed sources. Anchors: `src/cli/quality/quality-config.ts` (search: `Current full functional contexts measure 40.5-79.1 KiB`), `test/contract/skill-hardening-contracts.test.ts` (search: `against its complete configured context`), `test/contract/skill-hardening-security-1.test.ts` (search: `goat-security quality composition must include its full configured context`).
-
-**Original symptoms:** Adding the Full-depth route made the scorer report `composition truncated at 32KB`. Six other skills were already truncated, and goat-security's packs were absent from composition because the skill named bare filenames.
-
-**Prevention retained:** Treat every required route and reference pointer as runtime truth first and evaluator input second; never remove binding guidance to satisfy a scorer cap.
-
----
-
-## Footgun: Review skills can choose the wrong PR base when they hardcode `origin/main`
-
-**Status:** resolved | **Created:** 2026-04-25 | **Resolved:** 2026-04-25 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `/goat-review` resolves the base in preference order: PR metadata (`baseRefName`), explicit user base, remote default-branch discovery, then asking. `main` is a last resort recorded as `base-detection-failed` in Review Integrity. Anchors in `workflow/skills/goat-review/SKILL.md`: (search: `baseRefName`), (search: `remote HEAD`), (search: `base-detection-failed`).
-
-**Original symptoms:** A 2026-04-25 consumer report showed a project comparing feature branches to `origin/deploy` while the skill and every installed mirror defaulted PR detection and fallback to `origin/main`.
-
----
-
-## Footgun: Skills have phase gates but no time/call budget for context gathering
-
-**Status:** resolved | **Created:** 2026-04-05 | **Resolved:** 2026-04-15 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `.goat-flow/skill-docs/skill-preamble.md` (search: `## Step 0 Budget`) caps Step 0 at 5 file reads before checkpointing and requires mid-Step-0 checkpoints on complex projects. Claude Insights over 112 sessions had shown agents reading 20+ files without output until the user intervened.
-
----
-
-- **Workflow-summarising skill descriptions cause CSO shortcutting** (resolved 2026-04-19) - every goat-* description follows the trigger-only rule enforced in `workflow/skills/playbooks/skill-quality-testing/deployment.md` (search: `CSO-optimised`).
-- **Dispatcher intent mapping has no coverage for analysis/evaluation verbs** (resolved 2026-04-14) - those verbs were added to the dispatcher disambiguation table.
-- **CI template derives skill names by prefixing instead of listing them** (resolved 2026-04-14) - `src/cli/prompt/fragments/` was removed in v1.1.0.
-- **Blind mv/cp/Write can overwrite existing files** (resolved 2026-04-18) - covered by the Never-tier no-clobber rule in the hot-path instruction files.

@@ -1,4 +1,9 @@
-/** Scaffolds and validates `goat-flow skill new` skill/playbook drafts. */
+/**
+ * Scaffolds and validates skill and playbook drafts for `goat-flow skill new`.
+ *
+ * A maintainer runs `goat-flow skill new` and picks the draft, interactive or description flow; this module writes the draft files.
+ * Change it when the shape of a new skill or playbook draft changes.
+ */
 import {
   existsSync,
   lstatSync,
@@ -186,7 +191,11 @@ function selectedInputModes(options: SkillNewOptions): string[] {
   return modes;
 }
 
-/** Throws on mixed modes because description, draft, and interactive flows branch early. */
+/**
+ * Throws on mixed modes because description, draft, and interactive flows branch early.
+ *
+ * @throws {SkillNewInputError} when more than one input mode is chosen, or --red-log is combined with --draft
+ */
 function assertSingleInputMode(options: SkillNewOptions): void {
   if (options.redLogPath && options.draftPath) {
     throw new SkillNewInputError(
@@ -554,7 +563,11 @@ function scoreFreshSkill(
   };
 }
 
-/** Read one path without following its final symlink; missing entries recover to null and other errors throw. */
+/**
+ * Read one path without following its final symlink; missing entries recover to null and other errors throw.
+ *
+ * @throws {SkillNewInputError} when the path cannot be inspected for any reason other than being absent
+ */
 function lstatIfPresent(path: string): Stats | null {
   try {
     return lstatSync(path);
@@ -583,6 +596,7 @@ function lstatIfPresent(path: string): Stats | null {
  * @param proposedPath - absolute destination the caller wants to create
  * @returns nothing; returning means the destination is safe to create. It throws SkillNewInputError for a destination outside the project or a
  *   symlinked or non-directory parent; walking stops at the first component that does not exist yet.
+ * @throws {SkillNewInputError} when the destination is outside the project, or a parent cannot be inspected, is a symlink or is not a directory
  */
 function assertSafeScaffoldDestination(
   projectRoot: string,

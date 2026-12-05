@@ -210,6 +210,8 @@ function isWithinProject(projectRoot: string, targetPath: string): boolean {
  * @param content - complete replacement text; an empty string intentionally publishes an empty file
  * @param projectRoot - project boundary that targetPath and its neighboring temporary file must stay within
  * @param fileMode - replacement permissions; omitted uses 0600 for private local state
+ * @returns nothing; the target holds the complete new content once this returns
+ * @throws {SafeFileWriteRejection} when the target or temporary path is outside the project; write errors are rethrown after cleanup
  */
 export function writeFileAtomic(
   targetPath: string,
@@ -327,6 +329,7 @@ function defaultSafeEnv(): Record<string, string> {
 }
 
 // Throws `SafeExecRejection` for argv shapes that could become dangerous if a callee shells out.
+// @throws {SafeExecRejection} when args is not an array of strings or an argument contains shell metacharacters
 function rejectIfUnsafeArgs(args: string[]): void {
   // A single command string cannot preserve the caller's argument boundaries, so the request is rejected before launch.
   if (!Array.isArray(args)) {
@@ -630,6 +633,7 @@ export interface InheritedSpawnOptions {
  *
  * @param opts - resolved command, positional arguments, permitted basenames, and optional child environment
  * @returns raw spawnSync result; null status or an error means the caller must handle an unsuccessful launch or termination
+ * @throws {SafeExecRejection} when the command is not on the allow-list or an argument is unsafe
  */
 export function spawnInheritedSync(
   opts: InheritedSpawnOptions,

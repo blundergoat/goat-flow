@@ -10,7 +10,12 @@ import {
   parseMarkdownFrontmatter,
   skillContentsEquivalent,
 } from "./audit/check-drift.js";
-import { getAgentProfile, getAgentProfiles } from "./agents/registry.js";
+import { pinnedGoatFlowCommand } from "./advised-command.js";
+import {
+  formatSkillInvocation,
+  getAgentProfile,
+  getAgentProfiles,
+} from "./agents/registry.js";
 import { CLIError } from "./cli-error.js";
 import type { ParsedCLI } from "./cli-types.js";
 import { writeOutput } from "./cli-output.js";
@@ -313,16 +318,6 @@ function inspectFrontmatter(content: string | null): FrontmatterInspection {
   return inspectFrontmatterFields(parsedFrontmatter);
 }
 
-/** Return the explicit user invocation syntax declared by the selected agent profile. */
-function expectedInvocation(
-  agentProfile: AgentProfile,
-  canonicalSkillName: string,
-): string {
-  return agentProfile.promptInvocationStyle === "slash"
-    ? `/${canonicalSkillName}`
-    : `$${canonicalSkillName}`;
-}
-
 /** Read one installed skill while preserving missing versus unreadable evidence. */
 function readInstalledSkill(
   fs: ReadonlyFS,
@@ -407,12 +402,18 @@ function skillRemediation(
   if (hasProblems) {
     commands.push(
       mirrorStatus === "drift"
-        ? `goat-flow install <project-path> --agent ${agentProfile.id} --dry-run`
-        : `goat-flow install <project-path> --agent ${agentProfile.id}`,
+        ? pinnedGoatFlowCommand(
+            `install <project-path> --agent ${agentProfile.id} --dry-run`,
+          )
+        : pinnedGoatFlowCommand(
+            `install <project-path> --agent ${agentProfile.id}`,
+          ),
     );
   }
   commands.push(
-    `goat-flow audit <project-path> --agent ${agentProfile.id} --check-drift`,
+    pinnedGoatFlowCommand(
+      `audit <project-path> --agent ${agentProfile.id} --check-drift`,
+    ),
   );
   return commands;
 }
@@ -456,7 +457,7 @@ function inspectSkill(
 
   return {
     canonicalName: canonicalSkillName,
-    invocation: expectedInvocation(agentProfile, canonicalSkillName),
+    invocation: formatSkillInvocation(agentProfile, canonicalSkillName),
     sourcePath,
     installedPath,
     sourceState: source.state,
@@ -510,6 +511,8 @@ function applyDuplicateNameBlockers(skills: MutableSkillDoctorEntry[]): void {
  * Validate the canonical skill filter users asked to focus on.
  * It throws when the named skill is not canonical.
  * The filter narrows only the rendered rows, because duplicate-name evidence is collected across the whole inventory first.
+ *
+ * @throws {SkillDoctorInputError} when the named skill is not canonical
  */
 function selectedSkillNames(
   canonicalSkillNames: readonly string[],

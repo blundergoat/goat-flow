@@ -1,7 +1,18 @@
-/** Narrow text migrations preserve user choices, comments and newline style. */
+/**
+ * Narrow text migrations for `.gitignore` and `.goat-flow/config.yaml` that keep the user's choices, comments and newline style.
+ *
+ * Install uses them to add a missing ignore entry, refresh the saved version, and fill in hook toggles the user has not set.
+ * Each one returns the original text when nothing needs adding, so a repeat install writes nothing.
+ */
 import { load } from "js-yaml";
 
-/** Add one absent ignore entry; equivalent spellings keep the original bytes. */
+/**
+ * Add one absent ignore entry; equivalent spellings keep the original bytes.
+ *
+ * @param content - Current ignore-file text.
+ * @param entry - Ignore pattern to add.
+ * @returns the original text when an equivalent entry exists, otherwise the text with the entry appended on its own line
+ */
 export function ensureIgnoreEntry(content: string, entry: string): string {
   const equivalent = new Set([
     entry,
@@ -17,7 +28,14 @@ export function ensureIgnoreEntry(content: string, entry: string): string {
   return `${content}${content && !/\r?\n$/u.test(content) ? eol : ""}${entry}${eol}`;
 }
 
-/** Refresh only an admitted top-level numeric version, preserving its comment. */
+/**
+ * Refresh only an admitted top-level numeric version, preserving its comment.
+ *
+ * @param content - Current config.yaml text.
+ * @param version - Version to save in place of the current one.
+ * @returns the text with the top-level version replaced and its trailing comment kept
+ * @throws {Error} when the content has no top-level numeric version line to refresh
+ */
 export function updateConfigVersion(content: string, version: string): string {
   const entry =
     /^((?:version|"version"|'version')[ \t]*:[ \t]*(?:&[^\s#]+[ \t]+)?)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^#\r\n]*?)([ \t]*(?:#[^\r\n]*)?)(\r?)$/m;
@@ -53,6 +71,7 @@ function hookDefaults(enabled: string) {
     ["deny-git-mutations", enabled],
     ["post-turn-safety", "true"],
     ["gruff-code-quality", "false"],
+    ["milestone-timing", "false"],
   ] as const;
 }
 
@@ -115,6 +134,7 @@ function legacyDangerousChoice(hooks: HookMap | null): string {
   return typeof saved === "boolean" ? String(saved) : "true";
 }
 
+/** Add a missing hook entry with its enabled value after its siblings; returns false and changes nothing when the hook is already present. */
 function insertHookEntry(
   lines: string[],
   hooksIndex: number,
@@ -152,6 +172,7 @@ function insertHookEntry(
   return true;
 }
 
+/** Add a hook entry to the flow mapping that opens on this line; returns null when the line has no opening brace. */
 function insertFlowHookEntry(line: string, hookId: string, enabled: string) {
   const openIndex = line.indexOf("{");
   const closeIndex = flowMappingCloseIndex(line);
@@ -212,7 +233,12 @@ function mergeBlockHooks(
   return changed;
 }
 
-/** Fill missing current hook toggles without changing saved choices or newline style. */
+/**
+ * Fill missing current hook toggles without changing saved choices or newline style.
+ *
+ * @param content - Current config.yaml text.
+ * @returns the text with any missing hook toggles added, or the original text when none is missing
+ */
 export function ensureConfigHooks(content: string): string {
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const hadFinalNewline = /\r?\n$/u.test(content);
@@ -264,6 +290,8 @@ function appendHookDefaults(content: string, eol: string): string {
     "    enabled: true",
     "  post-turn-safety:",
     "    enabled: true",
+    "  milestone-timing:",
+    "    enabled: false",
     "  gruff-code-quality:",
     "    enabled: false",
     "",

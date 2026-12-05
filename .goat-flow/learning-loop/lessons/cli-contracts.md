@@ -1,9 +1,9 @@
 ---
 category: cli-contracts
-last_reviewed: 2026-11-09
+last_reviewed: 2026-12-03
 ---
 
-**Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
+**Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, path-argument shapes, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
 
 ## Lesson: Preserve escaped controls when rewriting saved policy evidence
 
@@ -14,7 +14,7 @@ last_reviewed: 2026-11-09
 
 **Prevention:** Keep intentional Unicode test inputs escaped in JSON source. After rebuilding expectations, compare every original input and outcome, then run the repository's touched-file checks before presenting the patch. JSON parse equality alone does not prove the serialized artifact meets its text contract.
 
-**What happened:** M13 recovery-message reconciliation used JSON serialization that turned two existing escape sequences into literal U+200B and U+202E. The candidate comparison and parsed-value checks passed, but live verification reported `FAIL Unicode` for `test/fixtures/hooks-bash/policy-reference.json`. Restoring the escaped spellings preserved all parsed values and yielded `PASS Unicode (0.12s) - 16 changed text file(s); 0 invisible control(s)`. The retained cases are `selftest-deny-git-mutations-4fa00485f47710e2-1` and `selftest-deny-git-mutations-bb2b605927dfbe1b-1`; the checker is `scripts/check-touched.mjs` (search: `runUnicodeCheck`).
+**What happened:** A recovery-message reconciliation used JSON serialization that turned two existing escape sequences into literal U+200B and U+202E. The candidate comparison and parsed-value checks passed, but live verification reported `FAIL Unicode` for `test/fixtures/hooks-bash/policy-reference.json`. Restoring the escaped spellings preserved all parsed values and yielded `PASS Unicode (0.12s) - 16 changed text file(s); 0 invisible control(s)`. The retained cases are `selftest-deny-git-mutations-4fa00485f47710e2-1` and `selftest-deny-git-mutations-bb2b605927dfbe1b-1`; the checker is `scripts/check-touched.mjs` (search: `runUnicodeCheck`).
 
 ---
 
@@ -27,7 +27,7 @@ last_reviewed: 2026-11-09
 
 **Prevention:** Parallelize read-only checks, but do not regenerate workflow hooks while installer or recovery tests are using them. If a run overlaps a source edit, retain its failure and rerun the owning test and required preflight against stable bytes before drawing a conclusion.
 
-**What happened:** During M13, a hook-comment correction regenerated the live runtime mirrors while preflight was running. The recovery test in `test/integration/managed-divergence-messaging.test.ts` (search: `leaves a receipt-free checkpoint after interrupted cutover`) failed with the installer's managed-template mismatch error. With no further template writes, all 17 tests in that file passed, and the failing case also passed in isolation. The overlap suggests a template-copy race; a controlled interleaving has not reproduced that cause. The verification guard is in `src/cli/install-command.ts` (search: `Installer exited successfully, but`). The subsequent stable-tree preflight reported `PASS (with warnings)   74 checks · 4 warnings · 38.1s`.
+**What happened:** During a hook-port milestone, a hook-comment correction regenerated the live runtime mirrors while preflight was running. The recovery test in `test/integration/managed-divergence-messaging.test.ts` (search: `leaves a receipt-free checkpoint after interrupted cutover`) failed with the installer's managed-template mismatch error. With no further template writes, all 17 tests in that file passed, and the failing case also passed in isolation. The overlap suggests a template-copy race; a controlled interleaving has not reproduced that cause. The verification guard is in `src/cli/install-command.ts` (search: `Installer exited successfully, but`). The subsequent stable-tree preflight reported `PASS (with warnings)   74 checks · 4 warnings · 38.1s`.
 
 ---
 
@@ -37,6 +37,7 @@ last_reviewed: 2026-11-09
 **Decision changed:** Run the full retained corpus after changing pipeline boundaries; focused executable-pipeline cases do not prove that comment and heredoc text stay inert.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 3 | **Latest occurrence:** 2026-10-20
 
 **Prevention:** Before joining physical lines, distinguish an executable trailing pipe from pipe text inside a comment or heredoc body. Retain the corpus's ordinary-data controls alongside the executable cases. When those contexts are unresolved, keep the working parser and narrow the patch rather than introducing a new boundary rule.
 
@@ -82,15 +83,21 @@ last_reviewed: 2026-11-09
 
 ---
 
-## Lesson: Quality diff compares saved report IDs, not report file paths
+## Lesson: Read path argument shapes from current CLI help
 
 **Status:** active | **Created:** 2026-07-12
+**Decision changed:** Run the current command help and use its documented example before supplying a file, directory or identifier pair to an auxiliary check.
+**Trigger phase:** VERIFY
+**Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-03
 
-**Prevention:** Run `goat-flow quality diff --agent <id> --mode <mode>` for the latest matching pair, or pass one `<from-id>:<to-id>` argument as documented in `docs/cli.md` (search: `quality diff [<from-id>:<to-id>]`). Do not pass report filesystem paths.
+**Prevention:** Read the current help before inferring an argument's shape from its placeholder. Run `goat-flow quality diff --agent <id> --mode <mode>` for the latest matching pair, or pass one `<from-id>:<to-id>` argument as documented in `docs/cli.md` (search: `quality diff [<from-id>:<to-id>]`). Run `goat-flow plans check` against the plan directory shown by `src/cli/help.ts` (search: `goat-flow plans check .goat-flow/plans/1.17.0 --strict`), not a milestone file accepted by `plans time`.
 
 **What happened:** During final quality-report verification, I passed two JSON file paths to `quality diff`. The CLI exited 2 because an explicit comparison is one colon-delimited `<from-id>:<to-id>` argument; selecting the latest same-agent reports with `--agent codex --mode agent-setup` then completed successfully.
 
-**Root cause:** I inferred a conventional two-path diff interface instead of reading the command contract before the auxiliary close-out check.
+**Recurrence 2026-12-03:** During M33 closeout, I passed its milestone file to `plans check --strict`. The checker tried to scan that file as a directory and exited 2 with `ENOTDIR`. The current help's plan-directory example identified the mismatch; rerunning the command against `.goat-flow/plans/1.20.0-skill-qa-critique` exited 0. `src/cli/cli-parser-positionals.ts` (search: `Read the timing action and milestone file`) distinguishes timing's milestone-file operand from read-only plan-directory consumers.
+
+**Root cause:** I inferred a familiar path shape instead of reading the command contract before the auxiliary closeout check.
 
 ---
 
@@ -125,12 +132,12 @@ last_reviewed: 2026-11-09
 - **Recurrence 2026-09-19:** A test file hit the same gate twice in one milestone. Seven new hook cases took `test/integration/gruff-code-quality-contract.test.ts` to 1,002 substantive lines; shortening the case labels bought 14 lines, and two more tests then took it to 1,038. The cases moved to `test/integration/gruff-code-quality-quiet-feedback.test.ts` (search: `quiets edits outside the analysed scope`), which needed a second allowlist approval mid-milestone. Measure a test file's Gruff headroom before the first case is added, and plan the new file when the headroom is smaller than the planned cases.
 
 
-- **Recurrence 2026-10-18:** The M09 native segment port hit the same verification limits: quote, separator and tracking helpers exceeded ESLint complexity 10, and the directory fixture table exceeded the test-function length limit. Focused behavior tests alone did not establish acceptance. In `src/hooks/policy-segments.mts` (search: `segmentSeparatorWidth`, `directoryCommandStart`, `configCommandStart`), separate parsing decisions restored typed lint. In `test/unit/hook-policy-segments.test.ts` (search: `directoryContextCases`), keeping the unchanged table outside the test function restored the warning ratchet. Measure both source and test headroom before extending either; preserve every assertion when relocating fixture data.
+- **Recurrence 2026-10-18:** The native segment port hit the same verification limits: quote, separator and tracking helpers exceeded ESLint complexity 10, and the directory fixture table exceeded the test-function length limit. Focused behavior tests alone did not establish acceptance. In `src/hooks/policy-segments.mts` (search: `segmentSeparatorWidth`, `directoryCommandStart`, `configCommandStart`), separate parsing decisions restored typed lint. In `test/unit/hook-policy-segments.test.ts` (search: `directoryContextCases`), keeping the unchanged table outside the test function restored the warning ratchet. Measure both source and test headroom before extending either; preserve every assertion when relocating fixture data.
 
-- **Recurrence 2026-10-18 (write rules):** The M10 direct port passed five focused tests before ESLint rejected `cobraBooleanFlagEnabled` at complexity 17 and `isGitLfsWriteTarget` at 30. The first extraction still left the LFS classifier at 12. In `src/hooks/deny-dangerous/patterns-writes.mts` (search: `scanCobraArguments`, `isLfsWriteCommand`), sharing option scanning and separating mutation-family matching brought every function below the unchanged limit. Read lint complexity before broad proof; a first helper extraction alone is not evidence that the whole file passes. The broader checks also rejected a test non-null assertion and a nested code-map row; both were corrected without dropping cases. The continuation hit complexity limits in Git option/pathspec loops and exact optional-property typing in fetch parsing. Split option recognition from traversal, omit absent fields instead of assigning undefined, and run typed lint immediately after each batch. A frozen comparison exposed lost command-substitution newline trimming in `isGitPublicationAliasConfig`; its quoted trailing-newline assertion now retains the publication decision. The invocation continuation also exceeded complexity limits in global-option and saved-alias helpers. Separating option retention, directory selection and supervised lookup restored the same limit; the first split still exceeded it and required another inspection. In `src/hooks/deny-dangerous/git-command.mts` (search: `consumeGlobalOption`, `readGitAlias`), the caller supplies the remaining deadline and the existing supervisor owns bounded output and cleanup. The new direct test initially expected a bare `stash` alias to omit the conservative history flag; 281 frozen invocation comparisons established the retained result, and `test/unit/hook-policy-writes.test.ts` (search: `preserves direct and inline-alias write decisions`) now asserts it.
+- **Recurrence 2026-10-18 (write rules):** The write-rule port passed five focused tests before ESLint rejected `cobraBooleanFlagEnabled` at complexity 17 and `isGitLfsWriteTarget` at 30. The first extraction still left the LFS classifier at 12. In `src/hooks/deny-dangerous/patterns-writes.mts` (search: `scanCobraArguments`, `isLfsWriteCommand`), sharing option scanning and separating mutation-family matching brought every function below the unchanged limit. Read lint complexity before broad proof; a first helper extraction alone is not evidence that the whole file passes. The broader checks also rejected a test non-null assertion and a nested code-map row; both were corrected without dropping cases. The continuation hit complexity limits in Git option/pathspec loops and exact optional-property typing in fetch parsing. Split option recognition from traversal, omit absent fields instead of assigning undefined, and run typed lint immediately after each batch. A frozen comparison exposed lost command-substitution newline trimming in `isGitPublicationAliasConfig`; its quoted trailing-newline assertion now retains the publication decision. The invocation continuation also exceeded complexity limits in global-option and saved-alias helpers. Separating option retention, directory selection and supervised lookup restored the same limit; the first split still exceeded it and required another inspection. In `src/hooks/deny-dangerous/git-command.mts` (search: `consumeGlobalOption`, `readGitAlias`), the caller supplies the remaining deadline and the existing supervisor owns bounded output and cleanup. The new direct test initially expected a bare `stash` alias to omit the conservative history flag; 281 frozen invocation comparisons established the retained result, and `test/unit/hook-policy-writes.test.ts` (search: `preserves direct and inline-alias write decisions`) now asserts it.
 
 
-- **Recurrence 2026-10-18 (path rules):** The M12 port passed its first frozen comparisons but still exceeded ESLint complexity 10 in quote, search and credential handlers. Shared option-state traversal also triggered TypeScript's circular inference until its local result had an explicit type. In `src/hooks/deny-dangerous/patterns-paths.mts` (search: `searchOptionAt`, `searchWordsTouchSecret`, `ghAuthShowsToken`), keeping option recognition separate from traversal restored typed lint without changing the reference outcomes. Run the actual ESLint limit and compiler after each bounded source batch; Gruff's separate complexity threshold is not a substitute.
+- **Recurrence 2026-10-18 (path rules):** The path-rule port passed its first frozen comparisons but still exceeded ESLint complexity 10 in quote, search and credential handlers. Shared option-state traversal also triggered TypeScript's circular inference until its local result had an explicit type. In `src/hooks/deny-dangerous/patterns-paths.mts` (search: `searchOptionAt`, `searchWordsTouchSecret`, `ghAuthShowsToken`), keeping option recognition separate from traversal restored typed lint without changing the reference outcomes. Run the actual ESLint limit and compiler after each bounded source batch; Gruff's separate complexity threshold is not a substitute.
 
 ---
 
@@ -157,6 +164,10 @@ Evidence anchors: `src/cli/cli-parser.ts` (search: `parseHookScenarioArg`), `src
 (search: `carries staged-draft capture through a retried launch`).
 
 **What happened:** The plan and handler required `--scenario deny-hook`, but the parser returned that value when the flag was absent. Positive, invalid-value, and live explicit-command checks all passed, so only a final omission probe exposed the false choice.
+
+**Recurrence 2026-08-01 (report owner):** A required quality-report owner was added whenever staged draft capture is enabled. The first retry implementation forwarded an absent owner as explicit `null`, and the existing retry contract caught the changed payload shape during VERIFY; `test/unit/dashboard-terminal-launch/launch-flow-03.test.ts` (search: `carries staged-draft capture through a retried launch`) is the retry case.
+
+**Recurrence 2026-08-01 (relationship order):** A Claude/reporting-only relationship was added ahead of the owner relationship. The first missing-owner fixture omitted `accessMode`, so it exercised the new mode guard instead of the intended owner guard; `src/cli/server/decoders.ts` (search: `is supported only for Claude reporting sessions`) owns that earlier relationship.
 
 A second incident added a required quality-report owner whenever staged draft capture is enabled. The first retry implementation forwarded an absent owner as explicit `null`, and the existing retry contract caught the changed payload shape during VERIFY.
 
@@ -265,7 +276,7 @@ array without changing the plan's effort state.
 
 **Prevention:** A helper ported ahead of its evaluator must still compose with the real one. Saved Git alias lookup spawns `git` under the hook deadline, so any evaluator that can reach Git rules is asynchronous.
 
-**What happened:** M13 batch 2 typed the substitution checker's evaluator as synchronous, and that batch was approved and applied with matching comparisons. Designing batch 3 showed the shared evaluator reaches saved-alias lookup, so batch 3 changed the checker to await an asynchronous evaluator before any real caller existed.
+**What happened:** The second batch of a hook port typed the substitution checker's evaluator as synchronous, and that batch was approved and applied with matching comparisons. Designing batch 3 showed the shared evaluator reaches saved-alias lookup, so batch 3 changed the checker to await an asynchronous evaluator before any real caller existed.
 
 **Evidence:** `src/hooks/policy-substitutions.mts` (search: `export type PolicySegmentEvaluator`) and `src/hooks/deny-dangerous/git-command.mts` (search: `async function readGitAlias`).
 
@@ -280,6 +291,6 @@ array without changing the plan's effort state.
 
 **Prevention:** A POSIX expression can select a longer alternative than JavaScript's first successful alternative. For command conditions, compare every valid form and optional-prefix interpretation, then retain the longest consumed span. Test an ambiguous keyword operand alongside the ordinary forms.
 
-**What happened:** The M09 Node parser exposed `equ git push origin main` from `if defined equ equ git push origin main`; the frozen Bash parser exposed `git push origin main`. Treating the leading `equ` as an executable could hide the protected Git command. The existing ordinary-condition cases had passed.
+**What happened:** The ported Node segment parser exposed `equ git push origin main` from `if defined equ equ git push origin main`; the frozen Bash parser exposed `git push origin main`. Treating the leading `equ` as an executable could hide the protected Git command. The existing ordinary-condition cases had passed.
 
 **Fix and evidence:** `src/hooks/policy-syntax.mts` (search: `longestPolicyCmdCondition`) compares unary and comparison forms with their valid optional prefixes. `test/unit/hook-policy-syntax.test.ts` (search: `if defined equ equ git push origin main`) retains the reproduction and its prefixed form. The reference remains `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `native_cmd_condition_re`); its bytes were unchanged. Direct comparisons now expose the same command. Complete policy verdicts remain a separate integration requirement.

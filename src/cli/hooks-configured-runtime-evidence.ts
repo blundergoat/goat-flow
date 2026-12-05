@@ -23,7 +23,10 @@ import {
   type AgentHookHandlerDescriptor,
 } from "./server/agent-hook-command.js";
 import type { AgentHookRegistrationIssue } from "./server/agent-hook-writer.js";
-import { readAllHookStates } from "./server/hook-registrar.js";
+import {
+  readAllHookStates,
+  type HookAgentState,
+} from "./server/hook-registrar.js";
 import { getHookSpec } from "./server/hooks-registry.js";
 import type { AgentId } from "./types.js";
 
@@ -50,6 +53,7 @@ export type HookRuntimeReasonCode =
   | "agent-hook-unsupported"
   | "hook-disabled"
   | "hook-not-installed"
+  | "installed-content-diverged"
   | "event-mismatch"
   | "matcher-mismatch"
   | "target-marked-untrusted"
@@ -145,11 +149,12 @@ export function managedHookReasonCode(
   return null;
 }
 
-/** Preserve exact configured registration drift when it prevents a replay. */
+/** Preserve exact configured registration drift, or a locally edited hook file, when it prevents a replay. */
 function configuredRegistrationReasonCode(
   isSupported: boolean,
   isEnabled: boolean,
   registrationIssue: AgentHookRegistrationIssue | null,
+  installationIssue: HookAgentState["installationIssue"],
 ): HookRuntimeReasonCode | null {
   // Provider support and user intent take precedence over stale registration detail.
   if (!isSupported || !isEnabled) return null;
@@ -159,6 +164,9 @@ function configuredRegistrationReasonCode(
   ) {
     return registrationIssue;
   }
+  // A registered hook whose file was edited is installed and may be running; Hooks names the same state, so the reason matches it.
+  if (installationIssue === "installed-content-diverged")
+    return installationIssue;
   return null;
 }
 
@@ -419,7 +427,7 @@ const GRUFF_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
 /** Map a configured scenario group to the registry hook whose exact command must run. */
 function hookIdForConfiguredScenario(
   scenarioGroup: Exclude<HookScenario, "deny-hook" | "git-mutations-hook">,
-): "post-turn-safety" | "gruff-code-quality" {
+): "post-turn-safety" | "gruff-code-quality" | "milestone-timing" {
   return HOOK_VERIFICATION_CONTRACTS[scenarioGroup].hookId;
 }
 
@@ -429,6 +437,20 @@ function configuredScenarios(
 ): readonly ConfiguredHookScenario[] {
   // Stop verification uses bounded provider context and never invents changed content.
   if (scenarioGroup === "post-turn-hook") return POST_TURN_HOOK_SCENARIOS;
+  if (scenarioGroup === "timing-hook")
+    return [
+      {
+        id: "unbound-session",
+        label: "A call without a milestone selection remains silent.",
+        expected: "clean",
+        payload: JSON.stringify({
+          hook_event_name: "PreToolUse",
+          tool_name: "Bash",
+          tool_input: { command: "cat allowed.txt" },
+        }),
+        acceptedObservations: ["clean"],
+      },
+    ];
   return GRUFF_HOOK_SCENARIOS;
 }
 
@@ -482,6 +504,7 @@ function readManagedConfiguredHookState(
         agentHookState.supported,
         hookState.enabled,
         agentHookState.registrationIssue,
+        agentHookState.installationIssue,
       ) ??
       managedHookReasonCode(
         agentHookState.supported,
@@ -625,7 +648,15 @@ function completedConfiguredScenarioResult(
   const observed =
     scenarioGroup === "post-turn-hook"
       ? classifyPostTurnProbe(execution)
-      : classifyGruffProbe(execution);
+      : scenarioGroup === "timing-hook"
+        ? !execution.timedOut &&
+          !execution.hasSpawnError &&
+          execution.exitCode === 0 &&
+          !execution.stdout.trim() &&
+          !execution.stderr.trim()
+          ? "clean"
+          : "error"
+        : classifyGruffProbe(execution);
   const didMatchExpectation = scenario.acceptedObservations.includes(observed);
   return {
     id: scenario.id,

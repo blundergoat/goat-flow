@@ -3,7 +3,7 @@ category: hook-performance
 last_reviewed: 2026-11-02
 ---
 
-**Scope:** Hook execution cost: Windows process creation and PowerShell launch environments, shared policy parsing work, and the context cost of policy denials. Runtime delivery, provider adapters, Stop recovery, and policy-module correctness live in [hooks.md](hooks.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md).
+**Scope:** Hook execution cost: Windows process creation and PowerShell launch environments, shared policy parsing work, and the context cost of policy denials. Runtime delivery, provider adapters, and policy-module correctness live in [hooks.md](hooks.md); Stop recovery in [hook-stop-recovery.md](hook-stop-recovery.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md).
 
 ## Footgun: Windows hook-proof budgets keyed to one agent miss agents that adopt the PowerShell launcher
 
@@ -57,7 +57,7 @@ Source anchors: `src/cli/hooks-configured-runtime-evidence.ts` (search: `WINDOWS
 
 **Why it happens:** MSYS2 and Cygwin have no `fork()`; process creation is emulated, so every subshell or external command costs orders of magnitude more than on Linux, and `$(...)` counts even with no external binary. This does not generalise: removing forks from `deny-dangerous.sh` the same day made it slower, as the next entry records.
 
-**Evidence:** Measured 2026-08-01 on Windows 11 Pro 10.0.26200, Git Bash bash 5.3.15, NTFS: one forked pipeline costs about 44ms (200 pipelines = 8.852s) while 20,000 pure-bash loop iterations cost 0.151s, so one fork is worth roughly 2,900 bash operations. On the same workload (25 changed, 22 staged, 375 added lines across 10 env-assignment files, zero findings) the per-line `post-turn-safety.sh` ran 4m22.109s on Windows and 6.465s on Linux WSL2; the batched rewrite runs 0.655s and 0.027s. The pre-fix hot path spawned two `sed` per scanned line plus per-call helpers and one `git diff` per changed path. Current anchors: `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `run_diff_batch`), (search: `gate_scannable_files`), and (search: `scan_content_files`). Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `function runDiffBatch`).
+**Evidence:** Measured 2026-08-01 on Windows 11 Pro 10.0.26200, Git Bash bash 5.3.15, NTFS: one forked pipeline costs about 44ms (200 pipelines = 8.852s) while 20,000 pure-bash loop iterations cost 0.151s, so one fork is worth roughly 2,900 bash operations. On the same workload (25 changed, 22 staged, 375 added lines across 10 env-assignment files, zero findings) the per-line `post-turn-safety.sh` ran 4m22.109s on Windows and 6.465s on Linux WSL2; the batched rewrite runs 0.655s and 0.027s. The pre-fix hot path spawned two `sed` per scanned line plus per-call helpers and one `git diff` per changed path. Current anchors: `src/hooks/post-turn/scanner.mts` (search: `runDiffBatch`), (search: `gateScannableFiles`), and (search: `scanContentFiles`). Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `function runDiffBatch`).
 
 ## Footgun: Policy modules must share one prepared command context
 
@@ -89,8 +89,10 @@ Source anchors: `src/cli/hooks-configured-runtime-evidence.ts` (search: `WINDOWS
 1. When probing policy shapes the hook will deny, keep them out of Bash command text: write the payload to a file and pass it on stdin, as `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` (search: `Write the provider event to a gitignored JSON payload file`) describes, and keep chained commands under the 50-segment cap.
 2. Claude policy rows use exit `2` with a stderr reason. The launcher now converts unexpected nonzero child exits to a denial; a child reporting success still means allow. A JSON `permissionDecision` of `deny` on exit `0` would return only the reason, but missing or malformed JSON could then read as an allow. Before switching the response mode, capture a live denial and prove malformed output still blocks.
 
-**Symptoms:** Claude Code reports an exit-2 denial as `PreToolUse:Bash hook error: [<command> <args>]: <stderr>`. Both PreToolUse rows in `.claude/settings.json` pass a 6,190-character inline bootstrap as `args[1]`, so each denial puts the whole bootstrap ahead of the one-line `BLOCKED:` reason. The two 2026-09-23 quality assessments hit it four times: a pipe-to-shell probe in the first, then a pipe-to-shell probe, a 50-segment chain and a scratch truncation in the second.
+**Symptoms:** Claude Code reports an exit-2 denial as `PreToolUse:Bash hook error: [<command> <args>]: <stderr>`. Both PreToolUse rows in `.claude/settings.json` pass a 6,190-character inline bootstrap as `args[1]`, so each denial puts the whole bootstrap ahead of the one-line `BLOCKED:` reason. The first 2026-09-23 quality assessment hit it with a pipe-to-shell probe.
+
+**Recurrence 2026-09-23 (second assessment):** The second quality assessment that day hit it three times: a pipe-to-shell probe, a 50-segment chain and a scratch truncation.
 
 **Why it happens:** ADR-053 moved Claude registrations to exec-form `args` so no shell retokenizes the bootstrap, and its failure-mode comparison weighs transport only. The echo format for exit-2 denials is not in Claude Code's hooks documentation, which states only that a JSON deny feeds `permissionDecisionReason` back to Claude.
 
-**Evidence:** `src/cli/server/agent-hook-command.ts` (search: `structuredHookLaunchBootstrap`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `BLOCKED: Policy %s`), and the unused Claude deny shape in `workflow/hooks/hook-provider-adapters.mjs` (search: `Claude and Codex share the current hookSpecificOutput permission shape`).
+**Evidence:** `src/cli/server/agent-hook-command.ts` (search: `structuredHookLaunchBootstrap`), `src/hooks/policy-evaluation.mts` (search: `BLOCKED: Policy`), and the unused Claude deny shape in `workflow/hooks/hook-provider-adapters.mjs` (search: `Claude and Codex share the current hookSpecificOutput permission shape`).

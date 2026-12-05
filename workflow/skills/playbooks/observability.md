@@ -121,7 +121,7 @@ Expected validation normally needs no log or `INFO` only when it is a useful lif
 | Investigate one specific failed request, job, or transaction | Log | Carries high-cardinality identifiers and a full attribute set |
 | Mark a point of interest inside an active trace (`retry`, `cache_miss`, `fallback_used`) | Span event | Stays attached to the parent span; doesn't pollute the log stream |
 | Capture a high-cardinality dimension (request ID, user ID, query hash) | Log or span attribute | Metric labels would explode the time-series count |
-| Report a count, duration, size, or in-flight gauge | Metric | Backends store these in O(1) per unique label combination |
+| Report a count, duration, size, or in-flight gauge | Metric | Metrics aggregate observations per stream. Storage depends on label combinations, resolution, retention, and histogram buckets |
 
 ### The canonical pattern: emit both
 
@@ -149,11 +149,11 @@ The log answers "why did *this* payment fail"; the counter answers "what is the 
 
 Structure: `<namespace>.<domain>.<subject>.<measurement>`
 
-Examples using the generic `svc.` namespace: `svc.payment.failures`, `svc.credit.usage.count`, `svc.api.request.duration`, `svc.messenger.queue.depth`.
+Examples using the generic `svc.` namespace include `svc.payment.failures`, `svc.session.active`, `svc.api.request.duration`, and `svc.messenger.queue.depth`.
 
 Rules:
 
-- Lowercase, dot-separated. No hyphens, no internal underscores in path segments.
+- Use lowercase names. Separate namespaces with dots and join words within a component with underscores.
 - The leading namespace marks metrics as application-owned. Use `svc.` as a generic default, or replace it with your service or org prefix (for example, `billing.` or `acme.`) so app-owned metrics do not collide with infrastructure or third-party signals.
 - When working in a target project, check `.goat-flow/learning-loop/patterns/observability.md` if it exists; it may define project-specific namespaces, metric prefixes, or label conventions that override the generic examples here.
 - **Encode variable dimensions as labels, not in the name.** `svc.payment.failures` with `gateway=stripe` - never `svc.payment.stripe.failures`.
@@ -162,10 +162,10 @@ Rules:
 
 | Instrument | Suffix convention | Example |
 |---|---|---|
-| Counter (monotonic) | `.count` or an implied noun | `svc.payment.failures`, `svc.sms.sent.count` |
+| Counter (monotonic) | End with a plural noun for discrete counts. For other counters, name the measured quantity | `svc.payment.failures`, `svc.sms.sent.messages` |
 | Gauge (sampled value, callback-driven) | `.current` or descriptive noun | `svc.worker.thread.current`, `svc.queue.depth` |
 | Histogram (distribution) | `.duration`, `.size`, `.latency` | `svc.api.request.duration`, `svc.upload.size` |
-| UpDownCounter (signed delta) | descriptive noun | `svc.credit.balance`, `svc.active.sessions` |
+| UpDownCounter (signed delta) | Singular subject with `.count` or a state word | `svc.session.count`, `svc.session.active` |
 
 ### Units
 
@@ -190,7 +190,7 @@ Rules of thumb, in order:
 1. **Hand-enumeration test.** If you cannot list the possible values for a label on a napkin, it is too high-cardinality for a metric label. Move it to a log or span attribute.
 2. **Bounded enumerations only.** Acceptable labels look like `gateway` (3–10 values), `outcome` (`ok` / `failed` / `degraded`), `reason` (a known list), `http.request.method`, or status class.
 3. **Identifiers, free text, timestamps.** Request ID, user ID, full error message, query string, IP address - **never** as a metric label. These belong on the log record.
-4. **When you need both granularities,** keep the metric label bounded (`error_type=gateway_timeout`) and put the specific identifier on the log (`error.message`, `request.id`). Connect them via `trace_id`.
+4. **When you need both granularities,** keep the metric label bounded (`error_code=gateway_timeout`) and put the specific identifier on the log (`error.message`, `request.id`). Connect them via `trace_id`.
 
 Anti-pattern:
 
@@ -204,7 +204,7 @@ Fix:
 
 ```
 meter.counter("svc.payment.failures").add(1, {
-    error_type: classify(exception), // Bounded set: timeout, network, declined, ...
+    error_code: classify(exception), // Bounded set: timeout, network, declined, ...
 })
 logger.error("Payment processing failed", {
     error_type: typeName(exception),

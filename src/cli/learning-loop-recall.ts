@@ -79,6 +79,7 @@ function escapeTerminalControlCharacters(terminalField: string): string {
  *
  * @param rawPath - file or directory operand exactly as the caller supplied it
  * @returns normalized POSIX-shaped project-relative path
+ * @throws {CLIError} when the path is empty, absolute, or escapes the selected project
  */
 function normalizeRecallPath(rawPath: string): string {
   const slashPath = rawPath.trim().replace(/\\/g, "/");
@@ -107,6 +108,7 @@ function normalizeRecallPath(rawPath: string): string {
  * @param fs - read-only selected-project filesystem used to identify existing directories
  * @param rawPaths - file or directory operands exactly as the caller supplied them
  * @returns canonical operands sorted by project-relative path
+ * @throws {CLIError} when no path is given, or a path is empty, absolute or escapes the selected project
  */
 function prepareRecallOperands(
   fs: ReadonlyFS,
@@ -312,6 +314,7 @@ export function formatLearningLoopRecall(
  * The handler intentionally bypasses `writeOutput`; no invocation path can persist recall output.
  *
  * @param options - parsed command options carrying the project root, operands, and output format
+ * @returns nothing; the recall result is printed
  * @throws CLIError when a caller bypasses parser restrictions on format or output paths
  */
 export function handleLearningLoopRecallCommand(options: ParsedCLI): void {

@@ -1,6 +1,6 @@
 ---
 category: audit-contracts
-last_reviewed: 2026-11-13
+last_reviewed: 2026-11-25
 ---
 
 **Scope:** The audit's own contracts - skip semantics, renderer defaults for new report fields, repair paths sourced from target evidence, and boundary behaviour of inverse metrics. Tests that pin wording and serialization are [contract-testing.md](contract-testing.md); the CLI surface is [cli-contracts.md](cli-contracts.md).
@@ -12,7 +12,7 @@ last_reviewed: 2026-11-13
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 **Incident count:** 1 | **Latest occurrence:** 2026-07-12
-**Merged:** 2026-09-05 - six plan-parsing, human-gate, lifecycle-baseline, and negative-proof recurrences moved to the entries that own them in `.goat-flow/learning-loop/lessons/milestone-accounting.md` and `.goat-flow/learning-loop/lessons/verification.md`; none of them were artifact-scanner incidents.
+**Merged:** 2026-09-05 - six plan-parsing, human-gate, lifecycle-baseline, and negative-proof recurrences moved to the entries that own them in `.goat-flow/learning-loop/lessons/milestone-accounting.md` and `.goat-flow/learning-loop/lessons/verification.md` (the three plan-parsing recurrences moved again on 2026-11-30, to `.goat-flow/learning-loop/lessons/milestone-estimates.md`); none of them were artifact-scanner incidents.
 
 **Prevention:** Resolve artifact references through the exact installed-to-canonical mirror map before applying any path convention. Removed-command checks must distinguish executable code-span and shell grammar from product prose, with paired positive and negative fixtures. Run the live combined audit after focused tests, because real documentation supplies exceptions synthetic fixtures miss. Evidence anchors: `src/cli/audit/check-artifact-integrity.ts` (search: `SHARED_ARTIFACT_MIRRORS`), `src/cli/audit/check-factual-claims.ts` (search: `REMOVED_COMMAND_CHECKS`), `test/integration/audit-drift-artifact-integrity.test.ts` (search: `resolves installed shared-document paths`).
 
@@ -26,6 +26,7 @@ last_reviewed: 2026-11-13
 
 **Status:** active | **Created:** 2026-05-20
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-07-13
 
 **Prevention:** When changing an audit check from optional/skippable to mandatory, grep for both the check id and `skip?.` before verification. Update unit report expectations and integration `BuildCheck` assertions in the same edit, then run `npm run typecheck` before `npm test`. Evidence anchors: `src/cli/audit/check-goat-flow.ts` (search: `instruction-file-skill-docs-pointer`), `test/integration/audit-build.test.ts` (search: `fails when the project has no shared reference/playbook pack`).
 
@@ -41,6 +42,7 @@ last_reviewed: 2026-11-13
 
 **Status:** active | **Created:** 2026-05-17
 **Severity:** INTEGRATION
+**Incident count:** 3 | **Latest occurrence:** 2026-08-10
 
 **Prevention:** When adding fields to `AuditReport` or other shared CLI/dashboard payloads, grep for direct renderer/reader fixture construction and either update every fixture or make consumers default missing additive fields. Evidence anchors: `src/cli/audit/render.ts` (search: `Array.isArray(report.enforcement)`), `test/contract/command-phrases.test.ts` (search: `renderAuditText does not mention scan`).
 
@@ -91,7 +93,7 @@ last_reviewed: 2026-11-13
 
 **Recurrence 2026-10-01:** Plain-label score fixtures missed JSON keys, Markdown labels and serialized axis names. A source-renderer probe leaked five prior values; adding those formats to the shared filter restored isolation while retaining dates, counts and claims. The focused boundary suite reported `ℹ pass 13` and `ℹ fail 0`. Evidence: `src/cli/prompt/compose-quality-common.ts` (search: `scoreFreePriorText`) and `test/unit/quality-prior-summary-boundary.test.ts` (search: `removes JSON, Markdown and serialized score labels`). Probe realistic representations as well as ordinary labels before claiming score isolation.
 
-The review authority capture also refused Git text-conversion attributes. Explicit raw-file selection retained source authority, but nested repositories under local logs and scratchpad prevented a complete execution fingerprint. Keep those limits visible; separate ordinary implementation checks from authority-bound review gates rather than granting missing evidence a pass. Evidence: `src/cli/review-validate-anchors.ts` (search: `requireRawComparison`, `live review paths cannot enter nested repositories`).
+The review authority capture also refused Git text-conversion attributes. Explicit raw-file selection retained source authority, but nested repositories under local logs and scratchpad prevented a complete execution fingerprint. Keep those limits visible; separate ordinary implementation checks from authority-bound review gates rather than granting missing evidence a pass. Evidence: `src/cli/review-content-conversion.ts` (search: `requireRawComparison`) and `src/cli/review-validate-anchors.ts` (search: `live review paths cannot enter nested repositories`).
 
 The full gates then caught an unsupported standalone `Evidence` metadata label and a test matrix that exceeded the 1000-substantive-line limit by four lines. Use the parser's supported inline metadata shape and remove repeated matrix fields without dropping assertions. Evidence: `src/cli/learning-loop-index/parse-bucket.ts` (search: `INLINE_ENTRY_METADATA_LABELS`) and `test/unit/quality-subcommands.test.ts` (search: `Object.keys(override)`).
 
@@ -134,7 +136,7 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Pin inverse metrics with endpoint and monotonic assertions: no coverage must maximize uncovered fraction, full behavioural coverage must make it zero, and the value must decrease at every intermediate level as coverage improves. Re-run application scenarios with varied risk/coverage combinations rather than checking one literal sequence. Evidence: `workflow/skills/goat-qa/SKILL.md` (search: `Risk × uncovered fraction`), `test/contract/skill-hardening-skills-2.test.ts` (search: `uncovered fraction must decrease`), and local receipt `.goat-flow/logs/sessions/2026-07-18-goat-qa-tdd.md`.
+**Prevention:** Pin inverse metrics with endpoint and monotonic assertions: no coverage must maximize uncovered fraction, full behavioural coverage must make it zero, and the value must decrease at every intermediate level as coverage improves. Re-run application scenarios with varied risk/coverage combinations rather than checking one literal sequence. Evidence: `workflow/skills/goat-qa/SKILL.md` (search: `Risk × uncovered fraction`) and `test/contract/skill-hardening-skills-2.test.ts` (search: `uncovered fraction must decrease`).
 
 **What happened:** goat-qa A4 called its multiplier `uncovered fraction` but assigned NONE=0 and BEHAVIOURAL=1.0. The formula therefore ranked a CRITICAL fully covered path above a HIGH path with no coverage. Two isolated RED evaluators preserved the bad result because the explicit arithmetic and release-pressure framing outweighed the contradictory metric name.
 
@@ -148,7 +150,7 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Decision changed:** A required specialist phase must define admissible independence, authorization, return shape, and non-blocking unavailable behavior beside the trigger.
 **Trigger phase:** SCOPE
 
-**Prevention:** Put admission and failure behavior next to every mandatory orchestration trigger: independent tool/reviewer, named failure class, structured return, current-session authorization, bounded attempts, and an explicit unavailable outcome that preserves uncertainty without waiting. Evidence: `workflow/skills/goat-security/SKILL.md` (search: `An admissible specialist`; search: `specialist-unavailable`), `test/contract/skill-hardening-security-1.test.ts` (search: `defines goat-security specialist admission and unavailable fallback`), and local receipt `.goat-flow/logs/sessions/2026-07-18-goat-security-tdd.md`.
+**Prevention:** Put admission and failure behavior next to every mandatory orchestration trigger: independent tool/reviewer, named failure class, structured return, current-session authorization, bounded attempts, and an explicit unavailable outcome that preserves uncertainty without waiting. Evidence: `workflow/skills/goat-security/SKILL.md` (search: `An admissible specialist`; search: `specialist-unavailable`) and `test/contract/skill-hardening-security-1.test.ts` (search: `defines goat-security specialist admission and unavailable fallback`).
 
 **What happened:** goat-security required a narrow specialist cross-check when Full Assessment triggers fired but did not define who qualified, whether delegation was authorized, what evidence the specialist returned, or what happened when none was available. In isolated RED runs, one evaluator counted same-context rereading as the specialist while another blocked release indefinitely.
 
@@ -169,7 +171,7 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Evidence:** `docs/cli.md` (search: `live comparisons needing content conversion`), `src/cli/quality/schema-assessment.ts` (search: `parseSnapshotFingerprint`), `src/cli/quality/history-render.ts` (search: `assessment:`), and `test/integration/quality-assessment.test.ts` (search: `retains recommendations and provenance through real save`).
 
 
-**Recurrence 2026-09-18:** The Codex 0.154.0 Stop capture reached two trusted active handlers, returned the clean-control reply and saved nine live input field names. The packet retained only a sibling observer, so neither that event nor the inspected native transcript established the production handler's completion result. The agent stopped before the conflict trial and retained an inconclusive result. Native review also required restoring the two approved handlers after batched shortcut/Enter input temporarily toggled them off; both were active before the prompt. Contract owners: `src/cli/hook-contracts.ts` (search: `HookProviderCaptureEvidence`, `resultDelivery`, `modelResultVisibility`) and `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptStopResult`). The local milestone capture records the actual observation; no provider defect or support promotion was established.
+**Recurrence 2026-09-18:** The Codex 0.154.0 Stop capture reached two trusted active handlers, returned the clean-control reply and saved nine live input field names. The packet retained only a sibling observer, so neither that event nor the inspected native transcript established the production handler's completion result. The agent stopped before the conflict trial and retained an inconclusive result. Native review also required restoring the two approved handlers after batched shortcut/Enter input temporarily toggled them off; both were active before the prompt. Contract owners: `src/cli/hook-contracts.ts` (search: `HookProviderCaptureEvidence`, `resultDelivery`, `modelResultVisibility`) and `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptStopResult`). No provider defect or support promotion was established.
 
 **Recurrence 2026-09-18 (clean-output assertion):** The revised recorder forwarded the direct clean command's empty stdout, empty stderr and exit zero unchanged. The comparison helper nevertheless tried to decode clean stdout as JSON and failed. `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptCleanResult`) explicitly returns those empty channels for Codex Stop. Correcting only the helper expectation and repeating the clean comparison verified the contract; the conflict comparison also preserved both output streams and exit. The subsequent live capture delivered the conflict finding, received a one-file model repair and completed cleanly. This establishes the reviewed instrumented capture, not forced-timeout recovery or other provider modes.
 
@@ -177,3 +179,48 @@ The full gates then caught an unsupported standalone `Evidence` metadata label a
 **Recurrence 2026-10-01 (review helper):** The consumer helper combined dashboard files with CLI compiler settings, so classic browser globals appeared to have only local references. A revised helper then asserted five removed functions, but the compared source contained four; a follow-up diagnostic also failed to parse. The agent stopped patching that helper, reread the two compiler configurations and the actual declaration diff, then reran separate native programs with import-alias and awaited-import destructuring resolution. The completed receipt includes the live dashboard decoder caller and both CLI/server history callers. Evidence: `tsconfig.json` (search: `src/dashboard`), `tsconfig.dashboard.json` (search: `isolatedModules`), `src/dashboard/dashboard-setup-quality.ts` (search: `.map((row) => readQualityHistoryRow(row))`). The final preflight then rejected the added gitignored receipt citation as a durable evidence anchor. The entry now cites the tracked configuration and decoder caller; task-local execution receipts remain in the milestone. These were helper-evidence failures; no product behavior changed.
 
 **Recurrence 2026-11-13 (capture checks):** Two local checks imposed a different contract on valid capture inputs. A Python text read normalized a Windows fixture's CRLF bytes before comparing them with the packet. A review-index builder then assumed that Windows and WSL transcript extracts put their raw-source hash in the same field. Both checks stopped before their dependent writes. Reading the fixture without newline conversion and inspecting both extract shapes corrected the checks; the approved packets and capture evidence did not change. Preserve bytes when checking a digest-bound fixture, and inspect each producer's actual fields before aggregating its output. The capture metadata contract is `src/cli/hook-provider-captures.ts` (search: `artifactSha256`).
+
+## Lesson: A path scan over source files reports test data as calls
+
+**Status:** active | **Created:** 2026-11-25
+**Decision changed:** Before a content rule treats a path string as a call, limit it to files that execute commands (shell scripts, workflow YAML, package scripts) and run it against this repository's own tree.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** A string literal in `.mjs` or `.ts` source is as often fixture data as a command, and the content scan fails on any warning, so one fixture can turn a project's audit red. Scope caller scans by file kind, pin a quiet fixture-string case, and run `goat-flow audit . --check-content` on this repository before calling the rule done. Evidence anchors: `src/cli/retired-paths.ts` (search: `const SHELL_SCRIPT`), `test/unit/retired-hook-self-test.test.ts` (search: `a lesson and a Node fixture string stay quiet`), `src/cli/audit/audit-content.ts` (search: `warnings === 0 ? "pass" : "fail"`).
+
+**What happened:** A new rule reporting calls of retired hook paths first scanned every file under `scripts/`. Its own repository's content audit then failed on two JSON strings in a dashboard profiling script that writes a fake old-layout project. Limiting the scan to shell scripts, workflow YAML and `package.json` cleared it, and the real pre-upgrade project still showed every CI, preflight and instruction call.
+
+## Lesson: A warning folded into an existing check inherits that check's failure impact
+
+**Status:** active | **Created:** 2026-11-25
+**Decision changed:** Before recommending which existing harness check should carry a new warning, read that check's type and `failureImpact` and state the audit outcome a failure produces.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** An advisory check fails its whole concern unless it declares `failureImpact: "score-only"`, and impact is set per check, not per finding. A warning meant to inform must go in a score-only check, or it fails the audit for every project that has the gap. Evidence anchors: `src/cli/audit/harness-scoring.ts` (search: `export function classifyCheckImpact`), `src/cli/audit/harness/check-constraints.ts` (search: `function claudeAttributionGaps`).
+
+**What happened:** A missing-attribution warning was first recommended for, and built into, the commit-guidance check because the topic matched. That check blocks, so a real upgraded project without the three values would have failed its audit, though install never adds them. The impact was read only when a probe showed advisory failures marked scope-failing. The warning moved to the score-only settings check after the owner chose again.
+
+## Lesson: A new harness check ID moves count claims in files outside the approved docs
+
+**Status:** active | **Created:** 2026-11-25
+**Decision changed:** Before proposing a new audit check ID, run the content audit once with the check registered and list every file whose count it flags, so the scope question names them up front.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Check counts are claimed in docs, the landing page, the dashboard About page, the glossary, the architecture and code-map files, CONTRIBUTING and registry tests. `node --import tsx src/cli/cli.ts audit . --agent claude --check-content` names each stale claim; `test/unit/provenance-types.test.ts` (search: `expectedRegisteredCheckCount`) and `test/unit/audit-command/scoring-model.test.ts` (search: `keeps unrelated concern scores`) pin the registry size and a concern score. Evidence anchors: `src/cli/audit/check-factual-claims.ts` (search: `harness checks across 5 concerns`).
+
+**What happened:** A score-only warning needed its own check, because the only score-only check covered another concern. Approval covered `docs/` edits, but the content audit then flagged stale counts in four files outside that area, one of them a protected boundary, and three tests failed on the registry size. Work stopped for a second approval that one command at scope time would have avoided.
+
+## Lesson: A finding that quotes a target file's text must pass the single-line character policy
+
+**Status:** active | **Created:** 2026-11-25
+**Decision changed:** When a check copies text from the audited project into a finding, strip it with the shared single-line policy before it reaches a message.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Harness findings reach terminal output unfiltered, and a target checkout is untrusted input. Apply `UNSAFE_SINGLE_LINE_CHARACTER` from `src/cli/terminal-safe-text.ts` (search: `export const UNSAFE_SINGLE_LINE_CHARACTER`) globally, as `src/cli/audit/harness/check-release-stamp.ts` (search: `UNSAFE_HEADING_CHARACTERS`) does, and add a test case with an escape and a bidirectional override.
+
+**What happened:** A new check quoted an instruction file's first heading in its finding. A review probe put an ESC sequence and a right-to-left override in the heading, and both reached the finding text, so a crafted checkout could rewrite or reorder a line of the auditor's terminal. The heading now passes through the shared policy, and a test pins it.
+

@@ -23,73 +23,6 @@ import {
   type PlanExportEffort,
 } from "./plans-effort.js";
 import type { PlanExportRecord } from "./plans-export.js";
-import type { PlanForecastContext } from "./plans-forecast-context.js";
-
-/**
- * Decode a saved JSON section before scrubbing so escaped credential text cannot survive in a portable forecast record.
- * Preserve the author's original formatting when decoded values need no redaction; malformed JSON receives the readable-text scrubbing fallback.
- */
-function redactForecastRecordSection(section: string): string {
-  const fence = section.match(
-    /^(`{3,}|~{3,})json[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/u,
-  );
-  // An incomplete pasted section remains available for repair through the existing readable-text redaction boundary.
-  if (!fence) return scrubDurableText(section);
-  try {
-    const parsed: unknown = JSON.parse(fence[2] ?? "");
-    const normalized = JSON.stringify(parsed, null, 2);
-    const redacted = scrubDurableText(
-      JSON.stringify(
-        parsed,
-        (_key, field: unknown) =>
-          typeof field === "string" ? scrubDurableText(field) : field,
-        2,
-      ),
-    );
-    // Re-emit decoded JSON only when scrubbing changed a value; otherwise preserve the author's source representation.
-    if (redacted === normalized) return scrubDurableText(section);
-    return `${fence[1]}json\n${redacted}\n${fence[1]}`;
-  } catch {
-    // A pasted record with a missing comma cannot be decoded; keep its repair context and scrub recognizable text patterns.
-    return scrubDurableText(section);
-  }
-}
-
-/**
- * Scrub strings in parsed forecast records and rejected raw text before the author previews or shares an export.
- */
-function redactForecastContext(
-  context: PlanForecastContext,
-): PlanForecastContext {
-  const serialized = JSON.stringify(context, (_key, field: unknown) =>
-    typeof field === "string" ? scrubDurableText(field) : field,
-  );
-  const redacted = JSON.parse(serialized) as PlanForecastContext; // -- rationale: string-to-string scrubbing preserves the parsed JSON shape and numbers.
-  return {
-    ...redacted,
-    recordSections: context.recordSections.map(redactForecastRecordSection),
-  };
-}
-
-/**
- * Keep authored forecast sections in Markdown even when invalid; method declarations render separately in the header.
- */
-function renderForecastContext(
-  context: PlanForecastContext | undefined,
-): string[] {
-  // Older plans have no forecast history section to add to their Markdown export.
-  if (!context) return [];
-  return [
-    ...context.recordSections.flatMap((section) => [
-      "",
-      "## Forecast records",
-      "",
-      section,
-      "",
-    ]),
-  ];
-}
-
 /**
  * Scrub the optional explanations nested inside effort metadata before a preview or file export.
  * Numeric estimates stay unchanged, while absent Actuals or forecast bands remain absent for users.
@@ -192,9 +125,6 @@ export function redactPlanExportRecord(
     ...(record.effort && {
       effort: redactExportEffort(record.effort),
     }),
-    ...(record.forecastContext && {
-      forecastContext: redactForecastContext(record.forecastContext),
-    }),
   };
 }
 
@@ -256,15 +186,11 @@ export function renderPlanExportMarkdown(record: PlanExportRecord): string {
       ? []
       : [record.lane === "" ? "**Lane:**" : `**Lane:** ${record.lane}`]),
     ...renderEffortMetadata(record),
-    ...(record.forecastContext?.declaredMethods.map(
-      (method) => `**Forecast method:** ${method}`,
-    ) ?? []),
     `**Objective:** ${providedOrMissing(record.objective, missingText)}`,
     "",
     ...(record.timingReceiptMarkdown
       ? ["## Timing Receipt", "", record.timingReceiptMarkdown, ""]
       : []),
-    ...renderForecastContext(record.forecastContext),
     "## Scope",
     "",
     providedOrMissing(record.scopeMarkdown, missingText),
@@ -306,7 +232,11 @@ export function renderPlanExportMarkdown(record: PlanExportRecord): string {
   return lines.join("\n");
 }
 
-/** Refuse implicit regeneration when any generated destination already exists; it throws on the first collision so nothing is part-written. */
+/**
+ * Refuse implicit regeneration when any generated destination already exists; it throws on the first collision so nothing is part-written.
+ *
+ * @throws {PlansExportInputError} when a generated destination already exists
+ */
 function assertOutputPathsAvailable(
   outputPaths: string[],
   shouldForce: boolean,
@@ -353,7 +283,11 @@ function assertWritableDestinations(outputPaths: string[]): void {
   }
 }
 
-/** Require every existing export-directory component to be a real directory; it throws on a symlink or file where a directory must be. */
+/**
+ * Require every existing export-directory component to be a real directory; it throws on a symlink or file where a directory must be.
+ *
+ * @throws {PlansExportInputError} when an existing path component cannot be inspected or is not a real directory
+ */
 function assertRealDirectoryPathOrAbsent(
   directoryPath: string,
   outputLabel: string,
@@ -391,6 +325,8 @@ function assertRealDirectoryPathOrAbsent(
 /**
  * Reject filename sanitization or redaction collisions before any export is written.
  * Throws when two milestones resolve to one destination, so no partial bundle lands.
+ *
+ * @throws {PlansExportInputError} when two milestones resolve to the same export filename
  */
 function assertUniqueOutputPaths(outputPaths: string[]): void {
   const uniqueOutputPaths = new Set(outputPaths);
@@ -401,7 +337,11 @@ function assertUniqueOutputPaths(outputPaths: string[]): void {
   );
 }
 
-/** Reject any existing destination that resolves to one of the source milestones; it throws rather than let an export overwrite its own input. */
+/**
+ * Reject any existing destination that resolves to one of the source milestones; it throws rather than let an export overwrite its own input.
+ *
+ * @throws {PlansExportInputError} when an output cannot be inspected or resolves to a source milestone
+ */
 function assertOutputPathsDoNotAliasSources(
   outputPaths: string[],
   sourceFiles: readonly string[],
@@ -480,6 +420,8 @@ export function writeMarkdownExports(
  * @param sourceDirectory - selected plan directory whose milestones must remain read-only
  * @param sourceFiles - original unredacted milestone names used only for overwrite protection
  * @returns the path written, so the caller can report it back to the user
+ * @throws {PlansExportInputError} when the output path is a directory, is already taken without force, aliases a source milestone, or a destination
+ *   or path component is unreadable, redirected, shared or not the expected type
  */
 export function writeJsonExport(
   records: PlanExportRecord[],

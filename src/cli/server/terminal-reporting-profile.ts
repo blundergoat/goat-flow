@@ -496,6 +496,7 @@ export function buildClaudeReportingSettings(
  * @param targetPath - project being assessed; empty contributes no second readable root
  * @param qualityReportProjectPath - mode-selected report owner; omitted uses the launch project
  * @returns non-empty TOML profile override passed to Codex for this one reporting session
+ * @throws {Error} when the quality report owner is not the terminal workspace or selected target
  */
 export function buildCodexReportingProfile(
   projectPath: string,
@@ -601,6 +602,7 @@ export function buildCodexReportingProfile(
  * @param wasCaptureRequested - whether the launch asked for staged-draft capture
  * @param reportOwnerRoot - the mode-selected owner root, or null when omitted
  * @returns roots to stage and watch, or an empty list when capture does not apply
+ * @throws {Error} when capture is requested for anything but a Claude reporting session, or no report-owner project is named
  */
 export function stagedQualityCaptureRoots(
   runner: Runner,

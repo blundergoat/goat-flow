@@ -23,6 +23,8 @@ Index substantive notes in `investigation-notes/README.md` with the columns `Not
 
 For material in another plan, link to it; copy only when the source plan is being deleted. A self-contained sub-investigation may use a subdirectory only with its own README. Read other notes only when needed.
 
+Save a bug investigation as one note per bug, following `.goat-flow/skill-docs/playbooks/github-bug-issues.md` → Saving a report for its name, redacted save and index row. If a save stopped before indexing, add the missing row without rewriting the report.
+
 ## Evidence and scripts
 
 New plans create empty `evidence` and `scripts` directories beside `investigation-notes`; existing plans adopt them only on explicit request.
@@ -37,9 +39,9 @@ Prefix each helper with its milestone ID and a verb-object name. Its header stat
 
 New plans create `_PROGRESS.md` directly inside the selected plan, initially containing only `# Plan and implementation progress`. Existing plans adopt it only on explicit request.
 
-After meaningful planning or implementation batches and at handoff, prepend `## YYYY-MM-DD HH:MM +HH:MM: <short subject>` using the date command. Follow brief outcome notes with one `Agent time for this update:` line, then `Checks:` and a final `Next:` action and owner. Report active time for the described work from attributable milestone receipts, excluding waits, idle periods, unrelated work and time already reported. Use `unmeasured` with a reason when attribution is unreliable. Preserve earlier entries verbatim; never backfill them. Skip unchanged resumes and add brief material status corrections.
+After meaningful planning or implementation batches and at handoff, prepend `## YYYY-MM-DD HH:MM +HH:MM: <short subject>` using the date command. Follow brief outcome notes with `Checks:` and a final `Next:` action and owner. When a milestone timing receipt covers the work, add one `Agent time for this update:` line before `Checks:`. Report active time for the described work from attributable milestone receipts, excluding waits, idle periods, unrelated work and time already reported. Omit the line when no receipt covers the work. Preserve earlier entries verbatim; never backfill them. Skip unchanged resumes and add brief material status corrections.
 
-Follow goat-plan's `references/issue-format.md` → Plan progress updates for completion meanings, time attribution, preferred bullet length, punctuation and safe saving. Always run scoped `goat-clarity` for concise, natural wording before delivering new or revised entries. The human posts the update.
+Follow goat-plan's `references/issue-format.md` → Plan progress updates for completion meanings, time attribution, preferred bullet length, punctuation and safe saving. Check each new or revised entry with the human-prose minimum pass named there; a progress entry needs no `goat-clarity` run. The human posts the update.
 
 ## Data Boundary
 

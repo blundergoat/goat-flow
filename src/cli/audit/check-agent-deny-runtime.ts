@@ -18,6 +18,7 @@ import { join, posix } from "node:path";
 import { agentHookSpawnDescriptor } from "../hook-spawn-descriptor.js";
 import type { InstallerSpawnSpec } from "../install-invocation.js";
 import type { AuditContext, AuditFailure } from "./types.js";
+import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
 
 /**
  * Describe why audit could not start a hook and how the user can retry.
@@ -803,6 +804,8 @@ function configuredHookProbeFailureFromResult(
 /**
  * Spawns an explicitly selected native handler; writes and removes finite Windows input to preserve EOF.
  * Throws on non-native operands or filesystem failures rather than manufacturing a policy result.
+ *
+ * @throws {Error} when the configured policy script is not a managed .mjs file, or the replay would name Bash operands or a noncanonical command
  */
 function spawnNativeConfiguredHookProbe(
   configured: ConfiguredHookCommand,
@@ -943,7 +946,7 @@ function directHookInvocation(
   if (!denyRelPath.endsWith(".mjs")) {
     return {
       message: "Native direct audit requires a .mjs hook.",
-      howToFix: "Run goat-flow hooks sync to install the native policy hook.",
+      howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` to install the native policy hook.`,
     };
   }
   return {
@@ -1032,7 +1035,7 @@ export function configuredHookRuntimeFailure(
     return {
       check: "Agent deny mechanism",
       message: `Native policy registrations are unavailable for ${agentFacts.agent.id}; no runtime replay was verified.`,
-      howToFix: "Run goat-flow hooks sync to register both native policies.",
+      howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` to register both native policies.`,
     };
   }
   // Each configured guard must preserve the same safe-and-blocked user outcomes.
@@ -1064,7 +1067,7 @@ export function configuredHookRuntimeFailure(
       return {
         check: "Agent deny mechanism",
         message: `${script} is not registered for ${agentFacts.agent.id}`,
-        howToFix: "Run goat-flow hooks sync and verify both policy hooks.",
+        howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` and verify both policy hooks.`,
       };
     }
   }

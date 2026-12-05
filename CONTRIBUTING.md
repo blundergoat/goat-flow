@@ -4,7 +4,7 @@ Thanks for your interest in contributing.
 
 ## Dev Environment Setup
 
-Requires Node.js 20+ and Bash.
+Requires Bash and Node.js 22.12 or newer. The published package still runs on Node.js 20.12, but `bash scripts/preflight-checks.sh` starts the Gruff analyzer, which needs 22.12.
 
 ```bash
 npm install          # install dependencies
@@ -58,7 +58,7 @@ Do not run `npm run build` and `preflight-checks.sh` concurrently - the build's 
 There are two check systems - pick the right one:
 
 - **Build checks** (`src/cli/audit/check-goat-flow.ts` + `check-agent-setup.ts`) - 20 checks (16 setup scope + 4 agent scope) that gate CI pass/fail. Adding here makes it a blocking audit requirement.
-- **Quality checks** (`src/cli/audit/harness/`) - 19 checks grouped by 5 concerns. Gating when `--harness` is passed; not included in this repo's default CI.
+- **Quality checks** (`src/cli/audit/harness/`) - 20 checks grouped by 5 concerns. Gating when `--harness` is passed; not included in this repo's default CI.
 
 Every new `BuildCheck` and `HarnessCheck` must also ship a `provenance` record using `CheckEvidence` from `src/cli/audit/provenance-types.ts`. Populate the source, normative level, verified date, and supporting `evidence_paths` / `source_urls` in the same change as the check itself. Provenance is emitted per check in JSON output; text output stays unchanged unless you are deliberately changing the human-facing renderer.
 

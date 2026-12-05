@@ -130,3 +130,18 @@ node --import tsx --test test/integration/dashboard-server.test.ts
 ```
 
 For release work, run the full preflight gate.
+
+## Evaluate the image creation playbook
+
+`.goat-flow/skill-docs/playbooks/ai-image-creation.md` changes how an agent directs and reviews images, so judge it by the images, not its text. Run the same briefs with the playbook and without it, or with its previous version when you evaluate an edit.
+
+- Keep the model, output settings, references and attempt budget the same in both runs.
+- Give reviewers the original brief and the outputs in random order at the intended size, without saying which run produced which.
+- Record two results for each image: whether it meets the brief's mandatory requirements, such as exact text, crop or dimensions, and which image the reviewer prefers. A preferred image can still fail a requirement.
+- Judge how well each image fits the brief and holds together in its medium. Allow ties in preference.
+- Include briefs that call for gloss, symmetry or neon, so a playbook that overcorrects against them shows up.
+- Report results per brief, and note any palette, medium or composition that unrelated briefs converge on.
+
+Result on 2026-11-30: on six briefs, with two runs per arm by Claude Opus 5.5 agents and `gpt-image-2.6-sunburst` at low quality, blind model reviewers preferred the playbook's images on two briefs, the other images on two, and neither on two. Each arm met every mandatory requirement except one playbook image, whose top fifth was not left calm. The comparison showed no measurable advantage. People did not review the images, and no other model or harness was tried.
+
+Second result on 2026-11-30: four harder briefs (a three-cover series, an edit that must keep every pixel outside one quarter, one image for two crops, and a poster with three exact lines), two runs per arm by Claude Sonnet agents, with the same image model and quality. More playbook runs met every requirement on the poster (2 of 2 against 1 of 2), and more of the other arm's runs on the exact edit (1 of 2 against 0 of 2). Both arms met every requirement on the series and the crops; the blind model reviewer preferred the other arm's series and the playbook's crops. The playbook again showed no measurable advantage. Its consistent effects were on process: all eight playbook agents reported that only they had checked their images, against none of the others, and both playbook poster agents added the exact text with ffmpeg rather than having the image model render it. In two exact edits, one from each arm, the agent pasted a patch over the original and reported the rest unchanged without measuring it; measurement found most other pixels shifted by a few levels, which ffmpeg's overlay filter does unless told to work in RGB. There was one model reviewer per brief, and its four-way ranks were read as pairwise wins defined after the runs. The maintainer then rated eight blind pairs, each one playbook run against one other run: the playbook's images won both poster pairs and one exact-edit pair, with the other a tie, and the other arm's won both series pairs and both crop pairs, reversing the model reviewer on the crops.

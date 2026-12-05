@@ -152,6 +152,7 @@ function startWorker(
  * @param projectRoot - shared project the workers contend over
  * @param count - worker count; zero returns no outcomes, while the default two create real contention
  * @returns outcomes in start order; an empty array means the test requested no workers
+ * @throws the first worker failure, after stopping every child still running
  */
 export async function runConcurrentQualityWorkers(
   mode: WorkerMode,

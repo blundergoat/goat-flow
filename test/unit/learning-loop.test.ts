@@ -415,6 +415,68 @@ describe("extractFootgunFacts search-anchor staleness", () => {
     assert.deepEqual(facts.staleRefs, []);
   });
 
+  // RED 2026-11-30: deleting resolved footguns left a sibling citing its own bucket by a deleted title, and stats stayed
+  // green because the citation line itself supplied the needle.
+  it("flags a citation of its own bucket whose needle appears only inside search citations", () => {
+    const footgunBucket = `${fixtureDir}quality.md`;
+    const lessonBucket = ".goat-flow/learning-loop/lessons/verification.md";
+    const fs = stubFS(
+      {
+        [footgunBucket]: `---\ncategory: quality\nlast_reviewed: 2026-04-19\n---\n\n## Footgun: survivor\n\n**Status:** active | **Created:** 2026-04-19 | **Evidence:** ACTUAL_MEASURED\n\n- The deleted sibling in \`${footgunBucket}\` (search: \`Removed sibling footgun\`) recorded the first incident.\n`,
+        [lessonBucket]: `---\ncategory: verification\nlast_reviewed: 2026-04-19\n---\n\n## Lesson: survivor\n\n**Created:** 2026-04-19\n\nThe deleted sibling in \`${lessonBucket}\` (search: \`Removed sibling lesson\`) recorded the first incident.\n`,
+      },
+      {
+        [fixtureDir]: ["quality.md"],
+        ".goat-flow/learning-loop/lessons/": ["verification.md"],
+      },
+    );
+
+    const footgunFacts = extractFootgunFacts(fs, stubConfig(), pinnedNow);
+    const lessonFacts = extractLessonsFacts(fs, stubConfig(), pinnedNow);
+    const entryStaleRefs = extractLearningLoopEntries(fs, stubConfig()).map(
+      (entry) => entry.staleRefs,
+    );
+
+    assert.ok(
+      footgunFacts.staleRefs.some((ref) =>
+        ref.includes("Removed sibling footgun"),
+      ),
+      `footgun bucket: ${JSON.stringify(footgunFacts.staleRefs)}`,
+    );
+    assert.ok(
+      lessonFacts.staleRefs.some((ref) =>
+        ref.includes("Removed sibling lesson"),
+      ),
+      `lesson bucket: ${JSON.stringify(lessonFacts.staleRefs)}`,
+    );
+    assert.deepEqual(
+      entryStaleRefs.map((refs) =>
+        refs.some((ref) => ref.includes("Removed sibling")),
+      ),
+      [true, true],
+      `entries: ${JSON.stringify(entryStaleRefs)}`,
+    );
+  });
+
+  it("accepts a citation of its own bucket whose needle appears outside search citations", () => {
+    const footgunBucket = `${fixtureDir}quality.md`;
+    const fs = stubFS(
+      {
+        [footgunBucket]: `---\ncategory: quality\nlast_reviewed: 2026-04-19\n---\n\n## Footgun: first incident\n\n**Status:** active | **Created:** 2026-04-19 | **Evidence:** ACTUAL_MEASURED\n\n- \`src/cli/cli.ts\` (search: \`quality\`) - live anchor.\n\n## Footgun: survivor\n\n**Status:** active | **Created:** 2026-04-19 | **Evidence:** ACTUAL_MEASURED\n\n- The sibling in \`${footgunBucket}\` (search: \`## Footgun: first incident\`) recorded the first incident.\n`,
+        "src/cli/cli.ts": "const quality = true;\n",
+      },
+      { [fixtureDir]: ["quality.md"] },
+    );
+
+    const footgunFacts = extractFootgunFacts(fs, stubConfig(), pinnedNow);
+    const entryStaleRefs = extractLearningLoopEntries(fs, stubConfig()).map(
+      (entry) => entry.staleRefs,
+    );
+
+    assert.deepEqual(footgunFacts.staleRefs, []);
+    assert.deepEqual(entryStaleRefs, [[], []]);
+  });
+
   it("flags bare Evidence anchors paths whose files no longer exist", () => {
     const fs = stubFS(
       {

@@ -92,7 +92,6 @@ const CLI_ARG_OPTIONS = {
   "check-drift": { type: "boolean", default: false },
   "check-content": { type: "boolean", default: false },
   "trusted-target": { type: "boolean", default: false },
-  "untrusted-target": { type: "boolean", default: false },
   "no-audit-details": { type: "boolean", default: false },
   check: { type: "boolean", default: false },
   apply: { type: "boolean", default: false },
@@ -115,19 +114,25 @@ const CLI_ARG_OPTIONS = {
   "max-active": { type: "string" },
   "band-quantiles": { type: "string" },
   category: { type: "string" },
+  "session-id": { type: "string" },
   target: { type: "string" },
   "marker-sha256": { type: "string" },
   "confirm-abandoned": { type: "boolean", default: false },
   ...LEARN_ARG_OPTIONS,
   finalize: { type: "boolean", default: false },
   "discard-open": { type: "boolean", default: false },
+  "confirm-long-span": { type: "boolean", default: false },
   yes: { type: "boolean", short: "y", default: false },
   json: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
   version: { type: "boolean", short: "v", default: false },
 } as const;
 
-/** Parse the positional subcommand from raw CLI args; throws CLIError for removed or unknown commands. */
+/**
+ * Parse the positional subcommand from raw CLI args; throws CLIError for removed or unknown commands.
+ *
+ * @throws {CLIError} when the command is unknown or was removed
+ */
 function parseCommand(argv: string[]): {
   command: Command;
   filteredArgs: string[];
@@ -156,7 +161,11 @@ function parseCommand(argv: string[]): {
   );
 }
 
-/** Parse the `--format` flag; throws CLIError for invalid values before command dispatch. */
+/**
+ * Parse the `--format` flag; throws CLIError for invalid values before command dispatch.
+ *
+ * @throws {CLIError} when the format is not json, text, markdown or sarif
+ */
 function parseFormatArg(rawFormat: string | undefined): CLIOptions["format"] {
   const defaultFormat: CLIOptions["format"] = process.stdout.isTTY
     ? "text"
@@ -173,7 +182,11 @@ function parseFormatArg(rawFormat: string | undefined): CLIOptions["format"] {
   return rawFormat as CLIOptions["format"];
 }
 
-/** Parse the `--agent` flag; throws CLIError for invalid or deprecated aggregate values. */
+/**
+ * Parse the `--agent` flag; throws CLIError for invalid or deprecated aggregate values.
+ *
+ * @throws {CLIError} when the agent is `all`, which is no longer supported, or is not a known agent id
+ */
 function parseAgentArg(rawAgent: string | undefined): AgentId | null {
   // No agent selection leaves the command's own default or selection flow in control.
   if (!rawAgent) return null;
@@ -205,6 +218,7 @@ function parseAgentArg(rawAgent: string | undefined): AgentId | null {
  * @param isSet - whether the user supplied the flag; false always passes
  *
  * @returns nothing; returning at all means the placement is valid
+ * @throws {CLIError} when the flag is supplied on a command other than the one it belongs to
  */
 function rejectFlagOutsideCommand(
   command: Command,
@@ -275,6 +289,8 @@ function selectCommandPositionals(
  *
  * Use after parsing so the user sees the first incompatible flag before any command starts.
  * Error behavior: throws `CLIError` with exit code 2 for the first incompatible flag.
+ *
+ * @throws {CLIError} when a shared flag is attached to a command that does not support it, such as --output on recall
  */
 function validateCommonFlags(command: Command, values: ParsedArgValues): void {
   rejectFlagOutsideCommand(
@@ -323,7 +339,11 @@ function validateCommonFlags(command: Command, values: ParsedArgValues): void {
   }
 }
 
-/** Reject claims-only flags before another command can silently ignore them. Error behavior: throws CLIError for the first misplaced option. */
+/**
+ * Reject claims-only flags before another command can silently ignore them. Error behavior: throws CLIError for the first misplaced option.
+ *
+ * @throws {CLIError} when a claims-only flag is supplied to another command
+ */
 function rejectClaimsFlagsOutsideCommand(values: ParsedArgValues): void {
   const claimsOnlyFlags: Array<[string, boolean]> = [
     ["--target", parsedString(values, "target") !== undefined],
@@ -341,7 +361,11 @@ function rejectClaimsFlagsOutsideCommand(values: ParsedArgValues): void {
   }
 }
 
-/** Require terminal text/JSON output because claim inspection is not a report-file writer. Error behavior: throws CLIError before dispatch. */
+/**
+ * Require terminal text/JSON output because claim inspection is not a report-file writer. Error behavior: throws CLIError before dispatch.
+ *
+ * @throws {CLIError} when claims is given --output or a format other than text or json
+ */
 function validateClaimsOutput(values: ParsedArgValues): void {
   // Claim inspection and recovery report to the terminal; they do not create an output artifact.
   if (parsedString(values, "output") !== undefined) {
@@ -361,7 +385,11 @@ function validateClaimsOutput(values: ParsedArgValues): void {
   }
 }
 
-/** Keep recovery-only proof away from read-only inspection. Error behavior: throws CLIError when either mutation flag is supplied. */
+/**
+ * Keep recovery-only proof away from read-only inspection. Error behavior: throws CLIError when either mutation flag is supplied.
+ *
+ * @throws {CLIError} when --marker-sha256 or --confirm-abandoned is supplied to claims inspect
+ */
 function validateClaimsInspectFlags(values: ParsedArgValues): void {
   // A marker hash authorizes a specific recovery candidate and has no role in inspection.
   if (parsedString(values, "marker-sha256") !== undefined) {
@@ -376,7 +404,11 @@ function validateClaimsInspectFlags(values: ParsedArgValues): void {
   }
 }
 
-/** Require exact digest syntax and a separate human confirmation before recovery dispatch. Error behavior: throws CLIError before marker access. */
+/**
+ * Require exact digest syntax and a separate human confirmation before recovery dispatch. Error behavior: throws CLIError before marker access.
+ *
+ * @throws {CLIError} when --marker-sha256 is missing or is not 64 lowercase hex characters, or --confirm-abandoned is missing
+ */
 function validateClaimsRecoveryFlags(values: ParsedArgValues): void {
   const markerSha256 = parsedString(values, "marker-sha256");
   // Recovery needs the exact marker the operator inspected so a newer claim cannot be released accidentally.
@@ -407,6 +439,9 @@ function validateClaimsRecoveryFlags(values: ParsedArgValues): void {
  *
  * The branches stay separate because inspection must remain read-only while recovery requires two independent operator inputs.
  * Error behavior: throws CLIError with exit code 2 before marker access for misplaced, missing, malformed, or persistence-capable options.
+ *
+ * @throws {CLIError} when --target is missing or holds a terminal control character, the output or format is not allowed for claims, or a recovery
+ *   flag is missing, malformed or given to inspect
  */
 function validateClaimsFlags(
   command: Command,
@@ -451,6 +486,7 @@ function validateClaimsFlags(
  *
  * @param hookSubcommand - hooks subcommand, or null when the command is not `hooks`
  * @returns nothing; returning means no misplaced scenario flag was supplied
+ * @throws {CLIError} when --scenario is used outside hooks verify
  */
 function validateHookFlags(
   command: Command,
@@ -478,7 +514,11 @@ function isInstallCommand(command: Command, values: ParsedArgValues): boolean {
       (parsedFlag(values, "apply") || parsedFlag(values, "dry-run")))
   );
 }
-/** Validate managed-preview combinations; throws CLIError before ignored write flags confuse users. */
+/**
+ * Validate managed-preview combinations; throws CLIError before ignored write flags confuse users.
+ *
+ * @throws {CLIError} when --dry-run is used outside install, setup or learn new
+ */
 function validateDryRunFlag(command: Command, values: ParsedArgValues): void {
   const shouldDryRun = parsedFlag(values, "dry-run");
   const commandSupportsDryRun =
@@ -504,6 +544,7 @@ function validateDryRunFlag(command: Command, values: ParsedArgValues): void {
  *
  * @param values - parsed flag map; the three force flags are inspected here
  * @returns nothing; returning means no force flag widens the write beyond the named paths
+ * @throws {CLIError} when an authority flag is used outside install or setup --apply/--dry-run, or --force-user-owned has no --force-path
  */
 function validateAuthorityFlags(
   command: Command,
@@ -536,7 +577,12 @@ function validateAuthorityFlags(
   }
 }
 
-/** Keep recovery storage-only; throws CLIError before dispatch when the user's command or flags conflict. */
+/**
+ * Keep recovery storage-only; throws CLIError before dispatch when the user's command or flags conflict.
+ *
+ * @throws {CLIError} when --migrate-state-only is used outside install, or with --dry-run, a force option, --update-config-version or
+ *   --clean-deprecated
+ */
 function validateStateMigrationFlag(
   command: Command,
   values: ParsedArgValues,
@@ -567,7 +613,12 @@ function validateStateMigrationFlag(
   }
 }
 
-/** Validate deterministic install/setup flags; throws CLIError when flags target the wrong command. */
+/**
+ * Validate deterministic install/setup flags; throws CLIError when flags target the wrong command.
+ *
+ * @throws {CLIError} when an install, dry-run, authority or state-migration flag is attached to a command that does not take it, --migrate-state-only
+ *   is combined with a conflicting flag, or --force-user-owned has no --force-path
+ */
 function validateInstallFlags(command: Command, values: ParsedArgValues): void {
   validateStateMigrationFlag(command, values);
   validateDryRunFlag(command, values);
@@ -603,15 +654,6 @@ function validateInstallFlags(command: Command, values: ParsedArgValues): void {
   }
 }
 
-/** Return the one target-trust choice supplied by the user, if any. */
-function suppliedTargetTrustFlag(values: ParsedArgValues): string | null {
-  // Preserve the operator's explicit trusted-target declaration for the execution boundary.
-  if (parsedFlag(values, "trusted-target")) return "--trusted-target";
-  // Preserve an explicit untrusted-target declaration so later execution checks can apply it.
-  if (parsedFlag(values, "untrusted-target")) return "--untrusted-target";
-  return null;
-}
-
 /** Return whether this route can execute code from the selected target. */
 function routeCanExecuteTarget(
   command: Command,
@@ -634,34 +676,33 @@ function routeCanExecuteTarget(
   );
 }
 
-/** Restrict target-code trust choices to executing routes; throws CLIError for every inert route. */
-function validateTargetTrustFlags(
+/**
+ * Restrict the target-code trust choice to executing routes; throws CLIError for an inert route and for a trusted audit that names no agent.
+ *
+ * @throws {CLIError} when --trusted-target is used on a route that cannot run target code, or on audit without --agent
+ */
+function validateTargetTrustFlag(
   command: Command,
   values: ParsedArgValues,
   qualitySubcommand: QualitySubcommand,
   hookSubcommand: HookSubcommand | null,
 ): void {
-  const suppliedFlag = suppliedTargetTrustFlag(values);
   // Without an explicit trust declaration, leave the route's normal execution checks in control.
-  if (suppliedFlag === null) return;
+  if (!parsedFlag(values, "trusted-target")) return;
 
-  // Trust flags must not imply an execution policy on a route that cannot run target code.
+  // The trust flag must not imply an execution policy on a route that cannot run target code.
   if (
     !routeCanExecuteTarget(command, values, qualitySubcommand, hookSubcommand)
   ) {
     throw new CLIError(
-      `${suppliedFlag} is only valid for audit, setup prompt, quality prompt, or hooks verify.`,
+      "--trusted-target is only valid for audit, setup prompt, quality prompt, or hooks verify.",
       2,
     );
   }
 
   // Trusted audit needs full runtime deny proof for a selected agent.
   // Refuse an omitted agent here so the user's report cannot claim a probe that never ran.
-  if (
-    command === "audit" &&
-    suppliedFlag === "--trusted-target" &&
-    typeof values["agent"] !== "string"
-  ) {
+  if (command === "audit" && typeof values["agent"] !== "string") {
     throw new CLIError(
       "audit --trusted-target requires --agent <id> so the runtime deny check has an agent to execute.",
       2,
@@ -680,6 +721,7 @@ function validateTargetTrustFlags(
  *
  * @param qualitySubcommand - selected quality subcommand
  * @returns nothing; returning means both flags are on routes that honour them
+ * @throws {CLIError} when --mode is used outside quality prompt, history and diff, or --output is given to quality save
  */
 function validateQualityFlags(
   command: Command,
@@ -889,18 +931,8 @@ function validateFlagCombinations(
   values: ParsedArgValues,
   selected: SelectedSubcommands,
 ): void {
-  // Conflicting trust declarations leave no single execution policy for the selected target.
-  if (
-    parsedFlag(values, "trusted-target") &&
-    parsedFlag(values, "untrusted-target")
-  ) {
-    throw new CLIError(
-      "--trusted-target and --untrusted-target cannot be used together.",
-      2,
-    );
-  }
   validateClaimsFlags(command, values, selected.claims);
-  validateTargetTrustFlags(command, values, selected.quality, selected.hooks);
+  validateTargetTrustFlag(command, values, selected.quality, selected.hooks);
   validateCommonFlags(command, values);
   validateInstallFlags(command, values);
   validateQualityFlags(command, values, selected.quality);
@@ -910,7 +942,11 @@ function validateFlagCombinations(
   validatePlansFlags(command, values, selected.plans, selected.plansTimeAction);
 }
 
-/** Parse the events tail limit; throws CLIError for invalid values before clamping to the display cap. */
+/**
+ * Parse the events tail limit; throws CLIError for invalid values before clamping to the display cap.
+ *
+ * @throws {CLIError} when the limit is not a positive integer
+ */
 function parseEventsLimitArg(rawLimit: string | undefined): number {
   // History and list views show the default 20 entries when no limit is requested.
   if (rawLimit === undefined) return 20;
@@ -1218,7 +1254,6 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     checkDrift: parsedFlag(parsedValues, "check-drift"),
     checkContent: parsedFlag(parsedValues, "check-content"),
     isTargetTrusted: parsedFlag(parsedValues, "trusted-target"),
-    isTargetUntrusted: parsedFlag(parsedValues, "untrusted-target"),
     includeAuditDetails: !parsedFlag(parsedValues, "no-audit-details"),
     shouldCheck: parsedFlag(parsedValues, "check"),
     shouldApply: parsedFlag(parsedValues, "apply"),
@@ -1262,8 +1297,10 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
       parsedString(parsedValues, "category"),
       plansPositionals.plansTimeAction,
     ),
+    plansTimeSessionId: parsedString(parsedValues, "session-id"),
     plansTimeFinalize: parsedFlag(parsedValues, "finalize"),
     plansTimeDiscardOpen: parsedFlag(parsedValues, "discard-open"),
+    plansTimeConfirmLongSpan: parsedFlag(parsedValues, "confirm-long-span"),
     ...learnFields,
     recallPaths,
     diagnosticsSubcommand: diagnosticsPositionals.diagnosticsSubcommand,

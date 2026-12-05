@@ -634,6 +634,24 @@ const powerShellDestructiveVerbs = new Set([
     "stop-computer",
     "restart-computer",
 ]);
+/**
+ * Destructive PowerShell names that no POSIX shell defines. On Windows, Codex and Antigravity run their generic shell tool
+ * through PowerShell, so these are refused whatever host the request names; `rm`, `rmdir` and `ri` keep their POSIX meaning.
+ */
+const powerShellOnlyVerbs = new Set([
+    "remove-item",
+    "rd",
+    "del",
+    "erase",
+    "clear-disk",
+    "format-volume",
+    "stop-computer",
+    "restart-computer",
+    "set-executionpolicy",
+]);
+/** Remove-Item aliases POSIX also defines; a recurse parameter, which POSIX `rmdir` and Ruby's `ri` lack, marks the PowerShell form. */
+const powerShellRecursiveAliases = new Set(["ri", "rmdir"]);
+const powerShellRecurseParameter = /[ \t]-r(?:e(?:c(?:u(?:r(?:se?)?)?)?)?)?(?=[ \t:]|$)/iu;
 const powerShellUnsafePolicy = /(?:^|[ \t\n\v\f\r'"])(?:unrestricted|bypass)(?:[ \t\n\v\f\r'"]|$)/u;
 const cmdDestructiveVerbs = new Set(["del", "erase", "rmdir", "rd", "format"]);
 const privilegedPackageChange = /(?:^|[ \t\n\v\f\r;&|])sudo[ \t\n\v\f\r]+(?:apt(?:-get)?|dnf|yum|pacman|brew)[ \t\n\v\f\r]+(?:install|remove|upgrade|update)/u;
@@ -693,10 +711,19 @@ function interpreterEvalReason(context) {
         ? "Interpreter -c/-e with shell-execution primitive, or equivalent PHP -r. Run the destructive operation directly so the hook can review it."
         : null;
 }
-/** Inside a PowerShell or cmd body, refuse the verbs that delete, format or shut down. */
+/** Outside an explicit PowerShell host, a PowerShell-only name or a recursive Remove-Item alias still shows PowerShell text. */
+function isPowerShellOnlyCommand(verb, normalized) {
+    return (powerShellOnlyVerbs.has(verb) ||
+        (powerShellRecursiveAliases.has(verb) &&
+            powerShellRecurseParameter.test(normalized)));
+}
+/** Inside a PowerShell or cmd body, or as PowerShell-only text anywhere else, refuse the verbs that delete, format or shut down. */
 function windowsHostReason(context) {
     const verb = asciiLowerCase(context.verb);
-    if (powerShellHosts.has(context.inlineCommandHost)) {
+    const cmdHost = context.inlineCommandHost === "cmd" ||
+        context.inlineCommandHost === "cmd.exe";
+    if (powerShellHosts.has(context.inlineCommandHost) ||
+        (!cmdHost && isPowerShellOnlyCommand(verb, context.normalized))) {
         const unsafe = powerShellDestructiveVerbs.has(verb) ||
             (verb === "set-executionpolicy" &&
                 powerShellUnsafePolicy.test(asciiLowerCase(context.normalized)));
@@ -704,8 +731,7 @@ function windowsHostReason(context) {
             ? "PowerShell destructive verb. Run manually with explicit confirmation."
             : null;
     }
-    if (context.inlineCommandHost !== "cmd" &&
-        context.inlineCommandHost !== "cmd.exe")
+    if (!cmdHost)
         return null;
     const windowsVerb = verb.replace(/\.exe$/u, "").replace(/\.com$/u, "");
     return cmdDestructiveVerbs.has(windowsVerb)

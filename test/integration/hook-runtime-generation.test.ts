@@ -1,4 +1,9 @@
-/** Real filesystem fixtures protect shipped generation, mirror drift and fail-closed checks. */
+/**
+ * Real filesystem fixtures protect hook runtime generation, mirror drift checks and their fail-closed refusals.
+ *
+ * They cover what a maintainer sees from `node scripts/generate-hook-runtime.mjs --write` or `--check` after editing a hook source.
+ * Generation must never write partial output when a source, mirror or compiler version is wrong.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -18,6 +23,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { generateHookRuntime } from "../../scripts/generate-hook-runtime.mjs";
 
+/** Create a temporary project with only the package metadata generation reads, removed when the test ends. */
 function fixture(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), "goat-hook-generation-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -35,6 +41,7 @@ function fixture(t: TestContext): string {
   return root;
 }
 
+/** Writes one hook source that imports a nested module, plus one hand-maintained workflow hook, into the temporary project. */
 function addSources(root: string): void {
   mkdirSync(join(root, "src/hooks/nested"), { recursive: true });
   writeFileSync(
@@ -52,7 +59,9 @@ function addSources(root: string): void {
   );
 }
 
+// The fixture writes regex literals and constructors into hook source to check that generation stops before writing an invalid hook.
 test("generation rejects shorthand pattern classes but preserves explicit ASCII and literal backslashes", (t) => {
+  // Exercise each shorthand spelling the generator must refuse before it writes either runtime tree.
   for (const pattern of [
     String.raw`/\s+/u`,
     String.raw`/\S/u`,
@@ -75,6 +84,19 @@ test("generation rejects shorthand pattern classes but preserves explicit ASCII 
     assert.equal(existsSync(join(root, "workflow/hooks/main.mjs")), false);
     assert.equal(existsSync(join(root, ".goat-flow/hooks/main.mjs")), false);
   }
+  // A hook author gets the same refusal for a disallowed regex in any `src/hooks` .ts helper as in the .mts entry point.
+  const bundled = fixture(t);
+  addSources(bundled);
+  writeFileSync(
+    join(bundled, "src/hooks/helper.ts"),
+    String.raw`export const pattern = /\s+/u;`,
+  );
+  assert.throws(
+    () => generateHookRuntime(bundled, "--write"),
+    /explicit ASCII classes/u,
+  );
+  assert.equal(existsSync(join(bundled, "workflow/hooks/main.mjs")), false);
+
   const computed = fixture(t);
   addSources(computed);
   writeFileSync(
@@ -105,6 +127,7 @@ test("generation preserves runnable nested modules, source comments, stamps and 
   addSources(root);
   generateHookRuntime(root, "--write");
   generateHookRuntime(root, "--check");
+  // Each installed module must match the bytes used to package that hook.
   for (const name of ["main.mjs", "nested/value.mjs", "shared.mjs"]) {
     const canonical = readFileSync(join(root, "workflow/hooks", name));
     assert.deepEqual(
@@ -131,13 +154,15 @@ test("check refuses byte drift, missing mirrors, version drift and orphan module
   generateHookRuntime(root, "--write");
   const canonical = join(root, "workflow/hooks/nested/value.mjs");
   const mirror = join(root, ".goat-flow/hooks/nested/value.mjs");
+  // Drift in either the distribution or the installed copy must be reported without silently repairing it.
   for (const path of [canonical, mirror]) {
     writeFileSync(path, "stale output\n");
     assert.throws(
       () => generateHookRuntime(root, "--check"),
       /Hook runtime is stale/u,
+      `${path}`,
     );
-    assert.equal(readFileSync(path, "utf8"), "stale output\n");
+    assert.equal(readFileSync(path, "utf8"), "stale output\n", `${path}`);
     generateHookRuntime(root, "--write");
   }
   unlinkSync(mirror);
@@ -160,12 +185,14 @@ test("check refuses byte drift, missing mirrors, version drift and orphan module
   generateHookRuntime(root, "--write");
   const orphan = join(root, ".goat-flow/hooks/orphan.mjs");
   writeFileSync(orphan, "orphan runtime\n");
+  // Both inspection and generation must leave an unrecognized installed module available for review.
   for (const mode of ["--check", "--write"] as const) {
     assert.throws(
       () => generateHookRuntime(root, mode),
       /Orphan installed hook/u,
+      `${mode}`,
     );
-    assert.equal(readFileSync(orphan, "utf8"), "orphan runtime\n");
+    assert.equal(readFileSync(orphan, "utf8"), "orphan runtime\n", `${mode}`);
   }
 });
 
@@ -233,4 +260,26 @@ test("version bump leaves package metadata intact when the hook compiler differs
     versionFiles.map((file) => readFileSync(join(root, file))),
     before,
   );
+});
+
+// The fixture writes a shared CLI module, generates the installed hook and imports its value from the consumer directory.
+test("the installed timing state module can read shared CLI code without the source tree", async (t) => {
+  const root = fixture(t);
+  addSources(root);
+  mkdirSync(join(root, "src/cli"));
+  writeFileSync(
+    join(root, "src/cli/reader.ts"),
+    "export const state = 'paused';",
+  );
+  writeFileSync(
+    join(root, "src/hooks/milestone-timing-state.mts"),
+    'export {state} from "./timing-advice.js";',
+  );
+  writeFileSync(
+    join(root, "src/hooks/timing-advice.ts"),
+    'export {state} from "../cli/reader.js";',
+  );
+  generateHookRuntime(root, "--write");
+  const installed = join(root, ".goat-flow/hooks/milestone-timing-state.mjs");
+  assert.equal((await import(pathToFileURL(installed).href)).state, "paused");
 });

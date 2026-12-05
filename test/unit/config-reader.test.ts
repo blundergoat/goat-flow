@@ -817,8 +817,14 @@ describe("plans check: active cap input and project authority", () => {
       const configPath = join(root, ".goat-flow", "config.yaml");
       const baseline = runPlansCheck(external, "--strict");
       assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
+      const externalReason = "default; no owning project";
+      assert.ok(baseline.stdout.includes(externalReason));
+      const canonicalOutput = baseline.stdout.replace(
+        externalReason,
+        "default; 0 of 3 required eligible project samples",
+      );
       const missingConfig = runPlansCheck(canonical, "--strict");
-      assert.equal(missingConfig.stdout, baseline.stdout);
+      assert.equal(missingConfig.stdout, canonicalOutput);
       assert.equal(missingConfig.stderr, baseline.stderr);
       assert.equal(missingConfig.status, 0);
       for (const yaml of [
@@ -852,7 +858,7 @@ describe("plans check: active cap input and project authority", () => {
         "plans:\n  maxActiveMilestones: 1\n  future-policy: true\n",
       );
       const warning = runPlansCheck(canonical, "--strict");
-      assert.equal(warning.stdout, baseline.stdout);
+      assert.equal(warning.stdout, canonicalOutput);
       assert.equal(warning.stderr, baseline.stderr);
       assert.equal(warning.status, 0);
     } finally {
@@ -906,7 +912,11 @@ describe("plans check: active cap input and project authority", () => {
     }
   });
 
-  /** Writes symlinked operands readable without authority over the apparent project's config; EPERM skips, and any other error throws. */
+  /**
+   * Writes symlinked operands readable without authority over the apparent project's config; EPERM skips, and any other error throws.
+   *
+   * @throws the symlink error for anything but EPERM, which skips the test
+   */
   it("requires physical containment of both the plans root and selected directory", (context) => {
     const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-policy-links-"));
     try {

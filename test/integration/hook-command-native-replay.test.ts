@@ -1,6 +1,8 @@
 /**
- * Replays disposable native registrations with literal input and restricted child processes.
- * These transport fixtures prove saved descriptor identity and provider responses, not policy parsing or live delivery.
+ * Replays disposable native hook registrations with literal input and restricted child processes.
+ *
+ * These transport fixtures prove the saved descriptor and each provider's reply shape, not policy parsing or live delivery.
+ * Run it after changing how a hook command is registered or replayed for any provider.
  */
 import assert from "node:assert/strict";
 import {
@@ -119,17 +121,19 @@ type NativeFixtureAgent = (typeof NATIVE_FIXTURE_AGENTS)[number];
 
 /** Find the exact canonical row inside a fixture's real provider configuration. */
 function nativeFixtureEntry(
-  value: unknown,
+  fixtureNode: unknown,
   agent: NativeFixtureAgent,
   descriptor: AgentHookHandlerDescriptor,
 ): AgentHookJsonObject | undefined {
   if (
-    isAgentHookJsonObject(value) &&
-    entryCarriesHandlerDescriptor(value, agent, descriptor)
+    isAgentHookJsonObject(fixtureNode) &&
+    entryCarriesHandlerDescriptor(fixtureNode, agent, descriptor)
   )
-    return value;
-  if (value === null || typeof value !== "object") return undefined;
-  for (const child of Object.values(value)) {
+    return fixtureNode;
+  // Plain values in the saved settings cannot hold a hook registration.
+  if (fixtureNode === null || typeof fixtureNode !== "object") return undefined;
+  // Search nested groups, because providers keep hook rows inside event and matcher lists.
+  for (const child of Object.values(fixtureNode)) {
     const found = nativeFixtureEntry(child, agent, descriptor);
     if (found) return found;
   }
@@ -316,21 +320,30 @@ describe("managed Node registered policy replay", () => {
       mkdirSync(child);
       const input = denyPayload("native fixture allow '$&| (literal) 🐐");
       const result = runNativePolicyFixture(fixture, input, child);
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stderr, "");
+      assert.equal(result.status, 0, `${agent}: ${result.stderr}`);
+      assert.equal(result.stderr, "", `${agent}`);
       const observed = JSON.parse(readFileSync(fixture.observedPath, "utf8"));
-      assert.equal(observed.input, input);
-      assert.deepEqual(observed.args, ["--root", fixture.projectRoot]);
-      assert.equal(observed.cwd, fixture.projectRoot);
+      assert.equal(observed.input, input, `${agent}`);
+      assert.deepEqual(
+        observed.args,
+        ["--root", fixture.projectRoot],
+        `${agent}`,
+      );
+      assert.equal(observed.cwd, fixture.projectRoot, `${agent}`);
       assert.equal(
         result.events.filter((event) => event.event === "loaded").length,
         agent === "claude" ? 2 : 3,
+        `${agent}`,
       );
       if (agent === "antigravity")
-        assert.equal(JSON.parse(result.stdout).decision, "allow");
+        assert.equal(JSON.parse(result.stdout).decision, "allow", `${agent}`);
       else if (agent === "copilot")
-        assert.equal(JSON.parse(result.stdout).permissionDecision, "allow");
-      else assert.equal(result.stdout, "");
+        assert.equal(
+          JSON.parse(result.stdout).permissionDecision,
+          "allow",
+          `${agent}`,
+        );
+      else assert.equal(result.stdout, "", `${agent}`);
     }
   });
 
@@ -345,17 +358,27 @@ describe("managed Node registered policy replay", () => {
       assert.equal(
         result.status,
         agent === "claude" || agent === "codex" ? 2 : 0,
-        result.stderr,
+        `${agent}: ${result.stderr}`,
       );
       assert.equal(
         result.events.filter((event) => event.event === "loaded").length,
         agent === "claude" ? 2 : 3,
+        `${agent}`,
       );
       if (agent === "antigravity")
-        assert.equal(JSON.parse(result.stdout).decision, "deny");
+        assert.equal(JSON.parse(result.stdout).decision, "deny", `${agent}`);
       else if (agent === "copilot")
-        assert.equal(JSON.parse(result.stdout).permissionDecision, "deny");
-      else assert.match(result.stderr, /BLOCKED: Policy native fixture/u);
+        assert.equal(
+          JSON.parse(result.stdout).permissionDecision,
+          "deny",
+          `${agent}`,
+        );
+      else
+        assert.match(
+          result.stderr,
+          /BLOCKED: Policy native fixture/u,
+          `${agent}`,
+        );
     }
   });
 
@@ -366,7 +389,11 @@ describe("managed Node registered policy replay", () => {
         const fixture = createNativePolicyFixture(agent);
         const missingPath = join(fixture.hooks, missing);
         unlinkSync(missingPath);
-        assert.throws(() => statSync(missingPath), { code: "ENOENT" });
+        assert.throws(
+          () => statSync(missingPath),
+          { code: "ENOENT" },
+          `${agent} ${missing}`,
+        );
         const result = runNativePolicyFixture(
           fixture,
           denyPayload("native fixture allow"),
@@ -374,20 +401,38 @@ describe("managed Node registered policy replay", () => {
         assert.equal(
           result.status,
           agent === "claude" || agent === "codex" ? 2 : 0,
-          result.stderr,
+          `${agent} ${missing}: ${result.stderr}`,
         );
         if (agent === "antigravity")
-          assert.equal(JSON.parse(result.stdout).decision, "deny");
+          assert.equal(
+            JSON.parse(result.stdout).decision,
+            "deny",
+            `${agent} ${missing}`,
+          );
         else if (agent === "copilot")
-          assert.equal(JSON.parse(result.stdout).permissionDecision, "deny");
-        else assert.match(result.stderr, /managed root incomplete/u);
+          assert.equal(
+            JSON.parse(result.stdout).permissionDecision,
+            "deny",
+            `${agent} ${missing}`,
+          );
+        else
+          assert.match(
+            result.stderr,
+            /managed root incomplete/u,
+            `${agent} ${missing}`,
+          );
         assert.equal(
           result.events.filter((event) => event.event === "loaded").length,
           1,
+          `${agent} ${missing}`,
         );
-        assert.throws(() => readFileSync(fixture.observedPath), {
-          code: "ENOENT",
-        });
+        assert.throws(
+          () => readFileSync(fixture.observedPath),
+          {
+            code: "ENOENT",
+          },
+          `${agent} ${missing}`,
+        );
       }
     }
   });

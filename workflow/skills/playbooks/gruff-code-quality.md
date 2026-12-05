@@ -49,7 +49,7 @@ do
   if [ -x "$candidate" ]; then found="$candidate"; break; fi
   if command -v "$candidate" >/dev/null 2>&1; then found="$(command -v "$candidate")"; break; fi
 done
-test -n "$found"
+test -n "$found" || { printf '%s\n' 'Gruff unavailable'; exit 1; }
 "$found" --version
 "$found" --help
 ```
@@ -116,7 +116,7 @@ For large reports:
 3. Group by `ruleId`, file, pillar, and symbol.
 4. Prefer `stableIdentity` for finding diffs; line numbers and `fingerprint` move with edits.
 
-Current ports are converging on `schemaVersion: "gruff.analysis.v2"` and flat findings with `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Verify the installed version; older releases and ports differ.
+Reports carry a `schemaVersion` and flat findings with `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Read `schemaVersion` from the installed analyzer's own output before relying on a field; releases and ports differ.
 
 If JSON is empty or non-JSON, suspect a real diagnostic or config `schemaVersion` failure before assuming the schema changed.
 
@@ -274,7 +274,7 @@ When the project enables goat-flow's `gruff-code-quality` hook, the hook checks 
 | No output | The edit named nothing to analyse (docs, a skipped directory, a file outside the session's project, a project that turned Gruff off), or analysis finished clean | Continue |
 | `ADVISORY` | Analysis finished with findings on the edited lines, the file or the project; or an `analysis-not-applicable` notice for a file that was deleted, renamed without changes, binary or ignored by config | Fix findings your edit caused and report the rest; a notice needs no action |
 | `INCOMPLETE` | Supported source was not fully analysed: a file outside the install that runs the hook (`edited-path-outside-project`), a Git failure, an analyzer timeout, output the hook could not read, or an analyzer that analysed nothing | Do not call the edit checked. Run the analyzer on that file directly, then report the gap |
-| `UNAVAILABLE` | The check could not run: no analyzer config (`analyzer-config-missing`), two configs in one folder, a config the analyzer refused (`analyzer-config-invalid`), no executable, an analyzer failure or protocol mismatch, an unreadable project choice, or a missing `jq` | Fix it when the message names project configuration inside your task; otherwise report it. Do not fetch or install tooling without approval |
+| `UNAVAILABLE` | The check could not run: no analyzer config (`analyzer-config-missing`), two configs in one folder, a config the analyzer refused (`analyzer-config-invalid`), no executable, an analyzer failure or protocol mismatch, or an unreadable project choice | Fix it when the message names project configuration inside your task; otherwise report it. Do not fetch or install tooling without approval |
 
 What decides the result for one edited file:
 

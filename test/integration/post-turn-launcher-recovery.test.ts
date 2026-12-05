@@ -147,8 +147,11 @@ function scanResult(
   };
 }
 
-/** Write one Node fixture for the selected launcher; reference Bash only forwards to it.
- * Side effects: replaces files only inside the caller-owned disposable hook directory.
+/**
+ * Write one Node fixture for the selected launcher; the reference Bash launcher only forwards to it.
+ *
+ * It writes the fixture and creates the hook folder, replacing files only inside the caller-owned disposable hook directory.
+ *
  * @param projectRoot - Disposable project that owns all fixture files.
  * @param scriptBody - Node module body providing the test's scanner behavior.
  */

@@ -456,6 +456,7 @@ export function clampDim(
  *
  * @param socket - the browser connection for this session
  * @param msg - message to deliver; dropped entirely if the user has already disconnected
+ * @returns nothing; a message for a closed socket is dropped
  */
 export function sendMessage(socket: WebSocket, msg: ServerMessage): void {
   if (socket.readyState === 1) {

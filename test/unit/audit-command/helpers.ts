@@ -272,7 +272,13 @@ export function stubAgentFacts(
       lineCount: 100,
       sections: new Map(),
     },
-    settings: { exists: true, valid: true, parsed: {}, hasDenyPatterns: true },
+    // A healthy Claude agent carries the attribution values setup writes, so commit-guidance has nothing to report.
+    settings: {
+      exists: true,
+      valid: true,
+      parsed: { attribution: { commit: "", pr: "", sessionUrl: false } },
+      hasDenyPatterns: true,
+    },
     skills: {
       installedDirs: [],
       found: [
@@ -484,6 +490,7 @@ export function makeCtx(overrides: Partial<AuditContext> = {}): AuditContext {
  *
  * @param init - callback that populates the fresh project
  * @returns the project root and the cleanup function the test must call
+ * @throws the setup function's error, after removing the temporary project
  */
 export async function makeTempProject(
   init: (root: string) => Promise<void>,

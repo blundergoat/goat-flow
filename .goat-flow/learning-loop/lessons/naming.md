@@ -1,6 +1,6 @@
 ---
 category: naming
-last_reviewed: 2026-08-31
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Renaming and naming identifiers under an analyzer - which names are real placeholders, which abbreviations the project accepts, and what a mechanical rename sweep breaks. Running the analyzer itself is [gruff-cleanup.md](gruff-cleanup.md); what a split or rename breaks downstream is [refactor-fallout.md](refactor-fallout.md).
@@ -42,9 +42,9 @@ last_reviewed: 2026-08-31
 
 ## Lesson: Boolean state prefixes differ from domain flags
 
-**Status:** active | **Created:** 2026-05-30
+**Status:** historical | **Created:** 2026-05-30 | **Reason:** gruff-ts 0.6.0 retired `naming.boolean-prefix` and its two allowlist keys, so no config applies this rule now; the principle that a boolean mirroring a JSON field, query parameter or command-line switch keeps that name still applies to any naming pass.
 
-**Prevention:** Use `.gruff-ts.yaml` `acceptedBooleanNames` for exact boundary flags and reserve `booleanPrefixes` for genuine project-wide prefix grammar. Do not use the prefix list to hide exact lowercase flag names because gruff requires an uppercase boundary after a prefix. Evidence anchors: `.gruff-ts.yaml` (search: `acceptedBooleanNames:`), `.gruff-ts.yaml` (search: `booleanPrefixes:`).
+**Prevention:** Keep a boolean that mirrors a persisted JSON field, a query parameter or a command-line switch under the name of the thing it mirrors, and reserve `is`, `has` and `can` prefixes for booleans the code owns. Evidence anchor: `src/cli/server/setup-detect.ts` (search: `instructionsPathScoped`).
 
 **What happened:** During the boolean-prefix pass, gruff reported 156 advisory findings across dashboard state, CLI flags, hook JSON, setup-detect DTOs, and tests. Many were not ambiguous booleans; they mirrored persisted JSON or operator flags such as `show*`, `loading*`, `fresh`, `verbose`, `enabled`, `instructionsPathScoped`, and `customPromptSubmitAttempted`.
 
@@ -76,12 +76,16 @@ Evidence anchor: `test/unit/audit-command/json-contract.test.ts` (search: `has c
 Typecheck, focused tests, and gruff were green, but `npm test` failed because two learning-loop anchors still used the old names.
 `stats --check` exposed the stale anchors; the sweep was incomplete even though the code checks were green.
 
-**Recurrence 2026-08-18:** Comment and identifier rewrites caused the same stale-anchor failure twice in one session.
+**Recurrence 2026-08-18:** A comment and identifier rewrite caused the stale-anchor failure.
 Focused checks were green, but `test/unit/support-bundle.test.ts` failed because its embedded audit runs `stats --check`.
 Keep a cited comment substring or update its learning-loop entry in the same change; do the same for renamed identifiers.
 
-**Recurrence 2026-08-31:** An under-anchored `selection`→`selectedContext` patch matched earlier declarations instead of the new test twice.
-Diff inspection exposed both wrong edits; the correction used the unique test title as its patch anchor and reran the complete file.
+**Recurrence 2026-08-18 (second rewrite):** A later rewrite in the same session caused the same stale-anchor failure again.
+
+**Recurrence 2026-08-31:** An under-anchored `selection`→`selectedContext` patch matched an earlier declaration instead of the new test.
+Diff inspection exposed the wrong edit; the correction used the unique test title as its patch anchor and reran the complete file.
+
+**Recurrence 2026-08-31 (second wrong edit):** The same patch made a second wrong edit against an earlier declaration, which the same diff inspection caught.
 Evidence anchor: `test/unit/learning-loop-context.test.ts` (search: `recomputes task zero-hit after the global byte budget drops the only match`).
 
 **Earlier anchor-drift evidence:**

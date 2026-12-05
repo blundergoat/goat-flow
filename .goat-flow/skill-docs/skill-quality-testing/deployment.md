@@ -3,34 +3,13 @@ goat-flow-reference-version: "1.19.0"
 ---
 # Skill Deployment
 
-The final-gate content: common rationalisations for skipping testing itself, the full deployment checklist, and the STOP rule that prevents batched untested skills from shipping.
+**Select and run proof proportionate to the change before deploying.**
 
 Companion files in this pack:
 - `tdd-iteration.md` - core TDD methodology (load first when authoring any skill)
 - `adversarial-framing.md` - review-class specific patterns
 
 Load this file when finalising any skill before merge.
-
-## Common rationalisations for skipping testing itself
-
-Agents and authors rationalise away proportionate skill testing the same way they rationalise away code testing. Capture these in your own RED phase for new skills:
-
-| Excuse for skipping testing | Reality |
-|------------------------------|---------|
-| "The skill is obviously clear" | Clear to you ≠ clear to other agents. Test it. |
-| "It's just a reference" | References can have gaps, unclear sections. Test retrieval. |
-| "Testing is overkill" | Untested skills have issues. Always. 15 min testing saves hours. |
-| "I'll test if problems emerge" | Problems = agents can't use skill. Test BEFORE deploying. |
-| "Too tedious to test" | Testing is less tedious than debugging bad skill in production. |
-| "I'm confident it's good" | Overconfidence guarantees issues. Test anyway. |
-| "Academic review is enough" | Reading ≠ using. Test application scenarios. |
-| "No time to test" | Deploying untested skill wastes more time fixing it later. |
-
-All of these mean: **select and run proof proportionate to the change before deploying.**
-
-## Skill deployment checklist
-
-For a new skill or a material behavioural change to an existing skill, this checklist is a release gate before merging. Behaviour-neutral typo, link, citation, and formatting corrections use a focused contract proving behaviour stayed unchanged. For already-shipped skills where a later audit finds missing TDD evidence, record the gap as hardening debt and do not claim three-pass pressure evidence until fresh logs satisfy the checklist. Track each applicable item as a todo in your agent's planning tool - don't work from memory.
 
 ## Evidence classification
 
@@ -75,6 +54,10 @@ the skill was authored against, and surface cost or rate-limit budgets before
 fan-out. goat-flow core treats these as authoring guardrails, not generic
 deterministic scorer rules.
 
+## Skill deployment checklist
+
+For a new skill or a material behavioural change to an existing skill, this checklist is a release gate before merging. Behaviour-neutral typo, link, citation, and formatting corrections use a focused contract proving behaviour stayed unchanged. For already-shipped skills where a later audit finds missing TDD evidence, record the gap as hardening debt and do not claim three-pass pressure evidence until fresh logs satisfy the checklist. Track each applicable item as a todo in your agent's planning tool - don't work from memory.
+
 **RED phase - write failing test:**
 - [ ] Create pressure scenarios (3+ combined pressures for discipline skills)
 - [ ] Run scenarios WITHOUT skill - document baseline behaviour verbatim
@@ -83,10 +66,10 @@ deterministic scorer rules.
 
 **GREEN phase - write minimal skill:**
 - [ ] Name describes what you DO or the core insight
-- [ ] Frontmatter has `goat-flow-skill-version: "1.19.0"` and trigger-only `description`
+- [ ] Frontmatter has `goat-flow-skill-version: CURRENT_VERSION` and trigger-only `description`. Replace `CURRENT_VERSION` with the current quoted release value.
 - [ ] `description` is CSO-optimised (Context Search Optimization): "Use when [trigger]", not a workflow summary
 - [ ] Keywords throughout for search (error messages, symptoms, tool names)
-- [ ] Overview states the core principle in 1–2 sentences
+- [ ] `When to Use` states the core principle in 1–2 sentences
 - [ ] Addresses specific baseline failures identified in RED
 - [ ] One excellent example - not multi-language dilution
 - [ ] Run scenarios WITH skill - verify agents now comply
@@ -101,14 +84,14 @@ deterministic scorer rules.
 **Quality checks:**
 - [ ] Small flowchart only if decision non-obvious
 - [ ] Quick-reference table for scanning
-- [ ] "NOT this skill" boundary section listing what routes elsewhere
+- [ ] Boundary names what routes elsewhere: a `NOT this skill` line or a complete `Boundary Commands` triplet
 - [ ] No narrative storytelling ("in session 2025-10-03 we found...")
 - [ ] Supporting files only for executable tools or heavy reference (100+ lines)
 - [ ] Token budget met per the four-tier model: dispatcher ≤600 words, functional skill <2500 words, always-loaded shared content <1500 words per file, progressive reference pack <3000 words per file. Skills or packs that exceed their tier must either shed content or split into a sub-pack.
 
 **Deployment:**
 - [ ] Build the TDD iteration log in memory, pass it through the compatible redactor, then write `.goat-flow/logs/sessions/YYYY-MM-DD-<skill>-tdd.md`
-- [ ] Cross-reference the log filename in the relevant lesson or footgun entry (not in SKILL.md frontmatter - that leaks dev paths to consumer installs)
+- [ ] Summarise the trial outcome (pressures tested, rationalisations closed) in the relevant lesson or footgun entry. Do not cite the log path there or in SKILL.md: logs are gitignored, so the link breaks for other readers and leaks dev paths into consumer installs
 - [ ] Cross-link into sibling SKILL.md files if relevant
 - [ ] Propose a commit message naming which rationalisations were closed and which pressures were tested; the user commits
 

@@ -28,6 +28,7 @@ import {
   withSixSurfacedFindings,
   withTopFiveRisk,
   warningsOf,
+  violationMessages,
   hasCheck,
   hasViolation,
 } from "./review-validate.helpers.js";
@@ -902,15 +903,18 @@ describe("exclusive final review dispositions", () => {
         [],
         `refuters ${state}`,
       );
-      assertDispositionFailure(
-        skipped.replace("confirmed=0", "confirmed=1"),
-        root,
+      assert.match(
+        violationMessages(skipped.replace("confirmed=0", "confirmed=1"), root),
         /zero counts/,
+        `refuters ${state}`,
       );
-      assertDispositionFailure(
-        skipped.replace("model=n/a", "model=test-refuter"),
-        root,
+      assert.match(
+        violationMessages(
+          skipped.replace("model=n/a", "model=test-refuter"),
+          root,
+        ),
         /model=n\/a/,
+        `refuters ${state}`,
       );
     }
     assertDispositionFailure(
@@ -991,10 +995,13 @@ describe("exclusive final review dispositions", () => {
         [],
         flags.join(", "),
       );
-      assertDispositionFailure(
-        withIntegrityFields(report, { Conclusion: "confident" }),
-        root,
+      assert.match(
+        violationMessages(
+          withIntegrityFields(report, { Conclusion: "confident" }),
+          root,
+        ),
         /degradation flags require Conclusion/,
+        flags.join(", "),
       );
     }
   });

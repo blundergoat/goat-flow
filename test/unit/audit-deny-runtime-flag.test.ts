@@ -26,53 +26,58 @@ afterEach(() => {
 });
 
 describe("target execution trust flags", () => {
+  // Each case names the trust state one command line must parse to.
   for (const testCase of [
     {
       name: "defaults to static target inspection",
       args: ["audit", "."],
       trusted: false,
-      untrusted: false,
     },
     {
       name: "accepts the affirmative trusted-target choice",
       // Trusted audit requires a selected agent; see "rejects trusted audit without a selected agent".
       args: ["audit", ".", "--agent", "claude", "--trusted-target"],
       trusted: true,
-      untrusted: false,
-    },
-    {
-      name: "keeps untrusted-target as a static compatibility alias",
-      args: ["audit", ".", "--untrusted-target"],
-      trusted: false,
-      untrusted: true,
     },
   ] as const) {
     it(testCase.name, () => {
       const parsed = parseCLIArgs([...testCase.args]);
       assert.equal(parsed.isTargetTrusted, testCase.trusted);
-      assert.equal(parsed.isTargetUntrusted, testCase.untrusted);
     });
   }
 
-  it("rejects contradictory trusted and untrusted choices as usage error", () => {
-    assert.throws(
-      () =>
-        parseCLIArgs(["audit", ".", "--trusted-target", "--untrusted-target"]),
-      (error: unknown) =>
-        error instanceof CLIError &&
-        error.exitCode === 2 &&
-        /cannot be used together/u.test(error.message),
-    );
+  it("rejects the retired untrusted-target option as unknown", () => {
+    // Static inspection is the default, so the old explicit spelling must fail loudly on every route that once took it.
+    for (const args of [
+      ["audit", ".", "--untrusted-target"],
+      [
+        "hooks",
+        "verify",
+        ".",
+        "--agent",
+        "codex",
+        "--scenario",
+        "deny-hook",
+        "--untrusted-target",
+      ],
+    ]) {
+      assert.throws(
+        () => parseCLIArgs(args),
+        /--untrusted-target/u,
+        args.join(" "),
+      );
+    }
   });
 
   it("rejects trust choices on routes that cannot execute target code", () => {
+    // None of these routes can run target code, so the trust flag must be refused on each.
     for (const args of [
       ["install", ".", "--trusted-target"],
       ["setup", ".", "--apply", "--trusted-target"],
-      ["setup", ".", "--dry-run", "--untrusted-target"],
+      ["setup", ".", "--dry-run", "--trusted-target"],
       ["quality", "history", "--trusted-target"],
       ["hooks", "list", "--trusted-target"],
-      ["status", ".", "--untrusted-target"],
+      ["status", ".", "--trusted-target"],
     ]) {
       assert.throws(
         () => parseCLIArgs(args),
@@ -101,6 +106,7 @@ describe("target execution trust flags", () => {
   });
 
   it("accepts trust choices only on target-executing routes", () => {
+    // Each of these routes can run target code, so the trust flag must parse as trusted.
     for (const args of [
       ["audit", ".", "--agent", "claude", "--trusted-target"],
       ["setup", ".", "--trusted-target"],
@@ -118,7 +124,6 @@ describe("target execution trust flags", () => {
     ]) {
       const parsed = parseCLIArgs(args);
       assert.equal(parsed.isTargetTrusted, true, args.join(" "));
-      assert.equal(parsed.isTargetUntrusted, false, args.join(" "));
     }
   });
 

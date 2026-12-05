@@ -24,7 +24,7 @@ last_reviewed: 2026-09-21
 
 **Why it happens:** The prompt instructs the agent to send its final JSON through the bounded `quality save` command, which owns redaction, validation, filename selection, and the write. If the agent emits JSON inline, skips the command, or lacks permission, nothing persists, and the gitignored target directory gives no git-side hint.
 
-**Evidence:** `src/cli/prompt/compose-quality-contract.ts` (search: `Persist through the bounded saver`) requires the saver and forbids a raw fallback, and the same file (search: `Wrote quality report to`) requires a confirmation line naming the file; `src/cli/quality/quality-command.ts` (search: `handleQualitySaveSubcommand`) owns the write; `src/cli/quality/history-render.ts` (search: `No saved quality history`) reads only files on disk. **Recurrence 2026-08-28:** the deny hook refused a 17,065-byte quoted `quality save` command with `BLOCKED: Policy deny-dangerous: Command exceeds 16KB` while a 15,065-byte control passed, because a 60-field placeholder never exercised a thorough report's real command shape. `test/fixtures/hooks-bash/.goat-flow/hooks/deny-dangerous/guard-runtime.sh` (search: `large_quality_save_heredoc_is_bounded_data`) now admits the prompt's quoted data transport while keeping the ordinary ceiling, and `test/unit/quality-report-contract.test.ts` (search: `sends a thorough report block through the actual deny hook`) pushes a block over 16KB through the hook. The boundary rule is in `.goat-flow/learning-loop/patterns/refactoring.md` (search: `Put prompt side effects on the CLI side`).
+**Evidence:** `src/cli/prompt/compose-quality-contract.ts` (search: `Persist through the bounded saver`) requires the saver and forbids a raw fallback, and the same file (search: `Wrote quality report to`) requires a confirmation line naming the file; `src/cli/quality/quality-command.ts` (search: `handleQualitySaveSubcommand`) owns the write; `src/cli/quality/history-render.ts` (search: `No saved quality history`) reads only files on disk. **Recurrence 2026-08-28:** the deny hook refused a 17,065-byte quoted `quality save` command with `BLOCKED: Policy deny-dangerous: Command exceeds 16KB` while a 15,065-byte control passed, because a 60-field placeholder never exercised a thorough report's real command shape. `src/hooks/policy-heredoc.mts` (search: `largeQualitySaveHeredocIsBoundedData`) now admits the prompt's quoted data transport while keeping the ordinary ceiling, and `test/unit/quality-report-contract.test.ts` (search: `sends a thorough report block through the actual deny hook`) pushes a block over 16KB through the hook. The boundary rule is in `.goat-flow/learning-loop/patterns/refactoring.md` (search: `Put prompt side effects on the CLI side`).
 
 ---
 
@@ -63,7 +63,9 @@ last_reviewed: 2026-09-21
 - **Recurrence 2026-08-03:** release verification ran bare `goat-flow index` in the v1.15.0 checkout while PATH resolved v1.14.0 and rewrote every index with the older implementation.
 - **Recurrence 2026-08-06:** a pre-release quality assessment called the v1.14.0 PATH binary versus v1.15.0 source a persistent defect although every repository-owned declaration agreed on v1.15.0; the calibration anchor above followed.
 - **Recurrence 2026-08-16:** global `goat-flow v1.15.1` classified locally patched v1.15.1 hook bytes as `installed-version-mismatch`, so `hooks verify` returned `hook-not-installed` while `hooks list` proved the registration; the source verifier passed both configured Stop scenarios.
-- **Recurrence 2026-08-24 (and 2026-08-23):** three milestone closeouts ran bare `goat-flow index` after PATH and source both reported v1.16.0. Uncommitted formatter changes made the bytes differ, source `stats --check` marked all four indexes stale, and one run added blank-summary whitespace caught by `git diff --check`; regenerating with the source entry restored `"status": "pass"`.
+- **Recurrence 2026-08-23:** a milestone closeout ran bare `goat-flow index` after PATH and source both reported v1.16.0, and the global CLI rewrote all four indexes with the older format.
+- **Recurrence 2026-08-23 (second closeout):** a second closeout that day ran the same bare command with the same stale result.
+- **Recurrence 2026-08-24:** a third closeout ran it again after PATH and source both reported v1.16.0. Uncommitted formatter changes made the bytes differ, source `stats --check` marked all four indexes stale, and one run added blank-summary whitespace caught by `git diff --check`; regenerating with the source entry restored `"status": "pass"`.
 
 ## Footgun: A permission mode reused as a feature trigger fires on every session that shares the mode
 
@@ -104,14 +106,3 @@ last_reviewed: 2026-09-21
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: `quality diff` reports a finding "resolved" when the next report merely omits it
-
-**Status:** resolved | **Created:** 2026-07-31 | **Resolved:** 2026-08-15 | **Evidence:** ACTUAL_MEASURED
-**hallucination-risk:** high
-
-**Resolution:** The bucket no longer claims a fix. `src/cli/quality/history.ts` (search: `absent: QualityDiffFindingRow[]`) renames the field and documents that absence is not proof, `src/cli/quality/history-diff.ts` (search: `Absent findings existed before`) computes it under that name, and `src/cli/quality/history-render.ts` (search: `Absent from newer report`) prints an inline caveat beside the rows. The set-difference limitation is unchanged; the claim is fixed. `test/unit/quality-diff-delta-tag.test.ts` (search: `quality diff absent-bucket honesty`) asserts the caveat appears with rows and no bare `Resolved (` section returns.
-
-**Original symptoms:** `goat-flow quality diff <from>:<to>` showed `resolved: 2` on 2026-07-31 while the cited files still held the exact defects: `content_quality:goat-flow-logs-sessions-2026-04-18-skill-quality-tests-md:14` still had `## Pressure test results (7/7)` at line 14, and the other id named content already rejected as a false positive. Ids embed a line number, so an unfixed defect drops out when the next run omits it and a shifted defect returns as `new`; assessments are LM-generated and non-exhaustive, so omission is the common case.
-
-**Prevention retained:** Never close a remediation milestone on a `resolved` count; re-read each cited anchor and record per-finding artifact checks instead. Check `audit_status` and `prior_report_id` on both reports first, because a report generated without prior-report context carries `prior_report_id: null` and every prior finding reads as resolved; see `.goat-flow/learning-loop/lessons/browser-evidence.md` (search: `Reproducing a server route means reusing its inputs`).

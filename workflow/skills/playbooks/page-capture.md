@@ -13,7 +13,7 @@ Batch page capture requires Playwright. Playwright is a browser automation libra
 
 **Tier 1 - Playwright MCP** (best: native tool calls, no script needed)
 
-Check if these tools are callable: `browser_navigate`, `browser_screenshot`, `browser_snapshot`, `browser_evaluate`, `browser_resize`, `browser_wait_for`, `browser_console_messages`, `browser_network_requests`. If available, use them directly - the per-page loop in Step 2 maps to these tool calls.
+Check if these tools are callable: `browser_navigate`, `browser_take_screenshot`, `browser_snapshot`, `browser_evaluate`, `browser_resize`, `browser_wait_for`, `browser_console_messages`, `browser_network_requests`. Tool names differ between server versions; match a missing name by its job before treating this tier as unavailable. If available, use them directly - the per-page loop in Step 2 maps to these tool calls.
 
 **Tier 2 - Project-local Playwright** (good: carries project config, fixtures, and browser version expectations)
 
@@ -53,8 +53,8 @@ Only use browser-use for batch capture if no Playwright path (MCP, Node, or Pyth
 
 Choose the branch shown by `browser-use --help`:
 
-- **Current CLI 3.0:** use stdin Python with `new_tab(url)`, `wait_for_load()`, `page_info()`, and `capture_screenshot()`. Clear `drain_events()` before navigation, then count `Runtime.exceptionThrown` plus `Runtime.consoleAPICalled` events whose `params.type` is `error`; record the count without copying message bodies.
-- **Legacy CLI 0.12:** use `browser-use open`, `browser-use state`, and `browser-use screenshot` only when help lists those subcommands. This branch cannot capture console errors; record `Console errors: not captured (Legacy CLI 0.12)` and the reduced evidence quality.
+- **Python-stdin harness:** use stdin Python with `new_tab(url)`, `wait_for_load()`, `page_info()`, and `capture_screenshot()`. Clear `drain_events()` before navigation, then count `Runtime.exceptionThrown` plus `Runtime.consoleAPICalled` events whose `params.type` is `error`; record the count without copying message bodies.
+- **Legacy commands:** use `browser-use open`, `browser-use state`, and `browser-use screenshot` only when help lists those subcommands. This branch cannot capture console errors; record `Console errors: not captured (legacy commands)` and the reduced evidence quality.
 - **Unknown shape:** do not guess. Use manual fallback or ask how to proceed.
 
 **Tier 5 - Manual fallback** (last resort: human provides evidence)
@@ -95,7 +95,9 @@ with sync_playwright() as p:
     errors = []
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
-    page.goto(url)
+    response = page.goto(url)
+    if response is not None and 400 <= response.status < 600:
+        raise RuntimeError(f"HTTP {response.status}")
     page.wait_for_selector(".expected-element", timeout=10000)
     page.screenshot(path="screenshots/slug.png", full_page=True)
     title = page.title()
@@ -104,13 +106,15 @@ with sync_playwright() as p:
     browser.close()
 ```
 
+In the per-page loop, catch the HTTP error, record the status in the failed page record, and continue to the next URL. Follow Step 2 for the failure capture.
+
 Adapt to the project's needs (SPA navigation, framework wait conditions, auth flows). The evidence requirements are the same regardless of implementation: consistent viewport, navigate each page, wait for a content anchor, screenshot, collect console error count, write one MD record per page, write an index, verify screenshots exist on disk.
 
 **Storage state by tier:**
 - Tier 1 (MCP): context-level configuration, tool-dependent
 - Tier 2 (Node): `browser.newContext({ storageState: "path/to/state.json" })`
 - Tier 3 (Python): `browser.new_context(storage_state="path/to/state.json")`
-- Tier 4 (browser-use): Current CLI 3.0 uses the approved local Chrome/CDP session and has no local profile-selection flag; Legacy CLI 0.12 may use `browser-use --profile <name>` only when help lists it and the user approves access to that profile
+- Tier 4 (browser-use): the Python-stdin harness uses the approved local Chrome/CDP session and has no local profile-selection flag; legacy commands may use `browser-use --profile <name>` only when help lists it and the user approves access to that profile
 
 ## Project Reference Pattern
 
@@ -132,7 +136,7 @@ A project reference typically covers:
 A goat-flow skill loading this `page-capture.md` reference should also:
 
 1. Detect and load any project reference at the conventional path
-2. Run the standard footgun grep against `.goat-flow/learning-loop/footguns/` for the target area before capture begins
+2. Run the INDEX-first learning-loop search from `skill-preamble.md` for the target area before capture begins
 
 ## Capture Workflow
 
@@ -143,8 +147,8 @@ Confirm before proceeding. Ask only what's missing.
 1. **Page list** - explicit URLs, manifest path, or a diff to derive from
 2. **Auth** - required? If yes: storage state path, login flow, or none
 3. **Viewport** - default `1280x800` desktop unless stated; `390x844` for mobile checks
-4. **Output dir** - always `.goat-flow/logs/sessions/<date>-<label>/` (gitignored, local-only). Screenshots go in a `screenshots/` subdirectory. **NEVER write captures to the project root, `captures/`, or any tracked directory.** Page captures are session artifacts, not committed project files
-5. **Project reference** - does one exist at `.goat-flow/learning-loop/patterns/<project>-playwright.md`? Read it now if so. Also run the footgun grep for the target area against `.goat-flow/learning-loop/footguns/` per `skill-preamble.md`
+4. **Output dir** - keep records and the index in `<output_dir>`, normally `.goat-flow/logs/sessions/<date>-<label>/` (gitignored, local-only). Use `<output_dir>/screenshots/` as `<screenshot_dir>`. When goat-qa names a plan, use the Screenshot Evidence path under the plan's gitignored `evidence/` folder. **NEVER write captures to the project root, `captures/`, or any tracked directory.** Page captures are session artifacts, not committed project files
+5. **Project reference** - read `.goat-flow/learning-loop/patterns/<project>-playwright.md` if it exists, then run the INDEX-first search above
 6. **Playwright tier** - run the availability check; record which tier will be used
 
 If any answer is unclear, ask. Do not guess URLs or auth flow.
@@ -168,7 +172,7 @@ For each URL:
   - Network idle polling (fallback)
   - Fixed time delay (last resort; mark capture's load as INFERRED)
 3. **Apply project reference fixes** - hide debug toolbars, dismiss banners, wait for app-specific JS init, anything documented in the project reference
-4. **Screenshot** - full page, save to `<output_dir>/screenshots/<slug>.png`. Slug is derived from the URL path (strip query params and fragments; use param values only if two URLs share the same path). Collisions get a numeric suffix. On a failed load, make one best-effort capture after recording the failure reason; if capture is impossible, record `screenshot: not captured (<reason>)`
+4. **Screenshot** - full page, save to `<screenshot_dir>/<slug>.png`. For a plan capture, use the filename and directory from the goat-qa Screenshot Evidence rules. Slug is derived from the URL path (strip query params and fragments; use param values only if two URLs share the same path). Collisions get a numeric suffix. On a failed load, make one best-effort capture after recording the failure reason; if capture is impossible, record `screenshot: not captured (<reason>)`
 5. **Capture metadata** - URL, page title, viewport, UTC ISO 8601 timestamp, console error count (count only, do not paste contents). If the integration tier cannot capture console errors, note `not captured (<tier>)` instead of omitting the field
 6. **Write MD record** to `<output_dir>/<slug>.md` using the output format below
 
@@ -234,7 +238,7 @@ One MD file per page:
 **Load verification:** text / selector / network-idle / time (INFERRED)
 **Console errors:** <count>
 
-**Screenshot:** [<page title>](./screenshots/<slug>.png) / not captured (<reason>)
+**Screenshot:** [<page title>](<relative-path-from-output-dir-to-screenshot>) / not captured (<reason>)
 
 ## Notes
 
@@ -247,7 +251,7 @@ One MD file per page:
 
 ## Discipline
 
-- **Output location:** all capture artifacts (MD records, screenshots, index) MUST go inside `.goat-flow/logs/sessions/<date>-<label>/`. Never create a `captures/`, `screenshots/`, or any other directory at the project root. Page captures are gitignored session artifacts.
+- **Output location:** all capture artifacts (MD records, screenshots, index) MUST go inside `.goat-flow/logs/sessions/<date>-<label>/`, except screenshots a goat-qa run saves under a named plan's `evidence/` folder; the session records and index then link to them. Never create a `captures/`, `screenshots/`, or any other directory at the project root. Page captures are gitignored session artifacts.
 - **Artifact routing:** build each narrative MD record and index in memory, then send it through the version-compatible redactor from `.goat-flow/skill-docs/skill-preamble.md`; only the redactor destination becomes durable. Keep raw console/network machine diagnostics in a fresh bounded temporary file only long enough to extract sanitized fields. Screenshots are binary evidence: review them for sensitive content before moving them from a temporary path; do not claim a prose redactor reviewed pixels.
 - Screenshot evidence is OBSERVED. Any post-capture interpretation in the Notes section is INFERRED unless mapped to a `file + semantic anchor` or repeatable reproduction.
 - Failures are recorded, never skipped. A run that captured 8 of 10 pages with 2 failures is more honest than a run that silently dropped 2.
@@ -264,7 +268,7 @@ One MD file per page:
 
 ## Fallback When No Playwright Path Is Available
 
-If none of the Playwright tiers (MCP, Python, Node) are available, capture equivalent evidence manually:
+If tiers 1–3 are unavailable, check tier 4 (`browser-use`) and ask for approval to use it. If tier 4 is unavailable or declined, capture equivalent evidence manually:
 
 - Manual screenshot via OS or browser DevTools
 - Page title and headings via DevTools Console copy

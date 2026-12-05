@@ -10,6 +10,11 @@
  *    rate on goat-flow's docs: label usage and direct-object verbs).
  */
 import { describe, it } from "node:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { computeContent } from "../../src/cli/audit/audit-content.js";
 import assert from "node:assert/strict";
 import {
   runContentQualityChecks,
@@ -527,84 +532,51 @@ describe("semantic anchor path boundaries", () => {
     assert.equal(evaluations[2]?.status, "stale");
     assert.equal(evaluations[2]?.reason, "missing-needle");
   });
-});
 
-describe("scanContentQuality: legacy execution loop", () => {
-  it("flags 'READ → CLASSIFY → SCOPE → ACT → VERIFY → LOG' as WARNING", () => {
-    const findings = scanContentQuality(
-      "AGENTS.md",
-      "## Default Execution Loop: READ → CLASSIFY → SCOPE → ACT → VERIFY → LOG",
-    );
-    const legacy = findings.find(
-      (f) => f.rule === "legacy-execution-loop-classify",
-    );
-    assertExists(legacy, "expected legacy-execution-loop-classify finding");
-    assert.equal(legacy.severity, "warning");
-    assert.match(legacy.message, /v1\.2 loop is four steps/);
-  });
+  // RED 2026-11-30: a group holding several needles was skipped whole, and a file-shaped needle inside it became the
+  // target of the next search group in the sentence.
+  it("checks every needle in a multi-needle search group", () => {
+    const fs = stubFS({
+      exists: () => true,
+      readFile: (path) =>
+        path === "src/present.ts"
+          ? "export const firstSymbol = true;\nexport const laterSymbol = true;\n"
+          : "unrelated file content",
+    });
 
-  it("flags 'VERIFY → LOG' alone as WARNING even without CLASSIFY context", () => {
-    const findings = scanContentQuality(
-      "AGENTS.md",
-      "Close the loop at VERIFY → LOG.",
+    const evaluations = evaluateSearchAnchors(
+      fs,
+      [
+        "`src/present.ts` (search: `firstSymbol`, `retiredSymbol`), (search: `laterSymbol`).",
+        '(`src/present.ts`, search: `firstSymbol`, "retired quoted symbol")',
+        "`src/present.ts` (search: `firstSymbol`, `config.json`), (search: `laterSymbol`).",
+      ].join("\n"),
     );
-    const legacy = findings.find(
-      (f) => f.rule === "legacy-execution-loop-trailing-log",
-    );
-    assertExists(legacy, "expected legacy-execution-loop-trailing-log finding");
-    assert.equal(legacy.severity, "warning");
-  });
 
-  it("flags ASCII arrows 'READ -> CLASSIFY -> SCOPE'", () => {
-    const findings = scanContentQuality(
-      "AGENTS.md",
-      "## Default Execution Loop: READ -> CLASSIFY -> SCOPE -> ACT -> VERIFY -> LOG",
-    );
-    assert.ok(
-      findings.some((f) => f.rule === "legacy-execution-loop-classify"),
-      "ASCII -> arrow variant should still trigger detection",
-    );
-  });
-
-  it("does NOT flag the v1.2 four-step loop", () => {
-    const findings = scanContentQuality(
-      "CLAUDE.md",
-      "## Execution Loop: READ → SCOPE → ACT → VERIFY",
-    );
-    assert.equal(
-      findings.filter((f) => f.rule.startsWith("legacy-execution-loop")).length,
-      0,
-      "four-step loop must not trigger the legacy-loop detectors",
-    );
-  });
-
-  it("does NOT flag historical prose mentioning CLASSIFY without arrow sequence", () => {
-    const findings = scanContentQuality(
-      ".goat-flow/learning-loop/lessons/execution-loop.md",
-      "The pre-v1.2 loop included a CLASSIFY step that was absorbed into SCOPE.",
-      "restricted",
-    );
-    assert.equal(
-      findings.filter((f) => f.rule === "legacy-execution-loop-classify")
-        .length,
-      0,
-      "prose-only mention of CLASSIFY without the arrow sequence must not fire",
-    );
-  });
-
-  it("does not flag inside a fenced code block", () => {
-    const text = [
-      "Real prose.",
-      "```",
-      "READ → CLASSIFY → SCOPE → ACT → VERIFY → LOG",
-      "```",
-      "End.",
-    ].join("\n");
-    const findings = scanContentQuality("AGENTS.md", text);
-    assert.equal(
-      findings.filter((f) => f.rule.startsWith("legacy-execution-loop")).length,
-      0,
-      "fenced-code-block guard must keep the detector silent",
+    assert.deepEqual(
+      evaluations.map(({ filePath, needle, status }) => ({
+        filePath,
+        needle,
+        status,
+      })),
+      [
+        { filePath: "src/present.ts", needle: "firstSymbol", status: "valid" },
+        {
+          filePath: "src/present.ts",
+          needle: "retiredSymbol",
+          status: "stale",
+        },
+        { filePath: "src/present.ts", needle: "laterSymbol", status: "valid" },
+        { filePath: "src/present.ts", needle: "firstSymbol", status: "valid" },
+        {
+          filePath: "src/present.ts",
+          needle: "retired quoted symbol",
+          status: "stale",
+        },
+        { filePath: "src/present.ts", needle: "firstSymbol", status: "valid" },
+        { filePath: "src/present.ts", needle: "config.json", status: "stale" },
+        { filePath: "src/present.ts", needle: "laterSymbol", status: "valid" },
+      ],
     );
   });
 });
@@ -1127,5 +1099,70 @@ describe("runContentQualityChecks: target discovery", () => {
       ),
       "decision index metadata must stay inside content-quality coverage",
     );
+  });
+});
+
+describe("additional Markdown scope", () => {
+  const listed = "docs/visible.md";
+  const ignored = "ignored/hidden.md";
+  const planReadme = ".goat-flow/plans/README.md";
+  const scratchReadme = ".goat-flow/scratchpad/README.md";
+  const notWalked = "outside/candidate.md";
+  const excluded = ".goat-flow/plans/draft.md";
+  const target = "src/current.ts";
+  const pointer = "`src/current.ts` (search: `retiredSymbol`).";
+
+  // The fixture includes both glob-discovered files and separately discovered README anchors.
+  const files = new Map([
+    [listed, pointer],
+    [ignored, pointer],
+    [planReadme, pointer],
+    [scratchReadme, pointer],
+    [notWalked, pointer],
+    [excluded, pointer],
+    [target, "export const currentSymbol = true;"],
+  ]);
+  const fs = stubFS({
+    exists: (path) => files.has(path),
+    glob: (pattern) =>
+      pattern === "**/*.md" ? [listed, ignored, excluded] : [],
+    readFile: (path) => files.get(path) ?? null,
+  });
+  const ctx = makeCtx({ fs });
+
+  it("intersects Git visibility with the additional sweep, including its README anchors", () => {
+    const report = runContentQualityChecks(
+      ctx,
+      new Set([listed, planReadme, notWalked, excluded]),
+    );
+    assert.deepEqual(
+      report.findings.map((f) => f.path),
+      [planReadme, listed],
+    );
+    assert.equal(runContentQualityChecks(ctx, new Set()).filesScanned, 0);
+  });
+
+  it("retains walked files and maintained READMEs when no Git inventory applies", () => {
+    const report = runContentQualityChecks(ctx);
+    assert.deepEqual(
+      report.findings.map((f) => f.path),
+      [planReadme, scratchReadme, listed, ignored],
+    );
+  });
+
+  it("reports the fallback and retains findings when Git cannot list a repository", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "goat-content-index-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync("git", ["init", "-q", root]);
+    // A damaged disposable index leaves root discovery intact but makes ls-files fail.
+    writeFileSync(join(root, ".git", "index"), "unreadable index");
+    const report = computeContent(
+      makeCtx({
+        projectPath: root,
+        fs: { ...fs, exists: (path) => path === ".git" || fs.exists(path) },
+      }),
+    );
+    assert.match(report.coverage.limitation, /Git.*folder walk/iu);
+    assert.ok(report.findings.some((finding) => finding.path === ignored));
   });
 });

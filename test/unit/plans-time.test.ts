@@ -1,7 +1,8 @@
 /**
- * Verifies prospective milestone timing from safe path resolution through
- * receipt persistence, final Actual derivation, and non-authoritative events.
- * Authors' Start, Stop, Status, finalize, and discard journeys run against real files.
+ * Check milestone timing the way a plan owner uses it: Start, Stop, Status, finalize and discard, run against real files.
+ *
+ * The cases cover safe path resolution, the receipt saved inside the milestone, and the Actual line written beside the estimate.
+ * They also check that the diagnostic events recorded beside a receipt never decide a timing outcome.
  */
 import { describe, it } from "node:test";
 import type { TestContext } from "node:test";
@@ -114,7 +115,11 @@ function timingStamp(epochSeconds: number): string {
   return `${new Date(epochSeconds * 1000).toISOString().replace(/\.\d{3}Z$/u, "Z")} / ${epochSeconds}`;
 }
 
-/** Create a symlink, or skip only when the host forbids unprivileged links; it swallows that platform failure into a skip rather than a red test. */
+/**
+ * Create a symlink, or skip only when the host forbids unprivileged links; it swallows that platform failure into a skip rather than a red test.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
+ */
 function symlinkOrSkip(
   testContext: TestContext,
   target: string,
@@ -145,6 +150,7 @@ describe("plans time", () => {
     try {
       const plan = join(root, ".goat-flow", "plans", "parallel");
       mkdirSync(plan, { recursive: true });
+      // One milestone per lane, so each can hold its own running clock.
       for (const name of [
         "M17-shared-baseline.md",
         "M18-go-precision.md",
@@ -235,6 +241,47 @@ describe("plans time", () => {
     assert.equal(stop.plansTimeAction, "stop");
     assert.equal(stop.plansTimeFinalize, true);
     assert.equal(status.plansTimeAction, "status");
+    assert.equal(
+      parseCLIArgs([
+        "plans",
+        "time",
+        "stop",
+        milestonePath,
+        "--confirm-long-span",
+      ]).plansTimeConfirmLongSpan,
+      true,
+    );
+    // The flag only means something on stop, so every other command that carries it is rejected with a pointer to stop.
+    for (const args of [
+      ["plans", "time", "status", milestonePath, "--confirm-long-span"],
+      [
+        "plans",
+        "time",
+        "start",
+        milestonePath,
+        "--category",
+        "proof",
+        "--confirm-long-span",
+      ],
+      ["plans", "check", ".", "--confirm-long-span"],
+    ]) {
+      assert.throws(
+        () => parseCLIArgs(args),
+        /--confirm-long-span is only valid for plans time stop/u,
+      );
+    }
+    assert.throws(
+      () =>
+        parseCLIArgs([
+          "plans",
+          "time",
+          "stop",
+          milestonePath,
+          "--confirm-long-span",
+          "--discard-open",
+        ]),
+      /--confirm-long-span and --discard-open cannot be combined/u,
+    );
     assert.throws(
       () =>
         parseCLIArgs([
@@ -313,6 +360,10 @@ describe("plans time", () => {
       rewriteTimingFixtureStatus(milestonePath, "human-verification-pending");
       applyPlanTimeTransition(milestonePath, { action: "stop" }, 161);
       rewriteTimingFixtureStatus(milestonePath, "testing-gate");
+      assert.match(
+        runPlans("check", planPath).stdout,
+        /timing: .*clock paused\. Before the next authorized task read/u,
+      );
       applyPlanTimeTransition(
         milestonePath,
         { action: "start", category: "proof" },
@@ -334,6 +385,13 @@ describe("plans time", () => {
         minutes: { product: 1, proof: 1, other: 0 },
       });
       assert.match(content, /\*\*Receipt state:\*\* finalized/u);
+      assert.match(
+        content,
+        /\*\*Budget comparison:\*\* 2m recorded \/ 2m estimated/u,
+      );
+      const readableStatus = runPlans("time", "status", milestonePath);
+      assert.equal(readableStatus.status, 0, readableStatus.stderr);
+      assert.match(readableStatus.stdout, /2m recorded \/ 2m estimated/u);
       assert.match(
         content,
         /\*\*Recorded seconds:\*\* 120 total \(61 product \/ 59 proof \/ 0 other\)/u,
@@ -384,6 +442,128 @@ describe("plans time", () => {
     }
   });
 
+  /** Fixture purpose: an owner's note that the clock missed work must survive finalize and a later resume.
+   * Filesystem side effects: writes and rewrites one temporary milestone. */
+  it("keeps an owner's timing gap across finalization and resumed work", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-gap-"));
+    try {
+      const { milestonePath, planPath } = writeTimingFixture(temporaryRoot);
+      assert.match(
+        runPlans("check", planPath).stdout,
+        /timing: .*clock missing\. Before the next authorized task read/u,
+      );
+      const ownerGapLine =
+        "Actual: unavailable: intake happened before starting the clock";
+      writeFileSync(
+        milestonePath,
+        readFileSync(milestonePath, "utf8").replace(
+          "## Scope",
+          ownerGapLine + "\n\n## Scope",
+        ),
+      );
+      // Two rounds: a first start and finalize, then a resume and second finalize, as after requested changes.
+      for (const startEpochSeconds of [100, 200]) {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "product" },
+          startEpochSeconds,
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          startEpochSeconds + 60,
+        );
+        const savedMilestone = readFileSync(milestonePath, "utf8");
+        assert.ok(savedMilestone.includes(ownerGapLine), savedMilestone);
+        assert.doesNotMatch(savedMilestone, /Actual:\*\* measured:/u);
+        assert.doesNotMatch(runPlans("check", planPath).stdout, /^timing: /mu);
+      }
+      assert.match(
+        readFileSync(milestonePath, "utf8"),
+        /2m recorded \/ 2m estimated/u,
+      );
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
+  /** Fixture purpose: an owner's figure in minutes must survive the same transitions as an unavailable gap.
+   * Filesystem side effects: writes and rewrites one temporary milestone. */
+  it("keeps an owner's retrospective figure across finalization and resumed work", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-figure-"));
+    try {
+      const { milestonePath } = writeTimingFixture(temporaryRoot);
+      const ownerFigureLine =
+        "Actual: retrospective: ~2 min agent-time (1 product / 1 proof / 0 other) - intake happened before starting the clock";
+      writeFileSync(
+        milestonePath,
+        readFileSync(milestonePath, "utf8").replace(
+          "## Scope",
+          ownerFigureLine + "\n\n## Scope",
+        ),
+      );
+      // Two rounds: a first start and finalize, then a resume and second finalize, as after requested changes.
+      for (const startEpochSeconds of [100, 200]) {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "product" },
+          startEpochSeconds,
+        );
+        // A resume must not reset the owner's figure to the empty placeholder.
+        assert.ok(
+          readFileSync(milestonePath, "utf8").includes(ownerFigureLine),
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          startEpochSeconds + 60,
+        );
+        const savedMilestone = readFileSync(milestonePath, "utf8");
+        assert.ok(savedMilestone.includes(ownerFigureLine), savedMilestone);
+        assert.doesNotMatch(savedMilestone, /Actual:\*\* measured:/u);
+      }
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
+  /** Fixture purpose: the same figure must survive when it sits after the estimate on one line, the older inline position.
+   * Filesystem side effects: writes and rewrites one temporary milestone. */
+  it("keeps an owner's inline retrospective figure without adding a second Actual", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-inline-"));
+    try {
+      const { milestonePath } = writeTimingFixture(temporaryRoot);
+      const ownerInlineFigure =
+        " | Actual: retrospective: ~2 min agent-time (1 product / 1 proof / 0 other) - intake happened before starting the clock";
+      writeFileSync(
+        milestonePath,
+        readFileSync(milestonePath, "utf8").replace(
+          /^(Effort estimate:.*)$/mu,
+          (estimateLine) => estimateLine + ownerInlineFigure,
+        ),
+      );
+      // Two rounds: a first start and finalize, then a resume and second finalize, as after requested changes.
+      for (const startEpochSeconds of [100, 200]) {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "product" },
+          startEpochSeconds,
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          startEpochSeconds + 60,
+        );
+        const savedMilestone = readFileSync(milestonePath, "utf8");
+        assert.ok(savedMilestone.includes(ownerInlineFigure), savedMilestone);
+        // A second Actual line beside the inline one would make the plan check reject the milestone.
+        assert.doesNotMatch(savedMilestone, /^(?:\*\*Actual:\*\*|Actual:)/mu);
+      }
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
   /** Fixture purpose: restarting after earlier work must allocate a fresh receipt row.
    * Filesystem side effects: writes and rewrites one temporary paused milestone. */
   it("allocates a new segment after the highest existing suffix", () => {
@@ -425,7 +605,7 @@ describe("plans time", () => {
    * Filesystem side effects: writes one temporary finalized milestone and a malformed row. */
   it("rejects timing table rows with extra cells", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
-    const { milestonePath } = writeTimingFixture(temporaryRoot);
+    const { milestonePath, planPath } = writeTimingFixture(temporaryRoot);
 
     try {
       applyPlanTimeTransition(
@@ -453,6 +633,10 @@ describe("plans time", () => {
         /timing receipt table row must contain exactly 6 cells/iu,
       );
       assert.equal(readFileSync(milestonePath, "utf-8"), receiptWithExtraCell);
+      assert.match(
+        runPlans("check", planPath).stdout,
+        /~2 min \(invalid timing receipt\).*measured claim failed validation/u,
+      );
     } finally {
       rmSync(temporaryRoot, { recursive: true, force: true });
     }
@@ -583,6 +767,92 @@ describe("plans time", () => {
     }
   });
 
+  /** Writes an open receipt three hours in the past and checks that a refused close leaves it byte-identical. */
+  it("requires a recovery choice for stale stops and stale finalization", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
+    const { milestonePath } = writeTimingFixture(temporaryRoot);
+    try {
+      const start = Math.floor(Date.now() / 1000) - 3 * 60 * 60;
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "start", category: "proof" },
+        start,
+      );
+      const before = readFileSync(milestonePath);
+      // A plain stop and a finalize are both refused until the owner confirms or discards the three-hour span.
+      for (const flags of [[], ["--finalize"]]) {
+        const refused = runPlans("time", "stop", milestonePath, ...flags);
+        assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+        assert.match(refused.stderr, /--confirm-long-span/u);
+        assert.match(refused.stderr, /--discard-open/u);
+        assert.deepEqual(readFileSync(milestonePath), before);
+      }
+      const confirmed = runPlans(
+        "time",
+        "stop",
+        milestonePath,
+        "--finalize",
+        "--confirm-long-span",
+      );
+      assert.equal(confirmed.status, 0, confirmed.stdout + confirmed.stderr);
+      const receipt = applyPlanTimeTransition(milestonePath, {
+        action: "status",
+      }).receipt;
+      assert.equal(receipt.state, "finalized");
+      assert.ok(receipt.summary && receipt.summary.totalSeconds >= 3 * 60 * 60);
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
+  /** Writes and closes two receipt spans with injected timestamps to verify the boundary and stale discard. */
+  it("closes exactly two hours and discards an older open span without timing it", () => {
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
+    const { milestonePath } = writeTimingFixture(temporaryRoot);
+    try {
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "start", category: "proof" },
+        100,
+      );
+      const paused = applyPlanTimeTransition(
+        milestonePath,
+        { action: "stop" },
+        7300,
+      );
+      assert.equal(paused.receipt.segments[0]?.seconds, 7200);
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "start", category: "proof" },
+        7300,
+      );
+      const before = readFileSync(milestonePath);
+      assert.throws(
+        () => applyPlanTimeTransition(milestonePath, { action: "stop" }, 14501),
+        /--confirm-long-span/u,
+      );
+      assert.throws(
+        () =>
+          applyPlanTimeTransition(
+            milestonePath,
+            { action: "stop", confirmLongSpan: true, discardOpen: true },
+            14501,
+          ),
+        /--confirm-long-span and --discard-open cannot be combined/u,
+      );
+      assert.deepEqual(readFileSync(milestonePath), before);
+      const discarded = applyPlanTimeTransition(
+        milestonePath,
+        { action: "stop", discardOpen: true },
+        14501,
+      );
+      assert.equal(discarded.receipt.state, "incomplete");
+      assert.equal(discarded.receipt.segments[1]?.seconds, null);
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
   it("rejects clock reversal and leaves the open span unchanged", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
     const { milestonePath } = writeTimingFixture(temporaryRoot);
@@ -673,11 +943,10 @@ describe("plans time", () => {
   });
 
   /*
-   * Covers the intersection a stuck operator actually hits: writes a span the
-   * clock reversed under, then discards it. The clock-reversal error tells the
-   * operator to discard, so the discard has to work under the exact condition
-   * that raises it. Testing reversal and discard on separate spans passes while
-   * their intersection - the only path out - stays broken.
+   * Covers the one way out for a stuck operator: the case writes a span the clock reversed under, then discards it.
+   *
+   * The clock-reversal error tells the operator to discard, so discard has to work under the exact condition that raises the error.
+   * Testing reversal and discard on separate spans passes while their intersection, the only path out, stays broken.
    */
   it("lets discard-open recover a span the clock reversed under", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
@@ -777,6 +1046,7 @@ describe("plans time", () => {
     const linkedVersion = join(projectRoot, ".goat-flow", "plans", "1.15.0");
 
     try {
+      // On a host that forbids unprivileged symlinks, the helper has already marked this case skipped.
       if (!symlinkOrSkip(testContext, outsideVersion, linkedVersion)) return;
       assert.throws(
         () =>

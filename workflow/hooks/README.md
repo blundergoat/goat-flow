@@ -12,6 +12,7 @@ Copyable hook scripts and agent-config templates for the GOAT Flow enforcement l
 | `deny-dangerous.mjs` | PreToolUse | Default on | Blocks destructive shell commands and direct secret-path access |
 | `deny-git-mutations.mjs` | PreToolUse | Default on | Blocks Git commits, publication, remote lock changes, destructive Git operations, and GitHub writes; permits GitHub reads and issue/PR comments |
 | `policy-*.mjs`, `deny-dangerous/` | Shared policy runtime | Required with either policy hook | `policy-*.mjs` parse and evaluate commands; the `deny-dangerous/` modules hold the policy rules, and `corpus.json` backs both self-tests |
+| `milestone-timing.mjs` | PreToolUse | Default off | Reminds an explicitly bound Codex or Claude session to start a missing or paused milestone clock before its first eligible work tool |
 | `gruff-code-quality.mjs` | PostToolUse | Optional | Checks each edited source file with its nearest package config and returns attributable line, symbol, file, and project findings through a bounded provider result |
 | `post-turn-safety.mjs` | Stop | Default for supported Stop agents | Scans changed text content for built-in safety hazards such as obvious secrets, private keys, credential assignments, and merge conflict markers |
 
@@ -27,21 +28,23 @@ GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `den
 | Permission deny list | `.claude/settings.json` deny patterns | Filesystem permission profile in `.codex/config.toml`; command denies in the policy hooks | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed |
 | Config format | JSON | TOML + JSON | JSON | JSON |
 
+The packaged timing reminder delivered a selected milestone filename in Codex CLI 0.173.0 (`codex exec`) and Claude Code 2.1.333 (`claude -p`) on WSL2. Both hosts read the allowed fixture, honored a separate pre-tool denial and completed the turn.
+
 ### Windows and WSL delivery captures
 
 Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
 
-The 2026-11-22 captures verified Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts for the current hook runtime. Those registry entries report `scenario-unverified` until `goat-flow hooks verify` passes for the project. A later Windows file-tool path fix changed the policy evaluator, so that day's PreToolUse captures are historical and the policy entries report `provider-capture-stale`, as do all Codex CLI entries. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
+The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher and policy configuration reader made those captures historical. The Stop scanner also changed. The affected registry entries report `provider-capture-stale`, as do the policy hooks and all Codex CLI entries. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
 
 | Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
 |---|---|---|---|---|---|
-| Claude Code | Windows | 2.1.330, interactive/manual | C1 stale | C2 verified | C3 verified |
+| Claude Code | Windows | 2.1.330, interactive/manual | C1 stale | C2 stale | C3 stale |
 | Codex CLI | Windows | 0.168.0 (historical C5/C6), exec/JSON | C4 incomplete | C5 incomplete | C6 incomplete |
-| Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 verified | No delivery claim |
+| Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 stale | No delivery claim |
 | Antigravity | Windows | 1.4.8, interactive/Request Review | C9 stale | No delivery claim | No delivery claim |
-| Claude Code | WSL | 2.1.330, interactive/manual | C10 stale | C11 verified | C12 verified |
+| Claude Code | WSL | 2.1.330, interactive/manual | C10 stale | C11 stale | C12 stale |
 | Codex CLI | WSL | 0.169.0, exec/JSON | C13 stale | C14 stale | C15 stale |
-| Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 verified | No delivery claim |
+| Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
 | Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
 
 A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.

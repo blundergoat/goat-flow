@@ -97,8 +97,8 @@ describe("host-specific hook provider captures", () => {
       );
       const receipt = row.capture ?? row.historicalCapture;
       if (!receipt) continue;
-      assert.match(receipt.artifactSha256, /^[a-f0-9]{64}$/u);
-      assert.match(receipt.approvalPacketSha256, /^[a-f0-9]{64}$/u);
+      assert.match(receipt.artifactSha256, /^[a-f0-9]{64}$/u, row.caseId);
+      assert.match(receipt.approvalPacketSha256, /^[a-f0-9]{64}$/u, row.caseId);
       // Rows share one map, so dropping a key would silently stop every row from noticing a change to that file.
       assert.equal(
         Object.keys(receipt.runtimeSha256).length,
@@ -155,46 +155,49 @@ describe("host-specific hook provider captures", () => {
         assert.equal(
           currentHookProviderSupportGate(evidence),
           currentHookProviderSupportGate({ ...evidence, hostCaptures: [] }),
+          `${hook.id} ${provider}`,
         );
         for (const row of evidence.hostCaptures ?? []) {
-          assert.equal(row.provider, provider);
+          const label = `${hook.id} ${provider} ${row.caseId}`;
+          assert.equal(row.provider, provider, label);
           assert.equal(
             row.providerEventName.toLowerCase(),
             hook.event.toLowerCase(),
+            label,
           );
-          if (row.capture) {
-            for (const file of hook.scriptFiles)
-              assert.ok(file in row.capture.runtimeSha256, file);
-          }
+          // A row without a current capture records no runtime hashes, so it has no files to check.
+          const runtime = row.capture?.runtimeSha256;
+          const unhashedFiles = runtime
+            ? hook.scriptFiles.filter((file) => !(file in runtime))
+            : [];
+          assert.deepEqual(unhashedFiles, [], label);
         }
       }
     }
-    // Policy hooks and all Codex hooks need fresh captures. The other Gruff and Stop hooks have current captures and still need local verification.
-    const CURRENT_CAPTURE = ["verified", "scenario-unverified"] as const;
     const STALE_CAPTURE = ["incomplete", "provider-capture-stale"] as const;
     const expectedHookEvidence = [
       ["copilot", "deny-dangerous", "C7", STALE_CAPTURE],
       ["copilot", "deny-git-mutations", "C7", STALE_CAPTURE],
-      ["copilot", "gruff-code-quality", "C8", CURRENT_CAPTURE],
+      ["copilot", "gruff-code-quality", "C8", STALE_CAPTURE],
       ["claude", "deny-dangerous", "C1", STALE_CAPTURE],
       ["claude", "deny-git-mutations", "C1", STALE_CAPTURE],
-      ["claude", "gruff-code-quality", "C2", CURRENT_CAPTURE],
-      ["claude", "post-turn-safety", "C3", CURRENT_CAPTURE],
+      ["claude", "gruff-code-quality", "C2", STALE_CAPTURE],
+      ["claude", "post-turn-safety", "C3", STALE_CAPTURE],
       ["codex", "deny-dangerous", "C4", STALE_CAPTURE],
       ["codex", "deny-git-mutations", "C4", STALE_CAPTURE],
       ["codex", "gruff-code-quality", "C5", STALE_CAPTURE],
       ["codex", "post-turn-safety", "C6", STALE_CAPTURE],
       ["claude", "deny-dangerous", "C10", STALE_CAPTURE],
       ["claude", "deny-git-mutations", "C10", STALE_CAPTURE],
-      ["claude", "gruff-code-quality", "C11", CURRENT_CAPTURE],
-      ["claude", "post-turn-safety", "C12", CURRENT_CAPTURE],
+      ["claude", "gruff-code-quality", "C11", STALE_CAPTURE],
+      ["claude", "post-turn-safety", "C12", STALE_CAPTURE],
       ["codex", "deny-dangerous", "C13", STALE_CAPTURE],
       ["codex", "deny-git-mutations", "C13", STALE_CAPTURE],
       ["codex", "gruff-code-quality", "C14", STALE_CAPTURE],
       ["codex", "post-turn-safety", "C15", STALE_CAPTURE],
       ["copilot", "deny-dangerous", "C16", STALE_CAPTURE],
       ["copilot", "deny-git-mutations", "C16", STALE_CAPTURE],
-      ["copilot", "gruff-code-quality", "C17", CURRENT_CAPTURE],
+      ["copilot", "gruff-code-quality", "C17", STALE_CAPTURE],
       ["antigravity", "deny-dangerous", "C9", STALE_CAPTURE],
       ["antigravity", "deny-git-mutations", "C9", STALE_CAPTURE],
       ["antigravity", "deny-dangerous", "C18", STALE_CAPTURE],
@@ -256,8 +259,8 @@ describe("host-specific hook provider captures", () => {
   it("keeps renewed Stop versions separate from earlier event captures", () => {
     // A Stop result must stay tied to its own event, even when the same agent also ran a policy hook.
     for (const [caseId, provider, host, version, verification] of [
-      ["C3", "claude", "windows", "2.1.330", "verified"],
-      ["C12", "claude", "wsl", "2.1.330", "verified"],
+      ["C3", "claude", "windows", "2.1.330", "incomplete"],
+      ["C12", "claude", "wsl", "2.1.330", "incomplete"],
       ["C15", "codex", "wsl", "0.169.0", "incomplete"],
     ] as const) {
       const stop = getHookSpec("post-turn-safety")?.providerEvidence?.[
@@ -281,7 +284,7 @@ describe("host-specific hook provider captures", () => {
     }
   });
 
-  it("retains verified host observations and reports incomplete PreToolUse and Codex captures", () => {
+  it("retains historical delivery receipts for stale provider captures", () => {
     // The evaluator changed after these captures. Keep the original receipts so prior delivery stays traceable while users see a stale warning.
     for (const [provider, host, caseId, providerVersion] of [
       ["claude", "windows", "C1", "2.1.330"],
@@ -315,17 +318,22 @@ describe("host-specific hook provider captures", () => {
     assert.equal(wslCodex.caseId, "C13");
     assert.equal(wslCodex.verification, "incomplete");
     assert.equal(wslCodex.historicalCapture?.providerVersion, "0.169.0");
-    // The reviewed Gruff and Stop captures outside Codex still match the runtime their hooks load.
-    const verifiedRows = HOOK_PROVIDER_HOST_EVIDENCE.filter(
-      (row) => row.verification === "verified",
-    );
-    assert.deepEqual(
-      verifiedRows.map((row) => row.caseId),
-      ["C2", "C3", "C8", "C11", "C12", "C17"],
-    );
-    // A verified observation uses one current receipt so the caller has a single record to cite.
-    for (const row of verifiedRows)
-      assert.equal(row.historicalCapture, undefined, row.caseId);
+    // Gruff and Stop keep the delivered observations and the runtime pin from those sessions.
+    const currentLauncherHash = runtimeFileHash("hook-launch-runtime.mjs");
+    for (const caseId of ["C2", "C3", "C8", "C11", "C12", "C17"]) {
+      const row = HOOK_PROVIDER_HOST_EVIDENCE.find(
+        (capture) => capture.caseId === caseId,
+      );
+      assert.equal(row?.verification, "incomplete", caseId);
+      const receipt = row?.historicalCapture;
+      assert.ok(receipt, caseId);
+      assert.equal(receipt.resultDelivery, "delivered", caseId);
+      assert.notEqual(
+        receipt.runtimeSha256["hook-launch-runtime.mjs"],
+        currentLauncherHash,
+        caseId + ": keep the launcher hash from the capture",
+      );
+    }
     // Both hosts need fresh captures before users can verify Codex delivery. Keep the earlier WSL receipts for comparison.
     const codexRows = HOOK_PROVIDER_HOST_EVIDENCE.filter(
       (row) => row.provider === "codex",

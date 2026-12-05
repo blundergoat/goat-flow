@@ -18,6 +18,7 @@ import { writeOutput } from "./cli-output.js";
 import type { ParsedCLI } from "./cli-types.js";
 import {
   countAgentWorkUnits,
+  sumFixedProofMinutes,
   isNumericActual,
   validateForecastBasis,
   type PlanEffortNumericActual,
@@ -35,24 +36,22 @@ import {
   type PlanTimingSummary,
 } from "./plans-time.js";
 import {
+  renderAdvisedRates,
+  selectProjectRatePool,
   renderCalibrationSummary,
-  renderForecastHistorySummary,
   renderActivePlanSummary,
   renderReadinessSummary,
   renderMilestoneLine,
+  renderTimingAdvice,
   renderPlanSummary,
 } from "./plans-check-summary.js";
+import { readProjectRateHistory } from "./plans-check-project-history.js";
+import { hasInvalidReceipt } from "./plans-budget.js";
 import {
   collectPlanStructureAdvisories,
   collectPlanStructureErrors,
   VALID_STATUSES,
 } from "./plans-check-structure.js";
-import {
-  forecastAllocation,
-  issuedPlanForecast,
-} from "./plans-forecast-context.js";
-import { discoverPlanForecastHistory } from "./plans-forecast-history.js";
-import { renderForecastModelSummary } from "./plans-forecast-model.js";
 
 /** Effort categories in the order their split mismatch errors are reported. */
 const CATEGORIES = ["product", "proof", "other"] as const;
@@ -141,8 +140,6 @@ function isValidationWarning(
   if (warning.startsWith("forecast range not parseable")) return true;
   // An unreadable basis hides the work-unit count and provenance behind the headline.
   if (warning.startsWith("forecast basis not parseable")) return true;
-  // Invalid opt-in metadata must be repaired before the author can rely on a contextual forecast.
-  if (warning.startsWith("forecast context:")) return true;
   // Default mode leaves newer structural rules advisory for archived plans.
   if (!isStrict) return false;
   return isStrictValidationWarning(warning, isReceiptClaimed, isReceiptActive);
@@ -189,9 +186,9 @@ function categoryMinutes(
 /**
  * Check each split category against the minutes the milestone counts, adding one error per category that disagrees.
  *
- * A saved original forecast or `--strict` needs an exact match; a default-mode plan fails only when its task estimates exceed a category.
+ * `--strict` needs an exact match; a default-mode plan fails only when its task estimates exceed a category.
  *
- * @param record - milestone whose estimated tasks, proof and admin work, or saved original forecast items, supply the counted minutes
+ * @param record - milestone whose estimated tasks, proof and admin work supply the counted minutes
  * @param split - product/proof/other minutes the author wrote on the Effort line
  * @param isStrict - whether the author passed `--strict`
  * @returns `counted work` or `task estimates` mismatch errors; empty when every category reconciles
@@ -202,17 +199,12 @@ function collectCategoryErrors(
   isStrict: boolean,
 ): string[] {
   const errors: string[] = [];
-  const issuedForecast = issuedPlanForecast(record);
-  // With a saved original forecast, the split is checked against its items, so a later remaining-work revision cannot move the headline.
-  const countedWork = issuedForecast
-    ? forecastAllocation(issuedForecast)
-    : record.workEstimateTotals;
   // Each category receives its own diagnostic so the user can repair every mismatch in one pass.
   for (const category of CATEGORIES) {
     const taskMinutes = categoryMinutes(record.taskEstimateTotals, category);
-    const countedMinutes = categoryMinutes(countedWork, category);
-    // A saved original forecast must match in every run; without one, `--strict` compares the split with every task, proof and admin estimate.
-    if (isStrict || issuedForecast) {
+    const countedMinutes = categoryMinutes(record.workEstimateTotals, category);
+    // Strict validation reconciles each category with all task, proof and admin estimates.
+    if (isStrict) {
       // A mismatch means the authored split does not describe all work visible in the milestone.
       if (countedMinutes !== split[category]) {
         errors.push(
@@ -304,27 +296,32 @@ function collectForecastRangeErrors(record: PlanExportRecord): string[] {
 /**
  * Check that the optional `Forecast basis:` line agrees with the milestone's counted work items and the `Forecast range:` it derives.
  *
- * @param record - milestone with an optional `Forecast basis:` line; without one, its plain estimate gets no basis errors
+ * @param record - milestone with a basis or checklist rows that require one
  * @returns source-labelled errors; empty means the basis is absent or fully reconciled
  */
 function collectForecastBasisErrors(record: PlanExportRecord): string[] {
   const forecastBasis = record.effort?.forecastBasis;
-  // Plans without the opt-in field keep their existing estimate contract and receive no error.
-  if (!forecastBasis) return [];
-  // A saved original forecast fixes the work-item count; otherwise count today's tasks, proof items and admin estimate, if one exists.
-  const countedAgentWorkUnits =
-    issuedPlanForecast(record)?.items.length ??
-    countAgentWorkUnits([
-      ...record.tasks,
-      ...record.testingGateItems,
-      ...record.midProofItems,
-      record.planAdminEstimate ?? {},
-    ]);
+  const fixedProofMinutes = sumFixedProofMinutes([
+    ...record.testingGateItems,
+    ...record.midProofItems,
+  ]);
+  if (!forecastBasis) {
+    return fixedProofMinutes > 0
+      ? [`${record.sourceFile}: fixed proof requires a Forecast basis`]
+      : [];
+  }
+  const countedAgentWorkUnits = countAgentWorkUnits([
+    ...record.tasks,
+    ...record.testingGateItems,
+    ...record.midProofItems,
+    record.planAdminEstimate ?? {},
+  ]);
   // Prefix each shared validation message with the milestone the user needs to edit.
   return validateForecastBasis(
     forecastBasis,
     record.effort?.forecastRange,
     countedAgentWorkUnits,
+    fixedProofMinutes,
   ).map((forecastProblem) => `${record.sourceFile}: ${forecastProblem}`);
 }
 
@@ -840,7 +837,7 @@ function collectMilestoneErrors(
         `${record.sourceFile}: strict mode requires an Effort estimate with a product/proof/other split`,
       );
     }
-    return errors;
+    return [...errors, ...collectForecastBasisErrors(record)];
   }
 
   errors.push(...collectSplitErrors(record, isStrict));
@@ -884,7 +881,7 @@ function assertCheckUsage(options: ParsedCLI): void {
  * Build the `plans check` report for one plan folder: load its milestones, validate them and render every report line.
  *
  * Exit code 1 means at least one `error:` line; an off-target product/proof/other mix or a default-mode plan with no estimates never fails.
- * Milestone text is redacted before validation, and history entries are redacted when their advice lines are rendered.
+ * Milestone text is redacted before validation.
  * Nothing is printed and no process state changes, so tests can call it in-process.
  *
  * @param options - parsed plan path plus global flags
@@ -897,8 +894,10 @@ export function runPlansCheckReport(options: ParsedCLI): {
 } {
   // e.g. the user finished writing milestones and ran `goat-flow plans check .goat-flow/plans/<active>`.
   assertCheckUsage(options);
+  const adviceCutoffEpoch = Date.now() / 1000;
+  const projectRoot = canonicalPlanProjectRoot(options.projectPath);
   const { maxActiveMilestones: maxActive, forecastBandQuantiles } =
-    resolvePlanPolicy(options);
+    resolvePlanPolicy(options, projectRoot);
 
   let records: PlanExportRecord[];
   try {
@@ -906,28 +905,34 @@ export function runPlansCheckReport(options: ParsedCLI): {
       redactPlanExportRecord,
     );
   } catch (error) {
-    // Example: the user pointed at an archived plan folder that no longer holds M*.md files.
-    if (isPlansExportInputError(error)) {
-      throw new CLIError(error.message, 2);
-    }
+    if (isPlansExportInputError(error)) throw new CLIError(error.message, 2);
     throw error;
   }
 
-  const errors = records.flatMap((record) =>
-    collectMilestoneErrors(record, options.plansStrict),
+  const { errors, unstarted } = validatePlanRecords(
+    records,
+    options.plansStrict,
+    maxActive,
   );
   const structureAdvisories = collectPlanStructureAdvisories(
     records,
     options.plansStrict,
   );
-  // Strict mode also checks ordering and dependencies across the whole selected plan.
-  if (options.plansStrict) {
-    errors.push(...collectPlanStructureErrors(records, maxActive));
-  }
 
   // Milestones with estimates become report rows; legacy ones contribute nothing.
+  const invalidMeasured = new Set(
+    records
+      .filter(
+        (record) =>
+          record.effort?.actual?.state === "measured" &&
+          !hasReconciledTiming(record),
+      )
+      .map((record) => record.sourceFile),
+  );
   const milestoneLines = records
-    .map(renderMilestoneLine)
+    .map((record) =>
+      renderMilestoneLine(record, invalidMeasured.has(record.sourceFile)),
+    )
     .filter((line): line is string => line !== null);
   const planSummary = renderPlanSummary(records);
   // Readiness follows the active rows so the author reads what is running, then what can start next, before the totals.
@@ -937,15 +942,22 @@ export function runPlansCheckReport(options: ParsedCLI): {
     ...renderReadinessSummary(records, maxActive),
     ...planSummary,
   ];
+  if (!errors.length) reportLines.push(...renderTimingAdvice(records));
 
   // Calibration only means something next to a mix summary, so it follows the same gate.
   if (planSummary.length > 0) {
     reportLines.push(
-      ...renderCalibrationSummary(records, forecastBandQuantiles),
+      ...renderCalibrationSummary(
+        records,
+        forecastBandQuantiles,
+        invalidMeasured,
+      ),
     );
   }
-
-  reportLines.push(...renderProjectHistory(records, options.projectPath));
+  const pool = projectRatePoolAt(projectRoot, adviceCutoffEpoch);
+  reportLines.push(
+    ...renderAdvisedRates(pool, forecastBandQuantiles, unstarted),
+  );
 
   // No effort rows and no errors means the user selected a legacy plan, even when prose advice follows.
   if (
@@ -989,35 +1001,6 @@ function handlePlansCheckCommand(options: ParsedCLI): void {
 }
 
 /**
- * Add forecast history and model advice from the project's other plans when a milestone opts in with `Forecast method: contextual-v1`.
- * Problems in other plans stay advice and never add `error:` lines or change this plan's totals.
- *
- * @param records - milestones in the selected plan; if none opts in, no history lines are printed
- * @param selectedPath - plan folder the author passed, used to find the owning project and its other plans
- * @returns history and model advice lines; always empty when no milestone opts in
- */
-function renderProjectHistory(
-  records: PlanExportRecord[],
-  selectedPath: string,
-): string[] {
-  // A plan with no `contextual-v1` milestone gets no history lines and no search of other plans.
-  if (
-    !records.some(
-      (record) => record.forecastContext?.method === "contextual-v1",
-    )
-  )
-    return [];
-  const history = discoverPlanForecastHistory(
-    canonicalPlanProjectRoot(selectedPath),
-    selectedPath,
-  );
-  return [
-    ...renderForecastHistorySummary(records, history),
-    ...renderForecastModelSummary(records, history),
-  ];
-}
-
-/**
  * Report whether a resolved path is a root folder or sits inside it, comparing whole path parts so `plans-old` never counts as inside `plans`.
  *
  * @param root - real path of the containing folder
@@ -1034,7 +1017,7 @@ function isWithinPlanRoot(root: string, selectedPath: string): boolean {
 }
 
 /**
- * Find the project that owns the selected plan folder, so its `.goat-flow/config.yaml` and other plans can inform this check.
+ * Find the project that owns the selected plan folder, so its `.goat-flow/config.yaml` can supply the configured cap and forecast percentiles.
  *
  * The folder must really sit under that project's `.goat-flow/plans/` once symlinks resolve; anything else returns null and defaults apply.
  * A path that cannot be resolved also returns null, and the plan loader then reports it as unreadable.
@@ -1056,7 +1039,7 @@ function canonicalPlanProjectRoot(planPath: string): string | null {
     // A symlink that leads the plans folder or the plan outside the project means no owner is trusted, so defaults apply.
     return isWithinPlanRoot(realProject, realPlans) &&
       isWithinPlanRoot(realPlans, realSelected)
-      ? projectRoot
+      ? realProject
       : null;
   } catch {
     // Example: a typo in the plan folder name makes realpath fail, so defaults apply and the plan loader then reports the bad path.
@@ -1065,14 +1048,74 @@ function canonicalPlanProjectRoot(planPath: string): string | null {
 }
 
 /**
+ * Select the owning project's usable measurements at the instant advice is requested.
+ * @param projectRoot - verified owner of the selected plan, or null for an external path
+ * @param cutoffEpoch - exclusive Unix timestamp in seconds
+ * @returns the selected samples and the number eligible before applying the pool limit
+ */
+export function projectRatePoolAt(
+  projectRoot: string | null,
+  cutoffEpoch: number,
+): ReturnType<typeof selectProjectRatePool> | null {
+  if (projectRoot === null) return null;
+  const records =
+    readProjectRateHistory(projectRoot).filter(hasReconciledTiming);
+  return selectProjectRatePool(records, cutoffEpoch);
+}
+
+/** Collect normal check errors and identify unstarted forecasts with unambiguous inputs for a planning comparison. */
+function validatePlanRecords(
+  records: PlanExportRecord[],
+  strict: boolean,
+  maxActive: number,
+) {
+  const errors: string[] = [];
+  const unstarted: PlanExportRecord[] = [];
+  for (const record of records) {
+    const problems = collectMilestoneErrors(record, strict);
+    errors.push(...problems);
+    if (
+      record.status.trim().toLowerCase() === "not-started" &&
+      !problems.length &&
+      !record.warnings.some((w) =>
+        /estimate|forecast|multiple Status|multiple Actual|timing receipt/iu.test(
+          w,
+        ),
+      )
+    ) {
+      unstarted.push(record);
+    }
+  }
+  if (strict) errors.push(...collectPlanStructureErrors(records, maxActive));
+  return { errors, unstarted };
+}
+
+/** Local accuracy and future rate advice both require an unambiguous measured receipt. */
+function hasReconciledTiming(record: PlanExportRecord): boolean {
+  return (
+    collectActualErrors(record).length === 0 &&
+    !hasInvalidReceipt(record.warnings) &&
+    !record.warnings.some((warning) =>
+      /multiple (Status|Actual|Forecast basis|Effort estimate) values/iu.test(
+        warning,
+      ),
+    )
+  );
+}
+
+/**
  * Choose this run's active-milestone cap and forecast band: the author's flags first, then the owning project's config, then built-in defaults.
  * Example: `plans check --max-active 2` overrides the cap in the project config for that run only.
  *
  * @param options - the author's flags; a null `plansMaxActive` or `plansBandQuantiles` means that flag was not passed
+ * @param projectRoot - resolved owner shared with the advice reader, or null outside a project
  * @returns the cap used by `active:`, `ready:` and strict structure checks, and the band used by calibration advice
  * @throws CLIError with exit 2 and the config path when canonical config cannot be read or validated
  */
-function resolvePlanPolicy(options: ParsedCLI): {
+function resolvePlanPolicy(
+  options: ParsedCLI,
+  projectRoot: string | null,
+): {
   maxActiveMilestones: number;
   forecastBandQuantiles: ForecastBandQuantiles;
 } {
@@ -1084,7 +1127,6 @@ function resolvePlanPolicy(options: ParsedCLI): {
   // Fully explicit policy can run even when the project's config cannot be trusted.
   if (options.plansMaxActive !== null && options.plansBandQuantiles !== null)
     return defaults;
-  const projectRoot = canonicalPlanProjectRoot(options.projectPath);
   // Without a trusted owning project, the user's explicit flags and built-in defaults remain authoritative.
   if (projectRoot === null) return defaults;
   const policy = readPlanPolicy(projectRoot);

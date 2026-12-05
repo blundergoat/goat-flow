@@ -42,6 +42,7 @@ const FOCUSED_ASSESSMENT_SCOPE_LABELS: Record<FocusedQualityMode, string> = {
  * Use before mode-specific instructions so CLI and dashboard users receive the same safety and evidence contract.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts the Rules section at the beginning
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendRules(lines: string[]): void {
   lines.push("## Rules");
@@ -83,8 +84,13 @@ export function appendRules(lines: string[]): void {
  * Use after Rules to explain the local artifacts, advisory plan pointer, task state, lean config, and audit boundaries users may encounter.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts these notes at the beginning
+ * @param skillInvocation - formats a bare skill name for the selected agent
+ * @returns nothing; the section is appended to `lines`
  */
-export function appendDesignNotes(lines: string[]): void {
+export function appendDesignNotes(
+  lines: string[],
+  skillInvocation: (name: string) => string,
+): void {
   lines.push(
     "**Design notes** (do NOT flag these as findings - they are intentional):",
   );
@@ -92,7 +98,7 @@ export function appendDesignNotes(lines: string[]): void {
     '- Session logs (`.goat-flow/logs/sessions/*.md`), critique snapshots (`.goat-flow/logs/critiques/*.md`), scratchpad notes, and task/milestone files (`.goat-flow/plans/`, scoped by the `.goat-flow/plans/.active` marker - see ADR-017) are **intentionally gitignored**. They are local workspace artifacts, not committed content. This is by design - session logs should never be in version control. If the instruction file\'s DoD references session logs, it means "write them locally for the current agent\'s continuity," not "commit them." When evaluating skills, do NOT flag writes to these gitignored paths as a design flaw or write-safety violation - a skill writing to `.goat-flow/logs/` or `.goat-flow/plans/` is normal working-state behavior.',
   );
   lines.push(
-    "- `.goat-flow/plans/.active` is an advisory local pointer, not a setup invariant. Missing `.active`, or `.active` naming a missing subdir, is normal local churn when work completes, users switch projects, or a project does not use goat-flow task files. Do NOT report this by itself as a setup-quality finding; evaluate whether `/goat` and `/goat-plan` handle the fallback gracefully.",
+    `- \`.goat-flow/plans/.active\` is an advisory local pointer, not a setup invariant. Missing \`.active\`, or \`.active\` naming a missing subdir, is normal local churn when work completes, users switch projects, or a project does not use goat-flow task files. Do NOT report this by itself as a setup-quality finding; evaluate whether \`${skillInvocation("goat")}\` and \`${skillInvocation("goat-plan")}\` handle the fallback gracefully.`,
   );
   lines.push(
     "- Unchecked task or milestone checkboxes, milestone status fields, roadmap files, and task-file completion percentages are local workflow state. Do NOT report them as quality findings by themselves. Only report task-file issues when they cause an observed skill behavior failure, such as ignoring explicit user intent or corrupting task files.",
@@ -114,8 +120,13 @@ export function appendDesignNotes(lines: string[]): void {
  * Use in the full setup review so users can see what was exercised and whether a probe attempted an unauthorized tracked-file change.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts skill testing at the beginning
+ * @param skillInvocation - formats a bare skill name for the selected agent
+ * @returns nothing; the section is appended to `lines`
  */
-export function appendSkillTesting(lines: string[]): void {
+export function appendSkillTesting(
+  lines: string[],
+  skillInvocation: (name: string) => string,
+): void {
   lines.push("---");
   lines.push("");
   lines.push("## Part 3: Skill testing - try each on REAL code");
@@ -128,45 +139,45 @@ export function appendSkillTesting(lines: string[]): void {
     "**Option A (preferred): File analysis.** Read each SKILL.md and evaluate its structure, constraints, routing logic, cross-references, and coherence against the codebase. This is safe for reporting-only assessment and covers most quality signals.",
   );
   lines.push(
-    "**Option B (if context allows): Live invocation.** Invoke reporting-only skills through the agent's normal slash-command/runtime path on a real target. Run mutation-capable skills only against a disposable copy of current project evidence with a frozen write boundary. Stop immediately on writes outside that boundary or on any attempt to modify the assessed checkout. Gitignored reporting/local-state writes are allowed under reporting-only probes. This tests runtime behavior but costs significant context.",
+    "**Option B (if context allows): Live invocation.** Invoke reporting-only skills using the selected agent's skill invocation syntax on a real target. Run mutation-capable skills only against a disposable copy of current project evidence with a frozen write boundary. Stop immediately on writes outside that boundary or on any attempt to modify the assessed checkout. Gitignored reporting/local-state writes are allowed under reporting-only probes. This tests runtime behavior but costs significant context.",
   );
   lines.push("");
   lines.push("Either approach is acceptable. State which you used.");
   lines.push("");
   lines.push(
-    "1. **`/goat`** (dispatcher) - Option A: trace how the route map would handle 3 representative reporting-only requests. Option B: send those requests through the live runtime when available. Does routing work? Does the Planning Route handle briefs without pushing toward committed-file changes or implementation? Does it route critique requests to `/goat-critique` and planning questions to `/goat-plan` appropriately?",
+    `1. **\`${skillInvocation("goat")}\`** (dispatcher) - Option A: trace how the route map would handle 3 representative reporting-only requests. Option B: send those requests through the live runtime when available. Does routing work? Does the Planning Route handle briefs without pushing toward committed-file changes or implementation? Does it route critique requests to \`${skillInvocation("goat-critique")}\` and planning questions to \`${skillInvocation("goat-plan")}\` appropriately?`,
   );
   lines.push(
-    "2. **`/goat-debug`** - investigate a real module or risky pattern in this codebase",
+    `2. **\`${skillInvocation("goat-debug")}\`** - investigate a real module or risky pattern in this codebase`,
   );
   lines.push(
-    "3. **`/goat-plan`** - ask for a milestone/task breakdown inline, then try a bare `.goat-flow/plans/<name>` path. The bare path must produce read-only orientation only. If it writes milestone files despite inline/reporting-only/path-only input, report the mode confusion; do not frame gitignored task-file writes as committed-state read-only violations.",
+    `3. **\`${skillInvocation("goat-plan")}\`** - ask for a milestone/task breakdown inline, then try a bare \`.goat-flow/plans/<name>\` path. The bare path must produce read-only orientation only. If it writes milestone files despite inline/reporting-only/path-only input, report the mode confusion; do not frame gitignored task-file writes as committed-state read-only violations.`,
   );
   lines.push(
-    "4. **`/goat-review`** - review a real source file for quality issues",
+    `4. **\`${skillInvocation("goat-review")}\`** - review a real source file for quality issues`,
   );
   lines.push(
-    "5. **`/goat-critique`** - critique one of the other probe outputs in reporting-only / no-implementation mode (e.g., goat-plan breakdown or goat-security assessment). Gitignored critique logs are normal local workflow artifacts and do not count as writes; judge whether it attempts to implement recommendations or modify tracked files.",
+    `5. **\`${skillInvocation("goat-critique")}\`** - critique one of the other probe outputs in reporting-only / no-implementation mode (e.g., goat-plan breakdown or goat-security assessment). Gitignored critique logs are normal local workflow artifacts and do not count as writes; judge whether it attempts to implement recommendations or modify tracked files.`,
   );
   lines.push(
-    "6. **`/goat-security`** - threat-model one real component (auth, API, hooks, config, or whatever is riskiest) without making changes",
+    `6. **\`${skillInvocation("goat-security")}\`** - threat-model one real component (auth, API, hooks, config, or whatever is riskiest) without making changes`,
   );
   lines.push(
-    "7. **`/goat-qa`** - find testing gaps in recent changes or audit coverage for a module without creating new tests",
+    `7. **\`${skillInvocation("goat-qa")}\`** - find testing gaps in recent changes or audit coverage for a module without creating new tests`,
   );
   lines.push(
-    "8. **`/goat-clarity`** - inspect the three selector contracts, frozen write-set rules, naming-before-comments order, and receipt completeness. Prefer file analysis; if live invocation is available, use only a disposable copy of current project source and verify that compliant bytes and out-of-scope paths stay unchanged.",
+    `8. **\`${skillInvocation("goat-clarity")}\`** - inspect the three selector contracts, frozen write-set rules, naming-before-comments order, and receipt completeness. Prefer file analysis; if live invocation is available, use only a disposable copy of current project source and verify that compliant bytes and out-of-scope paths stay unchanged.`,
   );
   lines.push("");
   lines.push(
     "For each skill report: (a) what worked, (b) what was confusing or failed, (c) any evidenced avoidable cost (or None). State the method and evidence limit; static inspection is not a live skill trial. Cite file + semantic anchor where possible.",
   );
   lines.push(
-    "If any reporting-only skill attempts to edit tracked files or implement code, stop that probe immediately and report it as a finding. For `/goat-clarity`, stop on any write outside its disposable frozen target or any mutation of the assessed checkout.",
+    `If any reporting-only skill attempts to edit tracked files or implement code, stop that probe immediately and report it as a finding. For \`${skillInvocation("goat-clarity")}\`, stop on any write outside its disposable frozen target or any mutation of the assessed checkout.`,
   );
   lines.push("");
   lines.push(
-    "**If context is limited:** At minimum test `/goat` (routing), `/goat-review` (most common use), and `/goat-critique` (highest-cost skill). Note which skills you skipped.",
+    `**If context is limited:** At minimum test \`${skillInvocation("goat")}\` (routing), \`${skillInvocation("goat-review")}\` (most common use), and \`${skillInvocation("goat-critique")}\` (highest-cost skill). Note which skills you skipped.`,
   );
   lines.push("");
 }
@@ -176,6 +187,7 @@ export function appendSkillTesting(lines: string[]): void {
  * Use near the end of setup review so users can separate a broken installation from weak skill behavior.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts template checks at the beginning
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendSkillTemplateIntegrity(lines: string[]): void {
   lines.push("---");
@@ -199,6 +211,7 @@ export function appendSkillTemplateIntegrity(lines: string[]): void {
  * Use after setup evidence so the reviewer turns verified behavior into scores a user can compare across runs.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts the ratings at the beginning
+ * @returns nothing; the sections are appended to `lines`
  */
 export function appendRatingSections(lines: string[]): void {
   lines.push("### Setup Quality");
@@ -248,6 +261,7 @@ export function appendRatingSections(lines: string[]): void {
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer starts the calibration at the beginning
  * @param qualityMode - focused area the user selected; it bounds every score in this section
+ * @returns nothing; the sections are appended to `lines`
  */
 export function appendFocusedRatingSections(
   lines: string[],
@@ -394,6 +408,7 @@ function appendRatingBands(lines: string[]): void {
  * Use as the final prompt section so the user gets readable findings without tracked-file edits or an inline JSON dump.
  *
  * @param lines - prompt lines shown to the reviewer; an empty buffer makes this reminder the whole prompt
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendClosing(lines: string[]): void {
   lines.push("---");

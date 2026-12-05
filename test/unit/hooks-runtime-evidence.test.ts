@@ -21,12 +21,19 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
-import { BATCH_HOOK_SCENARIOS } from "../../src/cli/cli-types.js";
+import {
+  BATCH_HOOK_SCENARIOS,
+  type HookScenario,
+} from "../../src/cli/cli-types.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { HOOK_VERIFICATION_CONTRACTS } from "../../src/cli/hook-verification-contracts.js";
 import {
   managedHookEnvironment,
+  summarizeScenarioResults,
   verifyManagedConfiguredHook,
+  type HookRuntimeReasonCode,
+  type HookRuntimeReport,
+  type HookRuntimeScenarioResult,
 } from "../../src/cli/hooks-configured-runtime-evidence.js";
 import type { CreateEvidenceEnvelopeInput } from "../../src/cli/evidence/envelope.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
@@ -39,6 +46,7 @@ import {
   executeManagedHookProbe,
   BATCH_REPORT_SCHEMA,
   renderHookRuntimeBatchReportJson,
+  renderHookRuntimeBatchReportText,
   renderHookRuntimeReportJson,
   renderHookRuntimeReportText,
   managedConfiguredProbeTransport,
@@ -374,12 +382,13 @@ describe("hooks runtime evidence", () => {
 
   // Invariant: BATCH_HOOK_SCENARIOS and HOOK_VERIFICATION_CONTRACTS must list the same shipped proof groups.
   // Compare both sets so adding a group to only one cannot silently omit its protection checks from the user's batch.
-  it("expands the all selection to the four fixed scenario groups", () => {
+  it("expands the all selection to the five fixed scenario groups", () => {
     assert.deepEqual(BATCH_HOOK_SCENARIOS, [
       "deny-hook",
       "git-mutations-hook",
       "post-turn-hook",
       "gruff-hook",
+      "timing-hook",
     ]);
     // Membership must match the shipped contracts; execution order stays a deliberate user-facing choice.
     assert.deepEqual(
@@ -388,7 +397,7 @@ describe("hooks runtime evidence", () => {
     );
   });
 
-  // M17 shipped a parser that returned a scenario when the flag was absent; the batch must not reintroduce a default.
+  // Omitting --scenario stays an error beside other verify flags; a default group would run proof the user never chose.
   it("keeps the batch selection opt-in when --scenario is omitted", () => {
     assert.throws(
       () =>
@@ -426,33 +435,45 @@ describe("hooks runtime evidence", () => {
    * Use to exercise batch totalling; the aggregate must never reclassify a contained report.
    *
    * @param scenarioGroup - group the report belongs to, echoed in the batch's group list
-   *
-   * @param status - verdict the group reached; "fail" must keep the whole batch failing
-   * @returns a report shaped exactly like a real one, with a single counted scenario
+   * @param verdict - verdict of the report's only scenario; anything but "pass" makes the report status "fail"
+   * @param reasonCode - recorded cause of the scenario verdict; defaults to "expected-observation" for a pass, else "unexpected-observation"
+   * @returns group report with the same metadata used by the batch command
    */
   function groupReport(
-    scenarioGroup:
-      "deny-hook" | "git-mutations-hook" | "post-turn-hook" | "gruff-hook",
-    status: "pass" | "fail",
-  ) {
+    scenarioGroup: HookScenario,
+    verdict: HookRuntimeScenarioResult["verdict"],
+    reasonCode: HookRuntimeReasonCode = verdict === "pass"
+      ? "expected-observation"
+      : "unexpected-observation",
+  ): HookRuntimeReport {
+    const scenario: HookRuntimeScenarioResult = {
+      id: HOOK_VERIFICATION_CONTRACTS[scenarioGroup].requiredScenarioIds[0],
+      label: "Batch test scenario",
+      expected: "allowed",
+      observed:
+        verdict === "pass"
+          ? "allowed"
+          : verdict === "fail"
+            ? "blocked"
+            : "not-run",
+      verdict,
+      evidenceLevel: "managed-hook-classifier",
+      durationMs: 0,
+      reasonCode,
+      wasEvidenceRecorded: true,
+    };
     return {
       schema: "goat-flow.hook-runtime-report.v1",
-      status,
+      status: verdict === "pass" ? "pass" : "fail",
       command: "hooks.verify",
       projectPath: "/tmp/batch-fixture",
       agent: "claude",
-      hookId: `${scenarioGroup}-hook-id`,
+      hookId: HOOK_VERIFICATION_CONTRACTS[scenarioGroup].hookId,
       scenarioGroup,
       evidenceLimit: "managed-hook-classifier",
-      summary: {
-        pass: status === "pass" ? 1 : 0,
-        fail: status === "pass" ? 0 : 1,
-        unsupported: 0,
-        notConfigured: 0,
-        error: 0,
-      },
-      scenarios: [],
-    } as Parameters<typeof summarizeHookRuntimeBatch>[2][number];
+      summary: summarizeScenarioResults([scenario]),
+      scenarios: [scenario],
+    };
   }
 
   // The batch is a new document; single-scenario consumers must keep reading the untouched v1 reports.
@@ -481,6 +502,7 @@ describe("hooks runtime evidence", () => {
       unsupported: 0,
       notConfigured: 0,
       error: 0,
+      skipped: 0,
     });
     // Comparing every contained schema at once names all drifting reports, not just the first.
     assert.deepEqual(
@@ -493,10 +515,10 @@ describe("hooks runtime evidence", () => {
     );
   });
 
-  // An all-passing batch is the only shape that may report success to CI.
-  it("passes a batch only when every group passed", () => {
+  it("passes a batch when both policies and all verified optional groups pass", () => {
     const passing = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", [
       groupReport("deny-hook", "pass"),
+      groupReport("git-mutations-hook", "pass"),
       groupReport("post-turn-hook", "pass"),
     ]);
     assert.equal(passing.status, "pass");
@@ -504,6 +526,89 @@ describe("hooks runtime evidence", () => {
     // An empty run has proven nothing, so it must not read as success.
     const empty = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", []);
     assert.equal(empty.status, "fail");
+  });
+
+  it("skips a disabled timing group and names the reason in batch output", () => {
+    const timing = groupReport(
+      "timing-hook",
+      "not-configured",
+      "hook-disabled",
+    );
+    const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", [
+      groupReport("deny-hook", "pass"),
+      groupReport("git-mutations-hook", "pass"),
+      timing,
+    ]);
+
+    assert.equal(batch.status, "pass");
+    const json = JSON.parse(renderHookRuntimeBatchReportJson(batch));
+    assert.deepEqual(json.skippedGroups, [
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ]);
+    assert.equal(json.summary.skipped, 1);
+    assert.equal(json.summary.notConfigured, 0);
+    assert.deepEqual(json.reports[2], timing);
+    assert.match(
+      renderHookRuntimeBatchReportText(batch),
+      /timing-hook: skipped \(hook-disabled\)/u,
+    );
+  });
+
+  it("fails when a required policy group is missing or unconfigured", () => {
+    const deny = groupReport("deny-hook", "pass");
+    const postTurn = groupReport("post-turn-hook", "pass");
+    const missing = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", [
+      deny,
+      postTurn,
+    ]);
+    assert.equal(missing.status, "fail");
+
+    const git = groupReport(
+      "git-mutations-hook",
+      "not-configured",
+      "hook-disabled",
+    );
+    const unconfigured = summarizeHookRuntimeBatch(
+      "/tmp/batch-fixture",
+      "claude",
+      [deny, git, postTurn],
+    );
+    assert.equal(unconfigured.status, "fail");
+    assert.deepEqual(unconfigured.skippedGroups, []);
+  });
+
+  it("keeps a failed registered group visible beside a skipped group", () => {
+    const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", [
+      groupReport("deny-hook", "pass"),
+      groupReport("git-mutations-hook", "pass"),
+      groupReport("post-turn-hook", "fail"),
+      groupReport("timing-hook", "not-configured", "hook-disabled"),
+    ]);
+
+    assert.equal(batch.status, "fail");
+    assert.equal(batch.summary.fail, 1);
+    assert.equal(batch.summary.skipped, 1);
+  });
+
+  it("skips optional groups unsupported by the selected provider", () => {
+    const batch = summarizeHookRuntimeBatch(
+      "/tmp/batch-fixture",
+      "antigravity",
+      [
+        groupReport("deny-hook", "pass"),
+        groupReport("git-mutations-hook", "pass"),
+        groupReport("gruff-hook", "unsupported", "agent-hook-unsupported"),
+        groupReport("post-turn-hook", "unsupported", "agent-hook-unsupported"),
+      ],
+    );
+
+    assert.equal(batch.status, "pass");
+    assert.deepEqual(batch.skippedGroups, [
+      { scenarioGroup: "gruff-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
+    ]);
+    assert.equal(batch.summary.skipped, 2);
+    assert.equal(batch.summary.unsupported, 0);
   });
 
   // Unknown scenario names must fail before a user believes an unimplemented proof ran.
@@ -814,8 +919,8 @@ describe("hooks runtime evidence", () => {
     });
   }
 
-  // An explicit untrusted-target choice suppresses checkout code execution and records no pass.
-  it("skips target hook execution when the user marks the checkout untrusted", () => {
+  // Without the trusted-target choice the checkout's code is never executed and no pass is recorded.
+  it("skips target hook execution when the checkout is not marked trusted", () => {
     let executionCount = 0;
     let evidenceRecordCount = 0;
     const report = verifyManagedDenyHook(

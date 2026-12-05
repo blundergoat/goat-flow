@@ -37,7 +37,6 @@ Create these directories and files if they don't already exist:
 - `.goat-flow/plans/` - for milestone and task tracking files (active plan subdir named by the `.active` marker; skills scope to that subdir - see ADR-017 if present)
 - `.goat-flow/logs/sessions/` - for session logs (if not already created by step 01)
 
-
 ## Toolchain probe
 
 Before generating footguns, Ask First boundaries, or Essential Commands in step 05, run the project's actual toolchain:

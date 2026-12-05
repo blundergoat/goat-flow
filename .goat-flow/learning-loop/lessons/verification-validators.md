@@ -141,12 +141,13 @@ A relocation also destroys its own evidence: once the inline list was deleted, t
 
 **Status:** active | **Created:** 2026-04-03 | **Last recurrence:** 2026-07-18
 **Severity:** CORRECTNESS
+**Incident count:** 2 | **Latest occurrence:** 2026-07-18
 
 **Prevention:** For markdown section extraction, prefer a line-based parser that tracks fenced-code state over multiline heading regexes with `$`. When the invariant is file-wide, assert against the full document instead of a section helper. For new regressions, build the smallest self-contained fixture possible unless the shared fixture object is already in scope.
 
 **What happened:** Tightened `2.4.3` to parse the Router Table directly, but the first extractor used a multiline regex with `$` in the lookahead. In JavaScript regexes, `$` under `/m` matches end-of-line, so the match stopped after the `## Router Table` heading and never included the rows below it. The new regression also referenced an undefined fixture constant, so the first focused test run broke twice before the real logic was verified.
 **Root cause:** Reached for a compact heading regex instead of reusing the repo’s line-based section parsing style, then wrote a regression that depended on a fixture helper that did not exist in that file.
-**Recurrence:** A goat-review regression read the `## Constraints` section with `readMarkdownSection`, but that helper treated a `## Constraints` heading inside the skill's fenced output template as the next real section. The test therefore reported a missing rule after the production fix was already present. Reading the full skill document exposed the false failure. Evidence anchor: `test/contract/skill-hardening-review-3.test.ts` (search: `keeps an unselected optional Spec Drift pass out of review degradation`).
+**Recurrence 2026-07-18:** A goat-review regression read the `## Constraints` section with `readMarkdownSection`, but that helper treated a `## Constraints` heading inside the skill's fenced output template as the next real section. The test therefore reported a missing rule after the production fix was already present. Reading the full skill document exposed the false failure. Evidence anchor: `test/contract/skill-hardening-review-3.test.ts` (search: `keeps an unselected optional Spec Drift pass out of review degradation`).
 
 ---
 
@@ -222,7 +223,7 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 
 **What happened:** The paired home/project credential migration inserted each project rule beside its home rule even when both were already present. The full release gate caught a second Claude install changing the template's rule order. `src/cli/installer/claude-permissions.ts` (search: `credentialPair.every`) now preserves complete pairs; `test/integration/setup-install-write-set.test.ts` (search: `keeps disabled hooks installed and inert`) reproduces the required byte stability, and `test/integration/setup-install.test.ts` (search: `in-project ssh rule preserved`) retains the incomplete-upgrade control.
 
-**Root cause:** I checked the new deny coverage but missed the already-complete input branch. Existing regression coverage exposed the omission, so the repair changes the migration rather than weakening its assertion. The preview still classified the former home-only migration, hiding an incomplete pair and announcing a rewrite for a complete pair. `src/cli/install-command.ts` (search: `CLAUDE_PAIRED_CREDENTIAL_STORES`) and `test/integration/setup-install-safety-regressions.test.ts` (search: `previews credential-pair migration`) now compare home-only, project-only, complete and absent pairs against the same policy.
+**Root cause:** I checked the new deny coverage but missed the already-complete input branch. Existing regression coverage exposed the omission, so the repair changes the migration rather than weakening its assertion. The preview still classified the former home-only migration, hiding an incomplete pair and announcing a rewrite for a complete pair. `src/cli/install-settings-preview.ts` (search: `CLAUDE_PAIRED_CREDENTIAL_STORES`) and `test/integration/setup-install-safety-regressions.test.ts` (search: `previews credential-pair migration`) now compare home-only, project-only, complete and absent pairs against the same policy.
 
 ## Lesson: A table-escaped pipe turns a ripgrep absence check into a literal-pipe search
 

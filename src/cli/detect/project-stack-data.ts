@@ -72,7 +72,11 @@ function isRecord(candidate: unknown): candidate is Record<string, unknown> {
   );
 }
 
-/** Read a string array from shipped data; throws with the table label on schema drift. */
+/**
+ * Read a string array from shipped data; throws with the table label on schema drift.
+ *
+ * @throws {Error} when the value is not an array of strings
+ */
 function readStringArray(rawValue: unknown, label: string): string[] {
   if (
     !Array.isArray(rawValue) ||
@@ -83,7 +87,11 @@ function readStringArray(rawValue: unknown, label: string): string[] {
   return [...rawValue];
 }
 
-/** Read language/path/glob rows; throws with row indexes so bad shipped data is fixable. */
+/**
+ * Read language/path/glob rows; throws with row indexes so bad shipped data is fixable.
+ *
+ * @throws {Error} when the table is not a list or a row lacks a language
+ */
 function readLanguageSignals(
   rawRows: unknown,
   label: string,
@@ -105,7 +113,11 @@ function readLanguageSignals(
   });
 }
 
-/** Read tool/path/glob rows; throws before detector startup can use malformed data. */
+/**
+ * Read tool/path/glob rows; throws before detector startup can use malformed data.
+ *
+ * @throws {Error} when the table is not a list or a row lacks a tool
+ */
 function readToolSignals(
   rawValue: unknown,
   label: string,
@@ -127,7 +139,11 @@ function readToolSignals(
   });
 }
 
-/** Read setup-framework marker rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table. */
+/**
+ * Read setup-framework marker rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
+ *
+ * @throws {Error} when the table is not a list or a row lacks a name
+ */
 function readSetupFrameworkMarkers(
   rawRows: unknown,
   label: string,
@@ -149,7 +165,11 @@ function readSetupFrameworkMarkers(
   });
 }
 
-/** Read Node framework rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table. */
+/**
+ * Read Node framework rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
+ *
+ * @throws {Error} when the table is not a list or a row lacks a language
+ */
 function readNodeFrameworkSignals(
   rawRows: unknown,
   label: string,
@@ -170,7 +190,11 @@ function readNodeFrameworkSignals(
   });
 }
 
-/** Read Node test framework rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table. */
+/**
+ * Read Node test framework rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
+ *
+ * @throws {Error} when the table is not a list or a row lacks a name
+ */
 function readNodeTestFrameworkSignals(
   rawRows: unknown,
   label: string,
@@ -191,7 +215,11 @@ function readNodeTestFrameworkSignals(
   });
 }
 
-/** Read formatter mappings; throws if a language maps to anything other than strings. */
+/**
+ * Read formatter mappings; throws if a language maps to anything other than strings.
+ *
+ * @throws {Error} when the formatter map is not an object
+ */
 function readFormatterMap(rawValue: unknown): Record<string, string[]> {
   if (!isRecord(rawValue)) {
     throw new Error(`${PROJECT_STACK_DATA_PATH} has an invalid formatterMap`);
@@ -204,7 +232,12 @@ function readFormatterMap(rawValue: unknown): Record<string, string[]> {
   );
 }
 
-/** Load shipped detector tables once; throws during startup when the JSON schema drifts. */
+/**
+ * Load shipped detector tables once; throws during startup when the JSON schema drifts.
+ *
+ * @throws {Error} when the data file does not contain a JSON object or one of its tables is malformed
+ * @throws {SyntaxError} when the data file is not JSON
+ */
 function loadProjectStackData(): ProjectStackData {
   const path = getTemplatePath(PROJECT_STACK_DATA_PATH);
   const raw = JSON.parse(readFileSync(path, "utf-8")) as unknown;

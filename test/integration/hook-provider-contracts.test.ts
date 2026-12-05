@@ -1,9 +1,9 @@
-import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 /**
  * Locks provider documentation, live capture, trust, effective-state, and result contracts.
  * Use these fixtures before dashboard or setup claims change, and when a hook result
  * must stay visible across native, compatibility, or provider-adapter boundaries.
  */
+import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import assert from "node:assert/strict";
 import {
   existsSync,

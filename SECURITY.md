@@ -12,7 +12,7 @@ Security concerns here are primarily about:
 
 Audit, setup-prompt generation, quality-prompt generation, and dashboard audit routes inspect target hook configuration statically by default. Static inspection may invoke fixed local tooling such as Git or `bash -n`, but it does not run the checkout's configured hook launcher or managed hook self-tests.
 
-`--trusted-target` enables that checkout-controlled runtime proof for a selected agent. The configured launcher may pass through `bash -c`, so treat this flag as permission to execute code from the selected checkout. `hooks verify` also requires `--trusted-target` before it starts hook code; omission returns unsupported evidence. The deprecated `--untrusted-target` flag remains a static alias throughout v1.16.x and cannot be combined with `--trusted-target`.
+`--trusted-target` enables that checkout-controlled runtime proof for a selected agent. The configured launcher may pass through `bash -c`, so treat this flag as permission to execute code from the selected checkout. `hooks verify` also requires `--trusted-target` before it starts hook code; omission returns unsupported evidence.
 
 ## Reporting a Vulnerability
 

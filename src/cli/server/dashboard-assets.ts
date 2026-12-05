@@ -71,6 +71,8 @@ export function assembleDashboardHtml(shellPath: string): string {
  * Throws when the JSON schema is not the expected preset array.
  *
  * @returns validated preset definitions; an empty catalog leaves the browser without preset choices
+ * @throws {Error} when no preset file is found, or it is not an array or an entry lacks the required fields
+ * @throws {SyntaxError} when the preset file is not JSON
  */
 export function loadDashboardPresets(): DashboardPreset[] {
   const presetPath = resolveFirstExistingPackagePath(

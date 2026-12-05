@@ -41,6 +41,7 @@ function normalizeMarkdownHref(rawHref) {
  * Returned paths are unique and sorted so validation output is deterministic.
  *
  * @param readmeText - Markdown README content to scan
+ * @returns the unique link and image targets, sorted
  */
 export function extractPackageLocalReadmeLinks(readmeText) {
   const links = [];
@@ -61,6 +62,7 @@ export function extractPackageLocalReadmeLinks(readmeText) {
  *
  * @param readmeText - Markdown README content to scan
  * @param packedPaths - package-relative paths emitted by npm pack
+ * @returns `links`, every package-local target in the README, and `missing`, the targets npm pack would not include
  */
 export function validatePackageReadmeLinks(readmeText, packedPaths) {
   const packed = new Set(packedPaths);
@@ -75,6 +77,9 @@ export function validatePackageReadmeLinks(readmeText, packedPaths) {
  * link check cannot prove package contents.
  *
  * @param packJson - raw stdout from `npm pack --dry-run --json`
+ * @returns the packed file paths, sorted
+ * @throws {SyntaxError} when the npm output is not JSON
+ * @throws {Error} when the npm pack JSON has no files array
  */
 export function parsePackFileList(packJson) {
   const parsed = JSON.parse(packJson);

@@ -208,7 +208,76 @@ describe("skill hardening contracts: shared surfaces (3/3)", () => {
         /Source, code, and configuration/u,
         referencePath,
       );
+      // Bug reports are the one other in-plan destination; the log and progress routes must survive beside it.
+      assert.match(
+        redactionGuidance,
+        /\*\*Bug-report exception:\*\* fresh reports, explicitly authorized revisions and their index rows use the selected plan's `investigation-notes\/` per `github-bug-issues\.md` → Saving a report/u,
+        referencePath,
+      );
+      assert.match(
+        redactionGuidance,
+        /The selected plan's `_PROGRESS\.md` may be updated in place/u,
+        referencePath,
+      );
+      assert.match(
+        redactionGuidance,
+        /Other narrative records retain the fresh-log, create-only rule above/u,
+        referencePath,
+      );
     });
+
+    // The preamble's pointer lands on one procedure that keeps bug reports create-only unless a revision is authorized.
+    assertForEachTarget(
+      [
+        "workflow/skills/playbooks/github-bug-issues.md",
+        ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
+      ],
+      (playbookPath) => {
+        const saving = readMarkdownSection(playbookPath, "Saving a report");
+        assert.match(
+          saving,
+          /`investigation-notes\/<issue-number>\.md`/u,
+          playbookPath,
+        );
+        assert.match(
+          saving,
+          /Keep the established filename when a slug later gains an issue number/u,
+          playbookPath,
+        );
+        assert.match(saving, /repository-qualified slug/u, playbookPath);
+        assert.match(
+          saving,
+          /goat-flow redact --output <report-path>/u,
+          playbookPath,
+        );
+        assert.match(saving, /refuses an existing file/u, playbookPath);
+        assert.match(
+          saving,
+          /`Note \| What it answers \| Read when`/u,
+          playbookPath,
+        );
+        assert.match(
+          saving,
+          /add the missing row without rewriting the report/u,
+          playbookPath,
+        );
+        assert.match(
+          saving,
+          /keep the draft inline, change no file and add no link/u,
+          playbookPath,
+        );
+        assert.match(
+          saving,
+          /authorized revision.*read the original.*scrub the replacement.*same path/su,
+          playbookPath,
+        );
+        assert.match(
+          saving,
+          /Without authorization, keep the original/u,
+          playbookPath,
+        );
+      },
+    );
 
     const conventionPaths = [
       "workflow/skills/reference/skill-conventions.md",

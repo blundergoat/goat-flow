@@ -23,7 +23,11 @@ interface QualityDraftStagingDeps {
   createDraftDirectory?: (path: string, options?: { mode?: number }) => unknown;
 }
 
-/** Inspect components without creating them; it throws on an unreadable path before any write happens. */
+/**
+ * Inspect components without creating them; it throws on an unreadable path before any write happens.
+ *
+ * @throws {Error} when a component cannot be inspected
+ */
 function inspectQualityDraftDirectories(
   componentPaths: readonly string[],
 ): InspectedDraftDirectory[] {
@@ -41,7 +45,11 @@ function inspectQualityDraftDirectories(
   });
 }
 
-/** Reject existing components that would redirect or shadow the private staging tree; it throws on the first one it finds. */
+/**
+ * Reject existing components that would redirect or shadow the private staging tree; it throws on the first one it finds.
+ *
+ * @throws {Error} when an existing component is not a real directory
+ */
 function assertQualityDraftDirectories(
   components: readonly InspectedDraftDirectory[],
 ): void {
@@ -54,7 +62,11 @@ function assertQualityDraftDirectories(
   }
 }
 
-/** Create one missing component; it throws when creation fails for any reason other than a safe concurrent winner. */
+/**
+ * Create one missing component; it throws when creation fails for any reason other than a safe concurrent winner.
+ *
+ * @throws {Error} when another process left something other than a directory; errors other than EEXIST are rethrown
+ */
 function createMissingQualityDraftDirectory(
   component: InspectedDraftDirectory,
   stagingPath: string,
@@ -77,7 +89,11 @@ function createMissingQualityDraftDirectory(
   }
 }
 
-/** Recheck one component after creation; the function throws for missing or redirected winners. */
+/**
+ * Recheck one component after creation; the function throws for missing or redirected winners.
+ *
+ * @throws {Error} when the component is missing or not a real directory
+ */
 function assertCurrentQualityDraftDirectory(componentPath: string): void {
   try {
     if (lstatSync(componentPath).isDirectory()) return;
@@ -89,7 +105,11 @@ function assertCurrentQualityDraftDirectory(componentPath: string): void {
   );
 }
 
-/** Keep the POSIX staging leaf private; it throws when the mode stays group or world readable after the change. */
+/**
+ * Keep the POSIX staging leaf private; it throws when the mode stays group or world readable after the change.
+ *
+ * @throws {Error} when the directory stays group or world readable
+ */
 function enforcePrivateQualityStagingDirectory(
   componentPath: string,
   stagingPath: string,
@@ -124,6 +144,7 @@ function createQualityDraftDirectories(
  * @param projectRoot - report owner project; empty or missing roots cannot pass Git ignore proof
  * @param deps - optional directory creator used to reproduce concurrent replacement in tests
  * @returns absolute private staging directory; never a symlink after the final recheck
+ * @throws {Error} when the staging path is not gitignored, or a component cannot be inspected or is not a real directory
  */
 export function ensureQualityDraftStagingDirectory(
   projectRoot: string,

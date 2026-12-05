@@ -5,8 +5,8 @@
  * It combines live audit evidence, the selected target, prior context, score calibration, and the saved-report contract.
  * Prompt assembly is deterministic and never changes the project the user asked to assess.
  */
-import type { AgentId } from "../types.js";
-import { getAgentProfile } from "../agents/registry.js";
+import type { AgentProfile } from "../types.js";
+import { formatSkillInvocation, getAgentProfile } from "../agents/registry.js";
 import type { QualityMode } from "../quality/schema.js";
 import {
   formatLocalDate,
@@ -33,14 +33,17 @@ const FOCUSED_DENIED_GROUNDING_GUIDANCE =
  *
  * @param qualityMode - selected focused mode; agent-setup is handled by the separate installation composer
  * @param projectPath - project this request assesses; grounding commands name it explicitly rather than leaving the root to the runner's directory
- * @param agent - selected agent; absent means process and harness commands use aggregate audit scope
+ * @param profile - selected agent profile; absent means process and harness commands use aggregate audit scope
  * @returns reporting-only prompt body; never empty for a supported focused mode
  */
 function focusedQualityModePrompt(
   qualityMode: Exclude<QualityMode, "agent-setup">,
   projectPath: string,
-  agent?: AgentId,
+  profile?: AgentProfile,
 ): string {
+  const agent = profile?.id;
+  const skillInvocation = (name: string) =>
+    formatSkillInvocation(profile, name);
   // Process reviewers need controlling-workspace commands and framework-wide evidence.
   if (qualityMode === "process") {
     // Selecting a specific agent adds its harness checks; an aggregate process launch keeps the broader audit command.
@@ -48,7 +51,7 @@ function focusedQualityModePrompt(
       ? `node --import tsx src/cli/cli.ts audit ${projectPath} --agent ${agent} --harness --check-drift --format json`
       : `node --import tsx src/cli/cli.ts audit ${projectPath} --check-drift --format json`;
     return [
-      "REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use /goat-review or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.",
+      `REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use ${skillInvocation("goat-review")} or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.`,
       "",
       "Assess the goat-flow framework process in the controlling workspace: instruction files, .goat-flow/config.yaml, .goat-flow/architecture.md, .goat-flow/code-map.md, .goat-flow/skill-docs/, .goat-flow/skill-docs/playbooks/, workflow/setup/, workflow/manifest.json, installed skill mirrors, hooks, quality prompt modes, and validation scripts.",
       "",
@@ -63,9 +66,9 @@ function focusedQualityModePrompt(
   // Skill reviewers need the eight-skill RED/GREEN/REFACTOR pressure contract.
   if (qualityMode === "skills") {
     return [
-      "REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use /goat-critique, /goat-review, or any other goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.",
+      `REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use ${skillInvocation("goat-critique")}, ${skillInvocation("goat-review")}, or any other goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.`,
       "",
-      "Assess all eight goat-flow skills: /goat, /goat-debug, /goat-plan, /goat-review, /goat-critique, /goat-security, /goat-qa, and /goat-clarity. Use .goat-flow/skill-docs/skill-quality-testing/README.md plus the relevant files under .goat-flow/skill-docs/skill-quality-testing/. Read the workflow template SKILL.md files and installed mirrors under .claude/skills/, .agents/skills/, and .github/skills/ where relevant.",
+      `Assess all eight goat-flow skills: ${skillInvocation("goat")}, ${skillInvocation("goat-debug")}, ${skillInvocation("goat-plan")}, ${skillInvocation("goat-review")}, ${skillInvocation("goat-critique")}, ${skillInvocation("goat-security")}, ${skillInvocation("goat-qa")}, and ${skillInvocation("goat-clarity")}. Use .goat-flow/skill-docs/skill-quality-testing/README.md plus the relevant files under .goat-flow/skill-docs/skill-quality-testing/. Read the workflow template SKILL.md files and installed mirrors under .claude/skills/, .agents/skills/, and .github/skills/ where relevant.`,
       "",
       "Method rule: prefer live skill invocation only when the runner supports it safely. Run a mutation-capable workflow only against a disposable copy of current project evidence with a frozen write boundary; never let a quality probe edit the assessed checkout. If live invocation or delegated/sub-agent calls are unavailable, perform a file-grounded protocol run against SKILL.md and label the evidence limit. Never present a dry run as three-pass pressure evidence.",
       "",
@@ -80,7 +83,7 @@ function focusedQualityModePrompt(
     ? `node --import tsx src/cli/cli.ts audit ${projectPath} --agent ${agent} --harness --format json`
     : `node --import tsx src/cli/cli.ts audit ${projectPath} --harness --format json`;
   return [
-    "REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use /goat-review or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.",
+    `REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use ${skillInvocation("goat-review")} or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.`,
     "",
     "Assess whether the selected target project's agent harness is actually usable, not only structurally present. Focus on context loading, constraint safety, verification evidence, recovery paths, feedback-loop durability, and whether instructions distinguish the controlling goat-flow workspace from the selected target.",
     "",
@@ -178,7 +181,7 @@ export function composeFocusedQuality(
     `# GOAT Flow ${qualityModeHeading} Assessment - ${agentProfile.name}`,
   );
   lines.push("");
-  lines.push(focusedQualityModePrompt(qualityMode, projectPath, agent));
+  lines.push(focusedQualityModePrompt(qualityMode, projectPath, agentProfile));
   lines.push("");
   appendFocusedAuditSummary(lines, input, auditSummaryText);
   lines.push("");

@@ -1,6 +1,6 @@
 ---
 category: skill-guidance
-last_reviewed: 2026-11-09
+last_reviewed: 2026-12-03
 ---
 
 **Scope:** Editing shipped skill and playbook guidance: behavioural wording, authority alignment, contract caps, and load-budget signals. Skill candidacy and runtime authoring traps live in [skill-authoring.md](skill-authoring.md); mirror sync lives in [skills.md](skills.md).
@@ -55,7 +55,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 - **Recurrence 2026-08-17 (closed vocabulary):** goat-clarity's added/removed-test vocabulary reached the skill while the batch checkpoint, docs, changelog, and receipt still enumerated only existing-test outcomes, and the focused suite pinned the stale equation independently; adding consumer contracts moved the skill to the rejecting 2,500 boundary and a semantics-preserving trim left 2,490. Anchors: `workflow/skills/goat-clarity/references/target-scope-and-evidence.md` (search: `batch_expected = assessed_added`) and `test/contract/skill-hardening-clarity.test.ts` (search: `batch_expected = assessed_added`).
 - **Recurrence 2026-08-18:** Planning against 3000 claimed roughly 1000 and 2100 words of room, while the routed budgets measured `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` at 1992 within 1700-2000 and `.goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md` at 1136 within 900-1150, leaving 8 and 14 words: `test/contract/skill-hardening-contracts.test.ts` (search: `writing playbooks stay within their routed context budgets`).
 - **Recurrence 2026-08-24:** a 99-rule inventory trimmed duplicates from `workflow/skills/playbooks/writing-human-facing-prose.md` (1996 to 1978) and `workflow/skills/playbooks/writing-sentence-diagnostics.md` (1128 to 1114) with rules, caps, contracts, and mirrors unchanged; this entry's own record then reached 41,271 bytes and tripped `stale-ref` on three shorthand paths until compacted with full paths, per `src/cli/stats/stats.ts` (search: `BUCKET_SIZE_WARN_BYTES`).
-- **Recurrence 2026-09-07:** the goat-review root rose from 2,374 to 2,554 body words against the strict 2,500 cap; the first compression deleted the enumerated `**Always emit:**` field list, three integrity bullets, and the `**Emit when resolved:**` block that four review contracts pin, turning 61 passing assertions into 19 failures. Restoring every pinned string and funding it by tightening the milestone's own new sentences landed at 2,497 with 61 of 61 passing. A second compression during the recheck then dropped `unknowns degrade`, a rule a lesson already records as lost to compaction once before, until `goat-flow stats --check` reported the stale reference; two unpinned words elsewhere paid for its return. Anchors: `test/contract/skill-hardening-review-2.test.ts` (search: `emits only resolved goat-review integrity fields`), `workflow/skills/goat-review/SKILL.md` (search: `**Always emit:**`), `.goat-flow/learning-loop/lessons/verification-formatting.md` (search: `compaction had dropped the rule`).
+- **Recurrence 2026-09-07:** the goat-review root rose from 2,374 to 2,554 body words against the strict 2,500 cap; the first compression deleted the enumerated `**Always emit:**` field list, three integrity bullets, and the `**Emit when resolved:**` block that four review contracts pin, turning 61 passing assertions into 19 failures. Restoring every pinned string and funding it by tightening the milestone's own new sentences landed at 2,497 with 61 of 61 passing. A second compression during the recheck then dropped `unknowns degrade`, a rule a lesson already records as lost to compaction once before, until `goat-flow stats --check` reported the stale reference; two unpinned words elsewhere paid for its return. Anchors: `test/contract/skill-hardening-review-2.test.ts` (search: `emits only resolved goat-review integrity fields`), `workflow/skills/goat-review/SKILL.md` (search: `**Always emit:**`), `.goat-flow/learning-loop/lessons/verification-touched-gates.md` (search: `compaction had dropped the rule`).
 - **Recurrence 2026-10-08:** five additions measured only against the 3000 cap took `workflow/skills/playbooks/writing-human-facing-prose.md` to 2041, `workflow/skills/playbooks/writing-sentence-diagnostics.md` to 1263 and `workflow/skills/playbooks/writing-structure-diagnostics.md` to 962 against routed ranges of 1700-2000, 900-1150 and 650-900; the budget assertion stops at the first failing file, so three runs each revealed one. Read every range in `test/contract/skill-hardening-contracts.test.ts` (search: `routedWritingBudgets`) before drafting, and fund additions from third restatements of rules the Quick Tests and Verification Gate already carry. Final bodies 1993, 1147 and 890 with 524 of 524 guidance contracts passing.
 - **Recurrence 2026-10-09:** Adding plan progress rules to the 2499-word goat-plan body required compression. Rewording `Archetypes are optional lenses` and the post-plan ACT handoff broke two pinned contracts; the first full guidance run reported 522 passing and two failing. A plan-only diagnostic still missed the shared handoff reader. Restoring the exact phrases and trimming unasserted repetition left 2494 words below the 2500 cap, with 524 of 524 guidance contracts passing. Anchors: `test/contract/skill-hardening-plan-2.test.ts` (search: `defines proportional goat-plan renderings and a mixed-audience ISSUE contract`), `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`), and `workflow/skills/goat-plan/SKILL.md` (search: `Post-plan return`).
 
@@ -82,6 +82,22 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Why it happens:** Consumer-installed skills must be self-contained while framework ADRs stay internal, so a skill edit can add operational detail without forcing review of the decision that owns its authority.
 
 **Evidence:** On 2026-08-20 `workflow/skills/goat-clarity/SKILL.md` Scope v2 allowed one public/exported rename while ADR-009 still routed public refactoring outside goat-clarity, and a Codex quality review found the contradiction. The skill (search: `enumerated set of public or exported identifier renames`) and `.goat-flow/learning-loop/decisions/ADR-009-skill-consolidation.md` (search: `enumerated set of public or exported identifier spelling changes`) now align, pinned by `test/contract/skill-hardening-clarity.test.ts` (search: `keeps the accepted clarity authority aligned`).
+
+---
+
+## Footgun: A new write rule in a skill overrides an older scope rule it does not mention
+
+**Status:** active | **Created:** 2026-12-03 | **Evidence:** OBSERVED
+**Severity:** CORRECTNESS
+**Decision changed:** Put the scope condition inside the sentence that adds a write, and trial one case where an existing rule should block that write.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** When guidance tells an agent to create or save something, name in the same sentence where it applies, such as which plans or modes. Then find the rules that already limit writes in that skill and run at least one isolated trial where one of them should win. Contract tests that only check the new phrase exists cannot catch this.
+
+**Symptoms:** goat-plan gained "Writable bug-fix plans save one report per evidenced bug". In a disposable consumer, an agent asked to update an older plan with findings created that plan's `investigation-notes/` folder, a report and an index. The skill already said existing plans adopt that layout only on explicit request; the agent followed the newer, unconditional sentence instead.
+
+**Evidence:** `workflow/skills/goat-plan/SKILL.md` (search: `Writable bug-fix plans with`) now carries the condition, and `workflow/skills/playbooks/github-bug-issues.md` (search: `gets one only when the user asks to adopt that layout`) repeats it where the save procedure starts. `test/contract/skill-hardening-plan-2.test.ts` (search: `adoption must stay an explicit request`) pins both.
 
 ---
 
@@ -130,6 +146,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Decision changed:** Score a produced review report only after `goat-flow review validate-draft` has read it; author the template so its literal grammar cannot be mistaken for prose.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 3 | **Latest occurrence:** 2026-10-17
 
 **Prevention:** Emit every JSON-bearing row bare, with no code span. Keep the words `exactly once` in the Size row. Take `Gate authority` from the `goat-review-gates/v1` record with `gates: []` when nothing ran, never `{}`. Give `Degradation evidence` exactly one key per emitted flag. Before claiming a report conforms, run the version-matched `review validate-draft` and score from its violation list; a report that reads correctly has proven nothing.
 
@@ -180,7 +197,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Trigger phase:** SCOPE
 **Caught at:** ACT
 
-**Prevention:** `requireRawComparison` in `src/cli/review-validate-anchors.ts` runs `git check-attr` over every tracked path, not only the changed ones, and refuses any effective `core.autocrlf` other than `false`. One `filter=lfs` asset, a `* text=auto` line, or the Git for Windows installer default is enough to refuse `worktree` and `unstaged` in a repository whose changed files are plain source. Read the refusal as a selection error: the message names the path and attribute, or the `core.autocrlf` value, and `workflow/skills/goat-review/references/examples.md` (search: `not drift or a waiver request`) gives the `staged` and `paths` re-selection. Do not ask the user for a waiver, and do not add a degradation token for it.
+**Prevention:** `requireRawComparison` in `src/cli/review-content-conversion.ts` runs `git check-attr` over every tracked path, not only the changed ones, and refuses any effective `core.autocrlf` other than `false`. One `filter=lfs` asset, one CRLF file under a `text` or `eol` attribute, or the Git for Windows installer default is enough to refuse `worktree` and `unstaged` in a repository whose changed files are plain source. Since 2026-12-04 a `text` or `eol` attribute refuses only when Git's conversion would change the live bytes, checked with `git hash-object` with and without filters, so LF-only files under `* text=auto eol=lf` no longer refuse. Read the refusal as a selection error: the message names the path and attribute, or the `core.autocrlf` value, and `workflow/skills/goat-review/references/examples.md` (search: `not drift or a waiver request`) gives the `staged` and `paths` re-selection. Do not ask the user for a waiver, and do not add a degradation token for it.
 
 **Symptoms:** `goat-flow review snapshot` exits 2 with `authority-unsupported: live comparison requires unsupported content conversion` on the first `worktree` request and the reviewer reports the review as blocked before Pass 1, while `staged` and `paths` requests on the same tree succeed.
 

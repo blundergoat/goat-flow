@@ -632,6 +632,9 @@ describe("native destructive segment rules", () => {
       ],
       ['bash <<< "rm -rf /"', "", /Shell stdin/],
       ["Remove-Item build", "powershell", /PowerShell destructive verb/],
+      // Codex and Antigravity send Windows PowerShell text through a generic shell tool with no host named.
+      ["Remove-Item -Recurse -Force build", "", /PowerShell destructive verb/],
+      ["rmdir -Recurse -Force build", "", /PowerShell destructive verb/],
       ["format.com c:", "cmd.exe", /cmd\.exe destructive verb/],
       ["terraform apply -auto-approve", "", /infrastructure destructive/],
     ] as const) {
@@ -644,6 +647,7 @@ describe("native destructive segment rules", () => {
     }
     for (const command of [
       "rm -rf build",
+      "rmdir build",
       "cat file",
       "dd if=x of=/dev/null",
       "chmod 755 f",

@@ -1,6 +1,6 @@
 ---
 category: learning-loop-extraction
-last_reviewed: 2026-09-20
+last_reviewed: 2026-11-30
 ---
 
 **Scope:** How the CLI reads its own learning loop: entry counting, resolved-versus-active grammars, decision extraction, and stale-reference detection. Audit check semantics and deny-enforcement verification live in [auditor.md](auditor.md).
@@ -13,7 +13,9 @@ last_reviewed: 2026-09-20
 
 **Prevention:** Match the count source to the surface's concept: retrieval and index surfaces use `parseBucket` active counts; size and health surfaces use stats totals. Never render counts from both grammars under one bucket label on one surface; when both must appear, label them distinctly ("active entries" versus total records). Any tool that counts headings excludes the `## Footgun:` template in `README.md` and decides which grammar it means.
 
-**Symptoms:** Two surfaces show different counts under the same label. On 2026-06-10 the dashboard Home pill said `94 footguns` while the Learning loop card's bar said `footguns 78`, and both were correct. On 2026-08-15 a hand reconciliation counted 129 `## Footgun:` headings against 105 INDEX rows, the gap being 23 resolved entries plus the README template.
+**Symptoms:** Two surfaces show different counts under the same label. On 2026-06-10 the dashboard Home pill said `94 footguns` while the Learning loop card's bar said `footguns 78`, and both were correct.
+
+**Recurrence 2026-08-15:** A hand reconciliation of this directory counted 129 `## Footgun:` headings against 105 INDEX rows, the gap being 23 resolved entries plus the README template, which is a heading but not an entry.
 
 **Why it happens:** The two grammars are deliberate and both stay in the payload, so any new surface can re-collide them. The 2026-08-15 fix relabelled the Home pill to `N footgun records` against the card's `N active entries` and marks each field's grammar where it is set; the trap is the shape, not that one instance.
 
@@ -59,7 +61,7 @@ last_reviewed: 2026-09-20
 **Decision changed:** A programmatic bucket rewrite proves itself with heading counts, a non-blank line multiset diff against HEAD, and a Status-first scan before `goat-flow index` runs; a green transform log and a passing order contract are not that proof.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-09-02
+**Incident count:** 4 | **Latest occurrence:** 2026-11-30
 
 **Prevention:**
 1. When a rewriter splices entry text back with `String.prototype.replace`, pass a replacer function such as `replace(before, () => after)`; a plain replacement string expands `$&`, `$'`, and a dollar sign followed by a backtick wherever entry prose contains them.
@@ -70,7 +72,13 @@ last_reviewed: 2026-09-20
 
 **Why it happens:** Two causes composed. The rewrite spliced each entry back with `transformed.replace(before, after)`, and lesson prose about JavaScript regexes contains a backtick-quoted `$` that `String.replace` reads as the "text before the match" pattern, so `verification-validators.md` grew from 20,820 to 71,671 bytes with seven of ten headings appearing four times. Separately, the order contract's metadata classifier enumerated a fixed label set that omitted `hallucination-risk` and `**Merged:**`, and some entries glued `**Symptoms:**` or `**What happened:**` to the metadata paragraph, so those paragraphs read as body and Prevention was inserted above them in ten entries.
 
-**Evidence:** Measured 2026-09-02 while completing the migration commit `a13f92f9` started. `src/cli/learning-loop-index/parse-bucket.ts` (search: `firstLearningEntryBodyParagraph`) owns the shared classifier, and `test/contract/learning-loop-entry-order.test.ts` (search: `firstLearningEntryBodyParagraph`) imports it; the first shared run failed 1 of 296 lesson entries until inline `**Recurrences:**` was recognised, after which the focused suite passed 32 of 32. `.goat-flow/learning-loop/footguns/auditor.md` (search: `Version checks that test inequality without direction prescribe a downgrade`) and `.goat-flow/learning-loop/lessons/coordination.md` (search: `Phase 0 normalisation catches council false findings`) were two hoisted entries; `.goat-flow/learning-loop/lessons/verification-validators.md` (search: `multiline heading regexes with`) holds the prose that triggered the duplication.
+**Evidence:** Measured 2026-09-02 while completing the migration commit `a13f92f9` started. `src/cli/learning-loop-index/parse-bucket.ts` (search: `firstLearningEntryBodyParagraph`) owns the shared classifier, and `test/contract/learning-loop-entry-order.test.ts` (search: `firstLearningEntryBodyParagraph`) imports it; the first shared run failed 1 of 296 lesson entries until inline `**Recurrences:**` was recognised, after which the focused suite passed 32 of 32. `.goat-flow/learning-loop/lessons/verification-validators.md` (search: `multiline heading regexes with`) holds the prose that triggered the duplication.
+
+**Recurrence 2026-09-02 (hoisted Prevention):** The classifier gap separately put Prevention above glued metadata paragraphs in ten entries; `.goat-flow/learning-loop/footguns/auditor.md` (search: `Version checks that test inequality without direction prescribe a downgrade`) and `.goat-flow/learning-loop/lessons/coordination.md` (search: `Phase 0 normalisation catches council false findings`) were two of them.
+
+**Recurrence 2026-11-30 (lead label):** A bulk count correction added `**Corrected:**` as its own metadata line in three lessons, and the entry-order contract reported all three as not Prevention-first: `Corrected` may lead a footgun metadata line, but in lessons it is accepted only inline after a leading label such as `Incident count`. Moving each note onto its `Incident count` line restored `# pass 2`, `# fail 0`. Read the bucket's lead-label set before adding a metadata line. `src/cli/learning-loop-index/parse-bucket.ts` (search: `INLINE_ENTRY_METADATA_LABELS`).
+
+**Recurrence 2026-11-30 (dry-run log):** After a bucket split, a six-edit citation batch printed a success line for every edit but ran without its write flag, so no file changed. `stats --check` then reported two `stale-ref` findings for the citations the log said were moved. Rerunning with the write flag and grepping each new path cleared both. A per-edit success line shows the edit validated, not that it was written. `src/cli/stats/stats.ts` (search: `stale file ref`).
 
 ---
 
@@ -93,25 +101,3 @@ last_reviewed: 2026-09-20
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Decision meta files must be excluded from every decision extractor
-
-**Status:** resolved | **Created:** 2026-06-04 | **Resolved:** 2026-06-05 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `src/cli/facts/shared/decision-files.ts` (search: `isDecisionRecordMarkdown`) owns the ADR/meta split, used by `src/cli/facts/shared/index.ts` (search: `filter(isDecisionRecordMarkdown)`) and `src/cli/facts/shared/learning-loop-entries.ts` (search: `isDecisionRecordMarkdown(sourceFilename(decisionFile.path))`); `test/unit/learning-loop.test.ts` (search: `excludes the decisions INDEX from shared decision counts and prompt entries`) pins the regression.
-
-**Original symptoms:** A hand-maintained `decisions/INDEX.md` passed `stats --check` filename validation while shared decision facts and prompt entries still counted it as a real decision, inflating dashboard, harness, and prompt counts and surfacing a "Decisions Index" entry beside ADRs, because the validator, directory facts, and entry extraction each had their own filter.
-
-**Prevention retained:** Treat a decision meta-file addition as a shared extractor contract change: update the stats validator, shared decision facts, compact entries, prompt filters, and tests in one patch, asserting both the failing gate and the non-gating facts.
-
----
-
-## Footgun: Learning-loop stale-ref detection misses bare-path `Evidence anchors:` entries
-
-**Status:** resolved | **Created:** 2026-06-01 | **Resolved:** 2026-06-03 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `src/cli/facts/shared/learning-loop-common.ts` (search: `scanBareEvidenceAnchors`) existence-checks non-glob bare backtick paths on `Evidence anchors:` lines; `test/unit/learning-loop.test.ts` (search: `flags bare Evidence anchors paths`) pins the regression.
-
-**Original symptoms:** `stats --check` existence-checked only `` `file:line` ``, `` `file` (search: `needle`) ``, and `(search: "needle")`, so the `Evidence anchors:` convention used in 15 files as of 2026-06-01 bypassed the gate while lessons cited two deleted tests and a deleted milestone; a Codex quality run found them by hand.
-
-**Invariant:** Durable learning-loop evidence uses the `(search: "needle")` form when content identity matters, and never anchors to `.goat-flow/plans/**` milestone files, which are gitignored WIP. Identify incidents by their observed behaviour and date, with committed file and semantic anchors rather than local milestone identities.

@@ -131,7 +131,11 @@ export function runInstallerWithEnvironment(
   return runNodeInstaller(root, environmentOverrides, ...extraArgs);
 }
 
-/** Run the explicit native writer target in process, or in a child when a fixture needs environment injection. */
+/**
+ * Run the explicit native writer target in process, or in a child when a fixture needs environment injection.
+ *
+ * @throws {Error} when a fixture flag is unknown; installer errors come back as a failed result instead
+ */
 export function runNodeInstaller(
   root: string,
   environment: NodeJS.ProcessEnv = {},
@@ -347,6 +351,7 @@ export function recordStaleBaselineHashes(
  * @param target - existing directory the link should point at
  * @param link - link path the install check will then try to write through
  * @returns true when the link exists and the check can run; false means the test has already been skipped
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 export function symlinkDirectoryOrSkip(
   testContext: TestContext,

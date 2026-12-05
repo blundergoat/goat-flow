@@ -203,6 +203,7 @@ async function promptForce(
  * @param options - parsed CLI options the answers are layered onto
  * @param readlineInterface - open readline interface used for every question
  * @returns the options to dispatch, with command, project path, agent, and force filled in
+ * @throws {CLIError} when the chosen menu entry is not a known action
  */
 async function promptMenuCommand(
   options: ParsedCLI,
@@ -364,6 +365,8 @@ function writeMultiAgentSyncBanner(withDivider: boolean): void {
  *
  * Error behavior: throws CLIError when the selected agent has no composable setup, so a user asking for an unsupported agent gets that message rather
  * than an empty prompt.
+ *
+ * @throws {CLIError} when no agent is detected and none is named
  */
 async function handleSetupCommand(
   options: ParsedCLI,
@@ -399,7 +402,11 @@ async function handleSetupCommand(
   }
 }
 
-/** Handle the removed info command; throws CLIError with the current audit replacement. */
+/**
+ * Handle the removed info command; throws CLIError with the current audit replacement.
+ *
+ * @throws {CLIError} always, because the info command and both of its subcommands were removed
+ */
 function handleInfoCommand(options: ParsedCLI): void {
   // The subcommand is the first positional arg after 'info'.
   // parseCLIArgs resolves projectPath to an absolute path, so extract the basename.
@@ -456,6 +463,10 @@ async function handleAuditCommand(options: ParsedCLI): Promise<void> {
   }
 
   writeOutput(options, rendered);
+  // After the report, so a long audit does not scroll away a host problem that blocks every Antigravity tool call.
+  const { warnIfAntigravityCannotStartNode } =
+    await import("./antigravity-node-runtime.js");
+  warnIfAntigravityCannotStartNode(options.projectPath, options.agent ?? null);
 
   if (report.status === "fail") {
     process.exitCode = 1;
@@ -477,6 +488,8 @@ async function handleQualityCommand(options: ParsedCLI): Promise<void> {
  *
  * Throws a usage CLIError (exit 2) for any subcommand other than `tail`.
  * Emits the events as a JSON array under `--format json`, otherwise one compact JSON object per line (JSONL) for piping.
+ *
+ * @throws {CLIError} when the events subcommand is not tail
  */
 async function handleEventsCommand(options: ParsedCLI): Promise<void> {
   if (options.eventsSubcommand !== "tail") {
@@ -684,7 +697,11 @@ function renderSkillNewResult(
     2,
   );
 }
-/** Run skill authoring; throws `CLIError` for usage/input failures and preserves JSON/text output. */
+/**
+ * Run skill authoring; throws `CLIError` for usage/input failures and preserves JSON/text output.
+ *
+ * @throws {CLIError} when the subcommand is not new, or skill authoring rejects the input; any other error is rethrown unchanged
+ */
 async function handleSkillNewCommand(options: ParsedCLI): Promise<void> {
   // Any remaining mode must be the existing skill-new authoring contract.
   if (options.skillSubcommand !== "new") {

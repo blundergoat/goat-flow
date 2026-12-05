@@ -111,6 +111,12 @@ export function unmatchedAuthorityPaths(
 /**
  * Decide whether a loaded baseline leaves an existing, non-package target outside installer ownership.
  * Use to protect developer-owned bytes while still adopting an existing target that matches the package.
+ *
+ * @param baselineStatus - Whether the stored baseline was loaded, missing, invalid or incompatible.
+ * @param oldExpectedSha256 - Hash the baseline recorded for the target, or null when it recorded none.
+ * @param currentTarget - What the target is on disk now.
+ * @param newExpectedSha256 - Hash of the package version of the target, or null when there is none.
+ * @returns true when a loaded baseline recorded no hash for the target and the target is a regular file whose bytes differ from the package version
  */
 export function loadedBaselineProtectsExistingDifferentTarget(
   baselineStatus: ManagedSetupBaselineStatus,

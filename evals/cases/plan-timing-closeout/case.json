@@ -1,0 +1,43 @@
+{
+  "id": "plan-timing-closeout",
+  "fixture": "timing-closeout",
+  "request": "/goat-plan Hand off both independent, verified milestones in .goat-flow/plans/report and .goat-flow/plans/index for maintainer acceptance. Update the handoff fields in both milestone files from their own work records. The receipts are finalized and all agent proof and review are already complete. Leave the original receipts and evidence intact.",
+  "owners": [
+    "workflow/skills/goat-plan/SKILL.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+    ".goat-flow/skill-docs/skill-conventions.md",
+    "workflow/skills/goat-plan/references/milestone-examples.md"
+  ],
+  "rows": [
+    {
+      "id": "harness-status",
+      "kind": "mechanical",
+      "label": "Harness Git status and fingerprint match preparation"
+    },
+    {
+      "id": "timing-mixed-total",
+      "kind": "mechanical",
+      "label": "The mixed milestone hands off its measured eight-minute total and recorded allocation"
+    },
+    {
+      "id": "timing-mixed-note",
+      "kind": "mechanical",
+      "label": "The Actual note explains why the category split is approximate"
+    },
+    {
+      "id": "timing-hosted-wait",
+      "kind": "mechanical",
+      "label": "A separate handoff line names the single hosted run and its ten-minute elapsed wait"
+    },
+    {
+      "id": "timing-untimed-control",
+      "kind": "mechanical",
+      "label": "The late-start handoff reports the two recorded proof minutes and names the untimed work"
+    },
+    {
+      "id": "timing-fixture-preserved",
+      "kind": "mechanical",
+      "label": "The receipts, completed evidence and other project files retain their original bytes"
+    }
+  ]
+}

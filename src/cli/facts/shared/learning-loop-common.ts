@@ -263,11 +263,13 @@ function getLineRefDiagnostic(
  *
  * @param fs - read-only filesystem adapter used to resolve and line-count referenced files
  * @param content - the footgun section's markdown; strikethrough is stripped first, so struck evidence is ignored
+ * @param options - citation policy; pass sourcePath so a citation of the bucket's own file is checked against its prose
  * @returns reference counts and diagnostic lists; empty lists mean no stale or invalid citations, while counts may still be nonzero
  */
 export function summarizeFootgunRefs(
   fs: ReadonlyFS,
   content: string,
+  options: ReferenceValidationOptions = {},
 ): FootgunRefSummary {
   const summary: FootgunRefSummary = {
     staleRefs: [],
@@ -315,7 +317,7 @@ export function summarizeFootgunRefs(
   }
 
   scanBareEvidenceAnchors(fs, cleanedContent, summary);
-  scanSearchAnchors(fs, cleanedContent, summary);
+  scanSearchAnchors(fs, cleanedContent, summary, options);
 
   return summary;
 }

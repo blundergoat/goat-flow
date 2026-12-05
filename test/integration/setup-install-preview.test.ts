@@ -54,6 +54,7 @@ function installedCodexProject(): string {
     recursive: true,
     errorOnExist: true,
     force: false,
+    /** Record each copied directory's permission bits so the test can compare them after the preview; every entry is still copied. */
     filter(source, destination) {
       const stats = lstatSync(source);
       if (stats.isDirectory()) {
@@ -396,11 +397,13 @@ describe("managed setup preview", () => {
     const clarityFile = report.files.find(
       (file) => file.path === CODEX_GOAT_CLARITY_PATH,
     );
-    assert.equal(report.verdict, "ready");
+    // The repeated install left nothing to write, so the preview reports the install as finished.
+    assert.equal(report.verdict, "pass");
     assert.equal(clarityFile?.state, "unchanged");
     assert.equal(clarityFile?.action, "none");
   });
 
+  // It rolls the baseline back to seven Codex skills and writes a developer-owned goat-clarity file at the path, which install must leave alone.
   it("protects an existing goat-clarity path a loaded baseline never owned", () => {
     const projectPath = installedCodexProject();
     downgradeManagedStateToSevenCodexSkills(projectPath);
@@ -439,6 +442,7 @@ describe("managed setup preview", () => {
     );
   });
 
+  // It writes a local edit to a managed README and a stale baseline hash, so both sides changed and install must refuse until --force is given.
   it("blocks a changed template over a local edit until the user supplies force", () => {
     const projectPath = installedCodexProject();
     const managedReadmePath = join(
@@ -610,7 +614,7 @@ describe("managed setup preview", () => {
       readFileSync(configPath, "utf-8"),
       userConfig.replace(
         "ui:\n",
-        "  deny-git-mutations:\n    enabled: false\nui:\n",
+        "  deny-git-mutations:\n    enabled: false\n  milestone-timing:\n    enabled: false\nui:\n",
       ),
     );
     assert.equal(readFileSync(activePlanPath, "utf-8"), userActivePlan);
@@ -625,6 +629,7 @@ describe("managed setup preview", () => {
     assert.doesNotMatch(installedHookConfig, /post-turn-safety\.mjs/u);
   });
 
+  // It writes a local edit to a managed README, and an install that only previews must not change the saved install state.
   it("keeps dry-run state unchanged after a local managed edit", () => {
     const projectPath = installedCodexProject();
     const managedReadmePath = join(

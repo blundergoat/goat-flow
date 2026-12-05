@@ -165,6 +165,7 @@ function replaySavedCodexCommand(
   );
 }
 
+/** Assert that replaying a saved pre-upgrade Codex command now fails closed with exit 2 and a managed-root error, so the user must reload hooks. */
 function assertCachedLegacyHandlerRequiresReload(
   projectPath: string,
   command: string,
@@ -718,9 +719,14 @@ describe("hook sync migration and claim recovery", () => {
 
 testRealSyncRecovery();
 
-/** A terminated Sync owner must leave real claims that require explicit abandonment confirmation before retry. */
+/**
+ * A terminated Sync owner must leave real claims that require explicit abandonment confirmation before retry.
+ * It writes the project into a temporary folder, removed when the test ends, and spawns the pinned CLI.
+ */
 function testRealSyncRecovery(): void {
   // Kill after real publication so surviving claims, explicit recovery and receipt honesty are observable.
+  // The install state must keep the v2 schema after recovery.
+  // It writes the project into a temporary folder and spawns the pinned CLI.
   it("recovers a killed Sync owner through confirmed claims and the same pinned CLI", async (t) => {
     const root = fs.mkdtempSync(join(tmpdir(), "hook-sync-killed-"));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -852,8 +858,12 @@ require("node:module").syncBuiltinESMExports();
       // The fixture observed the owner's exit before confirming abandonment for every remaining real marker.
       for (const target of targets.slice(1)) {
         const claim = inspectPathWriteClaim(project, target);
-        assert.ok(claim);
-        assert.equal(removeConfirmedAbandonedPathWriteClaim(claim), "removed");
+        assert.ok(claim, `${target}`);
+        assert.equal(
+          removeConfirmedAbandonedPathWriteClaim(claim),
+          "removed",
+          `${target}`,
+        );
       }
       const reapplied = runPinnedCli("hooks", "sync", project);
       assert.equal(reapplied.status, 0, reapplied.stderr || reapplied.stdout);

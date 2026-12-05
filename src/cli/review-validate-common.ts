@@ -106,6 +106,7 @@ export function readIntegrityJson(
  * @param references - exact IDs or totals to identify; empty means there is no affected evidence to name
  *
  * @param violations - appended failures when the report hides an affected reference
+ * @returns nothing; a missing reference is added to `violations`
  */
 export function requireDegradationReferences(
   integrity: IntegrityResult,
@@ -552,6 +553,7 @@ export function readSection(
  * @param line - report line the issue belongs to; null means the issue is about the report as a whole
  *
  * @param message - user-facing explanation of what is wrong and what would satisfy the check
+ * @returns nothing; the violation is appended to `violations`
  */
 export function addViolation(
   violations: ReviewValidationViolation[],
@@ -576,6 +578,7 @@ export function addViolation(
  * @param line - report line the issue belongs to; null means the issue is about the report as a whole
  *
  * @param message - user-facing explanation of what is wrong and what would satisfy the check
+ * @returns nothing; the warning is appended to `warnings`
  */
 export function addWarning(
   warnings: ReviewValidationViolation[],
@@ -820,12 +823,12 @@ export function requireAuthority(
 }
 
 /** Reject text whose UTF-16 spelling cannot round-trip through the UTF-8 wire format. */
-function validText(value: string): string {
+function validText(candidateText: string): string {
   requireAuthority(
-    Buffer.from(value, "utf8").toString("utf8") === value,
+    Buffer.from(candidateText, "utf8").toString("utf8") === candidateText,
     "authority text must round-trip as UTF-8",
   );
-  return value;
+  return candidateText;
 }
 
 /** Check the decimal spelling before floating-point rounding can change the caller's selected parent or recorded exit code. */
@@ -948,62 +951,63 @@ class ReviewJsonReader {
       );
     requireAuthority(literal, "authority JSON contains an invalid value");
     this.cursor += literal[0].length;
-    const value = JSON.parse(literal[0]) as null | boolean | number;
+    const parsedLiteral = JSON.parse(literal[0]) as null | boolean | number;
     requireAuthority(
-      typeof value !== "number" ||
-        (Number.isSafeInteger(value) && isExactIntegerLiteral(literal[0])),
+      typeof parsedLiteral !== "number" ||
+        (Number.isSafeInteger(parsedLiteral) &&
+          isExactIntegerLiteral(literal[0])),
       "authority JSON numbers must be safe integers",
     );
-    return value;
+    return parsedLiteral;
   }
   /** Finish one request; appended JSON cannot override its earlier fields. */
   read(): JsonValue {
-    const value = this.readValue(0);
+    const document = this.readValue(0);
     this.skipSpace();
     requireAuthority(
       this.cursor === this.text.length,
       "authority JSON has trailing content",
     );
-    return value;
+    return document;
   }
 }
 
 /**
  * Serialize review metadata with stable key order and escapes that keep JSON visible in Markdown.
  *
- * @param value - request or receipt metadata; null remains explicit and arrays retain their recorded order
+ * @param jsonValue - request or receipt metadata; null remains explicit and arrays retain their recorded order
  *
  * @returns canonical JSON used by snapshots, report fields, and fingerprint inputs
  * @throws ReviewAuthorityError when text cannot round-trip as UTF-8 or a value is outside the supported JSON grammar
  */
-export function canonicalReviewJson(value: unknown): string {
+export function canonicalReviewJson(jsonValue: unknown): string {
   // Null is a deliberate absence marker, never a missing field silently dropped by JSON.stringify.
-  if (value === null) return "null";
+  if (jsonValue === null) return "null";
   // Markdown punctuation is escaped so a filename cannot hide or split its containing authority field.
-  if (typeof value === "string")
-    return JSON.stringify(validText(value)).replace(
+  if (typeof jsonValue === "string")
+    return JSON.stringify(validText(jsonValue)).replace(
       /[<>&`|]/gu,
       (character) =>
         `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
     );
   // Boolean request choices retain their explicit true/false meaning in the receipt.
-  if (typeof value === "boolean") return String(value);
+  if (typeof jsonValue === "boolean") return String(jsonValue);
   // Counts must remain exact so rounding cannot change the identity of an authority record.
-  if (typeof value === "number") {
+  if (typeof jsonValue === "number") {
     requireAuthority(
-      Number.isSafeInteger(value),
+      Number.isSafeInteger(jsonValue),
       "authority numbers must be safe integers",
     );
-    return String(value);
+    return String(jsonValue);
   }
   // Ordered lists retain their captured membership instead of being treated as unordered JSON objects.
-  if (Array.isArray(value))
-    return `[${value.map(canonicalReviewJson).join(",")}]`;
+  if (Array.isArray(jsonValue))
+    return `[${jsonValue.map(canonicalReviewJson).join(",")}]`;
   requireAuthority(
-    typeof value === "object",
+    typeof jsonValue === "object",
     "authority contains a value outside JSON",
   );
-  return `{${Object.entries(value)
+  return `{${Object.entries(jsonValue)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(
       ([key, member]) =>
@@ -1023,18 +1027,18 @@ export function canonicalReviewJson(value: unknown): string {
  * @throws ReviewAuthorityError when JSON is ambiguous, unsupported, or noncanonical frozen evidence
  */
 export function parseReviewJson(text: string, frozen = false): JsonValue {
-  const value = new ReviewJsonReader(text).read();
+  const parsedJson = new ReviewJsonReader(text).read();
   requireAuthority(
-    !frozen || canonicalReviewJson(value) === text,
+    !frozen || canonicalReviewJson(parsedJson) === text,
     "authority evidence must use canonical JSON from review snapshot",
   );
-  return value;
+  return parsedJson;
 }
 
 /**
  * Require one named record before checking its authority fields.
  *
- * @param value - parsed schema value; null, absent values, and lists cannot stand in for a record
+ * @param candidate - parsed schema value; null, absent values, and lists cannot stand in for a record
  *
  * @param label - field name used to identify the invalid input in the CLI refusal
  * @returns the record for its source-specific checks
@@ -1042,34 +1046,37 @@ export function parseReviewJson(text: string, frozen = false): JsonValue {
  * @throws ReviewAuthorityError when the input is not a record
  */
 export function record(
-  value: JsonValue | undefined,
+  candidate: JsonValue | undefined,
   label: string,
 ): JsonRecord {
   requireAuthority(
-    value !== null && typeof value === "object" && !Array.isArray(value),
+    candidate !== null &&
+      typeof candidate === "object" &&
+      !Array.isArray(candidate),
     `${label} must be an object`,
   );
-  return value;
+  return candidate;
 }
 
 /**
  * Reject omitted, misspelled, or additional fields instead of silently changing a request's meaning.
  *
- * @param value - parsed record whose shape must match the selected schema
+ * @param jsonRecord - parsed record whose shape must match the selected schema
  *
  * @param required - fields that must be present, even when their value may be null
  * @param optional - permitted extra fields; empty means only required fields are accepted
+ * @returns nothing; returning normally means the record has exactly the allowed keys
  *
  * @throws ReviewAuthorityError when any required field is missing or an unknown field is present
  */
 export function exactKeys(
-  value: JsonRecord,
+  jsonRecord: JsonRecord,
   required: string[],
   optional: string[] = [],
 ): void {
   requireAuthority(
-    required.every((key) => Object.hasOwn(value, key)) &&
-      Object.keys(value).every(
+    required.every((key) => Object.hasOwn(jsonRecord, key)) &&
+      Object.keys(jsonRecord).every(
         (key) => required.includes(key) || optional.includes(key),
       ),
     `expected fields: ${required.join(", ")}${optional.length ? `; optional: ${optional.join(", ")}` : ""}`,
@@ -1079,19 +1086,24 @@ export function exactKeys(
 /**
  * Require a nonempty literal before using a path, selector, or receipt label.
  *
- * @param value - parsed field; absent, empty, and non-text values stop authority validation
+ * @param fieldValue - parsed field; absent, empty, and non-text values stop authority validation
  *
  * @param label - field name used in the reviewer's refusal message
  * @returns the unchanged UTF-8-compatible text
  *
  * @throws ReviewAuthorityError when the field cannot identify its intended source or receipt value
  */
-export function textField(value: JsonValue | undefined, label: string): string {
+export function textField(
+  fieldValue: JsonValue | undefined,
+  label: string,
+): string {
   requireAuthority(
-    typeof value === "string" && value.length > 0 && !value.includes("\0"),
+    typeof fieldValue === "string" &&
+      fieldValue.length > 0 &&
+      !fieldValue.includes("\0"),
     `${label} must be nonempty text without NUL`,
   );
-  return value;
+  return fieldValue;
 }
 
 /**
@@ -1109,7 +1121,7 @@ export function comparePaths(left: string, right: string): number {
 /**
  * Require a literal path that stays within the selected project without normalization.
  *
- * @param value - project-relative path; absent, empty, absolute, or traversal spellings are refused
+ * @param pathField - project-relative path; absent, empty, absolute, or traversal spellings are refused
  *
  * @param directory - allow the exact dot path when the operator selects the project root
  * @returns the unchanged safe path used to identify a selected file or area
@@ -1117,10 +1129,10 @@ export function comparePaths(left: string, right: string): number {
  * @throws ReviewAuthorityError when the path is unsafe or has an ambiguous spelling
  */
 export function projectPath(
-  value: JsonValue | undefined,
+  pathField: JsonValue | undefined,
   directory = false,
 ): string {
-  const path = textField(value, "path");
+  const path = textField(pathField, "path");
   // The operator may select the project root as a directory, but never as a file anchor.
   if (directory && path === ".") return path;
   requireAuthority(
@@ -1144,8 +1156,9 @@ export function projectPath(
 
 /**
  * Read a unique, ordered selection without merging differently spelled paths.
+ * Paths are sorted with the shared path comparison, so the selection is deterministic.
  *
- * @param value - path array; empty is allowed here and source-specific checks decide whether it is meaningful
+ * @param pathsField - path array; empty is allowed here and source-specific checks decide whether it is meaningful
  *
  * @param directories - allow dot as an explicit project-root selection
  * @returns the selected paths in UTF-8 byte order
@@ -1153,11 +1166,14 @@ export function projectPath(
  * @throws ReviewAuthorityError when paths are duplicated, unsafe, or not supplied as an array
  */
 export function pathList(
-  value: JsonValue | undefined,
+  pathsField: JsonValue | undefined,
   directories = false,
 ): string[] {
-  requireAuthority(Array.isArray(value), "path membership must be an array");
-  const paths = value.map((path) => projectPath(path, directories));
+  requireAuthority(
+    Array.isArray(pathsField),
+    "path membership must be an array",
+  );
+  const paths = pathsField.map((path) => projectPath(path, directories));
   requireAuthority(
     new Set(paths).size === paths.length,
     "duplicate selected path",
@@ -1181,15 +1197,15 @@ export function rawHash(bytes: Buffer | string): string {
  *
  * @param kind - protocol domain that fixes the hash prefix and identity label
  *
- * @param value - metadata serialized canonically before hashing
+ * @param payload - metadata serialized canonically before hashing
  * @returns the versioned domain fingerprint retained in the review receipt
  */
 export function taggedHash(
   kind: "index" | "authority" | "workspace" | "gate",
-  value: unknown,
+  payload: unknown,
 ): string {
   const label = kind === "authority" ? "review" : kind;
-  return `${label}-v1:sha256:${rawHash(`goat-review-${kind}/v1\0${canonicalReviewJson(value)}`)}`;
+  return `${label}-v1:sha256:${rawHash(`goat-review-${kind}/v1\0${canonicalReviewJson(payload)}`)}`;
 }
 
 /**

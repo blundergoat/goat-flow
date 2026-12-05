@@ -61,6 +61,8 @@ import {
   type HookChangeIntent,
   type HookReplacementConfirmation,
 } from "./hook-operation.js";
+import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
+import { inferQualityScope } from "../prompt/compose-quality-common.js";
 
 const REMOVED_HOOK_TOMBSTONES: HookSpec[] = [
   {
@@ -171,6 +173,8 @@ const HOOK_GATE_FACT_OVERRIDES: Record<
 /**
  * Resolve the hook selected by the user.
  * Throws HTTP 400 for invalid IDs and HTTP 404 when a valid ID names no shipped hook.
+ *
+ * @throws {HookRegistrarError} with status 400 for an invalid id, or 404 when no shipped hook has that id
  */
 function resolveSpec(hookId: string): HookSpec {
   // Reject an invalid hook ID before it can select a registration or filesystem destination.
@@ -451,6 +455,19 @@ const HOOK_VERIFY_REPAIR_STATES = new Set<HookEffectiveStatus>([
 ]);
 
 /**
+ * Explain who can refresh a provider capture the shipped registry marks stale, as shown on the Hooks page and in audit.
+ *
+ * @param projectPath - selected project root; its `package.json` name marks the goat-flow checkout
+ * @returns recapture advice for the goat-flow checkout; upgrade advice for any other project, including one with no `package.json`
+ */
+function staleCaptureSummary(projectPath: string): string {
+  // Only the goat-flow checkout holds the registry rows a recapture updates; every other project waits for a goat-flow release.
+  if (inferQualityScope(projectPath) === "framework-self")
+    return "This is the goat-flow checkout: recapture live delivery for this provider event, then update its providerEvidence row in src/cli/server/hooks-registry.ts. workflow/hooks/README.md lists what each capture must record.";
+  return "goat-flow maintainers refresh this provider capture in a goat-flow release; nothing in this project clears the warning. Upgrade goat-flow when a newer release is available.";
+}
+
+/**
  * Explain the next operator-controlled action for the first unmet effective-state link.
  * Provider exclusions stay command-free because project sync cannot repair host delivery.
  */
@@ -478,7 +495,11 @@ function effectiveStateRepair(
         "The hook is intentionally disabled; enable it when this coverage is wanted.",
     };
   }
-  // Provider evidence gaps require new proof rather than a local project mutation.
+  // The shipped registry marks this capture stale, so the advice depends on whether this project can refresh it.
+  if (effectiveState.status === "provider-capture-stale") {
+    return { command: null, summary: staleCaptureSummary(projectPath) };
+  }
+  // Other provider evidence gaps require new proof rather than a local project mutation.
   if (effectiveState.status.startsWith("provider-")) {
     return {
       command: null,
@@ -489,7 +510,7 @@ function effectiveStateRepair(
   // Missing or stale managed files can be restored through the canonical sync path.
   if (HOOK_SYNC_REPAIR_STATES.has(effectiveState.status)) {
     return {
-      command: `goat-flow hooks sync ${quotedProjectPath}`,
+      command: `${PINNED_GOAT_FLOW_INVOCATION} hooks sync ${quotedProjectPath}`,
       summary:
         "Re-sync the selected project to restore the registry-owned command and current hook files.",
     };
@@ -505,7 +526,7 @@ function effectiveStateRepair(
   // Missing runtime proof has one bounded offline verification command for the user.
   if (HOOK_VERIFY_REPAIR_STATES.has(effectiveState.status)) {
     return {
-      command: `goat-flow hooks verify ${quotedProjectPath} --agent ${agent.id} --scenario ${hookScenarioForHookId(spec.id)} --trusted-target`,
+      command: `${PINNED_GOAT_FLOW_INVOCATION} hooks verify ${quotedProjectPath} --agent ${agent.id} --scenario ${hookScenarioForHookId(spec.id)} --trusted-target`,
       summary:
         "After confirming the checkout is trusted, run the explicit configured-command scenarios; normal audit does not execute project hooks.",
     };
@@ -1132,6 +1153,56 @@ function assertDisabledPolicyReady(change: PreparedHookChange): void {
     assertPolicyDisableReady(change, resolveSpec(intent.hookId));
 }
 
+const timingState = (await import(
+  new URL("../../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
+    .href
+)) as {
+  /**
+   * Removes saved milestone selections and reminder markers when the user turns timing off.
+   *
+   * @param root - Selected project whose timing reminders are being disabled.
+   * @returns Nothing. A project with no saved selections needs no cleanup.
+   */
+  clearTimingSelections(root: string): void;
+};
+
+/**
+ * Applies a hook change that turns off milestone timing in the selected project.
+ *
+ * The installer still holds its claims when the saved selections are cleared.
+ * The user's milestone files and timing receipts stay available.
+ */
+class TimingOptOutChange extends PreparedHookChange {
+  /**
+   * Applies the prepared installation changes before clearing the project's timing reminders.
+   * @returns Nothing. If applying the hook changes fails, the saved selections remain in place.
+   */
+  override apply(): void {
+    super.apply();
+    timingState.clearTimingSelections(this.projectPath);
+  }
+}
+
+/**
+ * Chooses whether a dashboard toggle or hook sync also needs to clear saved timing reminders.
+ *
+ * @param projectPath - Project selected in the dashboard or on the command line.
+ * @param intent - The hook toggle or sync requested for that project.
+ * @returns A prepared change that performs any required timing cleanup when applied.
+ */
+function createHookChange(
+  projectPath: string,
+  intent: HookChangeIntent,
+): PreparedHookChange {
+  const clearsTiming =
+    intent.kind === "toggle"
+      ? intent.hookId === "milestone-timing" && !intent.enabled
+      : !readHookEnabled(projectPath, "milestone-timing", false);
+  return clearsTiming
+    ? new TimingOptOutChange(projectPath, intent)
+    : new PreparedHookChange(projectPath, intent);
+}
+
 /**
  * Prepare the complete Sync or toggle result before any destination mutation.
  *
@@ -1145,7 +1216,7 @@ function prepareHookChange(
   projectPath: string,
   intent: HookChangeIntent,
 ): PreparedHookChange {
-  const change = new PreparedHookChange(projectPath, intent);
+  const change = createHookChange(projectPath, intent);
   assertDisabledPolicyReady(change);
   const configPath = ".goat-flow/config.yaml";
   const config = prepareHookConfig(

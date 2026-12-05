@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.19.0"
 ---
 # Test Selection
 
-Use this before creating, changing, reviewing, consolidating, moving, or pruning tests. Select tests from the behaviour and risk they protect, not from filenames, coverage percentage, suite size, or a wish to exercise every branch. This workflow is usable during ordinary implementation without invoking `goat-qa`; goat-qa applies the same owner when it reports coverage gaps.
+Use this before creating, changing, reviewing, consolidating, moving, or pruning tests. Select tests from the behaviour and risk they protect, not from filenames, coverage percentage, suite size, or a wish to exercise every branch. This workflow is usable during ordinary implementation without invoking `goat-qa`; goat-qa applies the same owner when it reports coverage gaps. For one changed behaviour or a mixed change, start with “Select checks for one change”.
 
 ## Availability Check
 
@@ -25,6 +25,14 @@ Choose the smallest trustworthy set of checks that protects real behaviour at pr
 4. mandatory repository gates that remain required regardless of focused selection.
 
 This playbook supplies a decision and handoff. It grants no authority to add, rewrite, move, consolidate, or delete a test.
+
+## Select checks for one change
+
+1. Identify the change and selected revision, including the pull request and target branch when known. Trace the changed behaviour from its entry points through real callers, including unchanged callers of shared code. List the affected outcomes and any path you could not trace.
+2. Cite a named assertion for each outcome you consider covered. Check what it observes. A helper test can establish its return value while leaving the result shown to the user unverified.
+3. Name the first check. Rank outcomes by highest impact first, then by how plausibly the change could break them. Among equals, start with a matching footgun or prior failure. Keep the project's required checks.
+4. Write the expected result before acting. Observe the outcome where the user or caller experiences it when execution is authorized. This route selects checks and does not authorize execution.
+5. Account for every listed behaviour. Record the observed result, mark a deferred behaviour untested with its reason, or use `UNRESOLVED` with what would settle it. Low-impact changes can wait even without a covering assertion.
 
 ## Decision Route
 
@@ -102,7 +110,7 @@ never collapse or double-count either path.
 | `ADD UNIT` | A new focused deterministic check passes the gate at unit level. |
 | `ADD INTEGRATION` | A real cooperation boundary is necessary to prove the stable contract. |
 | `ADD END-TO-END/MANUAL` | The actual user or operator workflow is the cheapest trustworthy proof. |
-| `SKIP` | Sufficient current protection or a static owner makes a new test unnecessary. |
+| `SKIP` | Current protection or a static check covers the invariant, or the proposed test fails the value gate. Record which criterion failed. |
 | `KEEP` | The existing test protects a distinct valuable invariant, including sole valuable coverage. |
 | `CONSOLIDATE` | Replacement coverage can preserve the same invariants with less duplication. |
 | `MOVE LEVEL` | The invariant is valuable but the current level cannot prove its real boundary. |

@@ -3,7 +3,7 @@
  * Example: `goat-flow plans export .goat-flow/plans/<version> --format json` previews one redacted JSON record per M*.md milestone file.
  *
  * How the developer's plan is handled:
- * - Task, proof, effort and forecast history are preserved, and missing or conflicting authored fields become record warnings.
+ * - Tasks, proof, effort and timing receipts are preserved, and missing or conflicting authored fields become record warnings.
  * - Export previews are redacted before reaching stdout.
  * - Only an explicit `--output` request creates generated files, and replacing an earlier export needs `--force`.
  */
@@ -22,6 +22,7 @@ import {
   readPlanAdminEstimate,
   readTaskEstimate,
   sumTaskEstimates,
+  sumFixedProofMinutes,
   type PlanEffortSplit,
   type PlanExportEffort,
   type TaskEstimateFields,
@@ -31,12 +32,6 @@ import {
   type PlanTimingReceipt,
 } from "./plans-time.js";
 import { PLAN_STRUCTURE_SECTIONS } from "./plans-check-structure.js";
-import {
-  readPlanForecastContext,
-  maskForecastMethodLines,
-  collectPlanForecastProblems,
-  type PlanForecastContext,
-} from "./plans-forecast-context.js";
 import {
   redactPlanExportRecord,
   renderPlanExportMarkdown,
@@ -79,8 +74,6 @@ export interface PlanExportRecord {
   midProofItems: PlanExportTask[];
   exitCriteriaItems: PlanExportTask[];
   effort?: PlanExportEffort;
-  /** Absent for legacy milestones; declared inputs survive invalid opt-in metadata. */
-  forecastContext?: PlanForecastContext;
   timingReceiptMarkdown: string;
   timingReceipt?: PlanTimingReceipt;
   taskEstimateTotals?: PlanEffortSplit;
@@ -219,6 +212,34 @@ function readStatusReason(
   // Historical Abandoned text is a fallback only for abandoned snapshots, never for resumed work.
   if (status.trim().toLowerCase() === "abandoned") return legacyValue ?? "";
   return "";
+}
+
+/** Omit retired method declarations from section prose without exposing attached multiline comments. */
+function omitRetiredMethodLines(content: string): string {
+  const declarations = Array.from(
+    maskNonRenderedMarkdown(content).matchAll(
+      /^(?:\*\*Forecast method:\*\*|Forecast method:)[^\n]*$/gimu,
+    ),
+  );
+  let sectionContent = content;
+  // Remove an old selector even when it follows section prose.
+  for (const declaration of declarations.reverse()) {
+    const sourceLine = content.slice(
+      declaration.index,
+      declaration.index + declaration[0].length,
+    );
+    // Keep a real comment's opener together with its later lines. Leave it at column zero
+    // so removing the field cannot turn the opener into indented code.
+    const commentStart = Array.from(sourceLine.matchAll(/<!--/gu)).find(
+      (comment) =>
+        declaration[0].slice(comment.index, comment.index + 4) === "    ",
+    )?.index;
+    sectionContent =
+      sectionContent.slice(0, declaration.index) +
+      (commentStart === undefined ? "" : sourceLine.slice(commentStart)) +
+      sectionContent.slice(declaration.index + declaration[0].length);
+  }
+  return sectionContent;
 }
 
 /**
@@ -669,7 +690,7 @@ function readStopMarkdown(
 }
 
 /**
- * Parse one goat-plan milestone into the portable export record used by `plans export`, `plans check` and forecast history.
+ * Parse one goat-plan milestone into the portable export record used by `plans export` and `plans check`.
  * Only the top-level title is mandatory: a file holding just `# M01: Name` still parses, with one `missing ...` warning per absent part.
  *
  * @param content - milestone Markdown; empty or title-less text is malformed
@@ -695,8 +716,7 @@ export function parseMilestoneMarkdown(
   }
 
   const warnings: string[] = [];
-  // Forecast method lines are removed from section text, so the Markdown export shows each method selector once, in its header.
-  const sections = readMilestoneSections(maskForecastMethodLines(content));
+  const sections = readMilestoneSections(omitRetiredMethodLines(content));
   const status = readMilestoneField(content, "Status", warnings);
   const statusReason = readStatusReason(content, status, warnings);
   const dependencies = readMilestoneField(content, "Depends on", warnings);
@@ -784,6 +804,7 @@ export function parseMilestoneMarkdown(
     readMilestoneField(content, "Actual", warnings),
     readMilestoneField(content, "Forecast range", warnings),
     readMilestoneField(content, "Forecast basis", warnings),
+    sumFixedProofMinutes([...testingGateItems, ...midProofItems]),
   );
   // Each absent required part gets its own warning, so the developer sees everything to fix in one run.
   addMissingFieldWarning(warnings, status, "status");
@@ -827,22 +848,6 @@ export function parseMilestoneMarkdown(
   );
   // A valid receipt travels with the export so readers can audit measured Actuals.
   if (timingReceipt) record.timingReceipt = timingReceipt;
-  // Saved forecasts come only from a `## Forecast records` heading with nothing after it, unlike the prefix-matched sections above.
-  const forecastContext = readPlanForecastContext(
-    content,
-    sections
-      .filter((section) => section.heading === "forecast records")
-      .map((section) => section.body),
-    warnings,
-  );
-  // Optional forecast history is included only when the author supplied context metadata.
-  if (forecastContext) {
-    record.forecastContext = forecastContext;
-    const problems = collectPlanForecastProblems(record);
-    // Invalid records remain reviewable, but cannot silently activate forecast advice.
-    if (problems.length > 0) forecastContext.method = null;
-    warnings.push(...problems.map((problem) => `forecast context: ${problem}`));
-  }
   return record;
 }
 

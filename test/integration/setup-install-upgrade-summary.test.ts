@@ -1,6 +1,10 @@
 /**
- * Run public installs in disposable targets to check the verified closing summary.
- * Local edits and disabled hooks exercise actual writes; child-only Node filesystem failures reproduce incomplete apply without changing production code.
+ * Run public installs in disposable targets to check the verified closing summary that `goat-flow install` prints.
+ *
+ * - Removed or renamed managed playbooks are counted, and tracked deletions come with a reminder to stage them.
+ * - Each fresh install recommends one all-groups `hooks verify` command that passes and reports each optional group it skipped.
+ * - Local edits and disabled hooks exercise actual writes; the summary names diverged hooks, replaced content and removed registrations.
+ * - Child-only Node filesystem failures reproduce an incomplete apply without changing production code; no verified completion is printed.
  */
 import assert from "node:assert/strict";
 import {
@@ -15,6 +19,7 @@ import {
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import type { HookRuntimeBatchReport } from "../../src/cli/hooks-runtime-evidence.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import {
   git,
@@ -28,6 +33,40 @@ import {
 // A managed hook file the tests edit to stand in for a user's local change.
 const LOCAL_PATH = ".goat-flow/hooks/run-hook.mjs";
 const SUMMARY = "Install verified for";
+
+// Default fixtures leave timing and Gruff off where those hooks are supported.
+const DEFAULT_VERIFICATION = {
+  claude: {
+    pass: 11,
+    skippedGroups: [
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ],
+  },
+  codex: {
+    pass: 11,
+    skippedGroups: [
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ],
+  },
+  antigravity: {
+    pass: 9,
+    skippedGroups: [
+      { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "gruff-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
+    ],
+  },
+  copilot: {
+    pass: 9,
+    skippedGroups: [
+      { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
+    ],
+  },
+};
 
 let codexFixturePath: string | undefined;
 
@@ -58,42 +97,238 @@ function installedCodexProject(): string {
   return projectPath;
 }
 
+/**
+ * Run hooks verify from this checkout for one agent and group; the printed command pins the npm release, which a checkout cannot run.
+ * Spawns a Node subprocess whose hook probes run inside the fixture and record their verification events there.
+ *
+ * @param projectPath - installed fixture whose hooks are verified
+ * @param agent - agent whose configured hooks run
+ * @param scenario - one scenario group, or `all`
+ * @param extraArgs - further CLI flags, such as `--format json`
+ * @returns the spawned CLI result
+ */
+function runHooksVerify(
+  projectPath: string,
+  agent: string,
+  scenario: string,
+  ...extraArgs: string[]
+) {
+  return spawnSync(
+    "node",
+    [
+      "--import",
+      "tsx",
+      join(PROJECT_ROOT, "src/cli/cli.ts"),
+      "hooks",
+      "verify",
+      projectPath,
+      "--agent",
+      agent,
+      "--trusted-target",
+      "--scenario",
+      scenario,
+      ...extraArgs,
+    ],
+    { cwd: PROJECT_ROOT, encoding: "utf-8", timeout: 60_000 },
+  );
+}
+
+/**
+ * Read the scenario each `hooks verify` line of one closing summary recommends.
+ *
+ * @param output - install stdout holding the closing summary
+ * @returns recommended scenario values in printed order; empty when no verify line is printed
+ */
+function recommendedScenarios(output: string): string[] {
+  const closing = output.slice(output.indexOf(SUMMARY));
+  return [
+    ...closing.matchAll(
+      / hooks verify .* --trusted-target --scenario (\S+)$/gmu,
+    ),
+  ].map((match) => match[1] ?? "");
+}
+
+/**
+ * Write two renamed playbooks with an older release's install record, so the next install deletes both.
+ * Writes both playbooks and a Codex per-agent record under root.
+ * Invariant: the recorded hashes match the written bytes, so install treats both copies as unedited.
+ *
+ * @param root - disposable project that receives the files and the record
+ * @returns the two playbook paths install will remove
+ */
+function seedRetiredPlaybooks(root: string): string[] {
+  const retired = ["writing-for-agents.md", "writing-style.md"].map(
+    (name) => `.goat-flow/skill-docs/playbooks/${name}`,
+  );
+  const bytes = "Retired managed playbook fixture\n";
+  for (const path of retired) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), bytes);
+  }
+  const state = join(root, ".goat-flow/state/install/codex.json");
+  mkdirSync(dirname(state), { recursive: true });
+  writeFileSync(
+    state,
+    JSON.stringify(
+      {
+        schemaVersion: "goat-flow.install-state.v1",
+        agent: "codex",
+        goatFlowVersion: "1.16.0",
+        files: retired.map((path) => ({
+          path,
+          expectedSha256: createHash("sha256").update(bytes).digest("hex"),
+        })),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  return retired;
+}
+
 describe("verified install summary", () => {
   // A retained legacy baseline puts both renamed paths in the admitted preview before installer cleanup removes them.
   it("counts renamed managed playbook removals in the public closing summary", () => {
     const root = makeTempProject();
-    const retired = ["writing-for-agents.md", "writing-style.md"].map(
-      (name) => `.goat-flow/skill-docs/playbooks/${name}`,
-    );
-    const bytes = "Retired managed playbook fixture\n";
-    for (const path of retired) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), bytes);
-    }
-    const state = join(root, ".goat-flow/state/install/codex.json");
-    mkdirSync(dirname(state), { recursive: true });
-    writeFileSync(
-      state,
-      JSON.stringify(
-        {
-          schemaVersion: "goat-flow.install-state.v1",
-          agent: "codex",
-          goatFlowVersion: "1.16.0",
-          files: retired.map((path) => ({
-            path,
-            expectedSha256: createHash("sha256").update(bytes).digest("hex"),
-          })),
-        },
-        null,
-        2,
-      ) + "\n",
-    );
+    const retired = seedRetiredPlaybooks(root);
     const install = runCliInstaller(root, "--agent", "codex");
     assert.equal(install.status, 0, install.stderr || install.stdout);
     assert.ok(retired.every((path) => !existsSync(join(root, path))));
+    const closing = install.stdout.slice(install.stdout.indexOf(SUMMARY));
+    assert.match(closing, /Files changed: .*2 removed;/u);
+    // Outside Git nothing is tracked, so the staging notice stays silent.
+    assert.doesNotMatch(closing, /Tracked files removed/u);
+  });
+
+  // Commits the same playbooks in a fresh Git project; a `git ls-files` gate fails on deletions nobody staged.
+  it("lists tracked files the install removed and says to stage the deletions", () => {
+    const root = makeTempProject();
+    git(root, ["init", "--initial-branch", "fixture"]);
+    const retired = seedRetiredPlaybooks(root);
+    git(root, ["add", "--", ...retired]);
+    git(root, ["commit", "--message", "fixture playbooks"]);
+    const install = runCliInstaller(root, "--agent", "codex");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    const closing = install.stdout.slice(install.stdout.indexOf(SUMMARY));
     assert.match(
-      install.stdout.slice(install.stdout.indexOf(SUMMARY)),
-      /Files changed: .*2 removed;/u,
+      closing,
+      /^Tracked files removed \(stage the deletions before you commit\):$/mu,
+    );
+    const lines = closing.split("\n");
+    assert.deepEqual(
+      retired.filter((path) => !lines.includes(`  ${path}`)),
+      [],
+      closing,
+    );
+  });
+
+  // Makes two installed files executable in a copied Codex project; reinstall writes them back as data files with the same bytes.
+  it(
+    "reports files whose mode changed while their content did not",
+    { skip: process.platform === "win32" ? "POSIX file modes" : false },
+    () => {
+      const projectPath = installedCodexProject();
+      const paths = [
+        ".agents/skills/goat/SKILL.md",
+        ".goat-flow/hooks/hook-policy-state.cjs",
+      ];
+      for (const path of paths) chmodSync(join(projectPath, path), 0o755);
+      const install = runCliInstaller(projectPath, "--agent", "codex");
+      assert.equal(install.status, 0, install.stderr || install.stdout);
+      const closing = install.stdout.slice(install.stdout.indexOf(SUMMARY));
+      assert.match(closing, /^File modes changed \(content unchanged\):$/mu);
+      const lines = closing.split("\n");
+      assert.deepEqual(
+        paths.filter((path) => !lines.includes(`  ${path}: 755 -> 644`)),
+        [],
+        closing,
+      );
+    },
+  );
+
+  // Each fresh install advertises one command that reports exactly why any optional group was skipped.
+  for (const [agent, expected] of Object.entries(DEFAULT_VERIFICATION)) {
+    it(`runs the recommended all-groups check for a fresh ${agent} install`, () => {
+      const projectPath = makeTempProject();
+      git(projectPath, ["init", "--initial-branch", "fixture"]);
+      const install = runCliInstaller(projectPath, "--agent", agent);
+      assert.equal(install.status, 0, install.stderr || install.stdout);
+      assert.deepEqual(recommendedScenarios(install.stdout), ["all"]);
+      // Both policy hooks start enabled, so a fresh install prints no disabled-policy warning.
+      assert.doesNotMatch(install.stdout, /requires both policy hooks/u);
+
+      const verify = runHooksVerify(
+        projectPath,
+        agent,
+        "all",
+        "--format",
+        "json",
+      );
+      assert.equal(verify.status, 0, verify.stderr || verify.stdout);
+      const report = JSON.parse(verify.stdout) as HookRuntimeBatchReport;
+      assert.equal(report.status, "pass");
+      assert.equal(report.summary.pass, expected.pass);
+      assert.deepEqual(report.skippedGroups, expected.skippedGroups);
+    });
+  }
+
+  // Writes a fresh Git project, turns the opt-in Gruff hook on, reinstalls and spawns the single recommended all-groups run.
+  it("passes the recommended batch with Gruff enabled and timing disabled", () => {
+    const projectPath = makeTempProject();
+    git(projectPath, ["init", "--initial-branch", "fixture"]);
+    const install = runCliInstaller(projectPath, "--agent", "claude");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    const configPath = join(projectPath, ".goat-flow/config.yaml");
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf-8").replace(
+        /gruff-code-quality:\n(\s*)enabled: false/u,
+        "gruff-code-quality:\n$1enabled: true",
+      ),
+    );
+    const reinstall = runCliInstaller(projectPath, "--agent", "claude");
+    assert.equal(reinstall.status, 0, reinstall.stderr || reinstall.stdout);
+    assert.deepEqual(recommendedScenarios(reinstall.stdout), ["all"]);
+    const verifyAll = runHooksVerify(
+      projectPath,
+      "claude",
+      "all",
+      "--format",
+      "json",
+    );
+    assert.equal(verifyAll.status, 0, verifyAll.stderr || verifyAll.stdout);
+    const report = JSON.parse(verifyAll.stdout) as HookRuntimeBatchReport;
+    assert.equal(report.summary.pass, 14);
+    assert.deepEqual(report.skippedGroups, [
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+    ]);
+  });
+
+  // Installs Codex into a fresh Git project (the post-turn hook registers only there), edits that hook and spawns hooks verify.
+  it("names a locally edited hook as diverged in runtime verification", () => {
+    const projectPath = makeTempProject();
+    git(projectPath, ["init", "--initial-branch", "fixture"]);
+    const install = runCliInstaller(projectPath, "--agent", "codex");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    const hookPath = join(projectPath, ".goat-flow/hooks/post-turn-safety.mjs");
+    writeFileSync(
+      hookPath,
+      `${readFileSync(hookPath, "utf-8")}\n// local edit\n`,
+    );
+    const verify = runHooksVerify(
+      projectPath,
+      "codex",
+      "post-turn-hook",
+      "--format",
+      "json",
+    );
+    assert.equal(verify.status, 1, verify.stderr || verify.stdout);
+    const report = JSON.parse(verify.stdout) as {
+      scenarios: Array<{ reasonCode: string }>;
+    };
+    assert.deepEqual(
+      [...new Set(report.scenarios.map((scenario) => scenario.reasonCode))],
+      ["installed-content-diverged"],
     );
   });
 
@@ -168,11 +403,18 @@ describe("verified install summary", () => {
       closing.includes(`${pinned} stats ${quotedTarget} --check`),
       closing,
     );
+    // The all-groups command includes the disabled post-turn group in its skip report.
     assert.ok(
       closing.includes(
         `${pinned} hooks verify ${quotedTarget} --agent claude --trusted-target --scenario all`,
       ),
       closing,
+    );
+    assert.doesNotMatch(closing, /--scenario (?:deny-hook|post-turn-hook)\b/u);
+    // deny-dangerous was disabled above, so the summary explains why that all-groups command will fail.
+    assert.match(
+      closing,
+      /The all-groups check requires both policy hooks, so it fails while deny-dangerous is disabled\./u,
     );
     assert.match(closing, /audit and runtime checks have not run/u);
     assert.doesNotMatch(install.stdout, /hooks sync/u);

@@ -6,6 +6,7 @@ last_reviewed: 2026-10-09
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
 
 **Status:** active | **Created:** 2026-04-21 | **Evidence:** ACTUAL_MEASURED
+**Incident count:** 2 | **Latest occurrence:** 2026-10-09
 
 **Prevention:** When editing `workflow/skills/*/SKILL.md`, update every installed mirror in `.claude/skills/`, `.agents/skills/`, and `.github/skills/` in the same change, deriving the roots from `workflow/manifest.json` or `getInstalledSkillRoots()` rather than memory. Re-run `test/integration/audit-drift.test.ts` or `goat-flow audit --check-drift` so a missed mirror fails immediately.
 
@@ -46,23 +47,3 @@ last_reviewed: 2026-10-09
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Installed skill files can reference framework-only ADRs that don't exist in consumer projects
-
-**Status:** resolved | **Created:** 2026-05-02 | **Resolved:** 2026-05-02 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** All ADR references were removed from installed skill files in v1.4.0 and the rules restated inline with their rationale; `rg 'ADR-\d+' workflow/skills/` returns zero matches. Agents in consumer projects had been looking up ADR-021 and a removed ADR in `.goat-flow/learning-loop/decisions/` and either hallucinating content or losing context.
-
-**Prevention retained:** Any file the installer copies to consumer projects states its rules and a one-line why inline and never cites a framework ADR; ADR references stay in framework-internal files (footguns, lessons, architecture, code-map, instruction files).
-
-## Footgun: Installed skill copies can drift on punctuation-only edits and fail unrelated test runs
-
-**Status:** resolved | **Created:** 2026-04-18 | **Resolved:** 2026-04-18 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** Installed copies under `.claude/skills/` and `.agents/skills/` are byte-identical with the templates. `npm test` had failed in `test/integration/audit-drift.test.ts` on an unrelated change because the tracked copies had Unicode em dashes where `workflow/skills/goat-plan/SKILL.md` (search: `## When to Use`) had ASCII hyphens; the preflight `Skill SKILL.md Parity` check and `goat-flow audit --check-drift` both catch byte-level divergence.
-
-## Footgun: Workflow template source and installed copy can silently diverge
-
-**Status:** resolved | **Created:** 2026-04-15 | **Resolved:** 2026-04-15 | **Updated:** 2026-04-17 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** The shared preamble template at `workflow/skills/reference/skill-preamble.md` and its installed copy at `.goat-flow/skill-docs/skill-preamble.md` had diverged by one line, discovered 2026-04-15 by multi-agent critique, so agents on consumer projects followed a different rule from agents in this repo. Guards: `scripts/preflight-checks.sh` (search: `Skill Docs Sync`) diffs preamble, conventions, and playbooks byte-exactly against templates and (search: `Skill SKILL.md Parity`) diffs each template against `.claude/skills/` and `.agents/skills/`; `goat-flow audit --check-drift` via `src/cli/audit/check-drift.ts` (search: `skillContentsEquivalent`) normalises frontmatter key order and trailing whitespace and detects orphan directories and deprecated names from the manifest's `stale_names`; `test/integration/preamble-sync.test.ts` and `test/integration/audit-drift.test.ts` cover both paths.

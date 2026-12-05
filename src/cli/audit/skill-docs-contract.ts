@@ -1,8 +1,7 @@
 /**
  * Validates the skill-doc discovery contract used by `goat-flow audit`.
  *
- * Use it when an operator needs instruction routing and installed playbooks checked without mixing Markdown parsing into the main setup-check
- * registry.
+ * Use it to check instruction routing and installed playbooks without mixing Markdown parsing into the main setup-check registry.
  * It reads project files only and returns user-facing failures without writes.
  */
 import { AUDIT_VERSION } from "../constants.js";
@@ -20,9 +19,13 @@ const ROUTER_POINTER_PATTERNS = [
 ];
 
 export const STANDALONE_PLAYBOOK_FILES = [
+  ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
+  ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
+  ".goat-flow/skill-docs/playbooks/manual-test-gif.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",
+  ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
   ".goat-flow/skill-docs/playbooks/gruff-code-quality.md",
   ".goat-flow/skill-docs/playbooks/hook-policy-testing.md",
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",

@@ -40,7 +40,7 @@ last_reviewed: 2026-11-03
 
 **Status:** active | **Created:** 2026-05-11 | **Evidence:** ACTUAL_MEASURED
 **Trigger phase:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-10-23
+**Incident count:** 3 | **Latest occurrence:** 2026-12-01
 
 **Prevention:**
 1. Any caller that spawns Node with `--import`, `--loader`, or `--experimental-loader` and passes an absolute path must convert it via `pathToFileURL` first.
@@ -60,7 +60,9 @@ const TSX_LOADER_URL = pathToFileURL(
 spawnSync(process.execPath, ["--import", TSX_LOADER_URL, CLI_PATH, ...args], ...);
 ```
 
-**Recurrence 2026-10-23:** Native Windows Node 20.12.0 rejected the npm analyzer loader with protocol `c:` during M16 proof. `src/hooks/gruff/analyzer.mts` (search: `packagedGruffCommand`) passed an absolute `tsx` filename to `--import`; the existing case in `test/integration/gruff-code-quality-quiet-feedback.test.ts` (search: `launches the installed Gruff npm package through Node without its shell wrapper`) exposed the failure. Convert the loader with `pathToFileURL(loader).href` and repeat the native package launch.
+**Recurrence 2026-10-23:** Native Windows Node 20.12.0 rejected the npm analyzer loader with protocol `c:` during a Windows proof run. `src/hooks/gruff/analyzer.mts` (search: `packagedGruffCommand`) passed an absolute `tsx` filename to `--import`; the existing case in `test/integration/gruff-code-quality-quiet-feedback.test.ts` (search: `launches the installed Gruff npm package through Node without its shell wrapper`) exposed the failure. Convert the loader with `pathToFileURL(loader).href` and repeat the native package launch.
+
+**Recurrence 2026-12-01:** On Windows the Gruff warning ratchet ran gruff-ts 0.6.0's `bin/gruff-ts` sh shim through Git Bash, and the shim passes tsx's absolute path to `--import`, so every run exited 2 with `ERR_UNSUPPORTED_ESM_URL_SCHEME` (protocol `c:`). The ratchet passed no loader itself; the dependency's wrapper carried the defect. Start the package CLI through Node with a file-URL loader instead of running its shell wrapper. Evidence: `scripts/check-gruff-warning-ratchet.mjs` (search: `pass tsx as a file URL`) and `test/integration/gruff-warning-ratchet.test.ts` (search: `launches the installed analyzer through the production ratchet`).
 
 ---
 
@@ -117,7 +119,7 @@ Incident ledger: distinguish a missing fixture capability from a product failure
 
 **Root cause:** A child process can start successfully while still receiving paths in the wrong dialect. Git for Windows supplied a POSIX-oriented tar, but the native Node parent passed a Windows drive path to tar's `-f` argument.
 
-**Recurrence 2026-10-25:** M19's native Windows Node 20.12.0 package canary passed five cases, then the pinned 1.18.0 upgrade failed before extraction: GNU tar 1.35 parsed the absolute archive drive letter as a remote host and returned 128. The same archive listed successfully with a relative filename and explicit working directory on Node 20.12.0 and 24.21.0. Windows bsdtar 3.8.9 accepted both forms, so a probe must match the suite-selected archive tool. Evidence: test/integration/packaged-hook-install.test.ts (search: "upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files").
+**Recurrence 2026-10-25:** A native Windows Node 20.12.0 package canary passed five cases, then the pinned 1.18.0 upgrade failed before extraction: GNU tar 1.35 parsed the absolute archive drive letter as a remote host and returned 128. The same archive listed successfully with a relative filename and explicit working directory on Node 20.12.0 and 24.21.0. Windows bsdtar 3.8.9 accepted both forms, so a probe must match the suite-selected archive tool. Evidence: test/integration/packaged-hook-install.test.ts (search: "upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files").
 
 ---
 

@@ -65,20 +65,6 @@ last_reviewed: 2026-10-02
 
 ---
 
-## Lesson: Fixture-heavy tests need a higher setup-bloat threshold
-
-**Status:** resolved | **Created:** 2026-05-30 | **Resolved:** 2026-08-02
-
-**What happened:** During the gruff cleanup, `test-quality.setup-bloat` reported 158 advisory findings at the default 12-line threshold. The top offenders were not opaque unit tests; they were harness, dashboard, quality-history, and terminal tests that build temp projects, create fake servers, inject browser globals, or serialize audit payloads before the assertion.
-
-**Root cause:** The default threshold is tuned for small unit tests. goat-flow has many contract tests where visible fixture construction is part of the evidence. Extracting all of that setup into generic helpers would hide the behavioural contract the test is meant to preserve.
-
-**Resolution:** Gruff 0.4.0 no longer exposes `test-quality.setup-bloat`; `gruff-ts list-rules test-quality.setup-bloat` reports an unknown rule. Do not recreate its stale config block merely to preserve historical evidence.
-
-**Prevention:** Keep fixture construction visible when it explains the behavioural contract. If a current rule reports excessive setup, assess each test against that rule's live options; extract reusable builders only when they clarify the SUT call and assertion.
-
----
-
 ## Lesson: Shared launch-command changes need every literal expectation synchronized
 
 **Status:** active | **Created:** 2026-10-02 | **Evidence:** OBSERVED
@@ -93,5 +79,3 @@ last_reviewed: 2026-10-02
 **What happened:** The change added `GOAT_QUALITY_ASSESSMENT_IDENTITY` to the shared POSIX environment cleanup and updated the adjacent unit coverage. Three smoke cases still pinned the preceding shell string. The 2026-10-02 `npm test` run completed with `# tests 3686`, `# pass 3676`, `# fail 3`; preflight reported the same three assertion failures. The literal diffs all showed the added cleanup operand. After explicit scope approval, only those three expectations changed. Their reduced reproduction reports `# pass 3`, `# fail 0`, and the owning smoke/spawn suites report `# pass 39`, `# fail 0`, both exit 0. The original failure and correction logs are temporary local continuity; the committed regression owners are cited below.
 
 **Root cause:** The agent treated the adjacent unit suite as the full set of command consumers and missed literal expectations in the smoke owner. File-level evidence: `test/smoke/dashboard-endpoints.test.ts` (search: `launches Codex on POSIX with an explicit preflight-capable sandbox`; search: `injects POSIX launch prompts through PTY input instead of runner flags`).
-
----

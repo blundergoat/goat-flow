@@ -14,7 +14,7 @@ last_reviewed: 2026-10-23
 **Incident count:** 5 | **Latest occurrence:** 2026-10-10
 **Merged:** 2026-09-15 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split along the process-lifecycle seam to recover its headroom.
 
-**Prevention:** Test timeout runners with a confirmed-started descendant that retains an inherited output handle. Assert readiness, response mode, timeout message, return deadline, owned-process termination and an unrelated live control; a kill signal or timeout message alone does not prove the user regains control. Evidence anchors: `scripts/preflight-command-runner.mjs` (search: `cleanup deadline reached after process-group escalation`), `test/fixtures/hooks-bash/workflow/hooks/run-with-bash.mjs` (search: `function stopHookProcessTree`).
+**Prevention:** Test timeout runners with a confirmed-started descendant that retains an inherited output handle. Assert readiness, response mode, timeout message, return deadline, owned-process termination and an unrelated live control; a kill signal or timeout message alone does not prove the user regains control. Evidence anchors: `scripts/preflight-command-runner.mjs` (search: `cleanup deadline reached after process-group escalation`), `src/hooks/process-tree.mts` (search: `function stopHookProcessTree`).
 
 Enforce an approved live-capture deadline with a process timer independent of agent polling, so context compaction cannot extend the session.
 Verify the returned status and process cleanup; Node may represent SIGKILL as a null status plus signal rather than shell exit 137.
@@ -23,7 +23,7 @@ Verify the returned status and process cleanup; Node may represent SIGKILL as a 
 
 **Root cause:** Both timeout paths treated direct-child termination as completion, and the hook launcher killed Bash without bounding the process tree it had started.
 
-**Recurrence 2026-08-09:** A preflight run reported `bounds gruff hooks with a timeout-specific response` as transient because its full-suite retry passed. Running the named test directly reproduced the failure in 2.02 seconds: the launcher emitted the expected timeout message and status but missed its 1.5-second return bound, and a fixture that wrote a marker after starting the background child reproduced the wait. `test/fixtures/hooks-bash/workflow/hooks/run-with-bash.mjs` (search: `function stopHookProcessTree`).
+**Recurrence 2026-08-09:** A preflight run reported `bounds gruff hooks with a timeout-specific response` as transient because its full-suite retry passed. Running the named test directly reproduced the failure in 2.02 seconds: the launcher emitted the expected timeout message and status but missed its 1.5-second return bound, and a fixture that wrote a marker after starting the background child reproduced the wait. `src/hooks/process-tree.mts` (search: `function stopHookProcessTree`).
 
 **Recurrence 2026-10-02:** The approved five-minute Codex discovery depended on operator polling through context compaction.
 The first turn finished in six seconds, but closure occurred after 354 seconds; two required explicit turns were never submitted.
@@ -33,7 +33,7 @@ A Node comparison initially expected numeric 137 instead of its SIGKILL signal r
 The approved follow-up uses an independent TERM/KILL deadline and must still verify native completion and fixture-process cleanup.
 
 Evidence: `scripts/preflight-command-runner.mjs` (search: `cleanup deadline reached after process-group escalation`) owns the independent-return pattern.
-Workflow-local receipts retain the measured deadline breach; they are not shipped provider-support evidence.
+The measured deadline breach is not shipped provider-support evidence.
 
 
 **Recurrence 2026-10-03:** The outer launcher returned its timeout block at 1,200 ms while the controller's detached Bash child and sleeper remained alive.

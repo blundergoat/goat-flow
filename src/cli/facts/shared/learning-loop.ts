@@ -476,7 +476,7 @@ function summarizeFootgunEntries(
     labelCount += bucketLabelCount;
     hasEvidence ||= hasFootgunEvidence(content);
     mergeDirMentions(dirMentions, content);
-    const refSummary = summarizeFootgunRefs(fs, content);
+    const refSummary = summarizeFootgunRefs(fs, content, { sourcePath: path });
     totalRefs += refSummary.totalRefs;
     validRefs += refSummary.validRefs;
     staleRefs.push(...refSummary.staleRefs);
@@ -547,7 +547,7 @@ function summarizeLessonEntries(
     const { content, path } = entry;
     const bucketEntryCount = countLessonEntries(content);
     entryCount += bucketEntryCount;
-    const refSummary = summarizeLessonRefs(fs, content);
+    const refSummary = summarizeLessonRefs(fs, content, { sourcePath: path });
     staleRefs.push(...refSummary.staleRefs);
     invalidLineRefs.push(...refSummary.invalidLineRefs);
     const diagnostic = getMissingFrontmatterDiagnostic(path, content);

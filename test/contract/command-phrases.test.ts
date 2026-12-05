@@ -5,6 +5,7 @@
  * Run them when changing CLI language or instructions that affect an agent’s allowed actions.
  */
 import { describe, it } from "node:test";
+import { BATCH_HOOK_SCENARIOS } from "../../src/cli/cli-types.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -309,9 +310,22 @@ describe("bounded hook verification guidance", () => {
         /fixed provider-shaped inputs through the exact configured handler/u,
         relativePath,
       );
+      // A group added to BATCH_HOOK_SCENARIOS fails here until the playbook's `all` summary line names it.
+      const groupSummary = content
+        .split("\n")
+        .find((line) => line.startsWith("`all` considers "));
+      assert.ok(groupSummary, relativePath);
+      for (const group of BATCH_HOOK_SCENARIOS) {
+        assert.ok(groupSummary.includes(`\`${group}\``), relativePath);
+      }
       assert.match(
         content,
-        /fourteen scenarios: three dangerous, six Git, three Gruff and two post-turn/u,
+        /requires both policy groups to pass/u,
+        relativePath,
+      );
+      assert.match(
+        content,
+        /optional groups as skipped with their reasons/u,
         relativePath,
       );
       assert.match(

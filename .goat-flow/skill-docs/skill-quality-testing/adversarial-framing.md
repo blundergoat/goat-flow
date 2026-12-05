@@ -7,11 +7,11 @@ Patterns specific to authoring or hardening review-class skills - goat-review, g
 
 Companion files in this pack:
 - `tdd-iteration.md` - core TDD methodology (load first when authoring any skill)
-- `deployment.md` - skip-testing rationalisations, deployment checklist, STOP rule
+- `deployment.md` - deployment checklist, verification evidence, STOP rule
 
 Load this file when authoring or hardening a review-class skill, or any skill whose job is to find problems in other artefacts.
 
-> **Illustrative examples - input/output shape only; never evidence.** Replace roles, coverage examples, and schema values with current task facts.
+> **Illustrative examples - input/output shape only; never evidence.** Use current task facts for coverage examples and schema values. The reviewer table records findings from one plan critique.
 
 ## Review-class control handling
 
@@ -37,19 +37,17 @@ Score against explicit criteria, avoid halo effects, and read the whole assessed
 
 ## Parallel reviewer pattern (for high-stakes artefacts)
 
-Deliberate information asymmetry catches more than redundant full-context reviews. Three reviewers, three context levels:
+The three critique reviewers share the artefact and rubric. Give them different evidence for their first pass:
 
-| Reviewer | Context given | Method | Catches |
-|----------|---------------|--------|---------|
-| **Blind Reviewer** | diff only - no spec, no project access | Neutral-skeptical review | Contract mismatches, naming smells, surface bugs, missing-context questions |
-| **Edge Case Hunter** | diff + project read access | Mechanical path enumeration - walk every branch | Unhandled boundaries, null paths, integer overflow, race windows, timeout gaps |
-| **Acceptance Auditor** | diff + spec + context docs | Spec-vs-diff correspondence check | AC violations, spec-intent deviations, missing behaviour, contradictions |
+| Reviewer | Additional context | What this reviewer found |
+|---|---|---|
+| Risk (Agent A) | Architecture and relevant entries from the footgun and lesson indexes | A later task depended on a command-line flag whose name the earlier task never specified. |
+| Alternatives (Agent B) | Architecture, recent Git history and project configuration | A text pattern could not express a required check. The reviewer proposed running a command and comparing its exit status with the expected one. |
+| Fresh Eyes (Agent C) | Supplied artefact and rubric only. Disclose inherited harness context. | The time allowances for one task already used the entire budget shared with another task. |
 
-**Critical rule:** the three must **not** share context. Asymmetry is the design principle - if all three see the same material, their outputs collapse to the same finding set.
+Keep each reviewer's evidence and findings separate until synthesis. Cross-check disputed findings against the relevant source.
 
-Subagent failure handling: if any reviewer fails / times out / returns empty, append the layer name to a `failed_layers` list and proceed with the remaining layers. Partial coverage is surfaced in the Review Integrity section.
-
-goat-critique's Agent C (Fresh Eyes, artefact + rubric only) implements the Blind Reviewer role.
+If a reviewer fails, times out, or returns empty, record the failed layer as a coverage gap in the skill's own coverage section and proceed with the remaining layers.
 
 ## Structured finding schema
 

@@ -59,7 +59,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       );
       assert.match(
         breakdown,
-        /1\.0-2\.5-6 min\/unit/u,
+        /0\.5-2\.5-6 min\/unit/u,
         `${skillPath}: cold-start prior is missing`,
       );
       assert.match(
@@ -102,7 +102,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
         );
         assert.match(
           effortEstimates,
-          /1\.0-2\.5-6 min\/unit/u,
+          /0\.5-2\.5-6 min\/unit/u,
           `${referencePath}: cold-start prior is missing`,
         );
         assert.match(
@@ -210,6 +210,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
         /\*\*CHECKPOINT \(Path-Only Intake\):\*\* ([^\n]+)/u,
       )?.[1];
       assert.ok(checkpoint, skillPath);
+      // Each field tells the person who pasted a bare path one thing about the plan's state, so none may be dropped.
       for (const field of [
         "Plan pointer",
         "Active set",
@@ -441,6 +442,10 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       /After approval for a non-final milestone, capture learnings, complete it/u,
     );
     assert.match(planComplete, /no sibling active work/u);
+    assert.match(
+      planComplete,
+      /State forecast against recorded totals per `issue-format\.md` → Forecast presentation/u,
+    );
     assert.doesNotMatch(betweenMilestones, /no later milestone activates/u);
 
     const conventions = readMarkdownSection(

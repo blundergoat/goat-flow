@@ -244,6 +244,33 @@ const HOOKS: HookSpec[] = [
     },
   },
   {
+    id: "milestone-timing",
+    displayName: "milestone timing",
+    description:
+      "Remind a bound session to start its missing or paused milestone clock before work.",
+    event: "PreToolUse",
+    matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+    scriptFiles: [
+      ...NATIVE_LAUNCH_RUNTIME_FILES,
+      "milestone-timing.mjs",
+      "milestone-timing-state.mjs",
+    ],
+    primaryScript: "milestone-timing.mjs",
+    togglable: true,
+    defaultEnabled: false,
+    requiresConfirmDialog: false,
+    deliveryContract: {
+      resultProtocol: "legacy",
+      adapterVersion: "1",
+      launcherDeadlineMs: 5000,
+    },
+    unsupportedAgents: {
+      antigravity:
+        "Antigravity pre-tool timing delivery has not been qualified.",
+      copilot: "Copilot pre-tool timing delivery has not been qualified.",
+    },
+  },
+  {
     id: "gruff-code-quality",
     displayName: "gruff code quality",
     description:
@@ -268,7 +295,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-stale",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -295,7 +322,7 @@ const HOOKS: HookSpec[] = [
       },
       copilot: {
         identity: "hook-provider-adapter.v1:copilot:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-stale",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "copilot" &&
@@ -338,7 +365,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:turn-stop",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-stale",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&

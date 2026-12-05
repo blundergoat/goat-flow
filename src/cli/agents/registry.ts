@@ -22,6 +22,19 @@ export { KNOWN_AGENT_IDS } from "../types.js";
 type ManifestAgents = Manifest["agents"];
 
 /**
+ * Format a canonical skill name for the selected agent. An aggregate prompt uses slash syntax.
+ * @param profile - manifest-backed agent profile, or undefined for an aggregate prompt
+ * @param name - bare canonical skill name
+ * @returns the invocation to show in prompts and skill diagnostics
+ */
+export function formatSkillInvocation(
+  profile: AgentProfile | undefined,
+  name: string,
+): string {
+  return profile?.promptInvocationStyle === "dollar" ? `$${name}` : `/${name}`;
+}
+
+/**
  * Normalize a directory path before the UI shows it or uses it for navigation.
  * Use when a manifest path may have a trailing slash but still points at the same user-facing folder.
  *
@@ -82,6 +95,7 @@ function toRuntimeDenyMechanism(deny: ManifestDenyMechanism): DenyMechanism {
  * @param field - manifest field name shown in the error; empty would make the operator message unclear
  * @param directoryPath - manifest directory value; `undefined` or empty blocks that agent setup path
  * @returns normalized directory path shown to CLI and dashboard users
+ * @throws {Error} when the manifest gives the agent no value for the directory field
  */
 function requireManifestDirectory(
   id: AgentId,
@@ -106,6 +120,7 @@ function requireManifestDirectory(
  * @param field - capability field shown in the error; empty would make the operator message unclear
  * @param capabilityText - capability value from the manifest; `undefined` or empty blocks the setup prompt
  * @returns trimmed capability text that can be shown or passed through the CLI
+ * @throws {Error} when the manifest gives the agent no text for the capability field
  */
 function requireAgentCapabilityText(
   id: AgentId,
@@ -175,6 +190,7 @@ function toRuntimeProfile(
  *
  * @param id - supported agent id to resolve; empty is impossible because callers use typed agent ids
  * @returns runtime profile derived from `workflow/manifest.json` for the selected agent
+ * @throws {Error} when the manifest has no entry for the agent id
  */
 export function getAgentProfile(id: AgentId): AgentProfile {
   const agents = loadManifest().agents;

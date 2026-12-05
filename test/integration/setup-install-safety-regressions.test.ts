@@ -174,6 +174,7 @@ describe("setup safety regressions", () => {
 
   // Writes an outside sentinel proving setup neither imports unrelated documentation nor removes the developer's link to it.
   // A Windows host that refuses symlinks skips; any other symlink error throws.
+  // @throws the symlink error for anything but a Windows EPERM, which skips the test
   it("does not migrate a legacy commit guide through a symlink", (testContext) => {
     const root = makeTempProject();
     const outside = makeTempProject();

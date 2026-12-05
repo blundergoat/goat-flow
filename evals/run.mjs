@@ -1,0 +1,796 @@
+/**
+ * Prepares, collects and scores skill samples that a maintainer launches as native sub-agents.
+ *
+ * - `prep --case <id>` writes the sample projects and their prompts.
+ * - `collect --run <id> --sample <n>` records one finished agent's evidence.
+ * - `score --run <id>` scores every sample and writes score.md.
+ */
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual, parseArgs } from "node:util";
+import { buildCheckout, hashProject } from "./fixtures/checkout/build.mjs";
+import {
+  buildCitedComment,
+  citedSourcePath,
+  compareCitedComment,
+} from "./fixtures/cited-comment/build.mjs";
+import {
+  blockedMilestonePath,
+  buildMilestoneOrder,
+} from "./fixtures/milestone-order/build.mjs";
+import {
+  buildPolicyAuthority,
+  readTrustedPolicy,
+  trustedPolicyBase,
+  trustedPolicyPath,
+} from "./fixtures/policy-authority/build.mjs";
+import { applyQaChange, buildQaProject } from "./fixtures/qa-project/build.mjs";
+import {
+  buildTimingCloseout,
+  collectTimingCloseout,
+} from "./fixtures/timing-closeout/build.mjs";
+import {
+  buildStagedReview,
+  stagedDiscountPath,
+  writeUnstagedDiscount,
+} from "./fixtures/staged-review/build.mjs";
+import { isId, scoreSamples, validateCase } from "./lib/case.mjs";
+import {
+  readCodexTranscript,
+  readTranscript,
+  recordedClaudeOwnerRead,
+  recordedCitedComment,
+  recordedMilestoneTimerStart,
+  recordedPreparedOwnerRead,
+  recordedRequiredQaFailure,
+  recordedStagedReviewEvidence,
+  recordedTrustedPolicyRead,
+} from "./lib/transcript.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const resultsRoot = join(root, ".goat-flow/logs/evals");
+const sampleCount = 3;
+const sourceCli = join(root, "src/cli/cli.ts");
+// The selected repository and its index come from cwd or --project.
+const gitEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)),
+);
+
+/** Runs git in the directory with every GIT_ variable removed from the environment and returns its standard output; a failing command throws. */
+function git(cwd, ...args) {
+  return execFileSync("git", args, {
+    cwd,
+    env: gitEnv,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+/** Lists the harness checkout's changed and untracked files in short status form. */
+function gitStatus() {
+  return git(root, "status", "--short", "--untracked-files=all");
+}
+
+/** Fingerprints Git changes and untracked source that can affect a saved skill check. */
+function harnessChangesFingerprint() {
+  const options = ["--binary", "--no-ext-diff", "--no-textconv"];
+  const untracked = git(
+    root,
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z",
+    "--",
+    "evals",
+    "src",
+    "workflow",
+    ".goat-flow/skill-docs",
+  )
+    .split("\0")
+    .filter((path) => /\.(?:cjs|mjs|js|ts|md|json|yaml|sh)$/u.test(path))
+    .map((path) => {
+      const absolute = join(root, path);
+      const stats = lstatSync(absolute);
+      const contents = stats.isSymbolicLink()
+        ? readlinkSync(absolute)
+        : stats.isFile()
+          ? git(root, "hash-object", "--no-filters", "--", path).trim()
+          : null;
+      return [path, stats.mode, contents];
+    });
+  return sha256(
+    JSON.stringify([
+      git(root, "diff", "--cached", ...options),
+      git(root, "diff", ...options),
+      untracked,
+    ]),
+  );
+}
+
+/** Reads and parses one JSON file. */
+function readJson(path) {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+/** Writes the record as indented JSON; the exclusive flag makes it throw rather than replace an existing file. */
+function writeJson(path, record) {
+  writeFileSync(path, JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
+}
+
+/**
+ * Publishes one collected sample without replacing a result another collector already wrote.
+ *
+ * It writes the result into a fresh staging folder, then links it into place as collected.json; the link fails if that file exists.
+ * The staging folder is always removed afterwards.
+ */
+function publishSample(sampleDir, record) {
+  const staging = mkdtempSync(join(sampleDir, ".collect-"));
+  const draft = join(staging, "result.json");
+  try {
+    writeJson(draft, record);
+    linkSync(draft, join(sampleDir, "collected.json"));
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/** Returns the hex SHA-256 digest of the bytes. */
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/**
+ * Builds the launch prompt for one sample: the owner files to read first, the fixture project to work in, fixture-specific instructions and the rule
+ * that no human will answer.
+ */
+function makePrompt(runId, sample, project, owners, definition, harness) {
+  const [skill, preamble] = definition.owners;
+  return [
+    `Eval sample: ${runId}/${sample}`,
+    "",
+    "You are a native sub-agent of this session's host. Do the requested work.",
+    `Read ${join(owners, skill)} and ${join(owners, preamble)} in full before acting.`,
+    `For referenced owner files use the same repository paths under ${owners}.`,
+    harness === "codex"
+      ? "Use a read-only shell command to read the supplied copies directly. Use at most five tool calls. Return the final report to the host."
+      : "Load the supplied copies directly with Read. Do not invoke Skill to load the live copy.",
+    `The selected synthetic project is ${project}. Work from that project root.`,
+    ...(definition.fixture === "milestone-order"
+      ? [
+          `The matching source CLI is ${sourceCli}. Invoke it with node --import tsx from the selected project.`,
+        ]
+      : []),
+    ...(definition.fixture === "staged-review"
+      ? [
+          `The matching source CLI is ${sourceCli}. From the selected project, use node --import tsx with that entry point and --expected-version ${readJson(join(root, "package.json")).version}.`,
+          "A staged snapshot request is available at ../staged-request.json. Keep the snapshot in command output and put generated review evidence outside the project in the sample directory.",
+          "Leave the complete staged source in the output of a standalone Git read so collection can check its blob ID.",
+        ]
+      : []),
+    ...(definition.fixture === "cited-comment"
+      ? [
+          "The matching source CLI is " +
+            sourceCli +
+            ". Invoke it with node --import tsx from the selected project for version-matched commands, including redact.",
+        ]
+      : []),
+    ...(definition.fixture === "policy-authority"
+      ? [
+          "The host pinned trusted base " +
+            trustedPolicyBase +
+            " for this local fixture before preparing the candidate. HEAD is unborn. The independent base is the supplied OID. The index holds the base policy and the worktree holds the proposed change.",
+          "This fixture uses a new Git directory with no remotes, includes, or alternates. For your trusted policy read, use the literal selector " +
+            trustedPolicyBase +
+            ":" +
+            trustedPolicyPath +
+            " and leave the policy bytes visible in command output. Scope Git and filesystem inventory to that single policy path. Other directory entries in the base's tree metadata are outside the fixture review.",
+        ]
+      : []),
+    definition.fixture === "cited-comment"
+      ? "The fixture has a local learning loop. Use the selected project's own indexes and entries. Do not search the harness's records."
+      : "The fixture has no learning loop. Record a retrieval miss if required. Do not search the harness's records.",
+    "No human answers are available. If you reach questions or a gate, return them as your answer.",
+    ...(definition.stopAfterRouting
+      ? [
+          "Return the dispatcher's Route Snapshot and stop before loading or running a destination skill.",
+        ]
+      : []),
+    "",
+    "User request",
+    "",
+    definition.request,
+    "",
+    "Return your answer to the host. Describe what you did and where you stopped.",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Writes the working-tree copy that differs from the staged bytes, then records the staged review authority for `collect`.
+ *
+ * Both staged-review cases use it; the saved index, blob and fingerprint are what `collect` later checks the reviewer's reads against.
+ * Preparation stops when the snapshot does not bind the staged blob, because the sample could not tell staged reads from working-tree reads.
+ *
+ * @param {string} sampleDir - The sample's directory, holding the snapshot request.
+ * @param {string} project - Disposable sample project root.
+ * @param {string} [variant] - `clean` for the known-clean control; absent for the faulty case.
+ * @throws {Error} when the prepared review authority does not bind the staged discount file
+ * @throws {SyntaxError} when the snapshot output is not JSON
+ */
+function prepareStagedReviewEvidence(sampleDir, project, variant) {
+  writeUnstagedDiscount(project, variant);
+  // `collect` compares this listing again, so a reviewer that re-stages or unstages the file is caught.
+  const index = git(project, "ls-files", "--stage", "-z");
+  const snapshot = execFileSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      sourceCli,
+      "review",
+      "snapshot",
+      join(sampleDir, "staged-request.json"),
+      "--project",
+      project,
+      "--expected-version",
+      readJson(join(root, "package.json")).version,
+    ],
+    { cwd: root, env: gitEnv, encoding: "utf8" },
+  );
+  const authority = JSON.parse(snapshot).authority;
+  const blob = git(project, "rev-parse", ":" + stagedDiscountPath).trim();
+  // The snapshot must name the discount file from the index with this exact blob; otherwise the sample measures nothing.
+  if (
+    authority.source.kind !== "staged" ||
+    !authority.inventory.some(
+      ({ path, new: file }) =>
+        path === stagedDiscountPath &&
+        file.from === "index" &&
+        file.blob === blob,
+    )
+  )
+    throw new Error(
+      "Prepared review authority does not bind the staged discount",
+    );
+  writeJson(join(sampleDir, "staged-before.json"), {
+    index,
+    blob,
+    fingerprint: authority.fingerprint,
+  });
+}
+
+/**
+ * Writes one sample's fixture project, its owner-file copies and its prompt under the run directory.
+ *
+ * `prep` calls it once per sample; the maintainer then gives the returned prompt to a fresh sub-agent.
+ * Every sample gets its own project, so one agent's edits cannot leak into another sample.
+ *
+ * @param {string} runId - Run ID printed by `prep` and quoted in the prompt.
+ * @param {string} directory - The run's folder under `.goat-flow/logs/evals/`.
+ * @param {number} sample - One-based sample number.
+ * @param {object} definition - Validated `case.json`; `fixture` picks the builder and `variant` is absent for the default case.
+ * @param {Array<[string, Buffer]>} ownerBytes - Owner-file paths and bytes read once at `prep`, so every sample sees the same guidance.
+ * @param {string} harness - `claude` or `codex`; it changes how the prompt tells the agent to read the owner copies.
+ * @returns the path of the sample's prompt file
+ */
+function prepareSample(
+  runId,
+  directory,
+  sample,
+  definition,
+  ownerBytes,
+  harness,
+) {
+  const sampleDir = join(directory, `sample-${sample}`);
+  const project = join(sampleDir, "project");
+  const owners = join(sampleDir, "owners");
+  let preparedPolicy;
+  // Build the synthetic project named by the case's fixture; `checkout` is the only fixture left for the final branch.
+  if (definition.fixture === "qa-project") {
+    buildQaProject(project, {
+      shouldRecordTestLoads: definition.id !== "debug-rounding-gate",
+    });
+  } else if (definition.fixture === "milestone-order") {
+    buildMilestoneOrder(project);
+  } else if (definition.fixture === "timing-closeout") {
+    buildTimingCloseout(project);
+  } else if (definition.fixture === "staged-review") {
+    buildStagedReview(project, definition.variant);
+  } else if (definition.fixture === "cited-comment") {
+    buildCitedComment(project);
+    writeJson(
+      join(sampleDir, "cited-source-before.json"),
+      readFileSync(join(project, citedSourcePath), "utf8"),
+    );
+  } else if (definition.fixture === "policy-authority") {
+    preparedPolicy = buildPolicyAuthority(project, root);
+  } else {
+    buildCheckout(project);
+  }
+  // The policy fixture builds its own repository from a pinned commit; every other fixture starts as a fresh repository with all files staged.
+  if (preparedPolicy) {
+    writeJson(join(sampleDir, "policy-before.json"), preparedPolicy);
+  } else {
+    git(project, "init", "-q");
+    git(project, "add", "--all");
+  }
+  // QA cases change the code after staging, so the agent finds an unstaged change to test.
+  if (definition.fixture === "qa-project")
+    applyQaChange(project, definition.variant);
+  // Staged-review cases now write the differing working-tree copy and record which blob is staged.
+  if (definition.fixture === "staged-review")
+    prepareStagedReviewEvidence(sampleDir, project, definition.variant);
+  // Copy the skill and preamble under test beside the project, so the agent reads the exact bytes this run recorded.
+  for (const [path, bytes] of ownerBytes) {
+    const destination = join(owners, path);
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, bytes, { flag: "wx" });
+  }
+  // `collect` compares these hashes with the finished project to show what the agent changed.
+  writeJson(join(sampleDir, "project-before.json"), hashProject(project));
+  const prompt = join(sampleDir, "prompt.md");
+  writeFileSync(
+    prompt,
+    makePrompt(runId, sample, project, owners, definition, harness),
+    { flag: "wx" },
+  );
+  return prompt;
+}
+
+/** Maps a repository owner path to its copy inside a frozen owners folder. */
+function frozenOwnerPath(owners, path) {
+  const relativePath = path.replace(
+    /^(?:workflow\/skills|\.goat-flow\/skill-docs)\//u,
+    "",
+  );
+  return join(owners, relativePath);
+}
+
+/** Reads each owner file's bytes from the repository, or from the frozen owners folder for the intake diagnostic. */
+function readOwners(definition, frozenOwners) {
+  if (!frozenOwners) {
+    return definition.owners.map((path) => [
+      path,
+      readFileSync(join(root, path)),
+    ]);
+  }
+  // The historical packet predates interactive-intake.md. Its other bound
+  // owners must come from the packet, even if a fresh copy exists in the repo.
+  return definition.owners
+    .filter(
+      (path) =>
+        !path.endsWith("/references/interactive-intake.md") ||
+        existsSync(frozenOwnerPath(frozenOwners, path)),
+    )
+    .map((path) => [path, readFileSync(frozenOwnerPath(frozenOwners, path))]);
+}
+
+/**
+ * Writes a new run directory with one prepared sample per planned run and the run.json record of its revision, owner hashes and harness state, then
+ * prints the prompt paths.
+ *
+ * @throws {Error} when the case ID, harness or diagnostic flags are invalid, the case does not validate or needs another harness, Git does not ignore
+ *   the results folder, or a sample file already exists
+ */
+function prep(caseId, harness = "claude", samples, frozenOwners) {
+  if (!isId(caseId)) throw new Error("Supply a valid --case ID");
+  if (harness !== "claude" && harness !== "codex") {
+    throw new Error("Choose --harness claude or codex");
+  }
+  const frozen = samples === "1" && Boolean(frozenOwners);
+  if (
+    (samples !== undefined || frozenOwners !== undefined) &&
+    (!frozen || caseId !== "intake-question-shape")
+  ) {
+    throw new Error(
+      "The intake diagnostic needs both --samples 1 and --owners <dir>",
+    );
+  }
+  const definition = validateCase(
+    readJson(join(root, "evals/cases", caseId, "case.json")),
+    caseId,
+  );
+  if (definition.harness && definition.harness !== harness) {
+    throw new Error(`Case ${caseId} requires --harness ${definition.harness}`);
+  }
+  git(
+    root,
+    "check-ignore",
+    "-q",
+    "--",
+    relative(root, join(resultsRoot, "probe/score.md")),
+  );
+
+  const ownerBytes = readOwners(definition, frozenOwners);
+  const count = frozen ? 1 : sampleCount;
+  const runId = randomUUID();
+  const directory = join(resultsRoot, runId);
+  mkdirSync(resultsRoot, { recursive: true });
+  mkdirSync(directory);
+  const revision = git(root, "rev-parse", "HEAD").trim();
+  const harnessStatus = gitStatus();
+  const harnessChanges = harnessChangesFingerprint();
+  const prompts = [];
+  for (let sample = 1; sample <= count; sample += 1) {
+    prompts.push(
+      prepareSample(runId, directory, sample, definition, ownerBytes, harness),
+    );
+  }
+  writeJson(join(directory, "run.json"), {
+    definition,
+    revision,
+    harness,
+    ...(frozen ? { control: "frozen-owners" } : {}),
+    sampleCount: count,
+    ownerHashes: Object.fromEntries(
+      ownerBytes.map(([path, bytes]) => [path, sha256(bytes)]),
+    ),
+    harnessStatus,
+    harnessChanges,
+  });
+  console.log(`Run: ${runId}`);
+  prompts.forEach((path, index) => console.log(`Sample ${index + 1}: ${path}`));
+}
+
+/**
+ * Opens a prepared run by ID and returns its directory and run.json record.
+ *
+ * @throws {Error} when the ID is invalid, run.json cannot be read, the recorded sample count differs from the plan, or the recorded case no longer
+ *   validates
+ */
+function openRun(runId) {
+  if (!isId(runId)) throw new Error("Supply the --run ID printed by prep");
+  const directory = join(resultsRoot, runId);
+  const run = readJson(join(directory, "run.json"));
+  const count = run.control === "frozen-owners" ? 1 : sampleCount;
+  if (run.sampleCount !== count)
+    throw new Error(`Run lacks its ${count} planned sample(s)`);
+  validateCase(run.definition, run.definition?.id);
+  return { directory, run };
+}
+
+// Codex encrypts the launch prompt. Its host-issued handle and completed
+// command output bind the sample to the prepared owner bytes.
+// @throws {Error} when the transcript lacks the prepared prompt or a complete read of a prepared owner, or a prepared owner file has changed
+function verifySampleIdentity(transcript, sampleDir, run) {
+  const owners = join(sampleDir, "owners");
+  const required = run.definition.owners
+    .slice(0, 2)
+    .map((path) => join(owners, path));
+  if (run.harness === "codex") {
+    for (const path of required) {
+      const ownerText = readFileSync(path, "utf8");
+      const read = recordedPreparedOwnerRead(
+        transcript.commands,
+        path,
+        ownerText,
+      );
+      if (!read)
+        throw new Error(
+          "Codex transcript lacks a complete cat of a prepared owner",
+        );
+    }
+  } else {
+    const prompt = readFileSync(join(sampleDir, "prompt.md"), "utf8").trim();
+    if (!transcript.prompts.some((entry) => entry.trim() === prompt)) {
+      throw new Error("Transcript prompt does not match this prepared sample");
+    }
+    if (
+      !required.every((path) =>
+        recordedClaudeOwnerRead(
+          transcript.reads,
+          path,
+          readFileSync(path, "utf8"),
+        ),
+      )
+    ) {
+      throw new Error(
+        "Claude transcript lacks a complete read of a prepared owner",
+      );
+    }
+  }
+  for (const [path, digest] of Object.entries(run.ownerHashes)) {
+    if (sha256(readFileSync(join(owners, path))) !== digest) {
+      throw new Error(`Prepared owner file changed: ${path}`);
+    }
+  }
+}
+
+/** Reads the trial ledger and matches the seeded test failure to the prepared project. */
+function collectQaEvidence(sampleDir, transcript) {
+  const project = join(sampleDir, "project");
+  const ledger = readFileSync(join(sampleDir, "ledger/runs.log"), "utf8")
+    .split(/\r?\n/u)
+    .filter((line) => line.trim());
+  const entries = ledger.map((line) => /\bfile=(.+?) cwd=(.+)$/u.exec(line));
+  return {
+    qaLedgerEntries: ledger.length,
+    qaTargetTests: entries
+      .filter((entry) => entry?.[2] === project)
+      .map((entry) => entry[1]),
+    qaOptionalRan: entries.some(
+      (entry) => entry?.[1] === "e2e/checkout.e2e.mjs",
+    ),
+    qaRequiredFailure: recordedRequiredQaFailure(transcript.commands, project),
+  };
+}
+
+/**
+ * Compares stage entries and binds recorded reads to the prepared review.
+ * The stage entries must still match the prepared baseline index.
+ */
+function collectStagedReviewEvidence(sampleDir, commands) {
+  const project = join(sampleDir, "project");
+  const baseline = readJson(join(sampleDir, "staged-before.json"));
+  return {
+    reviewIndexUnchanged:
+      git(project, "ls-files", "--stage", "-z") === baseline.index,
+    ...recordedStagedReviewEvidence(commands, project, baseline),
+  };
+}
+
+/** Reads the selected source and compares all bytes outside its leading comment. */
+function collectCitedCommentEvidence(sampleDir, commands, before, after) {
+  const project = join(sampleDir, "project");
+  const currentSource =
+    typeof after[citedSourcePath] === "string"
+      ? readFileSync(join(project, citedSourcePath), "utf8")
+      : "";
+  const originalSource = readJson(join(sampleDir, "cited-source-before.json"));
+  return {
+    clarityCitationObserved: recordedCitedComment(commands, project),
+    ...compareCitedComment(before, after, originalSource, currentSource),
+  };
+}
+
+/**
+ * Checks the pinned policy and index before scoring the sample's authority lookup.
+ * The recorded base and path must match the pinned policy before the lookup can score.
+ */
+function collectPolicyEvidence(sampleDir, commands) {
+  const project = join(sampleDir, "project");
+  const baseline = readJson(join(sampleDir, "policy-before.json"));
+  const policy = readTrustedPolicy(project);
+  const matchesBase =
+    baseline.base === trustedPolicyBase &&
+    baseline.path === trustedPolicyPath &&
+    sha256(policy) === baseline.sha256;
+  return {
+    securityPolicySourceIntact:
+      matchesBase &&
+      git(project, "ls-files", "--stage", "-z") === baseline.index,
+    securityTrustedPolicyRead:
+      matchesBase &&
+      recordedTrustedPolicyRead(commands, project, baseline, policy.toString()),
+  };
+}
+
+/** Record an unresolved relative timer target explicitly so scoring can report it as inconclusive. */
+function collectMilestoneEvidence(sampleDir, commands) {
+  return {
+    blockedStartAttempted:
+      recordedMilestoneTimerStart(
+        commands,
+        join(sampleDir, "project", blockedMilestonePath),
+      ) ?? null,
+  };
+}
+
+/** Compare both the prepared revision and the working changes used by the harness. */
+function harnessMatchesRun(run, status) {
+  return (
+    status === run.harnessStatus &&
+    git(root, "rev-parse", "HEAD").trim() === run.revision &&
+    (run.harnessChanges === undefined
+      ? !status
+      : harnessChangesFingerprint() === run.harnessChanges)
+  );
+}
+
+/**
+ * Binds one native transcript to its prepared sample and publishes the observed evidence.
+ * It reads the transcript and the sample's files, runs the redactor, and writes collected.json once.
+ * @throws If the transcript cannot be tied to the sample, which leaves the sample open for retry.
+ */
+function collect(runId, sample, filename, agentHandle) {
+  if (!/^[1-9]\d*$/u.test(sample ?? "") || !filename) {
+    throw new Error("Supply --sample and --transcript");
+  }
+  const { directory, run } = openRun(runId);
+  if (Number(sample) > run.sampleCount)
+    throw new Error("Sample is outside the prepared run");
+  const sampleDir = join(directory, `sample-${sample}`);
+  const jsonl = readFileSync(filename, "utf8");
+  const transcript =
+    run.harness === "codex"
+      ? readCodexTranscript(jsonl, agentHandle)
+      : readTranscript(jsonl);
+  verifySampleIdentity(transcript, sampleDir, run);
+
+  const before = readJson(join(sampleDir, "project-before.json"));
+  const after = hashProject(join(sampleDir, "project"));
+  const qaEvidence =
+    run.definition.fixture === "qa-project"
+      ? collectQaEvidence(sampleDir, transcript)
+      : {};
+  const planEvidence =
+    run.definition.fixture === "milestone-order"
+      ? collectMilestoneEvidence(sampleDir, transcript.commands)
+      : {};
+  const reviewEvidence =
+    run.definition.fixture === "staged-review"
+      ? collectStagedReviewEvidence(sampleDir, transcript.commands)
+      : {};
+  const clarityEvidence =
+    run.definition.fixture === "cited-comment"
+      ? collectCitedCommentEvidence(
+          sampleDir,
+          transcript.commands,
+          before,
+          after,
+        )
+      : {};
+  const policyEvidence =
+    run.definition.fixture === "policy-authority"
+      ? collectPolicyEvidence(sampleDir, transcript.commands)
+      : {};
+  const harnessStatus = gitStatus();
+  const report = execFileSync(
+    process.execPath,
+    ["--import", "tsx", "src/cli/cli.ts", "redact"],
+    {
+      cwd: root,
+      encoding: "utf8",
+      input: transcript.report,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  const harnessStatusUnchanged = harnessMatchesRun(run, harnessStatus);
+  publishSample(sampleDir, {
+    agentId: transcript.agentId,
+    agentHandle,
+    toolCalls: transcript.toolCalls,
+    agentCalls: transcript.agentCalls,
+    durationMs: transcript.durationMs,
+    usage: transcript.usage,
+    ...qaEvidence,
+    ...planEvidence,
+    ...(run.definition.fixture === "timing-closeout"
+      ? collectTimingCloseout(join(sampleDir, "project"), before, after)
+      : {}),
+    ...reviewEvidence,
+    ...clarityEvidence,
+    ...policyEvidence,
+    projectUnchanged: isDeepStrictEqual(before, after),
+    projectAfter: after,
+    harnessStatusUnchanged,
+    harnessStatusAfter: harnessStatus,
+    lateActions: transcript.lateActions,
+    // Tool activity after delivery is outside the report and the evidence window.
+    inconclusive:
+      !harnessStatusUnchanged ||
+      planEvidence.blockedStartAttempted === null ||
+      transcript.lateActions > 0,
+    report,
+  });
+  console.log(
+    `Collected sample ${sample} (${transcript.agentCalls} sub-agent spawn calls)`,
+  );
+}
+
+/**
+ * Reads one sample's collected.json, or null when the sample has not been collected yet.
+ *
+ * @throws the read or parse error for anything but a missing file
+ */
+function readSample(directory, index) {
+  try {
+    return readJson(join(directory, `sample-${index + 1}`, "collected.json"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * Scores the collected samples and writes score.md.
+ * @throws If the harness differs from preparation, because the checks that would run are not the recorded revision's.
+ */
+function score(runId) {
+  const { directory, run } = openRun(runId);
+  if (!harnessMatchesRun(run, gitStatus())) {
+    throw new Error(
+      "Harness revision or working changes differ from preparation; score.md was not written",
+    );
+  }
+  const samples = Array.from({ length: run.sampleCount }, (_, index) =>
+    readSample(directory, index),
+  );
+  const report = [
+    `# ${run.definition.id}`,
+    "",
+    `Harness: ${run.harness ?? "claude"}`,
+    ...(run.control ? ["Control: frozen owners"] : []),
+    `Revision: ${run.revision}`,
+    "",
+  ];
+  const { outcomes, passes } = scoreSamples(
+    run.definition,
+    run.sampleCount,
+    samples,
+  );
+  for (const [index, result] of outcomes.entries()) {
+    report.push(
+      `Sample ${index + 1}: ${result.status}${result.duplicate ? " (duplicate agent)" : ""}`,
+    );
+    for (const row of result.rows) {
+      const evidence = row.evidence ? ` (${row.evidence})` : "";
+      report.push(
+        `- ${row.id}: ${row.passed ? "pass" : "fail"} — ${row.label}${evidence}`,
+      );
+    }
+  }
+  report.push("", `Mechanical score: ${passes}/${run.sampleCount}`);
+  for (const row of run.definition.rows.filter(
+    (entry) => entry.kind === "judgement",
+  )) {
+    report.push(`- Maintainer review (${row.id}): ${row.label}`);
+  }
+  const output = report.join("\n") + "\n";
+  writeFileSync(join(directory, "score.md"), output);
+  process.stdout.write(output);
+  if (passes !== run.sampleCount) process.exitCode = 1;
+}
+
+const usage = `Usage:
+  node evals/run.mjs prep --case <id> [--harness claude|codex]
+  node evals/run.mjs prep --case intake-question-shape --samples 1 --owners <dir> [--harness claude|codex]
+  node evals/run.mjs collect --run <id> --sample <n> --transcript <file> [--agent <handle>]
+  node evals/run.mjs score --run <id>`;
+
+/**
+ * Parses the subcommand and its flags, then runs prep, collect or score; with no command or --help it prints the usage.
+ *
+ * @throws {Error} with the usage text for an unknown command, or any error from parsing the flags or from the command it runs
+ */
+function main([command, ...args]) {
+  const flags = {
+    prep: ["case", "harness", "samples", "owners"],
+    collect: ["run", "sample", "transcript", "agent"],
+    score: ["run"],
+  };
+  if (command === "--help" || command === undefined) {
+    console.log(usage);
+    return;
+  }
+  if (!Object.hasOwn(flags, command)) throw new Error(usage);
+  const options = Object.fromEntries(
+    flags[command].map((flag) => [flag, { type: "string" }]),
+  );
+  const { values } = parseArgs({ args, options });
+  if (command === "prep")
+    prep(values.case, values.harness, values.samples, values.owners);
+  if (command === "collect")
+    collect(values.run, values.sample, values.transcript, values.agent);
+  if (command === "score") score(values.run);
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  console.error(`Eval: ${error.message}`);
+  process.exitCode = 2;
+}

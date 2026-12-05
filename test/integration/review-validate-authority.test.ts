@@ -87,6 +87,7 @@ describe("review authority across real repository state", () => {
   });
 
   // Writes Git-backed captures, then changes and rehashes each fixture to exercise contradictory source relationships.
+  // Each rehashed capture keeps a valid fingerprint, so only the contradiction can fail it.
   it("rejects rehashed retained captures with contradictory source relationships", (test) => {
     const { root } = repository(test);
     writeFileSync(join(root, "src/example.ts"), "live declaration\n");
@@ -260,14 +261,14 @@ describe("review authority across real repository state", () => {
     const head = revision(root, { "renamed.ts": "headOnly\n" }, [base]);
     git(root, ["update-ref", "refs/heads/target", target]);
     git(root, ["update-ref", "refs/heads/reviewed", head]);
+    /** Capture the diverged tips as one review source kind, with the deleted target file renamed on the head side. */
+    const captureDiverged = (kind: string) =>
+      capture(root, { kind, target: "target", head: "reviewed" }, false, [
+        { old: "src/example.ts", new: "renamed.ts" },
+      ]).authority;
     // Both tips diverge from the same base, so using the target tip for a deleted anchor would select the wrong text.
     for (const kind of ["pr", "branch"]) {
-      const snapshot = capture(
-        root,
-        { kind, target: "target", head: "reviewed" },
-        false,
-        [{ old: "src/example.ts", new: "renamed.ts" }],
-      ).authority;
+      const snapshot = captureDiverged(kind);
       assert.equal(snapshot.source.comparisonBase, base, `${kind} source`);
       assert.equal(snapshot.source.targetTip, target, `${kind} source`);
       assertReviewResult(root, report(snapshot), "pass");
@@ -713,6 +714,33 @@ describe("review authority across real repository state", () => {
     );
   });
 
+  // The fixture writes `* text=auto eol=lf`, an LF-only source file and a binary file holding CR bytes, then rewrites the source with CRLF.
+  it("refuses a line-ending attribute only when Git's conversion would change the live bytes", (test) => {
+    const { root } = repository(test);
+    writeFileSync(join(root, ".gitattributes"), "* text=auto eol=lf\n");
+    // Git's text=auto treats a file holding NUL as binary, so these CR bytes are never converted and must not refuse.
+    writeFileSync(
+      join(root, "src/logo.bin"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
+    );
+    git(root, ["add", ".gitattributes", "src/logo.bin"]);
+    assert.doesNotThrow(() => capture(root, { kind: "unstaged" }));
+    assert.doesNotThrow(() =>
+      capture(root, {
+        kind: "worktree",
+        base: "HEAD",
+        untracked: { mode: "all-nonignored" },
+      }),
+    );
+
+    // A CRLF save would be normalised by Git, so the raw comparison would disagree with Git and must refuse, naming the file.
+    writeFileSync(join(root, "src/example.ts"), "export const value = 1;\r\n");
+    assert.throws(
+      () => capture(root, { kind: "unstaged" }),
+      /unsupported content conversion: src\/example\.ts has text=auto; select staged or explicit raw paths/u,
+    );
+  });
+
   it("uses Git's effective autocrlf setting and boolean spellings for live comparisons", (test) => {
     const { root } = repository(test);
     // Each true spelling enables conversion in Git and must produce the same raw-comparison refusal, naming the spelling Git holds.
@@ -842,7 +870,7 @@ describe("review snapshot CLI and gate provenance", () => {
         ],
         { cwd: root, input: request, encoding: "utf8" },
       );
-      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
       assert.equal(
         result.stdout.trimEnd(),
         canonicalReviewJson(captureReviewSnapshot(request, root)),

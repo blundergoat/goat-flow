@@ -232,6 +232,7 @@ function resolveGitRemoteIdentity(
  * @param currentPath - realpath-normalised project root
  * @param allowMarkerWrite - true permits creating a missing marker; false keeps the call read-only
  * @returns the marker identity, or null when the directory, safe marker path, readable value, or permitted write is unavailable
+ * @throws the state-path resolution error, only when a marker write was requested
  */
 function resolveMarkerIdentity(
   currentPath: string,

@@ -995,6 +995,7 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
         assert.equal(
           readFileSync(join(root, ".claude/hooks", file), "utf8"),
           "",
+          `${file}`,
         );
       }
     });

@@ -310,5 +310,11 @@ if [[ -d ".goat-flow/skill-docs/skill-quality-testing" ]]; then
   echo "  ✓ .goat-flow/skill-docs/skill-quality-testing/"
 fi
 
+# The copies above bypass the installer, so re-record their hashes.
+#
+# Otherwise a later install treats each synced file as a user edit and keeps it when it retires.
+# A failure here leaves the mirrors synced and stops the script so the stale records are not missed.
+node --import tsx scripts/refresh-install-records.mjs
+
 echo ""
 echo "Done. Verify with: npm run check-versions && npm run check-instruction-parity"

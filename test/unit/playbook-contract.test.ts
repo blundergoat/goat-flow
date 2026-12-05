@@ -1,10 +1,12 @@
 /**
  * Exercises the standalone-playbook contract exposed through `goat-flow audit`.
- * Use these fixtures when authors change playbook shape or registration rules.
- * Negative cases prove users receive a precise failure before malformed guidance
- * reaches an installed project, while the healthy case protects existing packs.
+ *
+ * - Use these fixtures when authors change playbook shape or registration rules.
+ * - Negative cases prove users receive a precise failure before malformed guidance reaches an installed project.
+ * - The healthy case protects existing packs.
  */
 import { describe, it } from "node:test";
+import { standalonePlaybooks } from "../helpers/playbook-inventory.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -24,24 +26,9 @@ import { assertExists } from "../helpers/assert-exists.js";
 
 const BROWSER_TOOLS_UNSAFE_TARGET_EXIT = 4;
 
-const standalonePlaybookPaths = [
-  ".goat-flow/skill-docs/playbooks/browser-use.md",
-  ".goat-flow/skill-docs/playbooks/changelog.md",
-  ".goat-flow/skill-docs/playbooks/code-comments.md",
-  ".goat-flow/skill-docs/playbooks/gruff-code-quality.md",
-  ".goat-flow/skill-docs/playbooks/hook-policy-testing.md",
-  ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
-  ".goat-flow/skill-docs/playbooks/observability.md",
-  ".goat-flow/skill-docs/playbooks/page-capture.md",
-  ".goat-flow/skill-docs/playbooks/release-notes.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
-  ".goat-flow/skill-docs/playbooks/test-selection.md",
-  ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
-  ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
-] as const;
+const standalonePlaybookPaths = standalonePlaybooks.map(
+  (name) => `.goat-flow/skill-docs/playbooks/${name}`,
+);
 
 const hookPolicyPlaybookPaths = [
   "workflow/skills/playbooks/hook-policy-testing.md",
@@ -117,9 +104,11 @@ Load this documentary reference when its named authoring task begins.
 `;
 }
 
-/** Render the installed README table that lets users discover every registered playbook. */
-function compliantPlaybookReadme(): string {
-  const tableRows = standalonePlaybookPaths.map((playbookPath) => {
+/** Render the installed README, with an optional omission to isolate a missing discovery row. */
+function compliantPlaybookReadme(
+  playbookPaths: readonly string[] = standalonePlaybookPaths,
+): string {
+  const tableRows = playbookPaths.map((playbookPath) => {
     const filename = playbookPath.split("/").at(-1) ?? playbookPath;
     return `| [\`${filename}\`](./${filename}) | Contract fixture | n/a |`;
   });
@@ -246,11 +235,7 @@ function playbookContractContext(
           return compliantPlaybookReadme();
         }
         // Registered playbooks default to valid so each negative test isolates one defect.
-        if (
-          standalonePlaybookPaths.includes(
-            path as (typeof standalonePlaybookPaths)[number],
-          )
-        ) {
+        if (standalonePlaybookPaths.includes(path)) {
           return compliantPlaybookText(path);
         }
         return "# Fixture\n";
@@ -260,6 +245,26 @@ function playbookContractContext(
 }
 
 describe("standalone playbook audit contract", () => {
+  it("routes goat-debug and goat-plan to the installed GitHub bug issue playbook", () => {
+    const playbookPath = ".goat-flow/skill-docs/playbooks/github-bug-issues.md";
+    assert.ok(STANDALONE_PLAYBOOK_FILES.some((path) => path === playbookPath));
+    for (const skill of ["goat-debug", "goat-plan"]) {
+      const skillPath = join("workflow", "skills", skill, "SKILL.md");
+      const guidance = readFileSync(skillPath, "utf8");
+      assert.ok(guidance.includes(playbookPath), skillPath);
+    }
+  });
+
+  it("registers ai-image-creation.md for audit and consumer discovery", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some(
+        (path) =>
+          path === ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
+      ),
+      "ai-image-creation.md must be registered before users can discover it",
+    );
+  });
+
   it("keeps agent-facing instruction scope complete across discovery surfaces", () => {
     for (const scopePath of agentFacingInstructionScopePaths) {
       const scopeText = readFileSync(join(process.cwd(), scopePath), "utf8");
@@ -529,18 +534,14 @@ Observe a page.
   });
 
   it("fails when the README omits a registered playbook row", () => {
+    const discoverablePlaybooks = standalonePlaybookPaths.filter(
+      (playbookPath) => !playbookPath.endsWith("/browser-use.md"),
+    );
     const result = playbookContractCheck.run(
       playbookContractContext({
-        ".goat-flow/skill-docs/playbooks/README.md": `---
-goat-flow-reference-version: "${AUDIT_VERSION}"
----
-# Skill Playbooks
-
-## Available playbooks
-
-| Playbook | When to use | Tool / capability |
-|---|---|---|
-`,
+        ".goat-flow/skill-docs/playbooks/README.md": compliantPlaybookReadme(
+          discoverablePlaybooks,
+        ),
       }),
     );
 
@@ -617,8 +618,8 @@ describe("skill playbook safety and evidence contracts", () => {
       /\bnpx\s+playwright\s+--version\b/u,
       playbookPath,
     );
-    assert.match(content, /Current CLI 3\.0/u, playbookPath);
-    assert.match(content, /Legacy CLI 0\.12/u, playbookPath);
+    assert.match(content, /Python-stdin harness/u, playbookPath);
+    assert.match(content, /Legacy commands/u, playbookPath);
     assert.match(content, /capture_screenshot\(\)/u, playbookPath);
   };
 

@@ -61,8 +61,29 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       );
       // Line ranges go stale on every edit, so overlap is keyed on the semantic anchor instead.
       assert.doesNotMatch(skill, /overlapping ranges/iu, skillPath);
-      assert.match(skill, /demote both one rung/u, skillPath);
-      assert.match(skill, /Tension with R-0NN/u, skillPath);
+      // Competing repairs to a proven defect are a decision, so they keep its severity instead of demoting it.
+      assert.doesNotMatch(skill, /demote both one rung/u, skillPath);
+      assert.match(
+        skill,
+        /competing repairs to a demonstrated defect `needs-decision` plus `Tension with R-0NN` at unchanged severity/u,
+        skillPath,
+      );
+      assert.match(
+        skill,
+        /Only evidence that removes the harm lowers it/u,
+        skillPath,
+      );
+      assert.match(
+        skill,
+        /any active MUST or INTENT-MISMATCH -> NO/u,
+        skillPath,
+      );
+      // A recheck after a repair follows the rules beside the reasoning traps.
+      assert.match(
+        skill,
+        /\*\*Convergence:\*\* recheck a repair per `references\/review-traps\.md` → Repair rechecks\./u,
+        skillPath,
+      );
       assert.match(skill, /two review→fix cycles/u, skillPath);
       assert.match(skill, /without fewer findings/u, skillPath);
       assert.match(skill, /re-test the original defect/u, skillPath);
@@ -662,6 +683,17 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
         assert.match(
           reference,
           /host[^\n]+in memory[^\n]+`goat-flow redact --output/iu,
+          referencePath,
+        );
+        // Only replies to the submitted findings are kept, and a failed reply leaves no receipt.
+        assert.match(
+          reference,
+          /keeps only findings whose `finding_id` is in the submitted R-ID list/u,
+          referencePath,
+        );
+        assert.match(
+          reference,
+          /Failed, empty or malformed output writes nothing: keep the local findings/u,
           referencePath,
         );
         assert.match(

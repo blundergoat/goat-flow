@@ -1,4 +1,9 @@
-/** Publish installer files beside their destinations, without a copy fallback. */
+/**
+ * Publishes installer files through a staging file beside each destination, with no copy fallback.
+ *
+ * Each write checks the destination path first, so a link or non-file there stops install instead of being followed.
+ * The payload is renamed into place only when complete, so a user never sees a half-written file.
+ */
 import {
   chmodSync,
   constants,
@@ -37,7 +42,14 @@ function destinationProblem(stats: Stats, isParent: boolean): string | null {
     : "destination is not a single-link regular file";
 }
 
-/** Reject redirects and non-files before a selected project receives installer bytes. */
+/**
+ * Reject redirects and non-files before a selected project receives installer bytes.
+ *
+ * @param project - Project root the destination must stay inside.
+ * @param relative - Project-relative destination path.
+ * @returns the absolute destination path, once every existing component has been checked
+ * @throws {Error} when the destination is not a project-relative path or one of its components is unsafe
+ */
 export function installerDestination(
   project: string,
   relative: string,
@@ -60,7 +72,14 @@ export function installerDestination(
   return current;
 }
 
-/** Create parents one component at a time, checking them again before publication. */
+/**
+ * Create parents one component at a time, checking them again before publication.
+ * It mutates the filesystem by creating each missing folder.
+ *
+ * @param project - Project root the directory must stay inside.
+ * @param relative - Project-relative directory path.
+ * @returns the absolute directory path, which exists once this returns
+ */
 export function installerDirectory(project: string, relative: string): string {
   installerDestination(project, `${relative}/.goat-flow-directory-check`);
   const directory = join(project, relative);
@@ -69,7 +88,12 @@ export function installerDirectory(project: string, relative: string): string {
   return directory;
 }
 
-/** Windows sharing violations get a short bounded retry; other failures remain immediate. */
+/**
+ * Windows sharing violations get a short bounded retry; other failures remain immediate.
+ * It renames the payload over the destination on the filesystem.
+ *
+ * @throws the rename error, once it is not a Windows sharing violation or three retries are spent
+ */
 function renamePayload(source: string, destination: string): void {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -93,13 +117,19 @@ function renamePayload(source: string, destination: string): void {
   }
 }
 
+/** How one installer write publishes its bytes: as a create that loses to any existing file, and with which file mode. */
 export interface InstallerFileOptions {
   /** A user seed must lose a race to any existing destination. */
   createOnly?: boolean;
   mode?: number;
 }
 
-/** Stage complete bytes before exposing them; remove only this operation's own payload. */
+/**
+ * Stage complete bytes before exposing them; remove only this operation's own payload.
+ *
+ * @throws {Error} when the destination is unsafe, staging cannot be created, the staged payload is not a single-link regular file, or the copy or
+ *   atomic rename fails
+ */
 function publish(
   project: string,
   relative: string,
@@ -164,7 +194,15 @@ function cleanStaging(staging: string, payload: string, identity: Stats): void {
   rmdirSync(staging);
 }
 
-/** Copy a package template without exposing partially copied destination bytes. */
+/**
+ * Copy a package template without exposing partially copied destination bytes.
+ *
+ * @param project - Project root that receives the file.
+ * @param relative - Project-relative destination path.
+ * @param source - Package template to copy.
+ * @param options - Whether the copy only creates, and the file mode to use.
+ * @returns nothing; the destination holds the complete template once this returns
+ */
 export function copyInstallerFile(
   project: string,
   relative: string,
@@ -181,7 +219,16 @@ export function copyInstallerFile(
   );
 }
 
-/** Publish generated or transformed content, retaining an existing destination's mode. */
+/**
+ * Publish generated or transformed content, retaining an existing destination's mode.
+ * It writes a temporary payload beside the destination, then renames it over the destination.
+ *
+ * @param project - Project root that receives the file.
+ * @param relative - Project-relative destination path.
+ * @param bytes - Complete content to publish.
+ * @param options - Whether the write only creates, and the file mode to use.
+ * @returns nothing; the destination holds the complete content once this returns
+ */
 export function writeInstallerFile(
   project: string,
   relative: string,
@@ -204,7 +251,14 @@ export function writeInstallerFile(
   );
 }
 
-/** Leave unchanged transformations byte-for-byte and inode-for-inode intact. */
+/**
+ * Leave unchanged transformations byte-for-byte and inode-for-inode intact.
+ *
+ * @param project - Project root that holds the file.
+ * @param relative - Project-relative path of the file to transform.
+ * @param transform - Pure function from the current text to the new text.
+ * @returns true when the transform changed the text and the file was rewritten, false when the file was left untouched
+ */
 export function transformInstallerFile(
   project: string,
   relative: string,

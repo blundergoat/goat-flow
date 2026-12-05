@@ -1,6 +1,8 @@
 /**
- * Keep retired Bash policy checks out of preflight's direct stages.
- * The separately published verification command retains its fixture-based contract.
+ * Keeps the retired Bash policy checks out of preflight's direct stages.
+ *
+ * The separately published verification command keeps its own fixture contract.
+ * Complete source passes, and a missing policy entrypoint stops before any self-test runs.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -99,13 +101,15 @@ describe("preflight policy retirement", () => {
       "the playbook must supply its runnable verification command",
     );
 
-    for (const state of ["complete", "missing-entrypoint", "consumer"]) {
+    // Complete canonical source, and a consumer install that ships none, must both run every policy's full self-test.
+    for (const [state, removedPath] of [
+      ["complete", null],
+      ["consumer", "workflow/hooks"],
+    ] as const) {
       const directory = createFixture();
-      if (state === "missing-entrypoint") {
-        rmSync(join(directory, "workflow/hooks/deny-dangerous.mjs"));
-      } else if (state === "consumer") {
-        rmSync(join(directory, "workflow/hooks"), { recursive: true });
-      }
+      // The consumer fixture has no canonical hook source, like a project that only installed goat-flow.
+      if (removedPath)
+        rmSync(join(directory, removedPath), { recursive: true });
       const result = spawnSync("bash", ["-c", command], {
         cwd: directory,
         encoding: "utf8",
@@ -113,30 +117,33 @@ describe("preflight policy retirement", () => {
       });
       assert.equal(
         result.status,
-        state === "missing-entrypoint" ? 2 : 0,
+        0,
         `${state}: ${result.stdout}${result.stderr}`,
       );
-      const runs = join(directory, "full-suite-runs");
-      if (state === "missing-entrypoint") {
-        assert.match(
-          result.stderr,
-          /workflow\/hooks\/deny-dangerous\.mjs/u,
-          `fixture ${state}`,
-        );
-        assert.equal(existsSync(runs), false, `fixture ${state}`);
-      } else {
-        assert.deepEqual(
-          readFileSync(runs, "utf8").trim().split("\n").sort(),
-          policies
-            .map(
-              (policy) =>
-                `${installedDirectory}/${policy}.mjs --self-test=full`,
-            )
-            .sort(),
-          `fixture ${state}`,
-        );
-      }
+      assert.deepEqual(
+        readFileSync(join(directory, "full-suite-runs"), "utf8")
+          .trim()
+          .split("\n")
+          .sort(),
+        policies
+          .map(
+            (policy) => `${installedDirectory}/${policy}.mjs --self-test=full`,
+          )
+          .sort(),
+        `fixture ${state}`,
+      );
     }
+    // Canonical source without its policy entrypoint must stop before any self-test runs.
+    const incomplete = createFixture();
+    rmSync(join(incomplete, "workflow/hooks/deny-dangerous.mjs"));
+    const refused = spawnSync("bash", ["-c", command], {
+      cwd: incomplete,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(refused.status, 2, `${refused.stdout}${refused.stderr}`);
+    assert.match(refused.stderr, /workflow\/hooks\/deny-dangerous\.mjs/u);
+    assert.equal(existsSync(join(incomplete, "full-suite-runs")), false);
   });
 });
 

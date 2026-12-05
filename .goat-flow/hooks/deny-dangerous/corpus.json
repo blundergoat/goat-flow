@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2356,
+  "caseCount": 2358,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -11841,6 +11841,78 @@
         "command": "g=git; echo \"$g\" push origin main"
       },
       "inputSha256": "e124bfddf499b80cc523c54cedf51cb1054a182014b9dc016964f6bf1ee27dd3",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-variable-command-word-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-04",
+          "path": "test/integration/deny-reviewed-protections.test.ts",
+          "case": "variable-command-word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cmd=rm; $cmd -rf src"
+      },
+      "inputSha256": "6084124aece4439548ec37293d47019aa5818f43d562c7b2f9546464394a43da",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-variable-command-word-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-04",
+          "path": "test/integration/deny-reviewed-protections.test.ts",
+          "case": "variable-command-word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cmd=rm; $cmd -rf src"
+      },
+      "inputSha256": "6084124aece4439548ec37293d47019aa5818f43d562c7b2f9546464394a43da",
       "setup": {
         "cwd": "$REFERENCE",
         "files": [],

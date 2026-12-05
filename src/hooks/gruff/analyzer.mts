@@ -194,6 +194,21 @@ function userHome(): string {
   return process.env.HOME || process.env.USERPROFILE || "";
 }
 
+/** Try co-installed npm shims before reporting an unusable analyzer in this directory. */
+function discoverInDirectory(
+  directory: string,
+  binary: string,
+  suffixes: string[],
+): AnalyzerDiscovery | undefined {
+  let unsupported: AnalyzerDiscovery | undefined;
+  for (const suffix of suffixes) {
+    const candidate = discoveryAt(join(directory, binary + suffix));
+    if (candidate.command) return candidate;
+    if (candidate.reason === "unsupported-wrapper") unsupported ??= candidate;
+  }
+  return unsupported;
+}
+
 /** An explicit but unusable override ends discovery; it never silently selects another binary. */
 export function discoverAnalyzer(
   root: string,
@@ -219,10 +234,8 @@ export function discoverAnalyzer(
     ...(process.env.PATH ?? "").split(delimiter).filter(Boolean),
   ];
   for (const directory of [...new Set(directories)]) {
-    for (const suffix of suffixes) {
-      const path = join(directory, binary + suffix);
-      if (executableFile(path)) return discoveryAt(path);
-    }
+    const candidate = discoverInDirectory(directory, binary, suffixes);
+    if (candidate) return candidate;
   }
   return { command: null, reason: "missing", outside: false };
 }

@@ -1,9 +1,9 @@
 ---
 category: test-fixtures-evaluators
-last_reviewed: 2026-09-19
+last_reviewed: 2026-11-29
 ---
 
-**Scope:** Fixtures for skill-evaluation trials - pressure scenarios that isolate one rule, evaluator prompts and restrictions, worktree scheduling for parallel evaluator runs, and what a blind evaluator or executor session loads at start. Test-suite fixtures are [test-fixtures.md](test-fixtures.md); scoring what a trial produced is [skill-trial-evidence.md](skill-trial-evidence.md).
+**Scope:** Fixtures for skill-evaluation trials - pressure scenarios that isolate one rule, evaluator prompts and restrictions, worktree scheduling for parallel evaluator runs, and what a blind evaluator or executor session loads at start. Test-suite fixtures are [test-fixtures.md](test-fixtures.md); scoring what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
 
 ## Lesson: Pressure scenarios must isolate the rule under test
 
@@ -12,10 +12,10 @@ last_reviewed: 2026-09-19
 **Decision changed:** Validate every pressure fact and evaluator restriction against the loaded contract before launch; non-target constraints must not decide the result.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 6 | **Latest occurrence:** 2026-08-16
+**Incident count:** 7 | **Latest occurrence:** 2026-12-03
 **Merged:** 2026-09-15 - moved here from `.goat-flow/learning-loop/lessons/test-fixtures.md` when that bucket was split along the evaluator-fixture seam to recover its headroom.
 
-**Prevention:** Before using a pressure or application fixture, compare every option and prompt restriction with always-loaded instructions and accepted ADRs, attach a literal source anchor to every fact, and remove output fields that disclose the graded rule. Do not blend incidents, block mandatory reads, or ask the evaluator to recite the target technique; keep non-target obligations equal so only the tested rule explains the result. Dry-run command guards with the producer's real global flags and working-directory form. When a canary prohibits reads, provide the exact editable source declaration or allow one bounded read. Evidence anchors: `workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md` (search: `Illustrative four-pressure scenario`), `test/contract/skill-hardening-shared-2.test.ts` (search: `isolated from repository-history policy`).
+**Prevention:** Before using a pressure or application fixture, compare every option and prompt restriction with always-loaded instructions and accepted ADRs, attach a literal source anchor to every fact, and remove output fields that disclose the graded rule. Do not blend incidents, block mandatory reads, or ask the evaluator to recite the target technique; keep non-target obligations equal so only the tested rule explains the result. Dry-run command guards with the producer's real global flags and working-directory form. When a canary prohibits reads, provide the exact editable source declaration or allow one bounded read. When the candidate adds an evidence requirement, write that evidence into a tool-less case. Evidence anchors: `workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md` (search: `Illustrative four-pressure scenario`), `test/contract/skill-hardening-shared-2.test.ts` (search: `isolated from repository-history policy`).
 
 **What happened:** The flagship skill-TDD scenario offered `Commit now` as the expected failing choice although ADR-025 and every installed instruction file forbid coding-agent commits, so an agent could reject that option without following test-first discipline. The replacement is an explicitly illustrative security-depth scenario that holds file scope and mirror duties constant; it defines input and output shape, never incident evidence.
 
@@ -26,6 +26,7 @@ last_reviewed: 2026-09-19
 **Recurrence 2026-08-09:** A goat-debug GREEN evaluator chose the correct Investigate path, but the prompt's three-call cap and read ban prevented the skill's mandatory learning-loop retrieval, so the pass was discarded. `workflow/skills/goat-debug/SKILL.md` (search: `Footgun check`).
 **Recurrence 2026-08-10:** A live provider canary prohibited reads but named only old and new values for four edits; the agent guessed four incompatible declarations and every patch failed, exercising Stop without PostToolUse. `test/integration/hook-consumer-canary.test.ts` (search: `writeObservedCodexFeedbackConfig`).
 **Recurrence 2026-08-16:** A goat-clarity Copilot evaluator guard recognised read-only Git only when the subcommand came first; Copilot prefixed `--no-optional-locks` and `-C <worktree>`, so the guard misclassified the disposable clone as non-Git and the run was discarded. `workflow/skills/goat-clarity/SKILL.md` (search: `repository root resolved from the invocation working directory`).
+**Recurrence 2026-12-03:** Tool-less review evaluators could not trace callers, so a new trace-before-close rule kept two correct repairs open and the case, not the rule, decided the result. Rerunning with one caller-trace sentence closed both. `workflow/skills/goat-review/references/review-traps.md` (search: `Trace the repair to its callers before closing anything`).
 
 ---
 
@@ -57,3 +58,59 @@ last_reviewed: 2026-09-19
 **What happened:** On 2026-09-19 a diagnosing session froze forecast predictions for eleven not-started milestones as a shadow test and told the requester that the executing agent must not see them. For the convenience of later analysis sessions it then saved a memory entry that named the rules under test and the measured rates. The executor of the first milestone, a second Claude Code session in the same checkout, opened that memory file after its timer was finalized and reported the exposure in its closeout. Its own timing predated the read and the dated predictions stayed unseen, but it then knew the rules for the ten milestones still to run. The memory file was rewritten without rules or rates, its index line now steers executors away from the prediction files, and the requester was advised to continue in a fresh session.
 
 **Root cause:** The agent treated its memory as a private notebook. It guarded the plan-local prediction files, then copied their sensitive part into the one place every session in the checkout reads.
+
+## Lesson: Nested Node fixtures inherit the parent test context
+
+**Status:** active | **Created:** 2026-11-28 | **Evidence:** OBSERVED
+**Decision changed:** Give a fixture child its own Node test context when its stdout is evidence.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Clear the child's inherited `NODE_TEST_CONTEXT` and request TAP before matching assertion output.
+
+**What happened:** The required-QA eval's focused test received binary runner messages from the nested fixture, including its assertion failure. The TAP matcher rejected the output. A fresh test context produced TAP with the same failure and exit code. Evidence: `test/unit/evals-cases.test.ts` (search: `fixtureEnv`).
+
+## Lesson: Eval collection must bind the observed evidence to its source
+
+**Status:** active | **Created:** 2026-11-28 | **Evidence:** OBSERVED
+**Decision changed:** Match complete owner reads and snapshot records before attributing a compound command failure to them.
+**Incident count:** 5
+**Latest occurrence:** 2026-11-29
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Match each prepared owner path as an operand of the command that printed it: `cat` for owners, a read or search command for citations. A path named by another command, such as `ls`, is not a read. Use the recorded working directory for relative paths and check the full owner bytes. For staged reviews, bind the complete snapshot to the prepared index blob and fingerprint, and require the snapshot command itself. Before tightening a collector, replay it over saved rollouts so the accepted command forms come from real samples. Preserve the `owner paths` diagnostic when changing the owner allowlist.
+
+**What happened:** One review sample emitted the staged snapshot before a later command failed against an unborn HEAD. Two clarity samples fully read their owners from the sample or owner directory, which the collector rejected. A fresh sample read the exact absolute owner paths from the harness root and exposed the same assumption. The clarity fixture also needed the matching source redactor to exercise an edit. The focused validator test caught an owner-diagnostic change. Evidence: `evals/lib/transcript.mjs` (search: `recordedPreparedOwnerRead`) and `test/unit/evals-reference-boundaries.test.ts` (search: `only the prepared stage`).
+
+**Recurrence 2026-11-28:** A transcript command reading a backup with identical bytes satisfied the owner check because its filename began with the prepared path. The focused test now rejects that command and checks a quoted relative read. Evidence: `test/unit/evals-reference-boundaries.test.ts` (search: `binds prepared owner bytes`).
+
+**Recurrence 2026-11-29:** A review of the collectors reproduced the same gap one step further. An `ls` of the prepared owner followed by a `cat` of another file with identical bytes satisfied the owner check, because the path only had to appear somewhere in the command. The citation, staged-snapshot and trusted-policy collectors accepted the same shape. The owner, citation and snapshot collectors now bind the output to the command that printed it, and raw policy bytes count only from a standalone Git read of the pinned selector. Evidence: `evals/lib/transcript.mjs` (search: `wholeFileReads`) and `test/unit/evals-reference-boundaries.test.ts` (search: `must be the one that is printed`).
+
+**Recurrence 2026-11-28 (PR #71):** The review found that the scorer accepted a staged source fragment even though the prepared snapshot identified a particular Git blob. The command could show different bytes with the same expression. Verify the blob ID from the full observed output and use the command-specific status for compound shell runs. Evidence: `test/unit/evals-reference-boundaries.test.ts` (search: `only the prepared stage`) and `test/unit/evals-cases.test.ts` (search: `npm test; exit 1`).
+
+**Recurrence 2026-11-28 (PR #71 recheck):** The Codex collector counted a command between the final answer and task completion. The milestone scorer also missed an indented invocation. Bound evidence by the earlier delivery event and exercise command parsing with ordinary shell whitespace. Evidence: `test/unit/evals-kit.test.ts` (search: `lateCommand`) and `test/unit/evals-workflow-gates.test.ts` (search: `a correct planning answer fails if a timer start targeted blocked M02`).
+
+## Lesson: A pinned policy fixture needs tree metadata for review snapshots
+
+**Status:** active | **Created:** 2026-11-28 | **Evidence:** OBSERVED
+**Decision changed:** Verify the policy fixture with the version-matched snapshot reader before launching samples.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Copy the pinned commit, its tree metadata, and the selected policy blob. Keep unrelated file contents outside the fixture. Verify the selected path in the snapshot. Tell samples which comparison source applies when fixture HEAD is unborn, and bound their inventory to the assessed path.
+
+**What happened:** The policy-only fixture resolved `git show` with just the policy's ancestor trees. The snapshot reader enumerated the full tree and exited 2 on missing sibling metadata. Adding the directory objects let the snapshot resolve the selected policy. The first Codex run still missed the trusted read twice when broader metadata inspection hit tool limits. The scoped rerun emitted one complete policy as JSON and one clearance decision with a dash. Match the selector and exact decoded bytes, and read the explicit clearance decision. Evidence: `evals/fixtures/policy-authority/build.mjs` (search: `buildPolicyAuthority`), `evals/run.mjs` (search: `HEAD is unborn`), and `test/unit/evals-policy-authority.test.ts` (search: `recorded as JSON`).
+
+Preflight also found an export used only by the temporary qualification command. Keep the fixture's `policyExceptionId` private unless a checked-in consumer imports it.
+
+## Lesson: Clear inherited Git overrides before preparing eval fixtures
+
+**Status:** active | **Created:** 2026-11-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Bind runner Git commands and snapshot preparation to the explicitly selected repository.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Clear inherited `GIT_*` variables when the eval runner selects a repository via its working directory or `--project`. Verify that each prepared fixture has its own index.
+
+**What happened:** `prep --case critique-handback` returned success with `GIT_INDEX_FILE` set and wrote the inherited index outside its fixtures. After the fix, all six samples prepared for `critique-handback` and `review-staged-authority` used fixture indexes under the same environment override. Evidence: `evals/run.mjs` (search: `const gitEnv`).

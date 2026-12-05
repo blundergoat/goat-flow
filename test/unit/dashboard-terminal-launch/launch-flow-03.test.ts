@@ -574,6 +574,7 @@ describe("dashboard terminal launch flow", () => {
     });
     const ctx = makeContext({
       // Throws after backend create so the failure path must delete that shell.
+      // @throws {Error} always, to simulate an xterm.js load failure
       async loadXterm(): Promise<void> {
         calls.push("loadXterm");
         throw new Error("xterm.js load failed");

@@ -16,6 +16,7 @@ import type { ReportContractInput } from "./compose-quality-contract.js";
  *
  * @param lines - prompt line buffer; appended to in place
  * @param input - run facts embedded into the contract (agent, paths, prior report, mode)
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendAgentReportContract(
   lines: string[],

@@ -21,6 +21,7 @@ import {
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+import { pinnedGoatFlowCommand } from "../../src/cli/advised-command.js";
 import {
   buildManagedSetupPreview,
   writeManagedInstallState,
@@ -237,6 +238,7 @@ let legacyPairFixturePath: string | undefined;
  * Copy a real two-agent installation with reconstructed legacy history into an isolated target.
  * Builds the private template once per test process, replacing only its v2 history with v1 records.
  * Each caller gets a separate disposable directory, so local patches and malformed state stay isolated.
+ * It writes the copy and removes the template's v2 history from it.
  */
 function installedLegacyPair(): string {
   if (legacyPairFixturePath === undefined) {
@@ -397,6 +399,8 @@ function runCliInstallerAsync(
 /**
  * Wait for one fixture marker without relying on an arbitrary fixed delay.
  * Error behavior: throws after the bounded timeout instead of hanging the suite.
+ *
+ * @throws {Error} when the path does not appear before the timeout
  */
 async function waitForPath(path: string, timeoutMs = 10_000): Promise<void> {
   const startedAt = Date.now();
@@ -520,9 +524,11 @@ describe("one baseline per managed path", () => {
 
     const directInstall = runInstaller(projectPath, "--agent", "codex");
     assert.equal(directInstall.status, 1, directInstall.stdout);
-    assert.match(
+    assert.ok(
+      directInstall.stderr.includes(
+        `managed install state requires the public CLI. Run: ${pinnedGoatFlowCommand(`install ${JSON.stringify(projectPath)} --agent "codex"`)}`,
+      ),
       directInstall.stderr,
-      /managed install state requires the public CLI\. Run: goat-flow install .* --agent "codex"/u,
     );
     assert.equal(
       readManagedState(projectPath).bytes,
@@ -787,7 +793,7 @@ require("node:module").syncBuiltinESMExports();
       assert.equal(failedInstall.status, 1, failedInstall.stdout);
       assert.equal(
         failedInstall.stderr.trim().split("\n").at(-1),
-        `Managed files were verified, but install state was not recorded. The previous managed baseline is intact and no confirmed receipt was written. Repair write access to .goat-flow/state/install/, then rerun: goat-flow install '${projectPath.replace(/\\/gu, "/")}' --agent codex`,
+        `Managed files were verified, but install state was not recorded. The previous managed baseline is intact and no confirmed receipt was written. Repair write access to .goat-flow/state/install/, then rerun: ${pinnedGoatFlowCommand(`install '${projectPath.replace(/\\/gu, "/")}' --agent codex`)}`,
       );
       assert.equal(readFileSync(cutoverMarkerPath, "utf-8"), oldCutoverMarker);
       assert.equal(readFileSync(hookPath, "utf-8"), expectedHookBytes);
@@ -883,11 +889,19 @@ describe("hook-only shared history upgrades", () => {
         createHash("sha256").update(incomingBytes).digest("hex"),
         version,
       );
-      assert.deepEqual(hookRow.provenance, {
-        kind: "verified-install",
-        goatFlowVersion: version,
-      });
-      assert.notEqual(hookRow.generation, previousGeneration, version);
+      assert.deepEqual(
+        hookRow.provenance,
+        {
+          kind: "verified-install",
+          goatFlowVersion: version,
+        },
+        `${version}`,
+      );
+      assert.notEqual(
+        hookRow.generation,
+        `${version}: ${previousGeneration}`,
+        version,
+      );
       assert.deepEqual(
         current.files.find((row) => row.path === CLAUDE_SKILL_PATH),
         unrelatedRow,
@@ -900,7 +914,7 @@ describe("hook-only shared history upgrades", () => {
       assert.ok(priorReference, version);
       assert.notEqual(
         priorReference.generation,
-        hookRow.generation,
+        `${version}: ${hookRow.generation}`,
         `${version}: hook sync leaves the old full-install receipt stale`,
       );
       previousGeneration = hookRow.generation;

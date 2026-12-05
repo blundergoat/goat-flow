@@ -1,4 +1,9 @@
-/** Real Node processes protect native owned-tree cleanup and unrelated running work. */
+/**
+ * Real Node processes protect native owned-tree cleanup and unrelated running work.
+ *
+ * When a hook times out, its own descendants must stop while other processes the user is running keep going.
+ * On Windows, cleanup uses taskkill only from the absolute system root.
+ */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -11,6 +16,7 @@ import {
   windowsTaskkillExecutablePath,
 } from "../../workflow/hooks/process-tree.mjs";
 
+/** True while the process exists and, outside Windows, is not a zombie; there it spawns `ps` to read the process state. */
 function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -70,6 +76,7 @@ test("native cleanup resolves taskkill only from an absolute system root", () =>
   );
 });
 
+// It spawns a detached worker through a parent and an unrelated control worker, and cleanup must stop only the detached one.
 test("native cleanup terminates a ready detached descendant and preserves unrelated work", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "goat-native-tree-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

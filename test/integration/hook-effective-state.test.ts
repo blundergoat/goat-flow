@@ -355,16 +355,18 @@ describe("effective hook state", () => {
     });
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
-      for (const [evidence, expected] of [
-        [denyCodexEvidence, "provider-capture-stale"],
+      // Every Codex capture stays stale in both years, so advancing the clock alone never restores support.
+      for (const [hookId, evidence, expected] of [
+        ["deny-dangerous", denyCodexEvidence, "provider-capture-stale"],
         [
+          "deny-git-mutations",
           getHookSpec("deny-git-mutations")?.providerEvidence?.codex,
           "provider-capture-stale",
         ],
-        [gruffCodexEvidence, "provider-capture-stale"],
-        [postTurnCodexEvidence, "provider-capture-stale"],
+        ["gruff-code-quality", gruffCodexEvidence, "provider-capture-stale"],
+        ["post-turn-safety", postTurnCodexEvidence, "provider-capture-stale"],
       ] as const) {
-        assert.ok(evidence);
+        assert.ok(evidence, `${hookId} at ${now}`);
         assert.equal(
           currentHookProviderSupportGate(evidence),
           expected,
@@ -417,6 +419,24 @@ describe("effective hook state", () => {
       denyHookState.evidenceIdentity,
       "hook-provider-adapter.v1:claude:pre-tool",
     );
+  });
+
+  // The shipped registry sets the stale-capture state, so the page must not imply the project can clear it.
+  it("says goat-flow refreshes stale provider evidence in a release", () => {
+    const projectPath = createClaudeProject();
+    syncHookStates(projectPath);
+    recordCanonicalManagedHookBaseline(projectPath, [
+      ".goat-flow/hooks/deny-dangerous.mjs",
+    ]);
+    const denyHookState = claudeHookState(projectPath, "deny-dangerous");
+
+    assert.deepEqual(denyHookState.effectiveState, {
+      status: "provider-capture-stale",
+      severity: "warning",
+    });
+    assert.equal(denyHookState.repairCommand, null);
+    assert.match(denyHookState.repairSummary, /goat-flow release/u);
+    assert.match(denyHookState.repairSummary, /nothing in this project/iu);
   });
 
   /**
@@ -805,7 +825,7 @@ describe("effective hook state", () => {
   });
 
   /**
-   * Fixture purpose: prove complete required rows produce PASS while disabled optional Gruff stays neutral.
+   * Fixture purpose: prove complete required rows produce PASS while the default-disabled optional hooks, Gruff and milestone timing, stay neutral.
    *
    * Filesystem side effects: writes managed hooks, agent settings, verification receipts, and one conflict fixture inside a disposable project.
    * Invariant: optional disabled rows cannot lower an otherwise effective aggregate.
@@ -859,7 +879,7 @@ describe("effective hook state", () => {
       .find((line) => line.includes("Effective Hook Coverage:"));
     assert.equal(auditReport.hookCoverage.status, "pass");
     assert.equal(auditReport.hookCoverage.summary.requiredIneffective, 0);
-    assert.equal(auditReport.hookCoverage.summary.disabled, 1);
+    assert.equal(auditReport.hookCoverage.summary.disabled, 2);
     assert.match(terminalCoverageLine ?? "", /PASS/u);
     assert.match(
       renderAuditMarkdown(auditReport),

@@ -9,10 +9,8 @@ import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import { validAgentFlags } from "./cli-agent-options.js";
 import type { ParsedCLI } from "./cli-types.js";
-import {
-  type ManagedSetupPreview,
-  renderManagedSetupPreviewText,
-} from "./managed-setup-preview.js";
+import type { ManagedSetupPreview } from "./managed-setup-preview.js";
+import { renderManagedSetupPreviewText } from "./managed-setup-preview-summary.js";
 import type { AgentId } from "./types.js";
 
 /**
@@ -21,6 +19,7 @@ import type { AgentId } from "./types.js";
  *
  * @param options - parsed command choices; a missing agent means no managed destination was selected
  * @returns selected agent identifier; never null after this validation succeeds
+ * @throws {CLIError} when no agent is selected, or --output is given without --dry-run
  */
 export function validateManagedSetupRequest(options: ParsedCLI): AgentId {
   // Every deterministic preview or install needs one agent-specific skill destination.
@@ -43,6 +42,8 @@ export function validateManagedSetupRequest(options: ParsedCLI): AgentId {
  *
  * @param options - parsed dry-run choices; absent output means the report is printed to stdout
  * @param preview - complete managed result; an empty files list still emits verdict and limits
+ * @returns nothing; the preview is printed, and a blocked verdict sets a failing exit code
+ * @throws {CLIError} when the format is neither text nor json
  */
 export function emitManagedSetupDryRun(
   options: ParsedCLI,

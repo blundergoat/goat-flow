@@ -91,6 +91,7 @@ export function resolveOutputPath(
  * @param rest - remaining positionals, joined into the description so an unquoted sentence still works
  * @param draftFlag - path from `--draft`; null means the user is describing the artifact instead
  * @returns the selected input, tagged with which form the user used
+ * @throws {CLIError} when both --draft and a description are given, or neither is
  */
 function parseCandidacyInput(
   second: string | undefined,
@@ -254,6 +255,7 @@ function isQualitySubcommand(
  * @param draftFlag - value of `--draft`, which only `candidacy` consumes; null means it was not supplied
  * @returns the resolved subcommand and its arguments. It throws CLIError with exit code 2 for the removed `capture` subcommand, or when a
  *   subcommand's own argument rules are broken.
+ * @throws {CLIError} when the removed capture subcommand is requested
  */
 export function parseQualityPositionals(
   positionals: string[],
@@ -313,6 +315,8 @@ export function parseEventsPositionals(positionals: string[]): {
  *
  * @param label - public claim field named by a refusal
  * @param argumentValue - exact operator-supplied path checked before display
+ * @returns nothing; returning normally means the path is safe to show
+ * @throws {CLIError} when the argument contains a terminal control character
  */
 export function assertTerminalSafeClaimArgument(
   label: "project path" | "target path",
@@ -410,7 +414,7 @@ export function parseHookScenarioArg(
   // Verification must not choose a proof group the user did not explicitly request.
   if (scenarioArg === undefined) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -420,11 +424,12 @@ export function parseHookScenarioArg(
     scenarioArg !== "deny-hook" &&
     scenarioArg !== "git-mutations-hook" &&
     scenarioArg !== "post-turn-hook" &&
+    scenarioArg !== "timing-hook" &&
     scenarioArg !== "gruff-hook" &&
     scenarioArg !== "all"
   ) {
     throw new CLIError(
-      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
+      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -470,11 +475,26 @@ function parsePlansTimePositionals(
   plansTimeAction: PlansTimeAction;
   projectPath: string;
 } {
-  if (action !== "start" && action !== "stop" && action !== "status") {
+  const validActions: readonly string[] = [
+    "start",
+    "stop",
+    "status",
+    "select",
+    "release",
+  ];
+  if (!action || !validActions.includes(action))
     throw new CLIError(
-      'plans time requires action "start", "stop", or "status".',
+      'plans time requires action "start", "stop", or "status", or an explicit "select" or "release".',
       2,
     );
+  if (action === "release") {
+    if (extraPositionals.length)
+      throw new CLIError("plans time release accepts one checkout path.", 2);
+    return {
+      plansSubcommand: "time",
+      plansTimeAction: action,
+      projectPath: resolve(milestonePath ?? "."),
+    };
   }
   if (!milestonePath || extraPositionals.length > 0) {
     throw new CLIError(
@@ -484,12 +504,16 @@ function parsePlansTimePositionals(
   }
   return {
     plansSubcommand: "time",
-    plansTimeAction: action,
+    plansTimeAction: action as PlansTimeAction,
     projectPath: resolve(milestonePath),
   };
 }
 
-/** Parse the single plan directory consumed by export and check; it throws a usage error naming the accepted subcommands rather than guessing one. */
+/**
+ * Parse the single plan directory consumed by export and check; it throws a usage error naming the accepted subcommands rather than guessing one.
+ *
+ * @throws {CLIError} when the subcommand is neither export nor check, or the plan path is missing or followed by extra arguments
+ */
 function parsePlansReadPositionals(
   subcommand: string | undefined,
   planPath: string | undefined,
@@ -526,6 +550,7 @@ function parsePlansReadPositionals(
  * @param projectPath - project the user named; missing defaults to the current directory
  * @param rest - any further words typed, which have no meaning here and are rejected
  * @returns the resolved toggle request
+ * @throws {CLIError} when the hook id is missing or extra arguments follow
  */
 function parseHookTogglePositionals(
   subcommand: "enable" | "disable",
@@ -578,6 +603,7 @@ export function parseCommandPositionals(
  *
  * @param positionals - project-relative files or directories typed after `recall`
  * @returns the operands in caller order; path safety and canonicalization happen against the selected filesystem
+ * @throws {CLIError} when no file or directory is named
  */
 export function parseRecallPositionals(
   positionals: string[],

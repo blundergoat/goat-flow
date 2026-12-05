@@ -13,7 +13,7 @@ Verify every implementation task and, when `ISSUE.md` exists, every ISSUE Tasks 
 
 ### Human Verification Gate
 
-**BLOCKING GATE:** Present files changed, milestone states, exit evidence, invalidated assumptions, and UNVERIFIED items. "Final evidence is ready. Review before I close this plan." Human approval is mandatory.
+**BLOCKING GATE:** Present files changed, milestone states, exit evidence, invalidated assumptions, and UNVERIFIED items. State forecast against recorded totals per `issue-format.md` → Forecast presentation. Sum issued forecasts and closed receipt spans across every milestone, including this pending final one: the checker's plan total counts completed milestones only. "Final evidence is ready. Review before I close this plan." Human approval is mandatory.
 
 ### After Human Approval
 

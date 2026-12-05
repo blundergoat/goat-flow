@@ -1,4 +1,9 @@
-/** Physical path and Git-root checks for post-turn scan registration. */
+/**
+ * Physical path and Git-root checks used when the post-turn scan hook is registered.
+ *
+ * They keep each scan path inside the selected project, so enabling the hook for one project never covers another.
+ * For example, a scan path that climbs out through `..` or a link is refused before the hook is saved.
+ */
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -107,7 +112,10 @@ export function relativePathEscapesRoot(relativePath: string): boolean {
   );
 }
 
-/** Use bounded in-memory output when no capture file can stay outside the project. */
+/**
+ * Use bounded in-memory output when no capture file can stay outside the project.
+ * It spawns `git rev-parse --show-toplevel` with a five-second timeout.
+ */
 function pipeGitTopLevel(directoryPath: string): string | null {
   const result = spawnSync(
     "git",

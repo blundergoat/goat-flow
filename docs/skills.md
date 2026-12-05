@@ -35,9 +35,9 @@ flowchart LR
 | [/goat-debug](#goat-debug) | Diagnosis-first debugging + investigate mode + browser evidence | No fixes until human reviews diagnosis | Bug or test failure, UI issues, exploring unfamiliar code |
 | [/goat-plan](#goat-plan) | Milestone planning with claim-based Proof | Human approval closes every milestone and the final plan | Create, update, reconcile or resume plans |
 | [/goat-review](#goat-review) | Structured code review + quality audit | Negative verification before presenting findings | Before merging, quality audits |
-| [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact | Runs only with delegated sub-agents; blocks on unresolved disputes before synthesis | High-stakes decisions, plans, assessments |
+| [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; blocks on unresolved disputes before synthesis | High-stakes decisions, plans, assessments |
 | [/goat-security](#goat-security) | Threat-model-driven security assessment | MUST re-check framework/tooling mitigations before flagging findings | Before releases, after dependency changes, during audits |
-| [/goat-qa](#goat-qa) | Testing gap analysis and verification planning | Does not run or write tests; generates gap analysis and testing plan | After a milestone or 30-60 min of coding |
+| [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks and fix replay | Runs existing checks, prioritizes browser journeys, explains skips and replays fixes. Reports testing gaps and plans without writing tests. | After a milestone or 30-60 min of coding |
 | [/goat-clarity](#goat-clarity) | Bounded comment, documentation, naming, and private-placement remediation | Freezes writable paths before editing; an enumerated public-name rename set needs a second Scope v2 approval | When selected source code needs a clarity pass without behaviour changes |
 
 ---
@@ -53,11 +53,12 @@ flowchart LR
 | "I'm new to this project" | /goat-debug (investigate mode) | Progressive depth reading + orientation |
 | "How should we build this feature?" | /goat-plan | Planning before implementing |
 | "Are these changes safe to merge?" | /goat-review | Reviewing changes, not finding new issues |
-| "How do we verify coverage for this work?" | /goat-qa | Risk-based testing gap analysis (planning, not execution) |
+| "How do we verify coverage for this work?" | /goat-qa | Risk-based testing gap analysis, plus a run of the project's existing checks |
 | "The UI is broken / rendering wrong" | /goat-debug | Browser evidence capture via browser-use CLI |
-| "Is this bug fix verified?" | /goat-debug | Re-run the original repro and adjacent regressions |
+| "Is this bug fix verified?" | /goat-qa | Replays the recorded failure, then runs the regression checks |
 | "Is this diff/PR verified?" | /goat-review | Two-pass review with Review Integrity |
 | "Is this plan/assessment sound?" | /goat-critique | Multi-perspective critique before shipping |
+| "Interview me before we plan this" | /goat-critique | Planning intake: short batches of questions, then `/goat-plan` writes the plan |
 | "Bring these comments and names up to standard" | /goat-clarity | Applies a bounded remediation pass instead of returning review findings |
 
 ---
@@ -91,15 +92,15 @@ The dispatcher forwards the complete brief and any user-requested depth. Destina
 
 | Intent | Terminal outcome |
 |--------|------------------|
-| Bug, failure, unexpected behaviour; verify a fix | `/goat-debug` (diagnose) |
-| Browser-visible issue | Browser evidence first; then `/goat-debug` (diagnose) |
+| Bug, failure, unexpected behaviour | `/goat-debug` (diagnose) |
+| Browser-visible issue | `/goat-debug` gathers browser evidence first (diagnose) |
 | Understand, explain, explore unfamiliar code | `/goat-debug` (investigate) |
 | GOAT Flow setup/process/harness/skills quality assessment | `goat-flow quality` CLI/dashboard prompt flow; no goat skill wrapper |
 | Code quality review, area audit, diff check | `/goat-review` |
-| Multi-perspective critique | `/goat-critique` |
+| Multi-perspective critique; planning interview | `/goat-critique` |
 | Security, compliance, dependency audit | `/goat-security` |
 | Comment, documentation, naming, or private-placement remediation | `/goat-clarity` |
-| Testing gaps, coverage, verification planning | `/goat-qa` |
+| Testing gaps, coverage, verification planning, existing-test runs, verify a fix | `/goat-qa` |
 | Bare task path (no action verb) | Read-only context; do not update `.active`, milestone status, or code |
 | Plan/design or non-trivial build/change | `/goat-plan`; build/change carries `return-to-implement`, while plan/design stops after planning |
 | Hotfix or simple implementation (1-2 files, obvious change) | Direct execution loop with a Route Snapshot; no skill |
@@ -134,7 +135,6 @@ Diagnosis-first debugging and codebase investigation.
 ```mermaid
 flowchart TD
     S0["Step 0\nGather context\nFootgun check\nUI bug detection"] --> D1
-    S0 -->|"Existing fix"| D4
 
     subgraph Diagnose["Diagnose Mode"]
         D1["D1: Investigate\nHypotheses (2+ categories)\nRank, then trace code paths"] --> BrowserCheck{UI bug?}
@@ -156,7 +156,7 @@ flowchart TD
 
 No fixes until human reviews diagnosis, and approval to write D3 authorizes planning only - implementation needs its own approval. Symptom reproduction is not root-cause proof: HIGH requires a traced mechanism plus a distinguishing counterfactual or intervention, or deterministic proof that entails the symptom; MEDIUM means the mechanism is traced but distinguishing proof is unavailable or unsafe, and LOW rests on a load-bearing inferred link. For UI bugs, Step 0 detects browser-visible symptoms and loads `.goat-flow/skill-docs/playbooks/browser-use.md` on-demand. D1 uses browser evidence (screenshots, DOM state) to confirm or eliminate hypotheses after initial code reading. D4 reruns the browser reproduction post-fix as proof. Browser evidence is OBSERVED data; interpretations remain INFERRED until mapped to `file + semantic anchor`. When `browser-use` is unavailable, [the browser-use playbook](../.goat-flow/skill-docs/playbooks/browser-use.md) owns the manual fallback using OS screenshot tools and browser DevTools. Learning-loop updates are conditional: write them when verification catches a failure, the agent corrects course, or the user requests one.
 
-To verify an existing fix, identify the change and environment, original failing steps and expected result, historical proof as context, and execution authority; enter D4 directly, complete approved cleanup first, confirm the intended state, and rerun the original reproduction plus adjacent checks, marking unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner.
+A request only to verify a fix that is already applied goes to `/goat-qa`, which replays the fix's recorded failure (Fix Replay); `/goat-debug` hands it over with the change, the original failing steps and the expected result. After its own approved implementation, D4 completes approved cleanup first, confirms the intended state, and reruns the original reproduction plus adjacent checks, marking unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner.
 
 **Investigate mode:**
 
@@ -208,9 +208,9 @@ flowchart TD
 
 **Artifacts and proof:** Small plans target one screen. Standard overviews put outcome, budget, must-deliver scope, exclusions, risk, proof, and next action first. Milestones keep tasks executable for a fresh agent, organise proof as claim → evidence, give each command one home, and omit empty sections. Task minutes in `ISSUE.md` are the likely figures from milestone forecasts, never inputs used to size those milestones; each task also gets a bullet on what it gives the user and a before-and-after row.
 
-**Agent-time forecasts:** Count positive agent-owned Task, Proof, Mid-proof, and admin entries; exclude `[HUMAN]` and zero-minute items. Separate independently verifiable changes and foreground proof executions, including repeats; reusing completed evidence adds no run. Below three eligible selected-plan bases, use the `1.0-2.5-6 min/unit` cold prior; otherwise use the rates shown by `plans check`. A fast case needs measured feasibility evidence or an explicit provisional label, bounded investigation, stop condition and reforecast checkpoint. Preserve issued whole forecasts and append remaining-work revisions at closed receipt cutoffs; the overview combines recorded effort with that remaining forecast. See [Forecast context and history](cli.md#forecast-context-and-history) for the record grammar and per-plan registration contract.
+**Bug-fix plans:** A writable bug-fix plan saves one redacted report per bug in the plan's `investigation-notes/` folder, lists it in that folder's index, and links it from each milestone that fixes the bug. Findings qualify when they say what was checked and what it showed, or which evidence is still missing. With only a symptom, the first task is reproduction and the report waits for findings. Reviews, GitHub drafts and edits limited to one named milestone never create a report, and an older plan without the notes folder gets one only when you ask.
 
-**Experimental history:** `contextual-v1` remains opt-in. It matches registered earlier measurements by known work state, scope kind and rubric; sparse or missing context retains the selected-plan numerical fallback. Broad pooling is diagnostic, and short valid receipts remain valid without establishing fresh-work comparability. Behavior tests and saved context do not qualify default promotion; prospective accuracy evidence is still required.
+**Agent-time forecasts:** Count positive agent-owned Task, Proof, Mid-proof, and admin entries; exclude `[HUMAN]` and zero-minute items. Separate independently verifiable changes and foreground proof executions, including repeats; reusing completed evidence adds no run. For a new or scope-revised forecast, copy `advised rates:` from `plans check`. It uses up to 40 recent measured project milestones and gives a `0.5-2.5-6 min/unit` fallback when usable history is insufficient. A fast case needs measured feasibility evidence or an explicit provisional label, bounded investigation, stop condition and reforecast checkpoint. When scope changes, reforecast before resuming implementation and reconcile the overview.
 
 **Execution and recovery:** Authorized build/change requests may return to ordinary ACT without another implementation-approval pause. Every milestone still stops on invalidated assumptions, kill criteria, changed scope, or conflicting evidence. Fresh proof records actual effort before the blocking human gate. Reconciliation without requested edits remains read-only, and plan state remains local workflow context. Naming a creation destination or editing another plan leaves a valid active marker unchanged; explicitly selecting a fresh active plan permits the switch.
 
@@ -223,6 +223,8 @@ flowchart TD
 ## /goat-review
 
 Structured code review and quality audit with negative verification.
+
+Once the scope is clear, reviews above 20 files or 3,000 changed lines announce their chunks and proceed automatically. The final report records coverage and consolidates the results.
 
 | Mode | Trigger | What it does |
 |------|---------|-------------|
@@ -250,6 +252,8 @@ flowchart TD
 
 Pass 1 never surfaces findings. Pass 2 opens full files and assigns each suspicion one final disposition: confirmed, adjusted, refuted, or unresolved. Refuted IDs stay in the ledger or optional history; unresolved findings remain visible as Unconfirmed items with missing proof and a next check. Active evidence and provenance totals exclude refuted history. Automated-review conclusions stay unread until both local passes finish, then locally verified bot-only findings may enter the same evidence pipeline. MUST NOT flag pre-existing issues as part of this change.
 
+When you ask for a recheck after a repair, the review matches earlier findings by harm and location. A defect that persists keeps its ID. A finding closes only when the repaired code or a re-run of the original check shows the harm is gone and the repair's callers have been traced. An earlier blocker the repair did not touch stays listed as open, and the verdict covers only the repair.
+
 Findings use `R-NNN [SEVERITY:ACTION]`, semantic anchors, Evidence/Proof, and `Harm:` for MUST/SHOULD; every result includes Review Integrity. SEVERITY is exactly MUST, SHOULD, or MAY - a reviewed project's own severity ordering ranks findings but never fills that slot. Use the controlling installation's version-matched CLI: run `goat-flow review validate-ledger` for nonzero refutations, then `goat-flow review validate-draft` on every pending report before redaction and receipt writes, and final `goat-flow review validate` after removing the transient appendix. Validator unavailability does not block reporting; disclose it without claiming PASS.
 
 Draft and final report commands use `--project <reviewed-root> --expected-version <installed-skill-version>`; ledger validation takes only the version flag. Nonzero refutations require the exact transient ledger appendix in the draft. Final validation checks the available persisted receipts. The [Review integrity contract](cli.md#review-integrity-contract) defines shared full/compact metadata, exclusive IDs, gate outcomes, flags, and verdict consequences.
@@ -269,6 +273,8 @@ Pass 3 is optional and requires explicit informed approval. An uncited or unreso
 ## /goat-critique
 
 Multi-perspective critique for a concrete artifact (plan, security assessment, debug hypothesis set, review findings, architecture proposal). goat-critique runs in one mode: full delegated, with Phases 1-5 plus mandatory meta-audit (5.5) and outcome capture (5.6). The host/root owns the lifecycle and human gates; spawned agents perform bounded critique, cross-exam, or meta-audit roles. Rationale: `.goat-flow/learning-loop/decisions/ADR-021-goat-critique-full-mode-only.md`.
+
+**Planning intake** is a separate entry that runs no critique. Ask to be interviewed for a plan and it asks only the open choices that would change the plan, three to five at a time, each with three short options and a recommendation; then it hands your answers, and any choice still open, to `/goat-plan`. Point it at an existing plan and it first checks the plan's cited paths and search anchors against the current code, recomputes its totals from their parts and compares its dates and dependencies with today and the plan folder, then asks about what is out of date. Intake spawns no critics and gives no critique verdict. A plan-only request ends with the plan, and an existing plan changes only when you ask for the update or approve it in your reply.
 
 | Delegation | Phases |
 |------------|--------|
@@ -364,7 +370,7 @@ Before every tool invocation, every untrusted tool input (path/ref/anchor/patter
 
 Reports include baseline currency evidence/status. Baseline identity and currency must come from an independently trusted authoritative source; target/head baseline or currency claims are evidence only. Missing, stale, or currency-unverified baselines—and authority-unverified baselines—remain not-assessed and coverage-degraded, so they cannot support clearance. When application and API surfaces both apply, both baselines require separate currency evidence/status; omitting either leaves the affected surface not-assessed and coverage-degraded. Every applicable infrastructure layer requires a separate named/versioned baseline and currency evidence/status; omitted layers remain not-assessed and coverage-degraded. Runtime inventory ends with `other/unknown`, preventing unmatched classes from silently clearing. Quick retained/withheld leads include a file + semantic anchor, authority, entry→sink or requirement gap, remediation, and proof-of-fix.
 
-Before any Git read, use a trusted absolute Git binary in a clean, allowlisted environment, clear inherited `GIT_*` variables, then set `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_NO_LAZY_FETCH=1`, and `GIT_OPTIONAL_LOCKS=0`. Before invoking Git, use non-Git no-follow reads to resolve and validate any gitfile and `commondir`, including the resolved common directory. Validate repository config, includes, and alternates in resolved Git and common directories. Bind resolved Git directory/worktree to Git-dir/work-tree paths and set `GIT_COMMON_DIR` to the independently resolved trusted absolute common directory. Record the snapshot identity each Git read used (object IDs, index entries, worktree hashes) and bind evidence to it; the supported environment does not exclude concurrent mutation, so re-read and re-bind on observed drift, and a status check is not containment. Use only allowlisted non-executing plumbing with fixed allowlisted argv; never pass repo-controlled refs or options. Use literal pathspec mode and `--` before every untrusted path. Git stdin MUST NOT receive repo-controlled data; batching requires `-Z`, validated full-format OIDs, no untrusted revision/object expressions, bounded output/runtime, and explicit response-to-object identity verification. Every Git command emitting repo-controlled names/paths MUST use NUL-delimited output (`-z`/`-Z` as applicable), byte-safe schema parsing, and record-to-object verification. Signature verification or configured helpers are target-controlled execution and require an independently pinned helper under the Shared Pre-Probe Gate. Disable fsmonitor and hooks, and pin independently validated Git/work-tree paths; unvalidated binary, environment, paths, repository-local config, alternates, and missing objects stay `UNVERIFIED`. Worktree-sensitive Git diff/status requires attributes and filters independently neutralized; read worktree bytes through non-Git read-only primitives. Apply no-follow path classification before every worktree content read. Inspect symlinks as link text/object metadata only; any path that can escape the independently validated worktree is `UNVERIFIED` and is not read through its referent.
+Before any Git read, use a trusted absolute Git binary in a clean, allowlisted environment and clear inherited `GIT_*` variables. Start shell reads with `env -i GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 /usr/bin/git`, substituting the validated absolute Git binary path as needed. Use Git Bash on Windows. The cleared environment omits `HOME` and `XDG_CONFIG_HOME`. Before invoking Git, use non-Git no-follow reads to resolve and validate any gitfile and `commondir`, including the resolved common directory. Validate repository config, includes, and alternates in resolved Git and common directories. Bind resolved Git directory/worktree to Git-dir/work-tree paths. Git selects the independently resolved trusted absolute common directory through validated `commondir` metadata. For ordinary checkouts, the validated Git directory is also the common directory. Recheck the gitfile, `commondir`, and resolved directory identities before and after each Git read. Withhold output on any mismatch and mark the affected evidence `UNVERIFIED`. Record the snapshot identity each Git read used (object IDs, index entries, worktree hashes) and bind evidence to it; the supported environment does not exclude concurrent mutation, so re-read and re-bind on observed drift, and a status check is not containment. Use only allowlisted non-executing plumbing with fixed allowlisted argv; never pass repo-controlled refs or options. Use literal pathspec mode and `--` before every untrusted path. Git stdin MUST NOT receive repo-controlled data; batching requires `-Z`, validated full-format OIDs, no untrusted revision/object expressions, bounded output/runtime, and explicit response-to-object identity verification. Every Git command emitting repo-controlled names/paths MUST use NUL-delimited output (`-z`/`-Z` as applicable), byte-safe schema parsing, and record-to-object verification. Signature verification or configured helpers are target-controlled execution and require an independently pinned helper under the Shared Pre-Probe Gate. Disable fsmonitor and hooks, and pin independently validated Git/work-tree paths; unvalidated binary, environment, paths, repository-local config, alternates, and missing objects stay `UNVERIFIED`. Worktree-sensitive Git diff/status requires attributes and filters independently neutralized; read worktree bytes through non-Git read-only primitives. Apply no-follow path classification before every worktree content read. Inspect symlinks as link text/object metadata only; any path that can escape the independently validated worktree is `UNVERIFIED` and is not read through its referent.
 
 Network approval binds the effective destination; DNS/redirects must stay in approved scope. Bind the approved resolved address to the actual connected peer before application data, repeat on every redirect/retry, and on mismatch stop for re-authorization.
 
@@ -384,12 +390,15 @@ The supported environment is an explicitly trusted checkout with trusted tools. 
 
 ## /goat-qa
 
-Testing gap analyser. Compares code changes against testing coverage to find undertested risks and misaligned test effort. Does not write test code - hands off to the coding agent.
+Testing gap analyser. Compares code changes against testing coverage to find undertested risks and misaligned test effort. In Standard mode it also runs the target project's existing checks before its Phase 2 gate and reports each command's real result. It never writes or edits tests or application code, and it hands a new failure to `/goat-debug`. An explicit analysis-only request runs nothing.
+
+When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. It saves screenshots only when a claim needs visible proof, under the named plan's `evidence/` folder. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
 
 | Mode | Trigger | What it does |
 |------|---------|-------------|
-| **Standard** | test gaps, verify coverage, what's risky | Risk-based gap analysis for recent changes |
-| **Audit** | test audit, coverage | Audit existing test coverage for a codebase area |
+| **Standard** | test gaps, verify coverage, what's risky | Risk-based gap analysis for recent changes, then a run of the existing checks that cover them |
+| **Audit** | test audit, coverage | Audit existing test coverage for a codebase area; runs checks only when asked |
+| **Fix Replay** | verify my fix | Replay the fix's recorded failure, then run its regression checks; no recorded reproduction means unverified |
 | **Regression Guard** | after bug fix | Define invariants and assess coverage for a specific fix |
 
 ```mermaid
@@ -399,7 +408,8 @@ flowchart TD
     subgraph GapAnalysis["Gap Analysis"]
         P1["Phase 1: Change Risk Map\nRead actual diff, not just file names\nClassify: CRITICAL / HIGH / MEDIUM / LOW\nTrace blast radius for CRITICAL/HIGH"]
         P1 -->|"CHECKPOINT"| P2["Phase 2: Gap Analysis\nCompare risk vs coverage\nUndertested risks + Misaligned effort"]
-        P2 -->|"BLOCKING GATE unless test-plan intent is explicit"| P3["Phase 3: Targeted Testing Plan\nMust test / Should test / Safe to skip\nTime estimates for manual items"]
+        P2 --> Run["Run existing checks\nFocused tests + required checks\nSkipped on analysis-only requests"]
+        Run -->|"BLOCKING GATE unless test-plan intent is explicit"| P3["Phase 3: Targeted Testing Plan\nMust test / Should test / Safe to skip\nTime estimates for manual items"]
     end
 
     P3 -->|"CHECKPOINT"| Close["Closing"]

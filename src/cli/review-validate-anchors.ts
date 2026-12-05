@@ -97,6 +97,7 @@ export function isWithinProject(
  * @param violations - appended evidence failures, preserving the repair list
  *
  * @param side - optional old/new selection; omitted uses new, or old for a deleted file
+ * @returns nothing; an anchor that does not resolve is added to `violations`
  */
 export function validateAnchor(
   projectRoot: string,
@@ -251,6 +252,7 @@ function validateFindingAnchors(
  * @param authority - frozen source reader; invalid authority cannot provide evidence
  *
  * @param violations - malformed or unresolved anchors appended for the reviewer to repair
+ * @returns nothing; each unresolved anchor is added to `violations`
  */
 export function validateEscapedReviewAnchors(
   lines: string[],
@@ -301,6 +303,8 @@ export function validateEscapedReviewAnchors(
 /**
  * Parse one escaped literal without letting quotes, pipes, tabs, or newlines change the selected file.
  * Its keys must be exactly path, search and side; a malformed anchor reports a violation instead of throwing.
+ *
+ * @throws never; a malformed anchor is recorded as an anchor-format violation
  */
 function validateEscapedAnchor(
   json: string,
@@ -630,12 +634,12 @@ export function gitContext(projectRoot: string): GitContext {
  *
  * @param context - local repository format established for this capture
  *
- * @param value - resolved full object ID; abbreviations and non-Git contexts cannot provide this authority
+ * @param objectIdText - resolved full object ID; abbreviations and non-Git contexts cannot provide this authority
  * @returns the unchanged complete object ID
  *
  * @throws ReviewAuthorityError when the ID length or spelling does not match the repository
  */
-export function objectId(context: GitContext, value: string): string {
+export function objectId(context: GitContext, objectIdText: string): string {
   requireAuthority(
     context.objectFormat !== null,
     "this source requires a local Git repository",
@@ -643,11 +647,11 @@ export function objectId(context: GitContext, value: string): string {
   );
   const length = context.objectFormat === "sha1" ? 40 : 64;
   requireAuthority(
-    new RegExp(`^[0-9a-f]{${length}}$`, "u").test(value),
+    new RegExp(`^[0-9a-f]{${length}}$`, "u").test(objectIdText),
     "invalid Git object identifier",
     "authority-object",
   );
-  return value;
+  return objectIdText;
 }
 
 /**
@@ -723,6 +727,7 @@ export function baseCommit(
  * @param context - selected repository; only its transient blob cache is changed
  *
  * @param identifiers - required blob IDs; an empty or already cached set needs no Git call
+ * @returns nothing; the blobs are cached on the context
  * @throws ReviewAuthorityError when a selected blob or its length-delimited response is unavailable
  */
 export function loadBlobs(context: GitContext, identifiers: string[]): void {
@@ -1334,73 +1339,4 @@ export function untrackedPaths(
       return [projectPath(path)];
     })
     .sort(comparePaths);
-}
-
-// Git attributes whose set value means the checkout bytes differ from the stored blob.
-const CONVERTING_ATTRS = ["filter", "working-tree-encoding", "text", "eol"];
-
-/**
- * Refuse comparisons whose Git attributes would transform the bytes the reviewer actually sees.
- *
- * @param context - selected local repository whose attributes and config determine conversion
- * @param paths - comparison membership; empty has no content to convert
- * @throws ReviewAuthorityError when filters, encoding, text, or line-ending conversion prevent a raw-byte comparison; the message names the
- *   first converting path and attribute, or the effective `core.autocrlf` value, so the reviewer can re-select without guessing
- */
-export function requireRawComparison(
-  context: GitContext,
-  paths: string[],
-): void {
-  // A zero-path source still has endpoint authority, but no content can require a filter.
-  if (paths.length === 0) return;
-  const attributes = nulRecords(
-    readGit(
-      context.root,
-      ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRS],
-      `${paths.join("\0")}\0`,
-    ),
-  );
-  // Records repeat path, attribute, value; the first set value names the file the reviewer must re-select around.
-  const converted = attributes.findIndex(
-    (value, index) =>
-      index % 3 === 2 && value !== "unspecified" && value !== "unset",
-  );
-  if (converted !== -1)
-    throw new ReviewAuthorityError(
-      "authority-unsupported",
-      `live comparison requires unsupported content conversion: ${attributes[converted - 2]} has ${attributes[converted - 1]}=${attributes[converted]}; select staged or explicit raw paths`,
-    );
-  // Read the effective setting, so an overridden true value cannot block the operator's current raw-byte selection.
-  const autocrlf = readGit(context.root, [
-    "config",
-    "--default",
-    "false",
-    "--get",
-    "core.autocrlf",
-  ])
-    .toString()
-    .trim();
-  // Parse only the effective value: Git's typed --get also parses shadowed entries, so a global input can reject a local false.
-  // An empty stdin config lets Git own boolean spellings without re-reading those overridden values.
-  requireAuthority(
-    autocrlf !== "input" &&
-      readGit(
-        context.root,
-        [
-          "config",
-          "--file",
-          "-",
-          "--type=bool",
-          "--default",
-          autocrlf,
-          "--get",
-          "core.autocrlf",
-        ],
-        "",
-      )
-        .toString()
-        .trim() === "false",
-    `live comparison requires unsupported content conversion: core.autocrlf=${autocrlf}; select staged or explicit raw paths`,
-    "authority-unsupported",
-  );
 }

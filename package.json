@@ -22,6 +22,7 @@
   "files": [
     "dist",
     "!dist/**/*.map",
+    "CHANGELOG.md",
     "docs/cli.md",
     "docs/dashboard.md",
     "docs/guardrails.md",
@@ -75,10 +76,11 @@
     "check-package-links": "node scripts/check-package-readme-links.mjs",
     "generate:managed-hook-contract": "node --import tsx scripts/generate-managed-hook-desired-state.mjs --write",
     "check:managed-hook-contract": "node --import tsx scripts/generate-managed-hook-desired-state.mjs --check",
+    "refresh:install-records": "node --import tsx scripts/refresh-install-records.mjs",
     "check:hook-policy-parser": "node scripts/generate-hook-policy-parser.mjs --check",
     "check:hook-graphql-parser": "node scripts/generate-hook-graphql-parser.mjs --check",
-    "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.{ts,mts,js,html}\" \"test/**/*.ts\" \"scripts/**/*.mjs\"",
-    "format:check": "prettier --check --no-error-on-unmatched-pattern \"src/**/*.{ts,mts,js,html}\" \"test/**/*.ts\" \"scripts/**/*.mjs\"",
+    "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.{ts,mts,js,html}\" \"test/**/*.ts\" \"scripts/**/*.mjs\" \"evals/**/*.mjs\"",
+    "format:check": "prettier --check --no-error-on-unmatched-pattern \"src/**/*.{ts,mts,js,html}\" \"test/**/*.ts\" \"scripts/**/*.mjs\" \"evals/**/*.mjs\"",
     "prepublishOnly": "npm run publish:check",
     "publish:check": "npm run publish:check:quick && npm run test:fast && node scripts/run-tests.mjs slow",
     "publish:check:quick": "npm run check-versions && npm run check-instruction-parity && npm run build && npm run check-package-links",
@@ -125,7 +127,7 @@
     "node-pty": "1.1.0"
   },
   "devDependencies": {
-    "@blundergoat/gruff-ts": "^0.5.0",
+    "@blundergoat/gruff-ts": "0.6.0",
     "@stryker-mutator/core": "^9.6.1",
     "@tailwindcss/browser": "^4.3.5",
     "@types/js-yaml": "^4.0.9",
@@ -145,7 +147,7 @@
   },
   "main": "dist/cli/index.js",
   "overrides": {
-    "minimatch": "11.0.9",
+    "minimatch": "11.0.10",
     "typed-rest-client": {
       "qs": "6.17.1"
     }

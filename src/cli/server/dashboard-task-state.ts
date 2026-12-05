@@ -372,6 +372,8 @@ export function buildDashboardTaskState(
  * Parse mutation request JSON before route handlers inspect path-like fields.
  *
  * Throws when the body is malformed JSON or is not a top-level object.
+ *
+ * @throws {Error} when the body is not valid JSON or not a JSON object
  */
 function parseJsonObjectBody(body: string): Record<string, unknown> {
   let parsed: unknown;
@@ -392,6 +394,8 @@ function parseJsonObjectBody(body: string): Record<string, unknown> {
  * Reject plan names that could escape the `.goat-flow/plans` top level.
  *
  * Throws when the plan name is hidden, relative, or path-like.
+ *
+ * @throws {Error} when the name is not a single top-level plan directory name
  */
 function assertTopLevelPlanName(planName: string): void {
   // A selection must name one visible plan under this project; hidden names and path segments could target another location.
@@ -412,6 +416,7 @@ function assertTopLevelPlanName(planName: string): void {
  *
  * @param body - raw request body; must be JSON with a non-empty string `plan` field
  * @returns the trimmed, validated plan name guaranteed to be a single top-level directory segment
+ * @throws {Error} when the body is not a JSON object, or the plan field is missing, blank or not a top-level plan directory name
  */
 export function readActiveTaskPlanBody(body: string): string {
   const parsed = parseJsonObjectBody(body);
@@ -431,6 +436,9 @@ export function readActiveTaskPlanBody(body: string): string {
  *
  * @param projectPath - absolute project root whose `.goat-flow/plans` directory holds the plans
  * @param planName - validated top-level plan directory name to mark active; must already exist on disk
+ * @returns nothing; the plans directory's active marker names the plan once this returns
+ * @throws {Error} when the plans directory does not exist or the plan is not found
+ * @throws {SafeFileWriteRejection} when the marker path is outside the project; write errors are rethrown after cleanup
  */
 export function writeActiveTaskPlan(
   projectPath: string,

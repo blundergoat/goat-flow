@@ -151,7 +151,12 @@ const PRESET_CATALOG_PATHS = [
   join("dist", "dashboard", "preset-prompts.json"),
 ] as const;
 
-/** Count preset objects in the dashboard preset catalog; throws when no usable catalog exists. */
+/**
+ * Count preset objects in the dashboard preset catalog; throws when no usable catalog exists.
+ *
+ * @throws {ManifestValidationError} when no preset catalog is found or the catalog is not a JSON array
+ * @throws {SyntaxError} when the catalog is not JSON
+ */
 function countPresetsFromSource(): number {
   let absolute: string;
   try {
@@ -223,6 +228,8 @@ function sameSortedSet(
  * @param json - parsed manifest JSON from `workflow/manifest.json`
  * @param observed - facts observed from the current source or packaged install
  * @returns nothing; it throws `ManifestValidationError` carrying one finding per drift, so the user sees every repair at once
+ * @throws {ManifestValidationError} when the manifest has no facts block, its file ownership metadata is invalid, or a declared fact differs from the
+ *   observed state
  */
 export function validateManifest(
   json: ManifestJson,
@@ -274,6 +281,7 @@ export function validateManifest(
  * @param json - manifest JSON that has already passed `validateManifest`
  * @param observed - current facts used to fill derived fields
  * @returns the resolved manifest used by CLI, dashboard, and prompt composers
+ * @throws {ManifestValidationError} when the manifest has no facts block
  */
 export function composeManifest(
   json: ManifestJson,
@@ -365,7 +373,11 @@ export function loadManifest(): Manifest {
   return cached;
 }
 
-/** Clear the module-level cache (tests only). */
+/**
+ * Clear the module-level cache (tests only).
+ *
+ * @returns nothing; the next manifest read loads from disk again
+ */
 export function resetManifestCache(): void {
   cached = null;
 }
@@ -377,6 +389,7 @@ export function resetManifestCache(): void {
  * unexpected errors still throw so operational failures are not hidden.
  *
  * @returns Pass/fail report with manifest-drift findings.
+ * @throws the original error when loading fails for any reason other than manifest validation
  */
 export function checkManifest(): ManifestCheckReport {
   try {

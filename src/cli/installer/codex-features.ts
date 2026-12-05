@@ -1,4 +1,9 @@
-/** Preserve saved Codex hook choices when replacing the retired feature key. */
+/**
+ * Preserve saved Codex hook choices when replacing the retired feature key.
+ *
+ * @param content - Codex config.toml text.
+ * @returns the original text when the retired key is absent, otherwise the text with it replaced and the final newline kept as it was
+ */
 export function migrateCodexFeatures(content: string): string {
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const hadFinalNewline = /\r?\n$/u.test(content);

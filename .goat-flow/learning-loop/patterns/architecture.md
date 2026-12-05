@@ -7,7 +7,7 @@ last_reviewed: 2026-10-23
 
 **Context:** A CLI merges three or more configuration layers (defaults, project file, user file, flags) and some layers legitimately set falsy values such as `0`, `""`, or `false`. A `value || DEFAULT` merge drops those, and `undefined` cannot distinguish "unset" from "set to nothing".
 
-**Approach:** Emit a dedicated `UNSET` sentinel for every option a layer does not set, never `undefined`, and have the merge skip `UNSET` keys so silence falls through to the layer below. The layer-side check must be `value === undefined ? UNSET : value` (or `value ?? UNSET`); `value || UNSET` reintroduces the bug. In TypeScript, `const UNSET = Symbol("UNSET")` is a strong sentinel. The related trap is `.goat-flow/learning-loop/footguns/config.md` (search: `Read scalar config values with`).
+**Approach:** Emit a dedicated `UNSET` sentinel for every option a layer does not set, never `undefined`, and have the merge skip `UNSET` keys so silence falls through to the layer below. The layer-side check must be `value === undefined ? UNSET : value` (or `value ?? UNSET`); `value || UNSET` reintroduces the bug. In TypeScript, `const UNSET = Symbol("UNSET")` is a strong sentinel.
 
 **Evidence (EXTERNAL_REFERENCE):** mini-swe-agent PR #684 (merged 2026-01-05) added `UNSET` and `recursive_merge` in `src/minisweagent/utils/serialize.py`; `src/minisweagent/run/mini.py` maps `--cost-limit` with `cost_limit if cost_limit is not None else UNSET` so `--cost-limit 0` survives.
 

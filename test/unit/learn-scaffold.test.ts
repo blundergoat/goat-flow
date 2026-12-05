@@ -128,7 +128,11 @@ last_reviewed: 2026-08-01
   return { bucketPath, content };
 }
 
-/** Creates a file symlink, skips an EPERM-only host limitation, and throws every unexpected fixture error. */
+/**
+ * Creates a file symlink, skips an EPERM-only host limitation, and throws every unexpected fixture error.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
+ */
 function symlinkFileOrSkip(
   testContext: TestContext,
   targetPath: string,

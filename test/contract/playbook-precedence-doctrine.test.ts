@@ -14,10 +14,12 @@ const PLAYBOOK_ROOTS = [
 ] as const;
 
 const AUTHORITY_PLAYBOOKS = [
+  "ai-image-creation.md",
   "code-comments.md",
   "changelog.md",
   "release-notes.md",
   "observability.md",
+  "github-bug-issues.md",
   "gruff-code-quality.md",
   "skill-playbook-authoring-sync.md",
   "naming-and-placement.md",

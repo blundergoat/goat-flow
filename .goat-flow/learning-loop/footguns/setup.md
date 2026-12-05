@@ -1,6 +1,6 @@
 ---
 category: setup
-last_reviewed: 2026-11-03
+last_reviewed: 2026-11-28
 ---
 
 ## Footgun: Repository mirror syncs leave stale install hashes behind
@@ -10,13 +10,14 @@ last_reviewed: 2026-11-03
 **Trigger phase:** ACT | **Caught at:** VERIFY
 **Severity:** INTEGRATION
 
-**Prevention:** Before retiring a shipped file, check each installed mirror against the canonical file at `HEAD` and against its saved hash. A mirror that matches `HEAD` but not its saved hash was copied by a repository sync step, not edited by a person; remove it with an approved tracked deletion instead of waiting for the installer.
+**Prevention:** After copying a file from `workflow/` into an installed mirror by hand, run `npm run refresh:install-records`. Before retiring a shipped file, check each installed mirror against the canonical file at `HEAD` and against its saved hash. A mirror that matches `HEAD` but not its saved hash was copied by a repository sync step, not edited by a person; remove it with an approved tracked deletion instead of waiting for the installer.
+**Enforced-by:** `scripts/bump-version.sh` (search: `refresh-install-records.mjs`) re-records the hashes after its own copies; `test/unit/managed-setup-refresh.test.ts` (search: `re-records a synced template copy`) checks that a synced copy is re-recorded and an edited copy is not. A copy made outside the bump script is not covered.
 
 **Symptoms:** An installer dry run in this repository planned to remove only 4 of 10 retired hook copies. It kept the other 6 as edited or unclassified bytes, although all 10 matched the canonical files exactly.
 
-**Why it happens:** `src/cli/installer/retired-runtime.ts` (search: `A filename alone never authorizes removal`) removes a retired file only when its bytes match the hash saved in `.goat-flow/state/install/managed.json`. `scripts/bump-version.sh` (search: `Syncing installed mirrors`) refreshes the installed mirrors with `cp` and never writes that state file, so its hashes keep describing older bytes. Consumer installs record hashes as they write, so this drift belongs to repositories that sync their own mirrors.
+**Why it happens:** `src/cli/installer/retired-runtime.ts` (search: `A filename alone never authorizes removal`) removes a retired file only when its bytes match the hash saved in `.goat-flow/state/install/managed.json`. `scripts/bump-version.sh` (search: `Syncing installed mirrors`) refreshes the installed mirrors with `cp`, and until 2026-12-04 nothing wrote that state file afterwards, so its hashes kept describing older bytes. A hand copy still leaves them stale. Consumer installs record hashes as they write, so this drift belongs to repositories that sync their own mirrors.
 
-**Evidence:** Measured 2026-11-03: the saved hash for the retired `deny-dangerous.sh` matched an earlier commit's bytes, while the installed copy matched the canonical file at `HEAD`; the dry run listed six such copies as `preserve`.
+**Evidence:** Measured 2026-11-03: the saved hash for the retired `deny-dangerous.sh` matched an earlier commit's bytes, while the installed copy matched the canonical file at `HEAD`; the dry run listed six such copies as `preserve`. Measured 2026-12-04: 75 files per agent matched their template while the state file recorded an older hash; one refresh re-recorded 123 rows and left none.
 
 ---
 
@@ -29,7 +30,7 @@ last_reviewed: 2026-11-03
 
 **Prevention:** Inspect parsed command strings. Preserve dependencies when provider configuration cannot be read safely; malformed JSON is not evidence that a dependency is unused.
 
-**Evidence:** `src/cli/installer/retired-runtime.ts` (`hasRetiredRegistration`, `containsRetiredRuntime`) previously searched serialized JSON. A command with a quoted script path was missed because JSON inserted a backslash before its closing quote. `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `keeps registrations and dependencies while a runtime customization awaits migration consent`) now retains the quoted command and its dependencies until review.
+**Evidence:** `src/cli/installer/retired-runtime.ts` (`retiredRegistrationConfigs`, `containsRetiredRuntime`; formerly `hasRetiredRegistration`) previously searched serialized JSON. A command with a quoted script path was missed because JSON inserted a backslash before its closing quote. `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `keeps registrations and dependencies while a runtime customization awaits migration consent`) now retains the quoted command and its dependencies until review.
 
 ## Footgun: Non-exclusive staging copies follow a raced payload symlink
 
@@ -40,12 +41,13 @@ last_reviewed: 2026-11-03
 
 **Prevention:** Use `COPYFILE_EXCL` when copying into a new staging payload, reject non-regular or multiply linked payloads before publication, and check the staging directory identity before cleanup. A random private staging directory does not make a later non-exclusive copy safe.
 
-**Evidence:** A controlled M05 fixture inserted a payload symlink immediately before `copyFileSync`; the default copy overwrote the separate target file. `src/cli/installer/atomic-files.ts` (search: `constants.COPYFILE_EXCL`, `stagingIdentity`) now refuses that copy. `test/integration/setup-install-atomic-staging.test.ts` (search: `refuses a raced payload symlink without overwriting its target`) verifies both the destination and the symlink target retain their original bytes, with no staging residue.
+**Evidence:** A controlled fixture inserted a payload symlink immediately before `copyFileSync`; the default copy overwrote the separate target file. `src/cli/installer/atomic-files.ts` (search: `constants.COPYFILE_EXCL`, `stagingIdentity`) now refuses that copy. `test/integration/setup-install-atomic-staging.test.ts` (search: `refuses a raced payload symlink without overwriting its target`) verifies both the destination and the symlink target retain their original bytes, with no staging residue.
 
 
 ## Footgun: A preview-layer classification change is inert until apply consumes the decision
 
 **Status:** active | **Created:** 2026-08-15 | **Evidence:** ACTUAL_MEASURED
+**Incident count:** 4 | **Latest occurrence:** 2026-11-28
 
 **Prevention:** When changing what a preview row means, identify which process performs the write. If that is the shell installer, the change is not done until a per-path decision reaches it and `copy_file` honours it. Prove it with an integration fixture that runs the public CLI and asserts on target bytes, in the shape of `test/integration/setup-install-upgrade-1150.test.ts` (search: `the upgrade must preserve project content under an unchanged template`). Never re-derive the classification in Bash; one contract, generated or passed, is the rule for this surface.
 
@@ -56,6 +58,10 @@ last_reviewed: 2026-11-03
 **Evidence:** While implementing the 1.16.0 `local-preserved` rule on 2026-08-15, `classifyManagedSetupFile` changed and `install` exited 0, but the retired Bash installer still replaced every system-owned destination. The fix was a decision channel: `src/cli/install-command.ts` (search: `preservePaths: installPreview.files`) now passes those per-row decisions to `applyInstaller`; `src/cli/installer/apply.ts` (search: `preserved.has(destination)`) honors them at the write. The retired Bash installer used the same decision channel as flags.
 
 **Reporting recurrence 2026-10-09 (ACTUAL_MEASURED):** Closing output must distinguish requested state from completed writes across the same boundary. The summary fixture initially inferred registration removal from a disabled deny choice, but the installer retained its neutral registration. `scripts/generate-managed-hook-desired-state.mjs` (search: `retainRegistrationWhenDisabled`) publishes that retention contract; Stop registration does not have that retention. A non-Git fixture also lacked a Stop registration before apply, so absence afterward could not prove removal. `test/integration/setup-install-upgrade-summary.test.ts` (search: `names replaced local content and disabled registration removals after verification`) now establishes the initial registration in a Git fixture, verifies actual Stop removal and deny retention, and couples the closing output to target bytes. `src/cli/install-summary.ts` (search: `completedHookChanges`) compares registry readings before and after apply rather than treating preview edit phrases or flags as results. For failure injection, ensure a changed baseline or missing selected receipt reaches the required write: preservable local edits and identical state bytes legitimately skip those failure boundaries.
+
+**Claim recurrence 2026-11-28 (ACTUAL_MEASURED):** The PR #71 fix initially let a preserved retired symlink through admission, but the public installer still requested a write claim for the path and refused the install. Use the same preserved-retirement predicate for admission and the claim set. Verify the ordinary install preserves the link and that explicit force still fails. Evidence: `src/cli/managed-setup-admission.ts` (search: `isPreservedRetiredPath`), `src/cli/install-command.ts` (search: `acquireManagedInstallClaims`), and `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `preserves a retired playbook symlink`).
+
+**Apply recurrence 2026-11-28 (ACTUAL_MEASURED):** A hard-linked retired playbook passed admission but stopped the public installer during cleanup. Apply recognized symlinks separately and still ran write-target validation on hard links. Keep unsafe or unreadable retired files when cleanup inspects them. Evidence: `src/cli/installer/apply.ts` (search: `retireOldPlaybook`) and `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `preserves a hard-linked retired playbook`).
 
 ## Footgun: Optional-hook agent profiles break when installer treats hooks as universal
 
@@ -129,62 +135,3 @@ last_reviewed: 2026-11-03
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Final-path checks followed symlinked parent directories
-
-**Status:** resolved | **Created:** 2026-07-14 | **Resolved:** 2026-07-17 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Managed-write admission must inspect every target path component before any file or directory creation and must not let force bypass an unsafe component.
-**Trigger phase:** ACT
-**Caught at:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-07-14
-
-**Resolution:** Managed preview, install state, and installer admission inspect each existing path component before scaffolding or writing, and `--force` cannot bypass a symlinked or non-regular component.
-
-**Original symptoms:** A fixture placed `.goat-flow/logs/quality` as a symlink to a directory outside the project with an outside `README.md` matching the template, and a final-path check accepted it. A later fixture then showed that validating staged files was still too late: a symlinked `.goat-flow` root received 19 setup directories before the first file check blocked.
-
-**Why it happened:** `lstat` does not follow the final symlink, but it resolves symlinked parents on the way to a child, so a final-file check proved only that the last component was regular.
-
-**Evidence:** `src/cli/managed-setup-write-set.ts` (search: `Every parent must remain a real directory`); `src/cli/managed-setup-state.ts` (search: `Require project-local directories before any baseline read or write`); `src/cli/managed-setup-admission.ts` (search: `no authority bypasses path safety`); regressions in `test/integration/setup-install-preview.test.ts` (search: `blocks symlinked managed parents even when force is supplied`), `test/unit/managed-setup-preview.test.ts` (search: `rejects a valid baseline behind a symlinked install-state directory`), and `test/integration/setup-install-atomic-staging.test.ts` (search: `blocks a symlinked goat-flow root before creating outside directories`).
-
-**Prevention retained:** Walk every destination component before scaffolding and before file writes. Treat symlinked, non-regular, and unreadable components as path-safety failures that no overwrite flag bypasses, and snapshot the outside tree in regression tests so a green status proves containment.
-
----
-
-## Footgun: Codex install migration matcher and post-install validator used different "invalid glob" definitions
-
-**Status:** resolved | **Created:** 2026-05-24 | **Resolved:** 2026-05-25 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `workflow/install-goat-flow.sh` uses one `isInvalidNoneKey` predicate shape in both the Codex permission migration (search: `Single source of truth: a "none" key is only invalid`) and the post-install validator (search: `Single source of truth: must match isInvalidNoneKey`).
-
-**Original symptoms:** Separate definitions of an invalid `"<key>" = "none"` entry under `[permissions.goat-flow.filesystem]` produced three failures on PR #44: valid trailing-`/**` subtree denies flattened during migration, invalid inline-table globs surviving migration, and raw substring scans treating comments or unrelated tables as errors.
-
-**Prevention retained:** Migration and validation share one predicate for Codex permission key validity, and TOML-shape checks parse the relevant section instead of scanning raw file content.
-
----
-
-## Footgun: goat-plan claims "durable shared state" but task files are intentionally gitignored
-
-**Status:** resolved | **Created:** 2026-04-15 | **Resolved:** 2026-04-16 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** The `goat-plan/SKILL.md` description now says "local working state for the current session" in the workflow template and every installed copy.
-
----
-
-## Footgun: Redundant context files waste token budget on every skill invocation
-
-**Status:** resolved | **Created:** 2026-04-16 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `RULES.md` in the dispatcher skill loaded 432 words on every `/goat` dispatch, and 6 of 6 sections duplicated `CLAUDE.md` or the shared preamble. It was deleted and its 2 unique lines moved into the preamble's Engineering Standards section.
-
-**Prevention retained:** Before promoting a file to "load on every invocation", check whether its content already exists in the instruction file or the shared preamble, and verify it provides net-new signal per token.
-
----
-
-- **Setup creates parallel surfaces instead of migrating existing ones** (resolved 2026-04-20) - the `legacy_surfaces` block and the installer's legacy-surface detection were removed per the no-backwards-compat policy; pre-v1 installs start fresh.
-- **Setup instructions contradict spec on execution loop steps** (resolved 2026-04-14) - v1.1.0 removed `docs/system-spec.md` and `docs/five-layers.md`; `workflow/setup/reference/execution-loop.md` is the single source.
-- **Multi-agent setup files share structure but not vocabulary** (resolved 2026-04-14) - hook event names and settings now use each CLI's own vocabulary instead of Claude's.
-- **Workflow skill templates lag behind installed skills** (resolved 2026-04-15) - all templates match installed skills; preflight validates version parity.
-- **Ask First config/instruction sync is documented as blocking but not validated** (resolved 2026-04-13) - `normalizePath()` added for glob-aware comparison; Step 06 downgraded from blocking to advisory.
-- **Base setup simplification can leave harness checks enforcing removed config fields** (resolved 2026-04-15) - missing `toolchain` and `ask_first` are optional with explanatory findings.
-- **Deduplicated multi-agent setup drifts from per-agent setup rules** (resolved 2026-04-13) - `--agent all` and `composeMultiAgentSetup()` removed; setup requires an explicit `--agent`.
-- **Setup adds skills but never removes them** (resolved 2026-04-15) - the `agent-skills` check in `check-agent-setup.ts` detects deprecated skill directories and the migration script removes them.

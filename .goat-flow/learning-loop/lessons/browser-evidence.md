@@ -9,6 +9,7 @@ last_reviewed: 2026-09-12
 
 **Status:** active | **Created:** 2026-05-12
 **Severity:** INTEGRATION
+**Incident count:** 4 | **Latest occurrence:** 2026-07-31
 
 **Prevention:** For terminal automation, unit tests must cover lost/late paste state, but the Definition of Done still requires live browser evidence against the runner that originally failed. Do not close on fake timers alone when xterm, WebSocket, or agent composer behavior is involved.
 
