@@ -4,6 +4,10 @@
 
 ### Added
 
+- **GIF evidence for manual browser tests** - Ask QA to record an authorized browser journey and link a reviewed GIF showing the action and its outcome.
+- **Rejected wording changes** - Contributors can look up earlier skill and playbook proposals in `evals/rejected-changes.md`, see why each was dropped, and find out when to reconsider it.
+- **QA tests higher-risk browser journeys first** - The test-selection playbook helps testers pick the first check for a change. QA records the reason for each journey it leaves untested.
+- **QA reports identify the revision they cover** - `Tested:` names the checkout where QA ran checks and flags a difference from the pull request head. `Assessed:` marks reports where QA ran no checks.
 - **Authors can address bot review comments with evidence** - Ask your agent to handle your pull request's bot comments: it applies only verified fixes locally, reports a disposition for each comment and leaves posting to you.
 - **Opt-in milestone timing reminders for Codex and Claude** - Select a milestone for your session to receive a reminder before a work tool runs with a missing or paused clock. You still start, pause and finalize the clock yourself.
 - **Reserve minutes for long foreground proof** - A `[FIXED]` proof checkbox adds its estimate once to each forecast bound. Its milestone still counts in whole-work comparisons.
@@ -31,6 +35,7 @@
 
 ### Changed
 
+- **Skill-testing examples use recorded trials** - The reviewer table shows what each role found. Two inline examples quote evaluators, and the deployment checklist keeps its proof requirement after the removal of eight unsourced rows.
 - **`/goat-debug` reports both runs for a new regression test** - See the test fail before the fix and pass after it, or see which run is missing.
 - **BREAKING: Long milestone timing spans require confirmation** - A stop on an open span over two hours exits 2. Verify its duration and confirm with `--confirm-long-span`, or discard it with `--discard-open`.
 - **Plan totals show recorded work with unmeasured Actuals** - `plans check` reports the closed-span minutes and count of completed milestones whose Actual is unmeasured.
@@ -65,6 +70,8 @@
 
 ### Fixed
 
+- **Quality prompts use the selected agent’s skill syntax** - Codex sees `$goat-qa` and the other supported agents see `/goat-qa`. The setup assessment uses the project’s own preflight command when one exists.
+- **Content audits skip ignored Markdown** - At a Git project root, ignored notes and nested checkouts no longer produce findings in the extra Markdown scan.
 - **Browser diagnosis starts with an observation** - The dispatcher hands visual symptoms to `/goat-debug`, which gathers browser evidence before forming hypotheses.
 - **All-groups hook verification accepts disabled optional hooks** - The check lists skipped groups with reasons and still requires both policy hooks to pass.
 - **Security review Git reads work with both policy hooks** - `/goat-security` starts each Git read in a cleared `env -i` environment that reads validated repository settings in ordinary checkouts and linked worktrees.

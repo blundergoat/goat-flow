@@ -147,7 +147,7 @@
   },
   "main": "dist/cli/index.js",
   "overrides": {
-    "minimatch": "11.0.9",
+    "minimatch": "11.0.10",
     "typed-rest-client": {
       "qs": "6.17.1"
     }

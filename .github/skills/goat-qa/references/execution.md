@@ -14,11 +14,13 @@ Read this reference before goat-qa runs a command, drives a browser, replays a f
 
 ## Browser Checks
 
-The shared preamble already sends browser-visible work to `.goat-flow/skill-docs/playbooks/browser-use.md`. When execution is authorized and the change alters a page or flow, exercise each affected journey there as well as running the existing checks, and:
+The shared preamble already sends browser-visible work to `.goat-flow/skill-docs/playbooks/browser-use.md`. When execution is authorized and the change alters a page or flow, exercise must-test journeys first, then should-test journeys in priority order (Blocking then High-value in Audit). Classify journeys before opening pages. Leave low-impact wording edits to an unchanged interaction unopened. List each safe-to-skip journey as `untested` with its reason, even when it would be quick to visit. Record these browser decisions separately from recommendations about adding automated tests. Run the required existing checks. Record browser coverage as follows:
 
 1. **Prepare** with `references/manual-testing.md`: prove the environment, account and served code before the first step.
 2. **Record** per journey: page, steps, expected, observed, evidence, and status `verified`, `failed`, `blocked`, or `untested`.
 3. **Unobserved:** a journey with no approved browser or target is `blocked` or `untested`, with the reason. A passing test suite never stands in for an unobserved journey.
+
+When browser execution is authorized and the user requests a recording, follow `.goat-flow/skill-docs/playbooks/manual-test-gif.md` to link a reviewed GIF from the journey result.
 
 ## Fix Replay
 
