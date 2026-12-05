@@ -614,7 +614,7 @@ describe("managed setup preview", () => {
       readFileSync(configPath, "utf-8"),
       userConfig.replace(
         "ui:\n",
-        "  deny-git-mutations:\n    enabled: false\nui:\n",
+        "  deny-git-mutations:\n    enabled: false\n  milestone-timing:\n    enabled: false\nui:\n",
       ),
     );
     assert.equal(readFileSync(activePlanPath, "utf-8"), userActivePlan);

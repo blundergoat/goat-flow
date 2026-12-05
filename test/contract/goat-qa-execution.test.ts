@@ -62,6 +62,65 @@ function readTemplateBlock(
 }
 
 describe("goat-qa existing-test execution", () => {
+  it("routes requested recordings from authorized browser execution", () => {
+    assertForEachTarget(QA_ROOTS, (root) => {
+      const checks = readMarkdownSection(
+        `${root}/references/execution.md`,
+        "Browser Checks",
+      );
+      assert.match(
+        checks,
+        /execution is authorized and the user requests a recording[^\n]*manual-test-gif\.md/u,
+      );
+    });
+  });
+
+  it("captures the selected PR and checkout at intake", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const skillPath = `${qaRoot}/SKILL.md`;
+      const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
+      assertMatchesAll(
+        intake,
+        [
+          /PR number, URL, target branch and head SHA at intake/u,
+          /checkout branch, commit and working-tree state before the first project check/u,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("opens each report with one tested or assessed revision", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/output-templates.md`;
+      const templates = readProjectFile(path);
+      const firstLines = Array.from(
+        templates.matchAll(/^```markdown\r?\n([^\r\n]*)/gmu),
+        (match) => match[1],
+      );
+      assert.deepEqual(
+        firstLines,
+        [
+          "Assessed: [revision identity]",
+          ...Array<string>(5).fill(
+            "[Tested: or Assessed:] [revision identity]",
+          ),
+        ],
+        path,
+      );
+      assertMatchesAll(
+        templates,
+        [
+          /`Tested:` when .*ran a project check/u,
+          /`Assessed:` when .*ran none/u,
+          /combined Standard response, print the identity line once/u,
+          /flag the mismatch/u,
+        ],
+        path,
+      );
+    });
+  });
+
   it("lets QA run existing checks while it still never writes tests or fixes code", () => {
     // Every installed copy is what a user's agent loads, so each must carry the execution boundary.
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
@@ -307,7 +366,10 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
       assertMatchesAll(
         readMarkdownSection(referencePath, "Browser Checks"),
         [
-          /exercise each affected journey there as well as running the existing checks/u,
+          /exercise must-test journeys first, then should-test journeys/u,
+          /Classify journeys before opening pages/u,
+          /Leave low-impact wording edits to an unchanged interaction unopened/u,
+          /safe-to-skip journey as `untested` with its reason/u,
           /Prepare\*\* with `references\/manual-testing\.md`: prove the environment, account and served code before the first step/u,
           /status `verified`, `failed`, `blocked`, or `untested`/u,
           /a journey with no approved browser or target is `blocked` or `untested`, with the reason/u,
@@ -484,7 +546,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
       readMarkdownSection(docsPath, "/goat-qa"),
       [
         /\*\*Fix Replay\*\*/u,
-        /exercises each affected page in a browser/u,
+        /tests must-test journeys first, then should-test journeys in the browser/u,
         /replays the fix's recorded failure/u,
       ],
       docsPath,

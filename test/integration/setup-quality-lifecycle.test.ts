@@ -426,38 +426,22 @@ describe("consumer setup to quality-report lifecycle", () => {
         "codex",
       ]);
       assertCliSucceeded(installResult, "consumer install");
-      // Iterate the audit registry so a playbook registered there can never skip fresh-install proof;
-      // an installed file the registry misses is caught separately by the stale-artifact audit check.
-      for (const playbookFilename of STANDALONE_PLAYBOOK_FILES.map(
-        (installedPath) => basename(installedPath),
-      )) {
-        assert.equal(
-          existsSync(
-            join(
-              consumerTargetPath,
-              ".goat-flow",
-              "skill-docs",
-              "playbooks",
-              playbookFilename,
-            ),
+      // Every audited playbook must reach a fresh consumer with its canonical content.
+      for (const installedPath of STANDALONE_PLAYBOOK_FILES) {
+        const filename = basename(installedPath);
+        assert.deepEqual(
+          readFileSync(join(consumerTargetPath, installedPath)),
+          readFileSync(
+            join(CONTROLLING_WORKSPACE, "workflow/skills/playbooks", filename),
           ),
-          true,
-          `${playbookFilename} must reach a fresh consumer install`,
+          `${filename} must reach a fresh consumer install`,
         );
       }
 
       for (const [installedPath, sourcePath] of [
         [
-          ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-          "workflow/skills/playbooks/writing-fidelity-audit.md",
-        ],
-        [
           ".agents/skills/goat-clarity/references/receipt-evidence.md",
           "workflow/skills/goat-clarity/references/receipt-evidence.md",
-        ],
-        [
-          ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
-          "workflow/skills/playbooks/answering-review-comments.md",
         ],
         // The four documents a consumer's agent follows to save a bug report from a fix plan.
         [

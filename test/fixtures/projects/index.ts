@@ -29,6 +29,7 @@ const HEALTHY_GOAT_FLOW_GITIGNORE = [
 const HEALTHY_STANDALONE_PLAYBOOK_FILENAMES = [
   "ai-image-creation.md",
   "answering-review-comments.md",
+  "manual-test-gif.md",
   "browser-use.md",
   "changelog.md",
   "code-comments.md",

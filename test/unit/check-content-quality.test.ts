@@ -10,6 +10,11 @@
  *    rate on goat-flow's docs: label usage and direct-object verbs).
  */
 import { describe, it } from "node:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { computeContent } from "../../src/cli/audit/audit-content.js";
 import assert from "node:assert/strict";
 import {
   runContentQualityChecks,
@@ -1094,5 +1099,70 @@ describe("runContentQualityChecks: target discovery", () => {
       ),
       "decision index metadata must stay inside content-quality coverage",
     );
+  });
+});
+
+describe("additional Markdown scope", () => {
+  const listed = "docs/visible.md";
+  const ignored = "ignored/hidden.md";
+  const planReadme = ".goat-flow/plans/README.md";
+  const scratchReadme = ".goat-flow/scratchpad/README.md";
+  const notWalked = "outside/candidate.md";
+  const excluded = ".goat-flow/plans/draft.md";
+  const target = "src/current.ts";
+  const pointer = "`src/current.ts` (search: `retiredSymbol`).";
+
+  // The fixture includes both glob-discovered files and separately discovered README anchors.
+  const files = new Map([
+    [listed, pointer],
+    [ignored, pointer],
+    [planReadme, pointer],
+    [scratchReadme, pointer],
+    [notWalked, pointer],
+    [excluded, pointer],
+    [target, "export const currentSymbol = true;"],
+  ]);
+  const fs = stubFS({
+    exists: (path) => files.has(path),
+    glob: (pattern) =>
+      pattern === "**/*.md" ? [listed, ignored, excluded] : [],
+    readFile: (path) => files.get(path) ?? null,
+  });
+  const ctx = makeCtx({ fs });
+
+  it("intersects Git visibility with the additional sweep, including its README anchors", () => {
+    const report = runContentQualityChecks(
+      ctx,
+      new Set([listed, planReadme, notWalked, excluded]),
+    );
+    assert.deepEqual(
+      report.findings.map((f) => f.path),
+      [planReadme, listed],
+    );
+    assert.equal(runContentQualityChecks(ctx, new Set()).filesScanned, 0);
+  });
+
+  it("retains walked files and maintained READMEs when no Git inventory applies", () => {
+    const report = runContentQualityChecks(ctx);
+    assert.deepEqual(
+      report.findings.map((f) => f.path),
+      [planReadme, scratchReadme, listed, ignored],
+    );
+  });
+
+  it("reports the fallback and retains findings when Git cannot list a repository", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "goat-content-index-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync("git", ["init", "-q", root]);
+    // A damaged disposable index leaves root discovery intact but makes ls-files fail.
+    writeFileSync(join(root, ".git", "index"), "unreadable index");
+    const report = computeContent(
+      makeCtx({
+        projectPath: root,
+        fs: { ...fs, exists: (path) => path === ".git" || fs.exists(path) },
+      }),
+    );
+    assert.match(report.coverage.limitation, /Git.*folder walk/iu);
+    assert.ok(report.findings.some((finding) => finding.path === ignored));
   });
 });

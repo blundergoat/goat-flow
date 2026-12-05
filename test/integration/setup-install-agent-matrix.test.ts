@@ -875,7 +875,7 @@ describe("cross-agent install smoke matrix", () => {
       ),
       configText.replace(
         " }\n",
-        ", deny-git-mutations: { enabled: false } }\n",
+        ", deny-git-mutations: { enabled: false }, milestone-timing: { enabled: false } }\n",
       ),
     );
   });
@@ -910,6 +910,7 @@ describe("cross-agent install smoke matrix", () => {
         "post-turn-safety": { enabled: true },
         ...original.hooks,
         "deny-git-mutations": { enabled: false },
+        "milestone-timing": { enabled: false },
       });
       // An alias-backed hooks section must retain the user's original defaults mapping.
       if (shape === "alias")

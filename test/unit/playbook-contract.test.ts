@@ -6,6 +6,7 @@
  * - The healthy case protects existing packs.
  */
 import { describe, it } from "node:test";
+import { standalonePlaybooks } from "../helpers/playbook-inventory.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -25,27 +26,9 @@ import { assertExists } from "../helpers/assert-exists.js";
 
 const BROWSER_TOOLS_UNSAFE_TARGET_EXIT = 4;
 
-const standalonePlaybookPaths = [
-  ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
-  ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
-  ".goat-flow/skill-docs/playbooks/browser-use.md",
-  ".goat-flow/skill-docs/playbooks/changelog.md",
-  ".goat-flow/skill-docs/playbooks/code-comments.md",
-  ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
-  ".goat-flow/skill-docs/playbooks/gruff-code-quality.md",
-  ".goat-flow/skill-docs/playbooks/hook-policy-testing.md",
-  ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
-  ".goat-flow/skill-docs/playbooks/observability.md",
-  ".goat-flow/skill-docs/playbooks/page-capture.md",
-  ".goat-flow/skill-docs/playbooks/release-notes.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
-  ".goat-flow/skill-docs/playbooks/test-selection.md",
-  ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
-  ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
-] as const;
+const standalonePlaybookPaths = standalonePlaybooks.map(
+  (name) => `.goat-flow/skill-docs/playbooks/${name}`,
+);
 
 const hookPolicyPlaybookPaths = [
   "workflow/skills/playbooks/hook-policy-testing.md",
@@ -252,11 +235,7 @@ function playbookContractContext(
           return compliantPlaybookReadme();
         }
         // Registered playbooks default to valid so each negative test isolates one defect.
-        if (
-          standalonePlaybookPaths.includes(
-            path as (typeof standalonePlaybookPaths)[number],
-          )
-        ) {
+        if (standalonePlaybookPaths.includes(path)) {
           return compliantPlaybookText(path);
         }
         return "# Fixture\n";

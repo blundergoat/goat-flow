@@ -45,6 +45,7 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/README.md",
   ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
   ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
+  ".goat-flow/skill-docs/playbooks/manual-test-gif.md",
   ".goat-flow/skill-docs/playbooks/browser-use.md",
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",

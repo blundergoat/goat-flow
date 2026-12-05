@@ -403,7 +403,7 @@ describe("setup --apply installer", () => {
     const config = readFileSync(configPath, "utf-8");
     assert.match(
       config,
-      /^hooks: \{ "gruff-code-quality": \{ enabled: true \}, deny-dangerous: \{ enabled: true \}, deny-git-mutations: \{ enabled: true \}, post-turn-safety: \{ enabled: true \} \}$/mu,
+      /^hooks: \{ "gruff-code-quality": \{ enabled: true \}, deny-dangerous: \{ enabled: true \}, deny-git-mutations: \{ enabled: true \}, post-turn-safety: \{ enabled: true \}, milestone-timing: \{ enabled: false \} \}$/mu,
     );
     assert.doesNotMatch(config, /binaries/u);
   });

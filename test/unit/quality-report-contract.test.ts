@@ -5,6 +5,7 @@
  * It keeps report fields, audit limits, score calibration, and save instructions consistent across every mode.
  * Dashboard launch contracts are produced by the same CLI composer through the quality API.
  */
+import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -508,6 +509,50 @@ function assertStagedDraftContract(surface: string, prompt: string): void {
 }
 
 describe("quality report contract: CLI surfaces", () => {
+  for (const profile of getAgentProfiles()) {
+    it(`uses ${profile.name}'s invocation syntax in every quality mode`, () => {
+      const expectedPrefix =
+        profile.promptInvocationStyle === "dollar" ? "$" : "/";
+      for (const qualityMode of QUALITY_MODES) {
+        const { prompt } = composeQuality({
+          ...makeInput(qualityMode),
+          agent: profile.id,
+        });
+        // A skill directory or package path can contain /goat without being an invocation.
+        const invocations = [
+          ...prompt.matchAll(
+            /(?<![\w./-])([/$])(goat(?:-[\w-]+)?)(?![\w/-])/gu,
+          ),
+        ];
+        assert.ok(
+          invocations.some((match) => match[2] === "goat-review"),
+          qualityMode,
+        );
+        assert.deepEqual(
+          new Set(invocations.map((match) => match[1])),
+          new Set([expectedPrefix]),
+          qualityMode,
+        );
+      }
+    });
+  }
+
+  it("describes preflight as an optional project check with goat-flow as an example", () => {
+    const { prompt } = composeQuality(makeInput("agent-setup"));
+    const glossary = prompt
+      .split("\n")
+      .find((line) => line.includes("*Preflight*"));
+    assert.ok(glossary);
+    assert.match(
+      glossary,
+      /project.*(?:if|when).*goat-flow.*scripts\/preflight-checks\.sh/iu,
+    );
+    assert.doesNotMatch(
+      prompt,
+      /any writes land in gitignored build directories/u,
+    );
+  });
+
   it("agent-setup prompt carries the full contract", () => {
     const payload = composeQuality(makeInput("agent-setup"));
     assertCarriesContract("agent-setup", payload.prompt);
