@@ -451,7 +451,7 @@ function removeAdmittedRuntimeFiles(
         removed++;
         output(
           forced.has(file.path)
-            ? `  ✗ ${file.path} (removed: named by --force-path; restore it from Git history if needed)`
+            ? `  ✗ ${file.path} (removed: named by --force-path; Git history can restore committed versions)`
             : `  ✗ ${file.path} (removed verified retired runtime)`,
         );
         break;
@@ -600,7 +600,7 @@ function retireOldPlaybook(
     unlinkSync(path);
     output(
       playbook.isForced
-        ? `  ✗ ${relative} (removed: named by --force-path; restore it from Git history if needed)`
+        ? `  ✗ ${relative} (removed: named by --force-path; Git history can restore committed versions)`
         : `  ✗ ${relative} (removed renamed playbook; use ${replacement})`,
     );
     return 1;

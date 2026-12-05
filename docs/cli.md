@@ -873,11 +873,11 @@ npx @blundergoat/goat-flow@1.19.0 install . --agent <id>
 These package commands apply after 1.19.0 is published. Before publication, use a reviewed local package or the contributor checkout command in the README.
 For a project older than 1.16.0, use `npx @blundergoat/goat-flow@1.18.0 install . --agent <id>` first.
 
-Install preserves saved hook choices and user configuration. It deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
+Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
 only when its bytes match the project's install record, including the per-agent records older releases kept.
 It keeps an edited or unrecorded copy, a symlink, or a playbook marked user-owned, and names each kept file in its output; the closing summary lists the ones still to review.
-To delete an edited copy after carrying over what you need, rerun install with `--force-path <path>` for that exact file;
-`--force-managed` never deletes edited bytes, and the project's Git history restores a deleted file. Once a file is gone, install drops its install record.
+To delete an edited copy, save any local changes you want to keep, then rerun install with `--force-path <path>` for that exact file.
+`--force-managed` keeps edited copies of these retired files. Git history can restore a committed version of the file. Once a file is gone, install drops its install record.
 When an edited old hook file is still registered, install stops for review first: `--force-managed` approves the switch and keeps the file, and `--force-path <path>` approves it and deletes the file.
 The preview shows each old file as `remove` (install deletes it), `preserve` (install keeps it) or `none` (already gone; only its record is dropped).
 Sync refreshes hooks from the running CLI's bundle; it does not upgrade that CLI.
@@ -895,9 +895,10 @@ The verdict is `pass` when this install has nothing left to write or remove: gen
 After the last agent's install, each agent's preview reads `pass`. Repeating a command whose `--force-path` names a conflict an earlier run already resolved prints a warning and continues.
 
 The first install that changes the project's release copies `.goat-flow/state/install/` (or the older `.goat-flow/install-state/`) to `.goat-flow/state/install-before-upgrade/`, replacing a copy from any other release.
-If that install fails and you rerun it, the rerun keeps the first copy, because the failed attempt may already have changed the install records.
+Install publishes the backup while it holds the shared install-state claim. If publication stops partway, retrying finishes the staged copy and its receipt before reading live state again. A retry of the same upgrade keeps the original backup.
+If install reports a conflicting pending backup before moving legacy records, stop all writers and move the entire named pending directory to a separate location. Retry the install and keep the saved directory until you verify the new backup's release and restore path.
 The install prints how to roll back: restore project files from Git, delete `.goat-flow/state/install/`, then copy the saved folder back to the location that message names.
-That restores the earlier release's files and install records exactly; it does not run an older installer.
+The backup contains the install records. Git can restore committed content. Save a separate copy of uncommitted edits and untracked files before authorizing their removal.
 
 If installation is interrupted, keep the same pinned package, inspect reported claims with `goat-flow claims inspect . --target <path>`,
 and use the [claim recovery command](#goat-flow-claims-inspectrecover-path---target-project-relative-path) only after confirming that the writer has stopped.

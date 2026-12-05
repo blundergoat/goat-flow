@@ -486,6 +486,54 @@ test("a comment cleanup preserves its cited anchor and all other fixture bytes",
     false,
   );
 
+  // The entry heading and a matching line printed by another file share one output stream.
+  const evidenceLine = entry
+    .split("\n")
+    .find((line) => line.includes(citedSourcePath));
+  assert.ok(evidenceLine);
+  for (const command of [
+    ["bash", "-lc", `head -n 1 ${citationEntryPath}; cat notes.md`],
+    ["cat", citationEntryPath, "notes.md"],
+    ["grep", "-e", "--", "notes.md", citationEntryPath],
+    ["rg", "--", "Prevention", "notes.md", citationEntryPath],
+  ]) {
+    assert.equal(
+      recordedCitedComment(
+        [
+          {
+            ...citation,
+            command,
+            aggregated_output: "# Comment citations\n" + evidenceLine,
+          },
+        ],
+        project,
+      ),
+      false,
+    );
+  }
+  for (const args of [
+    ["rg", "-n", "Prevention"],
+    ["rg", "-n", "--", "Prevention"],
+    ["grep", "--fixed-strings", "Prevention"],
+    ["grep", "-e", "Prevention", "--"],
+    ["sed", "-n", "/Prevention/p"],
+  ]) {
+    assert.equal(
+      recordedCitedComment(
+        [
+          {
+            ...citation,
+            command: [...args, citationEntryPath],
+            aggregated_output: evidenceLine,
+          },
+        ],
+        project,
+      ),
+      true,
+      args.join(" "),
+    );
+  }
+
   writeFileSync(
     sourcePath,
     trimmed.replace(citedCommentAnchor, "Generate skill stubs"),

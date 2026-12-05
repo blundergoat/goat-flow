@@ -1,6 +1,6 @@
 ---
 category: setup-and-migration
-last_reviewed: 2026-11-26
+last_reviewed: 2026-12-05
 ---
 
 **Scope:** Installing goat-flow into a project and migrating an existing install - what a package smoke proves, mirror fan-out, the scope a setup agent may write, and concepts that survive their own removal. Repo-wide gates that catch the fallout are [verification-preflight.md](verification-preflight.md).
@@ -199,10 +199,16 @@ last_reviewed: 2026-11-26
 **Decision changed:** Before adding a backup taken at the start of an operation that can fail part-way and be rerun, record what the copy came from and keep a matching copy on the rerun.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-05
+**Severity:** CORRECTNESS
 
 **Prevention:** A trigger such as "the config still names the old release" stays true after a failed attempt has already moved or converted other state. Test the rerun against the oldest supported starting layout, not only the latest one. Evidence anchors: `src/cli/local-state-migration.ts` (search: `earlierAttemptBackup`), `test/integration/local-state-migration.test.ts` (search: `keeps the first attempt's pre-upgrade copy`).
 
 **What happened:** Install copied install state before an upgrade whenever the config named an older release. A reproduction installed release 1.16.0, made one template folder read-only so the upgrade failed after relocating and converting the install records, then reran it. The rerun replaced the copy with the converted records and told the user to restore into the new folder, which 1.16.0 does not read. A 1.18.0 project was unaffected because its records were already in the new form, which is why the first check missed it. The copy now has a record of its source release beside it, and a rerun from that release keeps it.
+
+**Recurrence 2026-12-05:** A test stopped the installer after it published the backup directory and before it published the receipt. After the test changed the live records, retry copied those changed bytes over the original. A separate test found that an installer blocked by another writer had already published a backup. Hold the install claims while publishing, and have retry finish the staged copy and receipt before reading live bytes again. The regressions check the original bytes, release and restore path in `test/integration/local-state-migration.test.ts` (search: `finishes publishing the staged bytes and receipt`) and the blocked install in `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `leaves upgrade recovery state untouched`).
+
+The repair recheck found two cases where the directory existed but belonged to another release. A pending 1.15.0 copy let migration move the 1.16.0 records before saving their legacy restore path. A missing staged copy also let retry label the 1.15.0 public backup as 1.16.0. Check the release and source directory before moving legacy records or replacing an existing receipt. The regression tests are `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `keeps legacy records in place`) and `test/integration/local-state-migration.test.ts` (search: `preserves the published receipt`).
 
 ## Lesson: A name-based exclude in a scratch-copy replay drops nested managed folders and fakes a blocked upgrade
 

@@ -14,6 +14,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -33,7 +34,13 @@ import {
   writeManagedInstallStateV2,
   readManagedInstallStateFacade,
 } from "../../src/cli/managed-setup-state.js";
+import {
+  acquirePathWriteClaims,
+  readPathWriteTargetIdentity,
+  releasePathWriteClaims,
+} from "../../src/cli/path-write-claim.js";
 import { hashFile } from "../../src/cli/managed-setup-write-set.js";
+import { stageLegacyInstallBackup } from "../../src/cli/local-state-migration.js";
 import {
   applyRetirementPreview,
   inspectRuntimeRetirement,
@@ -652,6 +659,77 @@ function olderRecordsProject(): string {
 }
 
 describe("retired files recorded by an older release", () => {
+  it("keeps legacy records in place when a pending backup names a different release", () => {
+    const project = olderRecordsProject();
+    const legacy = ".goat-flow/install-state";
+    renameSync(join(project, STATE_DIRECTORY), join(project, legacy));
+    const file = join(project, legacy, "claude.json");
+    const current = readFileSync(file, "utf8");
+    const previous = current.replace(
+      '"goatFlowVersion": "1.16.0"',
+      '"goatFlowVersion": "1.15.0"',
+    );
+    assert.notEqual(previous, current);
+    writeFileSync(file, previous);
+    stageLegacyInstallBackup(project, "1.15.0");
+    writeFileSync(file, current);
+
+    const install = () =>
+      runCliInstaller(project, "--agent", "claude", "--force-managed");
+    const blocked = install();
+    assert.equal(blocked.status, 1, blocked.stderr || blocked.stdout);
+    assert.match(blocked.stderr, /pending.*1\.16\.0/u);
+    assert.equal(readFileSync(file, "utf8"), current);
+    assert.equal(existsSync(join(project, STATE_DIRECTORY)), false);
+
+    const preserved = join(makeTempProject(), "pending");
+    renameSync(
+      join(project, ".goat-flow/state/.install-backup-pending"),
+      preserved,
+    );
+    const retry = install();
+    assert.equal(retry.status, 0, retry.stderr || retry.stdout);
+    assert.equal(
+      readFileSync(join(preserved, "copy/claude.json"), "utf8"),
+      previous,
+    );
+    assert.equal(
+      readFileSync(join(project, STATE_BACKUP, "claude.json"), "utf8"),
+      current,
+    );
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(project, STATE_BACKUP + ".json"), "utf8")),
+      {
+        from: "1.16.0",
+        source: legacy,
+      },
+    );
+  });
+
+  it("leaves upgrade recovery state untouched while another installer owns the records", () => {
+    const project = olderRecordsProject();
+    const targetPath = STATE_DIRECTORY + "/managed.json";
+    const owner = acquirePathWriteClaims(project, [
+      {
+        targetPath,
+        expectedIdentity: readPathWriteTargetIdentity(project, targetPath),
+      },
+    ]);
+    try {
+      const blocked = runCliInstaller(
+        project,
+        "--agent",
+        "claude",
+        "--force-managed",
+      );
+      assert.equal(blocked.status, 1, blocked.stdout);
+      assert.match(blocked.stderr, /busy/u);
+      assert.equal(existsSync(join(project, STATE_BACKUP)), false);
+    } finally {
+      releasePathWriteClaims(owner);
+    }
+  });
+
   it("preserves a hard-linked retired playbook during an ordinary install", () => {
     const project = makeTempProject();
     const target = join(project, "local-style.md");
@@ -747,6 +825,26 @@ describe("retired files recorded by an older release", () => {
       new RegExp(`Old goat-flow files kept:\\n  ${EDITED}: `, "u"),
     );
 
+    const preview = runCliInstaller(
+      project,
+      "--agent",
+      "claude",
+      "--dry-run",
+      "--format",
+      "json",
+      "--force-path",
+      EDITED,
+    );
+    assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    const removal = (
+      JSON.parse(preview.stdout) as {
+        files: { path: string; reason: string }[];
+      }
+    ).files.find((file) => file.path === EDITED);
+    assert.match(
+      removal?.reason ?? "",
+      /Save a separate copy.*Git history can restore committed versions/u,
+    );
     const forced = runCliInstaller(
       project,
       "--agent",
@@ -756,7 +854,7 @@ describe("retired files recorded by an older release", () => {
     );
     assert.equal(forced.status, 0, forced.stderr || forced.stdout);
     assert.equal(existsSync(join(project, EDITED)), false);
-    assert.match(forced.stdout, /restore it from Git history/u);
+    assert.match(forced.stdout, /Git history can restore committed versions/u);
     assert.doesNotMatch(forced.stdout, /Old goat-flow files kept:/u);
     // The same command again names a file that is already gone; it warns and continues.
     const repeated = runCliInstaller(

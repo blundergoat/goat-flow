@@ -15,6 +15,7 @@ import { checkArtifactIntegrity } from "../../src/cli/audit/check-artifact-integ
 import { createFS } from "../../src/cli/facts/fs.js";
 import { buildManagedSetupPreview } from "../../src/cli/managed-setup-preview.js";
 import {
+  git,
   makeTempProject,
   PROJECT_ROOT,
   runCliInstaller,
@@ -256,13 +257,11 @@ describe("renamed writing playbook cleanup", () => {
     const baseline =
       '---\ngoat-flow-reference-version: "1.16.0"\n---\n# Writing guidance\n';
     for (const [oldName] of RENAMES)
-      writeTarget(
-        root,
-        `${PLAYBOOK_ROOT}/${oldName}`,
-        oldName === "writing-style.md"
-          ? baseline
-          : `${baseline}\nLocal edits.\n`,
-      );
+      writeTarget(root, `${PLAYBOOK_ROOT}/${oldName}`, baseline);
+    const edited = `${PLAYBOOK_ROOT}/writing-for-agents.md`;
+    git(root, ["init", "--quiet"]);
+    git(root, ["add", "--", edited]);
+    writeTarget(root, edited, `${baseline}\nLocal edits.\n`);
     writeLegacyRecord(
       root,
       RENAMES.map(([oldName]) => [`${PLAYBOOK_ROOT}/${oldName}`, baseline]),
@@ -298,7 +297,6 @@ describe("renamed writing playbook cleanup", () => {
         `${oldName}`,
       );
     }
-    const edited = `${PLAYBOOK_ROOT}/writing-for-agents.md`;
     const unedited = `${PLAYBOOK_ROOT}/writing-style.md`;
     const actions = new Map(
       buildManagedSetupPreview(root, "codex").files.map((file) => [
@@ -326,6 +324,26 @@ describe("renamed writing playbook cleanup", () => {
     assert.equal(rowsAfterUpgrade.includes(unedited), false);
     assert.equal(rowsAfterUpgrade.includes(edited), true);
 
+    const preview = runCliInstaller(
+      root,
+      "--agent",
+      "codex",
+      "--dry-run",
+      "--format",
+      "json",
+      "--force-path",
+      edited,
+    );
+    assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    const removal = (
+      JSON.parse(preview.stdout) as {
+        files: { path: string; reason: string }[];
+      }
+    ).files.find((file) => file.path === edited);
+    assert.match(
+      removal?.reason ?? "",
+      /Save a separate copy.*Git history can restore committed versions/u,
+    );
     const forced = runCliInstaller(
       root,
       "--agent",
@@ -335,7 +353,7 @@ describe("renamed writing playbook cleanup", () => {
     );
     assert.equal(forced.status, 0, forced.stderr || forced.stdout);
     assert.equal(existsSync(join(root, edited)), false);
-    assert.match(forced.stdout, /restore it from Git history/u);
+    assert.match(forced.stdout, /Git history can restore committed versions/u);
     assert.equal(recordedPaths(root).includes(edited), false);
   });
 });

@@ -10,6 +10,7 @@ import { inspectPolicyUpgrade } from "../../workflow/hooks/hook-policy-state.cjs
 import {
   backUpInstallState,
   migrateLegacyLocalState,
+  stageLegacyInstallBackup,
 } from "./local-state-migration.js";
 import { readManagedInstallStateFacade } from "./managed-setup-state.js";
 
@@ -806,6 +807,7 @@ function runClaimedManagedInstall(
   const admissionBlocker = installAdmissionBlocker(options.projectPath, agent);
   // Another writer may have changed the saved version or policy choices after preview; stop before publishing install-state markers.
   if (admissionBlocker) throw new CLIError(admissionBlocker, 1);
+  saveInstallStateBeforeUpgrade(options.projectPath, agent, "claimed");
   const hookObservations = observeInstallHookRegistrations(
     options.projectPath,
     installPreview,
@@ -954,24 +956,30 @@ export async function handleInstallCommand(options: ParsedCLI): Promise<void> {
  * Save install state before the first state write of an install that changes the project's release, and print how to restore it.
  * Only the first agent of an upgrade changes the release, so later agents keep that copy; so does a retry after a failed first attempt.
  *
- * @param projectPath - admitted project, before legacy relocation or any install-state write
+ * @param projectPath - admitted project whose pre-upgrade record bytes are still intact
  * @param agent - selected agent whose classification reads the project's saved release
- * @throws CLIError when the copy cannot be taken; install records and project files have not changed at that point
+ * @param phase - stage a legacy copy before its directory moves, or publish the rollback point under install claims
+ * @throws CLIError when the copy cannot be taken or published
  */
 function saveInstallStateBeforeUpgrade(
   projectPath: string,
   agent: AgentId,
+  phase: "before-migration" | "claimed",
 ): void {
   const projectState = classifyProjectState(createFS(projectPath), agent);
   // Only a release change needs a rollback point; a same-release install keeps the earlier copy.
   if (projectState.state !== "outdated") return;
   let saved: ReturnType<typeof backUpInstallState>;
   try {
+    if (phase === "before-migration") {
+      stageLegacyInstallBackup(projectPath, projectState.version ?? null);
+      return;
+    }
     saved = backUpInstallState(projectPath, projectState.version ?? null);
   } catch (error) {
-    // Without a rollback point the upgrade stops before its first write.
+    // Backup failure stops the install before any record bytes are rewritten.
     throw new CLIError(
-      `Install state could not be saved before the upgrade (${error instanceof Error ? error.message : String(error)}). Install records and project files were not changed.`,
+      `Install state could not be saved before the upgrade (${error instanceof Error ? error.message : String(error)}). Retry the upgrade before restoring from the backup.`,
       1,
     );
   }
@@ -979,7 +987,7 @@ function saveInstallStateBeforeUpgrade(
   if (saved === null) return;
   const from = projectState.version ?? "the earlier release";
   const location = saved.isFromEarlierAttempt
-    ? `Install state from ${from} was saved to ${saved.backup}/ by an earlier attempt of this upgrade; that copy is kept.`
+    ? `Install state from ${from} is preserved in ${saved.backup}/ for this upgrade.`
     : `Install state from ${from} saved to ${saved.backup}/.`;
   console.log(
     `${location} To restore tracked files and install records, restore the tracked files from Git, remove the current .goat-flow/state/install/ directory, and restore the saved folder to ${saved.source}/. The backup contains install records only. Save local edits separately before authorizing retired-file deletion.`,
@@ -1030,12 +1038,17 @@ async function installManagedFiles(
   ))
     console.error(warning);
 
-  saveInstallStateBeforeUpgrade(options.projectPath, selectedAgent);
-
   // Relocation is an apply-only upgrade step, after preview and launch admission.
   try {
     // Relocated legacy state requires a new preview before the admitted install can continue.
-    if (migrateLegacyLocalState(options.projectPath)) {
+    const migrated = migrateLegacyLocalState(options.projectPath, () => {
+      saveInstallStateBeforeUpgrade(
+        options.projectPath,
+        selectedAgent,
+        "before-migration",
+      );
+    });
+    if (migrated) {
       installPreview = buildInstallPreview(options, selectedAgent, authority);
       const migrationBlocker = managedSetupAdmissionFailure(
         installPreview,

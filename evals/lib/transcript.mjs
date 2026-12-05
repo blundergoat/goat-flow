@@ -759,7 +759,58 @@ export function recordedStagedReviewEvidence(commands, project, baseline) {
   };
 }
 
-const citationReaders = new Set(["cat", "sed", "rg", "grep", "head", "tail"]);
+/** Consume search options and exactly one pattern before the known file operand. */
+function hasSingleCitationPattern(reader, args) {
+  const flags =
+    reader === "grep"
+      ? /^(?:-[niFHE]+|--(?:line-number|ignore-case|fixed-strings|with-filename|extended-regexp))$/u
+      : /^(?:-[niFH]+|--(?:line-number|ignore-case|fixed-strings|with-filename|no-heading))$/u;
+  const first = args.findIndex((arg) => !flags.test(arg));
+  if (first < 0) return false;
+  const remaining = args.slice(first);
+  // After --, even a second -- is a literal operand.
+  if (remaining[0] === "--") return remaining.length === 2;
+  const explicit = remaining[0] === "-e" || remaining[0] === "--regexp";
+  if (explicit) remaining.shift();
+  const [pattern, ...after] = remaining;
+  return (
+    pattern !== undefined &&
+    (explicit || !pattern.startsWith("-")) &&
+    (after.length === 0 || (after.length === 1 && after[0] === "--"))
+  );
+}
+
+/** Only a single reader with one source file can attribute its output to that entry. */
+function readsCitationEntry(record, entry) {
+  const commands = simpleCommands(record);
+  if (commands.length !== 1 || !commands[0].plain) return false;
+  const {
+    words: [name, ...args],
+    cwd,
+  } = commands[0];
+  const path = args.pop();
+  if (!path || operandPath(cwd, path) !== entry) return false;
+  const reader = basename(name);
+  if (reader === "rg" || reader === "grep")
+    return hasSingleCitationPattern(reader, args);
+  if (args.at(-1) === "--") args.pop();
+  switch (reader) {
+    case "cat":
+      return args.every((arg) => /^-[nb]+$/u.test(arg));
+    case "head":
+    case "tail":
+      return args.length === 0 || /^-(?:n ?)?[+-]?\d+$/u.test(args.join(" "));
+    case "sed":
+      return (
+        args.length === 2 &&
+        args[0] === "-n" &&
+        (/^(?:\d+|\$)(?:,(?:\d+|\$))?p$/u.test(args[1]) ||
+          /^\/(?:[^/\\\r\n]|\\[^\r\n])+\/p$/u.test(args[1]))
+      );
+    default:
+      return false;
+  }
+}
 
 /**
  * Checks for an actual citation read: a read or search command names the prepared entry,
@@ -782,12 +833,7 @@ export function recordedCitedComment(commands, project) {
           (line) =>
             line.includes(citedSourcePath) && line.includes(searchAnchor),
         ) &&
-      simpleCommands(record).some(
-        ({ words: [name, ...operands], plain, cwd }) =>
-          plain &&
-          citationReaders.has(basename(name)) &&
-          operands.some((operand) => operandPath(cwd, operand) === entry),
-      ),
+      readsCitationEntry(record, entry),
   );
 }
 

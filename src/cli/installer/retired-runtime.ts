@@ -37,7 +37,7 @@ function forcedReason(path: string): string {
   const timing = RETIRED_RUNTIME_PATHS.includes(path)
     ? " once no provider runs the retired hooks"
     : "";
-  return `--force-path names this edited file, so install deletes it${timing}; restore it from Git history if needed.`;
+  return `--force-path names this edited file, so install deletes it${timing}. Save a separate copy of local edits before applying. Git history can restore committed versions.`;
 }
 
 /**
