@@ -1362,6 +1362,7 @@ const files = [
       "github-bug-issues.md",
       "gruff-code-quality.md",
       "hook-policy-testing.md",
+      "manual-test-gif.md",
       "naming-and-placement.md",
       "observability.md",
       "page-capture.md",
@@ -2325,6 +2326,11 @@ if cmp -s workflow/skills/playbooks/answering-review-comments.md .goat-flow/skil
     pass "answering-review-comments.md: template and installed copy match"
 else
     fail "answering-review-comments.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/manual-test-gif.md .goat-flow/skill-docs/playbooks/manual-test-gif.md; then
+    pass "manual-test-gif.md: template and installed copy match"
+else
+    fail "manual-test-gif.md: template and installed copy differ or a copy is missing"
 fi
 # Matching canonical and installed bytes keep the agent's reference guidance consistent.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then
