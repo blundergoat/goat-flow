@@ -2,6 +2,8 @@
 
 Run a saved check after changing skill guidance or before a release. The kit uses native sub-agents from the maintainer's Codex or Claude session. Each live case costs three independent model runs plus collection and review. CI, preflight and `npm test` use deterministic checks only.
 
+Before proposing new wording for a skill or playbook, check the [rejected wording changes](./rejected-changes.md).
+
 ## Prepare a case
 
 From this repository's root, with the development dependencies installed, prepare a run:
