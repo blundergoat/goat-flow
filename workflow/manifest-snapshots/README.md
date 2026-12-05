@@ -1,7 +1,7 @@
 # Manifest snapshots
 
-Frozen copies of `workflow/manifest.json` at each release. Immutable after
-write. Used by CHANGELOG-scoped claim lint (M06b).
+Each release has a snapshot of `workflow/manifest.json`. Changelog checks
+use it to verify counts against the version that shipped.
 
 ## Contract
 
@@ -9,10 +9,8 @@ write. Used by CHANGELOG-scoped claim lint (M06b).
   milestones).
 - **Frozen snapshot:** `workflow/manifest-snapshots/vX.Y.Z.json` (never edited
   after release).
-- **Relationship:** at release time, a post-release script copies
-  `workflow/manifest.json` into this directory under the release tag. The
-  snapshot then drops out of the edit surface - all future changes land in
-  the live file.
+- Prepare the snapshot after bumping the version. The test suite expects it
+  as soon as the changelog has a heading for that release.
 
 ## Why snapshots exist
 
@@ -67,13 +65,16 @@ only real edits to frozen text.
 | v1.16.0 | `v1.16.0.json` | 8 skills, 16 setup + 4 agent + 18 harness = 38 checks, 11 dashboard views, 26 presets |
 | v1.17.0 | `v1.17.0.json` | 8 skills, 16 setup + 4 agent + 18 harness = 38 checks, 11 dashboard views, 26 presets |
 | v1.18.0 | `v1.18.0.json` | 8 skills, 16 setup + 4 agent + 18 harness = 38 checks, 11 dashboard views, 26 presets |
+| v1.19.0 | `v1.19.0.json` | 8 skills, 16 setup + 4 agent + 18 harness = 38 checks, 11 dashboard views, 26 presets |
+| v1.20.0 | `v1.20.0.json` | 8 skills, 16 setup + 4 agent + 20 harness = 40 checks, 11 dashboard views, 26 presets |
 
 ## Adding a snapshot at release time
 
-1. `cp workflow/manifest.json workflow/manifest-snapshots/v${VERSION}.json`
-2. Open the snapshot file, add the `_snapshot_note` and `snapshot_facts`
-   blocks (mirror v1.1.0.json's shape).
-3. Commit together with the release.
+1. Copy `workflow/manifest.json` to a new `vX.Y.Z.json` in this directory.
+2. Run `node --import tsx src/cli/cli.ts manifest --format json` from the
+   checkout. Use its `facts` values for `snapshot_facts` and add a
+   `_snapshot_note`, following the previous release's layout.
+3. Add the counts to the table above and include the snapshot in the release commit.
 
 M06b kill criterion (from the milestone): "If snapshots become burdensome,
 drop and accept that CHANGELOG lint only compares claims within the current

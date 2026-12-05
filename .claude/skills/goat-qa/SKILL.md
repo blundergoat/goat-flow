@@ -1,7 +1,7 @@
 ---
 name: goat-qa
 description: "Use when evaluating test coverage gaps, planning test strategy, assessing testing risk for code changes, checking a change against the project's existing tests, or verifying that an applied fix works."
-goat-flow-skill-version: "1.19.0"
+goat-flow-skill-version: "1.20.0"
 ---
 # /goat-qa
 

@@ -791,7 +791,7 @@ Use `--dry-run` to inspect managed template drift without composing a prompt or 
 
 ### `goat-flow install [path] --agent <id> [--dry-run] [--force] [--update-config-version] [--clean-deprecated]`
 
-Copy or update goat-flow system files without an agent: skills, shared skill references, hook scripts, agent settings templates, `.goat-flow/` README/gitignore anchors, and `.goat-flow/config.yaml` when it is missing. Manifest ownership controls every write: system-owned files refresh from canonical sources, user-owned files seed once, generated files name their regeneration command, deprecated files produce cleanup guidance, and external files are never overwritten. Existing user-owned content is preserved; a source-backed replaceable file needs `--force-user-owned` plus a matching `--force-path`. Existing config choices and comments are preserved, but legacy `agents:` allowlists are removed so the dashboard and aggregate CLI audit do not hide supported agent installs. The installer also appends `node_modules/` to the project root `.gitignore` when missing. Supported older installations receive the executing CLI's config version. One-step upgrades start at 1.16.0; older projects must install 1.18.0 first, then retry 1.19.0.
+Copy or update goat-flow system files without an agent: skills, shared skill references, hook scripts, agent settings templates, `.goat-flow/` README/gitignore anchors, and `.goat-flow/config.yaml` when it is missing. Manifest ownership controls every write: system-owned files refresh from canonical sources, user-owned files seed once, generated files name their regeneration command, deprecated files produce cleanup guidance, and external files are never overwritten. Existing user-owned content is preserved; a source-backed replaceable file needs `--force-user-owned` plus a matching `--force-path`. Existing config choices and comments are preserved, but legacy `agents:` allowlists are removed so the dashboard and aggregate CLI audit do not hide supported agent installs. The installer also appends `node_modules/` to the project root `.gitignore` when missing. Supported older installations receive the executing CLI's config version. One-step upgrades start at 1.16.0; older projects must install 1.18.0 first, then retry 1.20.0.
 
 An existing config must record a complete numeric `X.Y.Z` release on a single top-level `version:` line; quoted keys, quoted values, anchors and inline comments are supported. Block scalars, aliases and flow mappings need owner review before installation because the line-based migration cannot preserve them safely. If the project is newer, upgrade the CLI before installing. If the saved version is missing, malformed, a prerelease or otherwise cannot be safely compared, review that value first. Public install and `setup --apply` refuse these targets before writing config, managed files, registrations or receipts. Force and `--update-config-version` cannot override the refusal. A fresh target without a config remains installable.
 
@@ -861,16 +861,16 @@ If the preview blocks, inspect the listed paths, then choose the narrowest autho
 
 `--force-user-owned` on its own exits 2: replacing your content is never a broad choice. A `--force-path` that matches no row in the preview also fails, naming why - a typo, or a user-owned path that still needs `--force-user-owned`. No authority reaches a symlinked, non-regular, or unreadable destination; those stay blocked until you repair the path. The preview itself needs no rollback because it changes nothing. Before an authorized replacement, preserve the listed files with version control or a separate backup; after apply, use that same VCS/backup evidence to restore them if the result is not wanted.
 
-### Upgrading to 1.19.0
+### Upgrading to 1.20.0
 
 Use Node 20.12.0 or newer. From the target project, preview the pinned release before applying it:
 
 ```bash
-npx @blundergoat/goat-flow@1.19.0 install . --agent <id> --dry-run
-npx @blundergoat/goat-flow@1.19.0 install . --agent <id>
+npx @blundergoat/goat-flow@1.20.0 install . --agent <id> --dry-run
+npx @blundergoat/goat-flow@1.20.0 install . --agent <id>
 ```
 
-These package commands apply after 1.19.0 is published. Before publication, use a reviewed local package or the contributor checkout command in the README.
+These package commands apply after 1.20.0 is published. Before publication, use a reviewed local package or the contributor checkout command in the README.
 For a project older than 1.16.0, use `npx @blundergoat/goat-flow@1.18.0 install . --agent <id>` first.
 
 Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
@@ -890,7 +890,7 @@ The install for the last of those agents removes the retired files.
 
 Read the preview before each install. In an agent shell it prints JSON, because JSON is the default whenever output is not a terminal; add `--format text` for the short form.
 Its header gives the verdict, the count of rows per action, the user-owned files and other agents' configs this install writes, and, while other agents still run the retired hooks, the configs whose installs finish that cleanup.
-The JSON carries the same header as `summary`. Another agent's skills read `peer-managed` with action `none`.
+In JSON, read the top-level `verdict` for the outcome and `summary` for action counts, affected files and pending cleanup. Another agent's skills read `peer-managed` with action `none`.
 The verdict is `pass` when this install has nothing left to write or remove: generated files such as indexes and install records do not count, because install rebuilds them from current state. A kept local edit, a stale install receipt, or another agent's config still running the retired hooks keeps the verdict at `ready`.
 After the last agent's install, each agent's preview reads `pass`. Repeating a command whose `--force-path` names a conflict an earlier run already resolved prints a warning and continues.
 

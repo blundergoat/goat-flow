@@ -1,6 +1,6 @@
 ---
 category: agent-settings
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Settings-layer deny globs match guarded phrases quoted inside benign read-only commands
@@ -11,11 +11,11 @@ last_reviewed: 2026-09-05
 **Prevention:**
 1. Keep guarded phrases out of the Bash command string when investigating deny or push content: use file-read and search tools instead of shell `grep`, `echo`, or `sed`, or grep a fragment that omits the guarded token. Prefer footgun and lesson titles that avoid guarded literals so future title-greps do not trip the globs.
 2. Do not weaken the settings globs (ADR-025), and do not probe with split-variable reconstructions of guarded phrases; the guard rightly refuses evasion-shaped commands.
-3. To test native Git or GitHub CLI classification, pass a JSON payload file to `.goat-flow/hooks/deny-git-mutations.mjs` or use its `--self-test` modes. Use `deny-dangerous.sh` for shell and secret-path policy.
+3. Use the installed Node self-tests to check each policy: `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke` for Git and GitHub CLI rules, and `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` for shell and secret-path rules.
 
 **Symptoms:** A read-only Bash call is denied with `Permission to use Bash with command ... has been denied` and no `BLOCKED:` output. On 2026-07-03 a `sed` whose address quoted a footgun title containing a push phrase and a `grep` whose pattern quoted a push example were both denied before `deny-dangerous.sh` ran, so the block is easy to misattribute to the hook.
 
-**Why it happens:** Settings deny globs match as substrings across the whole command string, quoted arguments included. `.claude/settings.json` and the template `workflow/hooks/agent-config/claude.json` (search: `Bash(*git push*)`, search: `Bash(*git commit*)`) deny any command whose text mentions a guarded phrase. Since 2026-09-02 these are the only settings-layer Bash denies, because the `sudo`, `mkfs`, `dd`, and `git reset --hard` globs were retired under ADR-065 in favour of the hook's tokenizing parser. The hook layer does not share the trap: passing the same text as a `tool_input.command` payload to `test/fixtures/hooks-bash/.goat-flow/hooks/deny-git-mutations.sh` exits 0 for both denied shapes. That entrypoint supplies the setup required by `src/hooks/policy-input.mts` (search: `toolInput.command`), which is a sourced helper. The self-test keeps read-only allow canaries at `workflow/hooks/deny-dangerous/corpus.json` (search: `expect_allow`). The bluntness is deliberate per `.goat-flow/learning-loop/decisions/ADR-025-block-all-git-push.md`.
+**Why it happens:** Settings deny globs match as substrings across the whole command string, quoted arguments included. `.claude/settings.json` and the template `workflow/hooks/agent-config/claude.json` (search: `Bash(*git push*)`, search: `Bash(*git commit*)`) deny any command whose text mentions a guarded phrase. Since 2026-09-02 these are the only settings-layer Bash denies, because the `sudo`, `mkfs`, `dd`, and `git reset --hard` globs were retired under ADR-065 in favour of the hook's tokenizing parser. The recorded replay used the Bash fixture `test/fixtures/hooks-bash/.goat-flow/hooks/deny-git-mutations.sh`. The current Node runtime reads the command in `src/hooks/policy-input.mts` (search: `toolInput.command`). The self-test keeps read-only allow canaries at `workflow/hooks/deny-dangerous/corpus.json` (search: `expect_allow`). The bluntness is deliberate per `.goat-flow/learning-loop/decisions/ADR-025-block-all-git-push.md`.
 
 **Evidence:** `.claude/settings.json` (search: `Bash(*git push*)`) and `workflow/hooks/agent-config/claude.json` (search: `Bash(*git commit*)`). On 2026-09-02 two more read-only greps were denied while investigating this rule set, one quoting `sudo ` and one quoting the commit and push phrases, before the redundant globs were retired. The hook-layer sibling is the resolved entry "Deny hook blocks read-only commands with dangerous string literals" in `deny-shell.md`.
 
@@ -40,7 +40,7 @@ last_reviewed: 2026-09-05
 **Prevention:**
 1. When you remove or rename anything that ships into a user-owned config, add both a template guard and an upgrade migration, plus a test that seeds the old value in an existing file and asserts the upgrade prunes it. A template-only test passes while every already-installed project stays broken.
 2. When mirroring permission or hook entries for a tool, confirm the tool exists and that its rule form is matched: file permission checks match only `Edit(path)` and `Read(path)`; `Write` and `NotebookEdit` are hook-matcher-only.
-3. When you edit a `workflow/hooks/*.sh` template, re-sync the installed `.goat-flow/hooks/` copy in the same change, or `audit` drift (search: `differs from the current goat-flow template`) fails.
+3. After editing a hook under `src/hooks/`, run `npm run generate:hook-runtime` to refresh `workflow/hooks/` and the installed `.goat-flow/hooks/` mirror. `npm run check:hook-runtime` verifies both. A stale installed hook fails `audit` drift (search: `differs from the current goat-flow template`).
 
 **Symptoms:** Claude Code printed `Permission deny rule "MultiEdit(**/secrets/**)" matches no known tool — check for typos.` twelve times on every launch. Claude Code v2.x folded `MultiEdit` into `Edit` and validates deny rules against known tools at startup, and the issue had already been fixed once (CHANGELOG: "Stale `MultiEdit` permission rules removed (Claude Code v2.x)") before it silently returned.
 

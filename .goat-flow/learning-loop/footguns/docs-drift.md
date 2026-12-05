@@ -1,6 +1,6 @@
 ---
 category: docs-drift
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Cold-path docs drift while structural audit passes

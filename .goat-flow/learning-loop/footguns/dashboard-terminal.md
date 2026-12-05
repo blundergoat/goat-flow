@@ -1,6 +1,6 @@
 ---
 category: dashboard-terminal
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0. Where a trap shape applies equally to Antigravity (box-bordered menus, selection-bullet glyphs, quiet-delay submits), the Gemini references stay as historical evidence and the `gemini-startup.txt` fixture remains legacy coverage.
@@ -15,7 +15,7 @@ Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0
 
 **Why it happens:** npm installs both wrapper kinds in one global bin directory. Terminal code that assumes `/bin/bash` cannot spawn on native Windows, and discovery that trusts the first `where <runner>` hit picks the POSIX wrapper over the `.cmd` shim.
 
-**Evidence:** `src/cli/server/terminal.ts` (search: `buildTerminalSpawnSpec`) uses `powershell.exe` on `win32`, and the same file (search: `pickWindowsRunnerPath`) ranks `.exe`, `.cmd`, and `.bat` shims above extensionless wrappers; `test/smoke/dashboard-endpoints.test.ts` (search: `builds a Windows PTY launch that keeps PowerShell open`) and (search: `prefers runnable Windows shims over POSIX npm wrappers`) pin both contracts.
+**Evidence:** `src/cli/server/terminal-spawn.ts` (search: `buildTerminalSpawnSpec`) uses `powershell.exe` on `win32`, and the same file (search: `pickWindowsRunnerPath`) ranks `.exe`, `.cmd`, and `.bat` shims above extensionless wrappers; `test/smoke/dashboard-endpoints.test.ts` (search: `builds a Windows PTY launch that keeps PowerShell open`) and (search: `prefers runnable Windows shims over POSIX npm wrappers`) pin both contracts.
 
 ---
 

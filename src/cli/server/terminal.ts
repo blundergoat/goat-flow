@@ -38,7 +38,6 @@ import {
 export {
   buildTerminalSpawnSpec,
   chunkTerminalInput,
-  INITIAL_PROMPT_CHUNK_SIZE,
   pickWindowsRunnerPath,
 } from "./terminal-spawn.js";
 
@@ -103,7 +102,7 @@ export interface TerminalTraceEvent {
 }
 
 /** Observer hook for terminal input traces; sink failures are isolated from session writes. */
-export type TerminalTraceSink = (event: TerminalTraceEvent) => void;
+type TerminalTraceSink = (event: TerminalTraceEvent) => void;
 
 /**
  * Confirm the quality report owner a launch named is a project the user actually launched into.

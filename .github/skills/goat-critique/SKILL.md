@@ -1,7 +1,7 @@
 ---
 name: goat-critique
 description: "Use when a decision or analysis needs multi-lens critique to surface blind spots before shipping, or when you want to be interviewed about open choices before a plan is written."
-goat-flow-skill-version: "1.19.0"
+goat-flow-skill-version: "1.20.0"
 ---
 # /goat-critique
 

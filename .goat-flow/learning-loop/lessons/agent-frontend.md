@@ -1,21 +1,21 @@
 ---
 category: agent-frontend
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
-**Scope:** Building and visually verifying the dashboard UI - stale dev-mode audit caches, mockup-parity discipline, partial-data UI states, rendered-CSS diagnosis, and toast and loading semantics. Proving browser-visible behaviour with live runs is [browser-evidence.md](browser-evidence.md); testing the built dashboard is [dashboard-testing.md](dashboard-testing.md).
+**Scope:** Building and verifying the dashboard UI, including audit-cache behaviour, mockup parity, partial data, rendered CSS and loading feedback. Proving browser-visible behaviour with live runs is [browser-evidence.md](browser-evidence.md). Testing the built dashboard is [dashboard-testing.md](dashboard-testing.md).
 
 ## Lesson: Dashboard audit cache survives code changes because signature doesn't cover compiled JS
 
-**Status:** active | **Created:** 2026-05-01
+**Status:** historical | **Created:** 2026-05-01 | **Reason:** Source checkouts now run audits live. Packaged dashboards can reuse an aggregate harness report, so verifying which path served the result still matters.
 
-**Prevention:** After changing audit logic in a source-run dashboard, delete the local audit cache file before re-testing through the UI, or request the route's fresh path. Packaged installs are unaffected because the package version changes between releases. Evidence anchors: `src/cli/server/dashboard-reporting.ts` (search: `AUDIT_CACHE_FILE`), `src/cli/server/dashboard-reporting.ts` (search: `buildAuditCacheSignature`).
+**Prevention:** Rebuild and restart the dashboard after changing its audit code. Source checkouts and agent-specific requests run the audit live. In a packaged dashboard, use Re-audit to bypass the saved aggregate harness report. See `src/cli/server/dashboard-audit-routes.ts` (search: `function isCacheEligible`, `if (isFresh || signature === null)`) and `src/cli/server/dashboard-reporting.ts` (search: `buildAuditCacheSignature`).
 
 **What happened:** After fixing `buildScope` in `src/cli/audit/audit.ts` to exclude metric failures from harness scope status, rebuilding, and reloading the dashboard, the UI still showed 94 percent and stale FAIL results, because the `Re-audit` button hit the cache and returned the pre-fix report.
 
-**Root cause:** The cache signature covers project content files plus the running package version and config version, and never the compiled audit code. An upgrade therefore invalidates every cache, but a dev-mode run from source keeps the same package version across source edits, so changing audit logic changes nothing the signature can see.
+**Root cause:** At the time, the source-run dashboard reused a saved report keyed on project inputs and version. Rebuilding the audit code left that key unchanged.
 
-**Why it matters:** In development every audit logic change produces stale dashboard results until the cache file is deleted, so the developer sees the old result and concludes the fix did not work.
+**Why it matters:** A saved result can hide an audit change when the input signature stays the same. A fresh request verifies what the running dashboard serves.
 
 ---
 

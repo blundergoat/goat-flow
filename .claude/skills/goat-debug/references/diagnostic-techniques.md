@@ -1,7 +1,7 @@
 ---
 name: goat-debug-diagnostic-techniques
 description: "Progressive ranking, causal, reduction-method, mutation-safety, and report guidance for goat-debug diagnosis."
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Diagnostic Techniques
 

@@ -1,6 +1,6 @@
 ---
 category: verification-preflight
-last_reviewed: 2026-10-28
+last_reviewed: 2026-12-05
 ---
 
 **Scope:** Adding, tuning, and trusting a repo-wide gate - dependency-audit baselines, count locks and provenance dates, what a PASS line does and does not prove, and the shell mechanics of the commands a gate runs. Formatter and lint debt is [verification-formatting.md](verification-formatting.md); an ad-hoc search that corrupts a file is [verification-scanners.md](verification-scanners.md); ordering edits and gate runs during a change, including a transient failure inside preflight, is [verification-gate-runs.md](verification-gate-runs.md).
@@ -47,7 +47,7 @@ last_reviewed: 2026-10-28
 **Caught at:** VERIFY
 **Incident count:** 3 | **Latest occurrence:** 2026-09-04
 
-**Prevention:** Before adding or trusting a repo-wide dependency-audit gate, run the raw audit command against the current tree and give its registry call an inner deadline below the outer caller's limit. If it finds vulnerabilities, include the smallest compatible dependency update or stop before wiring a failing gate. Evidence anchors: `scripts/preflight-checks.sh` (search: `Dependency Audit`), `package.json` (search: `"ws": "^8.20.1"`).
+**Prevention:** Before adding or trusting a repo-wide dependency-audit gate, run the raw audit command against the current tree and give its registry call an inner deadline below the outer caller's limit. If it finds vulnerabilities, include the smallest compatible dependency update or stop before wiring a failing gate. Evidence anchors: `scripts/preflight-checks.sh` (search: `Dependency Audit`), `package.json` (search: `"ws":`).
 
 **What happened:** Adding `npm audit` to preflight and CI, the first fresh audit failed on the existing direct `ws@8.20.0` dependency; the gate wiring was correct, but merging it alone would have made local preflight and CI fail immediately. The repair patched the dependency, synced `package-lock.json`, and reran both before the gate was claimed working.
 

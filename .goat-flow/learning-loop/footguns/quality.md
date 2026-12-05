@@ -1,6 +1,6 @@
 ---
 category: quality
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Audit score tempering fields must survive every renderer

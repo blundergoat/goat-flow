@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.20.0 - 2026-12-05
+
 ### Added
 
 - **GIF evidence for manual browser tests** - Ask QA to record an authorized browser journey and link a reviewed GIF showing the action and its outcome.

@@ -33,7 +33,7 @@
   "ignoreIssues": {
     "test/**": ["exports", "types"]
   },
-  "ignoreBinaries": ["diff", "mkfifo", "shellcheck", "taskkill.exe", "where"],
+  "ignoreBinaries": ["diff", "shellcheck", "taskkill.exe", "where"],
   "ignoreDependencies": [
     "@stryker-mutator/core",
     "@tailwindcss/browser",

@@ -1,6 +1,6 @@
 ---
 category: dashboard
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Tailwind utility class names collide with custom component classes

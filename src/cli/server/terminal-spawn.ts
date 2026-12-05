@@ -29,7 +29,7 @@ interface TerminalSpawnContext {
 }
 
 /** Maximum characters written to the PTY in one go when pasting a prompt. */
-export const INITIAL_PROMPT_CHUNK_SIZE = 2048;
+const INITIAL_PROMPT_CHUNK_SIZE = 2048;
 
 /** Shell, arguments, environment, and deferred input needed to launch one user-visible runner PTY. */
 export interface TerminalSpawnSpec {
