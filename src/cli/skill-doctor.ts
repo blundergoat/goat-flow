@@ -11,7 +11,11 @@ import {
   skillContentsEquivalent,
 } from "./audit/check-drift.js";
 import { pinnedGoatFlowCommand } from "./advised-command.js";
-import { getAgentProfile, getAgentProfiles } from "./agents/registry.js";
+import {
+  formatSkillInvocation,
+  getAgentProfile,
+  getAgentProfiles,
+} from "./agents/registry.js";
 import { CLIError } from "./cli-error.js";
 import type { ParsedCLI } from "./cli-types.js";
 import { writeOutput } from "./cli-output.js";
@@ -314,16 +318,6 @@ function inspectFrontmatter(content: string | null): FrontmatterInspection {
   return inspectFrontmatterFields(parsedFrontmatter);
 }
 
-/** Return the explicit user invocation syntax declared by the selected agent profile. */
-function expectedInvocation(
-  agentProfile: AgentProfile,
-  canonicalSkillName: string,
-): string {
-  return agentProfile.promptInvocationStyle === "slash"
-    ? `/${canonicalSkillName}`
-    : `$${canonicalSkillName}`;
-}
-
 /** Read one installed skill while preserving missing versus unreadable evidence. */
 function readInstalledSkill(
   fs: ReadonlyFS,
@@ -463,7 +457,7 @@ function inspectSkill(
 
   return {
     canonicalName: canonicalSkillName,
-    invocation: expectedInvocation(agentProfile, canonicalSkillName),
+    invocation: formatSkillInvocation(agentProfile, canonicalSkillName),
     sourcePath,
     installedPath,
     sourceState: source.state,

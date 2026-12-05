@@ -56,6 +56,7 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
       "README.md",
       "ai-image-creation.md",
       "answering-review-comments.md",
+      "manual-test-gif.md",
       "browser-use.md",
       "code-comments.md",
       "github-bug-issues.md",

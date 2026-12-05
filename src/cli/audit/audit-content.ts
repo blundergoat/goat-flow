@@ -4,6 +4,8 @@
  * Quality, factual-claim, and snapshot-claim scanners share the same project facts and configuration.
  * Their findings become one optional report; warning findings fail this section, while information stays advisory.
  */
+import { realpathSync } from "node:fs";
+import { readGit } from "../review-validate-anchors.js";
 import { runContentQualityChecks } from "./check-content-quality.js";
 import { runFactualClaimChecks } from "./check-factual-claims.js";
 import { runSnapshotClaimChecks } from "./check-snapshot-claims.js";
@@ -17,7 +19,52 @@ import type { AuditContext, ContentReport } from "./types.js";
  * @returns - merged findings and coverage; no warning findings means pass, including an empty findings list
  */
 export function computeContent(ctx: AuditContext): ContentReport {
-  const qualityReport = runContentQualityChecks(ctx);
+  let visibleMarkdown: Set<string> | undefined;
+  let ignoreCase = false;
+  let limitation =
+    "Does not verify arbitrary project or domain facts. Coverage depends on the documents and snapshots available.";
+  // A worktree has a .git file or directory at its root. A selected subfolder keeps its own filesystem scope.
+  if (ctx.fs.exists(".git")) {
+    try {
+      const root = realpathSync(ctx.projectPath);
+      const topLevel = readGit(root, ["rev-parse", "--show-toplevel"])
+        .toString("utf8")
+        .replace(/\n$/u, "");
+      if (realpathSync(topLevel) === root) {
+        ignoreCase =
+          readGit(root, [
+            "config",
+            "--type=bool",
+            "--default=false",
+            "--get",
+            "core.ignorecase",
+          ])
+            .toString("utf8")
+            .trim() === "true";
+        const paths = readGit(root, [
+          "ls-files",
+          "--cached",
+          "--others",
+          "--exclude-standard",
+          "-z",
+        ]);
+        visibleMarkdown = new Set(
+          paths
+            .toString("utf8")
+            .split("\0")
+            .filter((path) => /\.md$/iu.test(path)),
+        );
+      }
+    } catch {
+      limitation +=
+        " Git could not identify the work tree or list its files, so the additional Markdown scan used the folder walk.";
+    }
+  }
+  const qualityReport = runContentQualityChecks(
+    ctx,
+    visibleMarkdown,
+    ignoreCase,
+  );
   const factualClaimReport = runFactualClaimChecks(ctx);
   const snapshotClaimReport = runSnapshotClaimChecks(ctx);
   const findings = [
@@ -47,8 +94,7 @@ export function computeContent(ctx: AuditContext): ContentReport {
         "Supported framework claims in current guidance against live goat-flow registries and source.",
         "Release count claims in CHANGELOG.md and .goat-flow/scratchpad/release.md against available manifest snapshots.",
       ],
-      limitation:
-        "Does not verify arbitrary project or domain facts. Coverage depends on the documents and snapshots available.",
+      limitation,
     },
   };
 }

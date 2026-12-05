@@ -22,6 +22,19 @@ export { KNOWN_AGENT_IDS } from "../types.js";
 type ManifestAgents = Manifest["agents"];
 
 /**
+ * Format a canonical skill name for the selected agent. An aggregate prompt uses slash syntax.
+ * @param profile - manifest-backed agent profile, or undefined for an aggregate prompt
+ * @param name - bare canonical skill name
+ * @returns the invocation to show in prompts and skill diagnostics
+ */
+export function formatSkillInvocation(
+  profile: AgentProfile | undefined,
+  name: string,
+): string {
+  return profile?.promptInvocationStyle === "dollar" ? `$${name}` : `/${name}`;
+}
+
+/**
  * Normalize a directory path before the UI shows it or uses it for navigation.
  * Use when a manifest path may have a trailing slash but still points at the same user-facing folder.
  *

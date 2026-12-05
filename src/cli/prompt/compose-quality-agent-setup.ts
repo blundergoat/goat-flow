@@ -9,7 +9,7 @@
  *
  * Pure string assembly over the manifest, the agent profile, and the supplied quality input; nothing here reads or writes the project.
  */
-import { getAgentProfile } from "../agents/registry.js";
+import { formatSkillInvocation, getAgentProfile } from "../agents/registry.js";
 import { loadManifest } from "../manifest/manifest.js";
 import { getPackageVersion } from "../paths.js";
 import type { QualityMode } from "../quality/schema.js";
@@ -55,6 +55,7 @@ interface AgentSetupPromptContext {
   auditStatus: QualityPayload["auditStatus"];
   auditSummaryText: string;
   agentLabel: string;
+  skillInvocation: (name: string) => string;
   skillsDir: string;
   settingsFile: string;
   hookConfigFile: string;
@@ -112,6 +113,7 @@ function buildAgentSetupContext(
     auditStatus,
     auditSummaryText,
     agentLabel: agentProfile.name,
+    skillInvocation: (name) => formatSkillInvocation(agentProfile, name),
     skillsDir: agentProfile.skillsDir,
     settingsFile,
     hookConfigFile,
@@ -141,7 +143,7 @@ function appendIntroAndContext(
   );
   lines.push("");
   lines.push(
-    `REPORTING-ONLY ASSESSMENT MODE. Do NOT edit, create, rename, move, or delete any tracked files. Do NOT apply patches or implement fixes. Do NOT use /goat-review or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. Gitignored local artifacts written by validation tools or normal reporting workflows (e.g. \`dist/\`, \`node_modules/\`, \`.claude/worktrees/\`, \`.goat-flow/logs/**\`, \`.goat-flow/scratchpad/**\`, \`.goat-flow/plans/**\`) are fine - they don't change the repo's committed state and do not count as writes for this assessment contract. ${promptContext.input.persistence === "staged-draft" ? "Hand the final JSON report to the dashboard only through the staging contract below." : "Write the final JSON report to `.goat-flow/logs/quality/<filename>.json` as instructed below."}`,
+    `REPORTING-ONLY ASSESSMENT MODE. Do NOT edit, create, rename, move, or delete any tracked files. Do NOT apply patches or implement fixes. Do NOT use ${promptContext.skillInvocation("goat-review")} or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. Gitignored local artifacts written by validation tools or normal reporting workflows (e.g. \`dist/\`, \`node_modules/\`, \`.claude/worktrees/\`, \`.goat-flow/logs/**\`, \`.goat-flow/scratchpad/**\`, \`.goat-flow/plans/**\`) are fine - they don't change the repo's committed state and do not count as writes for this assessment contract. ${promptContext.input.persistence === "staged-draft" ? "Hand the final JSON report to the dashboard only through the staging contract below." : "Write the final JSON report to `.goat-flow/logs/quality/<filename>.json` as instructed below."}`,
   );
   lines.push("");
   appendRules(lines);
@@ -201,14 +203,14 @@ function appendGoatFlowOverview(
     `1. **Instruction file** (\`${promptContext.instructionFile}\`) - execution loop, autonomy tiers, definition of done, router table. Loaded every turn.`,
   );
   lines.push(
-    `2. **${promptContext.skillFacts.total} skills** (${promptContext.skillFacts.functional_count} functional + 1 dispatcher) - ${promptContext.formattedSkillList}. Loaded on demand via slash commands.`,
+    `2. **${promptContext.skillFacts.total} skills** (${promptContext.skillFacts.functional_count} functional + 1 dispatcher) - ${promptContext.formattedSkillList}. Invoke a skill on demand, for example \`${promptContext.skillInvocation("goat-qa")}\`.`,
   );
   lines.push("3. **Hook scripts** - guardrail hooks for command safety.");
   lines.push(
     "4. **Learning loop** (`.goat-flow/`) - config, architecture doc, footguns, lessons, decisions, session logs.",
   );
   lines.push(
-    "5. **Shared meta references** (under `.goat-flow/skill-docs/`) - skill-preamble.md (loaded every skill invocation), skill-conventions.md (loaded on full-depth). **Standalone playbooks** (under `.goat-flow/skill-docs/playbooks/`) - README.md index; ai-image-creation.md for art direction, generation, editing, and visual review; browser-use.md and page-capture.md for browser evidence capture; observability.md for instrumentation; code-comments.md for commenting discipline; naming-and-placement.md for responsibility-first placement and truthful naming; test-selection.md for value-led test dispositions and placement; writing-agent-facing-instructions.md for authoring agent-read documents (skills, playbooks, shared preamble/conventions, instruction files, hook messages, and README discovery rows); github-bug-issues.md for GitHub bug descriptions and investigation handoffs; answering-review-comments.md for automated PR comment triage by the author; gruff-code-quality.md for gruff analyzer triage and fix verification across gruff-go/gruff-rs/gruff-ts/gruff-php/gruff-py; hook-policy-testing.md for deny-hook policy, mirror, and agent-registration verification; changelog.md for CHANGELOG.md discipline; release-notes.md for per-release narrative discipline (derives from changelog); skill-playbook-authoring-sync.md for built-in playbook enrollment and verification; writing-human-facing-prose.md for the human-read prose correctness router; writing-fidelity-audit.md for substantive recomposition or derivation with distinct claims, or unresolved fidelity; writing-sentence-diagnostics.md for sentence-level reader costs; writing-structure-diagnostics.md for document-level assembly defects (agent-read control text is explicitly exempt). **Skill-authoring methodology** lives under `.goat-flow/skill-docs/skill-quality-testing/`: README.md index plus tdd-iteration.md, adversarial-framing.md, and deployment.md (full-depth authoring methodology split per ADR-023; load the topical file matching your skill type).",
+    "5. **Shared meta references** (under `.goat-flow/skill-docs/`) - skill-preamble.md (loaded every skill invocation), skill-conventions.md (loaded on full-depth). **Standalone playbooks** (under `.goat-flow/skill-docs/playbooks/`) - README.md index; ai-image-creation.md for art direction, generation, editing, and visual review; browser-use.md and page-capture.md for browser evidence capture; manual-test-gif.md for requested recordings of browser journeys; observability.md for instrumentation; code-comments.md for commenting discipline; naming-and-placement.md for responsibility-first placement and truthful naming; test-selection.md for value-led test dispositions and placement; writing-agent-facing-instructions.md for authoring agent-read documents (skills, playbooks, shared preamble/conventions, instruction files, hook messages, and README discovery rows); github-bug-issues.md for GitHub bug descriptions and investigation handoffs; answering-review-comments.md for automated PR comment triage by the author; gruff-code-quality.md for gruff analyzer triage and fix verification across gruff-go/gruff-rs/gruff-ts/gruff-php/gruff-py; hook-policy-testing.md for deny-hook policy, mirror, and agent-registration verification; changelog.md for CHANGELOG.md discipline; release-notes.md for per-release narrative discipline (derives from changelog); skill-playbook-authoring-sync.md for built-in playbook enrollment and verification; writing-human-facing-prose.md for the human-read prose correctness router; writing-fidelity-audit.md for substantive recomposition or derivation with distinct claims, or unresolved fidelity; writing-sentence-diagnostics.md for sentence-level reader costs; writing-structure-diagnostics.md for document-level assembly defects (agent-read control text is explicitly exempt). **Skill-authoring methodology** lives under `.goat-flow/skill-docs/skill-quality-testing/`: README.md index plus tdd-iteration.md, adversarial-framing.md, and deployment.md (full-depth authoring methodology split per ADR-023; load the topical file matching your skill type).",
   );
   lines.push("");
   lines.push(
@@ -216,10 +218,10 @@ function appendGoatFlowOverview(
   );
   lines.push("");
   lines.push(
-    "**Glossary (brief):** *Preflight* - the local umbrella validation script (`bash scripts/preflight-checks.sh`) that runs shellcheck, typecheck, ESLint, Prettier, tests, and project-specific drift checks. Preflight PASS is a hot-path DoD signal; a failing preflight is a real finding. *Audit* - `goat-flow audit` structural installation check (deterministic, no LLM). *Quality* - the agent-driven assessment this prompt generates.",
+    "**Glossary (brief):** *Preflight* - the project's umbrella validation check, when one exists. For example, goat-flow runs `bash scripts/preflight-checks.sh`. *Audit* - `goat-flow audit` structural installation check (deterministic, no LLM). *Quality* - the agent-driven assessment this prompt generates.",
   );
   lines.push("");
-  appendDesignNotes(lines);
+  appendDesignNotes(lines, promptContext.skillInvocation);
 }
 
 /**
@@ -304,7 +306,7 @@ function appendGroundingAndReadNext(
   lines.push("");
   lines.push("```bash");
   lines.push(
-    "# 1. Run read-only validation commands. If the project ships an umbrella script that ties shellcheck/typecheck/tests/audit together (e.g. `bash scripts/preflight-checks.sh`), run it - any writes land in gitignored build directories.",
+    "# 1. Run read-only validation commands. If the project documents an umbrella check, run it when it respects the write limits above.",
   );
   lines.push(
     `#    Otherwise, run shellcheck and bash -n on shell scripts listed in ${promptContext.instructionFile}.`,
@@ -507,7 +509,7 @@ function appendSkillAndSystemSections(
   lines: string[],
   promptContext: AgentSetupPromptContext,
 ): void {
-  appendSkillTesting(lines);
+  appendSkillTesting(lines, promptContext.skillInvocation);
   appendSystemAssessment(lines, promptContext);
   appendContradictions(lines, promptContext);
   appendSkillTemplateIntegrity(lines);
@@ -539,10 +541,10 @@ function appendSystemAssessment(
     `- Are ${promptContext.skillFacts.total} skills the right number? Which overlap? Which have gaps between them?`,
   );
   lines.push(
-    "- Does the dispatcher (`/goat`) add value or just add a routing step?",
+    `- Does the dispatcher (\`${promptContext.skillInvocation("goat")}\`) add value or just add a routing step?`,
   );
   lines.push(
-    "- Does the Planning Route (feature briefs → /goat-plan) work in practice?",
+    `- Does the Planning Route (feature briefs → ${promptContext.skillInvocation("goat-plan")}) work in practice?`,
   );
   lines.push("- Is the Definition of Done practical or checkbox theater?");
   lines.push(
@@ -558,7 +560,7 @@ function appendSystemAssessment(
     "- Are the quick/full depth choices meaningfully different? Or does everyone just pick one?",
   );
   lines.push(
-    "- Is `/goat-critique` worth its cost (spawns sub-agents) for this project's scale?",
+    `- Is \`${promptContext.skillInvocation("goat-critique")}\` worth its cost (spawns sub-agents) for this project's scale?`,
   );
   lines.push(
     "- What's missing that this codebase needs but goat-flow doesn't provide?",
