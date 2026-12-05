@@ -91,6 +91,8 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 **PR / issue link:** benchmark acceptance criteria. With `gh`, read the PR and diff; otherwise record `no-intent-spec`, lowering `safe to skip` confidence.
 
+Retain the selected PR number, URL, target branch and head SHA at intake. Record the checkout branch, commit and working-tree state before the first project check, or at intake for assessment only. Metadata reads do not count as checks.
+
 **No existing tests:** mark coverage `NONE`: "No automated tests; verification falls to human and AI reviewers."
 
 **CHECKPOINT:** Regression Guard: "Mapping [N] invariants against [prior fix evidence / unavailable evidence]." Standard: "Analysing [N] changed files against [existing test plan / no test plan]." Audit: "Auditing [scope] against [existing tests / no tests]." Proceed unless scope, audience, or test plan is ambiguous.

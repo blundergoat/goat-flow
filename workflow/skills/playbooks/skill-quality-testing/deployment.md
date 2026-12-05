@@ -3,30 +3,13 @@ goat-flow-reference-version: "1.19.0"
 ---
 # Skill Deployment
 
-The final-gate content: common rationalisations for skipping testing itself, the full deployment checklist, and the STOP rule that prevents batched untested skills from shipping.
+**Select and run proof proportionate to the change before deploying.**
 
 Companion files in this pack:
 - `tdd-iteration.md` - core TDD methodology (load first when authoring any skill)
 - `adversarial-framing.md` - review-class specific patterns
 
 Load this file when finalising any skill before merge.
-
-## Common rationalisations for skipping testing itself
-
-Agents and authors rationalise away proportionate skill testing the same way they rationalise away code testing. Capture these in your own RED phase for new skills:
-
-| Excuse for skipping testing | Reality |
-|------------------------------|---------|
-| "The skill is obviously clear" | Clear to you ≠ clear to other agents. Test it. |
-| "It's just a reference" | References can have gaps, unclear sections. Test retrieval. |
-| "Testing is overkill" | Untested skills have issues. Always. 15 min testing saves hours. |
-| "I'll test if problems emerge" | Problems = agents can't use skill. Test BEFORE deploying. |
-| "Too tedious to test" | Testing is less tedious than debugging bad skill in production. |
-| "I'm confident it's good" | Overconfidence guarantees issues. Test anyway. |
-| "Academic review is enough" | Reading ≠ using. Test application scenarios. |
-| "No time to test" | Deploying untested skill wastes more time fixing it later. |
-
-All of these mean: **select and run proof proportionate to the change before deploying.**
 
 ## Evidence classification
 
