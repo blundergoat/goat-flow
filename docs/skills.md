@@ -37,7 +37,7 @@ flowchart LR
 | [/goat-review](#goat-review) | Structured code review + quality audit | Negative verification before presenting findings | Before merging, quality audits |
 | [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; blocks on unresolved disputes before synthesis | High-stakes decisions, plans, assessments |
 | [/goat-security](#goat-security) | Threat-model-driven security assessment | MUST re-check framework/tooling mitigations before flagging findings | Before releases, after dependency changes, during audits |
-| [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks and fix replay | Runs the project's existing checks and affected browser journeys, replays claimed fixes, and never writes tests; generates gap analysis and testing plan | After a milestone or 30-60 min of coding |
+| [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks and fix replay | Runs existing checks, prioritizes browser journeys, explains skips and replays fixes. Reports testing gaps and plans without writing tests. | After a milestone or 30-60 min of coding |
 | [/goat-clarity](#goat-clarity) | Bounded comment, documentation, naming, and private-placement remediation | Freezes writable paths before editing; an enumerated public-name rename set needs a second Scope v2 approval | When selected source code needs a clarity pass without behaviour changes |
 
 ---
@@ -392,7 +392,7 @@ The supported environment is an explicitly trusted checkout with trusted tools. 
 
 Testing gap analyser. Compares code changes against testing coverage to find undertested risks and misaligned test effort. In Standard mode it also runs the target project's existing checks before its Phase 2 gate and reports each command's real result. It never writes or edits tests or application code, and it hands a new failure to `/goat-debug`. An explicit analysis-only request runs nothing.
 
-When the change alters a page, QA also exercises each affected page in a browser and records each journey as verified, failed, blocked or untested. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. It saves screenshots only when a claim needs visible proof, under the named plan's `evidence/` folder. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
+When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. It saves screenshots only when a claim needs visible proof, under the named plan's `evidence/` folder. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
 
 | Mode | Trigger | What it does |
 |------|---------|-------------|

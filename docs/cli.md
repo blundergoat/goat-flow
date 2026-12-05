@@ -48,6 +48,7 @@ When drift checking is active, the audit compares managed workflow artifacts wit
 `--check-content` describes three scanners in text, Markdown and JSON:
 
 - Prose, readiness and semantic anchors in selected Markdown, including installed guidance and learning-loop records; local working artifacts are excluded.
+  At a Git work-tree root, the extra Markdown sweep uses tracked and non-ignored untracked files outside nested checkouts, and reports a fallback to the folder walk if Git is unavailable.
 - Supported framework claims in current guidance against live goat-flow registries and source, including counts, paths and removed-command examples.
 - Release count claims in `CHANGELOG.md` and the optional .goat-flow/scratchpad/release.md draft against available matching manifest snapshots.
 
