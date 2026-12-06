@@ -1,6 +1,6 @@
 ---
 category: policy-runtime-probes
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-06
 ---
 
 ## Lesson: Policy feature changes must include the frozen expectation owner
@@ -15,6 +15,8 @@ last_reviewed: 2026-11-29
 **What happened:** The native PowerShell plan included source, unit and child-process tests but omitted the frozen corpus. Focused tests passed while the full self-tests still required denial of the harmless PowerShell request. The implementation paused for a four-file amendment. Only the two candidate expectations and their explicit exception changed; the original locale observations and other cases stayed intact.
 
 **Evidence:** `src/hooks/policy-corpus.mts` (`loadPolicyCorpus`, `policyRowMismatch`); `scripts/check-hook-parity.mjs` (`validateCorpora`, `isApprovedException`); `workflow/hooks/deny-dangerous/corpus.json` and `test/fixtures/hooks-bash/policy-reference.json` (search: `selftest-deny-dangerous-05c6ef8113f35b5d-1`, `native-powershell`).
+
+**Recurrence 2026-12-06:** Searching for the old backtick denial text missed four cases because the shipped corpus stores stderr as Base64. The focused tests accepted the new wording, but the full self-test reported `stderr differs` for all four rows. Decode `expected.stderrBase64` when checking which rows pin a reply. The current parity check reads the shipped corpus and its installed mirror. The frozen Bash reference preserves the original wording. See `src/hooks/policy-corpus.mts` (`policyRowMismatch`), `scripts/check-hook-parity.mjs` (`loadCorpus`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `selftest-deny-dangerous-5c0b2e1fe9264ab7-1`).
 
 ## Lesson: Standalone hook probes need the generated dependency graph
 

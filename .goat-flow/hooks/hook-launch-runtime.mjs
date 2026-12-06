@@ -489,10 +489,12 @@ export function compactHookResultEnvelope(hookResult) {
     presentationOmittedFindings: 0,
   } };
   // Long filenames or messages can consume the envelope even when the finding count is bounded.
-  if (Buffer.byteLength(JSON.stringify(result) + "\n") > HOOK_RESULT_ENVELOPE_LIMIT_BYTES) {
+  // JSON escaping can expand a UTF-8 prefix. Measure the serialized batch after each reduction.
+  for (const detailBudget of [1024, 256, 64]) {
+    if (Buffer.byteLength(JSON.stringify(result) + "\n") <= HOOK_RESULT_ENVELOPE_LIMIT_BYTES) break;
     result = { ...result, findings: result.findings.map((finding) => ({
-      ...finding, code: shortenHookDetail(finding.code, 256), message: shortenHookDetail(finding.message, 1024),
-      ...(finding.target === undefined ? {} : { target: shortenHookDetail(finding.target, 1024) }),
+      ...finding, code: shortenHookDetail(finding.code, Math.min(256, detailBudget)), message: shortenHookDetail(finding.message, detailBudget),
+      ...(finding.target === undefined ? {} : { target: shortenHookDetail(finding.target, detailBudget) }),
     })), summary: { ...result.summary, areDetailsShortened: true } };
   }
   return result;

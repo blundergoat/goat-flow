@@ -1,6 +1,6 @@
 ---
 category: verification-gate-runs
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-06
 ---
 
 **Scope:** Running gates during a change - stopping each edit batch at its declared proof, checking every target after a failed multi-file patch, invoking tools with the repository's own flags, and telling a transient gate failure from a task regression. Adding or trusting a repo-wide gate is [verification-preflight.md](verification-preflight.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -34,7 +34,7 @@ last_reviewed: 2026-11-29
 **Status:** active | **Created:** 2026-04-26
 **Severity:** CORRECTNESS
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
-**Incident count:** 3 | **Latest occurrence:** 2026-09-04
+**Incident count:** 4 | **Latest occurrence:** 2026-12-06
 
 **Prevention:** When preflight fails in the test phase after an unrelated gate fix, rerun the named failing test area and then the exact suite command directly before changing task files again. Preflight selects `test:fast` when available and runs the selected command once; a nonzero exit still fails. Coverage remains an explicit release check. Anchors: `scripts/preflight-checks.sh` (search: `test:fast`) and `test/integration/preflight-test-diagnostics.test.ts` (search: `selects only`). If release-scale TAP can exceed the caller's output limit, capture the first run to a fresh disposable path so the failing case survives beside the summary. Report the split explicitly: which gate was fixed, which direct suite passed, and whether the preflight failure reproduced.
 
@@ -44,6 +44,8 @@ last_reviewed: 2026-11-29
 
 **Recurrence 2026-08-17:** After an ESLint fix cleared preflight's TypeScript stage, the fast suite observed a changelog mirror mismatch while playbook edits were in progress; the isolated sync suite passed `26/26` and a direct diff between `.goat-flow/skill-docs/playbooks/changelog.md` and `workflow/skills/playbooks/changelog.md` was empty, so no task file changed. Rerun the full gate only after mirrored writes are quiescent. `test/integration/preamble-sync.test.ts` (search: `SHARED_ARTIFACT_MIRRORS`).
 **Recurrence 2026-09-04:** A release repair's first `npm run test:full` stopped after the fast phase with `tests 2650`, `pass 2644`, `fail 1`, `skipped 5`, but truncated output no longer held the failing case. An immediate `npm run test:fast` captured to a fresh path exited 0 with `pass 2645`, and the exact full retry passed that plus the slow suite's `tests 474`, `pass 472`, `fail 0`, `skipped 2`. `package.json` (search: `"test:full": "npm run test:fast && npm run test:slow"`).
+
+**Recurrence 2026-12-06:** A hook comment and its installed copy changed during `npm test`. The upgrade test in `test/integration/hook-sync-recovery.test.ts` (search: `keeps a Gruff opt-out and its analyzer override`) received `Managed install inputs changed after claim admission` from `src/cli/install-command.ts` (search: `JSON.stringify(revalidatedPreview)`). With the template and mirror fixed in place, the isolated case passed and the full rerun reported `# pass 3891`, `# fail 0`, and `# skipped 6`. Finish comment corrections and mirror writes before starting tests that read install previews.
 
 ---
 

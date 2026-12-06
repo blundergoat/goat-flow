@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-11-03
+last_reviewed: 2026-12-06
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -9,12 +9,15 @@ last_reviewed: 2026-11-03
 
 **Status:** active | **Created:** 2026-08-10 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Resolve rename identity before deriving edit ranges from a path-limited diff.
+**Incident count:** 2 | **Latest occurrence:** 2026-12-06
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Git rename detection needs both sides of the move. Query full `--name-status --find-renames` output first, then diff the matched source and destination together before parsing positive hunks. Anchors: `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `rename_source_for_path`) and `test/integration/gruff-code-quality-contract.test.ts` (search: `classifies rename-only Git changes as not applicable`).
+**Prevention:** Read Git's NUL-delimited rename records, then pass both paths to the diff with rename detection enabled. In `src/hooks/gruff/ranges.mts`, see `headDiff`. The regression in `test/integration/gruff-code-quality-contract.test.ts` (search: `completes a rename without source changes`) also checks that the analyzer never started.
 
 **Symptoms:** A diff limited to a rename destination hides the source path and renders an unchanged rename as a full-file addition, so edit-time analysis treats every line as user-authored and reports a clean scan or unrelated debt instead of a not-applicable rename.
+
+**Recurrence 2026-12-06:** Renaming a tracked TypeScript file to `résumé.ts` started Gruff even though the bytes were identical. Git's text output quoted the destination and escaped its accented characters, so the hook could not match it to the event path. The rename test reproduced the extra analyzer invocation with `core.quotePath=true`.
 
 ## Footgun: Changed-range scoping makes a quality hook structurally blind to file-level rules
 

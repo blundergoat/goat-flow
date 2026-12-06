@@ -11,7 +11,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 6 | **Latest occurrence:** 2026-12-03
+**Incident count:** 7 | **Latest occurrence:** 2026-12-06
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -32,6 +32,8 @@ The approved selector-wide clarification then produced a replacement with all se
 **Recurrence 2026-11-28:** A goat-qa change planned a browser-check rule because the skill text had no browser route. The baseline, with the unchanged skill, already drove a headless browser on a UI change and found a real defect. It got there through the shared preamble's localhost rule and the harness instruction file. The rule was cut to the per-journey record the baseline lacked; fix replay and screenshot discipline, which the baseline really lacked, stayed. Evidence: `workflow/skills/reference/skill-preamble.md` (search: `For URL, local HTML, localhost, screenshot, rendered UI`).
 
 **Recurrence 2026-12-03:** A goat-review change planned three Pass 2 questions on ticket outcome, written standards and removable complexity. On the trial case, the unchanged skill already flagged the missed outcome, cited the committed test rule and asked to delete a self-checking test, so the questions were dropped. Only the repair-recheck rule the baseline lacked shipped: keeping an untouched blocker outside the round's counts. Before the reply was scored against its key, the host reported a gain on standards; scoring showed both runs passed. Evidence: `workflow/skills/goat-review/references/review-traps.md` (search: `outside this round's counts`).
+
+**Recurrence 2026-12-06:** A release-notes rule was proposed on two things: a generated usage report saying agents asked to halve release documents delivered 14 to 38 percent, and a playbook line that calls halving a diagnosis rather than a target. The five sessions behind the report were read only after the work had been requested. Ten documents had been cut by 14 to 48 percent, every session reported word counts before and after, four named what stood in the way or offered the next cut, and no follow-up asked for a shorter result. The rule was dropped before any trial. A summary of sessions is not the sessions: read them before proposing work from it. Evidence: `workflow/skills/playbooks/release-notes.md` (search: `That is a diagnosis after the cut, not a target`).
 
 ---
 

@@ -156,6 +156,6 @@ function unresolvedSubstitutionReason(scan) {
         /[<>]\(/u.test(scan.processCandidates))
         return "Complex command substitution. Write the expanded command directly.";
     if (scan.commandCandidates.includes("\x60"))
-        return "Backtick command substitution hides nested execution. Use a direct command instead, or for an inline script run it from a file (e.g. node script.js).";
+        return "Backtick command substitution hides nested execution. If the backticks are literal text in a quoted heredoc, run the heredoc command in its own tool call with no other command on the opening line. You can also use a direct command or run an inline script from a file (e.g. node script.js).";
     return null;
 }

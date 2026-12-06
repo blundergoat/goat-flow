@@ -1,6 +1,6 @@
 ---
 category: hook-script-authoring
-last_reviewed: 2026-11-19
+last_reviewed: 2026-12-06
 ---
 
 **Scope:** The generated hook script and its helpers as code - ShellCheck on generated bodies, regex placement, template delimiters, helper dependencies, and PATH assumptions. Driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md); coverage strategy is [hook-testing.md](hook-testing.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
@@ -17,16 +17,33 @@ last_reviewed: 2026-11-19
 
 ---
 
+## Lesson: Generate the hook runtime before running integration fixtures
+
+**Status:** active | **Created:** 2026-12-06 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Check the generator's exit before testing either runtime copy.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Generate the hook runtime and run the hook typecheck before testing its installed copies.
+
+A Gruff capability parser used shorthand whitespace and digit classes. The generator rejected both, and the first integration run exercised the previous runtime. Explicit ASCII classes allowed generation to finish. Run the suites only after generation succeeds. See `scripts/generate-hook-runtime.mjs` (search: `checkHookRegexPatterns`) and `src/hooks/gruff/analyzer.mts` (search: `parseCapabilities`).
+
+Generation transpiles the hook. Typecheck also caught two callers passing an argument list to the old failure formatter. Run `npm run typecheck` after generation, then exercise the fatal and unreadable replies. See `src/hooks/gruff/feedback.mts` (search: `failedAnalysis`).
+
+---
+
 ## Lesson: Typed hook boundaries must distinguish absent fields from explicit undefined
 
 **Status:** active | **Created:** 2026-10-16
 **Severity:** INTEGRATION
 **Decision changed:** Compare each typed boundary with its producer's absence contract before wiring callers.
 **Trigger phase:** ACT | **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-06
 
 **Prevention:** With exact optional property types, an optional field does not accept an explicit undefined value unless its type includes undefined. Match the producer and shared runtime: permit explicit undefined when supported, or omit the property when absent. Run the hooks typecheck after connecting the caller.
 
 **What happened:** The native result renderer forwarded CapturedHookProcessResult.output into NativeLauncherFailure.outputMeasurement. Three call sites failed with TS2379 because the producer permits undefined but the optional destination field did not. Adding undefined to the destination's type preserved runtime behavior and cleared the same typecheck.
+
+**Recurrence 2026-12-06:** Gruff's capability parser returned `changedRangesFlag: undefined` when an analyzer had no usable flag. The hook tests ran, but the hooks typecheck reported TS2375. The parser now omits the key in that branch. See `src/hooks/gruff/analyzer.mts` (search: `function advertisedRanges`).
 
 **Evidence:** src/hooks/hook-supervisor.mts (search: `output: HookOutputMeasurement | undefined`), src/hooks/hook-launch.mts (search: `outputMeasurement?: HookOutputMeasurement | undefined`) and tsconfig.json (search: `exactOptionalPropertyTypes`).
 
@@ -82,13 +99,15 @@ Evidence: `src/hooks/post-turn/controller.mts` (search: `captureHookProcessUntil
 **Status:** active | **Created:** 2026-05-27 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
 **Decision changed:** Trace SC2329 callers before suppression and run the exact published lint command with the analyzer version under test.
-**Incident count:** 4 | **Latest occurrence:** 2026-09-21
+**Incident count:** 5 | **Latest occurrence:** 2026-12-06
 
 **Prevention:** For sourced hook helpers resolved through runtime variables, shellcheck the helper as its own input and suppress SC1090/SC1091 only on the dynamic `source` line in the dispatcher. For SC2329, trace traps and sourced callers before adding a function-scoped directive naming the call path. When editing those hooks, verify the workflow and installed mirrors with the published no-`-x` ShellCheck command. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `source "$GOAT_HOOK_LIB_DIR/patterns-shell.sh"`) and `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `shellcheck disable=SC1090,SC1091`).
 
 **What happened:** After extracting `deny-dangerous.sh`, I expected `# shellcheck source=deny-dangerous.sh` above the runtime-computed source line to satisfy linting. The repo's hook lint command does not run ShellCheck with `-x`, so ShellCheck failed or warned with SC1091/SC1090 on every mirrored policy hook before any behavior checks could matter.
 
 **Root cause:** I treated the source directive as enough without checking it against the exact lint invocation used by preflight and CI.
+
+**Recurrence 2026-12-06:** ShellCheck reported SC2254 when `scripts/preflight-checks.sh` (`check_server_code_map`) used a code-map row as an unquoted `case` pattern. Pass wildcard rows to `find -name "$row"` so `find` interprets the pattern. Keep literal rows in the comparison so preflight can name a deleted file even when its name matches a wildcard row. The corrected check passed ShellCheck and reported both the missing row and the stale literal in separate preflight runs.
 
 **Recurrence 2026-09-21:** Native ShellCheck 0.11.0 reported six SC2329 findings in the published command: two EXIT-trap helpers in `scripts/preflight-checks.sh` (search: `_on_exit`) and (search: `_emit_footer`), plus two helpers in each `guard-runtime.sh` mirror. Their callers are in dynamically sourced `src/hooks/deny-dangerous/git-command.mts` (search: `consumeGlobalOptions`) and `src/hooks/policy-syntax.mts` (search: `isUnredirectedUnpipedPolicyReadOnly`). Local directives restored the published command without changing executable script bytes or its exclusion list. Verify command scope and analyzer availability with `test/contract/documented-shellcheck-command.test.ts` (search: `is published identically on every instruction surface`), then run the actual native lint through `scripts/preflight-checks.sh` (search: `Shellcheck (scripts)`); the earlier WSL 0.9.0 result did not establish 0.11.0 compatibility.
 

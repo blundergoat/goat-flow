@@ -442,7 +442,7 @@ function isNonApplicableSourceAdvisory(hookResult, hookEvent) {
   }
 
   const coverage = hookResult.coverage;
-  // Attempted or skipped source work must keep its coverage detail visible to the user.
+  // An attempted source check still needs a separate header and finding.
   if (
     coverage.status !== "complete" ||
     coverage.attemptedUnits !== 0 ||
@@ -461,9 +461,23 @@ function isNonApplicableSourceAdvisory(hookResult, hookEvent) {
 }
 
 /**
+ * Decide whether byte counts explain missing output for this stream.
+ * Advisory findings come from the validated envelope, even when their stderr copy was shortened.
+ *
+ * @param {Record<string, unknown> | undefined} output - launcher or child stream measurement
+ * @param {string} outcome - validated hook outcome
+ * @returns {boolean} whether the reply needs this stream's byte counts
+ */
+function needsOutputSummary(output, outcome) {
+  if (!output) return false;
+  return !output.areByteCountsExact || output.failureStage !== undefined ||
+    (output.isStderrTruncated && outcome !== "advisory" && outcome !== "pass");
+}
+
+/**
  * Render bounded findings and coverage into one concise message for the active agent.
  * Use after validation so every line belongs to a known hook result the user can inspect.
- * Invariant: findings retain order and coverage precedes detail; only the verified zero-scope advisory omits that redundant coverage line.
+ * Incomplete coverage precedes the findings, which retain their original order.
  *
  * @param {Record<string, unknown>} hookResult - validated result; empty findings use its reason code
  * @param {string} hookEvent - hook event being adapted; only `post-tool` may take the compact path
@@ -474,9 +488,12 @@ function renderHookResultMessage(hookResult, hookEvent) {
     const findingTarget = finding.target ? ` ${finding.target}` : "";
     return `- [${finding.code}]${findingTarget} ${finding.message}`;
   });
+  const { output, childOutput } = hookResult.execution;
+  const showOutput = needsOutputSummary(output, hookResult.outcome);
+  const showChildOutput = needsOutputSummary(childOutput, hookResult.outcome);
 
-  // A verified non-source edit repeats a three-line advisory that carries one fact; keep that fact and drop the shape.
-  if (isNonApplicableSourceAdvisory(hookResult, hookEvent)) {
+  // The non-source finding fits on one line unless a stream needs its own diagnostic.
+  if (!showOutput && !showChildOutput && isNonApplicableSourceAdvisory(hookResult, hookEvent)) {
     return `${hookResult.hookId}: ${String(hookResult.outcome).toUpperCase()} ${findingLines[0]}`;
   }
   const fallbackReason = String(hookResult.reasonCode).replaceAll("-", " ");
@@ -484,24 +501,24 @@ function renderHookResultMessage(hookResult, hookEvent) {
   const resultDetails =
     findingLines.length > 0 ? findingLines : [`- ${fallbackReason}`];
   const coverage = hookResult.coverage;
-  const coverageSummary = `Coverage: ${coverage.completedUnits}/${coverage.attemptedUnits} completed; ${coverage.skippedUnits} skipped (${coverage.status}).`;
+  const coverageSummary = coverage.status === "complete" ? [] : [
+    `Coverage: ${coverage.completedUnits}/${coverage.attemptedUnits} completed; ${coverage.skippedUnits} skipped (${coverage.status}).`,
+  ];
   const summary = hookResult.summary;
   const omissionSummary = summary && (summary.envelopeOmittedFindings > 0 || summary.presentationOmittedFindings > 0)
     ? [`Summary: ${summary.envelopeOmittedFindings} finding(s) omitted from the envelope; ${summary.presentationOmittedFindings} further finding(s) omitted from this reply.`]
     : [];
   const detailSummary = summary?.areDetailsShortened ? ["Details shortened to fit hook feedback."] : [];
-  const output = hookResult.execution.output;
-  const outputSummary = output ? [
+  const outputSummary = showOutput ? [
     `Output: ${output.areByteCountsExact ? "exact" : "at least"} ${output.stdoutBytes} stdout / ${output.stderrBytes} stderr bytes; limits ${output.envelopeLimitBytes} envelope / ${output.stderrRetentionLimitBytes} retained stderr / ${output.stderrFloodLimitBytes} stderr flood / ${output.providerLimitBytes} reply.`,
   ] : [];
-  const childOutput = hookResult.execution.childOutput;
-  const childOutputSummary = childOutput ? [
+  const childOutputSummary = showChildOutput ? [
     `Child output: ${childOutput.areByteCountsExact ? "exact" : "at least"} ${childOutput.stdoutBytes} stdout / ${childOutput.stderrBytes} stderr bytes; ${childOutput.isStderrTruncated ? "diagnostics shortened" : "diagnostics retained"}; limits apply per child.`,
   ] : [];
   const outcomeLabel = String(hookResult.outcome).toUpperCase();
   return [
     `${hookResult.hookId}: ${outcomeLabel}`,
-    coverageSummary,
+    ...coverageSummary,
     ...omissionSummary,
     ...detailSummary,
     ...outputSummary,

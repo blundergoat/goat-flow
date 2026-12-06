@@ -1,6 +1,6 @@
 ---
 category: gruff-cleanup
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-06
 ---
 
 **Scope:** Using the Gruff analyzer - reading its findings before acting on them, capturing clean JSON, working around masker blind spots, and not converting a fix request into threshold tuning. What breaks downstream when code is split or renamed is [refactor-fallout.md](refactor-fallout.md); proving comment fixes satisfy the analyzer is [verification-gruff.md](verification-gruff.md).
@@ -183,7 +183,7 @@ Evidence anchor: `src/hooks/policy-input.mts` (search: `16384`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 13 | **Latest occurrence:** 2026-12-04
+**Incident count:** 15 | **Latest occurrence:** 2026-12-06
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -221,6 +221,10 @@ The same batch put the controller YAML bundle in every temporary project, which 
 - **Recurrence 2026-11-29 (loop labels):** Adding a case label to a status assertion in `test/integration/hook-command-spawn-matrix.test.ts` let Prettier wrap it over four lines, taking the file from exactly 1,000 to 1,003 substantive lines. Naming the case once as `label` (search: `label + handlerDiagnostics(result)`) put the assertion back on one line at 1,000. In `test/unit/review-validate.test.ts`, two `[form, report]` tuples cleared two loop advisories but took the file from 998 to 1,004. Moving its integrity family into `test/unit/review-validate-integrity.test.ts` (search: `selected review integrity relationships`) left 759 lines, enough room to label those loops.
 
 - **Recurrence 2026-12-04 (three owners in one session):** Three fixes each pushed their first-choice owner over the limit: `test/unit/managed-setup-preview.test.ts` reached 1,004 substantive lines, `test/integration/hook-effective-state.test.ts` 1,014, and `src/cli/review-validate-anchors.ts` 1,044. The per-edit Gruff hook flagged each one before verification. The plan-marker cases moved to `test/unit/managed-setup-preview-paths.test.ts` (search: `managed setup plan marker preview`), the stale-capture case to `test/integration/hook-stale-capture-advice.test.ts`, and the conversion check to `src/cli/review-content-conversion.ts` (search: `requireRawComparison`). The two test files kept their staged contents, and the anchors file ended smaller than it started. Measure headroom when choosing the owner, not after the hook reports it.
+
+- **Recurrence 2026-12-06 (setup ownership):** Gruff counted 1,001 substantive lines in `test/contract/command-phrases.test.ts` after two setup checks were added. Splitting two long regular expressions into shorter assertions kept the migration and stale-path requirements covered. The file then had zero Gruff findings, and the focused suites passed all 139 tests. Evidence: `test/contract/command-phrases.test.ts` (search: `verifies migration, routing and approval`; `limits stale recovery path edits`).
+
+**Recurrence 2026-12-06:** Adding both Git failure cases to `test/unit/hook-registrar-surfaces.test.ts` took it to 1,019 substantive lines. The missing-Git case stayed there (search: `reports a failed Git check`). The interrupted-child case moved to `test/integration/setup-install-nongit-hooks.test.ts` (search: `reports an interrupted Git check`), where it also checks the installer’s repair message and the absence of a Stop registration. Gruff then reported zero findings on both suites.
 
 ## Lesson: Check each Gruff-driven comment against the code it describes
 

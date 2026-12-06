@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-09-19
+**Updated:** 2026-12-06 - [ADR-075](ADR-075-attribute-gruff-findings-to-the-current-edit.md) qualifies rule 6 and resolves the unverified Claude ranges in Consequences. Claude Edit and Write can supply ranges for the current edit.
 **Updated:** 2026-10-10 - registration freezes cite ADR-053 and result coverage cites its executable contract; before implementation (2026-09-19) the entry rule was narrowed to Claude's registration because ADR-053 freezes the other providers' registration bytes.
 
 ## Context

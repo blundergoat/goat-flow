@@ -68,17 +68,21 @@ last_reviewed: 2026-11-14
 ## Lesson: Blindly applying critique recommendations without verifying claims
 
 **Status:** active | **Created:** 2026-04-14
+**Incident count:** 2 | **Latest occurrence:** 2026-12-06
 
 **Prevention:**
 1. Before changing any numeric claim in a canonical doc, run the verification command yourself - never trust a critique's count.
 2. The preflight should validate sub-breakdowns, not just totals.
 3. Treat external critique findings as hypotheses, not facts. Verify each one independently before applying.
+4. A verified problem does not verify its proposed fix. Before a note's remedy enters a plan, trace the condition it relies on and every test it names to source.
 
 **What happened:** A critique agent claimed `.goat-flow/architecture.md` (search: `20 build checks`) had the wrong build-check breakdown: "says 7+9, actual code shows 12+4." The agent accepted the claim at face value and changed the doc. A subsequent refactor restructured the checks into `SETUP_CHECKS` and `AGENT_CHECKS`, and the breakdown has moved since: it was 14 setup plus 4 agent when this lesson was written and 16 plus 4 when last measured on 2026-09-05, as checks such as `goat-flow-gitignore` and `hook-version` were added. Never quote that pair from memory or from this entry; recompute it with the command below. Preflight's architecture-count check now validates the total and the sub-breakdown, because an incorrect breakdown with a correct total previously passed every automated gate.
 
 **Root cause:** The first critique agent likely miscounted or read a stale build of the code. The claim was plausible (it got the total right), which made it easy to accept without running the verification command. The same session also changed `code-map.md` correctly for a different issue, creating a false sense that all claims were verified.
 
 **Evidence:** `node --input-type=module -e "const a=await import('./dist/cli/audit/check-goat-flow.js'); const b=await import('./dist/cli/audit/check-agent-setup.js'); console.log('setup:', a.SETUP_CHECKS.length, 'agent:', b.AGENT_CHECKS.length)"` outputs the current setup and agent counts; their sum is the build-check total.
+
+**Recurrence 2026-12-06 (remedy copied after the problem was verified):** While planning hook reply changes from outside feedback notes, the agent checked each reported problem against source and then copied two proposed remedies into the plan unchecked. One rule showed the reply's byte-count line whenever stderr was shortened. `workflow/hooks/hook-launch-runtime.mjs` (search: `isStderrTruncated: isManagedResult`) sets that flag past 4,096 bytes, and the Gruff hook's own stderr report passes that on long replies, so the rule would have kept the line where it cost most. The other named `test/unit/hook-stop-delivery.test.ts` (search: `Output: exact 7 stdout`) as the assertion to update; that test pins `codexStopRecoveryWarning`, a different renderer. A review of the plan against source caught both before any code changed.
 
 ---
 ## Lesson: Structural audit passing hides cold-path content drift (8-critique finding)
