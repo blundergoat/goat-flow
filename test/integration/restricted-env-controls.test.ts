@@ -152,7 +152,8 @@ test("clean restricted consumer journals allowed Node and Git with zero denials"
 });
 
 test("the cleared Git profile reads only validated linked-worktree settings", () => {
-  const fixture = realpathSync(
+  // Git reports config origins by long name. The native form expands a Windows short temp name such as RUNNER~1, so both sides compare alike.
+  const fixture = realpathSync.native(
     mkdtempSync(join(tmpdir(), "goat-git-read-profile-")),
   );
   try {

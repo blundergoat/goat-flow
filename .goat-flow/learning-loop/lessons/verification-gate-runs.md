@@ -1,6 +1,6 @@
 ---
 category: verification-gate-runs
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** Running gates during a change - stopping each edit batch at its declared proof, checking every target after a failed multi-file patch, invoking tools with the repository's own flags, and telling a transient gate failure from a task regression. Adding or trusting a repo-wide gate is [verification-preflight.md](verification-preflight.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -160,3 +160,16 @@ last_reviewed: 2026-12-06
 **What happened:** A skill-trial plan said to stop and ask if a baseline run already showed the target decision, because the edit would then prove nothing. One baseline did. The session was summarised and resumed with an instruction to continue without questions, and the agent made the one-clause edit and ran its candidate trial. That run matched the baseline, so the trial showed no behaviour change. A later re-read of the plan caught it, and the edit went to the human gate as an open decision.
 
 **Root cause:** The agent let the resume instruction override a blocking condition that the plan, not the conversation, had set.
+
+## Lesson: Leave a review's selected files alone between its snapshot and its final validation
+
+**Status:** active | **Created:** 2026-12-07 | **Evidence:** OBSERVED
+**Decision changed:** After `review snapshot`, edit no selected file until `review validate` passes; record a wording fix as a finding and repair it afterwards.
+**Trigger phase:** VERIFY
+**Caught at:** VERIFY
+
+**Prevention:** The snapshot binds the report to the bytes of every selected path. `review validate-draft` fails with `[V5/authority-drift]` when one of them changes, and the review must restart on a fresh snapshot. Finish every edit, rewording included, before the snapshot. A fix noticed during the passes is a finding: record it, validate the report, then repair.
+
+**What happened:** During the second pass of a review I reworded one sentence in a decision record that was among the seven selected paths. Draft validation failed with `selected review bytes, membership, index, or revision changed`. The review restarted on a new snapshot with a new report suffix. Its findings did not change.
+
+**Root cause:** I treated the rewording as too small to matter to the review and fixed it on sight.

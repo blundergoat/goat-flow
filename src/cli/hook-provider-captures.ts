@@ -9,8 +9,8 @@ import type { HookProviderHostEvidence } from "./hook-contracts.js";
 /**
  * SHA256 of the 41 runtime files as captured for the rows whose hooks do not load the scanner, keyed by path relative to workflow/hooks.
  *
- * These values stay as captured. A row must match the current bytes of every file its own hook loads, so changing such a file
- * means recapturing that hook's rows instead of editing a value here. A row captured on different bytes needs its own constant.
+ * These values stay as captured. A row must match every file its own hook loads, apart from the file's version stamp line, so changing
+ * such a file means recapturing that hook's rows instead of editing a value here. A row captured on different bytes needs its own constant.
  */
 const RUNTIME_SHA256_WITH_EARLIER_SCANNER: Readonly<Record<string, string>> = {
   "antigravity-hook-bootstrap.cjs":

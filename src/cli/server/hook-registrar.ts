@@ -25,7 +25,6 @@ import {
   type HookEffectiveState,
   type HookEffectiveStateFacts,
 } from "../hook-contracts.js";
-import { hookScenarioForHookId } from "../hook-verification-contracts.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import {
   currentHookProviderSupportGate,
@@ -55,6 +54,7 @@ import {
   shouldReconcileAgent,
   type ManagedHookInstallationFacts,
 } from "./hook-managed-installation.js";
+import { effectiveStateRepair } from "./hook-repair-advice.js";
 import { hookSupportGateAfterLocalProof } from "./hook-runtime-proof.js";
 import {
   executeHookChange,
@@ -62,8 +62,6 @@ import {
   type HookChangeIntent,
   type HookReplacementConfirmation,
 } from "./hook-operation.js";
-import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
-import { inferQualityScope } from "../prompt/compose-quality-common.js";
 
 const REMOVED_HOOK_TOMBSTONES: HookSpec[] = [
   {
@@ -136,6 +134,7 @@ const HOOK_EFFECTIVE_STATE_LABELS: Record<HookEffectiveStatus, string> = {
   "provider-documented-unsupported": "provider documented unsupported",
   "provider-capture-absent": "provider capture absent",
   "provider-capture-stale": "provider capture stale",
+  "provider-capture-earlier-build": "verified on an earlier build",
   "provider-capture-untrusted": "provider capture untrusted",
   "provider-capture-inconclusive": "provider capture inconclusive",
   "provider-live-unsupported": "provider live unsupported",
@@ -161,6 +160,7 @@ const HOOK_GATE_FACT_OVERRIDES: Record<
   },
   "provider-capture-absent": { providerCapture: "absent" },
   "provider-capture-stale": { providerCapture: "stale" },
+  "provider-capture-earlier-build": { providerCapture: "earlier-supported" },
   "provider-capture-untrusted": { providerCapture: "untrusted" },
   "provider-capture-inconclusive": { providerCapture: "inconclusive" },
   "provider-live-unsupported": { providerCapture: "fresh-unsupported" },
@@ -448,101 +448,6 @@ function providerGateFacts(
   return {
     ...fullyEffectiveFacts,
     ...HOOK_GATE_FACT_OVERRIDES[effectiveSupportGate],
-  };
-}
-
-/** States repaired by regenerating the user's managed config and files. */
-const HOOK_SYNC_REPAIR_STATES = new Set<HookEffectiveStatus>([
-  "not-registered",
-  "installation-stale",
-]);
-/** States repaired by running the user's bounded offline scenarios. */
-const HOOK_VERIFY_REPAIR_STATES = new Set<HookEffectiveStatus>([
-  "not-observed",
-  "result-undelivered",
-  "scenario-unverified",
-]);
-
-/**
- * Explain who can refresh a provider capture the shipped registry marks stale, as shown on the Hooks page and in audit.
- *
- * @param projectPath - selected project root; its `package.json` name marks the goat-flow checkout
- * @returns recapture advice for the goat-flow checkout; upgrade advice for any other project, including one with no `package.json`
- */
-function staleCaptureSummary(projectPath: string): string {
-  // Only the goat-flow checkout holds the registry rows a recapture updates; every other project waits for a goat-flow release.
-  if (inferQualityScope(projectPath) === "framework-self")
-    return "This is the goat-flow checkout: recapture live delivery for this provider event, then update its providerEvidence row in src/cli/server/hooks-registry.ts. workflow/hooks/README.md lists what each capture must record.";
-  return "goat-flow maintainers refresh this provider capture in a goat-flow release; nothing in this project clears the warning. Upgrade goat-flow when a newer release is available.";
-}
-
-/**
- * Explain the next operator-controlled action for the first unmet effective-state link.
- * Provider exclusions stay command-free because project sync cannot repair host delivery.
- */
-function effectiveStateRepair(
-  projectPath: string,
-  agent: AgentProfile,
-  spec: HookSpec,
-  effectiveState: HookEffectiveState,
-  doesProviderExclusionOwnState = false,
-): { command: string | null; summary: string } {
-  const quotedProjectPath = JSON.stringify(resolve(projectPath));
-  // A provider-limited hook needs new delivery evidence, not a local command the user can rerun.
-  if (doesProviderExclusionOwnState && effectiveState.status !== "disabled") {
-    return {
-      command: null,
-      summary:
-        "Provider result delivery must be proven before Goat Flow can register this hook.",
-    };
-  }
-  // A disabled hook is an intentional user choice, so no repair command is offered.
-  if (effectiveState.status === "disabled") {
-    return {
-      command: null,
-      summary:
-        "The hook is intentionally disabled; enable it when this coverage is wanted.",
-    };
-  }
-  // The shipped registry marks this capture stale, so the advice depends on whether this project can refresh it.
-  if (effectiveState.status === "provider-capture-stale") {
-    return { command: null, summary: staleCaptureSummary(projectPath) };
-  }
-  // Other provider evidence gaps require new proof rather than a local project mutation.
-  if (effectiveState.status.startsWith("provider-")) {
-    return {
-      command: null,
-      summary:
-        "Provider evidence must be refreshed before local setup can claim this hook is effective.",
-    };
-  }
-  // Missing or stale managed files can be restored through the canonical sync path.
-  if (HOOK_SYNC_REPAIR_STATES.has(effectiveState.status)) {
-    return {
-      command: `${PINNED_GOAT_FLOW_INVOCATION} hooks sync ${quotedProjectPath}`,
-      summary:
-        "Re-sync the selected project to restore the registry-owned command and current hook files.",
-    };
-  }
-  // Untrusted paths need human inspection before Goat Flow can safely rewrite them.
-  if (effectiveState.status === "runtime-untrusted") {
-    return {
-      command: null,
-      summary:
-        "Inspect the managed config and hook paths, remove symlinks or hard links, then re-sync.",
-    };
-  }
-  // Missing runtime proof has one bounded offline verification command for the user.
-  if (HOOK_VERIFY_REPAIR_STATES.has(effectiveState.status)) {
-    return {
-      command: `${PINNED_GOAT_FLOW_INVOCATION} hooks verify ${quotedProjectPath} --agent ${agent.id} --scenario ${hookScenarioForHookId(spec.id)} --trusted-target`,
-      summary:
-        "After confirming the checkout is trusted, run the explicit configured-command scenarios; normal audit does not execute project hooks.",
-    };
-  }
-  return {
-    command: null,
-    summary: "Every required hook link has current evidence.",
   };
 }
 
@@ -1190,7 +1095,10 @@ class TimingOptOutChange extends PreparedHookChange {
    */
   override apply(): void {
     super.apply();
-    timingState.clearTimingSelections(this.projectPath);
+    // Timing state accepts only the physical root. A project opened through a linked parent folder is still this project.
+    timingState.clearTimingSelections(
+      physicalDirectory(this.projectPath) ?? this.projectPath,
+    );
   }
 }
 

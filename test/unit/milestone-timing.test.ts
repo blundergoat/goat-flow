@@ -9,8 +9,11 @@ import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +21,7 @@ import { dirname, join } from "node:path";
 import { it } from "node:test";
 import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import { runPlansCommand } from "./plans-check.helpers.js";
 
 it("offers timing as a default-off pre-tool hook for Codex and Claude", () => {
   const hook = getHookSpec("milestone-timing");
@@ -145,4 +149,62 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   releaseTimingMilestone(root, "claude", payload.session_id);
   assert.equal(nextReminder(), null);
   assert.equal(readFileSync(milestone, "utf8"), finalized);
+});
+
+/**
+ * macOS temp folders and linked project folders reach a checkout through a link. The CLI must save the selection in the physical checkout.
+ * This case writes a temp checkout and a link to it, then spawns the CLI to select and release.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
+ */
+it("selects and releases a milestone in a checkout reached through a linked parent folder", (t) => {
+  const parent = realpathSync(
+    mkdtempSync(join(tmpdir(), "goat-flow-timing-linked-")),
+  );
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const milestone = join(
+    "checkout",
+    ".goat-flow",
+    "plans",
+    "example",
+    "M01-clock.md",
+  );
+  mkdirSync(dirname(join(parent, "real", milestone)), { recursive: true });
+  writeFileSync(
+    join(parent, "real", milestone),
+    "# M01: Clock\n\n**Status:** in-progress\n**Actual:** _\n",
+  );
+  try {
+    symlinkSync(join(parent, "real"), join(parent, "link"), "dir");
+  } catch (error) {
+    // Windows without Developer Mode refuses the link this case needs; any other failure is a real fault.
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    t.skip("Skipped: host blocks unprivileged symlinks");
+    return;
+  }
+  const savedSelections = join(
+    parent,
+    "real",
+    "checkout",
+    ".goat-flow",
+    "state",
+    "milestone-timing",
+  );
+  const session = ["--agent", "codex", "--session-id", "linked-parent"];
+  const selected = runPlansCommand(
+    "time",
+    "select",
+    join(parent, "link", milestone),
+    ...session,
+  );
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.equal(readdirSync(savedSelections).length, 1);
+  const released = runPlansCommand(
+    "time",
+    "release",
+    join(parent, "link", "checkout"),
+    ...session,
+  );
+  assert.equal(released.status, 0, released.stderr);
+  assert.deepEqual(readdirSync(savedSelections), []);
 });

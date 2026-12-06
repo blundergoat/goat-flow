@@ -816,12 +816,29 @@ function dashboardHookSetupActionsFragment(
      * Use under each row to show the exact broken link and operator-controlled repair.
      *
      * @param hook - hook row to inspect; empty agent state returns no repair rows
-     * @returns ineffective supported rows; unsupported reasons use their separate disclosure
+     * @returns ineffective supported rows; unsupported reasons and earlier-build proof use their own disclosures
      */
     ineffectiveHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
       return this.hookAgents(hook).filter(
         ([, state]: [RunnerId, HookAgentState]) =>
-          state.supported && state.effectiveState.status !== "effective",
+          state.supported &&
+          state.effectiveState.status !== "effective" &&
+          // Proof from an earlier build has nothing to repair, so it is listed apart from the repair rows.
+          state.effectiveState.status !== "provider-capture-earlier-build",
+      );
+    },
+
+    /**
+     * List agent surfaces whose delivery was proven by live capture before the hook files last changed.
+     * Use under each row to say where and when that proof was recorded.
+     *
+     * @param hook - hook row to inspect; empty agent state returns no rows
+     * @returns earlier-build rows, each carrying the hosts, agent version and capture date in its summary
+     */
+    earlierBuildHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
+      return this.hookAgents(hook).filter(
+        ([, state]: [RunnerId, HookAgentState]) =>
+          state.effectiveState.status === "provider-capture-earlier-build",
       );
     },
   };
@@ -887,7 +904,21 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
     },
 
     /**
-     * Count enabled hooks with at least one non-green agent surface.
+     * Count agent surfaces resting on earlier-build proof across all hooks.
+     * Use for the Hooks overview so a low effective count is read beside the surfaces that were proven before the last hook change.
+     *
+     * @returns earlier-build surface count; zero when every proven surface is current or nothing was proven
+     */
+    hooksEarlierBuildSurfaceCount(): number {
+      return this.hooksState.reduce(
+        (total: number, hook: HookState) =>
+          total + Number(this.earlierBuildHookAgents(hook).length),
+        0,
+      );
+    },
+
+    /**
+     * Count enabled hooks with at least one warning or danger agent surface.
      * Use for the Hooks summary and Ineffective filter badge.
      *
      * @returns enabled hooks with warning or danger surfaces; zero also covers no loaded or enabled hooks
@@ -1005,12 +1036,16 @@ function dashboardHookFilterActionsFragment(): DashboardAppFragment {
      * Use so only complete evidence renders green while warnings and danger stay visible.
      *
      * @param state - hook state for one agent; disabled states render muted
-     * @returns CSS class for the hook status pill
+     * @returns CSS class for the hook status pill; earlier-build proof has its own class so it reads as neither disabled nor a warning
      */
     hookAgentStatusClass(state: HookAgentState): string {
       // Complete provider, install, trust, delivery, and scenario evidence is green.
       if (state.effectiveState.severity === "success") {
         return "gf-hook-status-ok";
+      }
+      // Delivery proven on an earlier build shares the neutral severity with disabled, so it is told apart by status.
+      if (state.effectiveState.status === "provider-capture-earlier-build") {
+        return "gf-hook-status-earlier";
       }
       // Disabled coverage is a neutral user choice.
       if (state.effectiveState.severity === "neutral") {

@@ -344,6 +344,7 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,

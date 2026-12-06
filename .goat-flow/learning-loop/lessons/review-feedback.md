@@ -1,6 +1,6 @@
 ---
 category: review-feedback
-last_reviewed: 2026-11-14
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** Weighing human and multi-agent critique - why synthesis is the expensive half, not applying findings before verifying them, and what repeated review rounds still miss. Automated reviewer output is [review-bot-evidence.md](review-bot-evidence.md).
@@ -122,3 +122,16 @@ last_reviewed: 2026-11-14
 **Root cause:** The red-flags catalogue what not to claim without naming the specific excuses that convert "I did not run the proof" into "it is fine", so under deadline, fatigue, a long turn, or a trusted sub-agent report the agent reaches for an excuse the red-flags never named and the claim lands anyway.
 
 ---
+
+## Lesson: A reproduced finding still needs its stakes stated before a fix is built
+
+**Status:** active | **Created:** 2026-12-07 | **Evidence:** OBSERVED
+**Decision changed:** After reproducing another reviewer's finding, say what a user loses and how likely that is, and get the maintainer's call before building the fix.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Reproduction proves the mechanism, not that it matters. Before writing a fix for a forwarded finding, answer three questions in the report: what the affected data holds, what a user loses without it, and what has to go wrong first. A fix that adds a stop or a prompt is a behaviour change for the maintainer to decide, because a user must understand the message to act on it.
+
+**What happened:** Another agent reported that a retried upgrade replaces the install backup when its receipt is unreadable. A reproduction confirmed it. A guard that stopped the upgrade, five tests, a guide sentence and a changelog clause were then built, reviewed and verified. Only when the maintainer asked what the backup held did the report say that it holds the installer's own records and no project content, and that a receipt is lost only through damage. The maintainer rejected the change: nobody would understand the stop or care about the backup. The backup module in `src/cli/local-state-migration.ts` (search: `function earlierAttemptBackup`) was restored unchanged.
+
+**Root cause:** I took "reproduced" to mean "worth fixing", and described the loss as the only copy of the records without saying what the records were for.

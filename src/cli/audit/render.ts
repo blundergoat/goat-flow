@@ -16,6 +16,10 @@ import type {
   DriftReport,
 } from "./types.js";
 import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
+import {
+  hookCoverageCountsText,
+  type HookEffectiveState,
+} from "../hook-contracts.js";
 export { renderAuditSarif } from "./sarif.js";
 
 // === Text renderer ===
@@ -87,12 +91,19 @@ function renderEnforcementMatrix(matrix: AgentEnforcementCapability[]): string {
   return lines.join("\n").trimEnd();
 }
 
-/** Color one effective-hook severity without turning warnings into a success badge. */
-function hookSeverityLabel(
-  severity: "neutral" | "warning" | "danger" | "success",
-): string {
+/**
+ * Color one effective-hook state without turning warnings into a success badge.
+ *
+ * @param effectiveState - state of one hook for one agent
+ * @returns the badge shown before the state label in the terminal report; the two neutral states read differently
+ */
+function hookStateBadge(effectiveState: HookEffectiveState): string {
+  const severity = effectiveState.severity;
   // Complete evidence is the only hook state rendered in green.
   if (severity === "success") return `${GREEN}EFFECTIVE${RESET}`;
+  // Proof from an earlier build is neither a fault nor a user's off switch, so it must not read as DISABLED.
+  if (effectiveState.status === "provider-capture-earlier-build")
+    return `${DIM}EARLIER BUILD${RESET}`;
   // Untrusted or undelivered results are danger states users must not rely on.
   if (severity === "danger") return `${RED}DANGER${RESET}`;
   // Missing or stale links remain visible as warnings rather than implied coverage.
@@ -107,7 +118,7 @@ function renderHookCoverage(hookCoverage: AuditHookCoverageReport): string {
     return `${BOLD}Effective Hook Coverage:${RESET}  ${statusBadge("skipped")}  ${DIM}(${hookCoverage.skipped})${RESET}`;
   }
   const lines = [
-    `${BOLD}Effective Hook Coverage:${RESET}  ${statusBadge(hookCoverage.status)}  ${DIM}(${hookCoverage.summary.requiredIneffective} required surface(s) ineffective; offline status only)${RESET}`,
+    `${BOLD}Effective Hook Coverage:${RESET}  ${statusBadge(hookCoverage.status)}  ${DIM}(${hookCoverageCountsText(hookCoverage.summary)}; offline status only)${RESET}`,
   ];
   // Each registry hook keeps agent evidence separate so shared files never imply shared support.
   for (const hook of hookCoverage.hooks) {
@@ -115,7 +126,7 @@ function renderHookCoverage(hookCoverage: AuditHookCoverageReport): string {
     for (const agentId of hookCoverage.selectedAgents) {
       const agentState = hook.agents[agentId];
       lines.push(
-        `  ${hook.id}/${agentId}: ${hookSeverityLabel(agentState.effectiveState.severity)} ${agentState.effectiveStateLabel}`,
+        `  ${hook.id}/${agentId}: ${hookStateBadge(agentState.effectiveState)} ${agentState.effectiveStateLabel}`,
       );
       // The first broken link carries one non-mutating next action where a command exists.
       if (agentState.effectiveState.status !== "effective") {
@@ -397,7 +408,7 @@ function renderMdHookCoverage(
     return;
   }
   lines.push(
-    `## Effective Hook Coverage: ${mdScopeStatus(hookCoverage.status)} (${hookCoverage.summary.requiredIneffective} required surface(s) ineffective; offline status only)`,
+    `## Effective Hook Coverage: ${mdScopeStatus(hookCoverage.status)} (${hookCoverageCountsText(hookCoverage.summary)}; offline status only)`,
   );
   lines.push("");
   // Every selected agent receives its own status so provider gaps never inherit another runner's evidence.

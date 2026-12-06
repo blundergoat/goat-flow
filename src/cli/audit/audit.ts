@@ -75,8 +75,11 @@ function buildHookCoverageReport(
   const requiredHookSurfaces = selectedHookSurfaces.filter(
     ({ hook, agentState }) => hook.enabled && agentState.supported,
   );
+  // A hook proven on an earlier build is not known to be broken, so it is counted on its own line of the summary, not as ineffective.
   const requiredIneffective = requiredHookSurfaces.filter(
-    ({ agentState }) => agentState.effectiveState.status !== "effective",
+    ({ agentState }) =>
+      agentState.effectiveState.status !== "effective" &&
+      agentState.effectiveState.status !== "provider-capture-earlier-build",
   ).length;
   const hasRequiredDanger = requiredHookSurfaces.some(
     ({ agentState }) => agentState.effectiveState.severity === "danger",
@@ -105,14 +108,19 @@ function buildHookCoverageReport(
       effective: selectedHookSurfaces.filter(
         ({ agentState }) => agentState.effectiveState.severity === "success",
       ).length,
+      verifiedEarlier: selectedHookSurfaces.filter(
+        ({ agentState }) =>
+          agentState.effectiveState.status === "provider-capture-earlier-build",
+      ).length,
       warning: selectedHookSurfaces.filter(
         ({ agentState }) => agentState.effectiveState.severity === "warning",
       ).length,
       danger: selectedHookSurfaces.filter(
         ({ agentState }) => agentState.effectiveState.severity === "danger",
       ).length,
+      // Two states are neutral, so a disabled hook is counted by its status and never together with earlier-build proof.
       disabled: selectedHookSurfaces.filter(
-        ({ agentState }) => agentState.effectiveState.severity === "neutral",
+        ({ agentState }) => agentState.effectiveState.status === "disabled",
       ).length,
     },
     hooks,
@@ -504,6 +512,7 @@ function skippedHookCoverage(ctx: AuditContext): AuditHookCoverageReport {
       requiredSurfaces: 0,
       requiredIneffective: 0,
       effective: 0,
+      verifiedEarlier: 0,
       warning: 0,
       danger: 0,
       disabled: 0,

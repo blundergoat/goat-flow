@@ -183,7 +183,7 @@ Evidence anchor: `src/hooks/policy-input.mts` (search: `16384`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 16 | **Latest occurrence:** 2026-12-06
+**Incident count:** 17 | **Latest occurrence:** 2026-12-06
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -227,6 +227,8 @@ The same batch put the controller YAML bundle in every temporary project, which 
 - **Recurrence 2026-12-06 (grep estimate):** A `grep -cv` count put `test/contract/command-phrases.test.ts` at 995 substantive lines; Gruff counted 1,003 after six were added. Keeping only the one-line pin (search: `Recovery references in files setup owns use`) cleared it. Take the starting count from `gruff-ts analyse`.
 
 **Recurrence 2026-12-06:** Adding both Git failure cases to `test/unit/hook-registrar-surfaces.test.ts` took it to 1,019 substantive lines. The missing-Git case stayed there (search: `reports a failed Git check`). The interrupted-child case moved to `test/integration/setup-install-nongit-hooks.test.ts` (search: `reports an interrupted Git check`), where it also checks the installer’s repair message and the absence of a Stop registration. Gruff then reported zero findings on both suites.
+
+**Recurrence 2026-12-06 (source):** `src/cli/server/hook-registrar.ts` hit 1,042 lines; only whole-repository `gruff-ts analyse` showed it.
 
 ## Lesson: Check each Gruff-driven comment against the code it describes
 

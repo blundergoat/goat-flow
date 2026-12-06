@@ -34,7 +34,7 @@ The packaged timing reminder delivered a selected milestone filename in Codex CL
 
 Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
 
-The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher and policy configuration reader made those captures historical. The Stop scanner also changed. The affected registry entries report `provider-capture-stale`, as do the policy hooks and all Codex CLI entries. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
+The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher and policy configuration reader made those captures historical. The Stop scanner also changed. The affected registry entries report `provider-capture-earlier-build`, shown as "verified on an earlier build", as do the Claude Code, Copilot CLI and Antigravity policy hooks. Both hosts hold a delivered capture for each, so the report names each host, version and date and raises no warning. All Codex CLI entries report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. In the table, `stale` describes the capture, not the reported state. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
 
 | Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
 |---|---|---|---|---|---|
@@ -55,7 +55,7 @@ Copilot and Antigravity hook records name no owner, so the reason text attribute
 
 WSL Codex pre-tool and post-tool used hook trust granted in a separate no-task session. The WSL Codex PostToolUse finding reached the model in a developer message. The WSL Codex Stop rollout records the repair and completion without a separate clean Stop record. The Windows Codex PreToolUse recapture stopped in sandbox setup before either policy probe ran. Codex CLI 0.168.0 delivered PostToolUse and Stop feedback on November 13 with the previous Windows commands. Their replacements did not start.
 
-The [capture records](../../src/cli/hook-provider-captures.ts) retain provider and configuration details, receipt digests and all 41 runtime-file hashes for verified and historical captures. The guard checks each verified capture against the current files its hook loads. Historical hashes stay as captured. The registry stores the reviewed support gate separately from the observations. Audit applicability still requires checking the installed provider version, host, registration and runtime bytes.
+The [capture records](../../src/cli/hook-provider-captures.ts) retain provider and configuration details, receipt digests and all 41 runtime-file hashes for verified and historical captures. The guard checks each verified capture against the current files its hook loads. A file that differs only in its `// goat-flow-hook-version:` line still matches, so a release bump alone leaves a capture current. Historical hashes stay as captured. The registry stores the reviewed support gate separately from the observations. Audit applicability still requires checking the installed provider version, host, registration and runtime bytes.
 
 ### Linux/macOS compatibility and live delivery
 

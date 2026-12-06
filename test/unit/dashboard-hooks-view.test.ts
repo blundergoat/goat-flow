@@ -54,6 +54,27 @@ describe("dashboard Hooks view", () => {
     assert.match(appSource, /state\.effectiveState\.severity === "success"/u);
   });
 
+  // Proof from an earlier build has nothing to repair, so it gets its own row, pill, count and legend entry.
+  it("shows earlier-build proof apart from repairs and disabled hooks", () => {
+    const html = readFileSync(HOOKS_VIEW_PATH, "utf-8");
+    const appSource = readFileSync(HOOKS_APP_FRAGMENT_PATH, "utf-8");
+    const repairRows =
+      /ineffectiveHookAgents\(hook: HookState\)[\s\S]*?\n {4}\},/u.exec(
+        appSource,
+      )?.[0] ?? "";
+
+    assert.match(html, /aria-label="Hooks verified on an earlier build"/u);
+    assert.match(html, /earlierBuildHookAgents\(hook\)\.length > 0/u);
+    assert.match(html, />Verified on an earlier build</u);
+    assert.match(html, /gf-hooks-swatch is-earlier/u);
+    assert.match(
+      repairRows,
+      /status !== "provider-capture-earlier-build"/u,
+      "an earlier-build surface is still listed as a repair",
+    );
+    assert.match(appSource, /return "gf-hook-status-earlier";/u);
+  });
+
   it("keeps current provider exclusions paired with reasons", () => {
     const providerExclusions = listHookSpecs().flatMap((hook) =>
       Object.entries(hook.unsupportedAgents ?? {}).map(

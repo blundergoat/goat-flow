@@ -32,6 +32,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Milestone totals include recorded minutes when some work went untimed. A retrospective figure survives resume and finalize. Pause for human input, unrelated work or passive waits expected to exceed about five minutes. Handoffs compare budget with actual time.
 - Suggested fix commands pin the running release as `npx @blundergoat/goat-flow@<version>`. A dry-run reports `ready` for pending safe writes and `pass` when only generated files need rebuilding. `feedback-loop-active` lists all failures in one run.
 - Large reviews continue in chunks above 20 files or 3,000 changed lines. Conflicting repairs for a proven blocker keep its severity and require a decision. Reviews use the selected Git sides and redact external replies before writing them. Claude Code skips the refuter when a safe reply channel is unavailable.
+- Hooks whose delivery was captured live on Windows and WSL before a later hook change report `verified on an earlier build`, with each host, agent version and date, in place of the stale-capture warning. `audit` stops counting them as ineffective and adds a `verifiedEarlier` count to `hookCoverage.summary`. Codex hooks keep the warning.
+- A live hook capture stays current across a release that changes only the version stamp in the hook files, so a version bump alone no longer makes delivery evidence stale.
 - `/goat-debug` reports a regression test’s failing and passing runs, or says which is missing. Requests to verify an already-applied fix go to QA. Plan progress notes get a short prose check and redaction. Their timing line appears only when a receipt covers the work.
 
 ### Removed

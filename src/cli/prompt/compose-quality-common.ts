@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { pinnedGoatFlowCommand } from "../advised-command.js";
 import type { AgentId, SharedFacts } from "../types.js";
 import type { AuditConcernKey, AuditReport } from "../audit/types.js";
+import { hookCoverageCountsText } from "../hook-contracts.js";
 import type { QualityHistoryEntry } from "../quality/history.js";
 import type { QualityMode, SavedQualityFinding } from "../quality/schema.js";
 import {
@@ -261,7 +262,7 @@ function appendHookCoverageSummary(lines: string[], report: AuditReport): void {
       : "no agent surface selected";
   lines.push("");
   lines.push(
-    `- **Effective Hook Coverage**: ${hookCoverage.status.toUpperCase()} (${hookCoverage.summary.requiredIneffective} required surface(s) ineffective; offline status only; ${coveredAgents})`,
+    `- **Effective Hook Coverage**: ${hookCoverage.status.toUpperCase()} (${hookCoverageCountsText(hookCoverage.summary)}; offline status only; ${coveredAgents})`,
   );
   // Each selected agent keeps its own row because a shared hook file never proves shared provider support.
   for (const hook of hookCoverage.hooks) {

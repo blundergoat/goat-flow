@@ -323,10 +323,10 @@ describe("effective hook state", () => {
       adapterVersion: "1",
       launcherDeadlineMs: 25_000,
     });
-    // Hooks shows a stale capture for Claude until delivery is recorded on the updated runtime.
+    // Hooks shows Claude as verified on an earlier build until delivery is recorded on the updated runtime.
     assert.equal(
       claudeProviderEvidence?.effectiveSupportGate,
-      "provider-capture-stale",
+      "provider-capture-earlier-build",
     );
     // Missing Antigravity evidence likewise fails the undelivered-result contract.
     assert.equal(
@@ -419,24 +419,6 @@ describe("effective hook state", () => {
       denyHookState.evidenceIdentity,
       "hook-provider-adapter.v1:claude:pre-tool",
     );
-  });
-
-  // The shipped registry sets the stale-capture state, so the page must not imply the project can clear it.
-  it("says goat-flow refreshes stale provider evidence in a release", () => {
-    const projectPath = createClaudeProject();
-    syncHookStates(projectPath);
-    recordCanonicalManagedHookBaseline(projectPath, [
-      ".goat-flow/hooks/deny-dangerous.mjs",
-    ]);
-    const denyHookState = claudeHookState(projectPath, "deny-dangerous");
-
-    assert.deepEqual(denyHookState.effectiveState, {
-      status: "provider-capture-stale",
-      severity: "warning",
-    });
-    assert.equal(denyHookState.repairCommand, null);
-    assert.match(denyHookState.repairSummary, /goat-flow release/u);
-    assert.match(denyHookState.repairSummary, /nothing in this project/iu);
   });
 
   /**
@@ -788,21 +770,21 @@ describe("effective hook state", () => {
 
   // Audit users must see advisory-only gaps without audit editing their setup or turning the aggregate red.
   it("renders warning-only audit coverage across JSON, text, and Markdown", () => {
-    const projectPath = createClaudeProject();
+    const projectPath = createCodexProject();
     syncHookStates(projectPath);
-    const settingsPath = join(projectPath, ".claude", "settings.json");
+    const settingsPath = join(projectPath, ".codex", "hooks.json");
     const settingsBeforeAudit = readFileSync(settingsPath, "utf-8");
 
     const auditReport = runAudit(createFS(projectPath), projectPath, {
-      agentFilter: "claude",
+      agentFilter: "codex",
       harness: false,
       denyMechanismEvidenceLevel: "present-only",
     });
-    const directDenyState = claudeHookState(projectPath, "deny-dangerous");
+    const directDenyState = codexHookState(projectPath, "deny-dangerous");
     const auditDenyState = requiredHook(
       auditReport.hookCoverage.hooks,
       "deny-dangerous",
-    ).agents.claude;
+    ).agents.codex;
     const jsonReport = JSON.parse(renderAuditJson(auditReport)) as {
       hookCoverage: typeof auditReport.hookCoverage;
     };
@@ -817,9 +799,10 @@ describe("effective hook state", () => {
     assert.deepEqual(jsonReport.hookCoverage, auditReport.hookCoverage);
     assert.match(terminalCoverageLine ?? "", /WARNING/u);
     assert.match(markdownReport, /## Effective Hook Coverage: WARNING/u);
-    assert.match(terminalReport, /deny-dangerous\/claude:/u);
-    // After syncing a Claude project, audit can still report stale delivery evidence. There is no local repair command for this warning.
+    assert.match(terminalReport, /deny-dangerous\/codex:/u);
+    // After syncing a Codex project, audit still reports stale delivery evidence. There is no local repair command for this warning.
     assert.match(terminalReport, /provider capture stale/u);
+    assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 0);
     assert.equal(auditDenyState.repairCommand, null);
     assert.equal(readFileSync(settingsPath, "utf-8"), settingsBeforeAudit);
   });
@@ -932,10 +915,10 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["blocked", "blocked", "allowed"],
     );
-    // Passing the local deny scenarios leaves the warning in place until Claude delivery is reviewed on the current runtime.
+    // Passing the local deny scenarios leaves the earlier-build state in place until Claude delivery is reviewed on the current runtime.
     assert.deepEqual(
       claudeHookState(projectPath, "deny-dangerous").effectiveState,
-      { status: "provider-capture-stale", severity: "warning" },
+      { status: "provider-capture-earlier-build", severity: "neutral" },
     );
   });
 

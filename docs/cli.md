@@ -950,7 +950,7 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The registry reports `provider-capture-stale` for Claude Code PostToolUse and Stop, Copilot CLI PostToolUse, the policy hooks, and all Codex CLI entries. Their delivery evidence needs fresh captures of the current runtime. Earlier observations are recorded in the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+The registry reports `provider-capture-earlier-build`, shown as "verified on an earlier build", for nine entries: the Claude Code policy, PostToolUse and Stop hooks, the Copilot CLI policy and PostToolUse hooks, and the Antigravity policy hooks. Live captures on both Windows and WSL recorded each result reaching the agent before goat-flow's hook files last changed. The state lists each host, agent version and capture date, asks for no action in your project, and is counted apart from ineffective surfaces in `audit`. All Codex CLI entries report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. Reporting any of these hooks as effective still needs fresh captures of the current runtime. Earlier observations are recorded in the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
 The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 

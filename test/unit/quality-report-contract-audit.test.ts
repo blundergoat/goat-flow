@@ -91,6 +91,7 @@ function makeIneffectiveHookCoverage(
       requiredSurfaces: 1,
       requiredIneffective: 1,
       effective: 0,
+      verifiedEarlier: 0,
       warning: severity === "warning" ? 1 : 0,
       danger: severity === "danger" ? 1 : 0,
       disabled: 0,
@@ -328,6 +329,7 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -422,6 +424,7 @@ describe("quality report contract: audit evidence", () => {
         requiredSurfaces: 4,
         requiredIneffective: 0,
         effective: 4,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -449,6 +452,7 @@ describe("quality report contract: audit evidence", () => {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -462,6 +466,57 @@ describe("quality report contract: audit evidence", () => {
     assert.ok(
       nonePrompt.includes("no agent surface selected"),
       "a coverage row covering nothing does not say so",
+    );
+  });
+
+  // The quality prompt carries the audit headline, so earlier-build proof must read there as it does in audit output.
+  it("says how many hook surfaces rest on earlier-build proof", () => {
+    const proven = makePassingAuditWithHookGap();
+    proven.hookCoverage = {
+      status: "pass",
+      selectedAgents: ["claude"],
+      summary: {
+        selectedSurfaces: 2,
+        requiredSurfaces: 2,
+        requiredIneffective: 0,
+        effective: 0,
+        verifiedEarlier: 2,
+        warning: 0,
+        danger: 0,
+        disabled: 0,
+      },
+      hooks: [],
+    };
+    const provenPrompt = composeQuality({
+      ...makeInput("process"),
+      auditReport: proven,
+    }).prompt;
+    assert.ok(
+      provenPrompt.includes(
+        "PASS (0 required surface(s) ineffective; 2 verified on an earlier build; offline status only; agents covered: claude)",
+      ),
+      "the coverage row does not say how many surfaces rest on earlier-build proof",
+    );
+
+    // A report saved before the count existed has no such field and keeps the headline it was saved with.
+    const saved = makePassingAuditWithHookGap();
+    const savedSummary: Record<string, number> = {
+      ...proven.hookCoverage.summary,
+    };
+    delete savedSummary.verifiedEarlier;
+    saved.hookCoverage = {
+      ...proven.hookCoverage,
+      summary: savedSummary as typeof proven.hookCoverage.summary,
+    };
+    const savedPrompt = composeQuality({
+      ...makeInput("process"),
+      auditReport: saved,
+    }).prompt;
+    assert.ok(
+      savedPrompt.includes(
+        "PASS (0 required surface(s) ineffective; offline status only; agents covered: claude)",
+      ),
+      "a report without the count does not keep its earlier headline",
     );
   });
 

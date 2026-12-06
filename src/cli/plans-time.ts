@@ -13,6 +13,7 @@ import {
   lstatSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -986,6 +987,22 @@ function renderPlanTimeResult(
 }
 
 /**
+ * Give timing state the checkout's physical root: the form the hooks see, and the only form the state module accepts.
+ * A checkout reached through a linked parent folder, such as a macOS temp folder, is still the same checkout.
+ *
+ * @param checkoutRoot - checkout root as typed, or as derived from the milestone path
+ * @returns the root with every link resolved; a root that cannot be resolved is returned unchanged for the state module to judge
+ */
+function physicalCheckoutRoot(checkoutRoot: string): string {
+  try {
+    return realpathSync(checkoutRoot);
+  } catch {
+    // A missing root stays as typed: the state module treats a release with nothing saved as harmless and reports any other fault.
+    return checkoutRoot;
+  }
+}
+
+/**
  * Bind an agent session to the milestone it is timing, or release it, for the opt-in timing reminder.
  * Neither action touches the milestone's receipt or its clock.
  *
@@ -1009,16 +1026,18 @@ function handleTimingSelection(
   // Select remembers which milestone this session is working on.
   if (action === "select") {
     const target = resolvePlanFileContext(options.projectPath);
+    const checkoutRoot = physicalCheckoutRoot(target.projectRoot);
     timingBindings.selectTimingMilestone(
-      target.projectRoot,
+      checkoutRoot,
       provider,
       session,
-      target.milestonePath,
+      // The milestone keeps its place under the physical root, so the state module still inspects each folder on the way to it.
+      join(checkoutRoot, relative(target.projectRoot, target.milestonePath)),
     );
   } else {
     // Release forgets it, for example when the owner moves the session on to unrelated work.
     timingBindings.releaseTimingMilestone(
-      options.projectPath,
+      physicalCheckoutRoot(options.projectPath),
       provider,
       session,
     );

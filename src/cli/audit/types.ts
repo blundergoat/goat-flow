@@ -96,8 +96,11 @@ export interface AuditHookCoverageReport {
   summary: {
     selectedSurfaces: number;
     requiredSurfaces: number;
+    /** Required surfaces that are neither effective nor proven on an earlier build. */
     requiredIneffective: number;
     effective: number;
+    /** Surfaces whose delivery was proven by live capture before the hook files last changed; counted apart from `disabled`. */
+    verifiedEarlier: number;
     warning: number;
     danger: number;
     disabled: number;

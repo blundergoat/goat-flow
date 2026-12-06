@@ -1,6 +1,6 @@
 ---
 category: hook-support-evidence
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** What a hook run proves about a provider - separating payload extraction, local availability, result delivery and model visibility before choosing a support label, keeping manual matrices clear of the live guard that inspects them, and the command shape a provider can execute. Test coverage strategy for hook changes is [hook-testing.md](hook-testing.md); driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -169,7 +169,7 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
 
-**Prevention:** A verified host capture must match the current bytes of every runtime file its hook loads. Find the affected rows through `src/cli/server/hooks-registry.ts` (search: `scriptFiles`) before editing. Shared launcher and provider adapter changes reach every hook that loads them. If recapture is deferred and the maintainer approves recording the gap, move the original receipt to `historicalCapture` with its hashes intact, mark the row `incomplete`, and set the affected registry entries to `provider-capture-stale`. Align the docs and run the capture test and preflight. Fresh reviewed captures are required to restore the current delivery claim.
+**Prevention:** A verified host capture must match every runtime file its hook loads, apart from the version stamp line a release rewrites. Any other edit to a pinned file forces a recapture, including comment and naming cleanup. Find the affected rows through `src/cli/server/hooks-registry.ts` (search: `scriptFiles`) before editing. Shared launcher and provider adapter changes reach every hook that loads them. If recapture is deferred and the maintainer approves recording the gap, move the original receipt to `historicalCapture` with its hashes intact, mark the row `incomplete`, and set the affected registry entries to `provider-capture-stale`. Align the docs and run the capture test and preflight. Fresh reviewed captures are required to restore the current delivery claim.
 
 **What happened:** A post-turn repair planned its owning tests, generation and replay proof, but not the capture pins. Its focused suites passed, then the fast suite failed `retains runtime hashes for all required host captures` because 5 of the 41 pinned files changed, invalidating all 18 verified Windows and WSL captures. Preflight failed on the same test.
 
@@ -179,7 +179,7 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 
 **Recurrence 2026-11-30:** Reapplying the Gruff fixes made six Windows and WSL captures stale again. The maintainer approved retaining the fixes and recording the captures as historical. The original receipts preserved the observed Gruff and Stop delivery, and the registry reported the current evidence gap. Preflight passed all 76 checks after the capture metadata, test and docs agreed. Evidence: `src/cli/hook-provider-captures.ts` (search: `caseId: "C2"`) and `test/integration/hook-provider-captures.test.ts` (search: `retains historical delivery receipts for stale provider captures`).
 
-**Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
+**Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes, after setting each file's version stamp to the release the row recorded. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
 
 ---
 
@@ -220,3 +220,16 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 **Recurrence 2026-11-18:** A Windows Antigravity preflight passed its file checks while the pinned readiness recorder still opened a historical packet and named a historical receipt. The later offline check caught that before refresh. The replacement preflight invoked the recorder with the exact packet and a fresh destination before requesting approval.
 
 **Related contract:** `.goat-flow/learning-loop/lessons/hook-support-evidence.md` (search: "Check live-capture hash pins before planning a hook runtime change") covers pins at planning time.
+
+## Lesson: Read the architecture's rule for a support gate before planning how it is chosen
+
+**Status:** active | **Created:** 2026-12-06 | **Evidence:** OBSERVED
+**Decision changed:** Before a plan says how a hook support gate gets its value, read the architecture sentence that owns the gate and plan within it.
+**Trigger phase:** SCOPE
+**Caught at:** ACT
+
+**Prevention:** `.goat-flow/architecture.md` (search: `never derives or advances`) says the registry never derives or advances `effectiveSupportGate` at run time. A reviewer sets each gate by hand, and a test holds the gate to its capture rows. Plan a new gate value the same way: change the reviewed value in `src/cli/server/hooks-registry.ts`, then add a test that fails when the value and the rows disagree. Read that sentence while writing the plan, not while editing the file.
+
+**What happened:** A plan for a new neutral hook state had the registrar compute the state from the capture rows each time it ran. The plan's tasks, estimate and proof were written around that design. The architecture rule surfaced only when the registry was opened for editing. The work switched to nine hand-set gates and a helper the test uses to compare each gate with its receipts: `src/cli/server/hooks-registry.ts` (search: `export function earlierBuildDelivery`) and `test/integration/hook-provider-captures.test.ts` (search: `the reviewed gate must match its receipts`). The task line was amended and no code had to be discarded, but the plan was approved on a design it could not ship.
+
+**Root cause:** I planned from the registrar's code path and the capture rows, and did not open the architecture section for the field the plan changed.

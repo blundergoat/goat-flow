@@ -211,6 +211,10 @@
         <strong x-text="hooksEffectiveSurfaceCount()"></strong>
       </div>
       <div class="gf-hooks-stat">
+        <span class="gf-hooks-stat-label">Verified on an earlier build</span>
+        <strong x-text="hooksEarlierBuildSurfaceCount()"></strong>
+      </div>
+      <div class="gf-hooks-stat">
         <span class="gf-hooks-stat-label">Ineffective hooks</span>
         <strong
           :class="hooksIneffectiveCount() > 0 ? 'is-warning' : 'is-success'"
@@ -431,6 +435,28 @@
                 </div>
 
                 <div
+                  x-show="earlierBuildHookAgents(hook).length > 0"
+                  class="gf-hook-unsupported"
+                  aria-label="Hooks verified on an earlier build"
+                >
+                  <template
+                    x-for="[agentId, state] in earlierBuildHookAgents(hook)"
+                    :key="hook.id + '-earlier-' + agentId"
+                  >
+                    <div class="gf-hook-unsupported-item">
+                      <span
+                        class="gf-hook-unsupported-agent"
+                        x-text="agentId + ': ' + state.effectiveStateLabel"
+                      ></span>
+                      <span
+                        class="gf-hook-unsupported-reason"
+                        x-text="state.repairSummary"
+                      ></span>
+                    </div>
+                  </template>
+                </div>
+
+                <div
                   x-show="unsupportedHookAgents(hook).length > 0"
                   class="gf-hook-unsupported"
                   aria-label="Unsupported hook agents"
@@ -502,6 +528,10 @@
       <span>
         <span class="gf-hooks-swatch is-drift" aria-hidden="true"></span>
         enabled but ineffective or unverified
+      </span>
+      <span>
+        <span class="gf-hooks-swatch is-earlier" aria-hidden="true"></span>
+        verified on an earlier build
       </span>
       <span>
         <span class="gf-hooks-swatch is-available" aria-hidden="true"></span>

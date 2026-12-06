@@ -154,6 +154,7 @@ src/cli/                         = Node CLI, audit engine, dashboard server, pro
 │   ├── agent-hook-writer.ts     = reads and writes per-agent hook config entries
 │   ├── hook-managed-installation.ts = syncs managed files and verifies trust and release bytes
 │   ├── hook-runtime-proof.ts    = promotes hook status from current local verification evidence
+│   ├── hook-repair-advice.ts    = repair command or reason shown for each hook state that is not effective
 │   ├── hook-registrar.ts        = coordinates registry state, files, configs, and support gates
 │   ├── hook-scan-paths.ts       = resolves physical directories and Git roots for post-turn hook registration
 │   └── hook-operation.ts        = validates, applies, and verifies complete hook changes under path claims
