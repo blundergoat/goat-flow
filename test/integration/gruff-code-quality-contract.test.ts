@@ -760,6 +760,11 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
 
   it("prunes only expired Gruff health markers on a new verified exchange", () => {
     const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    /**
+     * Run the migrated hook for one session's edit with a minimal PATH.
+     * @param session - session ID, so each call can leave its own health marker
+     * @returns the decoded hook result for that edit
+     */
     const verify = (session: string) =>
       readMigratedGruffResult(
         runMigratedHook(root, sampleGruffEditPayload(session), "/usr/bin:/bin"),

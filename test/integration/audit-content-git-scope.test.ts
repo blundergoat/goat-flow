@@ -19,13 +19,13 @@ import { createFS } from "../../src/cli/facts/fs.js";
 
 const pointer = "`src/current.ts` (search: `retiredSymbol`).\n";
 
-/** Create parent directories and write one controlled file in the disposable checkout. */
+/** Creates parent directories and writes one controlled file in the disposable checkout. */
 function writeFixtureFile(root: string, path: string, text: string) {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), text);
 }
 
-/** Return the sorted paths with stale anchors from the public audit of this target. */
+/** Return the paths with stale anchors from the public audit of this target, sorted so comparisons stay deterministic. */
 function stalePaths(root: string): string[] {
   const { content } = runAudit(createFS(root), root, {
     agentFilter: null,
@@ -38,12 +38,13 @@ function stalePaths(root: string): string[] {
     .sort();
 }
 
-// One work tree exercises ignore rules, nested boundaries, and direct audits of its subfolders.
+// One disposable work tree writes ignore rules and nested boundaries, then audits the root and its subfolders directly.
+// A root audit must scan only visible Markdown, while other targets keep their ordinary walk.
 it("scans visible Markdown at a work-tree root and preserves ordinary walks for other targets", (t) => {
   const fixtureDir = mkdtempSync(join(tmpdir(), "goat-content-scope-"));
   t.after(() => rmSync(fixtureDir, { recursive: true, force: true }));
   const root = join(fixtureDir, "repo");
-  // These index mutations prepare only the disposable fixture.
+  // Spawns Git against the disposable fixture, so its index mutations never touch this checkout.
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
   execFileSync("git", ["init", "-q", root]);
@@ -119,6 +120,7 @@ it("scans visible Markdown at a work-tree root and preserves ordinary walks for 
   assert.deepEqual(stalePaths(join(fixtureDir, "standalone")), ["note.md"]);
 });
 
+// A case-insensitive checkout writes and tracks a guide, ignores `docs/*.md`, then renames the guide by case only.
 it("keeps a case-renamed tracked guide visible when Git ignores case", (t) => {
   const root = mkdtempSync(join(tmpdir(), "goat-content-case-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -151,6 +153,7 @@ it("keeps tracked Markdown beside an empty nested Git marker", (t) => {
   assert.deepEqual(stalePaths(root), ["docs/guide.md"]);
 });
 
+// A spy on spawnSync counts Git inventory reads: an ordinary audit starts none, and a content audit starts exactly one.
 it("reads the Git inventory once for content and skips it for an ordinary audit", (t) => {
   const root = mkdtempSync(join(tmpdir(), "goat-content-opt-in-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

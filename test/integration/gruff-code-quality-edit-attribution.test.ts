@@ -132,7 +132,8 @@ describe("attributing each Claude edit to the symbol Gruff selected", () => {
     );
   });
 
-  // Both files exceed their own cap before their warnings and retained findings compete for envelope space.
+  // The fixture writes two edited files that both exceed their own cap before warnings and retained findings compete for envelope space.
+  // The summary must count every omission, including warnings cut after the per-file cap.
   it("counts cap omissions across files, including warnings cut after the per-file cap", () => {
     const finding = v2GruffFinding("size.file-length", "file", 1, 1);
     const root = makeEditedGruffContractProject(
@@ -190,7 +191,7 @@ describe("attributing each Claude edit to the symbol Gruff selected", () => {
 });
 
 describe("the edited lines in a Claude tool response", () => {
-  // Repeated text on either side of an unchanged line distinguishes patch attribution from a text search.
+  // The fixture writes repeated text on either side of an unchanged line, which distinguishes patch attribution from a text search.
   it("distinguishes replacements, creations, deletion-only edits and ambiguous Git fallbacks", () => {
     const root = makeEditedGruffContractProject(
       FINDING_GRUFF_CONTRACT_ENVELOPE,

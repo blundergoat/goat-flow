@@ -513,7 +513,7 @@ function hasValidFindingIdSuffix(
 }
 
 /**
- * Keep a saved finding's location usable as a citation. Only the optional summary slug comes from prose.
+ * Keep a saved finding's location stable, so a new report can cite the same finding. Only the optional summary slug comes from prose.
  *
  * @param finding - prior finding with a stored ID from the quality report
  * @returns the type, file, line and duplicate number unchanged for a built ID, with prior scores scrubbed

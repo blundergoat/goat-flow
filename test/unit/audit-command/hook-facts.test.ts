@@ -66,7 +66,11 @@ function extractPackagedDenyHookFacts({
 /** Check each command independently so an unrelated rule cannot fill a gap. */
 function assertDangerousRules(
   facts: ReturnType<typeof extractHookFacts>,
-  missing?: "denyBlocksRmRf" | "denyBlocksGitPush" | "denyBlocksChmod",
+  missing?:
+    | "denyBlocksRmRf"
+    | "denyBlocksGitPush"
+    | "denyBlocksChmod"
+    | "denyBlocksPipeToShell",
 ): void {
   assert.equal(
     facts.denyBlocksRmRf,
@@ -82,6 +86,11 @@ function assertDangerousRules(
     facts.denyBlocksChmod,
     missing !== "denyBlocksChmod",
     "world-writable chmod",
+  );
+  assert.equal(
+    facts.denyBlocksPipeToShell,
+    missing !== "denyBlocksPipeToShell",
+    "pipe to shell",
   );
 }
 
@@ -101,6 +110,12 @@ describe("hook fact extraction", () => {
       fact: "denyBlocksChmod",
       file: "deny-dangerous/patterns-shell.mjs",
       calls: /chmodWorldWritable\.test\(c\.normalized\)/gu,
+    },
+    {
+      fact: "denyBlocksPipeToShell",
+      file: "deny-dangerous/patterns-shell.mjs",
+      calls:
+        /checkPipelineShellConsumers\(context\.trimmed, context\.depth, context\.inlineCommandHost\)/gu,
     },
   ] as const;
 
@@ -127,6 +142,7 @@ describe("hook fact extraction", () => {
       "git-command",
       /gitWriteBlockReason\(inspection\.context\)/u,
     ],
+    ["denyBlocksPipeToShell", "patterns-shell", /deny\(consumer\)/u],
   ] as const) {
     it(`clears ${fact} when its handler is no longer dispatched`, () => {
       const facts = extractPackagedDenyHookFacts({
@@ -147,13 +163,14 @@ describe("hook fact extraction", () => {
     assertDangerousRules(facts);
   });
 
-  it("recognises all three dangerous command rules in the packaged runtime", () => {
+  it("recognises the dangerous command and pipe-to-shell rules in the packaged runtime", () => {
     const facts = extractPackagedDenyHookFacts();
     assertDangerousRules(facts);
   });
 
   it("retains the text checks for shell deny hooks", () => {
-    const shell = "# legacy deny patterns: rm -rf, git push, chmod 777";
+    const shell =
+      "# legacy deny patterns: rm -rf, git push, chmod 777, curl | sh";
     const fs = stubFS({
       exists: (path) => path.endsWith(".sh"),
       readFile: (path) => (path.endsWith(".sh") ? shell : null),

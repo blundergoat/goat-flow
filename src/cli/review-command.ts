@@ -36,6 +36,7 @@ function renderLedgerValidationResult(
 
 /**
  * Produce canonical source metadata for the operator to retain throughout the review.
+ * The output is deterministic for one source state: canonical JSON, or only its authority fingerprint when the caller asks for that.
  *
  * @throws CLIError when the request or selected source cannot be captured without ambiguity
  */

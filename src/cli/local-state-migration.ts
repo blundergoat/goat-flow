@@ -217,7 +217,8 @@ function readBackupRecord(project: string, path: string): BackupRecord | null {
 
 /**
  * Stage the install records together with their source and release.
- * Side effects: creates a private directory, copies the records into it and renames it to the pending path.
+ * Side effects: creates a private directory, copies the records into it, writes their identifying record.json and renames the directory to the
+ * pending path.
  */
 function stageInstallBackup(project: string, record: BackupRecord): void {
   const state = join(project, STATE_DIRECTORY);

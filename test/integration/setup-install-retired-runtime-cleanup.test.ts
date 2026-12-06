@@ -674,6 +674,10 @@ describe("retired files recorded by an older release", () => {
     stageLegacyInstallBackup(project, "1.15.0");
     writeFileSync(file, current);
 
+    /**
+     * Run the same Claude install for the blocked attempt and each retry.
+     * @returns the installer process result with `--force-managed`
+     */
     const install = () =>
       runCliInstaller(project, "--agent", "claude", "--force-managed");
     const blocked = install();

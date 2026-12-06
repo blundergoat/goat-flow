@@ -45,6 +45,11 @@ function focusedQualityModePrompt(
   const agent = profile?.id;
   const quotedProjectPath = shellSingleQuote(projectPath);
   const gitStatusCommand = `git -C ${quotedProjectPath} status --short --untracked-files=all`;
+  /**
+   * Spell one skill the way the selected agent invokes it.
+   * @param name - bare skill name, such as goat-review
+   * @returns `$name` for dollar-style agents, otherwise `/name`
+   */
   const skillInvocation = (name: string) =>
     formatSkillInvocation(profile, name);
   // Process reviewers need controlling-workspace commands and framework-wide evidence.

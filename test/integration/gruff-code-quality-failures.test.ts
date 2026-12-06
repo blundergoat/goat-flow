@@ -103,6 +103,8 @@ it("identifies a missing hook command and tells the caller to upgrade Gruff", ()
   );
 });
 
+// The fixture writes 20 findings and two Python config roots, so the capped batch reply cuts the second root's setup failure.
+// A later edit to that root must still explain its setup failure in full.
 it("explains a setup failure in full when an earlier reply omitted it at the finding cap", () => {
   const finding = v2GruffFinding("quality.rule", "file", 1, 1);
   const root = makeEditedGruffContractProject(
@@ -207,7 +209,7 @@ it("delivers the retry command to Claude for a long fatal diagnostic", () => {
   );
 });
 
-// Each failure fits alone. Their combined JSON must survive the launcher before Claude can show a retry.
+// The fixture writes 20 edited files whose failures each fit alone. Their combined JSON must survive the launcher before Claude can show a retry.
 it("delivers a batch of long analyzer failures with its coverage and retry command", () => {
   const root = makeEditedGruffContractProject(
     v2GruffEnvelope({
@@ -269,7 +271,7 @@ it("places the reason for partial coverage before twenty findings from an earlie
   assert.equal(reply.summary?.envelopeOmittedFindings, 1);
 });
 
-// Two languages share a config root and session. Only a repeated repair may be shortened.
+// The fixture writes Python and PHP files under one config root and session. Only a repeated repair may be shortened.
 it("explains missing config once per session and keeps incomplete coverage on repeats", () => {
   const root = makeEditedGruffContractProject(v2GruffEnvelope());
   writeFileSync(join(root, "src/unchecked.py"), "value = 1\n");
@@ -363,7 +365,7 @@ it(
   },
 );
 
-// Two config roots share a session, and an unrelated health marker shares their events directory.
+// The fixture writes two config roots that share a session, plus an unrelated health marker in their events directory.
 it("scopes setup notices to the config root and failure code, and prunes only old setup markers", () => {
   const root = makeRoot();
   const events = join(root, ".goat-flow/logs/events");
@@ -386,12 +388,14 @@ it("scopes setup notices to the config root and failure code, and prunes only ol
     assert.match(
       evaluate(root, event).findings[0].message,
       /Add \.gruff-ts\.yaml/u,
+      dir,
     );
     writeFileSync(join(root, dir, ".gruff-ts.yaml"), "rules: {}\n");
     assert.match(
       evaluate(root, event, { GRUFF_TS_BIN: join(root, "absent") }).findings[0]
         .message,
       /GRUFF_TS_BIN/u,
+      dir,
     );
   }
   assert.equal(existsSync(stale), false);

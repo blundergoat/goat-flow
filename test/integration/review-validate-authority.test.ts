@@ -843,7 +843,7 @@ describe("review authority across real repository state", () => {
 });
 
 describe("review snapshot CLI and gate provenance", () => {
-  // Spawns a real CLI process from the reviewed project, proving input selection, output refusal, and unchanged fixture state.
+  // Spawns a real CLI process from the reviewed project. It must select stdin or a file, refuse --output and leave the fixture unchanged.
   it("captures stdin and file requests, refuses --output, and leaves the project unchanged", (test) => {
     const { root } = repository(test);
     const request = JSON.stringify({

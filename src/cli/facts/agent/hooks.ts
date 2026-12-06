@@ -106,6 +106,14 @@ function managedDenyRuleUses(
       /^\s*return\s+deny\s*\(\s*firstSegmentRuleReason\s*\(\s*destructiveRules\s*,\s*context\s*\)/mu.test(
         shell,
       ),
+    blocksPipeToShell:
+      shellDispatched &&
+      /^\s*const\s+consumer\s*=\s*checkPipelineShellConsumers\s*\(\s*context\.trimmed\s*,/mu.test(
+        shell,
+      ) &&
+      /^\s*if\s*\(\s*consumer\s*!==\s*null\s*\)\s*return\s+deny\s*\(\s*consumer\s*\)/mu.test(
+        shell,
+      ),
   };
 }
 
@@ -141,12 +149,12 @@ function analyzeDenyScript(
       blocksRmRf: /rm\s*.*-.*r.*f|rm\s*-rf/i.test(denyContent),
       blocksGitPush: /git\s+push/i.test(denyContent),
       blocksChmod: /chmod.*777/.test(denyContent),
+      blocksPipeToShell:
+        /(curl|wget)[^|]*\|\s*(ba)?sh/i.test(denyContent) ||
+        /pipe-to-shell/i.test(denyContent) ||
+        (denyContent.includes("function checkPipelineShellConsumers(") &&
+          denyContent.includes("function isDownloaderPipeSource(")),
     }),
-    blocksPipeToShell:
-      /(curl|wget)[^|]*\|\s*(ba)?sh/i.test(denyContent) ||
-      /pipe-to-shell/i.test(denyContent) ||
-      (denyContent.includes("function checkPipelineShellConsumers(") &&
-        denyContent.includes("function isDownloaderPipeSource(")),
     blocksCloudDestructive:
       /docker\s+push|terraform\s+(destroy|apply.*-auto-approve)|aws\s+(s3\s+rm|ec2\s+terminate)/i.test(
         denyContent.replaceAll("[ \\t\\n\\v\\f\\r]+", " "),
