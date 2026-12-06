@@ -5,11 +5,18 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { constants, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 
-import { makeTempProject, runInstaller } from "./setup-install.helpers.js";
+import { readAllHookStates } from "../../src/cli/server/hook-registrar.js";
+import { setEnv } from "../helpers/global-fixtures.js";
+import {
+  makeTempProject,
+  readClaudePostTurnSafetyTimeout,
+  runInstaller,
+} from "./setup-install.helpers.js";
 
 describe("non-Git install hook reporting", () => {
   it("names the blocked post-turn registration and its fix", () => {
@@ -32,5 +39,62 @@ describe("non-Git install hook reporting", () => {
       installed.stderr,
       /fix: Configure valid scan roots or disable this hook before registering it\./u,
     );
+  });
+
+  // Creates a child repository, writes its scan-root config, and runs install with an interrupted Git probe to check the warning.
+  it("reports an interrupted Git check for a configured child in status and install", (t) => {
+    const root = makeTempProject();
+    const child = join(root, "child");
+    mkdirSync(child);
+    execFileSync("git", ["-C", child, "init", "-q"]);
+    mkdirSync(join(root, ".goat-flow"));
+    writeFileSync(
+      join(root, ".goat-flow", "config.yaml"),
+      `version: "${AUDIT_VERSION}"\nhooks:\n  post-turn-safety:\n    enabled: true\n    scan-roots: [child]\n`,
+    );
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    // Node accepts Git's "-C <directory>" arguments. It stands in for Git so the child check can end by signal.
+    const driver = join(bin, "git-probe.cjs");
+    writeFileSync(
+      driver,
+      [
+        "if (require('node:path').basename(process.execArgv.at(-1)) !== 'child') process.exit(128);",
+        // Windows cannot deliver SIGTERM to itself with POSIX signal metadata. Let the registrar's real timeout terminate it there.
+        "if (process.platform === 'win32') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);",
+        "process.kill(process.pid, 'SIGTERM');",
+      ].join("\n"),
+    );
+    copyFileSync(
+      process.execPath,
+      join(bin, process.platform === "win32" ? "git.exe" : "git"),
+      constants.COPYFILE_FICLONE,
+    );
+    t.after(
+      setEnv({
+        PATH: bin,
+        NODE_OPTIONS:
+          `${process.env.NODE_OPTIONS ?? ""} --require=${JSON.stringify(driver)}`.trim(),
+      }),
+    );
+
+    const hook = readAllHookStates(root).find(
+      (state) => state.id === "post-turn-safety",
+    );
+    const reason =
+      "Git could not be run, so the post-turn scan root could not be checked.";
+    const fix =
+      "Make Git runnable for this project, then check hook status again.";
+    assert.equal(hook?.scanRoots?.issue, reason);
+    assert.deepEqual(hook.scanRoots.roots, ["child"]);
+    assert.equal(hook.agents.claude.repairSummary, fix);
+    const installed = runInstaller(root, "--agent", "claude");
+    assert.equal(installed.status, 0, installed.stderr || installed.stdout);
+    assert.ok(
+      installed.stderr.includes(`post-turn-safety not registered: ${reason}`),
+      installed.stderr,
+    );
+    assert.ok(installed.stderr.includes(`fix: ${fix}`), installed.stderr);
+    assert.equal(readClaudePostTurnSafetyTimeout(root), undefined);
   });
 });

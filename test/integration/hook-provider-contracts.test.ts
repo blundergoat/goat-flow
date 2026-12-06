@@ -542,6 +542,8 @@ describe("hook provider contracts", () => {
         prepareProject(projectRoot: string) {
           writeContractGruffBinary(projectRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE, {
             capabilities: "",
+            probeStatus: 2,
+            probeError: "unknown command: hook\n",
           });
           writeFileSync(join(projectRoot, ".gruff-ts.yaml"), "rules: {}\n");
         },

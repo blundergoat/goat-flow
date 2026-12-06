@@ -187,6 +187,11 @@ describe("skill hardening contracts: shared surfaces (3/3)", () => {
       assert.match(redactionGuidance, /goat-flow --version/, referencePath);
       assert.match(
         redactionGuidance,
+        /`goat-flow --version`, then `npx --no -- @blundergoat\/goat-flow@<goat-flow-reference-version> --version`/u,
+        referencePath,
+      );
+      assert.match(
+        redactionGuidance,
         /goat-flow-reference-version/,
         referencePath,
       );

@@ -1,0 +1,285 @@
+/** Exercise Claude edit attribution with the packaged analyzer and a tracked Git fallback. */
+import assert from "node:assert/strict";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { changedRanges } from "../../workflow/hooks/gruff/ranges.mjs";
+import { parseEditRequest } from "../../workflow/hooks/gruff/scope.mjs";
+import {
+  FINDING_GRUFF_CONTRACT_ENVELOPE,
+  V2_GRUFF_CAPABILITIES,
+  cleanupHookTestDirs,
+  git,
+  initGit,
+  makeEditedGruffContractProject,
+  readMigratedGruffResult,
+  runMigratedHook,
+  sampleGruffEditPayload,
+  v2GruffEnvelope,
+  v2GruffFinding,
+} from "./gruff-code-quality-smoke.helpers.js";
+
+const path = "src/sample.ts";
+const project = resolve(import.meta.dirname, "../..");
+const original =
+  'export function firstLabel() {\n  return "one";\n}\n\nexport function secondLabel() {\n  return "two";\n}\n';
+after(cleanupHookTestDirs);
+
+/** Model one observed Claude hunk with a one-line replacement at the given line. */
+function edit(line: number, oldText: string, newText: string) {
+  return {
+    hook_event_name: "PostToolUse",
+    tool_name: "Edit",
+    tool_input: { file_path: path, old_string: oldText, new_string: newText },
+    tool_response: {
+      structuredPatch: [
+        {
+          oldStart: line,
+          oldLines: 1,
+          newStart: line,
+          newLines: 1,
+          lines: ["-" + oldText, "+" + newText],
+        },
+      ],
+    },
+  };
+}
+
+/** Stage the starting source so later writes appear as unstaged Git changes. */
+function tracked(root: string, source: string) {
+  initGit(root);
+  writeFileSync(join(root, path), source);
+  git(root, ["add", "--", path]);
+}
+
+/** Run the installed hook and read the neutral envelope before provider presentation. */
+function evaluate(root: string, payload: unknown, env: NodeJS.ProcessEnv = {}) {
+  return readMigratedGruffResult(
+    runMigratedHook(root, payload, "/usr/bin:/bin", env),
+  ) as {
+    findings: { code: string; target: string; message: string }[];
+    summary?: Record<string, number>;
+  };
+}
+
+describe("attributing each Claude edit to the symbol Gruff selected", () => {
+  let first: ReturnType<typeof evaluate>;
+  let second: ReturnType<typeof evaluate>;
+  before(() => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    copyFileSync(join(project, ".gruff-ts.yaml"), join(root, ".gruff-ts.yaml"));
+    const env = {
+      GRUFF_TS_BIN: join(
+        project,
+        "node_modules/@blundergoat/gruff-ts/bin/gruff-ts",
+      ),
+    };
+    tracked(root, original);
+    const edited = original.replace('"one"', '"first"');
+    writeFileSync(join(root, path), edited);
+    first = evaluate(
+      root,
+      edit(2, '  return "one";', '  return "first";'),
+      env,
+    );
+    writeFileSync(join(root, path), edited.replace('"two"', '"second"'));
+    second = evaluate(
+      root,
+      edit(6, '  return "two";', '  return "second";'),
+      env,
+    );
+  });
+
+  it("keeps a declaration-line finding that the analyzer attributes to a body edit", () => {
+    const root = makeEditedGruffContractProject(
+      v2GruffEnvelope({
+        findings: [v2GruffFinding("complexity.cyclomatic", "symbol", 1, 1)],
+      }),
+      { capabilities: V2_GRUFF_CAPABILITIES },
+    );
+    tracked(root, original);
+    writeFileSync(join(root, path), original.replace('"one"', '"first"'));
+    const reply = evaluate(
+      root,
+      edit(2, '  return "one";', '  return "first";'),
+    );
+    assert.deepEqual(
+      reply.findings.map((f) => f.code),
+      ["complexity.cyclomatic"],
+    );
+    assert.match(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+      /--changed-ranges 2-2/u,
+    );
+  });
+
+  it("leaves file-wide findings out of a ranged edit", () => {
+    assert.ok(first.findings.some((f) => f.message.includes("firstLabel")));
+    assert.ok(
+      !first.findings.some((f) => f.code === "docs.missing-file-overview"),
+    );
+  });
+
+  it("gives the line for a located finding and the plain path for a file finding", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    assert.deepEqual(
+      evaluate(root, sampleGruffEditPayload()).findings.map((f) => f.target),
+      [path, path + ":3"],
+    );
+  });
+
+  // Both files exceed their own cap before their warnings and retained findings compete for envelope space.
+  it("counts cap omissions across files, including warnings cut after the per-file cap", () => {
+    const finding = v2GruffFinding("size.file-length", "file", 1, 1);
+    const root = makeEditedGruffContractProject(
+      v2GruffEnvelope({
+        findings: [
+          ...Array(22).fill(finding),
+          { ...finding, severity: "advisory" },
+        ],
+        diagnostics: [
+          { type: "config", severity: "warning", message: "rule deprecated" },
+        ],
+        suppressed: { count: 8 },
+      }),
+      { capabilities: V2_GRUFF_CAPABILITIES },
+    );
+    writeFileSync(join(root, "src/other.ts"), "const other = 1;\n");
+    const reply = evaluate(
+      root,
+      { tool_name: "Edit", tool_input: { paths: [path, "src/other.ts"] } },
+      { GRUFF_CODE_QUALITY_MIN_SEVERITY: "warning" },
+    );
+    assert.equal(reply.findings.length, 20);
+    assert.deepEqual(reply.summary, {
+      detectedFindings: 46,
+      envelopeOmittedFindings: 26,
+      presentationOmittedFindings: 0,
+    });
+  });
+
+  it("returns only the second edited function on a second edit to the same tracked file", () => {
+    assert.ok(second.findings.some((f) => f.message.includes("secondLabel")));
+    assert.ok(!second.findings.some((f) => f.message.includes("firstLabel")));
+  });
+
+  it("keeps the range-less analyzer call and findings when only Git identifies the changed lines", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    tracked(root, "a\nb\nc\nd\n");
+    writeFileSync(join(root, path), "a\nb\nchanged\nd\n");
+    const reply = evaluate(root, {
+      tool_name: "Edit",
+      tool_input: { file_path: path },
+    });
+    assert.equal(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+      "hook --format json src/sample.ts\n",
+    );
+    assert.deepEqual(
+      reply.findings.map((f) => f.code),
+      ["size.file-length", "naming.short"],
+    );
+    assert.equal(reply.summary, undefined);
+  });
+});
+
+describe("the edited lines in a Claude tool response", () => {
+  // Repeated text on either side of an unchanged line distinguishes patch attribution from a text search.
+  it("distinguishes replacements, creations, deletion-only edits and ambiguous Git fallbacks", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    tracked(root, "before\nmiddle\nbefore\n");
+    writeFileSync(join(root, path), "after\nmiddle\nafter\n");
+    /** Only the provider fields vary. The Git diff always covers both outer lines. */
+    const ranges = (tool: string, input: object, response: object) =>
+      changedRanges(
+        parseEditRequest(
+          Buffer.from(
+            JSON.stringify({
+              hook_event_name: "PostToolUse",
+              tool_name: tool,
+              tool_input: { file_path: path, ...input },
+              tool_response: response,
+            }),
+          ),
+        ),
+        root,
+        path,
+        1,
+        false,
+      );
+    const patch = {
+      structuredPatch: [
+        {
+          oldStart: 1,
+          newStart: 1,
+          oldLines: 3,
+          newLines: 3,
+          lines: ["-before", "+after", " middle", "-before", "+after"],
+        },
+      ],
+    };
+    const expected = {
+      text: "1-1,3-3",
+      status: "ready",
+      fromClaudeEvent: true,
+    };
+    assert.deepEqual(ranges("Edit", { replace_all: true }, patch), expected);
+    assert.deepEqual(
+      ranges("Write", {}, { ...patch, type: "update" }),
+      expected,
+    );
+    assert.deepEqual(ranges("Write", {}, { type: "create" }), {
+      ...expected,
+      text: "1-3",
+    });
+    assert.deepEqual(
+      ranges(
+        "Edit",
+        {},
+        {
+          structuredPatch: [
+            { newStart: 0, newLines: 0, oldLines: 1, lines: ["-before"] },
+          ],
+        },
+      ),
+      { ...expected, text: "", status: "none", noneReason: "deleted-lines" },
+    );
+    assert.deepEqual(ranges("Edit", { new_string: "middle\n" }, {}), {
+      ...expected,
+      text: "2-2",
+    });
+    for (const [tool, input, response] of [
+      ["Edit", { new_string: "after" }, {}],
+      ["Edit", { replace_all: true, new_string: "middle" }, {}],
+      [
+        "Edit",
+        { new_string: "missing" },
+        {
+          structuredPatch: [
+            { newStart: 2, newLines: 1, oldLines: 0, lines: [] },
+          ],
+        },
+      ],
+      ["Write", {}, { type: "update" }],
+    ] as const)
+      assert.deepEqual(ranges(tool, input, response), {
+        text: "1-1,3-3",
+        status: "ready",
+      });
+    writeFileSync(join(root, path), "const enabled = !flag;\n");
+    git(root, ["add", "--", path]);
+    writeFileSync(join(root, path), "const enabled = flag;\n");
+    assert.deepEqual(ranges("Edit", { old_string: "!", new_string: "" }, {}), {
+      text: "1-1",
+      status: "ready",
+    });
+  });
+});

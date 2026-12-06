@@ -580,7 +580,7 @@ describe("gruff-code-quality hook quiets edits outside the analysed scope", () =
 });
 
 describe("gruff-code-quality hook delivers source results through Claude's registered handler", () => {
-  it("shows the model an analyzer finding on the edited line", () => {
+  it("delivers only the advisory header and findings for a one-file edit", () => {
     const projectRoot = makeEditedGruffContractProject(
       FINDING_GRUFF_CONTRACT_ENVELOPE,
     );
@@ -589,8 +589,29 @@ describe("gruff-code-quality hook delivers source results through Claude's regis
       projectRoot,
       sampleGruffEditPayload(),
     );
-    assert.match(context, /gruff-code-quality: ADVISORY/u);
-    assert.match(context, /naming\.short/u);
+    const [header, fileFinding, lineFinding, ...extraLines] =
+      context.split("\n");
+    assert.equal(header, "gruff-code-quality: ADVISORY");
+    assert.match(
+      fileFinding,
+      /^- \[size\.file-length\] src\/sample\.ts .*file too long/u,
+    );
+    assert.match(
+      lineFinding,
+      /^- \[naming\.short\] src\/sample\.ts:3 .*too short/u,
+    );
+    assert.deepEqual(extraLines, []);
+  });
+
+  it("delivers the omitted count on a capped advisory", () => {
+    const envelope = JSON.parse(FINDING_GRUFF_CONTRACT_ENVELOPE);
+    envelope.findings = Array(23).fill(envelope.findings[1]);
+    const root = makeEditedGruffContractProject(JSON.stringify(envelope));
+    const context = deliveredContext(root, root, sampleGruffEditPayload());
+    assert.match(
+      context,
+      /^Summary: 3 finding\(s\) omitted from the envelope;/mu,
+    );
   });
 
   it("shows the model that a broken analyzer left the edit unchecked", () => {

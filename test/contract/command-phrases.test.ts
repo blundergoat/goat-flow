@@ -711,6 +711,44 @@ describe("setup truth and evidence contracts", () => {
   const contentAuditCommand =
     "goat-flow audit . --agent {agent} --check-content";
 
+  it("verifies migration, routing and approval for removal of original project docs", () => {
+    const step = readFileSync(
+      resolve(PROJECT_ROOT, "workflow/setup/06-final-verification.md"),
+      "utf8",
+    );
+    assert.match(step, /canonical `\.goat-flow\/` counterpart/u);
+    assert.match(step, /step 05 merged its content there/u);
+    assert.match(
+      step,
+      /original remains intact and the router table links to it/u,
+    );
+    assert.match(
+      step,
+      /user approved its removal and inbound references were checked/u,
+    );
+    assert.doesNotMatch(
+      step,
+      /remove or bridge the other|must NOT point to BOTH/u,
+    );
+  });
+
+  it("limits stale recovery path edits to files setup owns", () => {
+    const step = readFileSync(
+      resolve(PROJECT_ROOT, "workflow/setup/05-customise-to-project.md"),
+      "utf8",
+    );
+    assert.match(
+      step,
+      /Update stale recovery paths only in files setup owns for the selected agent/u,
+    );
+    assert.match(step, /report the stale path and suggested correction/u);
+    assert.match(step, /to the user and leave the file unchanged/u);
+    assert.doesNotMatch(
+      step,
+      /existing instruction files, settings, or local docs reference .+update them/u,
+    );
+  });
+
   it("requires content lint before early-stop and final setup completion", () => {
     const overview = readFileSync(
       resolve(PROJECT_ROOT, "workflow/setup/01-system-overview.md"),

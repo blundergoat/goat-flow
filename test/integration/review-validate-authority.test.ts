@@ -856,8 +856,14 @@ describe("review snapshot CLI and gate provenance", () => {
     const requestPath = join(root, "request.json");
     writeFileSync(requestPath, request);
     const before = fixtureState(root);
-    // Both CLI input routes must use the same producer and emit only canonical metadata.
-    for (const args of [[], [requestPath]]) {
+    const snapshot = captureReviewSnapshot(request, root);
+    const fullOutput = canonicalReviewJson(snapshot) + "\n";
+    // Compare raw stdout, including its final newline, for the default and fingerprint-only forms.
+    for (const [args, expected] of [
+      [[], fullOutput],
+      [[requestPath], fullOutput],
+      [["--fingerprint-only"], snapshot.authority.fingerprint + "\n"],
+    ] as const) {
       const result = spawnSync(
         process.execPath,
         [
@@ -871,11 +877,7 @@ describe("review snapshot CLI and gate provenance", () => {
         { cwd: root, input: request, encoding: "utf8" },
       );
       assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
-      assert.equal(
-        result.stdout.trimEnd(),
-        canonicalReviewJson(captureReviewSnapshot(request, root)),
-        `args ${JSON.stringify(args)}`,
-      );
+      assert.equal(result.stdout, expected, `args ${JSON.stringify(args)}`);
     }
     const output = join(root, "forbidden.json");
     const refused = spawnSync(

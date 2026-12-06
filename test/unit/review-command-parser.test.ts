@@ -113,8 +113,21 @@ describe("review project and version options", () => {
     assert.equal(parseCLIArgs(["review", "validate"]).reviewValidatePath, null);
   });
 
+  it("selects fingerprint output only for review snapshot", () => {
+    const snapshot = ["review", "snapshot"];
+    assert.equal(parseCLIArgs(snapshot).reviewFingerprintOnly, false);
+    assert.equal(
+      parseCLIArgs([...snapshot, "--fingerprint-only"]).reviewFingerprintOnly,
+      true,
+    );
+  });
+
   it("rejects ambiguous options and unsupported placements with usage exit 2", () => {
     const invalid = [
+      ["review", "validate", "--fingerprint-only"],
+      ["review", "validate-draft", "--fingerprint-only"],
+      ["review", "validate-ledger", "--fingerprint-only"],
+      ["audit", ".", "--fingerprint-only"],
       ["review", "validate", "--project"],
       ["review", "validate", "--project", ""],
       ["review", "validate", "--project", ".", "--project", "."],

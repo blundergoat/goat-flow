@@ -27,6 +27,7 @@ import {
 } from "../../src/cli/server/agent-hook-writer.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import { REQUIRED_GOAT_FLOW_GITIGNORE_PATTERNS } from "../../src/cli/audit/check-goat-flow.js";
+import { setEnv } from "../helpers/global-fixtures.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import {
   HOOK_IDENTIFIER,
@@ -140,6 +141,27 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
         issue: null,
       });
       assert.equal(state.agents.codex.installed, true);
+    });
+  });
+
+  it("reports a failed Git check when Git is missing from a project's PATH", (t) => {
+    withTempProject((root) => {
+      runGit(root, ["init", "-q"]);
+      mkdirSync(join(root, ".codex"));
+      writeFileSync(join(root, ".codex", "config.toml"), "");
+      t.after(setEnv({ PATH: root }));
+
+      const state = applyHookState("post-turn-safety", true, root);
+      assert.equal(
+        state.scanRoots?.issue,
+        "Git could not be run, so the post-turn scan root could not be checked.",
+      );
+      assert.equal(
+        state.agents.codex.repairSummary,
+        "Make Git runnable for this project, then check hook status again.",
+      );
+      assert.equal(state.agents.codex.isRegistered, false);
+      assert.equal(existsSync(join(root, ".codex", "hooks.json")), false);
     });
   });
 

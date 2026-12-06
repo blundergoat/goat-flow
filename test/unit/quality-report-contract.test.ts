@@ -714,12 +714,12 @@ describe("quality report contract: CLI surfaces", () => {
     // The selected agent must reach the grounding command, and the command must name the project instead of the runner's directory.
     assert.match(
       payload.prompt,
-      /audit \/tmp\/example-project --agent codex --harness --format json run from the controlling workspace/u,
+      /audit '\/tmp\/example-project' --agent codex --harness --format json run from the controlling workspace/u,
     );
     // The agent-less aggregate form would silently widen a single-agent harness review.
     assert.doesNotMatch(
       payload.prompt,
-      /audit \/tmp\/example-project --harness --format json run from the controlling workspace/u,
+      /audit '\/tmp\/example-project' --harness --format json run from the controlling workspace/u,
     );
   });
 

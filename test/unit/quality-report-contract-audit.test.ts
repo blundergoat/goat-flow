@@ -6,8 +6,12 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import { composeQuality } from "../../src/cli/prompt/compose-quality.js";
-import type { QualityInput } from "../../src/cli/prompt/compose-quality-common.js";
+import {
+  renderDegradedNote,
+  type QualityInput,
+} from "../../src/cli/prompt/compose-quality-common.js";
 
 const HOOK_REPAIR_COMMAND = "npx @blundergoat/goat-flow install .";
 const HOOK_REPAIR_SUMMARY =
@@ -201,13 +205,17 @@ function assertGroundsInOwningProject(
     selectedProjectPath: selectedPath,
   }).prompt;
   assert.ok(
-    prompt.includes(`audit ${owningPath}`),
+    prompt.includes(`audit '${owningPath}' --agent claude --harness`),
     `${qualityMode}: grounding audit does not name the owning project`,
   );
   assert.ok(
-    prompt.includes(`stats ${owningPath} --check`),
+    prompt.includes(`stats '${owningPath}' --check`),
     `${qualityMode}: grounding stats does not name the owning project`,
   );
+  if (qualityMode === "process")
+    assert.ok(
+      prompt.includes(`audit '${owningPath}' --check-content --format json`),
+    );
   // A bare dot leaves the audited root to whatever directory the runner happens to start in.
   assert.equal(
     prompt.includes("cli.ts audit . "),
@@ -333,6 +341,15 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
 }
 
 describe("quality report contract: audit evidence", () => {
+  it("treats a routed original as a valid outcome of setup", () => {
+    const { prompt } = composeQuality(makeInput("agent-setup"));
+    assert.match(
+      prompt,
+      /canonical `\.goat-flow\/` counterpart, did setup merge its content there and keep the original linked from the router table unless the user approved its removal/u,
+    );
+    assert.doesNotMatch(prompt, /Did setup create duplicate surfaces/u);
+  });
+
   it("surfaces a warning-only effective-hook chain under a passing audit", () => {
     const auditReport = makePassingAuditWithHookGap("warning");
     assertDisclosesIneffectiveHook(
@@ -448,13 +465,72 @@ describe("quality report contract: audit evidence", () => {
     );
   });
 
-  it("grounds focused modes in their owning project path", () => {
-    const controllerPath = "/tmp/goat-flow-controller";
-    const targetPath = "/tmp/goat-flow-selected-target";
+  const controllerPath = "/tmp/controller workspace";
+  const targetPath = "/tmp/selected project";
+
+  it("prints a one-line Bash command for the assessed project's snapshot fingerprint", () => {
+    const { prompt } = composeQuality({
+      ...makeInput("harness"),
+      projectPath: targetPath,
+    });
+    assert.ok(
+      prompt.includes(
+        `\`goat-flow review snapshot --project '${targetPath}' --expected-version ${getPackageVersion()} --fingerprint-only <<< '{"schema":"goat-review-request/v1","source":{"kind":"area","roots":["."],"sample":null}}'\``,
+      ),
+    );
+  });
+
+  it("quotes the owning project in every focused audit and stats command", () => {
     // Callers resolve mode ownership before the request, so `projectPath` is already the project whose evidence this mode owns.
     assertGroundsInOwningProject("process", controllerPath, targetPath);
     assertGroundsInOwningProject("harness", targetPath, targetPath);
+  });
 
+  for (const [mode, projectPath] of [
+    ["process", controllerPath],
+    ["harness", targetPath],
+  ] as const) {
+    it(`runs Git status against the assessed checkout in ${mode} mode`, () => {
+      const { prompt } = composeQuality({
+        ...makeInput(mode),
+        projectPath,
+        selectedProjectPath: targetPath,
+      });
+      assert.ok(
+        prompt.includes(
+          `git -C '${projectPath}' status --short --untracked-files=all`,
+        ),
+      );
+    });
+  }
+
+  for (const mode of QUALITY_MODES) {
+    it(`names the project and agent in the ${mode} cache-miss audit command`, () => {
+      const projectPath =
+        mode === "process" || mode === "skills" ? controllerPath : targetPath;
+      const { prompt } = composeQuality({
+        ...makeInput(mode),
+        projectPath,
+        selectedProjectPath: targetPath,
+        agent: "codex",
+        auditUnavailableReason: "fast-cache-only",
+      });
+      const note = prompt
+        .split("\n")
+        .find((line) => line.includes("for live audit status."));
+      assert.ok(
+        note?.includes(`audit '${projectPath}' --harness --agent codex\``),
+      );
+    });
+  }
+
+  it("quotes a project containing an apostrophe and omits an unknown agent", () => {
+    const note = renderDegradedNote("fast-cache-only", "/tmp/owner's project");
+    assert.ok(note.includes("audit '/tmp/owner'\\''s project' --harness`"));
+    assert.doesNotMatch(note, /--agent/u);
+  });
+
+  it("keeps the selected target out of skills grounding commands", () => {
     // Skills reviews read shared workflow definitions, so the selected target is never their command root.
     const skillsPrompt = composeQuality({
       ...makeInput("skills"),
@@ -472,6 +548,20 @@ describe("quality report contract: audit evidence", () => {
       "skills: selected target became a stats root",
     );
   });
+  for (const mode of ["agent-setup", "harness"] as const) {
+    it(`requires a reason to suspect a claim before listing a passing check in ${mode}`, () => {
+      const { prompt } = composeQuality(makeInput(mode));
+      const section = prompt
+        .split("### Refuted Candidates\n")[1]
+        ?.split("\n\n")[0];
+      assert.ok(
+        section?.includes(
+          "Use a passing check as evidence only when it rules out a claim you already had reason to suspect.",
+        ),
+      );
+    });
+  }
+
   // A user choosing any Quality mode must receive the same deterministic evidence boundaries.
   for (const qualityMode of QUALITY_MODES) {
     it(`embeds live Verification and Recovery limits in ${qualityMode} prompt and summary`, () => {

@@ -159,12 +159,11 @@ function providerFeedbackText(
  * Require the detailed rendering for every envelope that sits one field away from the compact predicate.
  * Each case keeps its own label so a failure names the exact variation that wrongly compacted.
  *
- * @param detailedCases - label and envelope pairs that must all retain the coverage line
+ * @param detailedCases - labelled envelopes that need a separate header and findings
  */
 function assertForEachDetailedCase(
   detailedCases: ReadonlyArray<[string, HookResultEnvelope]>,
 ): void {
-  // Every nearby envelope variation must retain detailed coverage rather than hiding it in a compact advisory.
   for (const [caseLabel, hookResult] of detailedCases) {
     const rendered = providerFeedbackText(
       adaptHookResultForProvider(
@@ -173,7 +172,11 @@ function assertForEachDetailedCase(
         "post-tool",
       ),
     );
-    assert.match(rendered, /Coverage:/u, caseLabel);
+    assert.equal(
+      rendered.split("\n")[0],
+      `${hookResult.hookId}: ADVISORY`,
+      caseLabel,
+    );
   }
 }
 
@@ -491,7 +494,7 @@ describe("hook provider adapters", () => {
     );
   });
 
-  // HK-NA: a verified non-source edit repeats a three-line advisory whose coverage line adds nothing.
+  // HK-NA: each supported host delivers the non-source finding on one line.
   for (const provider of ["claude", "codex", "copilot"] as const) {
     it(`compacts only the verified non-source Gruff advisory for ${provider}`, () => {
       const fixture = gruffNonApplicableResult();
@@ -611,8 +614,100 @@ describe("hook provider adapters", () => {
       ),
     );
 
-    assert.match(multiline, /Coverage:/u);
+    assert.equal(
+      multiline,
+      "gruff-code-quality: ADVISORY\n- [analysis-not-applicable] project No analyzer supports this file type.\nRun setup to configure one.",
+    );
   });
+});
+
+describe("hook reply diagnostics", () => {
+  const exactOutput = {
+    envelopeLimitBytes: 65536,
+    stderrRetentionLimitBytes: 4096,
+    stderrFloodLimitBytes: 1048576,
+    providerLimitBytes: 10000,
+    stdoutBytes: 500,
+    stderrBytes: 100,
+    areByteCountsExact: true,
+    isStderrTruncated: false,
+  };
+  const shortenedStderr = {
+    ...exactOutput,
+    stderrBytes: 4977,
+    isStderrTruncated: true,
+  };
+
+  for (const [label, outcome, streams] of [
+    ["exact advisory", "advisory", { output: exactOutput }],
+    ["exact block", "block", { output: exactOutput }],
+    ["exact child counts on a block", "block", { childOutput: exactOutput }],
+    ["advisory with long stderr", "advisory", { output: shortenedStderr }],
+  ] as const) {
+    it(`omits routine diagnostic lines for ${label}`, () => {
+      const result = providerHookResult("claude", "post-tool", outcome);
+      result.coverage = {
+        status: "complete",
+        attemptedUnits: 1,
+        completedUnits: 1,
+        skippedUnits: 0,
+      };
+      result.reasonCode =
+        outcome === "block" ? "policy-blocked" : "findings-reported";
+      Object.assign(result.execution, streams);
+      const text = providerFeedbackText(
+        adaptHookResultForProvider(
+          decodeFixtureResult(result),
+          "claude",
+          "post-tool",
+        ),
+      );
+      assert.deepEqual(text.split("\n"), [
+        `fixture-hook: ${outcome.toUpperCase()}`,
+        `- ${result.reasonCode.replaceAll("-", " ")}`,
+      ]);
+    });
+  }
+
+  for (const [label, outcome, streams, expected] of [
+    [
+      "inexact byte counts",
+      "advisory",
+      { output: { ...exactOutput, areByteCountsExact: false } },
+      /^Output: at least 500 stdout/mu,
+    ],
+    [
+      "shortened stderr on an incomplete check",
+      "incomplete",
+      { output: shortenedStderr },
+      /^Output: exact 500 stdout \/ 4977 stderr/mu,
+    ],
+    [
+      "partial coverage",
+      "incomplete",
+      {},
+      /^Coverage: 1\/2 completed; 1 skipped \(partial\)\./mu,
+    ],
+    [
+      "a child failure stage",
+      "block",
+      { childOutput: { ...exactOutput, failureStage: "envelope" } },
+      /^Child output: exact 500 stdout/mu,
+    ],
+  ] as const) {
+    it(`reports ${label}`, () => {
+      const result = providerHookResult("claude", "post-tool", outcome);
+      Object.assign(result.execution, streams);
+      const text = providerFeedbackText(
+        adaptHookResultForProvider(
+          decodeFixtureResult(result),
+          "claude",
+          "post-tool",
+        ),
+      );
+      assert.match(text, expected);
+    });
+  }
 });
 
 describe("output budgets", () => {

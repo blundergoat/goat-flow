@@ -817,6 +817,29 @@ describe("reviewed Node policy protections", () => {
   const gitConfig = join(project, "global.gitconfig");
   writeFileSync(gitConfig, "");
   after(() => rmSync(project, { recursive: true, force: true }));
+  for (const [reader, body] of [
+    ["cat", "Document the `preview` command."],
+    ["python3 -", 'print("Document the `preview` command.")'],
+    ["node -", 'console.log("Document the `preview` command.");'],
+  ] as const) {
+    it(`explains the backtick denial for a chained ${reader} heredoc and allows the reader alone`, () => {
+      const hook = join(hooks, "deny-dangerous.mjs");
+      const heredoc = `${reader} <<'NOTE'\n${body}\nNOTE`;
+      const chained = checkInstalledPolicy(
+        hook,
+        project,
+        `mkdir -p build && ${heredoc}`,
+      );
+      assert.equal(chained.status, 2, chained.stderr);
+      assert.match(
+        chained.stderr,
+        /run the heredoc command in its own tool call with no other command on the opening line/u,
+      );
+      const alone = checkInstalledPolicy(hook, project, heredoc);
+      assert.equal(alone.status, 0, alone.stderr);
+      assert.equal(alone.stderr, "");
+    });
+  }
   for (const fixture of cases) {
     for (const [index, policy] of (
       ["deny-dangerous", "deny-git-mutations"] as const

@@ -121,8 +121,8 @@ test("clean restricted consumer journals allowed Node and Git with zero denials"
       assert.equal(missing.status, null);
       assert.equal(missing.error?.code, "ENOENT");
       const analyzer = ${JSON.stringify(analyzer)};
-      const result = spawnSync(analyzer.executable, [...analyzer.args, "analyse", "--format", "json", "src/new-file.ts"], { encoding: "utf8", cwd: ${JSON.stringify(directory)} });
-      assert.equal(result.status, 1, result.stderr);
+      const result = spawnSync(analyzer.executable, [...analyzer.args, "hook", "--format", "json", "src/new-file.ts"], { encoding: "utf8", cwd: ${JSON.stringify(directory)} });
+      assert.equal(result.status, 0, result.stderr);
       assert.equal(JSON.parse(result.stdout).findings[0].ruleId, "new.rule");
     `,
     );

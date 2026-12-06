@@ -1,6 +1,6 @@
 /**
  * Integration smoke tests for the gruff-code-quality hook's changed-line filtering
- * behavior on the legacy analyse path: payload/git range resolution, extension
+ * behavior through the hook protocol: payload/git range resolution, extension
  * routing, binary discovery limits, fail-soft skips, and config diagnostics.
  * gruff.hook.v1 contract rendering lives in gruff-code-quality-contract.test.ts;
  * shared fixtures live in gruff-code-quality-smoke.helpers.ts.
@@ -27,7 +27,6 @@ import {
   initGit,
   makeEditedGruffContractProject,
   makeRoot,
-  readArgumentInvocations,
   readInvocations,
   readMigratedGruffResult,
   resolveTool,
@@ -37,12 +36,9 @@ import {
   V2_GRUFF_CAPABILITIES,
   V2_OUTCOME_CASES,
   v2GruffEnvelope,
-  writeJsonConfigErrorMockGruffPy,
-  writeLegacyScopeGruff,
   writeMockGruff,
+  writeContractGruffBinary,
   writeMockGruffBinary,
-  writeNativeChangedRegionGruffPy,
-  writeSchemaErrorMockGruff,
 } from "./gruff-code-quality-smoke.helpers.js";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
@@ -169,7 +165,7 @@ describe("gruff-code-quality hook", () => {
     assert.doesNotMatch(result.stdout, /old\.rule/);
     assert.match(
       result.stdout,
-      /gruff-code-quality: suppressed 1 pre-existing finding\(s\) outside changed lines/,
+      /gruff-code-quality: suppressed 1 finding\(s\) outside the changed scope/,
     );
     assert.match(
       result.stdout,
@@ -405,7 +401,23 @@ describe("gruff-code-quality hook", () => {
   // Fixture purpose: writes a Python fixture to cover gruff-py's changed-region contract.
   it("uses gruff-py native changed-region filtering when available", () => {
     const root = makeRoot();
-    writeNativeChangedRegionGruffPy(root);
+    writeContractGruffBinary(
+      root,
+      v2GruffEnvelope({
+        findings: [
+          {
+            ruleId: "security.shell-injection",
+            message: "symbol-scoped finding",
+            severity: "error",
+            scope: "symbol",
+            file: "src/sample.py",
+            line: 8,
+          },
+        ],
+        suppressed: { count: 2 },
+      }),
+      { capabilities: V2_GRUFF_CAPABILITIES, binaryName: "gruff-py" },
+    );
     writeFileSync(join(root, ".gruff-py.yaml"), "rules: {}\n");
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(
@@ -416,10 +428,21 @@ describe("gruff-code-quality hook", () => {
     const result = runHook(
       root,
       {
+        hook_event_name: "PostToolUse",
         tool_name: "Edit",
+        tool_response: {
+          structuredPatch: [
+            {
+              oldStart: 9,
+              newStart: 9,
+              oldLines: 1,
+              newLines: 1,
+              lines: ["-    # old", "+    # touched by agent"],
+            },
+          ],
+        },
         tool_input: {
           file_path: "src/sample.py",
-          changed_ranges: [{ startLine: 9, endLine: 9 }],
         },
       },
       "/usr/bin:/bin",
@@ -432,15 +455,34 @@ describe("gruff-code-quality hook", () => {
     );
     assert.match(
       result.stdout,
-      /gruff-code-quality: suppressed 2 pre-existing finding\(s\) outside changed lines/,
+      /gruff-code-quality: suppressed 2 finding\(s\) outside the changed scope/,
     );
     assert.match(
       result.stdout,
       /For triage: consult \.goat-flow\/skill-docs\/playbooks\/gruff-code-quality\.md/,
     );
-    assert.deepEqual(readArgumentInvocations(root), [
-      "analyse --format json --fail-on none --no-baseline --changed-ranges 9-9 --changed-scope symbol src/sample.py",
-    ]);
+    const explicit = runHook(
+      root,
+      {
+        tool_name: "Edit",
+        tool_input: {
+          file_path: "src/sample.py",
+          changed_ranges: [{ startLine: 9, endLine: 9 }],
+        },
+      },
+      "/usr/bin:/bin",
+    );
+    assert.equal(explicit.status, 0, explicit.stderr);
+    assert.doesNotMatch(explicit.stdout, /security\.shell-injection/u);
+    assert.deepEqual(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8")
+        .trim()
+        .split("\n"),
+      [
+        "hook --format json --changed-ranges 9-9 src/sample.py",
+        "hook --format json src/sample.py",
+      ],
+    );
   });
 
   // Fixture purpose: writes two planted binaries because both removed paths must stay unsearched.
@@ -812,7 +854,16 @@ describe("gruff-code-quality hook", () => {
   it("relays gruff config-schema rejection with an actionable message", () => {
     const root = makeRoot();
     initGit(root);
-    writeSchemaErrorMockGruff(root);
+    writeContractGruffBinary(
+      root,
+      v2GruffEnvelope({
+        config: {
+          schemaOk: false,
+          error: "Missing schemaVersion. Run gruff-ts init --force.",
+        },
+      }),
+      { capabilities: V2_GRUFF_CAPABILITIES, exitStatus: 2 },
+    );
     // Config without schemaVersion: real gruff rejects it and exits non-zero.
     writeFileSync(
       join(root, ".gruff-ts.yaml"),
@@ -848,10 +899,23 @@ describe("gruff-code-quality hook", () => {
     assert.doesNotMatch(result.stdout, /produced non-JSON output/);
   });
 
-  // Fixture purpose: writes legacy JSON diagnostics to cover config errors without findings.
-  it("surfaces legacy JSON config diagnostics with empty findings", () => {
+  // Fixture purpose: writes hook JSON diagnostics to cover config errors without findings.
+  it("surfaces hook JSON config diagnostics with empty findings", () => {
     const root = makeRoot();
-    writeJsonConfigErrorMockGruffPy(root);
+    writeContractGruffBinary(
+      root,
+      v2GruffEnvelope({
+        config: {
+          schemaOk: false,
+          error: "Unknown threshold size.file-length",
+        },
+      }),
+      {
+        capabilities: V2_GRUFF_CAPABILITIES,
+        exitStatus: 2,
+        binaryName: "gruff-py",
+      },
+    );
     writeFileSync(join(root, ".gruff-py.yaml"), "rules: {}\n");
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "sample.py"), "a\nb\nc\n");
@@ -957,55 +1021,13 @@ describe("gruff-code-quality hook (gruff.hook.v2 contract)", () => {
   });
 });
 
-describe("gruff-code-quality hook legacy analyse call", () => {
-  /**
-   * Runs one whole-file edit through a pre-contract analyzer with the given scope help.
-   * It writes a disposable project with the analyzer, a config and one source file, then runs the hook in it.
-   *
-   * @param scopeHelp - `--changed-scope` help lines copied from a real port
-   * @returns the neutral result and the analyzer argv the hook sent
-   */
-  function runWholeFileLegacyEdit(scopeHelp: string): {
-    result: Record<string, unknown>;
-    argv: string;
-  } {
-    const projectRoot = makeRoot();
-    writeLegacyScopeGruff(projectRoot, scopeHelp);
-    writeFileSync(join(projectRoot, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(projectRoot, "src"), { recursive: true });
-    writeFileSync(join(projectRoot, "src", "sample.ts"), "a\nb\nc\nd\n");
-    const result = readMigratedGruffResult(
-      runMigratedHook(
-        projectRoot,
-        {
-          tool_name: "Write",
-          tool_input: {
-            file_path: "src/sample.ts",
-            changed_ranges: [{ startLine: 1, endLine: 4 }],
-          },
-        },
-        "/usr/bin:/bin",
-      ),
-    );
-    return {
-      result,
-      argv: readFileSync(join(projectRoot, "gruff-args.log"), "utf8"),
-    };
-  }
-
-  it("uses symbol scope for a whole-file edit when the analyzer lists no file scope, and ignores its stderr", () => {
-    const { result, argv } = runWholeFileLegacyEdit(
-      "  --changed-scope [symbol|hunk]   Changed-region scope: symbol or hunk.",
-    );
-    assert.equal(result.outcome, "pass");
-    assert.match(argv, /--changed-scope symbol src\/sample\.ts/u);
+it("keeps clean hook coverage when the analyzer writes a note to stderr", () => {
+  const root = makeEditedGruffContractProject(v2GruffEnvelope(), {
+    capabilities: V2_GRUFF_CAPABILITIES,
+    standardError: "using default rules",
   });
-
-  it("uses file scope for a whole-file edit when the analyzer's help lists it", () => {
-    const { result, argv } = runWholeFileLegacyEdit(
-      '  --changed-scope <scope>   Changed-region scope: hunk, symbol, or\n                            file. (default: "symbol")',
-    );
-    assert.equal(result.outcome, "pass");
-    assert.match(argv, /--changed-scope file src\/sample\.ts/u);
-  });
+  const reply = readMigratedGruffResult(
+    runMigratedHook(root, sampleGruffEditPayload(), "/usr/bin:/bin"),
+  );
+  assert.equal(reply.outcome, "pass");
 });

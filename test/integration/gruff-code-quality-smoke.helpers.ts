@@ -164,7 +164,7 @@ export function fixtureAnalyzerInvocation(binary: string) {
 }
 
 /**
- * Writes an executable legacy-analyse mock gruff binary into the test root.
+ * Writes an executable hook-protocol Gruff fixture into the test root.
  *
  * The mock logs each analysed file to gruff-invocations.log, emits a fixed
  * pre-existing finding on line 1 plus a changed-line finding on line 3, and
@@ -186,19 +186,18 @@ export function writeMockGruffBinary(
   writeNodeAnalyzer(
     join(binDir, binaryName),
     `
-if (args[0] === "analyse" && args[1] === "--help") {
-  print("Usage: mock-gruff analyse [options] [paths...]\\nOptions:\\n  --format <format>\\n  --fail-on <severity>");
+if (args[0] !== "hook") process.exit(2);
+if (args.includes("--capabilities")) {
+  print(${JSON.stringify(V1_GRUFF_CAPABILITIES)});
   process.exit(0);
 }
-if (args[0] === "hook") { process.stderr.write("unknown command: hook\\n"); process.exit(2); }
 const file = args.at(-1);
 log("gruff-invocations.log", file);
 const findings = file === "src/new-file.ts"
-  ? [{ruleId:"new.rule", message:"new file finding", filePath:file, line:2, severity:"warning"}]
-  : [{ruleId:"old.rule", message:"pre-existing finding", filePath:file, line:1, severity:"advisory"},
-     {ruleId:${JSON.stringify(changedRuleId)}, message:"changed line finding", filePath:file, line:3, severity:"warning"}];
-print(JSON.stringify({findings}));
-process.exit(1);
+  ? [{ruleId:"new.rule", message:"new file finding", file:file, line:2, severity:"warning"}]
+  : [{ruleId:"old.rule", message:"pre-existing finding", file:file, line:1, severity:"advisory"},
+     {ruleId:${JSON.stringify(changedRuleId)}, message:"changed line finding", file:file, line:3, severity:"warning"}];
+print(JSON.stringify({contractVersion:"gruff.hook.v1",findings,suppressed:{count:0},config:{schemaOk:true}}));
 `,
   );
   return binDir;
@@ -320,12 +319,7 @@ export function runMigratedHook(
  */
 export function makeEditedGruffContractProject(
   analyzerEnvelope: string,
-  analyzerBehavior: {
-    exitStatus?: number;
-    standardError?: string;
-    delaySeconds?: number;
-    capabilities?: string;
-  } = {},
+  analyzerBehavior: Parameters<typeof writeContractGruffBinary>[2] = {},
 ): string {
   const projectRoot = makeRoot();
   writeContractGruffBinary(projectRoot, analyzerEnvelope, analyzerBehavior);
@@ -419,92 +413,6 @@ export function assertFailSoftSkipPayloadsSilent(
   });
 }
 
-/**
- * Install a mock gruff binary that rejects the project config the way a real
- * gruff does when `.gruff-*.yaml` lacks the required `schemaVersion:` line:
- * it prints a config error naming `schemaVersion` and `init --force` to stderr
- * and exits non-zero, emitting no JSON. Used to assert the hook relays gruff's
- * real reason instead of the generic "produced non-JSON output" note. Writes
- * an executable mock binary into the temp root.
- *
- * @param root - disposable test root to install into
- * @returns absolute path of the created bin directory
- */
-export function writeSchemaErrorMockGruff(root: string): string {
-  const binDir = join(root, "bin");
-  const diagnostic =
-    "gruff-ts: config error\n  Config must include `schemaVersion: gruff-ts.config.v0.1` at the top.\n\nSuggested fix:\n  Run `gruff-ts init --force` to regenerate the config from current defaults.\n";
-  writeNodeAnalyzer(
-    join(binDir, "gruff-ts"),
-    `
-if (args[0] === "analyse" && args[1] === "--help") {
-  print("Usage: mock-gruff analyse [options] [paths...]\\nOptions:\\n  --format <format>\\n  --fail-on <severity>");
-  process.exit(0);
-}
-process.stderr.write(${JSON.stringify(diagnostic)});
-process.exit(1);
-`,
-  );
-  return binDir;
-}
-
-/**
- * Install a legacy `analyse --format json` mock that exits non-zero with valid
- * JSON but no findings because the project config was rejected. Writes an
- * executable mock binary into the temp root.
- *
- * @param root - disposable test root to install into
- * @returns absolute path of the created .venv/bin directory
- */
-export function writeJsonConfigErrorMockGruffPy(root: string): string {
-  const binDir = join(root, ".venv", "bin");
-  writeNodeAnalyzer(
-    join(binDir, "gruff-py"),
-    `
-if (args[0] === "analyse" && args[1] === "--help") {
-  print("Usage: mock-gruff-py analyse [options] [paths...]\\nOptions:\\n  --format <format>\\n  --fail-on <severity>");
-  process.exit(0);
-}
-print('{"findings":[],"diagnostics":[{"type":"config-error","message":"Unknown threshold size.file-length"}],"filesDiscovered":0}');
-process.exit(2);
-`,
-  );
-  return binDir;
-}
-
-/**
- * Install a gruff-py-shaped mock that advertises native changed-region flags.
- *
- * It returns a finding on line 8 while the payload edits line 9, matching
- * gruff-py's symbol-scope contract: the analyzer owns changed-region filtering
- * and can retain findings whose primary line sits outside the edited hunk.
- *
- * @param root - temp project root the shim is installed under
- * @returns absolute path to the created `.venv/bin` directory. It creates `<root>/.venv/bin/` and writes an executable `gruff-py` shim there
- *   (chmod 0o755) so the hook discovers it through normal binary resolution.
- */
-export function writeNativeChangedRegionGruffPy(root: string): string {
-  const binDir = join(root, ".venv", "bin");
-  writeNodeAnalyzer(
-    join(binDir, "gruff-py"),
-    `
-if (args[0] === "analyse" && args[1] === "--help") {
-  print("Usage: mock-gruff-py analyse [options] [paths...]\\nOptions:\\n  --format <format>\\n  --fail-on <severity>\\n  --changed-ranges <ranges>\\n  --changed-scope <scope>\\n  --no-baseline");
-  process.exit(0);
-}
-if (args[0] === "hook") { process.stderr.write("unknown command: hook\\n"); process.exit(2); }
-log("gruff-args.log", args.join(" "));
-const scoped = args.includes("--no-baseline") && args[args.indexOf("--changed-ranges") + 1] === "9-9"
-  && args[args.indexOf("--changed-scope") + 1] === "symbol";
-const response = {findings:[{ruleId:"security.shell-injection",message:scoped ? "symbol-scoped finding" : "unscoped finding",filePath:"src/sample.py",line:8,severity:"error"}]};
-if (scoped) Object.assign(response, {suppressedCount:2,diff:{suppressedCount:2}});
-print(JSON.stringify(response));
-process.exit(1);
-`,
-  );
-  return binDir;
-}
-
 /** Default gruff.hook.v1 envelope emitted by `writeContractGruffBinary` mocks. */
 const DEFAULT_CONTRACT_ENVELOPE =
   '{"contractVersion":"gruff.hook.v1","findings":[{"ruleId":"size.file-length","pillar":"size","severity":"warning","scope":"file","file":"src/sample.ts","line":1,"message":"file too long","remediation":"split it"},{"ruleId":"naming.short","pillar":"naming","severity":"advisory","scope":"line","file":"src/sample.ts","line":3,"message":"too short"}],"suppressed":{"count":2},"ignored":{"paths":[]},"config":{"schemaOk":true,"error":null}}';
@@ -587,38 +495,6 @@ export function v2GruffFinding(
   };
 }
 
-/**
- * Writes a pre-contract analyzer whose help names its own `--changed-scope` values, as each measured port does.
- * It prints a note on stderr before clean JSON, and rejects `file` scope with exit 2 unless its help lists `file`.
- * Contract: argv is appended to `gruff-args.log` under the working directory, one line per analysis.
- *
- * @param root - project root that receives `bin/gruff-ts`
- * @param scopeHelp - help lines describing `--changed-scope`, copied from a real port's wording
- * @returns absolute path to the created bin directory
- */
-export function writeLegacyScopeGruff(root: string, scopeHelp: string): string {
-  const binDir = join(root, "bin");
-  const acceptsFileScope = /\bfile\b/u.test(scopeHelp);
-  writeNodeAnalyzer(
-    join(binDir, "gruff-ts"),
-    `
-if (args[0] === "hook") process.exit(2);
-if (args[0] === "analyse" && args[1] === "--help") {
-  print(${JSON.stringify("Usage: gruff-ts analyse [options] [paths...]\n  --format <format>\n  --fail-on <severity>\n  --no-baseline\n  --changed-ranges <ranges>\n" + scopeHelp)});
-  process.exit(0);
-}
-log("gruff-args.log", args.join(" "));
-if (!${acceptsFileScope} && args[args.indexOf("--changed-scope") + 1] === "file") {
-  process.stderr.write('unsupported --changed-scope "file" (want symbol or hunk)\\n');
-  process.exit(2);
-}
-process.stderr.write("gruff-ts: note: using default rules\\n");
-print('{"findings":[]}');
-`,
-  );
-  return binDir;
-}
-
 /** A clean v2 run that analysed nothing, as a port reports an ignored or unreadable operand. */
 const V2_RUN_WITHOUT_ANALYSIS = {
   mode: "full",
@@ -680,7 +556,7 @@ export const V2_OUTCOME_CASES: V2OutcomeCase[] = [
     codes: ["size.file-length"],
   },
   {
-    name: "the severity floor keeps an advisory finding out of the list",
+    name: "the severity floor leaves nothing to report",
     envelope: v2GruffEnvelope({
       findings: [
         {
@@ -690,8 +566,8 @@ export const V2_OUTCOME_CASES: V2OutcomeCase[] = [
       ],
     }),
     environment: { GRUFF_CODE_QUALITY_MIN_SEVERITY: "warning" },
-    outcome: "advisory",
-    reasonCode: "findings-reported",
+    outcome: "pass",
+    reasonCode: "completed-clean",
     codes: [],
   },
   {
@@ -825,8 +701,7 @@ export const FINDING_GRUFF_CONTRACT_ENVELOPE =
 /**
  * Writes a contract-aware mock that advertises gruff.hook.v1 from
  * `hook --capabilities` and emits a gruff.hook.v1 envelope from `hook --format
- * json`, so tests exercise the hook's thin-renderer contract path (not the
- * legacy analyse path). Logs the `hook` argv to gruff-hook-args.log.
+ * json`. Logs the analysis argv to gruff-hook-args.log.
  *
  * @param root - temp project root the shim is installed under
  * @param envelope - hook JSON the mock emits from `hook --format json`
@@ -841,16 +716,23 @@ export function writeContractGruffBinary(
     standardError?: string;
     delaySeconds?: number;
     capabilities?: string;
+    probeError?: string;
+    probeStatus?: number;
+    probeDelaySeconds?: number;
+    binaryName?: string;
   } = {},
 ): string {
   const binDir = join(root, "node_modules", ".bin");
   writeNodeAnalyzer(
-    join(binDir, "gruff-ts"),
+    join(binDir, behavior.binaryName ?? "gruff-ts"),
     `
 if (args[0] === "hook" && args.includes("--capabilities")) {
   log("gruff-capabilities.log", "capabilities");
+  const delay = ${(behavior.probeDelaySeconds ?? 0) * 1000};
+  if (delay) await new Promise((finish) => setTimeout(finish, delay));
+  process.stderr.write(${JSON.stringify(behavior.probeError ?? "")});
   print(${JSON.stringify(behavior.capabilities ?? V1_GRUFF_CAPABILITIES)});
-  process.exit(0);
+  process.exit(${behavior.probeStatus ?? 0});
 }
 if (args[0] !== "hook") process.exit(2);
 log("gruff-hook-args.log", args.join(" "));
@@ -882,25 +764,6 @@ export function readInvocations(root: string): string[] {
     return content.length > 0 ? content.split("\n") : [];
   } catch (error) {
     // A missing log means the simulated user action never reached Gruff, which is valid for skip and fail-open scenarios.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-}
-
-/**
- * Read the raw mock-gruff argument log.
- *
- * @param root - test root holding gruff-args.log
- * @returns one argv string per invocation; a missing log file is the
- *   no-invocations fallback (empty list) while any other read error throws
- * @throws the read error for anything but a missing log
- */
-export function readArgumentInvocations(root: string): string[] {
-  try {
-    const content = readFileSync(join(root, "gruff-args.log"), "utf-8").trim();
-    return content.length > 0 ? content.split("\n") : [];
-  } catch (error) {
-    // A missing argv log means the simulated user action never invoked Gruff, while other read errors still expose fixture failure.
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
