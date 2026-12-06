@@ -2071,11 +2071,47 @@ fi
 return 0
 }
 
+# Compare only direct server entries. A wildcard row can document several route modules.
+check_server_code_map() {
+    local rows row listed actual
+    if ! rows=$(awk '
+        /^## / { cli = ($2 == "src/cli/") }
+        cli && /^(├──|└──) server\/[[:space:]]/ { server = 1; next }
+        server && /^(│   |    )(├──|└──) / {
+            sub(/^(│   |    )(├──|└──) /, "")
+            sub(/[[:space:]]+=[[:space:]].*$/, "")
+            print
+            next
+        }
+        server { exit }
+    ' .goat-flow/code-map.md) || [[ -z "$rows" ]]; then
+        fail "code-map.md has no readable src/cli/server/ inventory"
+        return
+    fi
+
+    # Expand each wildcard against the server directory. Literal rows stay in the list so a removed file remains visible.
+    listed=$(while IFS= read -r row; do
+        case "$row" in
+            *'*'*) find src/cli/server -maxdepth 1 -type f -name "$row" -printf '%f\n' ;;
+            *) printf '%s\n' "$row" ;;
+        esac
+    done <<< "$rows" | sort -u)
+    actual=$(find src/cli/server -maxdepth 1 -type f -name '*.ts' -printf '%f\n' | sort -u)
+
+    if [[ "$listed" == "$actual" ]]; then
+        pass "code-map.md src/cli/server/ inventory matches filesystem"
+    else
+        fail "code-map.md src/cli/server/ inventory drifts from filesystem"
+        comm -23 <(printf '%s' "$actual") <(printf '%s' "$listed") | sed 's|^|Missing code-map row: src/cli/server/|' | details_pipe
+        comm -13 <(printf '%s' "$actual") <(printf '%s' "$listed") | sed 's|^|Code-map row has no file: src/cli/server/|' | details_pipe
+    fi
+}
+
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_drift() {
 # ── Doc/Code Drift ───────────────────────────────────────────────────
+section "Doc/Code Drift"
 if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
-    section "Doc/Code Drift"
 
     # B.8a: Architecture count validation Pipe through grep to strip any stray node diagnostics down to a bare number.
     build_count=$(node --input-type=module -e "const s=await import('./dist/cli/audit/check-goat-flow.js');const a=await import('./dist/cli/audit/check-agent-setup.js');console.log(s.SETUP_CHECKS.length+a.AGENT_CHECKS.length)" 2>/dev/null | grep -oE '^[0-9]+$' | tail -1 || echo "")
@@ -2187,6 +2223,9 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
         done
     fi
 fi
+
+# B.8f: Server rows and top-level TypeScript files must cover each other.
+check_server_code_map
 
 # Check template-refs.ts doesn't reference missing workflow docs
 if [[ -f src/cli/prompt/template-refs.ts ]]; then
