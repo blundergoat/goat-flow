@@ -208,7 +208,7 @@ export function analyzerTarget(root, path, binary, owner) {
             }
         });
         if (configs.length > 1)
-            return "ambiguous";
+            return { ambiguousRoot: directory };
         if (configs[0])
             return {
                 root: directory,

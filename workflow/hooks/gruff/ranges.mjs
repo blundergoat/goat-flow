@@ -25,6 +25,10 @@ function hunkRanges(diff) {
     })
         .join(",");
 }
+/** Git's zero-length new side is the evidence that a hunk only removed lines. */
+function hasDeletedLines(diff) {
+    return /^@@ -[0-9]+(?:,[1-9][0-9]*)? \+[0-9]+,0 @@/mu.test(diff);
+}
 function payloadRanges(request) {
     const call = object(request.payload.toolCall);
     return [
@@ -64,17 +68,148 @@ function patchRanges(request, path, absolute) {
             if (section[2] !== path)
                 continue;
             if (section[1] === "Delete")
-                return { text: "", status: "none" };
-            const text = section[1] === "Add"
-                ? wholeFile(absolute)
-                : hunkRanges(patch.slice(section.index, sections[index + 1]?.index));
+                return { text: "", status: "none", noneReason: "deleted-file" };
+            if (section[1] === "Add") {
+                const text = wholeFile(absolute);
+                return { text, status: text ? "ready" : "none" };
+            }
+            const sectionDiff = patch.slice(section.index, sections[index + 1]?.index);
+            const text = hunkRanges(sectionDiff);
             if (text)
                 return { text, status: "ready" };
-            if (section[1] === "Add")
-                return { text: "", status: "none" };
+            if (deletionOnlyPatch(sectionDiff))
+                return { text, status: "none", noneReason: "deleted-lines" };
         }
     }
     return null;
+}
+/** An apply_patch section may also contain hunks without line numbers. Keep any added lines in scope. */
+function deletionOnlyPatch(section) {
+    return (hasDeletedLines(section) && /^-/mu.test(section) && !/^\+/mu.test(section));
+}
+function validCount(value) {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+/** Unchanged context advances both sides of a hunk. Only additions extend an edited range. */
+function addedLines(lines, start, ranges) {
+    let line = start;
+    let oldCount = 0;
+    for (const row of lines) {
+        if (typeof row !== "string")
+            return null;
+        if (row === "\\ No newline at end of file")
+            continue;
+        switch (row[0]) {
+            case "+": {
+                const previous = ranges.at(-1);
+                if (previous?.end === line - 1)
+                    previous.end = line;
+                else
+                    ranges.push({ start: line, end: line });
+                line++;
+                break;
+            }
+            case " ":
+                line++;
+                oldCount++;
+                break;
+            case "-":
+                oldCount++;
+                break;
+            default:
+                return null;
+        }
+    }
+    return { addedSide: line - start, originalSide: oldCount };
+}
+function appendHunk(entry, ranges) {
+    const { newStart, newLines, oldLines, lines } = object(entry);
+    if (!validCount(newStart) ||
+        !validCount(newLines) ||
+        !validCount(oldLines) ||
+        (newStart === 0 && newLines > 0) ||
+        !Array.isArray(lines))
+        return false;
+    const count = addedLines(lines, newStart, ranges);
+    return (count !== null &&
+        count.addedSide === newLines &&
+        count.originalSide === oldLines);
+}
+/** A malformed hunk invalidates the complete patch, so partial ranges never reach Gruff. */
+function structuredRanges(patch) {
+    const ranges = [];
+    if (!Array.isArray(patch) ||
+        !patch.every((entry) => appendHunk(entry, ranges)))
+        return null;
+    return ranges.map(({ start, end }) => `${start}-${end}`).join(",");
+}
+/** Without a patch, only a unique single replacement locates the tool's own edit. */
+function replacementRange(absolute, inserted) {
+    if (!inserted)
+        return null;
+    let source;
+    try {
+        source = readFileSync(absolute, "utf8");
+    }
+    catch {
+        return null;
+    }
+    const at = source.indexOf(inserted);
+    if (at < 0 || at !== source.lastIndexOf(inserted))
+        return null;
+    const start = source.slice(0, at).split("\n").length;
+    const length = inserted.replace(/\n$/u, "").split("\n").length;
+    return `${start}-${start + length - 1}`;
+}
+function isClaudeFileEdit(request) {
+    const provider = process.env.GOAT_FLOW_HOOK_PROVIDER;
+    const claude = provider
+        ? provider === "claude"
+        : request.payload.hook_event_name === "PostToolUse";
+    return (claude &&
+        ["Edit", "Write"].includes(request.tool) &&
+        request.paths.length === 1);
+}
+function claudeRanges(request, root, absolute) {
+    if (!isClaudeFileEdit(request))
+        return null;
+    const input = object(request.payload.tool_input);
+    const response = object(request.payload.tool_response);
+    if (typeof input.file_path !== "string" ||
+        request.paths[0] !== input.file_path)
+        return null;
+    if (typeof response.filePath === "string" &&
+        resolve(root, response.filePath) !== resolve(root, input.file_path))
+        return null;
+    return claudeEditLines(request.tool, input, response, absolute);
+}
+/** An empty creation or a context-only patch cannot establish a deletion. */
+function claudeLineResult(text, removedLines = false) {
+    if (!text && removedLines)
+        return {
+            text,
+            status: "none",
+            noneReason: "deleted-lines",
+            fromClaudeEvent: true,
+        };
+    return { text, status: text ? "ready" : "none", fromClaudeEvent: true };
+}
+function claudeEditLines(tool, input, response, absolute) {
+    if (tool === "Write" && response.type === "create")
+        return claudeLineResult(wholeFile(absolute));
+    const patch = response.structuredPatch;
+    const text = structuredRanges(patch);
+    if (text !== null) {
+        const removed = Array.isArray(patch) &&
+            patch.some((hunk) => hunk.oldLines > hunk.newLines);
+        return claudeLineResult(text, removed);
+    }
+    if (tool !== "Edit" ||
+        input.replace_all === true ||
+        typeof input.new_string !== "string")
+        return null;
+    const replacement = replacementRange(absolute, input.new_string);
+    return replacement === null ? null : claudeLineResult(replacement);
 }
 function noRepository(directory, absolute) {
     for (let current = directory; current.length > 0; current = dirname(current)) {
@@ -95,21 +230,26 @@ function noRepository(directory, absolute) {
     return { text, status: text ? "whole-file" : "none" };
 }
 function headDiff(root, path) {
-    const options = ["diff", "--no-ext-diff", "--no-textconv"];
+    const options = ["diff", "--no-ext-diff", "--no-textconv", "--find-renames"];
     const names = git(root, [
         ...options,
         "--name-status",
-        "--find-renames",
+        "--diff-filter=R",
+        "-z",
         "HEAD",
         "--",
     ]);
     if (names.status !== 0)
         return null;
-    const renamed = names.stdout
-        .split("\n")
-        .map((line) => line.split("\t"))
-        .find((row) => /^R[0-9]+$/u.test(row[0] ?? "") && row[2] === path);
-    const source = renamed?.[1];
+    // NUL-delimited rename records contain status, source and destination, with neither path quoted.
+    const fields = names.stdout.split("\0");
+    let source;
+    for (let index = 0; index + 2 < fields.length; index += 3) {
+        if (fields[index + 2] === path) {
+            source = fields[index + 1];
+            break;
+        }
+    }
     return git(root, [
         ...options,
         "HEAD",
@@ -119,17 +259,34 @@ function headDiff(root, path) {
         path,
     ]);
 }
-function trackedDiff(root, path, allowCached) {
+function diffRanges(diff, hasHead) {
+    if (!diff || diff.status !== 0)
+        return { text: "", status: "failed" };
+    if (diff.stdout === "")
+        return { text: "", status: hasHead ? "clean" : "missing" };
+    const text = hunkRanges(diff.stdout);
+    if (text)
+        return { text, status: "ready" };
+    if (/^deleted file mode /mu.test(diff.stdout))
+        return { text, status: "none", noneReason: "deleted-file" };
+    if (/^similarity index 100%$/mu.test(diff.stdout) &&
+        /^rename to /mu.test(diff.stdout))
+        return { text, status: "none", noneReason: "rename-only" };
+    if (hasDeletedLines(diff.stdout))
+        return { text, status: "none", noneReason: "deleted-lines" };
+    return { text, status: "none" };
+}
+function trackedRanges(root, path, allowCached) {
     const head = git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
     if (head.status === 0)
-        return headDiff(root, path);
+        return diffRanges(headDiff(root, path), true);
     if (head.status !== 1)
-        return null;
+        return { text: "", status: "failed" };
     const options = ["diff", "--no-ext-diff", "--no-textconv"];
     const diff = git(root, [...options, "--unified=0", "--", path]);
     if (diff.status === 0 && diff.stdout === "" && allowCached)
-        return git(root, [...options, "--cached", "--unified=0", "--", path]);
-    return diff;
+        return diffRanges(git(root, [...options, "--cached", "--unified=0", "--", path]), false);
+    return diffRanges(diff, false);
 }
 function repositoryRanges(root, directory, absolute, allowCached) {
     const prefix = git(directory, ["rev-parse", "--show-prefix"]);
@@ -141,14 +298,27 @@ function repositoryRanges(root, directory, absolute, allowCached) {
     if (tracked.status !== 0)
         return { text: "", status: "failed" };
     if (!tracked.stdout.trim()) {
+        // A staged deletion has already left the index. Missing untracked paths still need a notice.
+        if (!existsSync(absolute)) {
+            const deleted = git(root, [
+                "diff",
+                "--cached",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--diff-filter=D",
+                "--name-only",
+                "--",
+                path,
+            ]);
+            if (deleted.status !== 0)
+                return { text: "", status: "failed" };
+            if (deleted.stdout)
+                return { text: "", status: "none", noneReason: "deleted-file" };
+        }
         const text = wholeFile(absolute);
         return { text, status: text ? "ready" : "none" };
     }
-    const diff = trackedDiff(root, path, allowCached);
-    if (!diff || diff.status !== 0)
-        return { text: "", status: "failed" };
-    const text = hunkRanges(diff.stdout);
-    return { text, status: text ? "ready" : diff.stdout ? "none" : "missing" };
+    return trackedRanges(root, path, allowCached);
 }
 function gitRanges(absolute, allowCached) {
     let directory = dirname(absolute);
@@ -166,5 +336,8 @@ export function changedRanges(request, root, path, count, allowCached) {
     if (patch)
         return patch;
     const text = count <= 1 ? payloadRanges(request) : "";
-    return text ? { text, status: "ready" } : gitRanges(absolute, allowCached);
+    if (text)
+        return { text, status: "ready" };
+    const event = count === 1 ? claudeRanges(request, root, absolute) : null;
+    return event ?? gitRanges(absolute, allowCached);
 }

@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.20.0"
 ---
 # Skill Preamble
 
-Every invocation reads this preamble; Full also reads `skill-conventions.md`.
+Full also reads `skill-conventions.md`.
 
 ---
 
@@ -17,7 +17,7 @@ Goat-* Step 0 replaces READ and selects depth. SCOPE gates writes by mode or app
 
 ## Durable Local Text Redaction
 
-Narrative records: session, handoff, critique, review, quality, security, or export text. Require `goat-flow --version` matching `goat-flow-reference-version`, else use `npx --no -- @blundergoat/goat-flow@<goat-flow-reference-version>` instead; treat missing or mismatched CLIs as unavailable. Source CLI requires matching package/entry/version. Send the in-memory draft through stdin to `goat-flow redact --output <destination>` or source equivalent, using a fresh `.goat-flow/logs/` path. Redact before disk, not after: never stage raw text; existing destinations are refused. Otherwise write nothing and report `persist-skipped: redactor-unavailable`.
+Narrative records: session, handoff, critique, review, quality, security, or export text. Use the first CLI whose version matches `goat-flow-reference-version`: `goat-flow --version`, then `npx --no -- @blundergoat/goat-flow@<goat-flow-reference-version> --version`; treat missing or mismatched CLIs as unavailable. Source CLI requires matching package/entry/version. Send the in-memory draft through stdin to `goat-flow redact --output <destination>` or source equivalent, using a fresh `.goat-flow/logs/` path. Redact before disk, not after: never stage raw text; existing destinations are refused. Otherwise write nothing and report `persist-skipped: redactor-unavailable`.
 
 **Plan-summary exception:** The selected plan's `_PROGRESS.md` may be updated in place. Read history (or confirm absence), draft in memory, then use the version-matched `goat-flow redact` stdin/stdout mode; source equivalent: `node --import tsx src/cli/cli.ts redact`. Require exit zero before trusting stdout. Compare the destination with the history read, then save only scrubbed text that preserves earlier entries verbatim. Stop on unexpected destination changes. Apply the same pre-write procedure to every later revision of an entry. Failed/unavailable redaction leaves the file untouched; disclose the gap. Other narrative records retain the fresh-log, create-only rule above.
 

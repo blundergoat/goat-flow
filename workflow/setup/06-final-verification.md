@@ -65,13 +65,7 @@ After generating footguns and the instruction file, re-verify the evidence:
 
 ## Duplicate surface check
 
-Fail if BOTH of these exist with independent content for the same artifact type:
-- `docs/footguns.md` AND `.goat-flow/learning-loop/footguns/` (with real entries, not a bridge)
-- `docs/lessons.md` AND `.goat-flow/learning-loop/lessons/` (with real entries)
-- `docs/architecture.md` AND `.goat-flow/architecture.md` (both with real content)
-- `docs/decisions/` AND `.goat-flow/learning-loop/decisions/` (both with real ADRs)
-
-If duplicates exist, migrate the better content to the canonical `.goat-flow/` path and remove or bridge the other. The router table must NOT point to BOTH old and new surfaces for the same artifact type.
+For each project document with a canonical `.goat-flow/` counterpart, verify that step 05 merged its content there. Check that the original remains intact and the router table links to it. Accept a removed original only if the user approved its removal and inbound references were checked first.
 
 ## Path integrity check
 
