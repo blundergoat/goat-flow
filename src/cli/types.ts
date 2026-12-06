@@ -211,7 +211,6 @@ export interface SharedFacts {
     dirMentions: Map<string, number>;
     staleRefs: string[];
     invalidLineRefs: string[];
-    duplicateSurfacePaths: string[];
     totalRefs: number;
     validRefs: number;
     formatDiagnostic: string | null;
@@ -225,7 +224,6 @@ export interface SharedFacts {
     entryCount: number;
     staleRefs: string[];
     invalidLineRefs: string[];
-    duplicateSurfacePaths: string[];
     formatDiagnostic: string | null;
     path: string;
     /** Per-bucket freshness records; empty when the directory is missing. */
@@ -263,7 +261,6 @@ export interface SharedFacts {
     location: "ai" | "github" | null;
     aiDirExists: boolean;
     githubDirExists: boolean;
-    duplicateSurfacePaths: string[];
     fileCount: number;
     hasRouter: boolean;
     hasValidRouter: boolean;

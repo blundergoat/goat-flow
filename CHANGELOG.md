@@ -46,7 +46,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
-- Harness audit detects missing enforcement for recursive deletion, Git push and world-writable chmod. Hook status and install point to Git when it fails to start or times out while locating a post-turn scan root.
+- Harness audit detects missing enforcement for recursive deletion, Git push, world-writable chmod and piping a download into a shell. Hook status and install point to Git when it fails to start or times out while locating a post-turn scan root.
 - Quality prompts run Git, audit and stats in the selected project, including paths with spaces. Cache-miss commands name the project and agent. Previous finding IDs preserve numbered filenames and line numbers. Prior scores stay hidden. Reviewers list a passing check only when it rules out a suspected problem.
 - Skills verify the cached `npx --no -- @blundergoat/goat-flow@<release>` version before using it to redact reports. Setup links original project docs, asks before removing them and reports stale paths outside its write scope.
 - By default, install keeps edited or unrecorded retired files and hooks still used by another provider. Retrying a resolved `--force-path` warns and continues. The summary names rewritten registrations, reminds you to restart agents and recommends `hooks verify --scenario all`.

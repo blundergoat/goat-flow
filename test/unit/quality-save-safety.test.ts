@@ -199,6 +199,51 @@ describe("quality save safety", () => {
       rmSync(projectRoot, { recursive: true, force: true });
     }
   });
+
+  // Fixture purpose: writes partial bytes, throws, and proves cleanup removes only that owned filesystem path.
+  // @throws never; its stub writer throws an Error that the code under test must clean up after
+  it("removes an owned allocation when report writing fails", () => {
+    const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-rejected-"));
+    execFileSync("git", ["-C", projectRoot, "init", "--quiet"], {
+      stdio: "ignore",
+    });
+    writeFileSync(
+      resolve(projectRoot, ".gitignore"),
+      ".goat-flow/logs/quality/*.json\n",
+    );
+
+    try {
+      assert.throws(
+        () =>
+          persistQualityReportText(
+            {
+              projectPath: projectRoot,
+              rawText: JSON.stringify(currentQualityReport(projectRoot)),
+            },
+            {
+              CLIError,
+              /**
+               * Writes partial bytes to the allocated descriptor, then throws the transient failure under test.
+               *
+               * @throws {Error} always, after writing partial bytes, to simulate a failed write
+               */
+              writeReportFile(reportDescriptor: number): void {
+                writeFileSync(reportDescriptor, "partial report bytes");
+                throw new Error("fixture report write failure");
+              },
+            },
+          ),
+        /could not persist the validated report/u,
+      );
+      assert.deepEqual(
+        readdirSync(resolve(projectRoot, ".goat-flow/logs/quality")),
+        [],
+      );
+    } finally {
+      // For example, a simulated partial write can throw before cleanup, so the test-owned temporary project must still be removed.
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("quality concerns and fix record parsing", () => {

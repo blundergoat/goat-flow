@@ -2072,6 +2072,7 @@ return 0
 }
 
 # Compare only direct server entries. A wildcard row can document several route modules.
+# shellcheck disable=SC2329 # -- Invoked by check_drift in the generated worker.
 check_server_code_map() {
     local rows row listed actual
     if ! rows=$(awk '

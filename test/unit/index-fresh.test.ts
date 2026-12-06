@@ -251,7 +251,6 @@ describe("checkStats index-fresh integration", () => {
       dirMentions: new Map(),
       staleRefs: [],
       invalidLineRefs: [],
-      duplicateSurfacePaths: [],
       totalRefs: 0,
       validRefs: 0,
       formatDiagnostic: null,
@@ -268,7 +267,6 @@ describe("checkStats index-fresh integration", () => {
       entryCount: 1,
       staleRefs: [],
       invalidLineRefs: [],
-      duplicateSurfacePaths: [],
       formatDiagnostic: null,
       buckets: [],
     };

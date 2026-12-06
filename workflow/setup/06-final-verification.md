@@ -16,7 +16,7 @@ The `--agent` flag scopes the audit to one agent's surfaces: it checks that agen
 
 The base audit validates structural requirements: required files/dirs exist, config parses, skills installed with version tags, hooks present, and deny patterns registered. The `--check-content` audit validates supported cold-path content claims and reference integrity. It does not replace the agent-driven evidence, specificity, and duplicate-surface checks below.
 
-`goat-flow quality` is optional - it generates an agent-driven review prompt but is not required for setup completion. `goat-flow audit --harness` adds structural installation checks for 5 concerns (context, constraints, verification, recovery, feedback loop) and is part of setup completion. Harness results contribute to the overall audit status - a harness failure is an audit failure. Recovery is milestone/session-log based; missing task content in a fresh install is normal, while stale recovery paths or missing required files should be fixed.
+`goat-flow quality` is optional - it generates an agent-driven review prompt but is not required for setup completion. `goat-flow audit --harness` adds structural installation checks for 5 concerns (context, constraints, verification, recovery, feedback loop) and is part of setup completion. Harness results contribute to the overall audit status - a harness failure is an audit failure. Recovery is milestone/session-log based; missing task content in a fresh install is normal, while missing required files should be fixed. Stale recovery paths follow step 05: fix them only in files setup owns and report the rest to the user.
 
 ## Manual verification (recommended, not gated by audit)
 

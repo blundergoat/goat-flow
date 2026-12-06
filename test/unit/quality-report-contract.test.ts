@@ -6,25 +6,13 @@
  * Dashboard launch contracts are produced by the same CLI composer through the quality API.
  */
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
-import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CLIError } from "../../src/cli/cli-error.js";
-import { getPackageVersion } from "../../src/cli/paths.js";
 import { composeQuality } from "../../src/cli/prompt/compose-quality.js";
 import type { QualityInput } from "../../src/cli/prompt/compose-quality-common.js";
-import { persistQualityReportText } from "../../src/cli/quality/quality-command.js";
 import type { LearningLoopEntryFact } from "../../src/cli/types.js";
 import {
   QUALITY_EVIDENCE_METHODS,
@@ -1084,77 +1072,4 @@ describe("quality report contract: staged-draft persistence variant", () => {
       assert.equal(prompt.includes(safetyGuidance), false, safetyGuidance);
     });
   }
-});
-
-describe("quality report contract: rejected persistence", () => {
-  // Fixture purpose: writes partial bytes, throws, and proves cleanup removes only that owned filesystem path.
-  // @throws never; its stub writer throws an Error that the code under test must clean up after
-  it("removes an owned allocation when report writing fails", () => {
-    const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-rejected-"));
-    execFileSync("git", ["-C", projectRoot, "init", "--quiet"], {
-      stdio: "ignore",
-    });
-    writeFileSync(
-      resolve(projectRoot, ".gitignore"),
-      ".goat-flow/logs/quality/*.json\n",
-    );
-    const version = getPackageVersion();
-    const priorReport = makePriorQualityReport("skills").report;
-    const currentReport = {
-      ...priorReport,
-      goat_flow_version: version,
-      project_path: projectRoot,
-      run_date: "2026-08-28",
-      audit_status: "pass",
-      scope: "framework-self",
-      rubric_version: getQualityRubricId("skills"),
-      prior_report_id: null,
-      assessment_context: {
-        project_revision: "a".repeat(40),
-        working_tree_state: "clean",
-        grounding_status: "complete",
-        unverified_probes: [],
-        score_confidence: "high",
-        workspace_snapshot: {
-          start: `review-v1:sha256:${"a".repeat(64)}`,
-          end: `review-v1:sha256:${"a".repeat(64)}`,
-        },
-      },
-      findings: [],
-      refuted_candidates: [],
-      improvements: [],
-    };
-
-    try {
-      assert.throws(
-        () =>
-          persistQualityReportText(
-            {
-              projectPath: projectRoot,
-              rawText: JSON.stringify(currentReport),
-            },
-            {
-              CLIError,
-              /**
-               * Writes partial bytes to the allocated descriptor, then throws the transient failure under test.
-               *
-               * @throws {Error} always, after writing partial bytes, to simulate a failed write
-               */
-              writeReportFile(reportDescriptor: number): void {
-                writeFileSync(reportDescriptor, "partial report bytes");
-                throw new Error("fixture report write failure");
-              },
-            },
-          ),
-        /could not persist the validated report/u,
-      );
-      assert.deepEqual(
-        readdirSync(resolve(projectRoot, ".goat-flow/logs/quality")),
-        [],
-      );
-    } finally {
-      // For example, a simulated partial write can throw before cleanup, so the test-owned temporary project must still be removed.
-      rmSync(projectRoot, { recursive: true, force: true });
-    }
-  });
 });

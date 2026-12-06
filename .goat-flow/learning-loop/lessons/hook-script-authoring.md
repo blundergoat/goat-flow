@@ -99,13 +99,15 @@ Evidence: `src/hooks/post-turn/controller.mts` (search: `captureHookProcessUntil
 **Status:** active | **Created:** 2026-05-27 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
 **Decision changed:** Trace SC2329 callers before suppression and run the exact published lint command with the analyzer version under test.
-**Incident count:** 5 | **Latest occurrence:** 2026-12-06
+**Incident count:** 6 | **Latest occurrence:** 2026-12-06
 
 **Prevention:** For sourced hook helpers resolved through runtime variables, shellcheck the helper as its own input and suppress SC1090/SC1091 only on the dynamic `source` line in the dispatcher. For SC2329, trace traps and sourced callers before adding a function-scoped directive naming the call path. When editing those hooks, verify the workflow and installed mirrors with the published no-`-x` ShellCheck command. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `source "$GOAT_HOOK_LIB_DIR/patterns-shell.sh"`) and `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `shellcheck disable=SC1090,SC1091`).
 
 **What happened:** After extracting `deny-dangerous.sh`, I expected `# shellcheck source=deny-dangerous.sh` above the runtime-computed source line to satisfy linting. The repo's hook lint command does not run ShellCheck with `-x`, so ShellCheck failed or warned with SC1091/SC1090 on every mirrored policy hook before any behavior checks could matter.
 
 **Root cause:** I treated the source directive as enough without checking it against the exact lint invocation used by preflight and CI.
+
+**Recurrence 2026-12-06 (CI analyzer):** ShellCheck 0.11.0 in the CI `checks` job reported SC2329 on `check_server_code_map` in `scripts/preflight-checks.sh`, and the job failed on four consecutive pushes. Local ShellCheck 0.9.0 passed the same published command, so preflight stayed green. The helper's only caller is `check_drift`, which the worker dispatches through `check_$1`; the newer analyzer treats both as never invoked. A function-scoped directive naming that call path cleared the finding under both versions. After adding a function to a dynamically dispatched script, run the published command with the CI analyzer version as well as the local one. Evidence anchor: `scripts/preflight-checks.sh` (search: `Invoked by check_drift in the generated worker`).
 
 **Recurrence 2026-12-06:** ShellCheck reported SC2254 when `scripts/preflight-checks.sh` (`check_server_code_map`) used a code-map row as an unquoted `case` pattern. Pass wildcard rows to `find -name "$row"` so `find` interprets the pattern. Keep literal rows in the comparison so preflight can name a deleted file even when its name matches a wildcard row. The corrected check passed ShellCheck and reported both the missing row and the stale literal in separate preflight runs.
 

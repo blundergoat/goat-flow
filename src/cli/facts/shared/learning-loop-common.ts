@@ -69,34 +69,6 @@ export interface FootgunRefSummary {
   validSearchAnchors: number;
 }
 
-/** Normalize a surface path so trailing slashes do not affect comparisons. */
-function normalizeSurfacePath(path: string): string {
-  return path.replace(/\/$/, "");
-}
-
-/**
- * Find competing learning-loop locations so audit users can consolidate one concern into its configured home.
- *
- * @param fs - read-only filesystem adapter for the target project
- * @param canonicalPaths - configured locations; empty or wholly absent locations suppress duplicate-surface warnings
- * @param knownPaths - candidate locations; empty means there are no competing surfaces to check
- * @returns existing non-canonical paths, sorted lexicographically for deterministic output; empty when none compete
- */
-export function findCompetingArtifactSurfaces(
-  fs: ReadonlyFS,
-  canonicalPaths: string[],
-  knownPaths: string[],
-): string[] {
-  // A project that has not adopted this surface cannot have a competing configured location.
-  if (!canonicalPaths.some((path) => fs.exists(path))) return [];
-
-  const canonicalSet = new Set(canonicalPaths.map(normalizeSurfacePath));
-  return knownPaths
-    .filter((path) => !canonicalSet.has(normalizeSurfacePath(path)))
-    .filter((path) => fs.exists(path))
-    .sort((a, b) => a.localeCompare(b));
-}
-
 /**
  * Load the user's configured learning-loop directory or flat Markdown file for deterministic reports.
  *

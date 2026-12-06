@@ -743,6 +743,7 @@ describe("setup truth and evidence contracts", () => {
     );
     assert.match(step, /report the stale path and suggested correction/u);
     assert.match(step, /to the user and leave the file unchanged/u);
+    assert.match(step, /Recovery references in files setup owns use/u);
     assert.doesNotMatch(
       step,
       /existing instruction files, settings, or local docs reference .+update them/u,

@@ -117,7 +117,7 @@ Re-run `goat-flow index` after adding, editing, renaming, or resolving entries; 
 - [ ] Every `## Footgun:` entry begins with `**Status:**` (active | resolved)
 - [ ] `.goat-flow/learning-loop/patterns/README.md` exists
 - [ ] For project docs with a canonical `.goat-flow/` counterpart, their content was merged there and the router table links to each retained original
-- [ ] Recovery references use current paths (not legacy task-state files)
+- [ ] Recovery references in files setup owns use current paths (not legacy task-state files); every other stale path was reported to the user and left unchanged
 - [ ] If legacy task-state files exist, they are reported in the session log
 - [ ] architecture.md mentions at least 2 real components by name
 - [ ] glossary.md has at least 3 project-specific terms

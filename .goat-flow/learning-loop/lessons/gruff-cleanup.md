@@ -183,7 +183,7 @@ Evidence anchor: `src/hooks/policy-input.mts` (search: `16384`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 15 | **Latest occurrence:** 2026-12-06
+**Incident count:** 16 | **Latest occurrence:** 2026-12-06
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -223,6 +223,8 @@ The same batch put the controller YAML bundle in every temporary project, which 
 - **Recurrence 2026-12-04 (three owners in one session):** Three fixes each pushed their first-choice owner over the limit: `test/unit/managed-setup-preview.test.ts` reached 1,004 substantive lines, `test/integration/hook-effective-state.test.ts` 1,014, and `src/cli/review-validate-anchors.ts` 1,044. The per-edit Gruff hook flagged each one before verification. The plan-marker cases moved to `test/unit/managed-setup-preview-paths.test.ts` (search: `managed setup plan marker preview`), the stale-capture case to `test/integration/hook-stale-capture-advice.test.ts`, and the conversion check to `src/cli/review-content-conversion.ts` (search: `requireRawComparison`). The two test files kept their staged contents, and the anchors file ended smaller than it started. Measure headroom when choosing the owner, not after the hook reports it.
 
 - **Recurrence 2026-12-06 (setup ownership):** Gruff counted 1,001 substantive lines in `test/contract/command-phrases.test.ts` after two setup checks were added. Splitting two long regular expressions into shorter assertions kept the migration and stale-path requirements covered. The file then had zero Gruff findings, and the focused suites passed all 139 tests. Evidence: `test/contract/command-phrases.test.ts` (search: `verifies migration, routing and approval`; `limits stale recovery path edits`).
+
+- **Recurrence 2026-12-06 (grep estimate):** A `grep -cv` count put `test/contract/command-phrases.test.ts` at 995 substantive lines; Gruff counted 1,003 after six were added. Keeping only the one-line pin (search: `Recovery references in files setup owns use`) cleared it. Take the starting count from `gruff-ts analyse`.
 
 **Recurrence 2026-12-06:** Adding both Git failure cases to `test/unit/hook-registrar-surfaces.test.ts` took it to 1,019 substantive lines. The missing-Git case stayed there (search: `reports a failed Git check`). The interrupted-child case moved to `test/integration/setup-install-nongit-hooks.test.ts` (search: `reports an interrupted Git check`), where it also checks the installer’s repair message and the absence of a Stop registration. Gruff then reported zero findings on both suites.
 
