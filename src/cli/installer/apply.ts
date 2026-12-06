@@ -192,9 +192,7 @@ function reportPostTurnSkip(
   )
     return;
   diagnostic(`post-turn-safety not registered: ${postTurn.scanRoots.issue}`);
-  diagnostic(
-    "fix: Configure valid scan roots or disable this hook before registering it.",
-  );
+  diagnostic(`fix: ${postTurn.agents[agent.id].repairSummary}`);
 }
 
 /** The registry owns provider support independently of project scan-root configuration. */

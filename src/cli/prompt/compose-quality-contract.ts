@@ -310,8 +310,8 @@ function appendReportJsonRules(
     `- \`assessment_context\` is REQUIRED: record \`project_revision\`; \`working_tree_state\` as ${backtickList(QUALITY_WORKTREE_STATES)}; \`grounding_status\` as ${backtickList(QUALITY_GROUNDING_STATUSES)}; \`unverified_probes\`; and \`score_confidence\` as ${backtickList(QUALITY_SCORE_CONFIDENCES)}. This metadata does not change or cap the rubric scores.`,
   );
   lines.push(
-    "- Record `workspace_snapshot.start` before assessment and `.end` afterwards using the same raw-file snapshot request below; copy each returned `authority.fingerprint`. This covers the selected project's non-ignored regular files, not ignored plans/logs, symlinks, or nested repositories. Re-read any ignored evidence separately. These are reviewer-recorded fingerprints, not launcher attestation.",
-    `- With a version-matched CLI, send {"schema":"goat-review-request/v1","source":{"kind":"area","roots":["."],"sample":null}} on stdin to \`goat-flow review snapshot --project ${shellSingleQuote(input.projectPath)} --expected-version ${getPackageVersion()}\`. In the controlling framework checkout, the matching \`node --import tsx src/cli/cli.ts\` prefix is also valid.`,
+    "- Run the command below before assessment for `workspace_snapshot.start` and again afterwards for `.end`. Record the fingerprint from each run in its corresponding field. This covers the selected project's non-ignored regular files, not ignored plans/logs, symlinks, or nested repositories. Re-read any ignored evidence separately. These are reviewer-recorded fingerprints, not launcher attestation.",
+    `- Run this Bash command with a version-matched CLI: \`goat-flow review snapshot --project ${shellSingleQuote(input.projectPath)} --expected-version ${getPackageVersion()} --fingerprint-only <<< '{"schema":"goat-review-request/v1","source":{"kind":"area","roots":["."],"sample":null}}'\`. In the controlling framework checkout, the matching \`node --import tsx src/cli/cli.ts\` prefix is also valid.`,
     "- If snapshot capture is unavailable, use null for that endpoint and name the limitation in `unverified_probes`. If endpoints differ, recheck affected findings and use partial grounding while the drift remains unresolved. A shared HEAD or a dirty/clean label alone does not establish identical assessed content. Compare score changes only with matching rubric, scope, and adequately grounded evidence.",
   );
   // Same prior-report id in both wordings - compute once so the branch doesn't
@@ -498,7 +498,7 @@ export function appendFocusedReportContract(
 ): void {
   lines.push("### Refuted Candidates");
   lines.push(
-    "List every candidate finding you tested and excluded, why it was excluded, and the source anchor or command result that disproved it. Write `None` when no candidate was ruled out.",
+    "List every candidate finding you tested and excluded, why it was excluded, and the source anchor or command result that disproved it. Use a passing check as evidence only when it rules out a claim you already had reason to suspect. Write `None` when no candidate was ruled out.",
   );
   lines.push(
     "Keep these candidates out of findings and recommendations; the ledger exists so the user and later reviewers do not repeat disproved work.",

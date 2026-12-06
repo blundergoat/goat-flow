@@ -81,6 +81,7 @@ const LEARN_ARG_OPTIONS = {
 const CLI_ARG_OPTIONS = {
   project: { type: "string", multiple: true },
   "expected-version": { type: "string", multiple: true },
+  "fingerprint-only": { type: "boolean" },
   format: { type: "string" },
   agent: { type: "string" },
   mode: { type: "string" },
@@ -1185,6 +1186,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     commandPositionals,
     parsedStringList(parsedValues, "project"),
     parsedStringList(parsedValues, "expected-version"),
+    parsedFlag(parsedValues, "fingerprint-only"),
   );
   const diagnosticsPositionals: {
     diagnosticsSubcommand: DiagnosticsSubcommand | null;

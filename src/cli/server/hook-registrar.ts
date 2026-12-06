@@ -7,6 +7,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import {
+  GIT_CHECK_FAILED,
   gitTopLevel,
   physicalDirectory,
   relativePathEscapesRoot,
@@ -123,6 +124,8 @@ interface HookScanRootState {
   roots: string[];
   issue: string | null;
 }
+const GIT_CHECK_ISSUE =
+  "Git could not be run, so the post-turn scan root could not be checked.";
 export { HookRegistrarError };
 type HookEffectiveStatus = HookEffectiveState["status"];
 
@@ -321,14 +324,18 @@ function postTurnScanRootState(
     };
   }
   // A project that is itself a Git worktree can scan its own root without extra folder settings.
+  const topLevel = gitTopLevel(projectRoot);
   if (
-    filesystemPathsAreEquivalent(gitTopLevel(projectRoot) ?? "", projectRoot)
+    typeof topLevel === "string" &&
+    filesystemPathsAreEquivalent(topLevel, projectRoot)
   ) {
     return { status: "implicit", roots: ["."], issue: null };
   }
   const configuredRoots = readHookScanRoots(projectPath, spec.id);
   // A non-Git workspace needs the user to select its child Git repositories explicitly.
   if (configuredRoots === null) {
+    if (topLevel === GIT_CHECK_FAILED)
+      return { status: "invalid", roots: [], issue: GIT_CHECK_ISSUE };
     return {
       status: "missing",
       roots: [],
@@ -372,16 +379,18 @@ function explicitScanRootState(
       };
     }
     // A contained folder still needs to be its own Git repository to qualify as a scan root.
+    const topLevel = gitTopLevel(physicalRoot);
     if (
-      !filesystemPathsAreEquivalent(
-        gitTopLevel(physicalRoot) ?? "",
-        physicalRoot,
-      )
+      typeof topLevel !== "string" ||
+      !filesystemPathsAreEquivalent(topLevel, physicalRoot)
     ) {
       return {
         status: "invalid",
         roots: configuredRoots,
-        issue: `Configured scan root is not a Git repository: ${configuredRoot}`,
+        issue:
+          topLevel === GIT_CHECK_FAILED
+            ? GIT_CHECK_ISSUE
+            : `Configured scan root is not a Git repository: ${configuredRoot}`,
       };
     }
   }
@@ -798,13 +807,15 @@ function supportedHookLocalDetails(
 function applyScanRootRepairGuidance(
   effectivePresentation: ReturnType<typeof effectiveAgentState>,
   isDesiredByUser: boolean,
-  doesRootContractAllowRegistration: boolean,
+  scanRootState: HookScanRootState | null,
 ): void {
   // A disabled hook or valid root selection needs no scan-folder repair prompt.
-  if (!isDesiredByUser || doesRootContractAllowRegistration) return;
+  if (!isDesiredByUser || !scanRootState?.issue) return;
   effectivePresentation.repairCommand = null;
   effectivePresentation.repairSummary =
-    "Configure valid scan roots or disable this hook before registering it.";
+    scanRootState.issue === GIT_CHECK_ISSUE
+      ? "Make Git runnable for this project, then check hook status again."
+      : "Configure valid scan roots or disable this hook before registering it.";
 }
 
 /**
@@ -904,7 +915,7 @@ function supportedAgentHookState(
   applyScanRootRepairGuidance(
     effectivePresentation,
     isDesiredByUser,
-    doesRootContractAllowRegistration,
+    scanRootState,
   );
   const hookState: HookAgentState = {
     supported: true,

@@ -4,7 +4,7 @@
  * They keep each scan path inside the selected project, so enabling the hook for one project never covers another.
  * For example, a scan path that climbs out through `..` or a link is refused before the hook is saved.
  */
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   closeSync,
   fstatSync,
@@ -38,19 +38,33 @@ export function physicalDirectory(directoryPath: string): string | null {
   }
 }
 
+/** The Git process could not start or finish, so its exit cannot classify the folder. */
+export const GIT_CHECK_FAILED = Symbol("Git check failed");
+type GitTopLevel = string | null | typeof GIT_CHECK_FAILED;
+
+/** A completed Git process can carry EPERM metadata in a restricted environment. Its exit status still applies. */
+function gitProcessFailed(result: SpawnSyncReturns<string>): boolean {
+  const error: NodeJS.ErrnoException | undefined = result.error;
+  return (
+    result.status === null ||
+    result.signal !== null ||
+    (error !== undefined && error.code !== "EPERM")
+  );
+}
+
 /**
  * Return the physical Git top-level for one directory.
  * Spawns one read-only Git process with a five-second deadline; private output files stay outside the selected project.
- * Uses bounded pipes when the temporary directory is inside the project. Capture, startup, timeout and non-work-tree failures return `null`.
+ * Uses bounded pipes when the temporary directory is inside the project. Both capture paths distinguish a failed process from a completed Git exit.
  *
  * @param directoryPath - existing directory Git should classify without modifying it
- * @returns physical work-tree root, or `null` when the bounded child process cannot prove one
+ * @returns physical work-tree root, null after a completed lookup without a usable root, or GIT_CHECK_FAILED when the check could not run to completion
  */
-export function gitTopLevel(directoryPath: string): string | null {
+export function gitTopLevel(directoryPath: string): GitTopLevel {
   try {
     // Capture outside the selected project so a read-only lookup never adds project files.
     const temporaryRoot = physicalDirectory(tmpdir());
-    if (temporaryRoot === null) return null;
+    if (temporaryRoot === null) return GIT_CHECK_FAILED;
     if (
       !relativePathEscapesRoot(
         relative(realpathSync(directoryPath), temporaryRoot),
@@ -75,14 +89,8 @@ export function gitTopLevel(directoryPath: string): string | null {
             stdio: ["ignore", descriptor, "ignore"],
           },
         );
-        const error: NodeJS.ErrnoException | undefined = result.error;
-        // A completed EPERM result still needs successful status, bounded output and a real physical root.
-        if (
-          result.status !== 0 ||
-          result.signal !== null ||
-          (error && error.code !== "EPERM") ||
-          fstatSync(descriptor).size > 16_384
-        )
+        if (gitProcessFailed(result)) return GIT_CHECK_FAILED;
+        if (result.status !== 0 || fstatSync(descriptor).size > 16_384)
           return null;
         const output = readFileSync(outputPath, "utf-8").trim();
         return output.length === 0 ? null : physicalDirectory(output);
@@ -93,8 +101,8 @@ export function gitTopLevel(directoryPath: string): string | null {
       rmSync(directory, { recursive: true, force: true });
     }
   } catch {
-    // Failed capture, cleanup or physical-path validation cannot establish a scan root.
-    return null;
+    // A capture or cleanup failure prevents the registrar from verifying the Git result.
+    return GIT_CHECK_FAILED;
   }
 }
 
@@ -116,7 +124,7 @@ export function relativePathEscapesRoot(relativePath: string): boolean {
  * Use bounded in-memory output when no capture file can stay outside the project.
  * It spawns `git rev-parse --show-toplevel` with a five-second timeout.
  */
-function pipeGitTopLevel(directoryPath: string): string | null {
+function pipeGitTopLevel(directoryPath: string): GitTopLevel {
   const result = spawnSync(
     "git",
     ["-C", directoryPath, "rev-parse", "--show-toplevel"],
@@ -128,13 +136,8 @@ function pipeGitTopLevel(directoryPath: string): string | null {
       stdio: ["ignore", "pipe", "ignore"],
     },
   );
-  const error: NodeJS.ErrnoException | undefined = result.error;
-  if (
-    result.status !== 0 ||
-    result.signal !== null ||
-    (error && error.code !== "EPERM")
-  )
-    return null;
+  if (gitProcessFailed(result)) return GIT_CHECK_FAILED;
+  if (result.status !== 0) return null;
   const output = result.stdout.trim();
   return output.length === 0 ? null : physicalDirectory(output);
 }

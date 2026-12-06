@@ -13,7 +13,7 @@ import { pinnedGoatFlowCommand } from "../advised-command.js";
 import type { AgentId, SharedFacts } from "../types.js";
 import type { AuditConcernKey, AuditReport } from "../audit/types.js";
 import type { QualityHistoryEntry } from "../quality/history.js";
-import type { QualityMode } from "../quality/schema.js";
+import type { QualityMode, SavedQualityFinding } from "../quality/schema.js";
 import {
   renderLearningLoopContext,
   selectLearningLoopContext,
@@ -335,15 +335,25 @@ export function renderAuditUnavailableHeading(
  * Render the fallback note used when audit data is unavailable.
  *
  * @param reason - why audit data is absent (failed run vs fast cache miss)
+ * @param projectPath - assessed project to name in the live audit command
+ * @param agent - selected audit profile, omitted for an aggregate audit
  * @returns a blockquote telling the reviewer not to infer setup failure from the gap
  */
-export function renderDegradedNote(reason: AuditUnavailableReason): string {
+export function renderDegradedNote(
+  reason: AuditUnavailableReason,
+  projectPath: string,
+  agent?: AgentId,
+): string {
   // A cache miss points the user to Re-audit while preserving the distinction from an actual audit failure.
   if (reason === "fast-cache-only") {
+    const agentFlag = agent ? ` --agent ${agent}` : "";
+    const auditCommand = pinnedGoatFlowCommand(
+      `audit ${shellSingleQuote(projectPath)} --harness${agentFlag}`,
+    );
     return [
       "",
       "> **Note:** The dashboard requested a fast quality prompt and no cached audit report was available.",
-      `> This does not mean the audit failed. Run the Re-audit action or \`${pinnedGoatFlowCommand("audit . --harness --agent <id>")}\` for live audit status.`,
+      `> This does not mean the audit failed. Run the Re-audit action or \`${auditCommand}\` for live audit status.`,
       '> The pre-filled `audit_status: "unavailable"` is a placeholder superseded by any live audit completed during this assessment.',
       "> Continue the assessment, but do not infer setup failure from this cache miss.",
       "",
@@ -485,6 +495,45 @@ function renderPriorFindingSummary(summary: string): string {
   );
 }
 
+const findingIdSlug = /^(?:_|[a-z0-9]+(?:-[a-z0-9]+)*)$/u;
+
+/** A missing or shared line adds a summary slug. Repeated findings also carry an occurrence number starting at 2. */
+function hasValidFindingIdSuffix(
+  parts: string[],
+  line: number | null,
+): boolean {
+  const [, , , summary, occurrence] = parts;
+  if (summary === undefined) return line !== null;
+  return (
+    parts.length <= 5 &&
+    summary.length <= 60 &&
+    findingIdSlug.test(summary) &&
+    (occurrence === undefined || /^(?:[2-9]|[1-9][0-9]+)$/u.test(occurrence))
+  );
+}
+
+/**
+ * Keep a saved finding's location usable as a citation. Only the optional summary slug comes from prose.
+ *
+ * @param finding - prior finding with a stored ID from the quality report
+ * @returns the type, file, line and duplicate number unchanged for a built ID, with prior scores scrubbed
+ * from its summary slug. An unrecognised or legacy ID is scrubbed in full.
+ */
+function renderPriorFindingId(finding: SavedQualityFinding): string {
+  const parts = finding.id.split(":");
+  const [type, file = "", line, summary] = parts;
+  if (
+    type !== finding.type ||
+    !findingIdSlug.test(file) ||
+    line !== String(finding.line ?? "_") ||
+    !hasValidFindingIdSuffix(parts, finding.line)
+  )
+    return renderPriorFindingSummary(finding.id);
+
+  if (summary !== undefined) parts[3] = renderPriorFindingSummary(summary);
+  return parts.join(":");
+}
+
 /**
  * Proof limit for the prior-report guards below: flattening and pipe-escaping keep a saved summary inside the bullet
  * that labels it, so it cannot forge a sibling item, a heading, or a field boundary. That is structural containment
@@ -614,7 +663,7 @@ export function renderPriorReportContext(
       // Each retained claim stays visible with its stable ID, severity, type, and current-contract summary.
       for (const finding of priorTopFindings) {
         lines.push(
-          `  - \`${renderPriorFindingSummary(finding.id)}\` | ${finding.severity} | ${finding.type} | ${renderPriorFindingSummary(finding.summary)}`,
+          `  - \`${renderPriorFindingId(finding)}\` | ${finding.severity} | ${finding.type} | ${renderPriorFindingSummary(finding.summary)}`,
         );
       }
     }

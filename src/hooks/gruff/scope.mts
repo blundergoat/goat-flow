@@ -268,7 +268,7 @@ export function analyzerTarget(
   path: string,
   binary: string,
   owner: string,
-): AnalyzerTarget | "ambiguous" | null {
+): AnalyzerTarget | { ambiguousRoot: string } | null {
   const absolute = resolve(root, path);
   let directory = dirname(absolute);
   while (directory === owner || beneath(directory, owner)) {
@@ -283,7 +283,7 @@ export function analyzerTarget(
         return false;
       }
     });
-    if (configs.length > 1) return "ambiguous";
+    if (configs.length > 1) return { ambiguousRoot: directory };
     if (configs[0])
       return {
         root: directory,

@@ -235,6 +235,7 @@ export interface ParsedCLI extends CLIOptions {
   reviewValidatePath: string | null;
   /** Caller-supplied installed skill contract; null leaves legacy callers without a version-match guarantee. */
   reviewExpectedVersion: string | null;
+  reviewFingerprintOnly: boolean;
   plansSubcommand: PlansSubcommand | null;
   plansStrict: boolean;
   plansMaxActive: number | null;

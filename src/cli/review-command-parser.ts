@@ -15,6 +15,7 @@ export interface ReviewCLIFields {
   reviewValidatePath: string | null;
   reviewProjectPath: string | null;
   reviewExpectedVersion: string | null;
+  reviewFingerprintOnly: boolean;
 }
 
 const REVIEW_SUBCOMMANDS = new Set<ReviewSubcommand>([
@@ -33,13 +34,20 @@ const REVIEW_INPUT_LABELS: Record<ReviewSubcommand, string> = {
 /**
  * Reject ambiguous review options before selecting the report or reviewed project.
  *
- * @throws CLIError with usage exit 2 when project/version options are duplicated, empty, or attached to another command
+ * @throws CLIError with usage exit 2 for ambiguous project/version options or a flag the selected operation cannot use
  */
 function validateReviewOptions(
   command: Command,
   projects: readonly string[],
   expectedVersions: readonly string[],
+  fingerprintOnly: boolean,
+  subcommand: string | undefined,
 ): void {
+  if (fingerprintOnly && (command !== "review" || subcommand !== "snapshot"))
+    throw new CLIError(
+      "--fingerprint-only is available only for review snapshot.",
+      2,
+    );
   // Repeating a selection flag could point validation at different evidence or a different contract.
   for (const [flag, values] of [
     ["--project", projects],
@@ -61,6 +69,7 @@ function validateReviewOptions(
  * @param positionals - operation and optional input filename after shared flags have been parsed
  * @param projects - supplied project options; empty preserves the invoking directory
  * @param expectedVersions - caller's installed contract stamp; empty keeps legacy version handling
+ * @param fingerprintOnly - request the fingerprint line from a snapshot
  * @returns review fields; a null input path means the selected operation reads stdin
  *
  * @throws CLIError when review has no supported operation or receives multiple input paths
@@ -70,8 +79,15 @@ export function buildReviewCLIFields(
   positionals: string[],
   projects: readonly string[] = [],
   expectedVersions: readonly string[] = [],
+  fingerprintOnly = false,
 ): ReviewCLIFields {
-  validateReviewOptions(command, projects, expectedVersions);
+  validateReviewOptions(
+    command,
+    projects,
+    expectedVersions,
+    fingerprintOnly,
+    positionals[0],
+  );
   // Other commands have no review input and must not inherit review-specific parsing.
   if (command !== "review") {
     return {
@@ -79,6 +95,7 @@ export function buildReviewCLIFields(
       reviewValidatePath: null,
       reviewProjectPath: null,
       reviewExpectedVersion: null,
+      reviewFingerprintOnly: false,
     };
   }
   const [subcommand, reportPath, ...extraPositionals] = positionals;
@@ -96,6 +113,7 @@ export function buildReviewCLIFields(
     reviewValidatePath: reportPath ? resolve(reportPath) : null,
     reviewProjectPath: projects[0] === undefined ? null : resolve(projects[0]),
     reviewExpectedVersion: expectedVersions[0] ?? null,
+    reviewFingerprintOnly: fingerprintOnly,
   };
 }
 

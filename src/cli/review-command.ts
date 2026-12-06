@@ -39,9 +39,16 @@ function renderLedgerValidationResult(
  *
  * @throws CLIError when the request or selected source cannot be captured without ambiguity
  */
-function renderReviewSnapshot(input: string, projectRoot: string): string {
+function renderReviewSnapshot(
+  input: string,
+  projectRoot: string,
+  fingerprintOnly: boolean,
+): string {
   try {
-    return canonicalReviewJson(captureReviewSnapshot(input, projectRoot));
+    const snapshot = captureReviewSnapshot(input, projectRoot);
+    return fingerprintOnly
+      ? snapshot.authority.fingerprint
+      : canonicalReviewJson(snapshot);
   } catch (error) {
     // A branch may have been removed or a selected path may be a symlink; neither can become a fallback review source.
     throw new CLIError(
@@ -169,7 +176,11 @@ function renderReviewInput(
   // The operator requested a source selection, so produce its authority before any report validation.
   if (options.reviewSubcommand === "snapshot") {
     return {
-      rendered: renderReviewSnapshot(input, projectRoot),
+      rendered: renderReviewSnapshot(
+        input,
+        projectRoot,
+        options.reviewFingerprintOnly,
+      ),
       exitCode: 0,
     };
   }

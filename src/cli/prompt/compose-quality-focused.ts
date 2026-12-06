@@ -18,6 +18,7 @@ import {
   renderBoundedLearningLoopContext,
   renderDegradedNote,
   renderPriorReportContext,
+  shellSingleQuote,
   type QualityInput,
   type QualityPayload,
 } from "./compose-quality-common.js";
@@ -42,20 +43,22 @@ function focusedQualityModePrompt(
   profile?: AgentProfile,
 ): string {
   const agent = profile?.id;
+  const quotedProjectPath = shellSingleQuote(projectPath);
+  const gitStatusCommand = `git -C ${quotedProjectPath} status --short --untracked-files=all`;
   const skillInvocation = (name: string) =>
     formatSkillInvocation(profile, name);
   // Process reviewers need controlling-workspace commands and framework-wide evidence.
   if (qualityMode === "process") {
     // Selecting a specific agent adds its harness checks; an aggregate process launch keeps the broader audit command.
     const agentAuditCommand = agent
-      ? `node --import tsx src/cli/cli.ts audit ${projectPath} --agent ${agent} --harness --check-drift --format json`
-      : `node --import tsx src/cli/cli.ts audit ${projectPath} --check-drift --format json`;
+      ? `node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --agent ${agent} --harness --check-drift --format json`
+      : `node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --check-drift --format json`;
     return [
       `REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use ${skillInvocation("goat-review")} or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.`,
       "",
       "Assess the goat-flow framework process in the controlling workspace: instruction files, .goat-flow/config.yaml, .goat-flow/architecture.md, .goat-flow/code-map.md, .goat-flow/skill-docs/, .goat-flow/skill-docs/playbooks/, workflow/setup/, workflow/manifest.json, installed skill mirrors, hooks, quality prompt modes, and validation scripts.",
       "",
-      `Grounding commands to run or explicitly mark skipped: git status --short --untracked-files=all; node --import tsx src/cli/cli.ts stats ${projectPath} --check; ${agentAuditCommand}; node --import tsx src/cli/cli.ts audit ${projectPath} --check-content --format json; bash scripts/preflight-checks.sh. Command output wins over prose. ${FOCUSED_DENIED_GROUNDING_GUIDANCE}`,
+      `Grounding commands to run or explicitly mark skipped: ${gitStatusCommand}; node --import tsx src/cli/cli.ts stats ${quotedProjectPath} --check; ${agentAuditCommand}; node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --check-content --format json; bash scripts/preflight-checks.sh. Command output wins over prose. ${FOCUSED_DENIED_GROUNDING_GUIDANCE}`,
       "",
       "Use INDEX-first retrieval for .goat-flow/learning-loop/{footguns,lessons,patterns,decisions}/INDEX.md. Do not broad-load those directories.",
       "",
@@ -80,14 +83,14 @@ function focusedQualityModePrompt(
 
   // Harness reviewers need selected-target probes plus the same honest fallback as process reviews.
   const agentAuditCommand = agent
-    ? `node --import tsx src/cli/cli.ts audit ${projectPath} --agent ${agent} --harness --format json`
-    : `node --import tsx src/cli/cli.ts audit ${projectPath} --harness --format json`;
+    ? `node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --agent ${agent} --harness --format json`
+    : `node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --harness --format json`;
   return [
     `REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use ${skillInvocation("goat-review")} or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.`,
     "",
     "Assess whether the selected target project's agent harness is actually usable, not only structurally present. Focus on context loading, constraint safety, verification evidence, recovery paths, feedback-loop durability, and whether instructions distinguish the controlling goat-flow workspace from the selected target.",
     "",
-    `Grounding commands to run or explicitly mark skipped: git status --short --untracked-files=all; ${agentAuditCommand} run from the controlling workspace; node --import tsx src/cli/cli.ts stats ${projectPath} --check when the selected target is a goat-flow installation. Command output wins over prose. ${FOCUSED_DENIED_GROUNDING_GUIDANCE}`,
+    `Grounding commands to run or explicitly mark skipped: ${gitStatusCommand}; ${agentAuditCommand} run from the controlling workspace; node --import tsx src/cli/cli.ts stats ${quotedProjectPath} --check when the selected target is a goat-flow installation. Command output wins over prose. ${FOCUSED_DENIED_GROUNDING_GUIDANCE}`,
     "",
     "Read next: target instruction files, local agent settings/hooks, .goat-flow/config.yaml when present, .goat-flow/skill-docs/ and .goat-flow/skill-docs/playbooks/ when present, controlling-workspace harness code under src/cli/audit/harness/, and any dashboard terminal/runner context text that affects selected-target execution.",
     "",
@@ -141,7 +144,9 @@ function appendFocusedAuditSummary(
   lines.push(renderAuditUnavailableHeading(unavailableAuditReason));
   lines.push("");
   lines.push(auditSummaryText);
-  lines.push(renderDegradedNote(unavailableAuditReason));
+  lines.push(
+    renderDegradedNote(unavailableAuditReason, input.projectPath, input.agent),
+  );
 }
 
 /**

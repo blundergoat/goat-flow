@@ -261,7 +261,13 @@ function appendAuditAndPriorEvidence(
     lines.push(
       renderAuditUnavailableHeading(promptContext.auditUnavailableReason),
     );
-    lines.push(renderDegradedNote(promptContext.auditUnavailableReason));
+    lines.push(
+      renderDegradedNote(
+        promptContext.auditUnavailableReason,
+        promptContext.projectPath,
+        promptContext.agent,
+      ),
+    );
   }
   lines.push("");
   lines.push(
@@ -481,7 +487,7 @@ function appendSetupQuality(
     "- Does history or retained setup evidence show whether existing project files were respected or overwritten? If unavailable, state unknown; current files alone cannot establish past overwrites.",
   );
   lines.push(
-    "- Did setup create duplicate surfaces (e.g., both `docs/footguns.md` and `.goat-flow/learning-loop/footguns/`)?",
+    "- For each project document with a canonical `.goat-flow/` counterpart, did setup merge its content there and keep the original linked from the router table unless the user approved its removal?",
   );
   lines.push("- Was `.goat-flow/scratchpad/` created?");
   lines.push("");

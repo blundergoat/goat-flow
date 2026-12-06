@@ -389,7 +389,7 @@ const COMMAND_HELP_CATALOG = {
     summary:
       "Capture review authority or validate goat-review evidence. Structural failures exit 1; advisory warnings retain exit 0; usage and capture refusals exit 2.",
     usage: [
-      "goat-flow review snapshot [request-file] [--project <dir>] [--expected-version <version>]",
+      "goat-flow review snapshot [request-file] [--project <dir>] [--expected-version <version>] [--fingerprint-only]",
       "goat-flow review validate-ledger [ledger-file] [--expected-version <version>] [--output <path>]",
       "goat-flow review validate-draft [draft-envelope-file] [--project <dir>] [--expected-version <version>] [--output <path>]",
       "goat-flow review validate [report-file] [--project <dir>] [--expected-version <version>] [--output <path>]",
@@ -414,6 +414,10 @@ const COMMAND_HELP_CATALOG = {
       [
         "--expected-version <version>",
         "Require this exact controlling CLI version before reading input; omitted means no version-match guarantee.",
+      ],
+      [
+        "--fingerprint-only",
+        "Print only the snapshot fingerprint and a newline.",
       ],
       [
         "--output <path>",

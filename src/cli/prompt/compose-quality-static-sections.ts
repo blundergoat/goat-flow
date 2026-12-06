@@ -390,7 +390,7 @@ function appendRatingBands(lines: string[]): void {
   lines.push("");
   lines.push("### Refuted Candidates");
   lines.push(
-    "List every candidate finding you tested and excluded, why it was excluded, and the source anchor or command result that disproved it. Write `None` when no candidate was ruled out.",
+    "List every candidate finding you tested and excluded, why it was excluded, and the source anchor or command result that disproved it. Use a passing check as evidence only when it rules out a claim you already had reason to suspect. Write `None` when no candidate was ruled out.",
   );
   lines.push(
     "Keep these candidates out of Findings and Prioritized Improvements; the ledger exists so the user and later reviewers do not repeat disproved work.",
