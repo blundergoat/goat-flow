@@ -6,7 +6,14 @@
  * - The healthy case protects existing packs.
  */
 import { describe, it } from "node:test";
-import { standalonePlaybooks } from "../helpers/playbook-inventory.js";
+import {
+  playbookFiles,
+  standalonePlaybooks,
+} from "../helpers/playbook-inventory.js";
+import {
+  runPolicyHook,
+  type PolicyGuard,
+} from "../../workflow/hooks/policy-evaluation.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -993,4 +1000,71 @@ ${selector}`,
       assert.doesNotMatch(content, /never a gitignored path/u, playbookPath);
     });
   }
+});
+
+describe("playbook shell blocks under the shipped policy hooks", () => {
+  /**
+   * Fixture purpose: an agent pastes each documented bash block as one command, so both policy hooks must accept it.
+   *
+   * The GIF playbook's 65-line recorder heredoc exceeded the 50-segment inspection limit, so agents following it were refused.
+   * Filesystem/process side effects: creates and removes a temporary home and Git repository; the hooks classify without running anything.
+   */
+  it("lets both policy hooks accept every bash block in a shipped playbook", async () => {
+    const home = mkdtempSync(join(tmpdir(), "goat-playbook-hooks-home-"));
+    const repository = mkdtempSync(join(tmpdir(), "goat-playbook-hooks-repo-"));
+    const guards: PolicyGuard[] = ["deny-dangerous", "deny-git-mutations"];
+    const refusals: string[] = [];
+    let checkedBlocks = 0;
+
+    try {
+      assert.equal(spawnSync("git", ["init", "--quiet", repository]).status, 0);
+      for (const name of playbookFiles) {
+        const playbookPath = `workflow/skills/playbooks/${name}`;
+        const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+        const blocks = [
+          ...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu),
+        ].map((match) => match[1] ?? "");
+        for (const [index, command] of blocks.entries()) {
+          checkedBlocks += 1;
+          const stdin = Buffer.from(
+            JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+            "utf8",
+          );
+          for (const guard of guards) {
+            const outcome = await runPolicyHook(
+              {
+                guard,
+                directory: repository,
+                deadlineAt: Date.now() + 10_000,
+                homeDirectory: home,
+                environment: {
+                  ...process.env,
+                  HOME: home,
+                  GIT_CONFIG_GLOBAL: "/dev/null",
+                  GIT_CONFIG_NOSYSTEM: "1",
+                },
+              },
+              { argv: [], readStdin: () => stdin, stdinIsTerminal: false },
+            );
+            if (outcome.kind !== "response" || outcome.exitCode !== 0) {
+              const reason =
+                outcome.kind === "response"
+                  ? outcome.stderr.trim()
+                  : outcome.kind;
+              refusals.push(
+                `${playbookPath} bash block ${index + 1} ${guard}: ${reason}`,
+              );
+            }
+          }
+        }
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      rmSync(repository, { recursive: true, force: true });
+    }
+
+    assert.ok(playbookFiles.includes("manual-test-gif.md"));
+    assert.ok(checkedBlocks > 0, "no bash blocks found in shipped playbooks");
+    assert.deepEqual(refusals, []);
+  });
 });

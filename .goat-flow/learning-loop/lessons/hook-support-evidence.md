@@ -1,6 +1,6 @@
 ---
 category: hook-support-evidence
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-08
 ---
 
 **Scope:** What a hook run proves about a provider - separating payload extraction, local availability, result delivery and model visibility before choosing a support label, keeping manual matrices clear of the live guard that inspects them, and the command shape a provider can execute. Test coverage strategy for hook changes is [hook-testing.md](hook-testing.md); driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -44,7 +44,7 @@ last_reviewed: 2026-12-07
 **Severity:** INTEGRATION
 **Decision changed:** Split all-in-one shell verification into bounded direct commands, and feed hook payloads from a temporary file when the live shell guard inspects the outer command.
 **Trigger phase:** VERIFY
-**Incident count:** 15 | **Latest occurrence:** 2026-10-17
+**Incident count:** 16 | **Latest occurrence:** 2026-12-08
 **Merged:** 2026-10-30 - moved here from `.goat-flow/learning-loop/lessons/hook-testing.md` when that bucket was split along its provider-evidence seam.
 
 **Prevention:** For manual guardrail matrices, run one direct case at a time or create a temporary harness file with a plain invocation command. Construct secret-path payloads from variables when the outer live guard would otherwise see them, prefer here-strings or file redirection over `printf | bash hook`, and record temp roots in the parent shell before using command substitution. Use the interpreter returned by `command -v python3 || command -v python` rather than assuming a `python` shim. Keep large captured output out of executable command text; capture and parse it locally as data, and use stdin when data exceeds the hook command-size ceiling or the operating system’s argument limit. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command has more than 50 chained segments`), `src/hooks/deny-dangerous/patterns-shell.mts` (search: `Pipe to shell`), `.goat-flow/learning-loop/lessons/verification-scanners.md` (search: `Temp cleanup must satisfy destructive-command hooks`).
@@ -105,6 +105,8 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 **Recurrence 2026-10-11:** A plan generator embedded its whole source in an oversized terminal heredoc. The live policy rejected the command before it created any file. Writing the reviewed generator through the file-edit tool and invoking the file with a short command followed the rejection's file-input route; the same bounded plan writes then completed with the policy unchanged. Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too large`).
 
 **Recurrence 2026-10-17:** A large inline JSON receipt timed out guard inspection; a native file edit preserved the controls. Evidence: `src/hooks/hook-launch.mts` (search: `reportNativeLauncherUnavailable`).
+
+**Recurrence 2026-12-08:** Following the manual-test GIF playbook, its capture block, run as one heredoc, exceeded the 50-segment limit before Python started, so a shipped snippet was blocked by the shipped hooks. Writing the same code to `capture.py` beside `journey.py` and running `browser-use-python -E capture.py` recorded the clip. The playbook now gives that file route, and a contract test classifies every shipped playbook bash block with both hooks. Evidence: `workflow/hooks/policy-input.mjs` (search: `50-segment policy inspection limit`); `workflow/skills/playbooks/manual-test-gif.md` (search: `browser-use-python -E capture.py`); `test/unit/playbook-contract.test.ts` (search: `lets both policy hooks accept every bash block`).
 
 ---
 
