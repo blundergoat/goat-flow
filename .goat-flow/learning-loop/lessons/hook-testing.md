@@ -1,6 +1,6 @@
 ---
 category: hook-testing
-last_reviewed: 2026-11-16
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -116,7 +116,7 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 
 ## Lesson: A shipped-hook change needs every suite that runs the hook, and the pull request's CI
 
-**Status:** active | **Created:** 2026-09-20 | **Incident count:** 3 | **Latest occurrence:** 2026-11-05
+**Status:** active | **Created:** 2026-09-20 | **Incident count:** 4 | **Latest occurrence:** 2026-12-07
 **Severity:** INTEGRATION
 **Decision changed:** After changing a shipped hook's behaviour, search the tests for the hook's file name, run every matching suite, including slow-suite files, and read the pull request's CI result before the human gate.
 **Trigger phase:** VERIFY
@@ -127,6 +127,8 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **What happened:** A milestone taught the Gruff hook to respect a project's saved `enabled: false`. An installer test ran the installed hook in a freshly installed project, whose saved choice is off by default, and still expected analysis. That milestone and the next three ran their named Gruff suites, `npm test` and preflight, all green, while CI's `test-slow (5/5)` job failed on every commit of the pull request. The final milestone's release gate hit the same failure, and the user reported the CI job. The test now enables Gruff before running the hook and proves the hook stays quiet while the choice is off.
 
 **Root cause:** Proof was chosen from the files the change was about, not from the files that run the changed script, and the pull request's own CI was never read.
+
+**Recurrence 2026-12-07:** The Copilot hook-file drift check changed so that rows no goat-flow hook claims belong to the user. Scoping named one integration case whose meaning changed, found by reading only the drift test file named after the check. `npm test` then failed a unit test that calls `compareHooks` directly and still required a user's `printf user-hook` row to be drift. The user approved dropping that sub-case. For a change to what a check reports, also search `test/` for the check's function name before freezing scope. Evidence: `src/cli/audit/check-drift-hooks.ts` (search: `function compareCopilotHookConfig`) and `test/unit/audit-command/agent-deny-hooks-drift.test.ts` (search: `still reports changed policy commands and timeouts`).
 
 **Recurrence 2026-11-05:** A binary-gap secret-blocking change was scoped before reading an existing scanner fixture. Both owning-suite runs passed 97 tests, but the broader scanner/recovery run failed one of 116: the coverage-only binary fixture embedded an AWS-shaped value and required no hazard finding. The corrected scanner detected it. Work paused for approval to align that fixture and record the missed consumer inspection. Keep coverage-only binary fixtures free of detectable secrets and assert token blocking in the dedicated regression suite. Evidence: `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `reports an oversized untracked file as incomplete`), whose token-bearing fixture is preserved at commit `d75152e8` and `test/integration/post-turn-safety-binary-gap.test.ts` (search: `binary coverage gaps cannot release secrets`).
 

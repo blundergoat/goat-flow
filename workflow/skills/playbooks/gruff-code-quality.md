@@ -25,11 +25,7 @@ Availability discovery only inspects wrappers and existing executable paths. It 
 ```bash
 target=gruff-ts  # gruff-go | gruff-rs | gruff-ts | gruff-php | gruff-py
 wrapper=
-for candidate in \
-  "bin/test/$target.sh" \
-  "bin/$target.sh" \
-  "scripts/$target.sh"
-do
+for candidate in "bin/test/$target.sh" "bin/$target.sh" "scripts/$target.sh"; do
   if [ -x "$candidate" ]; then wrapper="$candidate"; break; fi
 done
 
@@ -50,13 +46,23 @@ do
   if command -v "$candidate" >/dev/null 2>&1; then found="$(command -v "$candidate")"; break; fi
 done
 test -n "$found" || { printf '%s\n' 'Gruff unavailable'; exit 1; }
-"$found" --version
-"$found" --help
+analyzer=("$found")
+# Windows gruff-ts shims hit ERR_UNSUPPORTED_ESM_URL_SCHEME; through a junction its CLI exits silently.
+case "$target:$(uname -s)" in gruff-ts:MINGW*|gruff-ts:MSYS*|gruff-ts:CYGWIN*)
+  for pkg in "${found%/*}/../@blundergoat/gruff-ts" "${found%/*}/node_modules/@blundergoat/gruff-ts" "${found%/*}/.."; do
+    grep -q '"name": *"@blundergoat/gruff-ts"' "$pkg/package.json" 2>/dev/null && cli="$(realpath -e "$pkg/src/cli.ts")" &&
+      loader="$(node -p 'require("url").pathToFileURL(require.resolve("tsx",{paths:[process.argv[1]]})).href' "$cli")" &&
+      analyzer=(node --import "$loader" "$cli") && break
+  done;;
+esac
+echo "analyzer: ${analyzer[*]}"
+"${analyzer[@]}" --version
+"${analyzer[@]}" --help
 ```
 
 Run this from the selected project or owning subproject root. Standard package shims precede their
 direct package binaries; the direct Composer and npm paths are fallbacks for installs whose shim is
-missing. Inspect `$wrapper` before using it. Do not recursively execute name-matched binaries from
+missing. Run every later Gruff command through `"${analyzer[@]}"`. Inspect `$wrapper` before using it. Do not recursively execute name-matched binaries from
 arbitrary child directories; configure an exact repo-relative path for a deliberately nested tool.
 
 If no existing executable is found, say gruff is unavailable and use the project's normal lint/typecheck/tests; do not resolve tooling or invent gruff findings.
@@ -88,7 +94,7 @@ If the user says "use X to find Y" and X has a binary, package metadata, or CLI 
 
 ## Command Selection
 
-Use the smallest command that answers the question. Examples use `gruff-ts`; substitute the installed binary.
+Use the smallest command that answers the question. Examples use `gruff-ts`; run each through `"${analyzer[@]}"`.
 
 ```bash
 gruff-ts summary

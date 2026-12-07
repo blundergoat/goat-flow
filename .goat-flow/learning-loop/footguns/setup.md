@@ -1,6 +1,6 @@
 ---
 category: setup
-last_reviewed: 2026-11-28
+last_reviewed: 2026-12-07
 ---
 
 ## Footgun: Repository mirror syncs leave stale install hashes behind
@@ -47,7 +47,7 @@ last_reviewed: 2026-11-28
 ## Footgun: A preview-layer classification change is inert until apply consumes the decision
 
 **Status:** active | **Created:** 2026-08-15 | **Evidence:** ACTUAL_MEASURED
-**Incident count:** 4 | **Latest occurrence:** 2026-11-28
+**Incident count:** 5 | **Latest occurrence:** 2026-12-07
 
 **Prevention:** When changing what a preview row means, identify which process performs the write. If that is the shell installer, the change is not done until a per-path decision reaches it and `copy_file` honours it. Prove it with an integration fixture that runs the public CLI and asserts on target bytes, in the shape of `test/integration/setup-install-upgrade-1150.test.ts` (search: `the upgrade must preserve project content under an unchanged template`). Never re-derive the classification in Bash; one contract, generated or passed, is the rule for this surface.
 
@@ -62,6 +62,8 @@ last_reviewed: 2026-11-28
 **Claim recurrence 2026-11-28 (ACTUAL_MEASURED):** The PR #71 fix initially let a preserved retired symlink through admission, but the public installer still requested a write claim for the path and refused the install. Use the same preserved-retirement predicate for admission and the claim set. Verify the ordinary install preserves the link and that explicit force still fails. Evidence: `src/cli/managed-setup-admission.ts` (search: `isPreservedRetiredPath`), `src/cli/install-command.ts` (search: `acquireManagedInstallClaims`), and `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `preserves a retired playbook symlink`).
 
 **Apply recurrence 2026-11-28 (ACTUAL_MEASURED):** A hard-linked retired playbook passed admission but stopped the public installer during cleanup. Apply recognized symlinks separately and still ran write-target validation on hard links. Keep unsafe or unreadable retired files when cleanup inspects them. Evidence: `src/cli/installer/apply.ts` (search: `retireOldPlaybook`) and `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `preserves a hard-linked retired playbook`).
+
+**Audit recurrence 2026-12-07 (ACTUAL_MEASURED):** The 2026-10-09 fix corrected the closing summary, but the Copilot drift check and the install preview still read a disabled deny choice as removal. In issue #72, turning a policy off made the audit report drift on the hook file that install and `hooks sync` had just written, and the preview announced registration removals that install never made. A reader that predicts or checks a registration takes the decision from the writer's own rule, `deriveManagedHookDesiredState` in `src/cli/server/agent-hook-writer.ts`, never from the saved choice alone. Prove it with a fixture whose hook file the writer produced. Evidence: `src/cli/audit/check-drift-hooks.ts` (search: `applyExplicitHookToggle`), `src/cli/install-command.ts` (search: `hookRegistrationIsAllowed`), `test/integration/audit-drift-checkdrift-hook-templates.test.ts` (search: `accepts the retained Copilot row of a disabled`) and `test/integration/setup-install-preview.test.ts` (search: `previews no removal of an enrolled provider's disabled Git policy row`).
 
 ## Footgun: Optional-hook agent profiles break when installer treats hooks as universal
 

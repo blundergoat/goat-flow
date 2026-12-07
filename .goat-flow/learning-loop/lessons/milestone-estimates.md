@@ -1,6 +1,6 @@
 ---
 category: milestone-estimates
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** Milestone effort estimates - counting work units instead of writing durations, phase totals that must derive from their breakdowns, and task sections that hold only estimated work the parser can read. Milestone state and gates are [milestone-accounting.md](milestone-accounting.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md).
@@ -74,7 +74,7 @@ Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgent
 **Decision changed:** Reserve Tasks for estimated implementation checkboxes and keep each `(est: ...)` entry at the end of its item.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 12 | **Latest occurrence:** 2026-10-16
+**Incident count:** 13 | **Latest occurrence:** 2026-12-07
 **Merged:** 2026-09-05 - absorbed three plan-parsing recurrences (2026-07-29, 2026-07-31, 2026-08-21) from `.goat-flow/learning-loop/lessons/audit-contracts.md`, which filed them under artifact scanners.
 
 **Prevention:** Keep `## Tasks` to estimated work items. Put section-wide guidance before the first checkbox or under its own heading, never after the final estimated item; put discoveries in `## Context` and literal gate output in `## Actual evidence`; place a completion note before the terminal estimate. Keep `Plan/admin overhead` as the forecast input, keep measured variance outside the fixed Actual receipt reason, and rerun strict validation after closeout edits. Evidence anchors: `src/cli/plans-export.ts` (search: `function readChecklistItems`) converts every task checkbox into an estimate-bearing record; `src/cli/plans-effort.ts` (search: `const TASK_ESTIMATE_PATTERN`) requires the estimate at the item's end; `src/cli/plans-check.ts` (search: `function collectCoverageErrors`) rejects records without estimates.
@@ -98,3 +98,5 @@ Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgent
 **Recurrence 2026-10-11:** An implementation note after the last task hid its three-minute estimate: strict validation counted 26 product minutes against 29 and 19 work units against 20. Moving the unchanged note into Context restored exit 0. The parser still owns text until the next checkbox or heading; `src/cli/plans-export.ts` (search: `function readChecklistItems`) and `src/cli/plans-effort.ts` (search: `export function readTaskEstimate`) explain the failure.
 
 **Recurrence 2026-10-16:** A milestone closeout appended an indented implementation note after a task's terminal estimate. Strict validation counted 26 product minutes against 28, one unestimated task and 31 work units against 32. Removing the note, already covered by Context, restored exit 0. Plain prose remains part of its checkbox until the next checkbox or heading. Evidence: `src/cli/plans-export.ts` (search: `function readChecklistItems`) and `src/cli/plans-effort.ts` (search: `export function readTaskEstimate`).
+
+**Recurrence 2026-12-07:** A clarity-pass summary, written as a plain paragraph and bullets after the last proof checkbox, became part of that item. Strict validation counted 9 proof minutes against 10, one unestimated testing-gate item and 20 work units against 21. Moving the unchanged summary under the Exit criterion it reports on restored exit 0. Proof sections follow the same rule as Tasks. Evidence: `src/cli/plans-export.ts` (search: `function readChecklistItems`) and `src/cli/plans-check.ts` (search: `const unestimatedTestingItems =`).

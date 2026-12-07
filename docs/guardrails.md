@@ -90,6 +90,7 @@ The action moves bookkeeping only; it keeps hook files and policy choices unchan
 Complete any remaining install-file review separately, then change only the affected switch and retry a benign request.
 
 Disabled policies retain their registrations so saved handlers can read the current off choice; other hooks keep their existing registration rules.
+`goat-flow audit` and the `goat-flow install --dry-run` preview expect those retained registrations and ignore registrations for your own hooks.
 Complete v1.16.0 Codex upgrade and saved-handler recovery are fixture-verified on a non-Windows host.
 Provider reload in an existing session is unverified; test a fresh session separately and do not treat it as recovery of the old one.
 See the [CLI recovery steps](cli.md#recovering-an-older-policy-installation) for the verified sequence and evidence limits.

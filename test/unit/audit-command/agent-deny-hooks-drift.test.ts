@@ -96,13 +96,12 @@ describe("Copilot split-policy registration order", () => {
     }
   });
 
-  it("still reports changed policy commands, timeouts and unrelated registrations", () => {
+  it("still reports changed policy commands and timeouts", () => {
     const [dangerous, git] = template.hooks.preToolUse;
     assert.ok(dangerous && git);
     for (const entries of [
       [{ ...git, timeoutSec: 1 }, dangerous],
       [{ ...git, bash: `${String(git.bash)} --unexpected` }, dangerous],
-      [git, dangerous, { type: "command", bash: "printf user-hook" }],
     ]) {
       assert.ok(
         nativeConfigFindings(entries).some(

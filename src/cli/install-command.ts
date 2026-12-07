@@ -74,7 +74,10 @@ import {
   emitCommitGuidanceInstallResult,
   pendingCommitGuidanceMigrationInstructionPath,
 } from "./prompt/commit-guidance.js";
-import { readAgentHookState } from "./server/agent-hook-writer.js";
+import {
+  deriveManagedHookDesiredState,
+  readAgentHookState,
+} from "./server/agent-hook-writer.js";
 import { readAllHookStates, type HookState } from "./server/hook-registrar.js";
 import { listHookSpecs, type HookSpec } from "./server/hooks-registry.js";
 import type { AgentId, AgentProfile } from "./types.js";
@@ -173,10 +176,21 @@ function readTargetConfigText(projectPath: string): string | null {
 
 type HookRegistrationEdit = "restore" | "repair" | "remove";
 
-/** Return whether setup's root contract permits this desired provider registration. */
-function hookRegistrationIsAllowed(hookState: HookState): boolean {
+/**
+ * Return whether install keeps this provider registration, restoring or repairing it as needed, so the preview names only removals install makes.
+ * The saved choice goes through the hook writer's rule, then setup's root contract applies.
+ */
+function hookRegistrationIsAllowed(
+  profile: AgentProfile,
+  spec: HookSpec,
+  hookState: HookState,
+): boolean {
+  // A disabled policy keeps its row so its launcher can read the off choice; other disabled hooks lose theirs.
+  const isRegistered =
+    deriveManagedHookDesiredState(profile, spec, hookState.enabled)
+      .registrationTargets.length > 0;
   return (
-    hookState.enabled &&
+    isRegistered &&
     (hookState.scanRoots === null ||
       hookState.scanRoots.status === "implicit" ||
       hookState.scanRoots.status === "configured")
@@ -225,7 +239,10 @@ function pendingHookRegistrationEdit(
   if (!hookState || !agentState?.supported) return null;
   const current = readAgentHookState(projectPath, profile, spec);
   // Root eligibility matters because standalone apply removes an ineligible Stop row instead of restoring it.
-  return hookRegistrationEdit(current, hookRegistrationIsAllowed(hookState));
+  return hookRegistrationEdit(
+    current,
+    hookRegistrationIsAllowed(profile, spec, hookState),
+  );
 }
 
 /**

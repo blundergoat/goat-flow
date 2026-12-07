@@ -4,7 +4,9 @@
  * Use when hook scripts, launchers, timeouts, or optional-hook settings change.
  * Fixtures prove current installs pass and stale managed values name a repair.
  *
- * User-owned and explicitly disabled hooks remain outside the drift result.
+ * The Copilot hook file is compared one goat-flow hook at a time: the user's own rows and the file's formatting are
+ * not drift, and each goat-flow row that is missing, left over or different names its hook. A disabled policy's
+ * retained row is not drift, while a disabled optional hook's leftover row is.
  */
 import {
   assert,
@@ -18,6 +20,7 @@ import {
   it,
   join,
   mkdirSync,
+  readFileSync,
   rmSync,
   setupFixture,
   writeFileSync,
@@ -26,8 +29,148 @@ import {
 import { buildAgentHookDescriptor } from "../../src/cli/server/agent-hook-command.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
-import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  getHookSpec,
+  type HookSpec,
+} from "../../src/cli/server/hooks-registry.js";
 import { pinnedGoatFlowCommand } from "../../src/cli/advised-command.js";
+
+const COPILOT_HOOK_CONFIG_PATH = ".github/hooks/hooks.json";
+const COPILOT_HOOK_TEMPLATE_PATH =
+  "workflow/hooks/agent-config/copilot-hooks.json";
+const POLICY_HOOK_IDS = ["deny-dangerous", "deny-git-mutations"] as const;
+
+/** The parsed Copilot hook file a fixture edits: event names map to their rows. */
+interface CopilotHookConfig {
+  version?: unknown;
+  hooks: Record<string, Record<string, unknown>[]>;
+}
+
+/**
+ * Apply one edit to the fixture's installed Copilot hook file.
+ * Writes the edited file back to the fixture's `.github/hooks/hooks.json` with setup's two-space formatting.
+ */
+function editCopilotHookConfig(
+  root: string,
+  edit: (hookConfig: CopilotHookConfig) => void,
+): void {
+  const hookConfigPath = join(root, COPILOT_HOOK_CONFIG_PATH);
+  const hookConfig = JSON.parse(
+    readFileSync(hookConfigPath, "utf-8"),
+  ) as CopilotHookConfig;
+  edit(hookConfig);
+  writeFileSync(hookConfigPath, `${JSON.stringify(hookConfig, null, 2)}\n`);
+}
+
+/** Rebuild parsed JSON with every object's keys in deterministic name order, as a key-sorting editor leaves it. */
+function sortKeys(jsonNode: unknown): unknown {
+  if (Array.isArray(jsonNode)) return jsonNode.map(sortKeys);
+  if (jsonNode === null || typeof jsonNode !== "object") return jsonNode;
+  return Object.fromEntries(
+    Object.entries(jsonNode)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, nested]) => [key, sortKeys(nested)]),
+  );
+}
+
+/** Take one policy's row out of the parsed hook file's `preToolUse` list, failing the test if it is not there. */
+function takePolicyRow(
+  hookConfig: CopilotHookConfig,
+  policyId: string,
+): Record<string, unknown> {
+  const rows = hookConfig.hooks.preToolUse ?? [];
+  const policyRow = rows.find((row) =>
+    String(row.bash ?? "").includes(`${policyId}.mjs`),
+  );
+  assert.ok(policyRow, `the installed fixture must have a ${policyId} row`);
+  hookConfig.hooks.preToolUse = rows.filter((row) => row !== policyRow);
+  return policyRow;
+}
+
+/**
+ * Check the finding for one goat-flow hook's Copilot row: a `content` finding must start with the hook id and how that
+ * row differs, and give the template and the sync command that repairs it, or the test fails.
+ */
+function assertNamedRowFinding(
+  findings: { kind: string; message: string }[],
+  hookId: string,
+  difference: "row is missing" | "row is left over" | "row differs",
+): void {
+  const finding = findings.find((candidate) =>
+    candidate.message.startsWith(`${hookId}: ${difference}`),
+  );
+  assert.ok(
+    finding,
+    `expected "${hookId}: ${difference}", findings=${JSON.stringify(findings)}`,
+  );
+  assert.equal(finding.kind, "content");
+  assert.ok(
+    finding.message.includes(COPILOT_HOOK_TEMPLATE_PATH),
+    finding.message,
+  );
+  assert.ok(
+    finding.message.includes(pinnedGoatFlowCommand("hooks sync")),
+    finding.message,
+  );
+}
+
+/** Look up a registry hook the fixture writes, failing the test if the registry no longer has it. */
+function requireHookSpec(hookId: string): HookSpec {
+  const spec = getHookSpec(hookId);
+  assert.ok(spec, `hook registry must define ${hookId}`);
+  return spec;
+}
+
+/**
+ * Write both policy rows with setup's own writer, so the fixture matches a real install instead of the empty shared stub.
+ * Side effects: rewrites the fixture's installed `.github/hooks/hooks.json`, then copies its bytes over the
+ * `workflow/hooks/agent-config/copilot-hooks.json` template the drift check compares it with.
+ */
+function installCopilotPolicyRows(root: string): void {
+  for (const policyId of POLICY_HOOK_IDS) {
+    writeAgentHookState(
+      root,
+      PROFILES.copilot,
+      requireHookSpec(policyId),
+      true,
+    );
+  }
+  writeFileSync(
+    join(root, "workflow", "hooks", "agent-config", "copilot-hooks.json"),
+    readFileSync(join(root, COPILOT_HOOK_CONFIG_PATH), "utf-8"),
+  );
+}
+
+/** Replace the fixture's `.goat-flow/config.yaml` with one saved off choice, where audit and sync both read it. */
+function saveHookDisabled(root: string, hookId: string): void {
+  writeFileSync(
+    join(root, ".goat-flow", "config.yaml"),
+    `hooks:\n  ${hookId}:\n    enabled: false\n`,
+  );
+}
+
+/**
+ * Run the Copilot drift check without writing to the fixture.
+ *
+ * @returns the whole report's status, and only the findings about the Copilot hook file
+ */
+function copilotHookConfigFindings(root: string): {
+  status: string;
+  findings: { kind: string; path: string; message: string }[];
+} {
+  const report = checkDrift({
+    fs: createFS(root),
+    projectPath: root,
+    templateRoot: root,
+    agentFilter: "copilot",
+  });
+  return {
+    status: report.status,
+    findings: report.findings.filter(
+      (finding) => finding.path === COPILOT_HOOK_CONFIG_PATH,
+    ),
+  };
+}
 
 describe("checkDrift: hook templates", () => {
   // Fixture writes stale settings because the stable drift contract must fail at 60s and pass at 90s.
@@ -477,31 +620,19 @@ describe("checkDrift: hook templates", () => {
     }
   });
 
+  // The fixture writes a changed timeout into a goat-flow row; the finding must name that hook and its template.
   it("compares Copilot hooks.json against the agent-config template", () => {
     const root = setupFixture();
     try {
-      writeHookFixtures(root);
-      writeFileSync(
-        join(root, ".github", "hooks", "hooks.json"),
-        '{\n  "version": 1,\n  "hooks": { "preToolUse": [{ "type": "changed" }] }\n}\n',
-      );
-      const report = checkDrift({
-        fs: createFS(root),
-        projectPath: root,
-        templateRoot: root,
+      installCopilotPolicyRows(root);
+      editCopilotHookConfig(root, (hookConfig) => {
+        const dangerousRow = takePolicyRow(hookConfig, "deny-dangerous");
+        hookConfig.hooks.preToolUse?.push({ ...dangerousRow, timeoutSec: 5 });
       });
-      assert.equal(report.status, "fail");
-      assert.ok(
-        report.findings.some(
-          (finding) =>
-            finding.kind === "content" &&
-            finding.path === ".github/hooks/hooks.json" &&
-            finding.message.includes(
-              "workflow/hooks/agent-config/copilot-hooks.json",
-            ),
-        ),
-        `expected Copilot hook-config drift, findings=${JSON.stringify(report.findings)}`,
-      );
+
+      const { status, findings } = copilotHookConfigFindings(root);
+      assert.equal(status, "fail");
+      assertNamedRowFinding(findings, "deny-dangerous", "row differs");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -544,4 +675,220 @@ describe("checkDrift: hook templates", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // Install and sync keep a disabled policy's Copilot row so its launcher can read the off choice.
+  for (const policyId of POLICY_HOOK_IDS) {
+    it(`accepts the retained Copilot row of a disabled ${policyId} policy`, () => {
+      const root = setupFixture();
+      try {
+        installCopilotPolicyRows(root);
+        saveHookDisabled(root, policyId);
+        // Sync's own write for the off choice is the hook file the user has.
+        writeAgentHookState(
+          root,
+          PROFILES.copilot,
+          requireHookSpec(policyId),
+          false,
+        );
+
+        const { status, findings } = copilotHookConfigFindings(root);
+        assert.deepEqual(
+          findings,
+          [],
+          `a disabled ${policyId} policy's retained row must not be drift`,
+        );
+        assert.equal(status, "pass");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  // Drift and the deny check must agree that a disabled Git policy still needs its row.
+  it("reports a hand-removed disabled Git policy row until sync restores it", () => {
+    const root = setupFixture();
+    try {
+      installCopilotPolicyRows(root);
+      saveHookDisabled(root, "deny-git-mutations");
+      editCopilotHookConfig(root, (hookConfig) => {
+        takePolicyRow(hookConfig, "deny-git-mutations");
+      });
+
+      const removed = copilotHookConfigFindings(root);
+      assertNamedRowFinding(
+        removed.findings,
+        "deny-git-mutations",
+        "row is missing",
+      );
+
+      writeAgentHookState(
+        root,
+        PROFILES.copilot,
+        requireHookSpec("deny-git-mutations"),
+        false,
+      );
+      assert.deepEqual(copilotHookConfigFindings(root).findings, []);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Control: only the two policies keep a row while off; an optional hook's leftover row is still drift.
+  it("reports a disabled optional hook's leftover Copilot row", () => {
+    const root = setupFixture();
+    try {
+      installCopilotPolicyRows(root);
+      saveHookDisabled(root, "gruff-code-quality");
+      editCopilotHookConfig(root, (hookConfig) => {
+        hookConfig.hooks.postToolUse = [COPILOT_GRUFF_HOOK_ENTRY];
+      });
+
+      const { findings } = copilotHookConfigFindings(root);
+      assertNamedRowFinding(findings, "gruff-code-quality", "row is left over");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // The fixture writes the user's own rows into the hook file. Sync keeps rows no goat-flow hook claims,
+  // so reporting one would ask for a repair that never comes.
+  it("ignores Copilot hook rows that no goat-flow hook claims", () => {
+    const root = setupFixture();
+    try {
+      installCopilotPolicyRows(root);
+      const userRow = {
+        type: "command",
+        bash: "echo user-owned-row",
+        powershell: "Write-Output user-owned-row",
+        timeoutSec: 5,
+      };
+      editCopilotHookConfig(root, (hookConfig) => {
+        hookConfig.hooks.preToolUse?.push(userRow);
+        hookConfig.hooks.sessionStart = [userRow];
+      });
+
+      const { status, findings } = copilotHookConfigFindings(root);
+      assert.deepEqual(
+        findings,
+        [],
+        "rows beside goat-flow's, or under an event it never uses, belong to the user",
+      );
+      assert.equal(status, "pass");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // The fixture rewrites the hook file as an editor or a Windows checkout can, without changing a row.
+  for (const [formatting, reformat] of [
+    ["Windows line endings", (text: string) => text.replace(/\r?\n/gu, "\r\n")],
+    [
+      "four-space indentation",
+      (text: string) => `${JSON.stringify(JSON.parse(text), null, 4)}\n`,
+    ],
+    [
+      "keys sorted by name",
+      (text: string) =>
+        `${JSON.stringify(sortKeys(JSON.parse(text)), null, 2)}\n`,
+    ],
+  ] as const) {
+    it(`ignores Copilot hook file formatting: ${formatting}`, () => {
+      const root = setupFixture();
+      try {
+        installCopilotPolicyRows(root);
+        const hookConfigPath = join(root, COPILOT_HOOK_CONFIG_PATH);
+        writeFileSync(
+          hookConfigPath,
+          reformat(readFileSync(hookConfigPath, "utf-8")),
+        );
+
+        const { status, findings } = copilotHookConfigFindings(root);
+        assert.deepEqual(findings, [], `${formatting} must not be drift`);
+        assert.equal(status, "pass");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  // The fixture writes a policy row under another event; sync moves it back, so only that hook's row is drift.
+  it("names a Copilot policy row registered under the wrong event", () => {
+    const root = setupFixture();
+    try {
+      installCopilotPolicyRows(root);
+      editCopilotHookConfig(root, (hookConfig) => {
+        hookConfig.hooks.postToolUse = [
+          takePolicyRow(hookConfig, "deny-git-mutations"),
+        ];
+      });
+
+      const { findings } = copilotHookConfigFindings(root);
+      assert.equal(findings.length, 1, JSON.stringify(findings));
+      assertNamedRowFinding(findings, "deny-git-mutations", "row differs");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // The fixture writes a truncated hook file. Sync refuses a file it cannot parse, so the finding must not offer sync.
+  it("reports an unparseable Copilot hook file as a repair by hand", () => {
+    const root = setupFixture();
+    try {
+      installCopilotPolicyRows(root);
+      writeFileSync(
+        join(root, COPILOT_HOOK_CONFIG_PATH),
+        '{\n  "version": 1,\n  "hooks": {\n',
+      );
+
+      const { status, findings } = copilotHookConfigFindings(root);
+      assert.equal(status, "fail");
+      const [finding] = findings;
+      assert.equal(findings.length, 1, JSON.stringify(findings));
+      assert.ok(finding);
+      assert.match(finding.message, /fix the file by hand/u);
+      assert.ok(
+        !finding.message.includes(pinnedGoatFlowCommand("hooks sync")),
+        finding.message,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // The fixture writes each version value. Sync sets a missing or non-numeric version to 1 and keeps any other
+  // number, so only the first two are drift.
+  for (const { version, label, isDrift } of [
+    { version: undefined, label: "missing", isDrift: true },
+    { version: "1", label: "not a number", isDrift: true },
+    { version: 2, label: "another number", isDrift: false },
+  ]) {
+    it(`judges a Copilot hook file whose version is ${label}`, () => {
+      const root = setupFixture();
+      try {
+        installCopilotPolicyRows(root);
+        editCopilotHookConfig(root, (hookConfig) => {
+          hookConfig.version = version;
+        });
+
+        const { findings } = copilotHookConfigFindings(root);
+        const versionFindings = findings.filter((finding) =>
+          finding.message.startsWith('"version" is missing or not a number'),
+        );
+        assert.equal(versionFindings.length, isDrift ? 1 : 0, label);
+        assert.equal(
+          findings.length,
+          versionFindings.length,
+          `only the version may be reported, findings=${JSON.stringify(findings)}`,
+        );
+        for (const finding of versionFindings) {
+          assert.ok(
+            finding.message.includes(pinnedGoatFlowCommand("hooks sync")),
+            finding.message,
+          );
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
 });

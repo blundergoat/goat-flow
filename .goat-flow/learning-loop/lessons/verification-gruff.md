@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-08
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -94,18 +94,20 @@ last_reviewed: 2026-11-30
 
 **Status:** active | **Created:** 2026-08-03
 **Severity:** INTEGRATION
-**Decision changed:** Run later Gruff commands through the exact `$found` path instead of guessing a global install location.
+**Decision changed:** Run later Gruff commands through `"${analyzer[@]}"`, the command the availability check settles on, instead of guessing a global install location.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-08-09
+**Incident count:** 3 | **Latest occurrence:** 2026-12-08
 
-**Prevention:** Reuse `$found` for the complete Gruff loop, enable `pipefail` whenever analyzer output is filtered, and confirm the analyzer emitted a JSON object before interpreting counts. Evidence anchor: `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `## Availability Check`).
+**Prevention:** Reuse `"${analyzer[@]}"` for the complete Gruff loop, enable `pipefail` whenever analyzer output is filtered, and confirm the analyzer emitted a JSON object before interpreting counts. Evidence anchor: `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `## Availability Check`).
 
 **What happened:** The availability check found the repo-local `node_modules/.bin/gruff-ts`, but the first analysis command invoked `$HOME/.local/bin/gruff-ts` instead; Bash reported `No such file or directory`, and the following `jq` stage returned zero, which read like analyzer output.
 
 **Root cause:** Discovery was treated as a boolean instead of preserving the executable path, and the piped command had no failure propagation.
 
 **Recurrence 2026-08-09:** The same path guess recurred after discovery had already found `node_modules/.bin/gruff-ts`; reusing the discovered path ran gruff-ts 0.4.0 and preserved its three advisory findings.
+
+**Recurrence 2026-12-08:** A review fix for the availability check's Windows branch resolved tsx from the package's physical path but still started the package CLI through the junction of a pnpm-shaped fixture. The script exited 0 and printed no version: gruff-ts 0.6.0 runs only when its module URL equals the file URL of `argv[1]`, and Node resolves links for the module URL alone. A probe of the tsx lookup by itself had passed. Starting the CLI by the path `realpath -e` returns printed `gruff-ts 0.6.0`. Exit 0 with no output is a failed launch, so read the version line before trusting a new launch route. Evidence: `workflow/skills/playbooks/gruff-code-quality.md` (search: `realpath -e`) and `src/hooks/gruff/analyzer.mts` (search: `realpathSync(cli)`).
 
 ## Lesson: Gruff-driven direct imports must preserve facade proof
 
