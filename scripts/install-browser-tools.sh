@@ -10,7 +10,6 @@
 #   scripts/install-browser-tools.sh
 #   scripts/install-browser-tools.sh --with-system-deps
 #   scripts/install-browser-tools.sh --no-system-deps
-#   scripts/install-browser-tools.sh --force
 #
 # Notes:
 #   - Default install path: ~/.local/share/goatflow-browser-tools/venv
@@ -21,9 +20,16 @@
 #   - On WSL, --with-system-deps is auto-enabled because Chromium needs OS
 #     libraries (libnss3, libgbm1, libgtk-3-0, libasound2, ...) that stock
 #     WSL2 images don't ship. Pass --no-system-deps to skip.
-#   - Refuses to overwrite an existing browser-use wrapper that wasn't written
-#     by this script (e.g. from `uv tool install browser-use` or `pipx install
-#     browser-use`) unless --force is passed.
+#   - With system deps on an apt-based system, ffmpeg (which ships ffprobe) is
+#     also installed for GIF recording. Missing GIF tools only produce a
+#     warning; browser-use and Playwright still count as installed.
+#   - Every run rebuilds the venv and rewrites both wrappers, replacing ones
+#     another installer wrote (e.g. `uv tool install browser-use` or `pipx
+#     install browser-use`), so a rerun always repairs a broken or partial
+#     install. It still refuses to delete a venv path that is not a Python
+#     venv or that contains the home folder or checkout, and refuses to
+#     replace a directory at a wrapper path.
+#   - Native Windows uses scripts/install-browser-tools.ps1 instead.
 #   - The script does not write to repo .env files or install Python packages
 #     into the project's app environment.
 # =============================================================================
@@ -47,20 +53,21 @@ WRAPPER_MARKER="goatflow-browser-tools-wrapper"
 ORIGINAL_PATH="$PATH"
 WITH_SYSTEM_DEPS=false
 NO_SYSTEM_DEPS=false
-FORCE=false
 
 usage() {
     cat <<'EOF'
 Usage: scripts/install-browser-tools.sh [OPTIONS]
 
 Options:
-  --with-system-deps  Also install Playwright OS dependencies.
-                      May invoke sudo through Playwright on Linux.
+  --with-system-deps  Also install Playwright OS dependencies and, with
+                      apt-get, ffmpeg for GIF recording.
+                      May invoke sudo on Linux.
                       Auto-enabled on WSL unless --no-system-deps is set.
-  --no-system-deps    Skip system dependency install even on WSL.
-  --force             Recreate the venv and overwrite existing wrappers in the
-                      selected wrapper directory, including uv/pipx wrappers.
+  --no-system-deps    Skip system dependency and ffmpeg install even on WSL.
   --help, -h          Show this help.
+
+Every run rebuilds the venv and rewrites the browser-use and
+browser-use-python wrappers, including ones uv or pipx wrote.
 
 Environment overrides:
   BROWSER_TOOLS_HOME     Install root. Default: ~/.local/share/goatflow-browser-tools
@@ -78,10 +85,6 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-system-deps)
             NO_SYSTEM_DEPS=true
-            shift
-            ;;
-        --force)
-            FORCE=true
             shift
             ;;
         --help|-h)
@@ -176,7 +179,7 @@ select_bin_dir() {
     BIN_DIR_REASON="fallback user bin; add it to PATH after install"
 }
 
-# Normalize a selected install path before checking whether --force would remove the user's checkout or home.
+# Normalize a selected install path before checking whether the venv rebuild would remove the user's checkout or home.
 # Git Bash drive paths and PWD must name the same location; unresolved paths retain their spelling for the later safety check.
 resolve_file_path() {
     local candidate="$1"
@@ -201,9 +204,9 @@ path_is_same_or_ancestor() {
     [[ "$candidate" == "$protected_path" || "$protected_path" == "$candidate/"* ]]
 }
 
-# Refuse broad or unrecognizable --force targets before the installer replaces an existing browser environment.
+# Refuse broad or unrecognizable venv targets before the installer replaces an existing browser environment.
 # Exit 4 leaves the user's files intact and identifies the target that needs correction.
-validate_force_venv_target() {
+validate_venv_removal_target() {
     local forbidden
     local resolved_checkout_root
     local resolved_install_root
@@ -224,13 +227,13 @@ validate_force_venv_target() {
     for forbidden in / "$resolved_user_home" "$resolved_install_root" "$resolved_working_directory" "$resolved_checkout_root"; do
         # A broad override, including a differently spelled Windows path, needs correction before any removal.
         if path_is_same_or_ancestor "$resolved_target" "$forbidden"; then
-            echo -e "${RED}Refusing --force removal of broad path: ${resolved_target}${NC}" >&2
+            echo -e "${RED}Refusing to remove broad venv path: ${resolved_target}${NC}" >&2
             exit 4
         fi
     done
     # Without Python's venv marker this may be an ordinary user folder rather than a disposable environment.
     if [[ ! -f "$VENV_DIR/pyvenv.cfg" ]]; then
-        echo -e "${RED}Refusing --force removal because this is not a recognizable Python venv: ${VENV_DIR}${NC}" >&2
+        echo -e "${RED}Refusing to remove ${VENV_DIR} because it is not a recognizable Python venv${NC}" >&2
         echo -e "${WHITE}Expected marker: ${VENV_DIR}/pyvenv.cfg${NC}" >&2
         exit 4
     fi
@@ -251,9 +254,61 @@ find_python() {
     return 1
 }
 
-# Refuse to overwrite a wrapper that wasn't written by this script unless
-# --force is explicit. Existing wrappers from this script are detected by the
-# marker or the current install root.
+# Download the Chromium build that this venv's Playwright version expects; Playwright skips the download when it is already present.
+# `install --with-deps` runs apt-get update first and aborts the download when any apt source fails, even with every library already
+# installed. So download first, then install libraries separately and report a library failure without stopping; the launch check decides.
+#
+# @param python - interpreter of the venv that owns the Playwright package
+# @returns non-zero only when the browser download fails
+install_playwright_chromium() {
+    local python="$1"
+
+    "$python" -m playwright install chromium || return 1
+    if [[ "$WITH_SYSTEM_DEPS" == true ]] && ! "$python" -m playwright install-deps chromium; then
+        echo -e "${YELLOW}Could not install Chromium's system libraries; the apt errors above name the failing source.${NC}" >&2
+        echo -e "${WHITE}Continuing: the launch check shows whether a library is actually missing.${NC}" >&2
+    fi
+}
+
+# The GIF recording playbook encodes frames with ffmpeg's palettegen and paletteuse filters and inspects the result with ffprobe.
+gif_tools_ready() {
+    local filters
+
+    if ! command_exists ffmpeg || ! command_exists ffprobe; then
+        return 1
+    fi
+    filters="$(ffmpeg -hide_banner -filters 2>/dev/null)" || return 1
+    grep -qw palettegen <<< "$filters" && grep -qw paletteuse <<< "$filters"
+}
+
+run_as_root() {
+    if [[ "$(id -u)" -eq 0 ]]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+# Install ffmpeg only when system dependencies are enabled and apt-get exists; any other outcome is reported in the summary instead of failing the install.
+install_gif_tools() {
+    if gif_tools_ready; then
+        echo -e "${GREEN}ffmpeg and ffprobe already installed${NC}"
+        return 0
+    fi
+    if [[ "$WITH_SYSTEM_DEPS" != true ]] || ! command_exists apt-get; then
+        return 0
+    fi
+    echo -e "${CYAN}Installing ffmpeg for GIF recording${NC}"
+    # A stale package list is the usual install failure, so refresh it once and retry.
+    if ! run_as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg; then
+        if run_as_root apt-get update; then
+            run_as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg || true
+        fi
+    fi
+}
+
+# Report what an existing wrapper is before this run replaces it; only a real directory at the wrapper path stops the install.
+# Wrappers from this script are detected by the marker or the current install root; anything else came from another installer.
 guard_existing_wrapper() {
     local path="$1"
     local content
@@ -275,17 +330,12 @@ guard_existing_wrapper() {
         echo -e "${YELLOW}Upgrading wrapper from previous install: $path${NC}"
         return 0
     fi
-    if [[ "$FORCE" == true ]]; then
-        echo -e "${YELLOW}Overwriting foreign wrapper $path (--force)${NC}"
-        return 0
-    fi
-
     target="$(readlink -f "$path" 2>/dev/null || echo "$path")"
-    echo -e "${RED}Refusing to overwrite existing wrapper: $path${NC}" >&2
-    echo -e "${WHITE}It points to: ${target}${NC}" >&2
-    echo -e "${WHITE}Looks like another installer (e.g. ${GREEN}uv tool install browser-use${WHITE}) created it.${NC}" >&2
-    echo -e "${WHITE}If you want this script to manage it instead, rerun with ${GREEN}--force${WHITE}.${NC}" >&2
-    exit 3
+    if [[ "$target" == "$path" ]]; then
+        echo -e "${YELLOW}Replacing wrapper from another installer: $path${NC}"
+    else
+        echo -e "${YELLOW}Replacing wrapper from another installer: $path (it linked to $target)${NC}"
+    fi
 }
 
 echo -e "${CYAN}Installing browser tools for local browser automation${NC}"
@@ -305,12 +355,13 @@ WRAPPER_PY="$BIN_DIR/browser-use-python"
 WRAPPER_BU="$BIN_DIR/browser-use"
 echo -e "${GREEN}Wrapper dir: ${BIN_DIR} (${BIN_DIR_REASON})${NC}"
 
-# Fail fast if a foreign wrapper is in the way, before doing the expensive install.
+# Fail fast if a directory blocks a wrapper path, before doing the expensive install.
 guard_existing_wrapper "$WRAPPER_PY"
 guard_existing_wrapper "$WRAPPER_BU"
 
-if [[ "$FORCE" == true && -d "$VENV_DIR" ]]; then
-    validate_force_venv_target
+# A fresh venv on every run repairs a broken or partial earlier install without a separate flag.
+if [[ -d "$VENV_DIR" ]]; then
+    validate_venv_removal_target
     echo -e "${YELLOW}Removing existing venv: ${VENV_DIR}${NC}"
     rm -rf "$VENV_DIR"
 fi
@@ -334,11 +385,9 @@ echo -e "${CYAN}Installing browser-use CLI 3.0 and Python Playwright${NC}"
 "$VENV_PYTHON" -m pip install --upgrade --quiet "browser-use~=0.13.8" playwright
 
 echo -e "${CYAN}Installing Playwright Chromium browser${NC}"
-if [[ "$WITH_SYSTEM_DEPS" == true ]]; then
-    "$VENV_PYTHON" -m playwright install --with-deps chromium
-else
-    "$VENV_PYTHON" -m playwright install chromium
-fi
+install_playwright_chromium "$VENV_PYTHON"
+
+install_gif_tools || true
 
 # Prefer the published entry point. The browser_use package is not executable
 # with `python -m browser_use` in current releases.
@@ -441,12 +490,12 @@ else
     echo "" >&2
     if is_wsl; then
         echo -e "${YELLOW}On WSL, Chromium needs system libraries that are not installed by default.${NC}" >&2
-        echo -e "${WHITE}Try reinstalling with system dependencies:${NC}" >&2
-        echo -e "  ${GREEN}$0 --force --with-system-deps${NC}" >&2
+        echo -e "${WHITE}Fix any apt errors shown above, then rerun this installer, or install the libraries directly:${NC}" >&2
+        echo -e "  ${GREEN}${VENV_PYTHON} -m playwright install-deps chromium${NC}" >&2
     else
         echo -e "${YELLOW}Chromium may be missing OS-level dependencies.${NC}" >&2
         echo -e "${WHITE}Try reinstalling with system dependencies:${NC}" >&2
-        echo -e "  ${GREEN}$0 --force --with-system-deps${NC}" >&2
+        echo -e "  ${GREEN}$0 --with-system-deps${NC}" >&2
         echo -e "${WHITE}Or install them manually:${NC}" >&2
         echo -e "  ${GREEN}${VENV_PYTHON} -m playwright install-deps chromium${NC}" >&2
     fi
@@ -649,11 +698,64 @@ if [[ "$BROWSER_OK" == true ]]; then
     fi
 fi
 
+# GIF recording is an optional capability: its problems reach the summary but never change the exit status.
+GIF_PROBLEM=""
+GIF_NEXT=""
+if [[ "$BROWSER_OK" != true ]]; then
+    GIF_PROBLEM="Chromium cannot launch"
+    GIF_NEXT="fix the browser errors above, then rerun this installer"
+else
+    echo -e "${CYAN}Verifying screen recording frames${NC}"
+    FRAME_OUTPUT=""
+    if FRAME_OUTPUT=$("$VENV_PYTHON" - 2>&1 <<'PY'
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(headless=True)
+    try:
+        page = browser.new_page()
+        frames = []
+        page.screencast.start(on_frame=lambda frame: frames.append(bool(frame["data"])))
+        try:
+            page.set_content("<p>Recording probe</p>")
+            page.wait_for_timeout(500)
+        finally:
+            page.screencast.stop()
+    finally:
+        browser.close()
+if not any(frames):
+    raise SystemExit("Playwright screencast delivered no viewport frames")
+print("Playwright screencast delivered viewport frames")
+PY
+    ); then
+        echo -e "${GREEN}${FRAME_OUTPUT}${NC}"
+    else
+        echo "$FRAME_OUTPUT" >&2
+        GIF_PROBLEM="Playwright screencast delivered no viewport frames"
+        GIF_NEXT="read the probe error above"
+    fi
+fi
+if [[ -z "$GIF_PROBLEM" ]] && ! gif_tools_ready; then
+    if command_exists ffmpeg && command_exists ffprobe; then
+        GIF_PROBLEM="ffmpeg lacks the palettegen and paletteuse filters"
+        GIF_NEXT="install a full ffmpeg build from your package manager"
+    else
+        GIF_PROBLEM="ffmpeg or ffprobe is not on PATH"
+        GIF_NEXT="rerun with --with-system-deps on Debian/Ubuntu/WSL, or install ffmpeg yourself (sudo apt-get install -y ffmpeg, brew install ffmpeg)"
+    fi
+fi
+
 echo ""
 if [[ "$BROWSER_OK" == true ]]; then
     echo -e "${GREEN}Browser tools installed and verified successfully.${NC}"
 else
     echo -e "${YELLOW}Browser tools installed but Chromium cannot launch yet (see above).${NC}"
+fi
+if [[ -z "$GIF_PROBLEM" ]]; then
+    echo -e "${WHITE}GIF recording:${NC}  ${GREEN}ready (Playwright screencast, ffmpeg and ffprobe)${NC}"
+else
+    echo -e "${WHITE}GIF recording:${NC}  ${YELLOW}unavailable - ${GIF_PROBLEM}${NC}"
+    echo -e "  ${WHITE}Next:${NC} ${GIF_NEXT}"
 fi
 echo -e "${WHITE}browser-use controls an approved user/system Chrome or explicit CDP endpoint.${NC}"
 echo -e "${WHITE}browser-use-python exposes Python Playwright and its managed Chromium.${NC}"

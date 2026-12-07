@@ -371,7 +371,7 @@
     "mayWriteFiles": false,
     "artifactRequired": false,
     "bestTargetSurfaces": ["ui", "app"],
-    "fallbackPrompt": "No supported browser-use CLI detected. Ask for approval before running scripts/install-browser-tools.sh, or request manual evidence: screenshots, DevTools output, console errors.",
+    "fallbackPrompt": "No supported browser-use CLI detected. Ask for approval before running the repository's approved installer when present, or request manual evidence: screenshots, DevTools output, console errors.",
     "costTier": "low"
   },
   {

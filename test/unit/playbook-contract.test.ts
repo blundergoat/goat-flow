@@ -768,11 +768,81 @@ ${selector}`,
     );
   });
 
+  // The manual-test GIF playbook needs a Playwright screencast plus ffmpeg's palette filters and ffprobe.
+  // Both installers must provision and probe them, and report a missing tool without failing the install.
+  it("provisions and probes the GIF recording prerequisites in both installers", () => {
+    for (const installerPath of [
+      "scripts/install-browser-tools.sh",
+      "scripts/install-browser-tools.ps1",
+    ]) {
+      const installer = readFileSync(
+        join(process.cwd(), installerPath),
+        "utf8",
+      );
+
+      assert.match(
+        installer,
+        /page\.screencast\.start\(on_frame=/u,
+        installerPath,
+      );
+      assert.match(installer, /palettegen/u, installerPath);
+      assert.match(installer, /paletteuse/u, installerPath);
+      assert.match(installer, /ffprobe/u, installerPath);
+      // The Bash summary wraps each part in colour codes, so allow text between the label and the status.
+      assert.match(
+        installer,
+        /GIF recording:.*ready \(Playwright screencast, ffmpeg and ffprobe\)/u,
+        installerPath,
+      );
+      assert.match(installer, /GIF recording:.*unavailable - /u, installerPath);
+    }
+    const bashInstaller = readFileSync(
+      join(process.cwd(), "scripts/install-browser-tools.sh"),
+      "utf8",
+    );
+    assert.match(bashInstaller, /apt-get install -y ffmpeg/u);
+    const powershellInstaller = readFileSync(
+      join(process.cwd(), "scripts/install-browser-tools.ps1"),
+      "utf8",
+    );
+    assert.match(powershellInstaller, /'--id', 'Gyan\.FFmpeg', '--exact'/u);
+  });
+
+  it("keeps the PowerShell installer on the Bash installer's browser-use contract", () => {
+    const installerPath = "scripts/install-browser-tools.ps1";
+    const installer = readFileSync(join(process.cwd(), installerPath), "utf8");
+
+    assert.match(installer, /'browser-use~=0\.13\.8'/u, installerPath);
+    assert.match(
+      installer,
+      /'playwright', 'install', 'chromium'/u,
+      installerPath,
+    );
+    assert.match(installer, /BU_CDP_URL/u, installerPath);
+    assert.match(installer, /--remote-debugging-port/u, installerPath);
+    assert.match(installer, /Runtime\.consoleAPICalled/u, installerPath);
+    assert.match(installer, /console_errors=1/u, installerPath);
+    assert.match(installer, /@\('--reload'\)/u, installerPath);
+    assert.match(installer, /goatflow-browser-tools-wrapper/u, installerPath);
+    assert.match(
+      installer,
+      /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
+      installerPath,
+    );
+    assert.match(
+      installer,
+      /browser-use-python exposes Python Playwright and its managed Chromium/u,
+      installerPath,
+    );
+    // Windows PowerShell 5.1 has no UTF-8 default for BOM-less scripts, so non-ASCII text would be misread.
+    assert.doesNotMatch(installer, /[^\x00-\x7F]/u, installerPath);
+  });
+
   /**
    * Fixture purpose: an ordinary sentinel directory must never be mistaken for the managed virtualenv.
    * Filesystem/process side effects: creates and removes one temp root, writes a sentinel, and spawns the installer once.
    */
-  it("refuses to force-remove a directory that is not a Python venv", () => {
+  it("refuses to remove a venv path that is not a Python venv", () => {
     const fixtureRoot = mkdtempSync(join(tmpdir(), "goat-flow-browser-tools-"));
     const victimPath = join(fixtureRoot, "victim");
     const sentinelPath = join(victimPath, "keep.txt");
@@ -782,7 +852,7 @@ ${selector}`,
     try {
       const result = spawnSync(
         "bash",
-        ["scripts/install-browser-tools.sh", "--force", "--no-system-deps"],
+        ["scripts/install-browser-tools.sh", "--no-system-deps"],
         {
           cwd: process.cwd(),
           encoding: "utf8",

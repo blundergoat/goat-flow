@@ -1,6 +1,6 @@
 ---
 category: setup
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-08
 ---
 
 ## Footgun: Repository mirror syncs leave stale install hashes behind
@@ -133,6 +133,21 @@ last_reviewed: 2026-12-07
 **Evidence:** `src/cli/managed-setup-state.ts` (search: `if (file.ownership !== "system-owned") continue;`), `src/cli/managed-setup-authority.ts` (search: `function loadedBaselineProtectsExistingDifferentTarget`) and `src/cli/managed-setup-preview.ts` (search: `export function classifyManagedSetupFile`) own the ordinary rules. The decisions guide now has a narrow transfer exception in `src/cli/decisions-readme-transfer.ts` (search: `readDecisionsReadmeTransfer`); other ownership flips still need their own migration decision and evidence.
 
 **Recurrence 2026-10-11:** The old `.goat-flow/decisions/README.md` appeared absent at its new destination during preview. Bash then moved and overwrote it, exited 0 and recorded a full receipt. Inspect migration sources before classification. `src/cli/decisions-readme-transfer.ts` (search: `readInheritedGuide`) now does so; `test/integration/setup-install-decisions-readme.test.ts` (search: `preserves a legacy-folder custom guide`) reproduces the loss and verifies preservation.
+
+## Footgun: `playwright install --with-deps` skips the browser download when any apt source fails
+
+**Status:** active | **Created:** 2026-12-08 | **Evidence:** OBSERVED
+**Decision changed:** Download Playwright's browser with `playwright install chromium` first, then run `playwright install-deps chromium` as a separate step whose failure is reported rather than fatal, and let a launch check decide.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Keep the browser download and the system-library install as separate commands, browser first. Verify an installer change on the path users get by default. On WSL that is the system-dependency path, which an isolated `--no-system-deps` run never exercises; the change that hit this trap was verified only that way.
+
+**Symptoms:** On a WSL workspace with no `~/.cache/ms-playwright`, `bash scripts/install-browser-tools.sh` reached its repair step, which then used `--with-deps`. Playwright ran `apt-get update`, which exited 100 because the `ondrej/php` PPA had changed its Label and apt wanted that accepted explicitly. Playwright printed "Failed to install browsers" and downloaded nothing, although `dpkg-query` showed all 33 packages listed by `playwright install-deps --dry-run chromium` already installed.
+
+**Why it happens:** `--with-deps` installs operating-system packages before browsers, and that step starts with `apt-get update`. A failure in any configured source, including third-party sources unrelated to Chromium, aborts the whole command.
+
+**Evidence:** `scripts/install-browser-tools.sh` (search: `install_playwright_chromium`) downloads first and reports a failed `install-deps`. `test/unit/install-browser-tools.test.ts` (search: `downloads the browser before system libraries`) simulates the exit 100.
 
 ## Resolved Entries
 

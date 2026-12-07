@@ -4,6 +4,20 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+### Added
+
+- `scripts/install-browser-tools.ps1` sets up browser-use, Playwright's Chromium and ffmpeg on native Windows. It adds its wrapper folder to your user PATH unless you pass `-NoModifyPath`, and its wrappers run from PowerShell, cmd and Git Bash.
+- Both browser installers prepare GIF recording. They install ffmpeg (apt with system dependencies, winget on Windows), check that Playwright screen recording produces frames, and end with a `GIF recording:` ready or unavailable line. Missing ffmpeg is a warning, not a failure.
+
+### Changed
+
+- **BREAKING: `scripts/install-browser-tools.sh` no longer accepts `--force`.** Every run rebuilds the browser venv and replaces existing `browser-use` and `browser-use-python` wrappers, including ones uv or pipx wrote, so rerunning repairs a broken install. Drop `--force` from any script that passes it; it now exits 2.
+
+### Fixed
+
+- The browser installer downloads Playwright's Chromium even when `apt-get update` fails on an unrelated package source. A failed system-library install is a warning, and the launch check reports whether anything is missing.
+- The dashboard's Browser Verification preset no longer tells agents in other projects to run an installer script that exists only in the goat-flow repository.
+
 ## v1.20.0 - 2026-12-05
 
 ### Added
