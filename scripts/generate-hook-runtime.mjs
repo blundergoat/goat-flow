@@ -186,6 +186,7 @@ function writeOrCheckRuntimeFiles(outputs, mode, root) {
     }
   } else {
     for (const [path, bytes] of outputs) {
+      if (existsSync(path) && readFileSync(path, "utf8") === bytes) continue;
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, bytes);
     }

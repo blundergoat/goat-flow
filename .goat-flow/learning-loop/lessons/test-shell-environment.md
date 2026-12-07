@@ -22,7 +22,7 @@ last_reviewed: 2026-11-04
 
 **Status:** active | **Created:** 2026-09-12 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Verify cleanup through the installed package manager and budget the whole fixture before accepting timeout evidence.
-**Incident count:** 4 | **Latest occurrence:** 2026-10-25
+**Incident count:** 7 | **Latest occurrence:** 2026-12-07
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
@@ -39,6 +39,12 @@ last_reviewed: 2026-11-04
 **Recurrence 2026-10-24:** I retained the scheduler fixture's 15-second outer guard after bounding its readiness wait. Native aggregate verification still timed out. Captured output showed the healthy case had printed all twelve passing sections; the startup-failure case had reported the expected readiness timeout and reached report rendering. In `scripts/preflight-checks.sh`, `merge_preflight_workers` emits these sections after `run_preflight_workers` returns. The outer guard had to cover this reporting phase too. The fixture now allows 30 seconds while retaining the five-second readiness limit and result assertions. Owner: `test/integration/preflight-test-diagnostics.test.ts` (search: `fixtureTimeoutMs`, `scheduler elapsed_ms=`). Individual Windows subprocess costs were not measured in this investigation.
 
 **Recurrence 2026-10-25:** An installer fixture allowed only 60 seconds for an entire `hooks verify` command, while `selectHookScenarioResults` runs three deny or six Git probes serially, each with a 90-second Windows budget. In [the diagnostic CI run](https://github.com/blundergoat/goat-flow/actions/runs/40173735089), Node 20 completed its first PowerShell probe in 55,282 ms before the outer guard cut off the next probe. Node 24 completed four Git probes in 50,540 ms before the fifth was cut off. The fixture now derives Windows Codex command budgets from the canonical scenario count and adds the same extra time to the enclosing case. All assertions and production hook limits remain intact. The cause of slower PowerShell launches remains unverified. Owners: `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `hookProofTimeoutMs`, `ROUND_TRIP_TIMEOUT_MS`), `src/cli/hooks-runtime-evidence.ts` (search: `MANAGED_CONFIGURED_PROBE_TIMEOUT_MS`, `selectHookScenarioResults`).
+
+**Recurrence 2026-12-07:** The real npm timeout fixture passed alone but failed under the complete native Windows preflight because the killed script PID remained observable beyond the test's 1.5-second post-run grace. Production still returned status 124 and invoked the existing process-tree cleanup; only the OS teardown observation lagged under aggregate load. Retain the 1.5-second grace on other hosts and allow up to five seconds on Windows, returning immediately when both PIDs disappear. Evidence: `test/integration/preflight-progress.test.ts` (search: `PROCESS_EXIT_GRACE_MS`).
+
+**Recurrence 2026-12-07:** PR #71's exact-head Windows Node 20.12 job failed the Codex and Copilot all-groups install-summary cases after each crossed the test's fixed 60-second outer limit. The configured PowerShell replay already gives each scenario its own 90-second production budget, and another installer fixture derives its outer allowance from the canonical scenario count. Apply that same derivation only to Windows PowerShell replay agents; do not shorten or change production hook deadlines. Evidence: `test/integration/setup-install-upgrade-summary.test.ts` (search: `hookVerificationTimeoutMs`) and [CI run 47716019483](https://github.com/blundergoat/goat-flow/actions/runs/47716019483).
+
+**Recurrence 2026-12-07:** After the post-exit observation fix, the complete native Windows preflight exposed an earlier phase of the same fixture contract: the test-owned two-second runner deadline expired before loaded npm emitted `PARENT_PID`, so no process tree existed for the cleanup assertions to inspect. Give the installed package manager the same ten-second Windows startup allowance already used by the adjacent npm fixtures, while retaining the short deadline on other hosts and preserving status 124, timeout diagnostics and both descendant-exit assertions. Production runner deadlines remain unchanged. Evidence: `test/integration/preflight-progress.test.ts` (search: `PACKAGE_MANAGER_TIMEOUT_SECONDS`, `PARENT_PID`).
 
 ---
 

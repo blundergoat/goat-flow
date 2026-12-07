@@ -526,7 +526,7 @@ function findClosingBacktickRun(line, startIndex, delimiterLength) {
   }
   return -1;
 }
-function findInlineCodeSpan(line, startIndex) {
+function findInlineCodeSpan(line, startIndex, lastDelimiterLines, lineIndex = -1) {
   let openerStart = startIndex;
   while (openerStart < line.length) {
     openerStart = line.indexOf("`", openerStart);
@@ -540,6 +540,13 @@ function findInlineCodeSpan(line, startIndex) {
     const closerEnd = findClosingBacktickRun(line, openerEnd, delimiterLength);
     if (closerEnd >= 0) {
       return { start: openerStart, end: closerEnd, delimiterLength };
+    }
+    if ((lastDelimiterLines?.get(delimiterLength) ?? -1) > lineIndex) {
+      return {
+        start: openerStart,
+        end: line.length + 1,
+        delimiterLength
+      };
     }
     openerStart = openerEnd;
   }
@@ -660,17 +667,17 @@ function recordRenderedLine(visibleLine, canBeHeading, state) {
   state.previousRenderedLineWasParagraph = canBeHeading && !lineIsBlank && !lineIsHeading;
   return visibleLine;
 }
-function maskMarkdownSourceLine(sourceLine, state, inlineCodeSource) {
+function maskMarkdownSourceLine(sourceLine, state, lastDelimiterLines, lineIndex) {
   if (state.inlineCodeDelimiterLength > 0) {
     return recordRenderedLine(
-      maskHtmlComments(sourceLine, state, inlineCodeSource),
+      maskHtmlComments(sourceLine, state, lastDelimiterLines, lineIndex),
       true,
       state
     );
   }
   if (state.inHtmlComment) {
     return recordRenderedLine(
-      maskHtmlComments(sourceLine, state, inlineCodeSource),
+      maskHtmlComments(sourceLine, state, lastDelimiterLines, lineIndex),
       true,
       state
     );
@@ -694,7 +701,7 @@ function maskMarkdownSourceLine(sourceLine, state, inlineCodeSource) {
     return recordRenderedLine(maskCharacters(sourceLine), false, state);
   }
   return recordRenderedLine(
-    maskHtmlComments(sourceLine, state, inlineCodeSource),
+    maskHtmlComments(sourceLine, state, lastDelimiterLines, lineIndex),
     true,
     state
   );
@@ -732,11 +739,10 @@ function consumeOpenMarkdownSpan(line, cursor, state) {
   }
   return null;
 }
-function codeSpanPrecedesCommentOpener(inlineCode, openIndex, lineLength) {
-  if (inlineCode.start >= lineLength) return false;
+function codeSpanPrecedesCommentOpener(inlineCode, openIndex) {
   return openIndex < 0 || inlineCode.start < openIndex;
 }
-function maskHtmlComments(line, state, inlineCodeSource) {
+function maskHtmlComments(line, state, lastDelimiterLines, lineIndex) {
   let cursor = 0;
   let rendered = "";
   while (cursor < line.length) {
@@ -748,8 +754,13 @@ function maskHtmlComments(line, state, inlineCodeSource) {
       continue;
     }
     const openIndex = findUnescapedHtmlCommentOpener(line, cursor);
-    const inlineCode = findInlineCodeSpan(inlineCodeSource, cursor);
-    if (inlineCode && codeSpanPrecedesCommentOpener(inlineCode, openIndex, line.length)) {
+    const inlineCode = findInlineCodeSpan(
+      line,
+      cursor,
+      lastDelimiterLines,
+      lineIndex
+    );
+    if (inlineCode && codeSpanPrecedesCommentOpener(inlineCode, openIndex)) {
       if (inlineCode.end > line.length) {
         rendered += line.slice(cursor, inlineCode.start);
         rendered += maskCharacters(line.slice(inlineCode.start));
@@ -770,6 +781,38 @@ function maskHtmlComments(line, state, inlineCodeSource) {
   }
   return rendered;
 }
+function recordBacktickRunLines(line, lineIndex, lastDelimiterLines) {
+  let cursor = 0;
+  while (cursor < line.length) {
+    const runStart = line.indexOf("`", cursor);
+    if (runStart < 0) return;
+    const runEnd = backtickRunEnd(line, runStart);
+    if (countPrecedingBackslashes(line, runStart) % 2 === 0) {
+      lastDelimiterLines.set(runEnd - runStart, lineIndex);
+    }
+    cursor = runEnd;
+  }
+}
+function indexParagraphBacktickRuns(sourceLines) {
+  const indexes = [];
+  let paragraphStart = 0;
+  let lastDelimiterLines = /* @__PURE__ */ new Map();
+  for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
+    const sourceLine = sourceLines[lineIndex] ?? "";
+    if (lineIndex > paragraphStart && interruptsInlineCodeParagraph(sourceLine)) {
+      for (let index = paragraphStart; index < lineIndex; index += 1) {
+        indexes[index] = lastDelimiterLines;
+      }
+      paragraphStart = lineIndex;
+      lastDelimiterLines = /* @__PURE__ */ new Map();
+    }
+    recordBacktickRunLines(sourceLine, lineIndex, lastDelimiterLines);
+  }
+  for (let index = paragraphStart; index < sourceLines.length; index += 1) {
+    indexes[index] = lastDelimiterLines;
+  }
+  return indexes;
+}
 function maskNonRenderedMarkdown(content) {
   const state = {
     fenceCharacter: "",
@@ -784,24 +827,19 @@ function maskNonRenderedMarkdown(content) {
     previousRenderedLineWasHeading: false,
     previousRenderedLineWasBlank: true
   };
-  const sourceLines = content.match(/[^\n]*(?:\n|$)/gu) ?? [];
-  return sourceLines.map((segment, lineIndex) => {
+  const sourceSegments = content.match(/[^\n]*(?:\n|$)/gu) ?? [];
+  const sourceLines = sourceSegments.map(
+    (segment) => segment.endsWith("\n") ? segment.slice(0, -1) : segment
+  );
+  const paragraphBacktickRuns = indexParagraphBacktickRuns(sourceLines);
+  return sourceSegments.map((segment, lineIndex) => {
     const lineHasNewline = segment.endsWith("\n");
-    const sourceLine = lineHasNewline ? segment.slice(0, -1) : segment;
-    let inlineCodeSource = sourceLine;
-    if (sourceLine.includes("`")) {
-      for (let nextLineIndex = lineIndex + 1; nextLineIndex < sourceLines.length; nextLineIndex += 1) {
-        const nextSegment = sourceLines[nextLineIndex] ?? "";
-        const nextLine = nextSegment.endsWith("\n") ? nextSegment.slice(0, -1) : nextSegment;
-        if (interruptsInlineCodeParagraph(nextLine)) break;
-        inlineCodeSource += `
-${nextLine}`;
-      }
-    }
+    const sourceLine = sourceLines[lineIndex] ?? "";
     const visibleLine = maskMarkdownSourceLine(
       sourceLine,
       state,
-      inlineCodeSource
+      paragraphBacktickRuns[lineIndex] ?? /* @__PURE__ */ new Map(),
+      lineIndex
     );
     return lineHasNewline ? `${visibleLine}
 ` : visibleLine;

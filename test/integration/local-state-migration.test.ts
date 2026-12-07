@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -229,6 +230,41 @@ describe("local operational-state directory migration", () => {
       "preserved evidence\n",
     );
   });
+
+  for (const receiptState of ["missing", "malformed"] as const) {
+    it(`refuses to replace a backup whose identifying receipt is ${receiptState}`, () => {
+      const root = legacyProject();
+      const original = backUpInstallState(root, "1.15.0");
+      assert.ok(original);
+      writeFileSync(
+        join(root, ".goat-flow/install-state/managed.json"),
+        "next release\n",
+      );
+      stageLegacyInstallBackup(root, "1.16.0");
+      const receipt = join(root, original.backup + ".json");
+      if (receiptState === "missing") unlinkSync(receipt);
+      else writeFileSync(receipt, "not a receipt\n");
+
+      assert.throws(
+        () => backUpInstallState(root, "1.16.0"),
+        /existing install backup has no valid identifying receipt/iu,
+      );
+      assert.equal(
+        readFileSync(join(root, original.backup, "managed.json"), "utf8"),
+        "preserved evidence\n",
+      );
+      assert.equal(
+        readFileSync(
+          join(
+            root,
+            ".goat-flow/state/.install-backup-pending/copy/managed.json",
+          ),
+          "utf8",
+        ),
+        "next release\n",
+      );
+    });
+  }
 
   it("publishes the staged legacy records and original restore path after migration", () => {
     const root = legacyProject();

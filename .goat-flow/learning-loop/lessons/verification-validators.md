@@ -45,7 +45,7 @@ last_reviewed: 2026-10-27
 **Status:** active | **Created:** 2026-05-28
 **Severity:** CORRECTNESS
 
-**Incident count:** 2 | **Latest occurrence:** 2026-08-01
+**Incident count:** 3 | **Latest occurrence:** 2026-12-07
 
 **Prevention:** When asserting dynamic paths or rule IDs through `new RegExp(...)`, use a small `escapeRegex` helper for regex metacharacters instead of ad hoc slash replacement. If the pattern includes Markdown backticks, avoid nesting them in a template literal; concatenate the literal delimiters around the dynamic value. Evidence anchors: `test/integration/gruff-code-quality-smoke.helpers.ts` (search: `function escapeRegex`), `test/integration/gruff-code-quality-smoke.test.ts` (search: `selects the gruff binary from the edited file extension`), and `test/contract/skill-hardening-review-2.test.ts` (search: `conditionalSection`).
 
@@ -54,6 +54,8 @@ last_reviewed: 2026-10-27
 **Root cause:** I treated slash escaping for regex literals and `RegExp` constructor strings as the same problem. In constructor strings, `/` is not a delimiter and does not need escaping; only regex metacharacters do.
 
 **Recurrence (2026-08-01):** A contract built a dynamic `RegExp` with a template literal that also contained escaped Markdown backticks. The TypeScript transform failed before any behavioural test ran. String concatenation produced the intended pattern and exposed the genuine three-failure RED.
+
+**Recurrence (2026-12-07):** Three consumer lifecycle assertions passed native Windows target or report paths directly to `new RegExp(...)`; `C:\Users\...` failed before comparison because `\U` is not a valid Unicode regex escape. Each contract only needed literal containment, so use `includes()` rather than creating a pattern for setup output, quality prompts, and validation output. Evidence: `test/integration/setup-quality-lifecycle.test.ts` (search: `consumer setup prompt must name the exact target path`).
 
 ## Lesson: Harness fixture counts must match the reported unit
 

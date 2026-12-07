@@ -376,7 +376,10 @@ function assertEveryQualityModeStaysScoped(
     assertCliSucceeded(qualityResult, `${qualityMode} quality prompt`);
     const qualityPayload = parseCliJson<ConsumerQualityPayload>(qualityResult);
     assert.equal(qualityPayload.auditStatus, "pass");
-    assert.match(qualityPayload.prompt, new RegExp(consumerTargetPath, "u"));
+    assert.ok(
+      qualityPayload.prompt.includes(consumerTargetPath),
+      `${qualityMode}: quality prompt must name the exact target path`,
+    );
     assert.match(
       qualityPayload.prompt,
       expectations.agentContextByMode[qualityMode],
@@ -476,9 +479,9 @@ describe("consumer setup to quality-report lifecycle", () => {
         "codex",
       ]);
       assertCliSucceeded(setupPromptResult, "consumer setup prompt");
-      assert.match(
-        setupPromptResult.stdout,
-        new RegExp(consumerTargetPath, "u"),
+      assert.ok(
+        setupPromptResult.stdout.includes(consumerTargetPath),
+        "consumer setup prompt must name the exact target path",
       );
       assert.match(setupPromptResult.stdout, /02-instruction-file\.md/u);
       writeCompletedConsumerSetupFixture(consumerTargetPath);
@@ -529,9 +532,9 @@ describe("consumer setup to quality-report lifecycle", () => {
         validationResult,
         "consumer quality report validation",
       );
-      assert.match(
-        validationResult.stdout,
-        new RegExp(`OK ${qualityReportPath}`, "u"),
+      assert.ok(
+        validationResult.stdout.includes(`OK ${qualityReportPath}`),
+        "quality validation must confirm the exact report path",
       );
       const installedGitignore = readFileSync(
         join(consumerTargetPath, ".goat-flow", ".gitignore"),

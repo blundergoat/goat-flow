@@ -172,10 +172,12 @@ function findClosingBacktickRun(
   return -1;
 }
 
-/** Return the next balanced inline-code span on one source line. */
+/** Return the next balanced inline-code span, including a closer indexed on a later paragraph line. */
 function findInlineCodeSpan(
   line: string,
   startIndex: number,
+  lastDelimiterLines?: ReadonlyMap<number, number>,
+  lineIndex = -1,
 ): { start: number; end: number; delimiterLength: number } | null {
   let openerStart = startIndex;
   while (openerStart < line.length) {
@@ -191,6 +193,13 @@ function findInlineCodeSpan(
     const closerEnd = findClosingBacktickRun(line, openerEnd, delimiterLength);
     if (closerEnd >= 0) {
       return { start: openerStart, end: closerEnd, delimiterLength };
+    }
+    if ((lastDelimiterLines?.get(delimiterLength) ?? -1) > lineIndex) {
+      return {
+        start: openerStart,
+        end: line.length + 1,
+        delimiterLength,
+      };
     }
 
     openerStart = openerEnd;
@@ -405,18 +414,19 @@ function recordRenderedLine(
 function maskMarkdownSourceLine(
   sourceLine: string,
   state: MarkdownMaskState,
-  inlineCodeSource: string,
+  lastDelimiterLines: ReadonlyMap<number, number>,
+  lineIndex: number,
 ): string {
   if (state.inlineCodeDelimiterLength > 0) {
     return recordRenderedLine(
-      maskHtmlComments(sourceLine, state, inlineCodeSource),
+      maskHtmlComments(sourceLine, state, lastDelimiterLines, lineIndex),
       true,
       state,
     );
   }
   if (state.inHtmlComment) {
     return recordRenderedLine(
-      maskHtmlComments(sourceLine, state, inlineCodeSource),
+      maskHtmlComments(sourceLine, state, lastDelimiterLines, lineIndex),
       true,
       state,
     );
@@ -441,7 +451,7 @@ function maskMarkdownSourceLine(
   }
 
   return recordRenderedLine(
-    maskHtmlComments(sourceLine, state, inlineCodeSource),
+    maskHtmlComments(sourceLine, state, lastDelimiterLines, lineIndex),
     true,
     state,
   );
@@ -509,19 +519,14 @@ function consumeOpenMarkdownSpan(
  * Return whether a code span starts before the next comment opener on a line.
  *
  * Split out of {@link maskHtmlComments} so each function stays inside the project complexity budget.
- * A span starting at or past `lineLength` began on a later line of the same paragraph, so it cannot mask anything here.
- *
  * @param inlineCode - the next balanced span found in the paragraph source
  * @param openIndex - offset of the next unescaped `<!--`, or -1 when none
- * @param lineLength - length of the single line being masked
  * @returns true when the span, not the comment opener, comes first
  */
 function codeSpanPrecedesCommentOpener(
   inlineCode: { start: number },
   openIndex: number,
-  lineLength: number,
 ): boolean {
-  if (inlineCode.start >= lineLength) return false;
   return openIndex < 0 || inlineCode.start < openIndex;
 }
 
@@ -529,7 +534,8 @@ function codeSpanPrecedesCommentOpener(
 function maskHtmlComments(
   line: string,
   state: MarkdownMaskState,
-  inlineCodeSource: string,
+  lastDelimiterLines: ReadonlyMap<number, number>,
+  lineIndex: number,
 ): string {
   let cursor = 0;
   let rendered = "";
@@ -544,12 +550,14 @@ function maskHtmlComments(
     }
 
     const openIndex = findUnescapedHtmlCommentOpener(line, cursor);
-    const inlineCode = findInlineCodeSpan(inlineCodeSource, cursor);
+    const inlineCode = findInlineCodeSpan(
+      line,
+      cursor,
+      lastDelimiterLines,
+      lineIndex,
+    );
     // HTML-like text inside a balanced code span is visible code, not a comment.
-    if (
-      inlineCode &&
-      codeSpanPrecedesCommentOpener(inlineCode, openIndex, line.length)
-    ) {
+    if (inlineCode && codeSpanPrecedesCommentOpener(inlineCode, openIndex)) {
       if (inlineCode.end > line.length) {
         rendered += line.slice(cursor, inlineCode.start);
         rendered += maskCharacters(line.slice(inlineCode.start));
@@ -572,15 +580,60 @@ function maskHtmlComments(
   return rendered;
 }
 
+/** Record the last source line containing each unescaped backtick run length. */
+function recordBacktickRunLines(
+  line: string,
+  lineIndex: number,
+  lastDelimiterLines: Map<number, number>,
+): void {
+  let cursor = 0;
+  while (cursor < line.length) {
+    const runStart = line.indexOf("`", cursor);
+    if (runStart < 0) return;
+    const runEnd = backtickRunEnd(line, runStart);
+    if (countPrecedingBackslashes(line, runStart) % 2 === 0) {
+      lastDelimiterLines.set(runEnd - runStart, lineIndex);
+    }
+    cursor = runEnd;
+  }
+}
+
+/** Index future backtick closers once per uninterrupted inline-code paragraph. */
+function indexParagraphBacktickRuns(
+  sourceLines: string[],
+): Array<ReadonlyMap<number, number>> {
+  const indexes: Array<ReadonlyMap<number, number>> = [];
+  let paragraphStart = 0;
+  let lastDelimiterLines = new Map<number, number>();
+  for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
+    const sourceLine = sourceLines[lineIndex] ?? "";
+    if (
+      lineIndex > paragraphStart &&
+      interruptsInlineCodeParagraph(sourceLine)
+    ) {
+      for (let index = paragraphStart; index < lineIndex; index += 1) {
+        indexes[index] = lastDelimiterLines;
+      }
+      paragraphStart = lineIndex;
+      lastDelimiterLines = new Map<number, number>();
+    }
+    recordBacktickRunLines(sourceLine, lineIndex, lastDelimiterLines);
+  }
+  for (let index = paragraphStart; index < sourceLines.length; index += 1) {
+    indexes[index] = lastDelimiterLines;
+  }
+  return indexes;
+}
+
 /**
  * Blank out every example in a report so checks only read what the user actually wrote.
  *
  * Use before validating any user-authored Markdown - a plan, review, or quality report - so a fenced sample, an indented snippet, or a commented-out
  * draft is never mistaken for a real field the user filled in.
  *
- * The scan is line-by-line with a lookahead rather than a simple regex because Markdown lets a user open a backticked example on one line and close
- * it several lines later, and because every character must keep its position: callers report problems back to the user by offset, so replacing
- * examples with same-length spaces is what keeps "line 12, column 30" pointing at the place the user is actually looking at.
+ * The scan is line-by-line with a paragraph index rather than a simple regex because Markdown lets a user open a backticked example on one line and
+ * close it several lines later, and because every character must keep its position: callers report problems back to the user by offset, so
+ * replacing examples with same-length spaces is what keeps "line 12, column 30" pointing at the place the user is actually looking at.
  *
  * @param content - the report exactly as the user saved it; empty content has nothing to
  *   check, so an empty view comes back and the caller reports no findings rather than an error
@@ -602,31 +655,21 @@ export function maskNonRenderedMarkdown(content: string): string {
     previousRenderedLineWasBlank: true,
   };
   // An empty report has no visible validation fields and keeps an empty source view.
-  const sourceLines = content.match(/[^\n]*(?:\n|$)/gu) ?? [];
+  const sourceSegments = content.match(/[^\n]*(?:\n|$)/gu) ?? [];
+  const sourceLines = sourceSegments.map((segment) =>
+    segment.endsWith("\n") ? segment.slice(0, -1) : segment,
+  );
+  const paragraphBacktickRuns = indexParagraphBacktickRuns(sourceLines);
   // Process each line so users see validation against rendered report content only.
-  return sourceLines
+  return sourceSegments
     .map((segment, lineIndex) => {
       const lineHasNewline = segment.endsWith("\n");
-      const sourceLine = lineHasNewline ? segment.slice(0, -1) : segment;
-      let inlineCodeSource = sourceLine;
-      if (sourceLine.includes("`")) {
-        for (
-          let nextLineIndex = lineIndex + 1;
-          nextLineIndex < sourceLines.length;
-          nextLineIndex += 1
-        ) {
-          const nextSegment = sourceLines[nextLineIndex] ?? "";
-          const nextLine = nextSegment.endsWith("\n")
-            ? nextSegment.slice(0, -1)
-            : nextSegment;
-          if (interruptsInlineCodeParagraph(nextLine)) break;
-          inlineCodeSource += `\n${nextLine}`;
-        }
-      }
+      const sourceLine = sourceLines[lineIndex] ?? "";
       const visibleLine = maskMarkdownSourceLine(
         sourceLine,
         state,
-        inlineCodeSource,
+        paragraphBacktickRuns[lineIndex] ?? new Map<number, number>(),
+        lineIndex,
       );
       return lineHasNewline ? `${visibleLine}\n` : visibleLine;
     })

@@ -36,6 +36,8 @@ const PREFLIGHT_RUNNER_PATH = join(
 const TEST_RUNNER_PATH = join(PROJECT_ROOT, "scripts", "run-tests.mjs");
 const SHELL_SYNTAX_HELPER = "scripts/maintenance/check-shell-syntax.sh";
 const CHILD_FAILURE_STATUS = 7;
+const PACKAGE_MANAGER_TIMEOUT_SECONDS = process.platform === "win32" ? 10 : 2;
+const PROCESS_EXIT_GRACE_MS = process.platform === "win32" ? 5_000 : 1_500;
 const fixtureProcessIds = new Set<number>();
 const fixtureTemporaryDirectories = new Set<string>();
 
@@ -209,7 +211,7 @@ function fixtureProcessIsAlive(processId: number): boolean {
  */
 async function waitForFixtureProcessExit(
   processId: number,
-  cleanupTimeoutMs = 1_500,
+  cleanupTimeoutMs = PROCESS_EXIT_GRACE_MS,
 ): Promise<boolean> {
   const cleanupDeadline = Date.now() + cleanupTimeoutMs;
 
@@ -413,7 +415,8 @@ describe("preflight Tests-phase progress", () => {
     const runnerResult = await runPreflightRunnerFixture({
       childCommand: "npm",
       childArguments: ["--prefix", timeoutTemporaryDirectory, "run", "hold"],
-      timeoutSeconds: 2,
+      // Native Windows npm startup can exceed the short direct-Node fixture budget under aggregate load.
+      timeoutSeconds: PACKAGE_MANAGER_TIMEOUT_SECONDS,
       heartbeatSeconds: 0.05,
     });
     const parentProcessId = fixtureProcessId(

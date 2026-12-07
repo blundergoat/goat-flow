@@ -227,23 +227,25 @@ function eligiblePath(root, path) {
         return null;
     if (normalized.split("/").includes(".."))
         return null;
-    let base = root;
-    let absolute = resolve(root, normalized);
+    let base = resolve(root);
+    let absolute = resolve(base, normalized);
+    const lexicallyInside = beneath(absolute, base);
     // A symlinked directory or a Windows short name can spell a file inside the root differently from Git's toplevel.
     // The native call asks the OS for the final path, which expands 8.3 short names that the JavaScript realpath keeps.
-    if (!beneath(absolute, base)) {
-        try {
-            base = realpathSync.native(root);
-            absolute = realpathSync.native(absolute);
-        }
-        catch {
-            // A file that no longer exists has no real path, so it stays outside this install.
-            return null;
-        }
-        // Only a file whose real path is inside the root belongs to this install; a link out of it is still refused.
-        if (!beneath(absolute, base))
+    try {
+        const physicalBase = realpathSync.native(base);
+        const physicalAbsolute = realpathSync.native(absolute);
+        base = physicalBase;
+        absolute = physicalAbsolute;
+    }
+    catch {
+        // A newly named file may not exist yet. Keep only its already-contained lexical spelling.
+        if (!lexicallyInside)
             return null;
     }
+    // Only a file whose real path is inside the root belongs to this install; a link out of it is still refused.
+    if (!beneath(absolute, base))
+        return null;
     const rel = relative(base, absolute).replaceAll("\\", "/");
     return supported(rel) &&
         ownerSettings(ownerRoot(base, rel)).choice !== "disabled"
@@ -313,20 +315,24 @@ export function unattributedPaths(root, request) {
             const absolute = resolve(root, path.replaceAll("\\", "/"));
             let base = boundary;
             let selected = absolute;
+            const lexicallyInside = beneath(selected, base);
             // A link or a Windows short name may make a file in the agent's project appear to be outside it.
-            if (!beneath(selected, base)) {
-                try {
-                    base = realpathSync.native(base);
-                    selected = realpathSync.native(selected);
-                }
-                catch {
-                    // For example, a file removed after the edit event cannot be resolved to a project through a link.
+            try {
+                const physicalBase = realpathSync.native(base);
+                const physicalSelected = realpathSync.native(selected);
+                base = physicalBase;
+                selected = physicalSelected;
+            }
+            catch {
+                // A removed file cannot be resolved through a link; keep only an already-contained lexical spelling.
+                if (!lexicallyInside)
                     return [];
-                }
             }
             // Leave files outside the agent's project out of its coverage count.
-            if (!beneath(selected, base))
-                return [];
+            if (!beneath(selected, base)) {
+                // A path spelled inside the project but linked out is still an unchecked named edit.
+                return lexicallyInside && supported(path) ? [absolute] : [];
+            }
             const rel = relative(base, selected).replaceAll("\\", "/");
             // Unsupported files and projects that opted out of Gruff contribute no coverage warning.
             return supported(rel) &&

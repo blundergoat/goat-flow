@@ -37,7 +37,14 @@ import {
  */
 function fixture(t: TestContext) {
   const host = mkdtempSync(join(tmpdir(), "goat-native-launch-"));
-  t.after(() => rmSync(host, { recursive: true, force: true }));
+  t.after(() =>
+    rmSync(host, {
+      recursive: true,
+      force: true,
+      maxRetries: process.platform === "win32" ? 5 : 0,
+      retryDelay: 100,
+    }),
+  );
   const root = join(host, "project '$& 🐐");
   mkdirSync(root);
   return { host, root, script: join(root, "hook '$&.mjs") };

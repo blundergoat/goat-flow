@@ -179,7 +179,7 @@ it("limits analyzer stderr to three lines and gives the command to rerun it", ()
   const message = reply.findings[0].message;
   assert.match(message, /could not read input\nframe 1\nframe 2/u);
   assert.doesNotMatch(message, /frame 3|frame 4/u);
-  assert.match(message, /gruff-ts hook --format json src\/sample.ts/u);
+  assert.match(message, /gruff-ts[^\r\n]* hook --format json src\/sample.ts/u);
 });
 
 it("delivers the retry command to Claude for a long fatal diagnostic", () => {
@@ -205,7 +205,7 @@ it("delivers the retry command to Claude for a long fatal diagnostic", () => {
   assert.equal(delivery.state, "adapted");
   assert.match(
     JSON.parse(delivery.stdout).hookSpecificOutput.additionalContext,
-    /gruff-ts hook --format json src\/sample.ts/u,
+    /gruff-ts[^\r\n]* hook --format json src\/sample.ts/u,
   );
 });
 
@@ -247,7 +247,7 @@ it("delivers a batch of long analyzer failures with its coverage and retry comma
   assert.equal(delivery.state, "adapted");
   assert.match(
     JSON.parse(delivery.stdout).hookSpecificOutput.additionalContext,
-    /gruff-ts hook --format json src\/file0.ts/u,
+    /gruff-ts[^\r\n]* hook --format json src\/file0.ts/u,
   );
 });
 

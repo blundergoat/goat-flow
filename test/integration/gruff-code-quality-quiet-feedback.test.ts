@@ -412,6 +412,35 @@ describe("gruff-code-quality hook quiets edits outside the analysed scope", () =
     });
   }
 
+  it(
+    "reports an in-project symlink whose physical source target escapes the project",
+    symlinkTestOptions(),
+    () => {
+      const projectRoot = makeEditedGruffContractProject(
+        CLEAN_GRUFF_CONTRACT_ENVELOPE,
+      );
+      const outsideSource = join(makeRoot(), "outside.ts");
+      writeFileSync(outsideSource, "export const outside = true;\n");
+      symlinkSync(outsideSource, join(projectRoot, "src", "linked.ts"));
+
+      const result = readMigratedGruffResult(
+        runMigratedHook(
+          projectRoot,
+          {
+            tool_name: "Write",
+            tool_input: { file_path: "src/linked.ts" },
+          },
+          "/usr/bin:/bin",
+        ),
+      );
+      const findings = result.findings as Array<{ code: string }>;
+      assert.equal(result.outcome, "incomplete");
+      assert.equal(result.reasonCode, "coverage-incomplete");
+      assert.equal(findings[0]?.code, "edited-path-outside-project");
+      assert.equal(existsSync(join(projectRoot, "gruff-hook-args.log")), false);
+    },
+  );
+
   const unreachableCases = [
     {
       label: "named by its own path",

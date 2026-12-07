@@ -19,6 +19,7 @@ import {
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { HOOK_VERIFICATION_CONTRACTS } from "../../src/cli/hook-verification-contracts.js";
 import type { HookRuntimeBatchReport } from "../../src/cli/hooks-runtime-evidence.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import {
@@ -33,6 +34,15 @@ import {
 // A managed hook file the tests edit to stand in for a user's local change.
 const LOCAL_PATH = ".goat-flow/hooks/run-hook.mjs";
 const SUMMARY = "Install verified for";
+const HOOK_VERIFY_COMMAND_TIMEOUT_MS = 60_000;
+// Matches the per-probe Windows replay budget in hooks-runtime-evidence.ts.
+const WINDOWS_POWERSHELL_PROBE_TIMEOUT_MS = 90_000;
+const WINDOWS_POWERSHELL_REPLAY_AGENTS: ReadonlySet<string> = new Set([
+  "codex",
+  "copilot",
+]);
+
+type HookVerificationScenario = keyof typeof HOOK_VERIFICATION_CONTRACTS;
 
 // Default fixtures leave timing and Gruff off where those hooks are supported.
 const DEFAULT_VERIFICATION = {
@@ -69,6 +79,30 @@ const DEFAULT_VERIFICATION = {
 };
 
 let codexFixturePath: string | undefined;
+
+/** Budget one verify command from its maximum configured PowerShell probe count. */
+function hookVerificationTimeoutMs(
+  agent: string,
+  scenario: HookVerificationScenario | "all",
+): number {
+  if (
+    process.platform !== "win32" ||
+    !WINDOWS_POWERSHELL_REPLAY_AGENTS.has(agent)
+  ) {
+    return HOOK_VERIFY_COMMAND_TIMEOUT_MS;
+  }
+  const scenarioCount =
+    scenario === "all"
+      ? Object.values(HOOK_VERIFICATION_CONTRACTS).reduce(
+          (count, contract) => count + contract.requiredScenarioIds.length,
+          0,
+        )
+      : HOOK_VERIFICATION_CONTRACTS[scenario].requiredScenarioIds.length;
+  return (
+    HOOK_VERIFY_COMMAND_TIMEOUT_MS +
+    scenarioCount * WINDOWS_POWERSHELL_PROBE_TIMEOUT_MS
+  );
+}
 
 /** Build one real Codex install, then copy files and permissions into independent temporary targets. */
 function installedCodexProject(): string {
@@ -110,7 +144,7 @@ function installedCodexProject(): string {
 function runHooksVerify(
   projectPath: string,
   agent: string,
-  scenario: string,
+  scenario: HookVerificationScenario | "all",
   ...extraArgs: string[]
 ) {
   return spawnSync(
@@ -129,7 +163,11 @@ function runHooksVerify(
       scenario,
       ...extraArgs,
     ],
-    { cwd: PROJECT_ROOT, encoding: "utf-8", timeout: 60_000 },
+    {
+      cwd: PROJECT_ROOT,
+      encoding: "utf-8",
+      timeout: hookVerificationTimeoutMs(agent, scenario),
+    },
   );
 }
 

@@ -13,7 +13,9 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,6 +148,26 @@ test("generation preserves runnable nested modules, source comments, stamps and 
   );
   assert.equal((await import(pathToFileURL(main).href)).answer, 42);
   assert.equal(existsSync(join(root, "dist/hooks")), false);
+});
+
+test("write mode preserves timestamps for runtime files whose bytes are already current", (t) => {
+  const root = fixture(t);
+  addSources(root);
+  generateHookRuntime(root, "--write");
+  const outputs = [
+    join(root, "workflow/hooks/main.mjs"),
+    join(root, ".goat-flow/hooks/main.mjs"),
+  ];
+  const oldTime = new Date("2000-01-01T00:00:00.000Z");
+  for (const output of outputs) utimesSync(output, oldTime, oldTime);
+  const before = outputs.map((output) => statSync(output).mtimeMs);
+
+  generateHookRuntime(root, "--write");
+
+  assert.deepEqual(
+    outputs.map((output) => statSync(output).mtimeMs),
+    before,
+  );
 });
 
 test("check refuses byte drift, missing mirrors, version drift and orphan modules without writing", (t) => {
