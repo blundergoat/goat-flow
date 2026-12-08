@@ -1,8 +1,9 @@
 /**
- * Map shipped guidance to the copies users open in an installed project.
+ * Pairs each shared reference, playbook and playbook script that goat-flow ships with its copy in an installed project.
  *
- * Drift checks use these paths to identify a missing or outdated document and its canonical replacement.
- * Unavailable package files return null; unreadable directories contribute no entries, so callers can continue the audit.
+ * - `goat-flow audit` drift checks use the pairs to report a copy that is missing or differs from its shipped source.
+ * - Reference and integrity checks read and list shipped Markdown here, to trace an installed link to its source or flag a file setup never installs.
+ * - A missing or unreadable package file reads as null, and an unreadable folder adds no entries, so one bad path does not end the audit.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { posix as pathPosix, relative, resolve, sep } from "node:path";
@@ -29,8 +30,8 @@ export const TEMPLATE_SHARED_ROOTS = [
   "workflow/skills/playbooks",
 ] as const;
 
-// Build source/install pairs so each shared document can be checked against the version shipped to users.
-function sharedMarkdownMirrors(
+// Build source/install pairs so each shared document, and a script shipped beside one, can be checked against the version shipped to users.
+function sharedFileMirrors(
   templateDirectory: string,
   installedDirectory: string,
   filenames: readonly string[],
@@ -44,12 +45,12 @@ function sharedMarkdownMirrors(
 
 // Canonical source/install pairs for shared references and on-demand playbooks.
 export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
-  ...sharedMarkdownMirrors("workflow/skills/reference", INSTALLED_SHARED_ROOT, [
+  ...sharedFileMirrors("workflow/skills/reference", INSTALLED_SHARED_ROOT, [
     "README.md",
     "skill-preamble.md",
     "skill-conventions.md",
   ]),
-  ...sharedMarkdownMirrors(
+  ...sharedFileMirrors(
     "workflow/skills/playbooks",
     `${INSTALLED_SHARED_ROOT}/playbooks`,
     [
@@ -57,6 +58,8 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
       "ai-image-creation.md",
       "answering-review-comments.md",
       "manual-test-gif.md",
+      // The recorder that manual-test-gif.md runs: a script, compared with its source as text like the documents around it.
+      "manual-test-gif-capture.py",
       "browser-use.md",
       "code-comments.md",
       "github-bug-issues.md",
@@ -80,7 +83,7 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
     template: "workflow/skills/playbooks/skill-quality-testing.md",
     installed: `${INSTALLED_SHARED_ROOT}/skill-quality-testing/README.md`,
   },
-  ...sharedMarkdownMirrors(
+  ...sharedFileMirrors(
     "workflow/skills/playbooks/skill-quality-testing",
     `${INSTALLED_SHARED_ROOT}/skill-quality-testing`,
     ["tdd-iteration.md", "adversarial-framing.md", "deployment.md"],

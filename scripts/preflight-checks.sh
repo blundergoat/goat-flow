@@ -2372,6 +2372,12 @@ if cmp -s workflow/skills/playbooks/manual-test-gif.md .goat-flow/skill-docs/pla
 else
     fail "manual-test-gif.md: template and installed copy differ or a copy is missing"
 fi
+# The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
+if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then
+    pass "manual-test-gif-capture.py: template and installed copy match"
+else
+    fail "manual-test-gif-capture.py: template and installed copy differ or a copy is missing"
+fi
 # Matching canonical and installed bytes keep the agent's reference guidance consistent.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then
     # Matching canonical and installed bytes keep the agent's reference guidance consistent.

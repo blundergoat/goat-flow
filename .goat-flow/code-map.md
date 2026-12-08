@@ -476,6 +476,7 @@ docs/                            = user and maintainer documentation
 │       ├── naming-and-placement.md = responsibility-first placement, truthful naming, and verification
 │       ├── observability.md     = logs, metrics, spans, and sensitive-data instrumentation rules
 │       ├── manual-test-gif.md   = Record an authorized browser journey as a GIF on request
+│       ├── manual-test-gif-capture.py = recorder script that manual-test-gif.md runs
 │       ├── page-capture.md      = Playwright/browser page-capture usage tiers
 │       ├── release-notes.md     = per-release narrative surfaces derived from changelog
 │       ├── skill-playbook-authoring-sync.md = built-in playbook enrollment and verification contract

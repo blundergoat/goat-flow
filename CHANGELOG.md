@@ -17,7 +17,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 - The browser installer downloads Playwright's Chromium even when `apt-get update` fails on an unrelated package source. A failed system-library install is a warning, and the launch check reports whether anything is missing.
 - The dashboard's Browser Verification preset no longer tells agents in other projects to run an installer script that exists only in the goat-flow repository.
-- The manual-test GIF playbook saves its recorder as `capture.py` and runs that file; pasted as one command, goat-flow's hooks refused it.
+- The manual-test GIF playbook records with one command, running a recorder installed at `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py`; goat-flow's hooks refused the playbook's inline recorder. The recorder stops before the journey when a variable is unset, ffmpeg is missing or the GIF path is taken, and it keeps the clip when a journey fails part-way. On Windows a result with characters outside the system code page no longer crashes it. Rerun install to add the script to an existing project; until then `audit` lists it as a missing required file.
 
 ## v1.20.0 - 2026-12-05
 

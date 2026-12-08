@@ -1,6 +1,6 @@
 ---
 category: lockstep-surfaces
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-08
 ---
 
 **Scope:** Changes where adding or renaming one artifact obliges a matching edit on several other surfaces at once, and the partial-update failures that follow. Stale pointers, path validation, and evidence rot live in [docs-and-crossrefs.md](docs-and-crossrefs.md).
@@ -77,7 +77,7 @@ last_reviewed: 2026-12-03
 
 **Status:** active | **Created:** 2026-05-24 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 6 | **Latest occurrence:** 2026-12-05
+**Incident count:** 7 | **Latest occurrence:** 2026-12-08
 
 **Prevention:** Discover the enumeration set by grepping an existing sibling's filename (for example `writing-human-facing-prose.md`) across the tree and triaging every hit as enumeration or incidental; treat any test that names the sibling as an enumeration surface until its assertions prove otherwise. Then run `bash scripts/preflight-checks.sh`, which must name the new playbook in parity rows, and `npm test`, where `preamble-sync.test.ts` checks every `SHARED_ARTIFACT_MIRRORS` entry. If the playbook documents a CLI-only package, run `npx knip --no-progress` and add `ignoreDependencies` only after real npm-script or shell usage still leaves Knip blind.
 
@@ -90,6 +90,8 @@ last_reviewed: 2026-12-03
 **Recurrence 2026-11-29:** `goat-flow audit . --check-content` reported `ai-image-creation.md` missing from the compact inventory in `.goat-flow/code-map.md` after the installed tree gained its entry. Update both listings (search: `= ai-image-creation,`). The parser reads the compact inventory in `src/cli/audit/check-factual-semantic-drift.ts` (search: `readCodeMapPlaybookInventory`).
 
 **Recurrence 2026-12-05:** After the word-budget test switched to the folder inventory, the doctrine suite still searched its source for the literal filename `test-selection.md`. The learning-loop check also found a stale reference here to the removed list. `test/contract/test-selection-playbook-doctrine.test.ts` (search: `includes test-selection.md in the inventory`) now checks membership directly. When replacing a hand-written list, search for its symbol as well as its filenames.
+
+**Recurrence 2026-12-08:** A recorder script registered beside its playbook passed the sibling-filename search, the focused suites and two install trials, then failed `npm run check:touched`. `test/contract/playbook-registration.test.ts` (search: `registers each source file under its installed name`) compares the registries with the folder inventory, which listed Markdown only, so the script's three rows were orphans. The inventory now lists scripts separately (`test/helpers/playbook-inventory.ts`, search: `playbookScripts`). A contract that reads the folder names no sibling, so the filename search cannot find it. Run `node --import tsx --test test/contract/*.test.ts` after any registration change, before the install trials. The architecture row that lists the playbooks is a second parsed surface: `audit --check-content` reads it as a complete comma list of `.md` names (`src/cli/audit/check-factual-semantic-drift.ts`, search: `readArchitecturePlaybookInventory`), and a script named inside that list was reported as a malformed playbook item in a trial project. Name a non-playbook file in the clause before `standalone playbooks indexed by`.
 
 ---
 

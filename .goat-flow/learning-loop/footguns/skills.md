@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2026-10-09
+last_reviewed: 2026-12-08
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -43,6 +43,18 @@ last_reviewed: 2026-10-09
 **Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) now removes unlisted Markdown from canonical `references/` directories before copying, and `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) fails `agent-skills` when installed references are not listed.
 
 ---
+
+## Footgun: Shipped Python run with `-E` cannot print every character to a pipe on Windows
+
+**Status:** active | **Created:** 2026-12-08 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When shipped Python prints text that came from a page or a user, set the output encoding in the code. The platform default and environment variables do not cover it.
+**Trigger phase:** ACT
+
+**Prevention:** Call `sys.stdout.reconfigure(encoding="utf-8")` before the first print in a shipped script or playbook snippet that prints page-derived text. Prove it on Windows with the output piped, as an agent reads it; a console window hides the fault.
+
+**What happened:** On Windows, Python 3.13 run as `browser-use-python -E` with its output piped reported `cp1252` as the output encoding and raised `UnicodeEncodeError` printing U+2713. `-E` ignores `PYTHONUTF8` and `PYTHONIOENCODING`: with both set the encoding stayed `cp1252`, and without `-E` the same print exited 0. The GIF recorder prints the journey's result after the journey has run, so the fault would have cost the observation and the clip. With the reconfigure call the print exited 0. Linux wrote UTF-8 to a pipe under the C locale and did not reproduce the fault.
+
+**Evidence:** `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `sys.stdout.reconfigure`); `workflow/skills/playbooks/manual-test-gif.md` (search: `sys.stdout.reconfigure`). Not measured: `workflow/skills/playbooks/browser-use.md` (search: `document.querySelector('h1')`) prints page text through `browser-use`.
 
 ## Resolved Entries
 

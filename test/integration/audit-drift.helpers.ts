@@ -63,6 +63,8 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "ai-image-creation.md",
   "answering-review-comments.md",
   "manual-test-gif.md",
+  // The recorder script shipped beside its playbook; drift compares it like the Markdown files.
+  "manual-test-gif-capture.py",
   "browser-use.md",
   "changelog.md",
   "code-comments.md",

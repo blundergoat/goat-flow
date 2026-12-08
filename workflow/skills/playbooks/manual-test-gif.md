@@ -7,7 +7,7 @@ Use this when the user requests a recording of an authorized browser journey. Ke
 
 ## Availability Check
 
-Check the browser mode and permissions in [browser-use.md](./browser-use.md). Export `JOURNEY_DIR` as the absolute path to the private directory containing the reviewed `journey.py`. Each snippet runs there and ignores inherited Python paths.
+Check the browser mode and permissions in [browser-use.md](./browser-use.md). Export `JOURNEY_DIR` as the absolute path to the private directory containing the reviewed `journey.py`. The probe and the fallback run there, and the recorder reads `journey.py` from it. All three ignore inherited Python paths.
 
 Use Playwright's managed Chromium by default. Leave `GIF_BROWSER_CHANNEL` unset for that browser, or export it as `chrome` to use an approved system Chrome. Keep the same selection for the probe, capture and fallback. Probe the viewport frame stream and system FFmpeg before visiting the target:
 
@@ -50,80 +50,15 @@ Export `APPROVED_URL` as the verified starting page. The reviewed `exercise(page
 
 ## Capture and convert
 
-Start around four seconds at 640 × 360 and eight frames per second. Keep the controls legible and hold the outcome for at least a second. Compare the size for a similar page with the 29 KB checkout trial. Shorten a large clip before reducing text size.
+The recorder captures a 640 × 360 viewport at eight frames per second and holds the outcome for over a second after `exercise` returns. Aim for a clip of around four seconds with legible controls. Compare the size for a similar page with the 29 KB checkout trial. Shorten a large clip by trimming waits in the journey before reducing text size.
 
-Write this recorder unchanged to `capture.py` in `JOURNEY_DIR` with a file-writing tool, not a shell heredoc. Inline, its lines exceed the policy hooks' 50-segment inspection limit and the command is refused before it runs.
-
-```python
-import os
-import shutil
-import subprocess
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from time import monotonic
-from playwright.sync_api import sync_playwright
-from journey import exercise
-
-with TemporaryDirectory() as temporary:
-    work = Path(temporary)
-    frames = []
-
-    def receive(frame):
-        name = f"frame-{len(frames):04}.jpg"
-        (work / name).write_bytes(frame["data"])
-        frames.append((name, monotonic()))
-
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=os.environ.get("GIF_BROWSER_CHANNEL") or None)
-        context = browser.new_context(viewport={"width": 640, "height": 360})
-        try:
-            page = context.new_page()
-            page.goto(os.environ["APPROVED_URL"])
-            page.screencast.start(on_frame=receive, quality=90)
-            try:
-                page.wait_for_timeout(650)
-                print(exercise(page), flush=True)
-                page.wait_for_timeout(1250)
-            finally:
-                end = monotonic()
-                page.screencast.stop()
-        finally:
-            context.close()
-            browser.close()
-
-    if len(frames) < 2:
-        raise RuntimeError("Too few frames to show the journey")
-    # Chrome can skip unchanged frames. Preserve the time that each view stayed visible.
-    with (work / "frames.txt").open("w") as timeline:
-        for index, (name, at) in enumerate(frames):
-            until = frames[index + 1][1] if index + 1 < len(frames) else end
-            print(f"file {name}\nduration {until - at:.6f}", file=timeline)
-        print(f"file {frames[-1][0]}", file=timeline)
-
-    gif = work / "candidate.gif"
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-n", "-f", "concat", "-i", "frames.txt",
-        "-filter_complex_threads", "1", "-filter_complex",
-        "fps=8,split[a][b];[a]palettegen[p];[b][p]paletteuse",
-        "-loop", "0", str(gif),
-    ], cwd=work, check=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(gif),
-                    "-f", "null", "-"], check=True)
-    subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries",
-                    "stream=codec_name,width,height,nb_read_frames,duration:format=size",
-                    "-of", "json", str(gif)], check=True)
-    with gif.open("rb") as source, open(os.environ["REVIEW_GIF"], "xb") as candidate:
-        shutil.copyfileobj(source, candidate)
-```
-
-Run it from the journey directory, where Python finds `journey.py` beside the script:
+Run the installed recorder from the project root, in the same shell call that exports `JOURNEY_DIR`, `APPROVED_URL` and `REVIEW_GIF`. It loads `exercise` from `journey.py` in `JOURNEY_DIR` and nothing else from that directory, so keep the journey in that one file. It prints the journey's result, then the GIF's frame count, duration and size, and saves the clip to `REVIEW_GIF`:
 
 ```bash
-(
-  cd -- "${JOURNEY_DIR:?}" || exit 1
-  browser-use-python -E capture.py
-)
+browser-use-python -E .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py
 ```
+
+If it prints `The journey was not run`, correct the cause it names and rerun, or use **Missing recording**. If `exercise` raises, it prints the error, saves the clip up to that point and exits 1. Review that clip before deciding the status.
 
 ## Review and report
 
@@ -140,9 +75,12 @@ If the recorder or converter is unavailable **before the journey**, run the appr
   cd -- "${JOURNEY_DIR:?}" || exit 1
   browser-use-python -E - <<'PY'
 import os
+import sys
 from playwright.sync_api import sync_playwright
 from journey import exercise
 
+# Windows Python fails to print some characters to a pipe unless it writes UTF-8.
+sys.stdout.reconfigure(encoding="utf-8")
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.environ.get("GIF_BROWSER_CHANNEL") or None)
     try:

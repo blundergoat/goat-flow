@@ -7,6 +7,7 @@ import { SHARED_ARTIFACT_MIRRORS } from "../../src/cli/audit/artifact-templates.
 import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
 import {
   playbookFiles,
+  playbookScripts,
   standalonePlaybooks,
 } from "../helpers/playbook-inventory.js";
 
@@ -86,8 +87,10 @@ describe("playbook registration", () => {
           isPlaybookPath(path) || posix.dirname(row.source ?? "") === sourceDir,
       )
       .map(([path, row]) => `${row.ownership}: ${row.source} -> ${path}`);
+    // A script beside a playbook is installed and mirrored like one; only Markdown playbooks join the audit registry.
+    const sourceFiles = [...playbookFiles, ...playbookScripts];
     assert.deepEqual(
-      missingRegistrations(playbookFiles, standalonePlaybooks, {
+      missingRegistrations(sourceFiles, standalonePlaybooks, {
         required: manifest.required_files.filter(isPlaybookPath),
         ownership,
         mirrors,
