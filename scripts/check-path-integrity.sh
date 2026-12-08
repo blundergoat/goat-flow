@@ -3,8 +3,12 @@
 # check-path-integrity.sh
 #
 # Purpose:
-#   Validates that all internal path references in installed goat-flow output resolve to real files.
-#   Catches the R9 regression class where framework-local paths leak into installed skills.
+#   Checks that every path named by installed skills, instruction files, config and docs points at a real file.
+#   scripts/preflight-checks.sh runs it: a dead path sends an agent, or a person reading the docs, to a file that is not there.
+#
+#   It also fails on two things an existence check alone would miss:
+#     - a framework-local `workflow/` path in an installed skill, which resolves in this repository and in no consumer project
+#     - a maintainer's home-directory path in a file published to npm
 #
 # Usage:
 #   bash scripts/check-path-integrity.sh [project-root]
@@ -21,17 +25,20 @@ skill_dirs=".claude/skills .agents/skills .github/skills"
 instruction_files="CLAUDE.md AGENTS.md .github/copilot-instructions.md"
 hook_configs=".claude/settings.json .codex/hooks.json .github/hooks/hooks.json"
 
+# Report one problem and keep going, so a single run lists every dead path before the script exits 1.
 err() { echo "FAIL: $1" >&2; errors=$((errors + 1)); }
 
 # ── 1. workflow/ paths in installed skills are INVALID ──────────────
-# The R9 regression was exactly this: workflow/templates/* leaked into installed skills.
+# `workflow/` is goat-flow's own source folder and is not installed into a consumer project, so a skill that names it points at nothing there.
 #
 # In the goat-flow repo those paths resolve, so a naive "does it exist?" check would miss the bug.
 # Any workflow/ path in an installed skill file is an error regardless of resolution.
 for agent_dir in $skill_dirs; do
     dir="${root}/${agent_dir}"
+    # A project that has not installed this agent has no skill folder for it, so there is nothing to check.
     [[ -d "$dir" ]] || continue
     while IFS= read -r -d '' file; do
+        # Every line that mentions workflow/ is reported, except a line that starts with `#`.
         while IFS= read -r match; do
             file_path="${match%%:*}"
             err "${file_path}: contains framework-local workflow/ path (should use .goat-flow/ paths): ${match#*:}"
@@ -40,8 +47,7 @@ for agent_dir in $skill_dirs; do
 done
 
 # ── 2. .goat-flow/ paths in installed skills must resolve ───────────
-# Exception: paths under .goat-flow/plans/, .goat-flow/scratchpad/, and .goat-flow/logs/ are intentionally gitignored,
-# as local session state per .goat-flow/plans/.gitignore.
+# Exception: paths under .goat-flow/plans/, .goat-flow/scratchpad/, and .goat-flow/logs/ are intentionally gitignored as local session state.
 #
 # Skills reference them as navigation pointers, such as `.goat-flow/plans/.active`, the active-plan marker.
 # Treating absence as drift false-positives on every clean checkout and CI run.
@@ -68,14 +74,18 @@ for agent_dir in $skill_dirs; do
 done
 
 # ── 3. Instruction file router table paths must exist ───────────────
-for ifile in $instruction_files; do
-    filepath="${root}/${ifile}"
-    [[ -f "$filepath" ]] || continue
+# An agent follows the Router Table to find project files, so every backticked path in a table row must exist.
+for instruction_file in $instruction_files; do
+    instruction_path="${root}/${instruction_file}"
+    # A project set up for one agent has only that agent's instruction file; the others are skipped.
+    [[ -f "$instruction_path" ]] || continue
     in_router=0
     while IFS= read -r line; do
+        # The table starts at the Router Table heading; nothing above it is checked.
         if echo "$line" | grep -qi "Router Table\|## Router"; then
             in_router=1; continue
         fi
+        # The next heading ends the table, so backticked paths further down the file are not treated as router entries.
         if [[ "$in_router" -eq 1 ]] && echo "$line" | grep -q "^##"; then
             break
         fi
@@ -85,15 +95,17 @@ for ifile in $instruction_files; do
             ref_paths=$(echo "$line" | grep -oE '[`][^`]+[`]' | tr -d '`' | grep -vE '^\(|^goat' || true)
             for ref_path in $ref_paths; do
                 if [[ ! -e "${root}/${ref_path}" ]]; then
-                    err "${ifile} router table: path does not exist: ${ref_path}"
+                    err "${instruction_file} router table: path does not exist: ${ref_path}"
                 fi
             done
         fi
-    done < "$filepath"
+    done < "$instruction_path"
 done
 
 # ── 4. config.yaml path fields must exist (if populated) ────────────
+# A dead folder here tells an agent to keep its footguns, lessons, decisions, plans or logs somewhere that does not exist.
 config="${root}/.goat-flow/config.yaml"
+# A project without .goat-flow/config.yaml has nothing to check in sections 4 and 5.
 if [[ -f "$config" ]]; then
     for field in footguns lessons decisions plans logs; do
         path_val=$(grep -A1 "^${field}:" "$config" 2>/dev/null | grep 'path:' | sed 's/.*path:\s*//' | tr -d '"'"'" || true)
@@ -104,6 +116,7 @@ if [[ -f "$config" ]]; then
 fi
 
 # ── 5. config.yaml toolchain script paths must exist ────────────────
+# Only a command whose script sits under scripts/ is checked; any other toolchain command is left alone.
 if [[ -f "$config" ]]; then
     while IFS= read -r cmd; do
         # Extract the command/script path (first token after bash/sh/node)
@@ -115,17 +128,17 @@ if [[ -f "$config" ]]; then
 fi
 
 # ── 6. Hook files in settings/config must exist and be executable ───
-for settings in $hook_configs; do
-    sfile="${root}/${settings}"
-    [[ -f "$sfile" ]] || continue
+for hook_config in $hook_configs; do
+    hook_config_path="${root}/${hook_config}"
+    [[ -f "$hook_config_path" ]] || continue
     while IFS= read -r hook_path; do
         [[ -z "$hook_path" ]] && continue
         if [[ ! -f "${root}/${hook_path}" ]]; then
-            err "${settings}: hook file does not exist: ${hook_path}"
+            err "${hook_config}: hook file does not exist: ${hook_path}"
         elif [[ ! -x "${root}/${hook_path}" ]]; then
-            err "${settings}: hook file not executable: ${hook_path}"
+            err "${hook_config}: hook file not executable: ${hook_path}"
         fi
-    done < <(grep -oE '\.[a-z]+/hooks/[a-zA-Z0-9_-]+\.sh' "$sfile" 2>/dev/null | sort -u || true)
+    done < <(grep -oE '\.[a-z]+/hooks/[a-zA-Z0-9_-]+\.sh' "$hook_config_path" 2>/dev/null | sort -u || true)
 done
 
 # ── 7. No stale skill names ─────────────────────────────────────────
@@ -143,14 +156,15 @@ done
 # ── 8. Bare *.md cross-references in docs/*.md must resolve ────────
 # Catches doc-to-doc references like `harness-spec.md` in docs/*.md that point at files which no longer exist.
 #
-# Scoped to `.md` only, because `.ts`/`.sh` in coding-standards prose are usually conceptual identifiers rather than
-# literal paths, so they would false-positive.
-#
-# Resolution order is the doc's own directory, then the repo root, then by basename anywhere under the repo except
-# gitignored local state. That last step catches refs like `skill-preamble.md` living under `.goat-flow/skill-docs/`,
-# without letting a developer's local-only copy of a renamed file mask drift a clean CI checkout would report.
-#
+# Scoped to `.md` only: `.ts` and `.sh` names in coding-standards prose are usually concepts, not literal paths, so they would false-positive.
 # Fenced code blocks are skipped.
+#
+# A reference is looked up in this order:
+#   - the doc's own directory
+#   - the repo root
+#   - by file name anywhere under the repo except gitignored local state, which finds `skill-preamble.md` under `.goat-flow/skill-docs/`
+#
+# Local state is left out so a developer's local-only copy of a renamed file cannot hide drift that a clean CI checkout would report.
 docs_dir="${root}/docs"
 if [[ -d "$docs_dir" ]]; then
     while IFS= read -r -d '' docfile; do
@@ -163,14 +177,14 @@ if [[ -d "$docs_dir" ]]; then
             [[ "$ref" == *'{'* || "$ref" == *'}'* ]] && continue
             [[ "$ref" == http* ]] && continue
             # Names docs must be able to state even though the file is absent here by design.
+            # Example: a guide says /goat-qa writes `SCENARIOS_PLAN.md`; no checkout holds that file, so the lookups below would report it.
             #
-            # `ISSUE.md` is the /goat-plan artifact written under the gitignored `.goat-flow/plans/<name>/`, so the
-            # same local-state exemption as section 2 applies.
-            #
-            # `docs/coding-standards/git-commit.md` is the compatibility commit-guide path goat-flow still accepts in
-            # existing consumer projects but no longer ships itself (ADR-051).
+            # Each name is skipped for its own reason:
+            #   - `ISSUE.md`: the /goat-plan overview, written under the gitignored `.goat-flow/plans/<name>/` like the paths section 2 skips
+            #   - `SCENARIOS_PLAN.md` and `SCENARIOS_TESTED.md`: the /goat-qa files, written under a gitignored plan or scratchpad folder
+            #   - `docs/coding-standards/git-commit.md`: the older commit-guide path, still accepted in consumer projects, no longer shipped (ADR-051)
             case "$ref" in
-                ISSUE.md | docs/coding-standards/git-commit.md) continue ;;
+                ISSUE.md | SCENARIOS_PLAN.md | SCENARIOS_TESTED.md | docs/coding-standards/git-commit.md) continue ;;
             esac
             # Resolve relative to doc dir, then repo root.
             if [[ -e "${docdir}/${ref}" ]]; then continue; fi
@@ -206,14 +220,14 @@ fi
 #
 # Comments count too: a provenance note must cite projects, not local filesystem locations.
 for leak_target in src docs package.json; do
-    lpath="${root}/${leak_target}"
+    leak_target_path="${root}/${leak_target}"
     # Skip surfaces that don't exist in this project (consumers may lack src/).
-    [[ -e "$lpath" ]] || continue
+    [[ -e "$leak_target_path" ]] || continue
     while IFS= read -r match; do
         # grep emitted nothing for this target -> nothing leaked.
         [[ -z "$match" ]] && continue
         err "maintainer-local path in publishable file: ${match}"
-    done < <(grep -rnE '/home/[a-zA-Z0-9_-]+/' "$lpath" 2>/dev/null || true)
+    done < <(grep -rnE '/home/[a-zA-Z0-9_-]+/' "$leak_target_path" 2>/dev/null || true)
 done
 
 # ── Result ──────────────────────────────────────────────────────────
