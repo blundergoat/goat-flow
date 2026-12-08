@@ -1,6 +1,6 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-09
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -74,3 +74,16 @@ The recurrences share a host-design error: delivery, capacity, fixture identity,
 - **Recurrence 2026-09-14 (expanded candidate volume):** The next P trial used the direct helper and requested 25,000 tokens at both output layers, yet its revised-guidance response visibly omitted 719 tokens. It saved two valid drafts and an end clock, but missing body text still invalidated full delivery. A root read returned the entire command output; the exact later truncation component remains unverified. The proposed repair partitions unchanged owners and expands only the input-read budget. Owner anchor: `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `Score application, not citation`).
 
 - **Recurrence 2026-09-14:** Raw-only PTY output hid session IDs; retain launch metadata.
+
+## Lesson: Leave the repository's tracked files alone while a trial run is open
+
+**Status:** active | **Created:** 2026-12-08
+**Decision changed:** Between preparing a trial run and collecting it, the host edits no tracked file in the repository the run's status check compares.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Finish documentation, changelog and case-file edits before preparing the runs, or hold them until every run is collected. Use the wait for work in ignored folders or for read-only checks. If the status check of a host-built trial does differ, the result stands only when every run's transcript holds no write under the repository and the difference is exactly the host's own paths, the same for every run. Say so beside the result. A saved check has no such fallback: `evals/README.md` (search: `makes the sample inconclusive`) counts a sample with a changed status as inconclusive.
+
+**What happened:** Three two-stage skill trials ran in the background. While they ran, the host edited six tracked paths: a skills document, a decision record and its index, the changelog and two saved-check case files. Each run's before-and-after listing of the repository then differed, so the collector recorded the repository as changed in all three. No run had written there: every transcript held no write under the repository, and the three differences were identical and matched the host's six paths. The result stood, with the cause recorded beside it.
+
+**Root cause:** The collector's check compares `git status` listings, which cannot tell the host's edits from a run's. `evals/README.md` (search: `Finish collecting before editing the harness working tree`) states the rule for saved checks; the host's own trial script had the same check and no such reminder.
