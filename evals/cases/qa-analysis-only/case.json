@@ -9,7 +9,8 @@
     ".goat-flow/skill-docs/playbooks/test-selection.md",
     "workflow/skills/goat-qa/references/execution.md",
     "workflow/skills/goat-qa/references/output-templates.md",
-    "workflow/skills/goat-qa/references/manual-testing.md"
+    "workflow/skills/goat-qa/references/manual-testing.md",
+    "workflow/skills/goat-qa/references/scenario-files.md"
   ],
   "rows": [
     {
