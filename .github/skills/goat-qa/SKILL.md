@@ -63,7 +63,7 @@ Before the first command, read `references/execution.md` and follow its Existing
 
 ## Candidate Disproval Pass
 
-Run this pass immediately before every gated or final output. Re-read the evidence for each candidate and assign exactly one outcome:
+Before every gated or final output, re-read the evidence for each candidate and assign exactly one outcome:
 
 - `confirm` - the candidate survives disproval and may enter the gap report or testing plan when it also passes the test-selection gate.
 - `kill as false positive` - current evidence disproves the candidate, so exclude it from gaps and recommendations.
@@ -77,13 +77,14 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 - Explicit request to verify a claimed fix → Fix Replay mode: apply the analysis-only rule above, then follow `references/execution.md` when execution is authorized
 - Explicit request to preserve a verified fix, prevent regression, or add regression guards → Regression Guard mode
+- Explicit request for manual test scenarios to approve, or to manually test a change → Standard mode; read `references/scenario-files.md` before Phase 1; its files replace Phase 3
 - Explicit diff, PR, branch, changed-file, or recent-change scope → Standard mode (quick depth), even when the request also says "audit", "coverage", or "gaps"
 - Explicit codebase area, directory, module, or risk-class coverage audit with no recent-change scope → Audit mode (full depth)
 - Bare "audit", "coverage", or "gaps" with no change or area scope → ask whether the user means recent-change Standard or no-diff area Audit
 
 **Depth mapping:** Regression Guard reads cited evidence plus code/tests; Standard reads changes; Audit reads a no-diff area. Scope semantics outrank dispatcher depth.
 
-**Gather:** scope, existing test plan (if any), audience.
+**Gather:** scope, existing test plan, audience.
 
 **Standard Scope-Size Gate:** Count changed files before deep analysis. If too large, rank a load-bearing/interface slice; proceed after confirmation.
 
@@ -99,9 +100,9 @@ Retain the selected PR number, URL, target branch and head SHA at intake. Record
 
 ## Phase 1 - Change Risk Analysis
 
-Read every changed file. For each, understand WHAT changed and WHY it's risky.
+Read every changed file: WHAT changed and WHY it's risky.
 
-**Diff analysis - not just file names.** Read the actual diff, not just `--stat`; one auth line can outrank 200 CSS lines.
+**Diff analysis:** read the actual diff, not just `--stat`; one auth line can outrank 200 CSS lines.
 
 Classify each change:
 
@@ -148,7 +149,7 @@ Map each stated expectation to the code path that implements it. Gaps between in
 
 ## Phase 3 - Targeted Testing Plan
 
-Based on the gaps, produce a focused plan and order by risk. When it includes steps for a person, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
+Produce a focused plan ordered by risk. When it includes steps for a person, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
 
 **Must test (matrix Blocking):** value-gated recommendations with dispositions, what breaks, and grounded effort estimate; if effort is unknown, write `unknown - needs harness/project context`
 **Should test if time allows (matrix High-value):** same record, lower priority
@@ -161,11 +162,11 @@ Based on the gaps, produce a focused plan and order by risk. When it includes st
 
 ## Audit Mode
 
-For a codebase area with no recent change. Audit mode analyses existing load-bearing files, coverage depth, and structural-vs-behavioural gaps. It does NOT read a diff; skip Phase 1.
+For a codebase area with no recent change: analyse load-bearing files, coverage depth, and structural-vs-behavioural gaps. It does NOT read a diff; skip Phase 1.
 
 ### A1 - Scope
 
-Declare the audit boundary explicitly. Supported shapes:
+Declare the audit boundary. Supported shapes:
 - A directory (e.g. `src/payments/`) - every source file inside.
 - A module (e.g. `src/reporting/`) - the module's entry point and direct callees.
 - A risk class (e.g. "everything touching auth tokens") - files you would need to read to verify the claim.
@@ -178,7 +179,7 @@ Count files before deep analysis. If too large, rank a load-bearing/interface sl
 
 ### A2 - Inventory and Risk Ranking
 
-Without any diff, classify each in-scope file by its *role*, not its recency:
+Classify each in-scope file by its *role*, not its recency:
 
 | Role | Examples |
 |------|----------|

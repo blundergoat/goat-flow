@@ -8,6 +8,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 - `scripts/install-browser-tools.ps1` sets up browser-use, Playwright's Chromium and ffmpeg on native Windows. It adds its wrapper folder to your user PATH unless you pass `-NoModifyPath`, and its wrappers run from PowerShell, cmd and Git Bash.
 - Both browser installers prepare GIF recording. They install ffmpeg (apt with system dependencies, winget on Windows), check that Playwright screen recording produces frames, and end with a `GIF recording:` ready or unavailable line. Missing ffmpeg is a warning, not a failure.
+- Ask `/goat-qa` for manual test scenarios and it writes `SCENARIOS_PLAN.md`: a ranked table of scenarios that existing coverage does not prove, with minutes per row. Reply with `all`, `musts` or row IDs. It tests only approved rows, then writes `SCENARIOS_TESTED.md` to paste into the issue.
 
 ### Changed
 

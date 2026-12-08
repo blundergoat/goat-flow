@@ -37,7 +37,7 @@ flowchart LR
 | [/goat-review](#goat-review) | Structured code review + quality audit | Negative verification before presenting findings | Before merging, quality audits |
 | [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; blocks on unresolved disputes before synthesis | High-stakes decisions, plans, assessments |
 | [/goat-security](#goat-security) | Threat-model-driven security assessment | MUST re-check framework/tooling mitigations before flagging findings | Before releases, after dependency changes, during audits |
-| [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks and fix replay | Runs existing checks, prioritizes browser journeys, explains skips and replays fixes. Reports testing gaps and plans without writing tests. | After a milestone or 30-60 min of coding |
+| [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks, fix replay and manual scenario lists | Runs existing checks, prioritizes browser journeys, explains skips and replays fixes. On request, writes a ranked list of manual test scenarios to approve and a results file. Reports testing gaps and plans without writing tests. | After a milestone or 30-60 min of coding |
 | [/goat-clarity](#goat-clarity) | Bounded comment, documentation, naming, and private-placement remediation | Freezes writable paths before editing; an enumerated public-name rename set needs a second Scope v2 approval | When selected source code needs a clarity pass without behaviour changes |
 
 ---
@@ -56,6 +56,7 @@ flowchart LR
 | "How do we verify coverage for this work?" | /goat-qa | Risk-based testing gap analysis, plus a run of the project's existing checks |
 | "The UI is broken / rendering wrong" | /goat-debug | Browser evidence capture via browser-use CLI |
 | "Is this bug fix verified?" | /goat-qa | Replays the recorded failure, then runs the regression checks |
+| "What should I manually test for this change?" | /goat-qa | Writes a ranked scenario list to approve, tests the approved rows, then writes a results file |
 | "Is this diff/PR verified?" | /goat-review | Two-pass review with Review Integrity |
 | "Is this plan/assessment sound?" | /goat-critique | Multi-perspective critique before shipping |
 | "Interview me before we plan this" | /goat-critique | Planning intake: short batches of questions, then `/goat-plan` writes the plan |
@@ -414,6 +415,8 @@ flowchart TD
 
     P3 -->|"CHECKPOINT"| Close["Closing"]
 ```
+
+Ask for manual test scenarios, or for manual testing of a change, and QA writes two working files in place of its Phase 3 plan. `SCENARIOS_PLAN.md` ranks the scenarios that existing coverage does not already prove. Each row gives a priority, how it will be proved, the setup it needs, an estimate in minutes, what covers it today and why it should not be skipped. Scenarios QA cannot run sit in a separate list for a person, and scenarios it left out are listed with the reason. Until you approve rows, QA runs only the existing automated checks; it opens no page and changes no data. Reply with `all`, `musts`, row IDs such as `S1 S3`, or `all but S2`. QA then tests only the approved rows and writes `SCENARIOS_TESTED.md`, which pastes into an issue comment: a result line, any failures with expected and observed values, one outcome per row (Pass, Fail, Blocked, Not run or Partial) and what was not tested. Both files go in the plan folder when the request names a plan, otherwise under `.goat-flow/scratchpad/`. The layouts are in `workflow/skills/goat-qa/references/scenario-files.md`.
 
 Standard presents Phase 2 and pauses by default. An explicit "what should I test" or "test plan" intent auto-releases the gate as a checkpoint and continues through Phase 3. Audit mode always waits after its A4 gap report.
 

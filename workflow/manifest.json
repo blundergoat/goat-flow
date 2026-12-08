@@ -566,7 +566,8 @@
       "goat-qa": [
         "references/output-templates.md",
         "references/execution.md",
-        "references/manual-testing.md"
+        "references/manual-testing.md",
+        "references/scenario-files.md"
       ],
       "goat-clarity": ["references/target-scope-and-evidence.md", "references/receipt-evidence.md"]
     },
