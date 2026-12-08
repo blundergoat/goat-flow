@@ -6,6 +6,7 @@
  * - the skill, its output reference and shared authority
  * - dispatcher routing and public descriptions
  * - the skill-set decision record
+ * - the scenario-file reference: its two file layouts and the rules for approval and reporting
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -551,5 +552,74 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
       ],
       docsPath,
     );
+  });
+});
+
+describe("goat-qa scenario files", () => {
+  it("routes a manual scenario request from intake to the scenario reference", () => {
+    // The trigger and its pointer share one intake line, so an ordinary QA request never loads the reference.
+    // Example: "What should I manually test for this change?" takes this route; "Check my uncommitted change" keeps the usual report.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const skillPath = `${qaRoot}/SKILL.md`;
+      assertMatchesAll(
+        readMarkdownSection(skillPath, "Step 0 - Intake"),
+        [
+          /Explicit request for manual test scenarios to approve, or to manually test a change → Standard mode; read `references\/scenario-files\.md` before Phase 1; its files replace Phase 3/u,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("ships one scenario reference with both file templates to every installed agent", () => {
+    // Testers paste these tables into issues, so every agent must write the same columns in the same order.
+    const canonical = readProjectFile(
+      "workflow/skills/goat-qa/references/scenario-files.md",
+    );
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const referencePath = `${qaRoot}/references/scenario-files.md`;
+      const content = readProjectFile(referencePath);
+      assert.equal(
+        content,
+        canonical,
+        `${referencePath} drifted from the canonical reference`,
+      );
+      assertMatchesAll(
+        content,
+        [
+          /## `SCENARIOS_PLAN\.md`/u,
+          /\| ID \| Scenario \| Priority \| Planned proof \| Test type \| Setup \| Est\. min \| Existing coverage \| Why important \| Why not skip \|/u,
+          /^Approved: /mu,
+          /^## Needs a person$/mu,
+          /^## Left out$/mu,
+          /## `SCENARIOS_TESTED\.md`/u,
+          /\| ID \| Scenario \| Test type \| Existing coverage \| Why important \| Outcome \|/u,
+          /`✅ Pass`.*`❌ Fail`.*`🚫 Blocked`.*`➖ Not run`.*`🟡 Partial`/su,
+          /Every table cell holds 15 words or fewer/u,
+        ],
+        referencePath,
+      );
+    });
+  });
+
+  it("pins the rules for what is listed, what waits for approval, how a stand-in is reported and how a large change is sliced", () => {
+    // Each sentence is a behaviour rule, not layout: dropping one changes what the agent tests before approval or how it reports a result.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const referencePath = `${qaRoot}/references/scenario-files.md`;
+      assertMatchesAll(
+        readProjectFile(referencePath),
+        [
+          /Send no request to the site, open no page and change no data until rows are approved/u,
+          /Leave out a check the developer's notes show was already run/u,
+          /Keep it only for a named behaviour that run did not exercise/u,
+          /state what covers it today and how the developer ran it, or that the developer did not test it/u,
+          /Test only approved rows/u,
+          /Never report a narrower check as Pass/u,
+          /A narrower check you can run in its place may take a row; that row ends `Partial` at best/u,
+          /rank the slice and continue: the approval stop replaces the gate's confirmation/u,
+        ],
+        referencePath,
+      );
+    });
   });
 });

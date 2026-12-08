@@ -658,6 +658,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       "references/output-templates.md",
       "references/execution.md",
       "references/manual-testing.md",
+      "references/scenario-files.md",
     ]);
   });
 
