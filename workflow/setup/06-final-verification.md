@@ -12,7 +12,7 @@ goat-flow audit . --agent {agent} --harness
 goat-flow audit . --agent {agent} --check-content
 ```
 
-The `--agent` flag scopes the audit to one agent's surfaces: it checks that agent's instruction file, skills directory, hooks, and settings. It does NOT check other agents' files. For multi-agent projects, run the audit once per agent.
+The `--agent` flag scopes the agent checks to one agent's surfaces: that agent's instruction file, skills directory, hooks, and settings. Shared checks still read other agents' instruction files: the peer drift check runs automatically when more than one instruction file exists, so a peer agent's problem can appear in this audit. For multi-agent projects, run the audit once per agent.
 
 The base audit validates structural requirements: required files/dirs exist, config parses, skills installed with version tags, hooks present, and deny patterns registered. The `--check-content` audit validates supported cold-path content claims and reference integrity. It does not replace the agent-driven evidence, specificity, and duplicate-surface checks below.
 
@@ -47,7 +47,7 @@ For each backtick-wrapped path or hook path:
 
 - Verify the file or directory exists on disk
 - If a file was renamed during setup, grep the old name across the repo and update every remaining reference
-- For registered hook scripts, verify the file exists and has execute permissions
+- For registered hook scripts, verify the file exists and `node --check <file>` passes; hooks run through Node, so execute permissions are not required
 - For consumer projects, verify the instruction file keeps a stable project heading and any project-specific product version; removal of an old goat-flow release suffix has instruction-file review approval. When maintaining goat-flow itself, verify its versioned instruction headers with the framework parity and release checks
 - Verify `.goat-flow/config.yaml` version matches the goat-flow release version
 - Verify every installed goat skill reference Markdown file is listed in `workflow/manifest.json` `skills.references`; remove stale files left by reference merges or renames

@@ -475,9 +475,38 @@ function needsOutputSummary(output, outcome) {
 }
 
 /**
+ * List the status lines that sit between a result's heading and its findings, in their fixed order:
+ * incomplete coverage, omitted findings, shortened details, then launcher and child stream byte counts.
+ *
+ * @param {Record<string, unknown>} hookResult - validated result whose coverage, summary and execution are read
+ * @param {boolean} showOutput - whether the launcher stream's byte counts explain missing output
+ * @param {boolean} showChildOutput - whether the child stream's byte counts explain missing output
+ * @returns {string[]} zero or more status lines; empty when coverage is complete and nothing was shortened
+ */
+function resultStatusLines(hookResult, showOutput, showChildOutput) {
+  const { coverage, summary } = hookResult;
+  const { output, childOutput } = hookResult.execution;
+  const lines = [];
+  if (coverage.status !== "complete") {
+    lines.push(`Coverage: ${coverage.completedUnits}/${coverage.attemptedUnits} completed; ${coverage.skippedUnits} skipped (${coverage.status}).`);
+  }
+  if (summary && (summary.envelopeOmittedFindings > 0 || summary.presentationOmittedFindings > 0)) {
+    lines.push(`Summary: ${summary.envelopeOmittedFindings} finding(s) omitted from the envelope; ${summary.presentationOmittedFindings} further finding(s) omitted from this reply.`);
+  }
+  if (summary?.areDetailsShortened) lines.push("Details shortened to fit hook feedback.");
+  if (showOutput) {
+    lines.push(`Output: ${output.areByteCountsExact ? "exact" : "at least"} ${output.stdoutBytes} stdout / ${output.stderrBytes} stderr bytes; limits ${output.envelopeLimitBytes} envelope / ${output.stderrRetentionLimitBytes} retained stderr / ${output.stderrFloodLimitBytes} stderr flood / ${output.providerLimitBytes} reply.`);
+  }
+  if (showChildOutput) {
+    lines.push(`Child output: ${childOutput.areByteCountsExact ? "exact" : "at least"} ${childOutput.stdoutBytes} stdout / ${childOutput.stderrBytes} stderr bytes; ${childOutput.isStderrTruncated ? "diagnostics shortened" : "diagnostics retained"}; limits apply per child.`);
+  }
+  return lines;
+}
+
+/**
  * Render bounded findings and coverage into one concise message for the active agent.
  * Use after validation so every line belongs to a known hook result the user can inspect.
- * Incomplete coverage precedes the findings, which retain their original order.
+ * Contract: the status lines precede the findings, which retain their original order.
  *
  * @param {Record<string, unknown>} hookResult - validated result; empty findings use its reason code
  * @param {string} hookEvent - hook event being adapted; only `post-tool` may take the compact path
@@ -500,29 +529,10 @@ function renderHookResultMessage(hookResult, hookEvent) {
   // No findings still needs a useful explanation, such as an unavailable dependency or timeout.
   const resultDetails =
     findingLines.length > 0 ? findingLines : [`- ${fallbackReason}`];
-  const coverage = hookResult.coverage;
-  const coverageSummary = coverage.status === "complete" ? [] : [
-    `Coverage: ${coverage.completedUnits}/${coverage.attemptedUnits} completed; ${coverage.skippedUnits} skipped (${coverage.status}).`,
-  ];
-  const summary = hookResult.summary;
-  const omissionSummary = summary && (summary.envelopeOmittedFindings > 0 || summary.presentationOmittedFindings > 0)
-    ? [`Summary: ${summary.envelopeOmittedFindings} finding(s) omitted from the envelope; ${summary.presentationOmittedFindings} further finding(s) omitted from this reply.`]
-    : [];
-  const detailSummary = summary?.areDetailsShortened ? ["Details shortened to fit hook feedback."] : [];
-  const outputSummary = showOutput ? [
-    `Output: ${output.areByteCountsExact ? "exact" : "at least"} ${output.stdoutBytes} stdout / ${output.stderrBytes} stderr bytes; limits ${output.envelopeLimitBytes} envelope / ${output.stderrRetentionLimitBytes} retained stderr / ${output.stderrFloodLimitBytes} stderr flood / ${output.providerLimitBytes} reply.`,
-  ] : [];
-  const childOutputSummary = showChildOutput ? [
-    `Child output: ${childOutput.areByteCountsExact ? "exact" : "at least"} ${childOutput.stdoutBytes} stdout / ${childOutput.stderrBytes} stderr bytes; ${childOutput.isStderrTruncated ? "diagnostics shortened" : "diagnostics retained"}; limits apply per child.`,
-  ] : [];
   const outcomeLabel = String(hookResult.outcome).toUpperCase();
   return [
     `${hookResult.hookId}: ${outcomeLabel}`,
-    ...coverageSummary,
-    ...omissionSummary,
-    ...detailSummary,
-    ...outputSummary,
-    ...childOutputSummary,
+    ...resultStatusLines(hookResult, showOutput, showChildOutput),
     ...resultDetails,
   ].join("\n");
 }

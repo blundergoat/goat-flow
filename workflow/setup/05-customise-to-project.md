@@ -81,7 +81,7 @@ For a promoted footgun, use `OBSERVED` when current code or configuration direct
 After the final footgun, lesson, pattern, or decision edit in this step, regenerate the generated bucket indexes before running the verification gate:
 
 ```bash
-node --import tsx src/cli/cli.ts index
+goat-flow index
 ```
 
 Re-run `goat-flow index` after adding, editing, renaming, or resolving entries; `goat-flow stats --check` fails while the index is stale. See `docs/cli.md` for the lifecycle reference.
@@ -112,8 +112,8 @@ Re-run `goat-flow index` after adding, editing, renaming, or resolving entries; 
 - [ ] Every footgun entry has a grep-friendly semantic anchor, a non-obvious failure mode, and a calibrated `OBSERVED` or `ACTUAL_MEASURED` label
 - [ ] Every lesson references a verified incident and root cause; relevant commits support rather than replace that verification
 - [ ] No correlation-only history candidate was written as a durable footgun or lesson; unpromoted candidates remain under `History candidates` in the setup session log
-- [ ] Generated learning-loop indexes were regenerated after the final learning-loop edit: `node --import tsx src/cli/cli.ts index`
-- [ ] Every `.goat-flow/learning-loop/footguns/*.md` and `.goat-flow/learning-loop/lessons/*.md` bucket has `category:` + `last_reviewed:` frontmatter; `node --import tsx src/cli/cli.ts stats --check` exits 0
+- [ ] Generated learning-loop indexes were regenerated after the final learning-loop edit: `goat-flow index`
+- [ ] Every `.goat-flow/learning-loop/footguns/*.md` and `.goat-flow/learning-loop/lessons/*.md` bucket has `category:` + `last_reviewed:` frontmatter; `goat-flow stats --check` exits 0
 - [ ] Every `## Footgun:` entry begins with `**Status:**` (active | resolved)
 - [ ] `.goat-flow/learning-loop/patterns/README.md` exists
 - [ ] For project docs with a canonical `.goat-flow/` counterpart, their content was merged there and the router table links to each retained original

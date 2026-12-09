@@ -86,7 +86,7 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 **Gather:** scope, existing test plan, audience.
 
-**Standard Scope-Size Gate:** Count changed files before deep analysis. If too large, rank a load-bearing/interface slice; proceed after confirmation.
+**Standard Scope-Size Gate:** Count changed files before deep analysis. Above 20 files or 3000 changed lines, rank a load-bearing/interface slice; proceed after confirmation.
 
 **Footgun check:** Run the preamble's target-area learning-loop retrieval. Emit matches or an explicit miss; never broad-load a bucket.
 
@@ -171,11 +171,11 @@ Declare the audit boundary. Supported shapes:
 - A module (e.g. `src/reporting/`) - the module's entry point and direct callees.
 - A risk class (e.g. "everything touching auth tokens") - files you would need to read to verify the claim.
 
-If unsure, ask the user before A1.5.
+If unsure, ask before A1.5.
 
 ### A1.5 - Scope-Size Gate
 
-Count files before deep analysis. If too large, rank a load-bearing/interface slice; proceed after scope confirmation.
+Count files before deep analysis. Above 20 files, rank a load-bearing/interface slice; proceed after confirmation.
 
 ### A2 - Inventory and Risk Ranking
 

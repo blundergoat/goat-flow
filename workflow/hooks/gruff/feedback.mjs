@@ -6,7 +6,19 @@ import { HOOK_STDERR_RETENTION_LIMIT_BYTES } from "../hook-output.mjs";
 import { analyzerTarget, object, ownerRoot, ownerSettings, variant, } from "./scope.mjs";
 import { changedRanges } from "./ranges.mjs";
 import { capabilities, discoverAnalyzer, invokeAnalyzer, parseReply, rerunAnalyzer, timeoutSeconds, } from "./analyzer.mjs";
+/** Last line of a findings report, pointing the agent at the triage playbook. */
 export const footer = "For triage: consult .goat-flow/skill-docs/playbooks/gruff-code-quality.md";
+/**
+ * Build one file's hook outcome with at most one finding.
+ *
+ * @param priority - rank of this result; when several files are checked, the hook reports the highest-priority one
+ * @param outcome - verdict for this file; incomplete and unavailable mean Gruff could not finish checking it
+ * @param reason - machine-readable cause, such as `completed-clean` or `hook-unavailable`
+ * @param finding - the single finding to report; omitted when there is none yet
+ * @param completed - 1 when this file's check is finished, including a proven no-change; 0 leaves it unfinished
+ * @param verified - true only when an analyzer ran and returned a valid result
+ * @returns a result with no analyzer name; callers set `binary` after an analyzer runs
+ */
 export function result(priority, outcome, reason, finding, completed = 0, verified = false) {
     return {
         priority,
@@ -76,6 +88,7 @@ function displayFinding(row) {
     };
 }
 function attributable(row, finding, ctx) {
+    // File- and project-scope findings have no single line, so any edit to the file surfaces them.
     if (finding.structural)
         return true;
     if (finding.line === null)
@@ -94,6 +107,7 @@ function selectFindings(output, ctx, native) {
     let locallySuppressed = 0;
     for (const row of rows(output.findings)) {
         const finding = displayFinding(row);
+        // An analyzer given the edit's ranges has already scoped its findings; otherwise findings off the changed lines count as suppressed.
         if (native || attributable(row, finding, ctx))
             eligible.push(finding);
         else
@@ -245,6 +259,7 @@ function failedAnalysis(ctx, detail, args) {
     const lines = detail.trim().split(/\r?\n/u, 3).join("\n");
     const bytes = Buffer.from(lines);
     // JSON diagnostics arrive on stdout and can be much larger than the hook's result envelope.
+    // A streaming decode holds back a character split by the cut, so the excerpt never ends in a replacement mark.
     const excerpt = bytes.length <= HOOK_STDERR_RETENTION_LIMIT_BYTES
         ? lines
         : new TextDecoder().decode(bytes.subarray(0, HOOK_STDERR_RETENTION_LIMIT_BYTES - 3), { stream: true }) + "…";

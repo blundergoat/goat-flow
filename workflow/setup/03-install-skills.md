@@ -84,15 +84,15 @@ grep -E '^!plans/(\*\*)?$' .goat-flow/.gitignore
 
 All greps must return matches. If any is missing, the installer either did not run or was an older version. Re-run `npx @blundergoat/goat-flow@latest install . --agent <id>` (it always overwrites `.goat-flow/.gitignore`), then `git add .goat-flow/learning-loop/ .goat-flow/skill-docs/ .goat-flow/hooks/ .goat-flow/plans/` to track files that were previously hidden. The `goat-flow-gitignore` audit check enforces this.
 
-## Clean stale cross-agent skills
+## Report stale cross-agent skills
 
 After installing canonical skills for the current agent, check other agents' skill directories for stale goat-flow skill names. For Claude: check `.agents/skills/`, `.github/skills/`. For Codex: check `.claude/skills/`, `.github/skills/`. For Antigravity: check `.claude/skills/`, `.github/skills/`. For Copilot: check `.claude/skills/`, `.agents/skills/`. Do NOT check the current agent's own skill directory here - that was handled during installation above. Stale names to look for (manifest `skills.stale_names`):
 
 `goat-audit`, `goat-investigate`, `goat-onboard`, `goat-reflect`, `goat-resume`, `goat-preflight`, `goat-research`, `goat-simplify`, `goat-refactor`, `goat-context`, `goat-sbao`, `goat-test`
 
-Delete any stale directories found. Then check the corresponding agent instruction file (`AGENTS.md`, `CLAUDE.md`) for references to deleted skills - remove or update those references.
+Do NOT delete or edit them: this setup configures one agent, and another agent's skills and instruction file stay unchanged. List each stale directory found, and each reference to it in that agent's instruction file (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`), in the setup summary as cleanup for the user to approve or for that agent's own setup run.
 
-Do NOT delete non-goat-prefixed skills (e.g., `audit/`, `review/`, `migration-debug/`) - those are the project's custom skills.
+Never report non-goat-prefixed skills (e.g., `audit/`, `review/`, `migration-debug/`) as stale - those are the project's custom skills.
 
 ## Version check
 

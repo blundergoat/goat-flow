@@ -153,6 +153,7 @@ export async function prepareHookLaunchRuntime(hookResponseMode, initialHookEnvi
         }
         return {
             failureReason: null,
+            // The timing hook reads the agent name from GOAT_FLOW_HOOK_PROVIDER and stays silent without it.
             hookEnvironment: hookResponseMode.startsWith("timing-")
                 ? {
                     ...initialHookEnvironment,
@@ -220,6 +221,7 @@ function reportProviderPolicyUnavailable(provider, reason) {
 }
 /** Report the existing policy refusal, blocking post-turn failure or advisory Gruff skip; returns the host status. */
 function reportNativeHookUnavailable(mode, reason, hookIdentifier) {
+    // A failed timing reminder is advice only, so the tool call proceeds without a report.
     if (["timing-codex", "timing-claude"].includes(mode))
         return 0;
     const parts = mode.split(":");
