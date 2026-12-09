@@ -187,8 +187,7 @@ function excludesUnicode(path) {
  *
  * @param root - Working-tree root used to check which paths still exist as regular files.
  * @param changes - Git status/path records, including deleted paths and both rename endpoints.
- * @returns the sorted changed paths, the live files for Prettier, ESLint and the Unicode scan, and whether typecheck, Gruff and the guidance checks
- *   run
+ * @returns the sorted changed paths, live files for Prettier, ESLint and the Unicode scan, and whether typecheck, Gruff and the guidance checks run
  */
 export function selectChecks(root, changes) {
   const paths = [...new Set(changes.flatMap((change) => change.paths))].sort();
@@ -289,7 +288,7 @@ function packageCommand(root, name, args) {
 }
 
 /**
- * Windows npm shims need their Node entrypoint when shell execution is disabled; this throws when no installed npm-cli.js is found.
+ * Build the `npm run typecheck` argv; Windows npm shims need their Node entrypoint when shell execution is disabled.
  *
  * @throws {Error} when no installed npm-cli.js is found
  */
@@ -311,7 +310,7 @@ function typecheckCommand() {
 }
 
 /**
- * Include the word-budget owner once as part of the complete contract suite; throws when no contract test exists.
+ * Build the argv that runs every test under test/contract, so the word-budget test runs within the complete contract suite.
  *
  * @throws {Error} when no guidance contract test exists
  */

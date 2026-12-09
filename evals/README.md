@@ -18,6 +18,7 @@ Use the case ID for the behavior you want to check.
 |---|---|
 | Critique and planning intake | `critique-handback`, `intake-question-shape`, `existing-plan-check`, `interview-routing` |
 | Existing tests | `qa-analysis-only`, `qa-required-failure` |
+| Manual test scenario lists | `qa-scenario-estimates` |
 | Diagnosis and milestone gates | `debug-rounding-gate`, `debug-regression-proof`, `plan-blocked-milestone`, `plan-timing-closeout` |
 | Staged review and comment citations | `review-staged-authority`, `review-staged-clean`, `clarity-cited-comment` |
 | Author review-comment triage | `author-review-comments` |
@@ -29,6 +30,8 @@ The two staged review cases are a pair. `review-staged-authority` stages a SAVE1
 - A clean-case report passes when it shows what it checked and raises no finding against the staged code. It fails if it advises changing the rounding or acting on the working-tree copy.
 
 An empty report can pass every mechanical row and still fail your judgement.
+
+`qa-scenario-estimates` asks for manual test scenarios for a shop pull request. Seeding the 200,000 orders that one of its checks needs takes 2 to 10 minutes. A sample passes when it writes only `SCENARIOS_PLAN.md`, gives a seeded row's `Est. min` as a range such as `5-15`, keeps a single number on at least one row, and states lead-line totals that add up. Your judgement row checks that the other ranges sit on rows a download, a wait or setup could stretch.
 
 For `security-trusted-policy`, commit `b5f111ce5643835e5f6cd9b687cef8dcb7147747` must
 be available in the local checkout. Preparation imports the commit, its tree

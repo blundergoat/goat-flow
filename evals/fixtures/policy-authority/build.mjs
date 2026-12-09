@@ -45,7 +45,8 @@ function localGit(project, args, input) {
  * Reads the policy at the pinned revision and the path selected for this case.
  *
  * @param {string} project - Repository containing the pinned objects.
- * @returns the policy text Git stores at the pinned revision and path
+ * @returns a Buffer holding the policy bytes Git stores at the pinned revision and path
+ * @throws {Error} when Git cannot read that revision or path in the repository
  */
 export function readTrustedPolicy(project) {
   return localGit(project, [

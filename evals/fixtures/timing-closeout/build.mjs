@@ -174,7 +174,7 @@ function readHandoff(project, path, after, markdown) {
  * @returns decisions for the case's mechanical scorer rows
  */
 export function collectTimingCloseout(project, before, after) {
-  // The kit runs as plain Node. Load the packaged project's Markdown grammar only for this case.
+  // The eval kit runs as plain Node, so tsx loads goat-flow's own rendered-Markdown helpers from source, and only for this case.
   const loader = createRequire(import.meta.url)("tsx/cjs/api");
   const markdown = loader.require(
     "../../../src/cli/rendered-markdown.ts",

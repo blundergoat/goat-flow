@@ -131,9 +131,9 @@ Dashboard-launched enforced Claude sessions use a separate staging contract beca
 
 ```bash
 npx @blundergoat/goat-flow@latest quality . --agent antigravity             # Default: Agent Installation mode
-npx @blundergoat/goat-flow@latest quality . --agent claude --mode process   # GOAT Flow Process mode
+npx @blundergoat/goat-flow@latest quality . --agent claude --mode process   # GOAT Flow Process mode (goat-flow checkout only)
 npx @blundergoat/goat-flow@latest quality . --agent claude --mode harness   # Harness Engineering mode
-npx @blundergoat/goat-flow@latest quality . --agent claude --mode skills    # Skills mode
+npx @blundergoat/goat-flow@latest quality . --agent claude --mode skills    # Skills mode (goat-flow checkout only)
 npx @blundergoat/goat-flow@latest quality history --agent antigravity            # List saved reports + same-agent score deltas
 npx @blundergoat/goat-flow@latest quality history --mode process            # Filter history to one quality mode
 npx @blundergoat/goat-flow@latest quality diff --agent antigravity               # Derive absent / new / persisted / stuck vs prior run
@@ -150,6 +150,8 @@ The `--mode` flag selects a focused quality assessment. Each mode generates a di
 | **GOAT Flow Process** | `process` | Whether the execution loop, learning loop, and skill workflows function as documented |
 | **Harness Engineering** | `harness` | Harness concern coverage (context, constraints, verification, recovery, feedback loop) |
 | **Skills** | `skills` | Skill quality: Step 0 gates, human checkpoints, output formats, cross-skill coherence |
+
+`process` and `skills` assess goat-flow itself, so the CLI runs them only when the path is a goat-flow checkout. For any other folder they exit 2 and point you to `agent-setup` or `harness`.
 
 `history` and `diff` compare within the same mode by default. Cross-mode comparison is not supported since the scoring rubrics differ.
 

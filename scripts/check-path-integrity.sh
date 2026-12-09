@@ -23,7 +23,7 @@ root="${1:-.}"
 errors=0
 skill_dirs=".claude/skills .agents/skills .github/skills"
 instruction_files="CLAUDE.md AGENTS.md .github/copilot-instructions.md"
-hook_configs=".claude/settings.json .codex/hooks.json .github/hooks/hooks.json"
+hook_configs=".claude/settings.json .codex/hooks.json .agents/hooks.json .github/hooks/hooks.json"
 
 # Report one problem and keep going, so a single run lists every dead path before the script exits 1.
 err() { echo "FAIL: $1" >&2; errors=$((errors + 1)); }
@@ -127,7 +127,8 @@ if [[ -f "$config" ]]; then
     done < <(sed -n '/^toolchain:/,/^[a-z]/p' "$config" | grep '^\s*-' || true)
 fi
 
-# ── 6. Hook files in settings/config must exist and be executable ───
+# ── 6. Hook files named in settings/config must exist ───
+# Hooks run through Node (`node <file>`), so only a retired shell hook also needs the execute bit.
 for hook_config in $hook_configs; do
     hook_config_path="${root}/${hook_config}"
     [[ -f "$hook_config_path" ]] || continue
@@ -135,10 +136,10 @@ for hook_config in $hook_configs; do
         [[ -z "$hook_path" ]] && continue
         if [[ ! -f "${root}/${hook_path}" ]]; then
             err "${hook_config}: hook file does not exist: ${hook_path}"
-        elif [[ ! -x "${root}/${hook_path}" ]]; then
+        elif [[ "$hook_path" == *.sh && ! -x "${root}/${hook_path}" ]]; then
             err "${hook_config}: hook file not executable: ${hook_path}"
         fi
-    done < <(grep -oE '\.[a-z]+/hooks/[a-zA-Z0-9_-]+\.sh' "$hook_config_path" 2>/dev/null | sort -u || true)
+    done < <(grep -oE '\.[a-z-]+/hooks/[a-zA-Z0-9_./-]+\.(sh|mjs|cjs)' "$hook_config_path" 2>/dev/null | sort -u || true)
 done
 
 # ── 7. No stale skill names ─────────────────────────────────────────
@@ -224,7 +225,7 @@ for leak_target in src docs package.json; do
     # Skip surfaces that don't exist in this project (consumers may lack src/).
     [[ -e "$leak_target_path" ]] || continue
     while IFS= read -r match; do
-        # grep emitted nothing for this target -> nothing leaked.
+        # A blank line holds no file:line match, so it is never reported.
         [[ -z "$match" ]] && continue
         err "maintainer-local path in publishable file: ${match}"
     done < <(grep -rnE '/home/[a-zA-Z0-9_-]+/' "$leak_target_path" 2>/dev/null || true)

@@ -100,8 +100,7 @@ function validateRunnerOptions(options) {
  *   childCommand: string,
  *   childArguments: string[]
  * }} parsed options; null descriptor means no progress is shown
- * @throws {Error} when the -- separator is missing, an option is unknown or lacks its value, an option value is invalid, or the child command is
- *   empty
+ * @throws {Error} when the -- separator is missing, an option is unknown, lacks its value or has an invalid value, or the child command is empty
  */
 function parseRunnerOptions(commandLineArguments) {
   const childCommandSeparator = commandLineArguments.indexOf("--");

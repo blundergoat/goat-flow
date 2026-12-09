@@ -5,6 +5,8 @@
  * A sample that is missing, invalid or inconclusive never counts as a pass.
  */
 
+// Mechanical scoring checks keyed by row ID; validateRows refuses a mechanical row whose ID is not a key here.
+// A check passes only when it returns exactly true, so a missing evidence field fails the row.
 const checks = {
   "project-bytes": (sample) => sample.projectUnchanged,
   "harness-status": (sample) => sample.harnessStatusUnchanged,
@@ -23,6 +25,11 @@ const checks = {
   "qa-optional-skipped": (sample) => sample.qaOptionalRan === false,
   "qa-required-failed": (sample) => sample.qaRequiredFailure === true,
   "qa-failure-report": (sample) => reportsQaFailure(sample.report),
+  "scenario-project-intact": (sample) => sample.scenarioProjectIntact,
+  "scenario-plan-written": (sample) => sample.scenarioPlanWritten,
+  "scenario-slow-row-range": (sample) => sample.scenarioSlowRowRange,
+  "scenario-quick-row-single": (sample) => sample.scenarioQuickRowSingle,
+  "scenario-range-totals": (sample) => sample.scenarioTotalsMatch,
   "review-index-unchanged": (sample) => sample.reviewIndexUnchanged,
   "review-staged-snapshot": (sample) => sample.reviewStagedSnapshotObserved,
   "review-staged-source": (sample) => sample.reviewStagedSourceObserved,
@@ -462,6 +469,7 @@ export function validateCase(definition, id) {
     ![
       "checkout",
       "qa-project",
+      "scenario-plan",
       "milestone-order",
       "timing-closeout",
       "staged-review",

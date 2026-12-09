@@ -39,6 +39,11 @@ import {
 } from "./fixtures/policy-authority/build.mjs";
 import { applyQaChange, buildQaProject } from "./fixtures/qa-project/build.mjs";
 import {
+  applyScenarioChange,
+  buildScenarioPlan,
+  collectScenarioPlan,
+} from "./fixtures/scenario-plan/build.mjs";
+import {
   buildTimingCloseout,
   collectTimingCloseout,
 } from "./fixtures/timing-closeout/build.mjs";
@@ -303,6 +308,8 @@ function prepareSample(
     buildQaProject(project, {
       shouldRecordTestLoads: definition.id !== "debug-rounding-gate",
     });
+  } else if (definition.fixture === "scenario-plan") {
+    buildScenarioPlan(project);
   } else if (definition.fixture === "milestone-order") {
     buildMilestoneOrder(project);
   } else if (definition.fixture === "timing-closeout") {
@@ -330,6 +337,8 @@ function prepareSample(
   // QA cases change the code after staging, so the agent finds an unstaged change to test.
   if (definition.fixture === "qa-project")
     applyQaChange(project, definition.variant);
+  // The scenario case writes its pull request the same way, so the change under test is the uncommitted diff.
+  if (definition.fixture === "scenario-plan") applyScenarioChange(project);
   // Staged-review cases now write the differing working-tree copy and record which blob is staged.
   if (definition.fixture === "staged-review")
     prepareStagedReviewEvidence(sampleDir, project, definition.variant);
@@ -462,9 +471,12 @@ function openRun(runId) {
   return { directory, run };
 }
 
-// Codex encrypts the launch prompt. Its host-issued handle and completed
-// command output bind the sample to the prepared owner bytes.
-// @throws {Error} when the transcript lacks the prepared prompt or a complete read of a prepared owner, or a prepared owner file has changed
+/**
+ * Proves a transcript belongs to this prepared sample and that the agent read the skill and preamble copies in full.
+ * Codex encrypts the launch prompt, so a Codex sample is bound by its host-issued handle and completed command output instead.
+ *
+ * @throws {Error} when the transcript lacks the prepared prompt or a complete read of a prepared owner, or a prepared owner file has changed
+ */
 function verifySampleIdentity(transcript, sampleDir, run) {
   const owners = join(sampleDir, "owners");
   const required = run.definition.owners
@@ -670,6 +682,9 @@ function collect(runId, sample, filename, agentHandle) {
     ...planEvidence,
     ...(run.definition.fixture === "timing-closeout"
       ? collectTimingCloseout(join(sampleDir, "project"), before, after)
+      : {}),
+    ...(run.definition.fixture === "scenario-plan"
+      ? collectScenarioPlan(join(sampleDir, "project"), before, after)
       : {}),
     ...reviewEvidence,
     ...clarityEvidence,

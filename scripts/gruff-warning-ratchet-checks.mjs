@@ -3,7 +3,7 @@
  *
  * Loaded by scripts/check-gruff-warning-ratchet.mjs, which supplies a fresh scan and prints whatever this module
  * reports. It checks that .gruff-ts.yaml silences no rule, confirms the scan still meets the reviewed coverage
- * floor, then compares warnings with scripts/gruff-warning-baseline.json when that accepted-debt manifest exists.
+ * floor, then compares warnings with the accepted debt in scripts/gruff-warning-baseline.json; with no manifest, every warning is new.
  *
  * A maintainer changes rules here when the definition of "this got worse" changes, and changes the sibling file
  * when the way the analyzer is launched changes. Failure lines are collected by RatchetFailureReport from
@@ -180,7 +180,6 @@ function occurrenceComparisonKey(occurrenceMetadata) {
 
 /**
  * Check that one reviewed entry's occurrence list can actually accept something.
- * Guards the review promise: an accepted process execution must never be one that enables a shell.
  *
  * @param acceptedEntry - one reviewed entry from the manifest
  * @param identity - the entry's stable identity, used to name it in failure lines
@@ -326,8 +325,8 @@ function collectAcceptedEntriesByIdentity(parsedManifest, failures) {
  *
  * @param failures - collector the caller prints; nothing is added when the manifest is sound
  * @returns the coverage floor and accepted entries, or null when the manifest cannot be trusted and the maintainer must fix it before any debt
- *   comparison is meaningful. It never throws - a missing file, unreadable file, or JSON syntax error is reported as an "invalid manifest" line and
- *   answered with null.
+ *   comparison is meaningful. A missing file is the steady state and returns the reviewed floor with no accepted entries.
+ *   It never throws: an unreadable file or JSON syntax error is reported as an "invalid manifest" line and answered with null.
  */
 export function loadReviewedDebtManifest(failures) {
   let manifestText;

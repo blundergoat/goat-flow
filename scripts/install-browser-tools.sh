@@ -380,8 +380,8 @@ echo -e "${CYAN}Upgrading packaging tools${NC}"
 
 echo -e "${CYAN}Installing browser-use CLI 3.0 and Python Playwright${NC}"
 # The wrapper and smoke below use browser-use's 0.13 CLI 3.0 stdin-Python
-# contract. Bound the compatible line so a future CLI migration fails here
-# instead of silently invalidating the installed instructions.
+# contract. Bound the compatible line so pip stays on 0.13.x and a later CLI
+# migration cannot silently invalidate the installed instructions.
 "$VENV_PYTHON" -m pip install --upgrade --quiet "browser-use~=0.13.8" playwright
 
 echo -e "${CYAN}Installing Playwright Chromium browser${NC}"

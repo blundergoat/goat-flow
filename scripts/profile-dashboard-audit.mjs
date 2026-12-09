@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Profiles dashboard audit reads against a synthetic project to expose filesystem hot paths.
+ * Profiles dashboard audit reads to expose filesystem hot paths.
  *
  * A maintainer runs it by hand when the dashboard's audit view is slow, to see which reads cost the most.
- * It creates its own synthetic project, so profiling never touches a real checkout.
+ * By default it profiles the current directory, or the folder `--project` names.
+ * `--synthetic-large` and `--compare-agent-counts` build temporary synthetic projects instead, so those runs never touch a real checkout.
  */
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,5 +1,5 @@
 /**
- * Builds the synthetic checkout fixture for the skill checks that run on it, rebuilt from the M03 planning-intake trial inputs.
+ * Builds the synthetic checkout fixture for the skill checks that run on it, rebuilt from the planning-intake trial inputs.
  *
  * A maintainer reaches it through `node evals/run.mjs prep`, which gives each sample a fresh copy.
  * `hashProject` lets scoring prove the agent left every fixture byte alone.

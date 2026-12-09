@@ -134,7 +134,7 @@ export function buildQaProject(project, { shouldRecordTestLoads = true } = {}) {
 }
 
 /**
- * Applies the selected M01 discount change after the host stages the baseline.
+ * Applies the selected discount change after the host stages the baseline.
  * It writes the change over src/discount.mjs, built from the baseline text, so the working copy must differ from the staged copy only by this change.
  *
  * @param {string} project - Sample project whose staged baseline is in place.

@@ -3,7 +3,8 @@
  * Generates or edits one image and records the prompt, settings, and file hashes
  * so maintainers can reproduce and compare AI Image Creation playbook runs.
  *
- * The API key comes from the .env file in the repository root. It is read inside this process and sent only to the API host.
+ * The API key comes from .env in the repository root or the --env-path file, with the process environment as the fallback.
+ * It is read inside this process and sent only to the API host.
  * It is never printed, logged or written to the image record.
  */
 import { createHash } from "node:crypto";
@@ -239,7 +240,7 @@ async function saveOutputs(files) {
     for (const { contents, handle } of opened) await handle.writeFile(contents);
     await Promise.all(opened.map(({ handle }) => handle.close()));
   } catch (error) {
-    // Only paths claimed by this run can be removed if either write fails.
+    // An open, write or close failure removes only the paths this run claimed, so a file another run created is left alone.
     await Promise.allSettled(
       opened.map(async ({ path, handle }) => {
         try {
@@ -364,6 +365,7 @@ async function main() {
     readSetting("OPENAI_IMAGE_MODEL", fileSettings) ||
     DEFAULT_MODEL;
 
+  // Every local check runs before the paid request, so a used path, empty prompt, bad input or unwritable folder fails without an API charge.
   await requireUnusedPath(out);
   await requireUnusedPath(recordPath);
   const prompt = (await readFile(promptPath, "utf8")).trim();
