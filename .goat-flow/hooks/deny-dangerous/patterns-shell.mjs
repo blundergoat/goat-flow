@@ -717,7 +717,10 @@ function isPowerShellOnlyCommand(verb, normalized) {
         (powerShellRecursiveAliases.has(verb) &&
             powerShellRecurseParameter.test(normalized)));
 }
-/** Inside a PowerShell or cmd body, or as PowerShell-only text anywhere else, refuse the verbs that delete, format or shut down. */
+/**
+ * Inside a PowerShell or cmd body, or as PowerShell-only text anywhere else, refuse the verbs that delete, format or shut down.
+ * PowerShell text that sets the execution policy to Unrestricted or Bypass is refused as well.
+ */
 function windowsHostReason(context) {
     const verb = asciiLowerCase(context.verb);
     const cmdHost = context.inlineCommandHost === "cmd" ||

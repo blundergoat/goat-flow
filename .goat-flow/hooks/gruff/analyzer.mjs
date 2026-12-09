@@ -141,6 +141,7 @@ function configuredAnalyzer(owner, configured, platform, suffixes) {
                 return { command: null, reason: "outside" };
         }
         catch {
+            // A candidate removed or replaced after the existence check cannot be resolved, so the configured analyzer counts as missing.
             return { command: null, reason: "missing" };
         }
         const found = discoveryAt(candidate, platform);
@@ -245,6 +246,7 @@ export function parseReply(text) {
 /** Format the selected executable and literal arguments for a retry from the same analyzer root. */
 export function rerunAnalyzer(command, args, root) {
     const windows = process.platform === "win32";
+    // Windows retries target PowerShell, which escapes a single quote by doubling it and runs a quoted path only through the & operator.
     const words = [resolve(command.path), ...args].map((word) => {
         if (/^[A-Za-z0-9_./:-]+$/u.test(word))
             return word;
@@ -289,6 +291,7 @@ function parseCapabilities(reply, binary, rerun) {
         };
     const detail = reply.stderr.trim().split(/\r?\n/u)[0] ||
         "no readable capability advertisement";
+    // Each phrasing is an argument parser's unknown-command error, which means the analyzer predates the hook protocol.
     if (reply.status !== 0 &&
         !reply.invalid &&
         /(?:\b(?:unknown|unrecognized) (?:sub)?command[: \t]+['"`]?hook(?:['"`]|[ \t:.]|$)|\bno such command ['"`]hook['"`]|\bcommand ["']hook["'] is not defined|\binvalid choice: ['"]hook['"])/imu.test(reply.stderr))
@@ -307,7 +310,15 @@ function parseCapabilities(reply, binary, rerun) {
         message: `${binary} capability probe failed (${status}): ${detail}. ${rerun}`,
     };
 }
-/** Capability results are scoped to this invocation and exact analyzer path. */
+/**
+ * Probe an analyzer's hook protocol, spawning it only when this hook run has no result for the same analyzer path and root.
+ *
+ * @param command - analyzer to run; its path keys the cache and starts the retry command in a failure message
+ * @param root - directory the probe runs from; a different root probes again
+ * @param binary - analyzer name, such as gruff-ts, used in messages and to choose the timeout
+ * @param cache - results already probed during this hook run; a new result is stored here
+ * @returns the advertised protocol version and any native changed-range flag, or an error explaining why the analyzer cannot be used
+ */
 export async function capabilities(command, root, binary, cache) {
     const key = JSON.stringify([command.path, root]);
     const known = cache.get(key);

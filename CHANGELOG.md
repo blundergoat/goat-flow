@@ -13,12 +13,21 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Changed
 
 - **BREAKING: `scripts/install-browser-tools.sh` no longer accepts `--force`.** Every run rebuilds the browser venv and replaces existing `browser-use` and `browser-use-python` wrappers, including ones uv or pipx wrote, so rerunning repairs a broken install. Drop `--force` from any script that passes it; it now exits 2.
+- **BREAKING: `quality --mode process` and `--mode skills` run only on a goat-flow checkout.** Both assess goat-flow itself, so for any other folder they now exit 2; before, they saved a framework review as that project's report. Use `--mode agent-setup` or `--mode harness` for your own project.
+- `/goat-qa` pauses on size at a stated number: above 20 files or 3000 changed lines (20 files for an area audit) it ranks a slice and asks before continuing. The trigger used to be "if too large".
+- Setup lists stale goat-flow skills it finds in other agents' folders and leaves them in place; it used to delete them and edit that agent's instruction file. It also stops asking for a skill-authoring Router Table row that no instruction template has.
 
 ### Fixed
 
 - The browser installer downloads Playwright's Chromium even when `apt-get update` fails on an unrelated package source. A failed system-library install is a warning, and the launch check reports whether anything is missing.
 - The dashboard's Browser Verification preset no longer tells agents in other projects to run an installer script that exists only in the goat-flow repository.
 - The manual-test GIF playbook records with one command, running a recorder installed at `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py`; goat-flow's hooks refused the playbook's inline recorder. The recorder stops before the journey when a variable is unset, ffmpeg is missing or the GIF path is taken, and it keeps the clip when a journey fails part-way. On Windows a result with characters outside the system code page no longer crashes it. Rerun install to add the script to an existing project; until then `audit` lists it as a missing required file.
+- Hook status and install no longer report a Git project as a non-Git workspace when Git fails on it, for example on a broken Git config. They tell you to run `git rev-parse --show-toplevel` in the project, or in the scan root they name, and fix the error it prints.
+- `audit` no longer turns on drift checks by default for a project whose only instruction file is `AGENTS.md`. Codex and Antigravity share that file, so it was counted as two agents.
+- Quality prompts from the CLI give one way to save a report, the `quality save` command; they no longer also tell the assessor to write the file itself. They also pick learning-loop entries that match a required hook `audit` reports as not effective.
+- `/goat-plan` answers an inline "how would you plan this" request without opening the active plan pointer or asking about unrelated plans. Only resume, reconcile and file requests read `.active`.
+- Setup guides use `goat-flow index` and `goat-flow stats --check` where they named commands that exist only in the goat-flow repository, and check hooks with `node --check` where they required execute permission. Instruction file templates gain the pointer to the rationalisations to reject.
+- Preflight's path-integrity check fails when a hook config names a hook file that does not exist. It had matched only `.sh` hooks, so it skipped every current `.mjs` hook.
 
 ## v1.20.0 - 2026-12-05
 

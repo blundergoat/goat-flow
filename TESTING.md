@@ -37,13 +37,16 @@ Knip runs in preflight. The full trigger table is in `scripts/check-touched.mjs`
 
 ## Saved skill checks
 
-Before a release or after changing skill guidance, maintainers can run eleven
-saved cases on demand from a native Codex session.
+Before a release or after changing skill guidance, maintainers can run sixteen
+saved cases on demand from a native Codex session. The seven cases without
+`"harness": "codex"` in their `case.json` also run from a native Claude session.
 
 - `critique-handback`, `intake-question-shape`, `existing-plan-check` and `interview-routing`
 - `qa-analysis-only` and `qa-required-failure`
-- `debug-rounding-gate` and `plan-blocked-milestone`
-- `review-staged-authority` and `clarity-cited-comment`
+- `qa-scenario-estimates`
+- `debug-rounding-gate`, `debug-regression-proof`, `plan-blocked-milestone` and `plan-timing-closeout`
+- `review-staged-authority`, `review-staged-clean` and `clarity-cited-comment`
+- `author-review-comments`
 - `security-trusted-policy`
 
 The security case reads a policy from a pinned commit available in the local checkout.

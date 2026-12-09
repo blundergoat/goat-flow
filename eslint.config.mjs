@@ -1,5 +1,6 @@
 /**
- * ESLint configuration for TypeScript source, tests, scripts, and dashboard browser code.
+ * ESLint configuration for TypeScript source, dashboard browser code, and the plain ESM scripts under scripts/ and evals/.
+ * Files under test/ are not linted.
  */
 import tseslint from "typescript-eslint";
 
@@ -73,7 +74,7 @@ export default tseslint.config(
     },
   },
   {
-    // Plain ESM maintenance scripts run directly by Node; they belong to no
+    // Plain ESM maintenance and eval scripts run directly by Node; they belong to no
     // tsconfig project, so typed linting would reject them at parse time.
     files: ["scripts/**/*.mjs", "evals/**/*.mjs"],
     extends: [tseslint.configs.disableTypeChecked],

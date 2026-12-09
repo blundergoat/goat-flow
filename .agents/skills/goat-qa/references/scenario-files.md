@@ -32,9 +32,9 @@ Order: lead lines, the `Approved` line, `Needs a person`, the table, `Left out`,
 ```markdown
 # Manual test scenarios: [change title or issue]
 
-[N] scenarios: [n] Must, [n] Should. About [N] min for the Must rows, [N] min for all.
+[N] scenarios: [n] Must, [n] Should. About [N or low-high] min for the Must rows, [N or low-high] min for all.
 Developer test notes: [found in <source> | none found, so coverage rests on the automated tests].
-Reply with `all`, `musts`, IDs such as `S1 S3`, or `all but S2`. Nothing is tested until you reply.
+Reply with `all`, `musts`, IDs such as `S1 S3`, or `all but S2`. No scenario row runs until you reply.
 
 Approved: [not yet | S1, S3 on YYYY-MM-DD, limit 10 min]
 
@@ -64,12 +64,12 @@ Approved: [not yet | S1, S3 on YYYY-MM-DD, limit 10 min]
 - Planned proof: `Browser`, `Command`, `API call`, `Live data` or `Code check`.
 - Test type: `New` for behaviour the change adds, `Regression` for behaviour that must still work.
 - Setup: `None`, or what the row needs or changes on the test site, and that it is restored. Approving a row approves that change.
-- Est. min: the agent's testing time for the row, or `unknown`.
+- Est. min: the agent's testing time for the row: minutes, a `low-high` range when the time is uncertain, or `unknown`.
 - Existing coverage: `None`, `Code read only`, `Developer tested (how)`, `Automated test` or `Unknown`.
 - Left out reasons: `Already covered` or `Low value`.
 ```
 
-Matrix Blocking rows are `Must` and High-value rows are `Should`. The score only orders rows inside a tier: higher means more likely broken and more costly when broken. Defer rows go to `Left out` as `Low value`. Omit `Needs a person` or `Open questions` content by writing `None`, never by dropping the heading.
+Matrix Blocking rows are `Must` and High-value rows are `Should`. The score only orders rows inside a tier: higher means more likely broken and more costly when broken. Defer rows go to `Left out` as `Low value`. Give `Est. min` as a range, such as `8-20`, when a download, a wait or setup could stretch the row; keep a single number otherwise. When any summed row is a range, give that lead-line total as a range: add the lows and the highs separately, counting a single number as both. If several rows share one-time setup, such as an install, name it in the `Setup` of the first row that needs it and add its time to that row's `Est. min`; each lead-line total is the sum of its rows and nothing else. Omit `Needs a person` or `Open questions` content by writing `None`, never by dropping the heading.
 
 When the Standard Scope-Size Gate applies, rank the slice and continue: the approval stop replaces the gate's confirmation. Add a `Scope:` lead line naming the slice, and ask about it under `Open questions`.
 

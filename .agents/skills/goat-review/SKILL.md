@@ -164,7 +164,7 @@ If none, emit "No drift detected against M[NN]".
 
 Offer Pass 3 for opt-in, `coverage-degraded`/`high-inference`, or MUST-needs-decision/INTENT-MISMATCH.
 
-**Approval gate:** A trigger is not approval. Before explicit current-session approval, disclose runtime and model, authentication state, findings-only payload, one refuter inference call, cost or rate-limit impact, why a second model, and local-only fallback. “Keep going”/urgency do not count. If declined or unanswered, complete the local review; record `Refuter pass: skipped; confirmed=0, refuted=0, unresolved=0, leads-verified=0, model=n/a`; do not add `coverage-degraded` or `cross-model-refuter-failed` solely because the user declined.
+**Approval gate:** A trigger is not approval. Before explicit current-session approval, disclose runtime and model, authentication state, findings-only payload, one refuter CLI invocation, cost or rate-limit impact, why a second model, and local-only fallback. “Keep going”/urgency do not count. If declined or unanswered, complete the local review; record `Refuter pass: skipped; confirmed=0, refuted=0, unresolved=0, leads-verified=0, model=n/a`; do not add `coverage-degraded` or `cross-model-refuter-failed` solely because the user declined.
 
 **Method:** After approval, use `references/refuter-spec.md` with an authenticated non-host; send only authority metadata and the R-ID FINDINGS LIST.
 

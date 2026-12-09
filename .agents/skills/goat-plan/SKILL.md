@@ -37,7 +37,7 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. A draft alone selects Mode 2: return it before plan-state lookup. Writable bug-fix plans with `investigation-notes/` save one report per evidenced bug, linked from its milestones; symptoms alone put reproduction first.
 
 3. **Inspect existing plan state only after retrieval.**
-- Explicit plan paths select that directory; milestone paths select their parent. Otherwise scan the valid advisory `.active` subdir.
+- Explicit plan paths select that directory; milestone paths select their parent. Only resume, reconcile or file requests scan the valid advisory `.active` subdir.
 - If missing/invalid, list non-archive dirs and recent `M*.md`, ask which is current, and offer to update `.active`; this is not setup failure.
 - For stale plans, compare code and modification dates.
 
@@ -55,7 +55,7 @@ For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bu
 
 **R: Reconcile Existing Plan State** - reconcile/audit without requested edits: compare evidence, propose corrections, stop without writes.
 
-**2: Read-Only Analysis** - inline planning without artifact authority. File mode requires authorization.
+**2: Read-Only Analysis** - inline planning without artifact authority.
 
 **3: Small File-Write** - explicit planning artifacts for Hotfix / Small Feature (1-2 milestones); use Mode 4's write path with compact ceremony.
 
