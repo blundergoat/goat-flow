@@ -16,11 +16,13 @@ endpoint; browser-use-python exposes Python Playwright and its managed Chromium.
 - Every run rebuilds the venv and rewrites all four wrappers, replacing ones another installer wrote (for
   example uv or pipx), so a rerun always repairs a broken or partial install. It still refuses to delete a
   venv path that is not a Python venv or that contains the profile folder or checkout, and refuses to
-  replace a folder at a wrapper path.
+  replace a folder, symbolic link, junction or hard link at a wrapper path.
+- Relative BROWSER_TOOLS_* folders are resolved against the current folder before any path is built.
+- The install fails unless browser-use and browser-use-python resolve by name to its wrappers.
 - WSL, Linux and macOS use scripts/install-browser-tools.sh instead.
 
-Exit codes: 0 installed and verified; 1 install or Chromium verification failed; 3 a folder sits at a
-wrapper path; 4 the venv path is unsafe to remove.
+Exit codes: 0 installed and verified; 1 install, command lookup or Chromium verification failed; 3 a
+folder or link sits at a wrapper path; 4 the venv path is unsafe to remove.
 
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-browser-tools.ps1
@@ -48,7 +50,7 @@ Options:
 Every run rebuilds the venv and rewrites the browser-use and browser-use-python
 wrappers, including ones uv or pipx wrote.
 
-Environment overrides:
+Environment overrides (a relative folder is resolved against the current folder):
   BROWSER_TOOLS_HOME     Install root. Default: %LOCALAPPDATA%\goatflow-browser-tools
   BROWSER_TOOLS_VENV     Virtualenv path. Default: %BROWSER_TOOLS_HOME%\venv
   BROWSER_TOOLS_BIN_DIR  Wrapper folder. Default: %USERPROFILE%\.local\bin
@@ -65,11 +67,21 @@ function Write-Ok([string]$Message) { Write-Host $Message -ForegroundColor Green
 function Write-Warn([string]$Message) { Write-Host $Message -ForegroundColor Yellow }
 function Write-Fail([string]$Message) { [Console]::Error.WriteLine($Message) }
 
+# Resolve a folder setting against the caller's current folder, so the wrappers and PATH entry work from any directory.
+# A drive root keeps its separator: without it, C: would mean the current folder on drive C.
+function Resolve-FolderSetting([string]$Path) {
+    $resolved = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path))
+    if ($resolved -eq [IO.Path]::GetPathRoot($resolved)) {
+        return $resolved
+    }
+    return $resolved.TrimEnd([char[]]@('\', '/'))
+}
+
 $UserHome = [Environment]::GetFolderPath('UserProfile')
 $LocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
-$InstallRoot = if ($env:BROWSER_TOOLS_HOME) { $env:BROWSER_TOOLS_HOME } else { Join-Path $LocalAppData 'goatflow-browser-tools' }
-$VenvDir = if ($env:BROWSER_TOOLS_VENV) { $env:BROWSER_TOOLS_VENV } else { Join-Path $InstallRoot 'venv' }
-$BinDir = if ($env:BROWSER_TOOLS_BIN_DIR) { $env:BROWSER_TOOLS_BIN_DIR } else { Join-Path $UserHome '.local\bin' }
+$InstallRoot = Resolve-FolderSetting $(if ($env:BROWSER_TOOLS_HOME) { $env:BROWSER_TOOLS_HOME } else { Join-Path $LocalAppData 'goatflow-browser-tools' })
+$VenvDir = Resolve-FolderSetting $(if ($env:BROWSER_TOOLS_VENV) { $env:BROWSER_TOOLS_VENV } else { Join-Path $InstallRoot 'venv' })
+$BinDir = Resolve-FolderSetting $(if ($env:BROWSER_TOOLS_BIN_DIR) { $env:BROWSER_TOOLS_BIN_DIR } else { Join-Path $UserHome '.local\bin' })
 $WrapperMarker = 'goatflow-browser-tools-wrapper'
 $VenvPython = Join-Path $VenvDir 'Scripts\python.exe'
 $VenvBrowserUse = Join-Path $VenvDir 'Scripts\browser-use.exe'
@@ -166,15 +178,35 @@ function Find-Python {
     return $null
 }
 
-# Report what an existing wrapper is before this run replaces it; only a folder at the wrapper path stops the install.
-# Wrappers from this script are recognized by the marker or by naming the current install root; anything else came from another installer.
-function Confirm-WrapperReplaceable([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) {
-        return
+# Stop with exit 3 when a folder or link sits at a wrapper path: writing through a link would change the file it points to.
+# Returns whether a plain file is there. The attributes describe the entry itself, so a link whose target is gone is still refused.
+# A hard link carries no link attribute; Get-Item reports it by its extra names.
+function Confirm-WrapperEntry([string]$Path) {
+    try {
+        $attributes = [IO.File]::GetAttributes($Path)
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $false
     }
-    if ((Get-Item -LiteralPath $Path -Force).PSIsContainer) {
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        Write-Fail "Refusing to replace a link at a wrapper path: $Path"
+        exit 3
+    }
+    if ($attributes -band [IO.FileAttributes]::Directory) {
         Write-Fail "Refusing to overwrite directory: $Path"
         exit 3
+    }
+    if ((Get-Item -LiteralPath $Path -Force).LinkType -eq 'HardLink') {
+        Write-Fail "Refusing to replace a hard-linked file at a wrapper path: $Path"
+        exit 3
+    }
+    return $true
+}
+
+# Report what an existing wrapper is before this run replaces it; a folder or link at the wrapper path stops the install.
+# Wrappers from this script are recognized by the marker or by naming the current install root; anything else came from another installer.
+function Confirm-WrapperReplaceable([string]$Path) {
+    if (-not (Confirm-WrapperEntry $Path)) {
+        return
     }
     $content = [IO.File]::ReadAllText($Path)
     if ($content.Contains($WrapperMarker)) {
@@ -187,6 +219,12 @@ function Confirm-WrapperReplaceable([string]$Path) {
         }
     }
     Write-Warn "Replacing wrapper from another installer: $Path"
+}
+
+# Write one wrapper after checking its entry again: package installation runs between the preflight and these writes.
+function Write-Wrapper([string]$Path, [string]$Text) {
+    $null = Confirm-WrapperEntry $Path
+    Write-TextFile $Path $Text
 }
 
 # Refuse broad or unrecognizable venv targets before the installer replaces an existing browser environment.
@@ -535,10 +573,10 @@ if (-not (Test-Path -LiteralPath $VenvBrowserUse -PathType Leaf)) {
 }
 
 # npm uses the same pair: .cmd for PowerShell and cmd, an extensionless script for Git Bash.
-Write-TextFile $WrapperPyCmd "@echo off`r`nrem $WrapperMarker`r`n`"$VenvPython`" %*`r`nexit /b %ERRORLEVEL%`r`n"
-Write-TextFile $WrapperBuCmd "@echo off`r`nrem $WrapperMarker`r`n`"$VenvBrowserUse`" %*`r`nexit /b %ERRORLEVEL%`r`n"
-Write-TextFile $WrapperPySh "#!/usr/bin/env bash`n# $WrapperMarker`nexec `"$($VenvPython.Replace('\', '/'))`" `"`$@`"`n"
-Write-TextFile $WrapperBuSh "#!/usr/bin/env bash`n# $WrapperMarker`nexec `"$($VenvBrowserUse.Replace('\', '/'))`" `"`$@`"`n"
+Write-Wrapper $WrapperPyCmd "@echo off`r`nrem $WrapperMarker`r`n`"$VenvPython`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+Write-Wrapper $WrapperBuCmd "@echo off`r`nrem $WrapperMarker`r`n`"$VenvBrowserUse`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+Write-Wrapper $WrapperPySh "#!/usr/bin/env bash`n# $WrapperMarker`nexec `"$($VenvPython.Replace('\', '/'))`" `"`$@`"`n"
+Write-Wrapper $WrapperBuSh "#!/usr/bin/env bash`n# $WrapperMarker`nexec `"$($VenvBrowserUse.Replace('\', '/'))`" `"`$@`"`n"
 
 Write-Step 'Updating PATH'
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -562,11 +600,19 @@ if (-not $resolvedBu -or -not $resolvedPy) {
     Write-Fail "Expected Python wrapper: $WrapperPyCmd"
     exit 1
 }
-if ($resolvedBu.Source -ine $WrapperBuCmd) {
-    Write-Warn "browser-use resolves to an existing PATH entry before this wrapper: $($resolvedBu.Source)"
+# Another command found first by name would run instead of these wrappers, so a mismatch fails the install and leaves that command alone.
+$shadowed = $false
+foreach ($lookup in @(
+        @{ Name = 'browser-use'; Found = $resolvedBu.Source; Expected = $WrapperBuCmd },
+        @{ Name = 'browser-use-python'; Found = $resolvedPy.Source; Expected = $WrapperPyCmd })) {
+    if ((Get-NormalPath $lookup.Found) -ine (Get-NormalPath $lookup.Expected)) {
+        Write-Fail "$($lookup.Name) resolves to $($lookup.Found), not this installer's wrapper $($lookup.Expected)."
+        $shadowed = $true
+    }
 }
-if ($resolvedPy.Source -ine $WrapperPyCmd) {
-    Write-Warn "browser-use-python resolves to an existing PATH entry before this wrapper: $($resolvedPy.Source)"
+if ($shadowed) {
+    Write-Fail "Remove or rename the other command, or move $BinDir ahead of its folder in PATH, then rerun this installer."
+    exit 1
 }
 Write-Ok "Get-Command browser-use -> $($resolvedBu.Source)"
 Write-Ok "Get-Command browser-use-python -> $($resolvedPy.Source)"

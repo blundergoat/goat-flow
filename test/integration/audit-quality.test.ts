@@ -13,6 +13,7 @@ import { AGENT_CHECKS } from "../../src/cli/audit/check-agent-setup.js";
 import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { HARNESS_CHECKS } from "../../src/cli/audit/harness/index.js";
 import { runAudit } from "../../src/cli/audit/audit.js";
+import { renderAuditText } from "../../src/cli/audit/render.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { createFS } from "../../src/cli/facts/fs.js";
@@ -105,6 +106,9 @@ describe("audit against a project from a newer goat-flow release", () => {
     // The older registry's hook states would offer its own `hooks sync`, which overwrites the newer hook files.
     assert.deepEqual(report.hookCoverage.hooks, []);
     assert.match(report.hookCoverage.skipped ?? "", /newer/u);
+    // The older registry cannot rate a newer install's protections, so the report carries no ratings and the terminal shows no matrix.
+    assert.deepEqual(report.enforcement, []);
+    assert.doesNotMatch(renderAuditText(report), /Agent Enforcement Matrix:/u);
   });
 });
 

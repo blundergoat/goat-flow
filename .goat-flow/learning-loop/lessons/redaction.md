@@ -1,6 +1,6 @@
 ---
 category: redaction
-last_reviewed: 2026-10-29
+last_reviewed: 2026-12-09
 ---
 
 **Scope:** Scrubbing secrets out of durable text - ordered rule interaction, redacting before the first write to a durable path, and metadata fields the body scrubber misses. Fixtures that must not embed real secret shapes are [hook-testing.md](hook-testing.md).
@@ -21,8 +21,8 @@ last_reviewed: 2026-10-29
 **Decision changed:** Version-check the redactor before writing any durable plan, decision, learning, or session text, send it the draft from memory, and let its output create the destination.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 6
-**Latest occurrence:** 2026-10-29
+**Incident count:** 7
+**Latest occurrence:** 2026-12-09
 
 **Prevention:** Send every draft to the version-matched redactor on stdin from memory, never from a raw file on disk, including a temporary or scratch file, and never demonstrate the `< draft.md` redirect in an example. A durable destination may receive only redactor output. Recovery is the only exception: if raw text reaches any path first, stop before indexing, redact that file once to a temporary file, compare bytes, and replace the destination only from the redacted result.
 
@@ -43,6 +43,8 @@ last_reviewed: 2026-10-29
 **Recurrence 2026-09-12:** Evidence capture was blocked by an oversized inline command, an interpreter wrapper and a pipe. Direct foreground redactor stdin succeeded without a raw disk draft or policy change. Suppress temporary server-auth startup output before recording validation. Validation also rejected a checkout-local plan as a durable citation. `src/cli/redact-command.ts` (search: `handleRedactCommand`).
 
 **Recurrence 2026-10-29:** A plan progress-log draft was saved to a session scratch file and piped from it into the redactor. Only redactor output reached the durable file and the redactor changed nothing, but the raw draft stayed on disk until it was deleted; later entries went to the redactor from memory. `.goat-flow/skill-docs/skill-preamble.md` (search: `Plan-summary exception`) governs that write; `.goat-flow/skill-docs/skill-preamble.md` (search: `Redact before disk, not after`) states the general rule.
+
+**Recurrence 2026-12-09:** A review's redacted bundle and ledger were written through the redactor, but the final report was then copied into the review log folder with `cp` so the final validation could read it. The redactor would have changed nothing. The copy was removed, rewritten through `goat-flow redact --output` and validated again. The review workflow keeps its draft in a scratch file because draft validation reads a file, so send the report through the redactor in the same step as the bundle and ledger. `workflow/skills/goat-review/references/examples.md` (search: `Use the compatible redactor to write the bundle and any ledger`).
 
 ## Lesson: Durable exports must redact metadata as well as body fields
 

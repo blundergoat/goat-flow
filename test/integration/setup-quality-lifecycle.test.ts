@@ -29,11 +29,11 @@ const CONTROLLING_WORKSPACE = resolve(import.meta.dirname, "..", "..");
 const CLI_ENTRY_PATH = join(CONTROLLING_WORKSPACE, "src", "cli", "cli.ts");
 const QUALITY_REPORT_IDENTIFIER = "2026-07-12-0101-codex-abc12";
 const USER_OWNED_MARKER = "user-owned fixture content\n";
-const QUALITY_MODES: readonly QualityMode[] = [
+// Process and skills assess the goat-flow checkout itself and refuse a consumer folder, so only these two modes run here.
+type ConsumerQualityMode = Extract<QualityMode, "agent-setup" | "harness">;
+const CONSUMER_QUALITY_MODES: readonly ConsumerQualityMode[] = [
   "agent-setup",
-  "process",
   "harness",
-  "skills",
 ];
 
 /** Audit fields the consumer lifecycle needs to distinguish target, agent, harness, and drift results. */
@@ -341,15 +341,15 @@ function consumerQualityReport(consumerTargetPath: string): object {
 
 /** Per-mode prompt patterns a Quality-page choice must still satisfy after switching mode. */
 interface QualityModeExpectations {
-  scopeContextByMode: Record<QualityMode, RegExp>;
-  agentContextByMode: Record<QualityMode, RegExp>;
-  priorContextByMode: Record<QualityMode, RegExp>;
-  priorIdentifierByMode: Record<QualityMode, RegExp>;
-  deltaContractByMode: Record<QualityMode, RegExp>;
+  scopeContextByMode: Record<ConsumerQualityMode, RegExp>;
+  agentContextByMode: Record<ConsumerQualityMode, RegExp>;
+  priorContextByMode: Record<ConsumerQualityMode, RegExp>;
+  priorIdentifierByMode: Record<ConsumerQualityMode, RegExp>;
+  deltaContractByMode: Record<ConsumerQualityMode, RegExp>;
 }
 
 /**
- * Confirm every Quality-page mode keeps the same selected target, agent, and destination.
+ * Confirm both consumer Quality-page modes keep the same selected target, agent, and destination.
  * Use after a consumer install: a user switching mode on the Quality page must not silently
  * repoint the prompt at the controlling workspace or lose their prior-report context.
  *
@@ -362,7 +362,7 @@ function assertEveryQualityModeStaysScoped(
   expectations: QualityModeExpectations,
 ): void {
   // Each Quality-page choice must retain the same selected target, agent, destination, and mode scope.
-  for (const qualityMode of QUALITY_MODES) {
+  for (const qualityMode of CONSUMER_QUALITY_MODES) {
     const qualityResult = runPublicCli([
       "quality",
       consumerTargetPath,
@@ -539,41 +539,30 @@ describe("consumer setup to quality-report lifecycle", () => {
       );
       assert.match(installedGitignore, /^\*\*\/logs\/quality\/\*\.json$/mu);
 
-      const expectedScopeContextByMode: Record<QualityMode, RegExp> = {
+      const expectedScopeContextByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": /"scope": "consumer"/u,
-        process:
-          /Scope rule: controlling goat-flow workspace, plus selected target only when it is a goat-flow installation/u,
         harness:
           /Scope rule: selected target project harness, interpreted from the controlling workspace/u,
-        skills:
-          /Scope rule: controlling goat-flow workspace skills and shared references/u,
       };
-      const expectedAgentContextByMode: Record<QualityMode, RegExp> = {
+      const expectedAgentContextByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": /\*\*Agent:\*\* Codex/u,
-        process: /Selected quality target agent: codex/u,
         harness: /Selected quality target agent: codex/u,
-        skills: /Selected quality target agent: codex/u,
       };
-      const expectedPriorContextByMode: Record<QualityMode, RegExp> = {
+      const expectedPriorContextByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": new RegExp(QUALITY_REPORT_IDENTIFIER, "u"),
-        process: /No prior same-agent process quality report exists/u,
         harness: /No prior same-agent harness quality report exists/u,
-        skills: /No prior same-agent skills quality report exists/u,
       };
-      const expectedPriorIdentifierByMode: Record<QualityMode, RegExp> = {
-        "agent-setup": new RegExp(
-          `"prior_report_id": "${QUALITY_REPORT_IDENTIFIER}"`,
-          "u",
-        ),
-        process: /"prior_report_id": null/u,
-        harness: /"prior_report_id": null/u,
-        skills: /"prior_report_id": null/u,
-      };
-      const expectedDeltaContractByMode: Record<QualityMode, RegExp> = {
+      const expectedPriorIdentifierByMode: Record<ConsumerQualityMode, RegExp> =
+        {
+          "agent-setup": new RegExp(
+            `"prior_report_id": "${QUALITY_REPORT_IDENTIFIER}"`,
+            "u",
+          ),
+          harness: /"prior_report_id": null/u,
+        };
+      const expectedDeltaContractByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": /"delta_tag": "new"/u,
-        process: /"delta_tag": null/u,
         harness: /"delta_tag": null/u,
-        skills: /"delta_tag": null/u,
       };
 
       assertEveryQualityModeStaysScoped(consumerTargetPath, {

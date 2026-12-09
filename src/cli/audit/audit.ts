@@ -532,7 +532,7 @@ function skippedHookCoverage(ctx: AuditContext): AuditHookCoverageReport {
  * @param ctx - audit context whose valid configuration names a newer release
  * @param projectPath - target root recorded in the report
  * @param options - audit switches; the harness flag is echoed in the report, but harness, drift and content checks do not run
- * @returns a failing report whose only finding is the config-version mismatch, with every other check skipped
+ * @returns a failing report whose only finding is the config-version mismatch, with every other check skipped and no enforcement ratings
  */
 function newerTargetReport(
   ctx: AuditContext,
@@ -561,10 +561,8 @@ function newerTargetReport(
     target: projectPath,
     scopes: { setup, agent, harness: null },
     concerns: null,
-    enforcement: buildEnforcementMatrix(ctx.agents, {
-      agentScope: agent,
-      denyMechanismEvidenceLevel: denyMechanismEvidenceLevel(options),
-    }),
+    // This CLI's hook registry is older than the install's release, so it cannot rate the install's protections.
+    enforcement: [],
     hookCoverage: skippedHookCoverage(ctx),
     drift: null,
     content: null,

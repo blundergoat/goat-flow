@@ -17,7 +17,8 @@ Environment:
 
 What the tester gets back, after exercise(page) in journey.py runs once:
 - A problem found before the journey: "The journey was not run", exit 1.
-- A journey that raises: its error and the clip up to that point, exit 1.
+- A journey that raises, even after closing its tab: its error and the clip
+  up to that point, exit 1.
 - A journey that changes nothing on screen: its result but no GIF, exit 1.
 - Otherwise: the result, then the GIF's frame count, duration and size.
 """
@@ -94,6 +95,29 @@ def load_exercise():
     return journey.exercise
 
 
+def stop_screencast(page):
+    """Stop the screencast, unless the journey's tab has already closed.
+
+    A journey can close its tab, on purpose or on its way to a failure. The
+    frames saved before the close still make the clip.
+
+    Args:
+        page: the journey's Playwright page.
+
+    Raises:
+        Exception: stopping failed while the tab was still open.
+    """
+    if page.is_closed():
+        return
+    try:
+        page.screencast.stop()
+    except Exception:
+        # Example: the tab closed while the stop was in flight. Any other
+        # failure still stops the run.
+        if not page.is_closed():
+            raise
+
+
 # Piped to an agent, Windows Python writes in the ANSI code page and fails
 # on a character such as a tick mark after the journey ran; UTF-8 does not.
 sys.stdout.reconfigure(encoding="utf-8")
@@ -137,11 +161,13 @@ with TemporaryDirectory() as temporary:
                     # appears. Keep recording: that clip shows the failure.
                     traceback.print_exc()
                     journey_raised = True
-                # Hold the outcome on screen, so the last frames show it.
-                page.wait_for_timeout(1250)
+                # Hold the outcome on screen, so the last frames show it. A
+                # journey that closed its tab has no screen left to hold.
+                if not page.is_closed():
+                    page.wait_for_timeout(1250)
             finally:
                 end = monotonic()
-                page.screencast.stop()
+                stop_screencast(page)
         finally:
             context.close()
             browser.close()

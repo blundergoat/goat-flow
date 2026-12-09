@@ -6,7 +6,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Added
 
-- `scripts/install-browser-tools.ps1` sets up browser-use, Playwright's Chromium and ffmpeg on native Windows. It adds its wrapper folder to your user PATH unless you pass `-NoModifyPath`, and its wrappers run from PowerShell, cmd and Git Bash.
+- `scripts/install-browser-tools.ps1` sets up browser-use, Playwright's Chromium and ffmpeg on native Windows. It adds its wrapper folder to your user PATH unless you pass `-NoModifyPath`, and its wrappers run from PowerShell, cmd and Git Bash. It stops without writing when a wrapper path holds a folder or a link, resolves relative `BROWSER_TOOLS_*` folders against the folder you run it from, and fails if another `browser-use` or `browser-use-python` command would run instead of its wrappers.
 - Both browser installers prepare GIF recording. They install ffmpeg (apt with system dependencies, winget on Windows), check that Playwright screen recording produces frames, and end with a `GIF recording:` ready or unavailable line. Missing ffmpeg is a warning, not a failure.
 - Ask `/goat-qa` for manual test scenarios and it writes `SCENARIOS_PLAN.md`: a ranked table of scenarios that existing coverage does not prove, with minutes per row. Reply with `all`, `musts` or row IDs. It tests only approved rows, then writes `SCENARIOS_TESTED.md` to paste into the issue.
 
@@ -21,13 +21,14 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 - The browser installer downloads Playwright's Chromium even when `apt-get update` fails on an unrelated package source. A failed system-library install is a warning, and the launch check reports whether anything is missing.
 - The dashboard's Browser Verification preset no longer tells agents in other projects to run an installer script that exists only in the goat-flow repository.
-- The manual-test GIF playbook records with one command, running a recorder installed at `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py`; goat-flow's hooks refused the playbook's inline recorder. The recorder stops before the journey when a variable is unset, ffmpeg is missing or the GIF path is taken, and it keeps the clip when a journey fails part-way. On Windows a result with characters outside the system code page no longer crashes it. Rerun install to add the script to an existing project; until then `audit` lists it as a missing required file.
+- The manual-test GIF playbook records with one command, running a recorder installed at `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py`; goat-flow's hooks refused the playbook's inline recorder. The recorder stops before the journey when a variable is unset, ffmpeg is missing or the GIF path is taken, and it keeps the clip when a journey fails part-way, even if the journey closed its tab. On Windows a result with characters outside the system code page no longer crashes it. Rerun install to add the script to an existing project; until then `audit` lists it as a missing required file.
 - Hook status and install no longer report a Git project as a non-Git workspace when Git fails on it, for example on a broken Git config. They tell you to run `git rev-parse --show-toplevel` in the project, or in the scan root they name, and fix the error it prints.
 - `audit` no longer turns on drift checks by default for a project whose only instruction file is `AGENTS.md`. Codex and Antigravity share that file, so it was counted as two agents.
 - Quality prompts from the CLI give one way to save a report, the `quality save` command; they no longer also tell the assessor to write the file itself. They also pick learning-loop entries that match a required hook `audit` reports as not effective.
 - `/goat-plan` answers an inline "how would you plan this" request without opening the active plan pointer or asking about unrelated plans. Only resume, reconcile and file requests read `.active`.
 - Setup guides use `goat-flow index` and `goat-flow stats --check` where they named commands that exist only in the goat-flow repository, and check hooks with `node --check` where they required execute permission. Instruction file templates gain the pointer to the rationalisations to reject.
 - Preflight's path-integrity check fails when a hook config names a hook file that does not exist. It had matched only `.sh` hooks, so it skipped every current `.mjs` hook.
+- `audit` from an older CLI no longer rates the hook protections of a project on a newer goat-flow release. It cannot judge that install's hooks, so the report leaves out the Agent Enforcement Matrix and keeps only the version mismatch.
 
 ## v1.20.0 - 2026-12-05
 
