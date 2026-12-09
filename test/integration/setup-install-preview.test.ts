@@ -34,6 +34,13 @@ import {
   symlinkDirectoryOrSkip,
   symlinkFileOrSkip,
 } from "./setup-install.helpers.js";
+import {
+  assertPreviewLists,
+  isFreshTemplateCreate,
+  isProjectWriteRow,
+  isSafeFreshTargetRow,
+  type PreviewRow,
+} from "./setup-install-preview.helpers.js";
 
 const CODEX_GOAT_CLARITY_PATH = ".agents/skills/goat-clarity/SKILL.md";
 const MANAGED_INSTALL_STATE_PATH =
@@ -70,7 +77,7 @@ function installedClaudeGitProject(): string {
 }
 
 /**
- * Save one hook's on or off choice in a disposable target's `.goat-flow/config.yaml`.
+ * Writes one hook's on or off choice into a disposable target's `.goat-flow/config.yaml`.
  * Fails the test when setup saved no choice for that hook, so a renamed key cannot pass silently.
  */
 function saveHookChoice(
@@ -96,7 +103,7 @@ function copyInstalledProject(seedPath: string): string {
     recursive: true,
     errorOnExist: true,
     force: false,
-    /** Record each copied directory's permission bits so the test can compare them after the preview; every entry is still copied. */
+    /** Record each copied directory's permission bits so they can be restored after the copy; every entry is still copied. */
     filter(source, destination) {
       const stats = lstatSync(source);
       if (stats.isDirectory()) {
@@ -174,61 +181,6 @@ function recordStaleManagedStateHashes(
       });
     }
   });
-}
-
-/** One preview row as the JSON contract publishes it. */
-interface PreviewRow {
-  path: string;
-  ownership: string;
-  state: string;
-  action: string;
-  reason: string;
-  currentStatus: string;
-  newExpectedSha256: string | null;
-}
-
-/** Every row on a fresh target names a safe relative path with an explained absent destination. */
-function isSafeFreshTargetRow(file: PreviewRow): boolean {
-  return (
-    file.path.length > 0 &&
-    !file.path.startsWith("/") &&
-    file.reason.length > 0 &&
-    file.currentStatus === "missing"
-  );
-}
-
-/** An exact-copy template on a fresh target is created from a package hash. */
-function isFreshTemplateCreate(file: PreviewRow): boolean {
-  return (
-    file.state === "added" &&
-    file.action === "create" &&
-    /^[a-f0-9]{64}$/u.test(file.newExpectedSha256 ?? "")
-  );
-}
-
-/** A non-template destination declares user or generated ownership and carries no template hash. */
-function isProjectWriteRow(file: PreviewRow): boolean {
-  return (
-    (file.ownership === "user-owned" || file.ownership === "generated") &&
-    file.newExpectedSha256 === null
-  );
-}
-
-/**
- * Assert the preview lists one path, optionally with the exact fields the user must see.
- *
- * @param files - every row the preview reported for this target
- * @param expected - path to find plus any row fields that must match it
- */
-function assertPreviewLists(
-  files: PreviewRow[],
-  expected: Partial<PreviewRow> & { path: string },
-): void {
-  const row = files.find((file) => file.path === expected.path);
-  assert.ok(row, `preview must list ${expected.path}`);
-  for (const [field, value] of Object.entries(expected)) {
-    assert.equal(row[field as keyof PreviewRow], value, expected.path);
-  }
 }
 
 describe("managed setup preview", () => {
@@ -496,7 +448,7 @@ describe("managed setup preview", () => {
     );
     const localEdit = "keep this local managed edit\n";
     writeFileSync(managedReadmePath, localEdit);
-    // Divergent bytes alone are preserved now; a stale baseline makes the package want this path too.
+    // Divergent bytes alone are preserved as local content; a stale baseline makes the package want this path too.
     recordStaleManagedStateHashes(projectPath, [
       ".goat-flow/logs/quality/README.md",
     ]);

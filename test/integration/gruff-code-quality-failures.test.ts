@@ -31,7 +31,7 @@ import {
 
 after(cleanupHookTestDirs);
 
-/** Return the provider's result for an edit payload and optional analyzer overrides in a disposable project. */
+/** Return the hook's result before provider adaptation, for an edit payload and optional analyzer overrides in a disposable project. */
 function evaluate(
   root: string,
   payload: unknown = sampleGruffEditPayload(),
@@ -365,7 +365,8 @@ it(
   },
 );
 
-// The fixture writes two config roots that share a session, plus an unrelated health marker in their events directory.
+// The fixture writes two config roots that share a session.
+// The project events directory also holds an old setup marker, which must be pruned, and an unrelated health marker, which must stay.
 it("scopes setup notices to the config root and failure code, and prunes only old setup markers", () => {
   const root = makeRoot();
   const events = join(root, ".goat-flow/logs/events");

@@ -1,7 +1,7 @@
 /**
  * Integration tests for the shipped quality history/diff CLI surfaces.
  *
- * Agents write reports directly to `.goat-flow/logs/quality/` under the new
+ * Agents write reports directly to `.goat-flow/logs/quality/` using the
  * `<YYYY-MM-DD>-<HHMM>-<agent>-<rand5>.json` filename scheme. These tests seed
  * that directory from the fixtures and exercise `history` + `diff`.
  */

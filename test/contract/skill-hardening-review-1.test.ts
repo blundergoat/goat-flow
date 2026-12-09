@@ -80,7 +80,7 @@ function fingerprintGitState(worktreePath: string): Record<string, string> {
     "objects",
   );
   const objectEntries: string[] = [];
-  // Loose objects live in two-character fan-out directories, so the count is only meaningful after descending into every one of them.
+  // Loose objects live in two-character fan-out directories, so the inventory is complete only after descending into every one of them.
   const collectObjectEntries = (directory: string): void => {
     // Record each stored object so a read-only review cannot silently add to the fixture repository.
     for (const entry of readdirSync(directory, { withFileTypes: true })) {

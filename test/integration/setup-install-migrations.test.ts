@@ -188,7 +188,7 @@ require("node:module").syncBuiltinESMExports();
 
   // Historical incident anchor: "preserves retired writing playbooks when installing replacements".
   // Writes edited old copies and legacy state, then runs preview and the public install in a disposable project.
-  // The invariant is removal after replacement; setup-install-renamed-playbooks.test.ts owns baseline-row retention.
+  // The invariant is that edited old copies stay while replacements install; setup-install-renamed-playbooks.test.ts owns baseline-row retention.
   it("keeps locally edited renamed writing playbooks after installing replacements", () => {
     const root = makeTempProject();
     const playbookDirectory = join(root, ".goat-flow/skill-docs/playbooks");
@@ -242,7 +242,7 @@ require("node:module").syncBuiltinESMExports();
 
     const install = runCliInstaller(root, "--agent", "codex");
     assert.equal(install.status, 0, install.stderr || install.stdout);
-    // Every replacement must contain the shipped guidance before its old copy disappears.
+    // Every replacement must contain the shipped guidance even though its edited old copy stays.
     for (const replacementPlaybook of [
       "writing-agent-facing-instructions.md",
       "writing-human-facing-prose.md",

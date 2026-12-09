@@ -730,6 +730,15 @@ describe("audit on well-configured project", () => {
     );
 
     assert.equal(shouldAutoRunDrift(auditContext), true);
+    // Codex and Antigravity share AGENTS.md, so that file alone is one instruction file and keeps drift opt-in.
+    assert.equal(
+      shouldAutoRunDrift(helperContractContext(["AGENTS.md"])),
+      false,
+    );
+    assert.equal(
+      shouldAutoRunDrift(helperContractContext(["CLAUDE.md"])),
+      false,
+    );
     assert.deepEqual(provenance.framework_evidence_paths, [
       "workflow/manifest.json",
     ]);

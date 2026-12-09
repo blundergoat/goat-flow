@@ -74,8 +74,8 @@ function cliSetup(root: string, agent: "claude" | null = "claude"): string {
 }
 
 describe("reviewed deny reconciliation", () => {
-  // It writes three saved versions, one newer than the CLI, one unrankable and one folded, and each needs its own repair line instead of an install
-  // step.
+  // It writes three saved versions: one newer than the CLI, one unrankable, and one folded across lines as a YAML block.
+  // Each needs its own repair line instead of an install step.
   it("shows version blockers and their next action without recommending installation", () => {
     const root = installedClaude();
     const configPath = join(root, ".goat-flow/config.yaml");

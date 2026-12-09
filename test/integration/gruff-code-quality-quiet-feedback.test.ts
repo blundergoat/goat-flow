@@ -501,7 +501,6 @@ describe("gruff-code-quality hook quiets edits outside the analysed scope", () =
     const { workspaceRoot, projectRoot, siblingSourcePath } =
       makeGruffWorkspace(FINDING_GRUFF_CONTRACT_ENVELOPE);
     const siblingEdits = [siblingSourcePath];
-    // Simulate a bulk edit across projects. The reply must keep real findings visible even when coverage gaps exceed its limit.
     for (let index = 0; index < 20; index++) {
       const path = join(workspaceRoot, "sibling", "src", `other-${index}.ts`);
       writeFileSync(path, "export const value = 1;\n");
@@ -634,6 +633,7 @@ describe("gruff-code-quality hook delivers source results through Claude's regis
 
   it("delivers the omitted count on a capped advisory", () => {
     const envelope = JSON.parse(FINDING_GRUFF_CONTRACT_ENVELOPE);
+    // Twenty-three findings pass the default 20-finding cap, so the delivered summary must report the 3 left out of the envelope.
     envelope.findings = Array(23).fill(envelope.findings[1]);
     const root = makeEditedGruffContractProject(JSON.stringify(envelope));
     const context = deliveredContext(root, root, sampleGruffEditPayload());

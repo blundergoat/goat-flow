@@ -563,6 +563,7 @@ describe("hooks runtime evidence", () => {
     ]);
     assert.equal(missing.status, "fail");
 
+    // Unlike the optional timing group, a disabled Git-mutation policy fails the batch instead of being listed as skipped.
     const git = groupReport(
       "git-mutations-hook",
       "not-configured",

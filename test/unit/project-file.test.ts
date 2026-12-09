@@ -48,8 +48,8 @@ it("bounds regular evidence reads and refuses linked parents, linked leaves and 
   }
 });
 
-// It writes a valid report, an oversized one and, outside Windows, a symlink and a FIFO into the quality folder, which every reader must skip with a
-// warning.
+// Writes one valid report, an oversized entry and, outside Windows, a symlink and a FIFO into the quality folder.
+// Every reader must keep only the valid report and warn once for each rejected entry.
 it("all quality history readers skip unsafe and oversized entries with visible warnings", (t) => {
   const root = mkdtempSync(join(tmpdir(), "goat-history-inputs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

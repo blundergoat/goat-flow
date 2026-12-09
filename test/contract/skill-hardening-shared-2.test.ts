@@ -328,7 +328,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     });
   });
 
-  // A user receiving delegated work needs independent verification and a clear re-plan threshold.
+  // Users must not receive a separate skill that executes plans; implementation stays with ordinary ACT after planning.
 
   it("does not install a canonical goat-improve execution skill", () => {
     const workflowManifest = readProjectFile("workflow/manifest.json");

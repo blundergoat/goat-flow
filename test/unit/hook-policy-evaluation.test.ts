@@ -178,7 +178,7 @@ describe("native policy request routing", () => {
         if (reason)
           assert.ok(response.reason.includes(reason), response.reason);
       }
-      // The Git policy leaves file tools to the content policy.
+      // The Git policy allows file tools and leaves secret paths to deny-dangerous.
       const gitPolicy = await hook(
         "deny-git-mutations",
         [],
@@ -616,7 +616,7 @@ it("keeps query and prefixed quoted-heredoc data out of secret and execution che
 });
 
 it("checks stderr pipelines without treating escaped pipes as operators", async () => {
-  // The expected exit status records whether the shell treats the pipe as an operator.
+  // Exit 2 means the hook refused a pipe into bash; the escaped pipe is literal text and local data piped to a node script file is allowed.
   for (const [command, status] of [
     ["echo hi |& bash", 2],
     ["echo a \\| bash", 0],

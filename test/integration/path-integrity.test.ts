@@ -240,7 +240,7 @@ describe("path-integrity script: docs cross-references", () => {
     }
   });
 
-  // Covers files goat-flow documents but never ships: writes docs refs to ISSUE.md, the two goat-qa scenario files and the ADR-051 guide.
+  // Covers files goat-flow documents but never ships: writes docs refs to ISSUE.md, the two goat-qa scenario files and the commit guidance path.
   // Example: a guide says /goat-qa writes `SCENARIOS_PLAN.md`; no checkout holds that file, so only the exemption lets the doc pass.
   it("allows docs refs to artifacts that live outside this repo by design", () => {
     const dir = makeTempProject();
@@ -262,6 +262,35 @@ describe("path-integrity script: docs cross-references", () => {
         true,
         `Documented non-repo artifacts must not report as drift: ${result.output}`,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("path-integrity script: registered hook files", () => {
+  // Each agent's hook config names Node hook files under .goat-flow/hooks/; a missing one leaves that agent unprotected.
+  it("fails when a hook config names a missing Node hook file", () => {
+    const dir = makeTempProject();
+    try {
+      mkdirSync(join(dir, ".goat-flow", "hooks"), { recursive: true });
+      writeFileSync(join(dir, ".goat-flow", "hooks", "run-hook.mjs"), "");
+      mkdirSync(join(dir, ".agents"), { recursive: true });
+      writeFileSync(
+        join(dir, ".agents", "hooks.json"),
+        JSON.stringify({
+          command:
+            "node .goat-flow/hooks/run-hook.mjs .goat-flow/hooks/deny-dangerous.mjs",
+        }),
+      );
+
+      const result = runScript(dir);
+      assert.equal(result.passed, false, result.output);
+      assert.match(
+        result.output,
+        /\.agents\/hooks\.json: hook file does not exist: \.goat-flow\/hooks\/deny-dangerous\.mjs/u,
+      );
+      assert.doesNotMatch(result.output, /run-hook\.mjs/u);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -23,7 +23,11 @@ import {
 } from "../../src.js";
 import { readdirSync, statSync } from "node:fs";
 
-/** Extract hook facts from the packaged deny hook plus its shared pattern libraries. */
+/**
+ * Extract hook facts from the packaged hook files under workflow/hooks, served at their installed `.goat-flow/hooks/` paths.
+ * `missingPath` leaves one file out to simulate an incomplete install.
+ * `edit` rewrites matching calls in one file, by default to `false` so the rule stops running.
+ */
 function extractPackagedDenyHookFacts({
   missingPath,
   edit,

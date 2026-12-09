@@ -1,8 +1,8 @@
 /**
  * Checks the warning for a goat-flow release number written into a consumer instruction file's heading.
  *
- * Four of five ports bumped that number by hand on every upgrade; install identity lives in `.goat-flow/config.yaml`, so the stamp only drifts.
- * The headings below are copied from those ports' instruction files.
+ * Consumer projects bumped that number by hand on every upgrade, but install identity lives in `.goat-flow/config.yaml`, so the stamp only drifts.
+ * The headings below are copied from real consumer instruction files.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

@@ -282,7 +282,7 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
       assert.match(skillGuidance, /runtime and model/, skillPath);
       assert.match(skillGuidance, /authentication state/, skillPath);
       assert.match(skillGuidance, /findings-only payload/, skillPath);
-      assert.match(skillGuidance, /one refuter inference call/, skillPath);
+      assert.match(skillGuidance, /one refuter CLI invocation/, skillPath);
       assert.match(skillGuidance, /cost or rate-limit impact/, skillPath);
       assert.match(skillGuidance, /local-only fallback/, skillPath);
       assert.match(
@@ -356,7 +356,7 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
     assert.match(delegatedReviewPattern, /two failed revision loops/);
   });
 
-  // Users must not receive an eighth skill that silently owns implementation or repository history.
+  // A user asking for a review must not find files changed unless they separately asked for a change.
 
   it("keeps goat-review mutation opt-in aligned with the shared report-only contract", () => {
     assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {

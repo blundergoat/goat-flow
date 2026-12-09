@@ -1,7 +1,7 @@
 /**
- * Covers the upgrade path that silently dropped an enabled safety hook.
- * A non-Git workspace cannot satisfy the post-turn scan-root contract, and the installer used to
- * skip that registration without saying so, leaving the user unaware their Stop hook was gone.
+ * Proves install names an enabled post-turn safety hook it cannot register instead of dropping it silently.
+ * A non-Git workspace cannot satisfy the post-turn scan-root contract, and an interrupted Git check cannot verify a configured child root.
+ * Install still succeeds and its stderr names the unregistered hook and the fix; the interrupted case also checks hook status.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -54,7 +54,8 @@ describe("non-Git install hook reporting", () => {
     );
     const bin = join(root, "bin");
     mkdirSync(bin);
-    // Node accepts Git's "-C <directory>" arguments. It stands in for Git so the child check can end by signal.
+    // A copy of Node stands in for Git so the child check can end by signal.
+    // Node reads Git's "-C <directory>" as its own -C (conditions) flag, so the probed directory is the last execArgv entry.
     const driver = join(bin, "git-probe.cjs");
     writeFileSync(
       driver,
@@ -81,10 +82,9 @@ describe("non-Git install hook reporting", () => {
     const hook = readAllHookStates(root).find(
       (state) => state.id === "post-turn-safety",
     );
-    const reason =
-      "Git could not be run, so the post-turn scan root could not be checked.";
+    const reason = "Git could not run or check the configured scan root: child";
     const fix =
-      "Make Git runnable for this project, then check hook status again.";
+      "Run `git rev-parse --show-toplevel` in that scan root, fix the Git error it prints, then check hook status again.";
     assert.equal(hook?.scanRoots?.issue, reason);
     assert.deepEqual(hook.scanRoots.roots, ["child"]);
     assert.equal(hook.agents.claude.repairSummary, fix);

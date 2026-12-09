@@ -304,14 +304,14 @@ describe("quality rubric identity and integer scores", () => {
   });
 
   it("accepts every integer axis value and rejects fractions, bounds and incorrect totals", () => {
-    // Every whole-number axis score from 0 to 25 is accepted.
+    // Every whole-number axis score from 0 to 25 is accepted; each total adds the other three setup axes (60) so the sum stays valid.
     for (let score = 0; score <= 25; score++) {
       const report = currentReport();
       report.scores.setup.accuracy = score;
       report.scores.setup.total = 60 + score;
       assert.equal(parseQualityReport(report).ok, true, `integer ${score}`);
     }
-    // Below zero, a fraction, and above the 25-point ceiling are each rejected.
+    // Below zero, a fraction, and above the 25-point ceiling are each rejected on the axis itself, since each total still matches its axes.
     for (const invalidScore of [-1, 25.5, 26]) {
       const report = currentReport();
       report.scores.setup.accuracy = invalidScore;

@@ -46,7 +46,7 @@ function target(): string {
 /**
  * Inject the failure in the operation the Node writer actually calls.
  *
- * @throws never; the replacement it returns throws an Error carrying the injected code
+ * @throws never; the replacement it installs on `fs` throws an Error carrying the injected code
  */
 function fail(
   operation: "copyFileSync" | "mkdtempSync" | "renameSync",

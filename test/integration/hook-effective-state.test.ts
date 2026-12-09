@@ -328,7 +328,7 @@ describe("effective hook state", () => {
       claudeProviderEvidence?.effectiveSupportGate,
       "provider-capture-earlier-build",
     );
-    // Missing Antigravity evidence likewise fails the undelivered-result contract.
+    // Missing Antigravity evidence fails the undelivered-result contract.
     assert.equal(
       antigravityProviderEvidence?.effectiveSupportGate,
       "result-undelivered",

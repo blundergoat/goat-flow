@@ -900,7 +900,7 @@ describe("unchanged binary coverage gap", () => {
       for (const payload of [undefined, undefined, "not JSON"])
         assert.equal(runHook(root, {}, payload).status, 2, `${payload}`);
       assert.deepEqual(stateRecords(root), recordsBefore);
-      // A directory where the record belongs is unsafe state, so every callback blocks and says why.
+      // A directory where the record belongs is unsafe state.
       const key = createHash("sha256").update("unsafe").digest("hex");
       const record = `post-turn-safety-reentry-v1-${key.slice(0, 32)}.state`;
       mkdirSync(join(root, SCRATCHPAD, record));

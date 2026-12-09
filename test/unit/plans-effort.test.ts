@@ -540,7 +540,8 @@ describe("fixed-duration proof", () => {
   });
 
   it("rejects marker misuse at its checklist section", () => {
-    // Show which checklist section makes each fixed-duration entry invalid.
+    // [FIXED] is valid only on testing gate or mid-proof items, without [HUMAN], and with a positive proof estimate.
+    // Each entry below breaks one of those rules, so each must produce a fixed proof warning.
     for (const [text, section] of [
       ["[FIXED] Gather evidence (est: 3 min proof)", "task"],
       ["[FIXED] Gather evidence (est: 3 min proof)", "exit criteria item"],

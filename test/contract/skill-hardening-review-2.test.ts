@@ -78,7 +78,7 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
         /any active MUST or INTENT-MISMATCH -> NO/u,
         skillPath,
       );
-      // A recheck after a repair follows the rules beside the reasoning traps.
+      // Convergence points to the Repair rechecks rules in the reasoning-traps reference instead of restating them.
       assert.match(
         skill,
         /\*\*Convergence:\*\* recheck a repair per `references\/review-traps\.md` → Repair rechecks\./u,

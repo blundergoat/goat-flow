@@ -493,7 +493,7 @@ it("keeps wrapper files and redirects outside literal-output exemptions", () => 
   }
 });
 
-// It writes a fresh repository and home folder to isolate Git config, so each secret-path command is judged with a single Git inspection.
+// It writes a fresh repository and home folder so the developer's own Git config cannot change how each secret-path command is judged.
 it("applies secret-segment rules with one Git inspection and keeps Git's own refusals in the destructive scope", async () => {
   const home = mkdtempSync(join(tmpdir(), "goat-secret-home-"));
   const repository = mkdtempSync(join(tmpdir(), "goat-secret-repo-"));

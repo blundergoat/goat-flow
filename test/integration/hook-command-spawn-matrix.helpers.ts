@@ -57,8 +57,13 @@ export function goWindowsEscapeArg(argument: string): string {
 }
 
 /**
- * Record the argv Node receives through Go's cmd launch in a caller-owned temporary project.
+ * Record the argv Node receives through Go's cmd launch in a caller-owned temporary project, and assert it is the registered hook's argv.
  * It writes the probe files into the project and spawns cmd.exe to run the command.
+ *
+ * @param root - caller-owned temporary project that receives `.agents`, the hook install and the argv recorder
+ * @param hookId - policy hook whose Antigravity registration is launched
+ * @param install - caller step that installs the hook files into the project before registration
+ * @returns nothing; fails the test when cmd exits non-zero or Node sees other argv or another working directory
  */
 export function assertAntigravityWindowsArgv(
   root: string,
@@ -143,10 +148,15 @@ export function recordWindowsReplayStage(
 
 /**
  * Compare shell startup and direct Node replay without replacing the registered-command assertions.
- * Compare the managed module path present, absent, then restored to distinguish its effect from probe order.
- * Each control runs on its own because a Windows failure can come from PowerShell startup, the working directory,
- * Node startup or the module path, and only a separate measurement shows which one.
+ * Each control runs alone because a Windows failure can come from PowerShell startup, the working directory, Node startup or the module path.
+ * Managed variants compare the module path present, absent, then restored, to distinguish its effect from probe order.
+ *
+ * @param projectRoot - fixture project each control runs in
  * @param command - Registered non-Windows command, decoded into native Node argv for the control.
+ * @param payload - hook input given only to the native Node control
+ * @param variants - replay environments; only file-stdin variants run the controls
+ * @param runWithFileStreams - caller's spawner for each control, given the control's payload as stdin when it has one
+ * @returns nothing; each control's start, end or skip is written to stderr as a stage record
  */
 export function runWindowsDiagnosticControls(
   projectRoot: string,
@@ -259,6 +269,8 @@ export function runWindowsDiagnosticControls(
  * List the PowerShell hosts on this machine that can parse registered Windows commands.
  * Windows always offers Windows PowerShell; `pwsh` joins wherever it is on PATH, which is the host Copilot uses.
  * It spawns each candidate host once to check that it starts.
+ *
+ * @returns each candidate that started and exited 0, `pwsh` first; empty when no host can start
  */
 export function availablePowerShellHosts(): string[] {
   const windowsRoot = process.env.SystemRoot ?? process.env.WINDIR;

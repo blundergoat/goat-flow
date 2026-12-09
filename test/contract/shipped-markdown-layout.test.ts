@@ -19,6 +19,7 @@ function layoutIssues(text: string): string[] {
     if (index < bodyStart) continue;
     const next = advanceMarkdownFenceState(line, fence);
     fence = next.activeFence;
+    // Fenced lines are examples, not prose, and the first body line may be a heading because nothing in the body precedes it.
     if (fence || next.isFenceLine || index === bodyStart) continue;
 
     const previousIsBlank = lines[index - 1]?.trim() === "";
@@ -51,7 +52,7 @@ it("keeps shipped workflow Markdown free of doubled blank lines and crowded head
 });
 
 it("reports the second blank line and the heading that touches preceding text", () => {
-  // The Toolchain probe and Verification Gate headings had these two defects before M41.
+  // The fixture holds both defects: a doubled blank line above Toolchain probe and prose touching Verification Gate.
   const lines = [
     "- `.goat-flow/logs/sessions/` - for session logs (if not already created by step 01)",
     "",

@@ -1,9 +1,9 @@
 /**
- * Integration smoke tests for the gruff-code-quality hook's changed-line filtering
- * behavior through the hook protocol: payload/git range resolution, extension
- * routing, binary discovery limits, fail-soft skips, and config diagnostics.
- * gruff.hook.v1 contract rendering lives in gruff-code-quality-contract.test.ts;
- * shared fixtures live in gruff-code-quality-smoke.helpers.ts.
+ * Integration smoke tests for the gruff-code-quality hook's changed-line filtering behavior through the hook protocol.
+ * They cover payload and Git range resolution, extension routing, binary discovery limits, fail-soft skips, config diagnostics,
+ * and the outcome class of each measured gruff.hook.v2 exchange.
+ *
+ * gruff.hook.v1 contract rendering lives in gruff-code-quality-contract.test.ts; shared fixtures live in gruff-code-quality-smoke.helpers.ts.
  */
 import { hookTreeRoot, spawnSelectedHook } from "../helpers/hook-entrypoint.js";
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
@@ -220,7 +220,7 @@ describe("gruff-code-quality hook", () => {
     writeMockGruff(root);
     writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
     mkdirSync(join(root, "src"), { recursive: true });
-    // gruff-ts 0.6.0 scans no .mts or .cts file, so sending one to it reports a coverage gap on every edit.
+    // gruff-ts 0.6.0 scans no .mts or .cts file, so the hook skips both; sending one would report a coverage gap on every edit.
     const sources = ["src/fallback.ts", "src/module.mts", "src/module.cts"];
     for (const source of sources) {
       writeFileSync(
@@ -373,11 +373,9 @@ describe("gruff-code-quality hook", () => {
     );
   });
 
-  // Fixture writes two gruff binaries because extension routing must select PHP when TS is also available.
+  // Fixture writes one gruff binary per language because each file's extension must select its own analyzer while the others are available.
   it("selects the gruff binary from the edited file extension", () => {
     const root = makeRoot();
-    // Fixture installs multiple language binaries so extension routing proves it
-    // chooses gruff-php for .php even when gruff-ts is also available.
     writeMockGruffBinary(root, "vendor/bin", "gruff-php", "php.rule");
     writeMockGruffBinary(root, "node_modules/.bin", "gruff-ts", "ts.rule");
     writeMockGruffBinary(root, ".venv/bin", "gruff-py", "py.rule");
@@ -494,7 +492,7 @@ describe("gruff-code-quality hook", () => {
     // above: same Edit + changed-range-at-line-3 scenario, but the binary lives
     // only on a removed path, so a surfaced finding (or any invocation) would
     // mean it was wrongly run. Silence + an empty invocation log proves the path
-    // is no longer searched. Pre-change, this binary was discovered and executed.
+    // is no longer searched.
     writeMockGruffBinary(root, "nested/.venv/bin", "gruff-ts", "glob.rule");
     writeMockGruffBinary(root, "target/debug", "gruff-py", "debug.rule");
     writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");

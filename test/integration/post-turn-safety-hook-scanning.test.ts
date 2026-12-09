@@ -290,8 +290,8 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
     });
   });
 
-  // Fixture: writes untracked paths the scanner cannot read.
-  // Reporting them as clean would tell a user their tree was checked when it was not; each path blocks on its own.
+  // Fixture: writes one untracked binary file, which the scanner cannot scan as text.
+  // Reporting it as clean would tell a user their tree was checked when it was not.
   it("reports an unscannable untracked binary file as incomplete", () => {
     withTempRepo((root) => {
       writeFile(root, "binary.dat", Buffer.from([0, 1, 2]));
@@ -311,7 +311,6 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
       assertIncompleteScan(root);
       const first = runHook(root, {}, buildStopPayload("large-file", false));
       const repeated = runHook(root, {}, buildStopPayload("large-file", true));
-      // The repeated Stop must give the same advice as the first, without ending the repeat.
       for (const [stop, result] of [
         ["first", first],
         ["repeated", repeated],

@@ -57,10 +57,13 @@ export function resolveExecutable(
 
 /**
  * Build an explicit PATH and preload journal for a caller-owned disposable fixture.
- * Only Node, Git, native cleanup/provider tools and declared analyzers are admitted.
- * Antigravity fixtures explicitly opt into the shell their provider starts.
- * This observes Node child-process APIs, not subprocesses inside native tools or workers.
+ * Admits only Node, Git, native cleanup/provider tools and declared analyzers, plus the shell Antigravity fixtures opt into.
+ * The guard observes Node child-process APIs, not subprocesses inside native tools or workers.
  *
+ * @param directory - caller-owned disposable fixture directory; holds the restricted-tools folder and the spawn journal
+ * @param analyzers - absolute analyzer executable paths to admit; a relative path throws
+ * @param includeAntigravityShell - also admit `sh`, or `cmd.exe` on Windows, for fixtures whose provider starts a shell
+ * @returns a copy of the current environment with PATH and NODE_OPTIONS replaced and the spawn-guard settings added
  * @throws {Error} when a declared analyzer path is not absolute or a required executable is not found
  */
 export function restrictedConsumerEnvironment(

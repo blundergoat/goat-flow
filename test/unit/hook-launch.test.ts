@@ -56,8 +56,8 @@ const environment = {
   GOAT_FLOW_HOOK_PROVIDER_MODE: "managed",
 };
 
-// It writes an evaluator that echoes its argv, working directory and stdin bytes, and the launcher must pass all three through unchanged with no
-// shell.
+// It writes an evaluator that echoes its argv, working directory and stdin bytes.
+// The launcher must pass all three through unchanged, with no shell.
 test("native launch preserves selected-root argv, cwd and accepted stdin without a shell", async (t) => {
   const { root, script } = fixture(t);
   // The evaluator records original bytes and argument boundaries; it executes no command text.
@@ -167,7 +167,7 @@ test("native launch deadline stops a ready evaluator and its owned child", async
 });
 
 /**
- * Missing processes and unreaped POSIX zombies are stopped for fixture cleanup.
+ * Reports whether a fixture process still runs; a missing process or an unreaped POSIX zombie counts as stopped.
  * It spawns `ps` to read the process state.
  */
 function isRunning(pid: number): boolean {

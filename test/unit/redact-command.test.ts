@@ -64,7 +64,7 @@ function restoreRuntimeFs(): void {
 }
 
 /**
- * Force the initial flush and one selected cleanup operation to fail in-process.
+ * Force the initial flush and one selected cleanup operation to fail in-process; stdin reads return the bearer fixture.
  * Error behavior: the injected built-in throws EIO only at the named fixture stages.
  *
  * @throws never; the functions it installs throw an EIO Error at the named fault stage

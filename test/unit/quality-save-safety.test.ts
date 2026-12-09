@@ -240,7 +240,7 @@ describe("quality save safety", () => {
         [],
       );
     } finally {
-      // For example, a simulated partial write can throw before cleanup, so the test-owned temporary project must still be removed.
+      // An assertion failure still removes the test-owned project, including any partial report a broken saver cleanup left behind.
       rmSync(projectRoot, { recursive: true, force: true });
     }
   });
@@ -305,6 +305,7 @@ describe("quality concerns and fix record parsing", () => {
         ],
       });
       assert.ok(parsed.ok, `target ${target.kind}`);
+      // Missing proof fields read as null, and the supplied reference_check is discarded rather than trusted.
       assert.deepEqual(
         parsed.report.fixes?.[0],
         {

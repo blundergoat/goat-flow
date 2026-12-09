@@ -2,7 +2,9 @@
  * Keeps the retired Bash policy checks out of preflight's direct stages.
  *
  * The separately published verification command keeps its own fixture contract.
- * Complete source passes, and a missing policy entrypoint stops before any self-test runs.
+ * Complete source and a consumer install pass, and a missing policy entrypoint stops before any self-test runs.
+ *
+ * Audit checks of installed hooks keep the default Node runtime and report parse and self-test failures.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

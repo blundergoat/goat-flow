@@ -281,7 +281,7 @@ describe("dashboard terminal launch flow", () => {
       true,
     ],
     // Gemini uses `●` as the selection bullet (not `❯`) and wraps the menu in
-    // a `│ ... │` border. The fix extends the bullet class and strips box.
+    // a `│ ... │` border. Detection must accept that bullet and strip the border.
     [
       "detects Gemini workspace trust prompt from captured PTY bytes (● bullet + box)",
       "gemini-startup.txt",
@@ -308,7 +308,6 @@ describe("dashboard terminal launch flow", () => {
       false,
     ],
   ] as const) {
-    // Each row is one agent's captured terminal bytes: a trust prompt must read as awaiting input, and running output must not.
     it(name, () => {
       const helpers = loadHelpers(
         async () => ({ json: async () => ({}) }) as Response,

@@ -489,7 +489,7 @@ for (const policyIdentifier of ["deny-dangerous", "deny-git-mutations"]) {
 }
 
 /**
- * Delay a provider payload until the child has started waiting on its pipe.
+ * Send a provider payload 400 ms after the child starts, so the hook has to wait on an open stdin pipe.
  * It spawns the policy hook, and for an incomplete install it first removes the policy evaluator from the copied hooks.
  */
 async function delayedPolicyInput(

@@ -190,6 +190,12 @@ describe("host-specific hook provider captures", () => {
         "run-hook.mjs": createHash("sha256").update(captured).digest("hex"),
       },
     };
+    /**
+     * Compare the captured runtime with one candidate version of its single file.
+     *
+     * @param current - bytes the runtime file holds now
+     * @returns the runtime files that differ from the capture beyond the version stamp
+     */
     const changedFiles = (current: string): string[] =>
       filesChangedSinceCapture(receipt, ["run-hook.mjs"], () =>
         Buffer.from(current),
@@ -381,7 +387,8 @@ describe("host-specific hook provider captures", () => {
   });
 
   it("retains historical delivery receipts for stale provider captures", () => {
-    // The evaluator changed after these captures. Keep the original receipts so prior delivery stays traceable while users see a stale warning.
+    // The evaluator changed after these captures, so none of them attests the current runtime.
+    // Keeping the original receipts lets the Hooks page report prior delivery as verified on an earlier build.
     for (const [provider, host, caseId, providerVersion] of [
       ["claude", "windows", "C1", "2.1.330"],
       ["claude", "wsl", "C10", "2.1.330"],

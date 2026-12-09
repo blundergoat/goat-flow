@@ -123,7 +123,7 @@ function requireHookSpec(hookId: string): HookSpec {
 
 /**
  * Write both policy rows with setup's own writer, so the fixture matches a real install instead of the empty shared stub.
- * Side effects: rewrites the fixture's installed `.github/hooks/hooks.json`, then copies its bytes over the
+ * Side effects: writes the fixture's installed `.github/hooks/hooks.json`, then copies its bytes over the
  * `workflow/hooks/agent-config/copilot-hooks.json` template the drift check compares it with.
  */
 function installCopilotPolicyRows(root: string): void {
@@ -141,7 +141,7 @@ function installCopilotPolicyRows(root: string): void {
   );
 }
 
-/** Replace the fixture's `.goat-flow/config.yaml` with one saved off choice, where audit and sync both read it. */
+/** Writes one saved off choice over the fixture's `.goat-flow/config.yaml`, where audit and sync both read it. */
 function saveHookDisabled(root: string, hookId: string): void {
   writeFileSync(
     join(root, ".goat-flow", "config.yaml"),
@@ -151,6 +151,7 @@ function saveHookDisabled(root: string, hookId: string): void {
 
 /**
  * Run the Copilot drift check without writing to the fixture.
+ * Contract: the status covers the whole report, while the findings keep only those about the Copilot hook file, in report order.
  *
  * @returns the whole report's status, and only the findings about the Copilot hook file
  */
@@ -704,7 +705,7 @@ describe("checkDrift: hook templates", () => {
     });
   }
 
-  // Drift and the deny check must agree that a disabled Git policy still needs its row.
+  // The fixture writes a disabled Git policy with its row removed by hand; drift and the deny check must agree the row is still needed.
   it("reports a hand-removed disabled Git policy row until sync restores it", () => {
     const root = setupFixture();
     try {
@@ -733,7 +734,7 @@ describe("checkDrift: hook templates", () => {
     }
   });
 
-  // Control: only the two policies keep a row while off; an optional hook's leftover row is still drift.
+  // Control: the fixture writes a disabled optional hook; only the two policies keep a row while off, so its leftover row is still drift.
   it("reports a disabled optional hook's leftover Copilot row", () => {
     const root = setupFixture();
     try {

@@ -86,13 +86,13 @@ describe("semantic anchor path boundaries", () => {
     assert.equal(evaluations[0]?.needle, "the anchor text is here");
     // A needle wrapped across lines folds to one space and still matches a single-line target.
     assert.equal(evaluations[1]?.status, "valid");
-    // The combined form is now extracted, so a moved or absent needle is caught, not skipped.
+    // The combined form is extracted, so a moved or absent needle is caught, not skipped.
     assert.equal(evaluations[2]?.status, "stale");
     assert.equal(evaluations[2]?.reason, "missing-needle");
   });
 
-  // RED 2026-11-30: a group holding several needles was skipped whole, and a file-shaped needle inside it became the
-  // target of the next search group in the sentence.
+  // Each needle in a multi-needle group is checked against that group's file, so a stale needle is reported even when the others match.
+  // A file-shaped needle such as config.json stays a needle instead of becoming the file for the next search group.
   it("checks every needle in a multi-needle search group", () => {
     const fs = stubFS({
       exists: () => true,

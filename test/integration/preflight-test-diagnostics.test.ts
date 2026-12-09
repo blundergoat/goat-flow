@@ -471,8 +471,7 @@ describe("preflight parallel scheduler", () => {
     assert.doesNotMatch(result.stdout, /PASS\s+13 checks/u);
   });
 
-  // It writes a shell worker that exits before signalling readiness and spawns the scheduler; the overlap partner must still finish inside the
-  // timeout.
+  // It writes a shell worker that exits before signalling readiness and spawns the scheduler.
   it("reports a worker that exits before opening a report section", () => {
     // The failed shell never signals readiness; its overlap partner must exit before the outer timeout.
     const fixture = preflightSchedulerFixture({ requireOverlap: true });

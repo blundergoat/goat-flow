@@ -487,15 +487,11 @@ describe("skill hardening contracts: shared surfaces (3/3)", () => {
     });
   });
 
-  it("distinguishes tool playbooks from skill-authoring methodology in setup", () => {
+  it("keeps the tool playbooks row in setup without nesting skill-quality-testing under playbooks", () => {
     const setupGuide = readProjectFile("workflow/setup/02-instruction-file.md");
     assert.match(
       setupGuide,
       /Tool playbooks[^\n]+`\.goat-flow\/skill-docs\/playbooks\/`/,
-    );
-    assert.match(
-      setupGuide,
-      /Skill-authoring methodology[^\n]+`\.goat-flow\/skill-docs\/skill-quality-testing\/`/,
     );
     assert.doesNotMatch(
       setupGuide,

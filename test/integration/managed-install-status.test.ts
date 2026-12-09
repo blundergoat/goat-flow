@@ -3,6 +3,8 @@
  *
  * These fixtures keep text and JSON on one vocabulary so stale or ambiguous
  * local state can never silently select an installed agent.
+ *
+ * The version case pins how status reports the saved project version beside the running CLI version in every format.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -168,7 +170,7 @@ function installedCodexProject(): string {
 
 /**
  * Write one canonical v1 baseline without running the v2 public lifecycle.
- * Side effect: creates the fixture's install-state directory and writes its agent JSON file.
+ * Side effect: creates the fixture's `.goat-flow/state/install` directory and writes its agent JSON file.
  * Invariant: the fixture contains one known-agent observation for the shared managed path.
  */
 function writeLegacyState(

@@ -388,11 +388,8 @@ function assertEveryQualityModeStaysScoped(
       qualityPayload.prompt,
       expectations.scopeContextByMode[qualityMode],
     );
-    // The saver command must name the consumer's own project so the report
-    // lands in that project's .goat-flow/logs/quality/. Replaces the
-    // QUALITY_DIR shell-variable assertion that dc67f967 made dead when
-    // persistence moved behind `quality save`; plain includes() keeps the
-    // check safe for Windows paths that a RegExp would read as escapes.
+    // The saver command must name the consumer's own project so the report lands in that project's .goat-flow/logs/quality/.
+    // Plain includes() keeps the check safe for Windows paths that a RegExp would read as escapes.
     assert.ok(
       qualityPayload.prompt.includes(
         `goat-flow quality save '${consumerTargetPath}' <<'JSON'`,

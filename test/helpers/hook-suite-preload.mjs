@@ -35,8 +35,8 @@ const executable = (name, environment) => {
   return undefined;
 };
 /**
- * Give a hook launch the spawn-guard environment that allows only Node, Git and the platform's process tools; other launches, and ones already
- * guarded, keep their environment.
+ * Give a hook launch the spawn-guard environment; other launches, and ones already guarded, keep their environment.
+ * The guard allows only Node, Git, the platform's process tools and any executable that GOAT_TEST_COMMAND_FAULT names.
  */
 function protect(args, environment = process.env) {
   if (environment.GOAT_TEST_SPAWN_PRELOAD) return environment;

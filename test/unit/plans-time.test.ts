@@ -805,7 +805,10 @@ describe("plans time", () => {
     }
   });
 
-  /** Writes and closes two receipt spans with injected timestamps to verify the boundary and stale discard. */
+  /**
+   * Writes two receipt spans with injected timestamps: exactly two hours closes without a recovery flag.
+   * A span one second longer is refused by a plain stop, and discarding it records no duration.
+   */
   it("closes exactly two hours and discards an older open span without timing it", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-time-"));
     const { milestonePath } = writeTimingFixture(temporaryRoot);

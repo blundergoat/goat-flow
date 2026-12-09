@@ -27,7 +27,10 @@ function isPlaybookPath(path: string): boolean {
   return posix.dirname(path) === installedDir || path === packIndex;
 }
 
-/** List missing and orphan rows, sorted so the report is stable. A missing row prevents enrollment; an orphan row sends consumers to a nonexistent source. */
+/**
+ * List missing and orphan rows, sorted so the report is stable.
+ * A missing row prevents enrollment; an orphan row sends consumers to a nonexistent source.
+ */
 function differences(expected: string[], actual: readonly string[]): string[] {
   return [
     ...expected

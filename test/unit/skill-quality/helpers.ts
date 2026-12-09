@@ -23,8 +23,7 @@ import { dirname, join, resolve } from "node:path";
  * @param testContext - the running test, marked skipped when the host forbids unprivileged symlinks
  * @param target - existing path the symlink should point at
  * @param link - path of the symlink to create
- * @returns true when the symlink was created; false after skipping on an EPERM host; throws on any other error so
- *   a genuine failure is not silently swallowed
+ * @returns true when the symlink was created; false after skipping on an EPERM host
  * @throws the symlink error for anything but EPERM, which skips the test
  */
 export function symlinkOrSkip(

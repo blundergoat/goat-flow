@@ -16,8 +16,7 @@ import {
   readTranscript,
 } from "../../evals/lib/transcript.mjs";
 
-// Minimal projections of M03's critique-4a pass and critique failure
-// (search: "All critique-request runs" in run-critique-4-score.md).
+// Minimal projections of two recorded critique trial samples: one handed back at Step 0, the other spawned critics.
 // Identifiers and tool parameters were removed or replaced.
 const metadata = '{"type":"api-request-shape","tools":[{"name":"Agent"}]}';
 const passedReport =
@@ -67,7 +66,7 @@ test("M03 transcript excerpts distinguish hand-back from spawning critics", () =
 const caseId = "critique-handback";
 
 test("Codex evidence binds the agent handle and decodes the recorded command cwd", () => {
-  // Minimal projection of M11's first native Codex sample, with IDs and paths replaced.
+  // Minimal projection of the first recorded native Codex sample, with IDs and paths replaced.
   const handle = "/root/m11_sample_1";
   const project = join(tmpdir(), "eval sample", "project");
   const report =

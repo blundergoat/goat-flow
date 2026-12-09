@@ -163,7 +163,7 @@ describe("ADR-023 word budget tiers", () => {
       userFacingWordCount: countSkillBodyWords(referencePath),
     }));
 
-    // Only over-budget files should appear in the UI-facing failure message.
+    // Only over-budget files appear in the failure message.
     const overBudgetReferenceFiles = measuredReferenceFiles.filter(
       ({ userFacingWordCount }) => userFacingWordCount >= PROGRESSIVE_CAP,
     );
@@ -215,8 +215,7 @@ describe("ADR-023 word budget tiers", () => {
       {
         filename: "writing-sentence-diagnostics.md",
         minimum: 900,
-        // Raised 1100 -> 1150 on 2026-08-17 for the reader-cost code vocabulary and the cadence threshold: "name the reader cost" had no codes
-        // to name it with, and the cadence rule had no count, so nine sibling items opening with the same three words passed it.
+        // The cap leaves room for the reader-cost codes and the cadence rule's count of three or more sibling items.
         maximum: 1150,
       },
       {

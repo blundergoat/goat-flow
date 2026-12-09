@@ -1,5 +1,5 @@
 /**
- * Native segment and context parsing keeps the frozen command boundaries the policy hooks rely on.
+ * Native segment and context parsing decides which command boundaries the policy hooks inspect.
  *
  * They cover how Bash, PowerShell and cmd command lists split into segments, and when unresolved syntax is refused rather than guessed.
  * Run it after changing command splitting or how a directory change is tracked between segments.

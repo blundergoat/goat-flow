@@ -2,7 +2,7 @@
  * Lists the files goat-flow ships in `workflow/skills/playbooks/`, read from that source folder when a test imports this module.
  *
  * - Registration, audit-fixture and word-budget tests share it, so a playbook or script added there is checked without editing each test.
- * - Hidden files are skipped; every other file counts as shipped.
+ * - Hidden files and subfolders are skipped; every other top-level file counts as shipped.
  */
 import { readdirSync } from "node:fs";
 

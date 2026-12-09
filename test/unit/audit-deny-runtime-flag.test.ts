@@ -189,7 +189,7 @@ describe("spawn failure identity", () => {
   });
 });
 
-/** Return a successful configured-launcher probe while recording that target code was requested. */
+/** Fake a configured deny launcher: the `echo safe` probe exits 0 and every other probe exits 2 with a block message. */
 function configuredProbeResult(
   hookInput: string,
 ): ReturnType<typeof childProcess.spawnSync> {

@@ -66,6 +66,7 @@ function unpinnedAdvice(path: string): string[] {
   return (
     readFileSync(join(PROJECT_ROOT, path), "utf8")
       .split("\n")
+      // Comment lines document the code and never reach a user, so a bare command there is not advice.
       .filter((line) => !/^\s*(?:\/\/|\*|\/\*)/u.test(line))
       // A removed-command notice names the old spelling on purpose; it is not advice to run it.
       .filter((line) => !/`goat-flow [^`]+` was removed/u.test(line))

@@ -1,4 +1,4 @@
-/** Mechanism audit fixtures prove native parser/self-test transport, without crediting the future policy corpus or provider delivery. */
+/** Mechanism audit fixtures prove native parser/self-test transport, without crediting the policy corpus or provider delivery. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {

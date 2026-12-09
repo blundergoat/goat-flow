@@ -415,8 +415,7 @@ describe("extractFootgunFacts search-anchor staleness", () => {
     assert.deepEqual(facts.staleRefs, []);
   });
 
-  // RED 2026-11-30: deleting resolved footguns left a sibling citing its own bucket by a deleted title, and stats stayed
-  // green because the citation line itself supplied the needle.
+  // A sibling citing its own bucket by a deleted entry's title must still be flagged: the citation line itself contains the needle.
   it("flags a citation of its own bucket whose needle appears only inside search citations", () => {
     const footgunBucket = `${fixtureDir}quality.md`;
     const lessonBucket = ".goat-flow/learning-loop/lessons/verification.md";

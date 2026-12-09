@@ -5,26 +5,20 @@
  * provider adaptation. Legacy rendering remains covered while registration is gated by
  * separate live-provider evidence.
  */
-import { copyHookTree, selectedHookPath } from "../helpers/hook-entrypoint.js";
 import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
-  openSync,
   readFileSync,
   readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
@@ -36,62 +30,16 @@ import {
   readMigratedGruffResult,
   runHook,
   runMigratedHook,
+  runProviderLauncher,
   sampleGruffEditPayload,
+  writeAnalysablePackage,
   writeContractGruffBinary,
+  writeOwnerGruffConfig,
 } from "./gruff-code-quality-smoke.helpers.js";
 import { withCommandShim } from "./post-turn-safety-hook.helpers.js";
 
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
 after(cleanupHookTestDirs);
-
-/**
- * Spawns the real provider launcher with finite input and private output captures.
- * Writes and removes temporary files around the Node and Bash child processes.
- *
- * @param payload - exact provider JSON, including intentionally malformed fixture shapes
- * @param responseMode - provider adaptation contract passed to the launcher
- * @returns unchanged process metadata plus captured provider feedback
- */
-function runProviderLauncher(payload: string, responseMode: string) {
-  const captureDirectory = mkdtempSync(join(tmpdir(), "goat-gruff-launcher-"));
-  copyHookTree(join(captureDirectory, "workflow/hooks"));
-  copyHookTree(join(captureDirectory, ".goat-flow/hooks"), "installed");
-  const selectedRunner = selectedHookPath(
-    join(captureDirectory, "workflow/hooks/run-with-bash.mjs"),
-  );
-  const selectedScript = selectedHookPath(
-    join(captureDirectory, "workflow/hooks/gruff-code-quality.sh"),
-  );
-  const payloadPath = join(captureDirectory, "stdin");
-  const stdoutPath = join(captureDirectory, "stdout");
-  const stderrPath = join(captureDirectory, "stderr");
-  const descriptors: number[] = [];
-  try {
-    writeFileSync(payloadPath, payload, { flag: "wx", mode: 0o600 });
-    // Nested Bash readers need EOF; Node-owned input pipes can leave them waiting.
-    descriptors.push(openSync(payloadPath, "r"));
-    for (const path of [stdoutPath, stderrPath]) {
-      descriptors.push(openSync(path, "wx", 0o600));
-    }
-    const result = spawnSync(
-      process.execPath,
-      [selectedRunner, selectedScript, responseMode],
-      {
-        cwd: captureDirectory,
-        encoding: "utf8",
-        stdio: descriptors,
-      },
-    );
-    return {
-      ...result,
-      stdout: readFileSync(stdoutPath, "utf8"),
-      stderr: readFileSync(stderrPath, "utf8"),
-    };
-  } finally {
-    for (const descriptor of descriptors) closeSync(descriptor);
-    rmSync(captureDirectory, { recursive: true, force: true });
-  }
-}
 
 describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   it("routes naming guidance to the naming and placement owner", () => {
@@ -966,37 +914,6 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     );
   });
 });
-
-/**
- * Writes one analysable package: a Gruff config, a clean contract analyzer and one source file.
- * It creates files under the given directory only.
- *
- * @param packageRoot - package directory to create; its analyzer logs argv beside the config
- */
-function writeAnalysablePackage(packageRoot: string): void {
-  writeContractGruffBinary(packageRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE);
-  writeFileSync(join(packageRoot, ".gruff-ts.yaml"), "rules: {}\n");
-  mkdirSync(join(packageRoot, "src"), { recursive: true });
-  writeFileSync(join(packageRoot, "src", "sample.ts"), "a\nb\nc\n");
-}
-
-/**
- * Saves a nested install's Gruff settings the way a consumer's `.goat-flow/config.yaml` holds them.
- * It writes one config file under the given install root.
- *
- * @param installRoot - nested project that owns the edited files
- * @param gruffSettings - YAML lines nested under `hooks.gruff-code-quality`
- */
-function writeOwnerGruffConfig(
-  installRoot: string,
-  gruffSettings: string[],
-): void {
-  mkdirSync(join(installRoot, ".goat-flow"), { recursive: true });
-  writeFileSync(
-    join(installRoot, ".goat-flow", "config.yaml"),
-    ["hooks:", "  gruff-code-quality:", ...gruffSettings, ""].join("\n"),
-  );
-}
 
 describe("gruff-code-quality hook resolves ownership from the edited file", () => {
   // Writes a nested install that enables Gruff without an analyzer config; it must report the config missing, not borrow the parent's.

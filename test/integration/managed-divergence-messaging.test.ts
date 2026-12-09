@@ -677,6 +677,7 @@ describe("guarded hook sync", () => {
         confirmationIdentity: current.confirmationIdentity,
       });
       assert.equal(readFileSync(hookPath, "utf-8"), official);
+      // Gruff and milestone timing are off by default; replacing the edited file must leave every hook's on/off choice at that default.
       assert.ok(
         hookRows.every(
           (hook) =>

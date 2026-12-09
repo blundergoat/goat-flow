@@ -91,6 +91,7 @@ describe("isExecutableFile", () => {
       chmodSync(executableFile, 0o755);
 
       assert.equal(isExecutableFile(directoryNamedNode), false);
+      // Windows has no execute permission bit, so Node's X_OK check passes for any existing file and the plain file counts.
       if (process.platform !== "win32") {
         assert.equal(isExecutableFile(plainFile), false);
       }

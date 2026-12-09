@@ -1,4 +1,10 @@
-/** Upgrade contracts use real directories and the public installer in disposable projects. */
+/**
+ * Upgrade contracts for moving install records and write claims from the legacy `.goat-flow/install-state` and
+ * `.goat-flow/write-claims` folders into `.goat-flow/state`, and for the pre-upgrade backup of those records.
+ *
+ * Each case builds real directories in a disposable project and calls the migration and backup functions, not the installer.
+ * A failure means an upgrade could lose, overwrite or mislabel install records, or admit a write past an unmigrated claim.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -231,8 +237,9 @@ describe("local operational-state directory migration", () => {
     );
   });
 
+  // The backup holds install bookkeeping only, so a damaged receipt must not stop an upgrade: the new copy replaces it.
   for (const receiptState of ["missing", "malformed"] as const) {
-    it(`refuses to replace a backup whose identifying receipt is ${receiptState}`, () => {
+    it(`replaces a backup whose identifying receipt is ${receiptState}`, () => {
       const root = legacyProject();
       const original = backUpInstallState(root, "1.15.0");
       assert.ok(original);
@@ -245,23 +252,19 @@ describe("local operational-state directory migration", () => {
       if (receiptState === "missing") unlinkSync(receipt);
       else writeFileSync(receipt, "not a receipt\n");
 
-      assert.throws(
-        () => backUpInstallState(root, "1.16.0"),
-        /existing install backup has no valid identifying receipt/iu,
-      );
+      const saved = backUpInstallState(root, "1.16.0");
+      assert.ok(saved);
       assert.equal(
-        readFileSync(join(root, original.backup, "managed.json"), "utf8"),
-        "preserved evidence\n",
-      );
-      assert.equal(
-        readFileSync(
-          join(
-            root,
-            ".goat-flow/state/.install-backup-pending/copy/managed.json",
-          ),
-          "utf8",
-        ),
+        readFileSync(join(root, saved.backup, "managed.json"), "utf8"),
         "next release\n",
+      );
+      assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")), {
+        from: "1.16.0",
+        source: ".goat-flow/install-state",
+      });
+      assert.equal(
+        existsSync(join(root, ".goat-flow/state/.install-backup-pending")),
+        false,
       );
     });
   }

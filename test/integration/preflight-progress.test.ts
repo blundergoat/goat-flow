@@ -337,7 +337,7 @@ describe("preflight Tests-phase progress", () => {
 
   it("keeps short successful commands quiet", async () => {
     const runnerResult = await runPreflightRunnerFixture({
-      // A 5-second heartbeat leaves room for a slow child start on a loaded machine; at 0.2 s it fired after 0.22 s while two audits ran.
+      // A 5-second heartbeat leaves room for a slow child start on a loaded machine, where a 0.2-second heartbeat can fire before the child exits.
       // A progress line printed at start, or a seconds/milliseconds mix-up, still breaks the empty-progress assertion below.
       heartbeatSeconds: 5,
       childSource: 'process.stdout.write("SHORT_SUCCESS\\n");',

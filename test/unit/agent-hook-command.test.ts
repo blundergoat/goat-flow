@@ -356,7 +356,7 @@ describe("Claude host failure policy", () => {
         policyIds.includes(hookId) ? "block" : undefined,
         hookId,
       );
-      // Replay never carries the host-only field, so `hooks verify` spawns the same argv as before.
+      // Replay never carries the host-only field, so `hooks verify` spawns only the registered command and argv.
       assert.deepEqual(
         agentHookSpawnDescriptor(descriptor, "linux"),
         {

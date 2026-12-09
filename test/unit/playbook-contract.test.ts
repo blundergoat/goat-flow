@@ -1,9 +1,10 @@
 /**
- * Exercises the standalone-playbook contract exposed through `goat-flow audit`.
+ * Exercises the standalone-playbook contract exposed through `goat-flow audit`, plus the shipped playbook text and browser-tool installers.
  *
  * - Use these fixtures when authors change playbook shape or registration rules.
  * - Negative cases prove users receive a precise failure before malformed guidance reaches an installed project.
- * - The healthy case protects existing packs.
+ * - The healthy case proves the audit check reports nothing when every registered playbook is compliant.
+ * - The last suite runs every bash block in the source playbooks through both policy hooks, so an agent pasting one is not refused.
  */
 import { describe, it } from "node:test";
 import {
@@ -1006,7 +1007,7 @@ describe("playbook shell blocks under the shipped policy hooks", () => {
   /**
    * Fixture purpose: an agent pastes each documented bash block as one command, so both policy hooks must accept it.
    *
-   * The GIF playbook's 65-line recorder heredoc exceeded the 50-segment inspection limit, so agents following it were refused.
+   * A long heredoc can exceed the hooks' 50-segment inspection limit, and the hooks then refuse the whole command.
    * Filesystem/process side effects: creates and removes a temporary home and Git repository; the hooks classify without running anything.
    */
   it("lets both policy hooks accept every bash block in a shipped playbook", async () => {

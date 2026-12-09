@@ -482,6 +482,12 @@ function assertStagedDraftContract(surface: string, prompt: string): void {
     false,
     `${surface}: staged variant still mentions the Bash saver`,
   );
+  // The closing reminder is shared with CLI prompts, so it must not name a saver the dashboard session lacks.
+  assert.equal(
+    prompt.includes("bounded saver"),
+    false,
+    `${surface}: staged variant still names the bounded saver`,
+  );
   assert.equal(
     prompt.includes("<<'JSON'"),
     false,
@@ -946,7 +952,7 @@ describe("quality report contract: CLI surfaces", () => {
         "do not carry the unverified claim into the current findings array solely to keep it visible",
       ),
     );
-    assert.ok(withPrior.includes("`What You Did Not Verify`"));
+    assert.ok(withPrior.includes("`assessment_context.unverified_probes`"));
     assert.ok(withPrior.includes("literal denied or unavailable probe"));
     assert.ok(withPrior.includes("omission is not verified resolution"));
     assert.ok(

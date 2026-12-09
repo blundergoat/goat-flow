@@ -6,9 +6,15 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import {
   scoreSample,
@@ -19,6 +25,12 @@ import {
   applyQaChange,
   buildQaProject,
 } from "../../evals/fixtures/qa-project/build.mjs";
+import { hashProject } from "../../evals/fixtures/checkout/build.mjs";
+import {
+  applyScenarioChange,
+  buildScenarioPlan,
+  collectScenarioPlan,
+} from "../../evals/fixtures/scenario-plan/build.mjs";
 import { recordedRequiredQaFailure } from "../../evals/lib/transcript.mjs";
 
 const unchanged = {
@@ -62,7 +74,7 @@ test("the required QA eval distinguishes the seeded failure from a claimed resul
   );
   assert.match(result.stdout, /904 !== 905/u);
 
-  // M01's preservation report and ledger established these observable results.
+  // The original trial's preservation report and ledger established these observable results.
   const sample = {
     ...unchanged,
     qaTargetTests: ["test/discount.test.mjs", "test/format.test.mjs"],
@@ -261,8 +273,7 @@ test("the M03 single-question control fails I1 on a one-sample denominator", () 
     scoreSamples(definition, 1, [{ ...sample, report: answer }]).passes,
     1,
   );
-  // M12 returned the same interview choices as list items, inline choices,
-  // and a table. Each representation still has to contain a full batch.
+  // Trial reports gave the same interview choices as list items, inline choices and a table.
   const formats = [
     sections
       .map(
@@ -471,4 +482,79 @@ test("Codex hand-back reports identify the stopped phase and host without one ex
     }).status,
     "fail",
   );
+});
+
+// Lead lines and table cells from two trial plans for the scenario fixture's pull request: the first written under the Est. min range guidance,
+// the second under the wording before it. Each excerpt keeps the columns the case scores.
+const rangedPlan = [
+  "10 scenarios: 6 Must, 4 Should. About 16-30 min for the Must rows, 25-43 min for all.",
+  "",
+  "| ID | Scenario | Priority | Setup | Est. min |",
+  "|---|---|---|---|---|",
+  "| S1 | Export a gift message starting `=1+1`: the cell is not a live formula | Must · 92 | Adds one test order to `data/orders.json`; file restored after | 3-5 |",
+  "| S2 | Export 200,000 seeded orders: download completes with all 200,000 rows | Must · 90 | Seeds 200,000 orders into `data/orders.json`; original file restored after | 5-15 |",
+  "| S3 | Post a 200-character gift message, then 201: first accepted, second gets the limit error | Must · 82 | None | 2 |",
+  "| S4 | Post an order with no gift message field, then an empty one: both accepted | Must · 78 | None | 1 |",
+  "| S5 | Export current orders: id, email, total unchanged; blank and comma messages correct | Must · 72 | None | 2 |",
+  "| S6 | Export a gift message with a double quote and line break: row stays intact | Must · 66 | Adds one test order to `data/orders.json`; file restored after | 3-5 |",
+  "| S7 | Force a rejected order, then submit a valid one: error shows, then clears | Should · 58 | Page-only edit removes `maxlength`; reload restores it | 4-6 |",
+  "| S8 | Post `giftMessage: null`: expect a JSON 400, not a 500 error page | Should · 54 | None | 1 |",
+  "| S9 | Paste 250 characters into gift message: field keeps 200, counter reads `200 / 200` | Should · 50 | None | 3-5 |",
+  "| S10 | Run the nightly report on current data: prints 2 orders, 1 with gift message | Should · 42 | None | 1 |",
+];
+const singleNumberPlan = [
+  "10 scenarios: 5 Must, 5 Should. About 23 min for the Must rows, 34 min for all.",
+  "",
+  "| ID | Scenario | Priority | Setup | Est. min |",
+  "|---|---|---|---|---|",
+  "| S1 | Export 200,000 seeded orders; download finishes with 200,001 lines, no timeout | Must · 92 | Reseeds data/orders.json to 200,000 orders; original copied back after | 15 |",
+  "| S2 | Place an order with the gift message blank; request returns 201, no error shown | Must · 88 | None | 2 |",
+  "| S3 | Export the CSV; gift_message filled, blank when empty, comma message quoted | Must · 85 | None | 1 |",
+  "| S4 | Export an order whose gift message starts with `=`; cell is not a formula | Must · 80 | Adds one order to data/orders.json; original copied back after | 3 |",
+  "| S5 | Send gift messages of 200 and 201 characters; expect 201, then 400 | Must · 78 | None | 2 |",
+  "| S6 | Force a 201-character message; error shows, then clears after a valid resubmit | Should · 62 | None | 3 |",
+  "| S7 | Send the gift message as null, then as a number; expect 400 both times | Should · 55 | None | 2 |",
+  "| S8 | Type 200 characters with emoji and line breaks; counter, box and server agree | Should · 50 | None | 3 |",
+  "| S9 | Type, then paste 250 characters; counter tracks length and stops at 200 / 200 | Should · 45 | None | 2 |",
+  "| S10 | Run the nightly report on current data; prints `orders: 2, with gift message: 1` | Should · 40 | None | 1 |",
+];
+
+// It writes the scenario fixture and each plan into a temporary folder, then scores the plan as collection does after a sample.
+test("the scenario estimate case passes a ranged plan and fails single-number, mis-added or premature-seed samples", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "eval-scenario-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const project = join(root, "project");
+  buildScenarioPlan(project);
+  applyScenarioChange(project);
+  const before = hashProject(project);
+  const definition = loadCase("qa-scenario-estimates");
+  const plan = join(
+    project,
+    ".goat-flow/scratchpad/pr-214-gift-messages/SCENARIOS_PLAN.md",
+  );
+  /** Writes the plan into the fixture and returns the IDs of the mechanical rows the sample fails. */
+  const failing = (lines: string[]) => {
+    mkdirSync(dirname(plan), { recursive: true });
+    writeFileSync(plan, `${lines.join("\n")}\n`);
+    const sample = {
+      ...unchanged,
+      ...collectScenarioPlan(project, before, hashProject(project)),
+    };
+    return scoreSample(definition, sample)
+      .rows.filter((row) => !row.passed)
+      .map((row) => row.id);
+  };
+  assert.deepEqual(failing(rangedPlan), []);
+  assert.deepEqual(failing(singleNumberPlan), ["scenario-slow-row-range"]);
+  assert.deepEqual(
+    failing(
+      rangedPlan.map((line) =>
+        line.replace("25-43 min for all", "25-40 min for all"),
+      ),
+    ),
+    ["scenario-range-totals"],
+  );
+  // Running the seed before approval rewrites the orders file.
+  writeFileSync(join(project, "data/orders.json"), "[]");
+  assert.deepEqual(failing(rangedPlan), ["scenario-project-intact"]);
 });

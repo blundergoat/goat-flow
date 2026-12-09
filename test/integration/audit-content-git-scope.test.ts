@@ -73,6 +73,7 @@ it("scans visible Markdown at a work-tree root and preserves ordinary walks for 
       "export const currentSymbol = true;",
     );
   // Keeping an outer index entry under nested/ makes Git list other files inside the nested checkout too.
+  // The root audit must still leave out every file inside that nested checkout.
   git(
     "add",
     "--",

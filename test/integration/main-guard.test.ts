@@ -16,11 +16,10 @@ const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 const REAL_CLI = join(PROJECT_ROOT, "dist", "cli", "cli.js");
 
 /**
- * Create a symlink at `link` -> `target`, or skip the surrounding test if the
- * host blocks unprivileged symlinks (Windows without Developer Mode). The
- * production code path being tested still works on Windows; only the test
- * fixture is unreachable. Throws only for unexpected symlink failures.
+ * Create a symlink at `link` -> `target`, or skip the surrounding test when the host blocks unprivileged symlinks.
+ * That happens on Windows without Developer Mode; the production code path still works there, only this test fixture is unreachable.
  *
+ * @returns true when the link exists; false after the test was skipped, so the caller must return before its assertions
  * @throws the symlink error for anything but EPERM, which skips the test
  */
 function symlinkOrSkip(

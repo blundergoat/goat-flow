@@ -19,7 +19,12 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, extname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { hookInvocation, hookTreeRoot } from "../helpers/hook-entrypoint.js";
+import {
+  copyHookTree,
+  hookInvocation,
+  hookTreeRoot,
+  selectedHookPath,
+} from "../helpers/hook-entrypoint.js";
 import { pathToFileURL } from "node:url";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
@@ -132,11 +137,9 @@ function nodeAnalyzerSource(program: string): string {
 }
 
 /**
- * Write a Node analyzer plus an executable Node shim at the declared binary path.
- * Programs live outside analyzed projects, so installing a mock creates no source edits.
- * Native fixtures use Node with its absolute program path; restricted proof
- * never admits the shim. Payload logic and timeouts live entirely in Node.
- * It writes both files and creates the binary's folder.
+ * Write a Node analyzer program and an executable Node shim at the declared binary path; payload logic and timeouts live entirely in Node.
+ * It writes both files and creates the binary's folder; the program lives outside analyzed projects, so a mock creates no source edits.
+ * Native fixtures use Node with the program's absolute path; restricted proof never admits the shim.
  */
 function writeNodeAnalyzer(binary: string, program: string): void {
   mkdirSync(dirname(binary), { recursive: true });
@@ -155,6 +158,8 @@ function writeNodeAnalyzer(binary: string, program: string): void {
 /**
  * Resolve a declared analyzer for native Node fixtures without its POSIX adapter.
  *
+ * @param binary - binary path a mock writer declared for this fixture
+ * @returns launch for this process's Node with the analyzer program as its only argument
  * @throws {Error} when the analyzer was not declared for this fixture
  */
 export function fixtureAnalyzerInvocation(binary: string) {
@@ -694,18 +699,18 @@ export const V2_OUTCOME_CASES: V2OutcomeCase[] = [
   },
 ];
 
-/** Finding response used when provider feedback must show one changed-file warning. */
+/** Finding response for provider feedback: a file-scope warning and a line-3 advisory in src/sample.ts, with nothing suppressed. */
 export const FINDING_GRUFF_CONTRACT_ENVELOPE =
   '{"contractVersion":"gruff.hook.v1","findings":[{"ruleId":"size.file-length","pillar":"size","severity":"warning","scope":"file","file":"src/sample.ts","line":1,"message":"file too long","remediation":"split it"},{"ruleId":"naming.short","pillar":"naming","severity":"advisory","scope":"line","file":"src/sample.ts","line":3,"message":"too short"}],"suppressed":{"count":0},"ignored":{"paths":[]},"config":{"schemaOk":true,"error":null}}';
 
 /**
- * Writes a contract-aware mock that advertises gruff.hook.v1 from
- * `hook --capabilities` and emits a gruff.hook.v1 envelope from `hook --format
- * json`. Logs the analysis argv to gruff-hook-args.log.
+ * Writes a contract-aware mock whose `hook --capabilities` probe prints the given advertisement, gruff.hook.v1 by default.
+ * Every other `hook` call prints the given envelope, if any, after the configured delay and stderr; any other command exits 2.
+ * Logs each probe to gruff-capabilities.log and each analysis argv to gruff-hook-args.log.
  *
  * @param root - temp project root the shim is installed under
  * @param envelope - hook JSON the mock emits from `hook --format json`
- * @param behavior - optional exit, stderr, delay and capability controls; omitted values model a clean v1 exchange
+ * @param behavior - optional exit, stderr, delay, probe and binary-name controls; omitted values model a clean v1 exchange from gruff-ts
  * @returns absolute path to the created node_modules/.bin directory
  */
 export function writeContractGruffBinary(
@@ -767,4 +772,86 @@ export function readInvocations(root: string): string[] {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
+}
+
+/**
+ * Spawns the real provider launcher with finite input and private output captures.
+ * Writes and removes temporary files around the Node and Bash child processes.
+ *
+ * @param payload - exact provider JSON, including intentionally malformed fixture shapes
+ * @param responseMode - provider adaptation contract passed to the launcher
+ * @returns unchanged process metadata plus captured provider feedback
+ */
+export function runProviderLauncher(payload: string, responseMode: string) {
+  const captureDirectory = mkdtempSync(join(tmpdir(), "goat-gruff-launcher-"));
+  copyHookTree(join(captureDirectory, "workflow/hooks"));
+  copyHookTree(join(captureDirectory, ".goat-flow/hooks"), "installed");
+  const selectedRunner = selectedHookPath(
+    join(captureDirectory, "workflow/hooks/run-with-bash.mjs"),
+  );
+  const selectedScript = selectedHookPath(
+    join(captureDirectory, "workflow/hooks/gruff-code-quality.sh"),
+  );
+  const payloadPath = join(captureDirectory, "stdin");
+  const stdoutPath = join(captureDirectory, "stdout");
+  const stderrPath = join(captureDirectory, "stderr");
+  const descriptors: number[] = [];
+  try {
+    writeFileSync(payloadPath, payload, { flag: "wx", mode: 0o600 });
+    // Nested Bash readers need EOF; Node-owned input pipes can leave them waiting.
+    descriptors.push(openSync(payloadPath, "r"));
+    for (const path of [stdoutPath, stderrPath]) {
+      descriptors.push(openSync(path, "wx", 0o600));
+    }
+    const result = spawnSync(
+      process.execPath,
+      [selectedRunner, selectedScript, responseMode],
+      {
+        cwd: captureDirectory,
+        encoding: "utf8",
+        stdio: descriptors,
+      },
+    );
+    return {
+      ...result,
+      stdout: readFileSync(stdoutPath, "utf8"),
+      stderr: readFileSync(stderrPath, "utf8"),
+    };
+  } finally {
+    for (const descriptor of descriptors) closeSync(descriptor);
+    rmSync(captureDirectory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Writes one analysable package: a Gruff config, a clean contract analyzer and one source file.
+ * It creates files under the given directory only.
+ *
+ * @param packageRoot - package directory to create; its analyzer logs argv beside the config
+ * @returns nothing; the package's files exist once this returns
+ */
+export function writeAnalysablePackage(packageRoot: string): void {
+  writeContractGruffBinary(packageRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE);
+  writeFileSync(join(packageRoot, ".gruff-ts.yaml"), "rules: {}\n");
+  mkdirSync(join(packageRoot, "src"), { recursive: true });
+  writeFileSync(join(packageRoot, "src", "sample.ts"), "a\nb\nc\n");
+}
+
+/**
+ * Saves a nested install's Gruff settings the way a consumer's `.goat-flow/config.yaml` holds them.
+ * It writes one config file under the given install root.
+ *
+ * @param installRoot - nested project that owns the edited files
+ * @param gruffSettings - YAML lines nested under `hooks.gruff-code-quality`
+ * @returns nothing; the install's `.goat-flow/config.yaml` holds the settings once this returns
+ */
+export function writeOwnerGruffConfig(
+  installRoot: string,
+  gruffSettings: string[],
+): void {
+  mkdirSync(join(installRoot, ".goat-flow"), { recursive: true });
+  writeFileSync(
+    join(installRoot, ".goat-flow", "config.yaml"),
+    ["hooks:", "  gruff-code-quality:", ...gruffSettings, ""].join("\n"),
+  );
 }

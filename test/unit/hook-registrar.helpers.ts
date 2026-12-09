@@ -344,6 +344,7 @@ function assertHookUnavailableResponse(
   hookSpec: HookSpec,
   installedCommand: string,
 ): void {
+  // Timing advice never blocks a tool call, so a launcher that cannot start exits 0.
   if (hookSpec.id === "milestone-timing") {
     assert.match(
       installedCommand,

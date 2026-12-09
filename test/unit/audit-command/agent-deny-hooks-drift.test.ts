@@ -259,7 +259,7 @@ function withGitRegistration(
   return JSON.stringify(config);
 }
 
-/** Read canonical deny-dangerous templates used for drift comparisons. */
+/** Read the canonical deny-dangerous and deny-git-mutations templates, with their shared policy files, for drift comparisons. */
 function guardrailTemplates() {
   return {
     git: readFileSync(

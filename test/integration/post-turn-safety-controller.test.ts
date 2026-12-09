@@ -158,8 +158,7 @@ console.log(JSON.stringify({
         controllerRoot,
         'process.stdout.write("x".repeat(70000));',
       );
-      // Launch only this disposable controller; its children and retry state remain inside the fixture tree.
-      // It spawns the controller through Node.
+      // Each call spawns only this disposable controller through the Node launcher; its children and retry state remain inside the fixture tree.
       const launchController = (turnId: string) =>
         spawnSync(
           process.execPath,

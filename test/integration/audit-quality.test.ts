@@ -31,9 +31,9 @@ import {
 } from "../fixtures/projects/index.js";
 
 // ---------------------------------------------------------------------------
-// Cached repo audits - this file runs 4 audits against the goat-flow repo
-// itself (1× build-only, 3× harness). Each audit is ~6–12s; lazy-caching by
-// (agent, harness) key prevents repeats. Tests must treat reports as read-only.
+// Cached repo audits - getRepoAudit audits the goat-flow repo itself, which takes ~6–12s per audit.
+// Lazy-caching by (agent, harness) key prevents repeats.
+// Tests must treat reports as read-only.
 // ---------------------------------------------------------------------------
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 const cachedRepoAudits = new Map<string, AuditReport>();
@@ -738,7 +738,7 @@ describe("harness scoring honesty", () => {
       makeCtx({ facts: { ...makeCtx().facts, shared } }),
     );
 
-    // Fixing one cause and rerunning to find the next cost every port an extra audit round.
+    // Both causes must appear in one run; otherwise a project owner fixes one, reruns the audit, and only then sees the other.
     assert.equal(result.status, "fail");
     const findings = result.findings.join("\n");
     assert.match(findings, /1 stale file reference/u);

@@ -638,6 +638,7 @@ describe("hook reply diagnostics", () => {
     isStderrTruncated: true,
   };
 
+  // Exact counts and complete coverage explain no missing output, and an advisory keeps its findings when stderr is shortened.
   for (const [label, outcome, streams] of [
     ["exact advisory", "advisory", { output: exactOutput }],
     ["exact block", "block", { output: exactOutput }],
@@ -669,6 +670,7 @@ describe("hook reply diagnostics", () => {
     });
   }
 
+  // Inexact counts, a failure stage, partial coverage, or shortened stderr outside a pass or advisory each add a status line to the reply.
   for (const [label, outcome, streams, expected] of [
     [
       "inexact byte counts",

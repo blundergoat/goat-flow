@@ -1,7 +1,8 @@
 /**
  * Exercises cleanup of the renamed writing playbooks against disposable project files.
+ * It also covers the install report of project files that still call removed goat-flow paths.
  *
- * Writer cases use disposable files, and public install proves that cleanup keeps legacy baseline rows.
+ * Public install removes an unedited recorded copy with its baseline row, and keeps an edited copy and its row.
  * An edited copy is never deleted unless the user names it with --force-path.
  */
 import assert from "node:assert/strict";
@@ -28,7 +29,7 @@ const RENAMES = [
   ["writing-style.md", "writing-human-facing-prose.md"],
 ] as const;
 
-/** Writes a temporary old playbook or instruction file and creates its local parent. */
+/** Writes a file at a project-relative path in the temporary project, creating its parent folders. */
 function writeTarget(root: string, path: string, text: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), text);
@@ -117,7 +118,7 @@ function recordedPaths(root: string): string[] {
 }
 
 describe("renamed writing playbook cleanup", () => {
-  // Writes both unrecorded old copies and all distinct manifest instruction paths; nothing proves the copies unedited, so both stay named.
+  // Writes both old copies with no install record, plus AGENTS.md, CLAUDE.md and the Copilot instructions that name them.
   // An unrecorded copy must stay, because no hash proves it unedited.
   it("keeps unrecorded copies and reports stale instruction lines without editing them", () => {
     const root = makeTempProject();
@@ -232,7 +233,7 @@ describe("renamed writing playbook cleanup", () => {
     );
   });
 
-  // Injects one failing copy while executing the real block; no old copy may disappear before replacement completes.
+  // Injects one failing copy into the real Node installer run; no old copy may disappear before replacement completes.
   it("retains both old copies when a replacement copy fails", () => {
     const root = makeTempProject();
     for (const [oldName] of RENAMES)

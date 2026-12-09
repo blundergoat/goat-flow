@@ -5,7 +5,7 @@
  * - analyzer operational errors, and malformed or drifted JSON
  * - new or duplicated warnings, worsened size and process metadata, and stale accepted debt
  * - coverage loss
- * - a config that disables a rule, or drops one the analyzer leaves off by default
+ * - a config that disables a rule, drops a default-off rule, sets a display floor, selects a profile, lowers a rule's severity, or cannot be read
  *
  * The suite also pins the preflight Gruff Policy wiring and the dedicated Node 22 CI ratchet job, so neither gate can silently disappear.
  */

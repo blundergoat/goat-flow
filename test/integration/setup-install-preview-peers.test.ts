@@ -25,7 +25,7 @@ interface PreviewReport {
 /**
  * Drop every value that names the Git-mutation hook, so a provider config reads as an older release left it.
  *
- * @param jsonNode - parsed JSON node
+ * @param jsonNode - parsed `.codex/hooks.json` content, or a value nested inside it during the recursive walk
  * @returns a copy without the array entries whose JSON names `deny-git-mutations`; object keys stay
  */
 function withoutGitMutationHook(jsonNode: unknown): unknown {

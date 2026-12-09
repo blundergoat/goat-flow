@@ -1,5 +1,5 @@
 /**
- * Instruction audits must replace obsolete policy self-test probes without rewriting a consumer's guidance.
+ * Instruction audits must suggest replacements for obsolete policy self-test probes without rewriting a consumer's guidance.
  *
  * A project whose instructions, scripts or CI still call a retired hook file is warned with the replacement, and its files stay unchanged.
  * Run it after adding or retiring a hook entrypoint that instructions might still call.
@@ -177,6 +177,7 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
       isReadableDirectory: (path) => directories.has(path),
       listDir: (path) => directories.get(path) ?? [],
       readFile: (path) => files.get(path) ?? null,
+      // A project Bash hook matches `*.sh`, so that glob stays quiet; `*/*.sh` has no match outside the retired hooks and is reported.
       glob: (pattern) =>
         pattern === ".goat-flow/hooks/*.sh"
           ? [".goat-flow/hooks/local-lint.sh"]

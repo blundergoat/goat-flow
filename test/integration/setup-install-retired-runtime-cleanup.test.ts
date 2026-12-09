@@ -77,8 +77,9 @@ function released(path: string): Buffer {
 }
 
 /**
- * Create a project holding the 1.18.0 Bash guard files and an install-state record in the v2 schema that vouches for their hashes, and return the
- * expected hashes read back.
+ * Create a project holding the 1.18.0 Bash guard files and an install-state record in the v2 schema that vouches for their hashes.
+ *
+ * @returns the project path and the expected hashes read back from that record
  */
 function fixture() {
   const project = makeTempProject();
@@ -382,7 +383,7 @@ function projectFileHashes(project: string): Map<string, string> {
   return hashes;
 }
 
-/** Read every file below one state folder, keyed by its path inside that folder. */
+/** Read every file directly inside one state folder, keyed by file name. */
 function stateFolderBytes(
   project: string,
   folder: string,
@@ -772,7 +773,7 @@ describe("retired files recorded by an older release", () => {
     assert.equal(readFileSync(target, "utf8"), "# Local style\n");
   });
 
-  // Writes a v1-record project and spawns setup and two installs; the preview, output and saved state show delete, keep and forced delete.
+  // Writes a v1-record project, then spawns setup and five installer runs; preview, output and saved state show delete, keep and forced delete.
   it("removes unedited files on the first upgrade and an edited one only when --force-path names it", () => {
     const project = olderRecordsProject();
     const actions = new Map(

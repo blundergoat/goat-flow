@@ -28,8 +28,8 @@ function allowRow(policy: string, membership = ["smoke", "full"]) {
 }
 
 /**
- * Run one policy's full self-test against a copy of the shipped hooks whose corpus is replaced by the given one; the copy writes to a temporary
- * folder that is always removed.
+ * Run one policy's full self-test against a copy of the shipped hooks whose shared corpus file is replaced by the given one.
+ * It writes the copy into a temporary folder that is always removed.
  */
 function selfTest(policy: string, corpus: unknown) {
   const root = mkdtempSync(join(tmpdir(), "goat-corpus-integrity-"));

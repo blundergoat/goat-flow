@@ -3,6 +3,8 @@
  * TOML, deciding when a permission profile counts as secret-file coverage
  * (broad env/credentials denies, exact/subtree denies, active vs inactive
  * profiles), and failing agent-settings on codex_hooks or hooks-not-enabled.
+ *
+ * Also covers the plaintext credential-store denies that the Claude and Codex settings audits both require.
  */
 import {
   BUILD_CHECKS,

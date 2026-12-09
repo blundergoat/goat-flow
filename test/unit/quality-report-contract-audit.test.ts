@@ -1,13 +1,15 @@
 /**
- * Audit evidence inside generated quality prompts: the effective-hook chain and the project root a mode grounds its commands in.
+ * Audit evidence inside generated quality prompts: the effective-hook chain, audit limits and failures, and the cache-miss note.
+ * Each mode's audit, stats, Git and snapshot commands must name the project that mode owns.
  *
- * Split from `quality-report-contract.test.ts`, which sits exactly on the repository's 1000-substantive-line file budget and cannot take another
- * case. This file owns the audit-evidence slice so both files stay inside that budget.
+ * Audit-evidence cases go here so this file and `quality-report-contract.test.ts` both stay inside the 1000-substantive-line file budget.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import { composeQuality } from "../../src/cli/prompt/compose-quality.js";
+import type { LearningLoopEntryFact } from "../../src/cli/types.js";
+import { makeSharedFacts } from "../fixtures/projects/index.js";
 import {
   renderDegradedNote,
   type QualityInput,
@@ -342,6 +344,42 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
   };
 }
 
+/**
+ * Build one active footgun whose words overlap the fixture's unregistered deny-dangerous hook.
+ *
+ * @param title - footgun heading the prompt shows when the entry is selected
+ * @param excerpt - entry body whose words decide whether the audit's hook signals match it
+ * @param order - position in the learning loop, used to keep ties deterministic
+ * @returns a learning-loop fact that a bounded quality prompt may select
+ */
+function makeHookFootgunFact(
+  title: string,
+  excerpt: string,
+  order: number,
+): LearningLoopEntryFact {
+  return {
+    sourcePath: `.goat-flow/learning-loop/footguns/hooks-${order}.md`,
+    kind: "footgun",
+    title,
+    heading: `## Footgun: ${title}`,
+    status: "active",
+    created: "2026-05-01",
+    updated: null,
+    resolved: null,
+    hasDecisionChangedGuidance: true,
+    triggerPhase: null,
+    caughtAt: null,
+    incidentCount: null,
+    latestOccurrence: null,
+    excerpt,
+    staleRefs: [],
+    invalidLineRefs: [],
+    hasValidAnchor: true,
+    bucketSizeBytes: 1_000,
+    order,
+  };
+}
+
 describe("quality report contract: audit evidence", () => {
   it("treats a routed original as a valid outcome of setup", () => {
     const { prompt } = composeQuality(makeInput("agent-setup"));
@@ -377,6 +415,42 @@ describe("quality report contract: audit evidence", () => {
       "DANGER",
     );
     assertDisclosesIneffectiveHook("harness", auditReport, "FAIL", "DANGER");
+  });
+
+  // A required hook that is not effective is the target's concrete problem, so its incidents must rank ahead of unrelated history.
+  it("targets learnings from a required hook surface that is not effective", () => {
+    const sharedFacts = makeSharedFacts();
+    const matchingTitle = "Sync left the deny hook unregistered";
+    const unrelatedTitle = "Dashboard terminal prompts can be dropped";
+    sharedFacts.learningLoopEntries = [
+      makeHookFootgunFact(unrelatedTitle, "Browser attachment races.", 1),
+      makeHookFootgunFact(
+        matchingTitle,
+        "deny-dangerous was not registered for claude after sync.",
+        2,
+      ),
+    ];
+    const prompt = composeQuality({
+      ...makeInput("harness"),
+      auditReport: makePassingAuditWithHookGap("warning"),
+      sharedFacts,
+    }).prompt;
+
+    assert.ok(prompt.indexOf(matchingTitle) < prompt.indexOf(unrelatedTitle));
+    assert.match(prompt, /task_matches="1" task_zero_hit="false"/u);
+    assert.match(prompt, /task match: deny, dangerous, claude, registered/u);
+
+    // A fully effective chain names no problem, so selection keeps its original ranking.
+    const effectiveAudit = makePassingAuditWithHookGap("warning");
+    const effectiveHook = effectiveAudit.hookCoverage.hooks[0];
+    assert.ok(effectiveHook);
+    effectiveHook.agents.claude = makeHookAgentState("effective");
+    const effectivePrompt = composeQuality({
+      ...makeInput("harness"),
+      auditReport: effectiveAudit,
+      sharedFacts,
+    }).prompt;
+    assert.doesNotMatch(effectivePrompt, /task match:/u);
   });
 
   // A newer project's hooks are not judged by an older CLI, so the assessor must see why instead of a zero-count warning.

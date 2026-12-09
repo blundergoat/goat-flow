@@ -173,6 +173,11 @@ it("returns no peer reports for empty history", (t) => {
 // It writes a saved Codex report with a changed finding and runs the real CLI prompt command, to check the peer claim reaches the output.
 it("passes saved peer claims through the CLI prompt entrypoint", async (t) => {
   const root = project(t);
+  // Skills mode assesses only the goat-flow checkout, so the fixture carries the framework's package name like its framework-self report.
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "@blundergoat/goat-flow" }),
+  );
   const report = makeCurrentQualityReport(root, "CLI_PEER_DETAIL_OMITTED");
   report.agent = "codex";
   report.findings[0]!.severity = "MAJOR";

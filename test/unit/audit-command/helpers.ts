@@ -67,7 +67,7 @@ export const CODEX_WORKSPACE_ROOT_ENTRIES = [
 /**
  * Render a Codex workspace-roots table for settings fixtures.
  *
- * @param entries - deny entries to include; the default is the full canonical set a healthy install carries
+ * @param entries - deny entries to include; the default satisfies the secret-coverage audit but is not the shipped template's deny list
  * @returns the inline TOML table as it appears in a Codex config
  */
 export function codexWorkspaceRootsTable(
@@ -613,7 +613,7 @@ export function makeReportWithDetails(
 }
 
 // ---------------------------------------------------------------------------
-// Test 1: audit passes on a well-configured project (this repo)
+// Re-exports: audit-command test files import shared test and source helpers from this module
 // ---------------------------------------------------------------------------
 
 export {

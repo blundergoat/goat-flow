@@ -276,8 +276,8 @@ test("native CLI recovers Codex startup faults even when its provider adapter is
   assert.match(warning.systemMessage, /bounded-reentry-ended.*coverage none/u);
 });
 
-// It writes a Codex Stop input with surrounding whitespace and an emoji session ID, which must reach recovery byte for byte with the provider
-// identity kept.
+// It writes a Codex Stop input with surrounding whitespace and an emoji session ID, which the scanner must receive byte for byte.
+// Caller values naming another recovery owner or provider are replaced, so the launcher keeps recovery and the Codex identity.
 test("native CLI delegates recovery only after preserving a valid Codex input and provider identity", (t) => {
   const { root, hooks } = fixture(t);
   const input =

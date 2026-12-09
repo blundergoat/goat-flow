@@ -3,7 +3,8 @@
  *
  * - Removed or renamed managed playbooks are counted, and tracked deletions come with a reminder to stage them.
  * - Each fresh install recommends one all-groups `hooks verify` command that passes and reports each optional group it skipped.
- * - Local edits and disabled hooks exercise actual writes; the summary names diverged hooks, replaced content and removed registrations.
+ * - Local edits and disabled hooks exercise actual writes; the summary names replaced content and removed registrations.
+ * - Runtime verification names a locally edited hook as diverged.
  * - Child-only Node filesystem failures reproduce an incomplete apply without changing production code; no verified completion is printed.
  */
 import assert from "node:assert/strict";
@@ -80,7 +81,7 @@ const DEFAULT_VERIFICATION = {
 
 let codexFixturePath: string | undefined;
 
-/** Budget one verify command from its maximum configured PowerShell probe count. */
+/** Budget one verify command: a fixed minute, plus the Windows PowerShell replay budget per required scenario for Codex and Copilot. */
 function hookVerificationTimeoutMs(
   agent: string,
   scenario: HookVerificationScenario | "all",
@@ -187,8 +188,7 @@ function recommendedScenarios(output: string): string[] {
 }
 
 /**
- * Write two renamed playbooks with an older release's install record, so the next install deletes both.
- * Writes both playbooks and a Codex per-agent record under root.
+ * Writes two renamed playbooks and an older release's Codex install record under root, so the next install deletes both.
  * Invariant: the recorded hashes match the written bytes, so install treats both copies as unedited.
  *
  * @param root - disposable project that receives the files and the record

@@ -154,14 +154,86 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
       const state = applyHookState("post-turn-safety", true, root);
       assert.equal(
         state.scanRoots?.issue,
-        "Git could not be run, so the post-turn scan root could not be checked.",
+        "Git could not run or check this folder, so the post-turn scan root could not be checked.",
       );
       assert.equal(
         state.agents.codex.repairSummary,
-        "Make Git runnable for this project, then check hook status again.",
+        "Run `git rev-parse --show-toplevel` in this project, fix the Git error it prints, then check hook status again.",
       );
       assert.equal(state.agents.codex.isRegistered, false);
       assert.equal(existsSync(join(root, ".codex", "hooks.json")), false);
+    });
+  });
+
+  // A Git error inside a real repository is not proof of a non-Git folder, so it must not ask for scan roots.
+  it("reports a failed Git check when a Git project's config is unreadable", () => {
+    withTempProject((root) => {
+      runGit(root, ["init", "-q"]);
+      mkdirSync(join(root, ".codex"));
+      writeFileSync(join(root, ".codex", "config.toml"), "");
+      writeFileSync(join(root, ".git", "config"), "[broken\n");
+
+      const state = applyHookState("post-turn-safety", true, root);
+      assert.equal(state.scanRoots?.status, "invalid");
+      assert.equal(
+        state.scanRoots?.issue,
+        "Git could not run or check this folder, so the post-turn scan root could not be checked.",
+      );
+      assert.equal(
+        state.agents.codex.repairSummary,
+        "Run `git rev-parse --show-toplevel` in this project, fix the Git error it prints, then check hook status again.",
+      );
+      assert.equal(state.agents.codex.isRegistered, false);
+    });
+    // A folder Git reports as outside any repository still gets the scan-roots repair.
+    withTempProject((root) => {
+      mkdirSync(join(root, ".codex"));
+      writeFileSync(join(root, ".codex", "config.toml"), "");
+      const state = applyHookState("post-turn-safety", true, root);
+      assert.equal(state.scanRoots?.status, "missing");
+      assert.equal(
+        state.agents.codex.repairSummary,
+        "Configure valid scan roots or disable this hook before registering it.",
+      );
+    });
+  });
+
+  // Fixture purpose: creates a child Git repository, corrupts its config and writes scan-roots config; the workspace root is not a Git
+  // project, so the repair must point at the scan root Git could not read.
+  it("names the configured scan root whose Git check failed", () => {
+    withTempProject((root) => {
+      const childRoot = join(root, "services", "api");
+      mkdirSync(childRoot, { recursive: true });
+      runGit(childRoot, ["init", "-q"]);
+      writeFileSync(join(childRoot, ".git", "config"), "[broken\n");
+      mkdirSync(join(root, ".codex"), { recursive: true });
+      mkdirSync(join(root, ".goat-flow"), { recursive: true });
+      writeFileSync(join(root, ".codex", "config.toml"), "");
+      writeFileSync(
+        join(root, ".goat-flow", "config.yaml"),
+        [
+          "hooks:",
+          "  post-turn-safety:",
+          "    enabled: true",
+          "    scan-roots:",
+          "      - services/api",
+          "",
+        ].join("\n"),
+      );
+
+      const state = applyHookState("post-turn-safety", true, root);
+
+      assert.deepEqual(state.scanRoots, {
+        status: "invalid",
+        roots: ["services/api"],
+        issue:
+          "Git could not run or check the configured scan root: services/api",
+      });
+      assert.equal(
+        state.agents.codex.repairSummary,
+        "Run `git rev-parse --show-toplevel` in that scan root, fix the Git error it prints, then check hook status again.",
+      );
+      assert.equal(state.agents.codex.isRegistered, false);
     });
   });
 

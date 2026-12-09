@@ -913,7 +913,8 @@ describe("plans check: active cap input and project authority", () => {
   });
 
   /**
-   * Writes symlinked operands readable without authority over the apparent project's config; EPERM skips, and any other error throws.
+   * Writes symlinked plan operands to prove when a project's config applies to the selected plan directory.
+   * The config applies only when the plans root sits physically inside the project and the selected directory physically inside that root.
    *
    * @throws the symlink error for anything but EPERM, which skips the test
    */

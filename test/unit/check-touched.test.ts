@@ -121,8 +121,8 @@ it("terminates owned tool descendants on overflow and timeout without stopping u
 });
 
 /**
- * Run one capture failure against a worker that starts a descendant, then check the descendant stopped and the control process did not.
- * It writes the worker's PID marker into the folder and spawns the worker through Node.
+ * Run one capture failure against a Node program that starts a worker, then check the worker stopped and the control process did not.
+ * The program spawns the worker, which writes its PID to a marker file in `root` so the check can find it.
  *
  * @param root - Temporary folder that holds the worker's PID marker.
  * @param kind - `overflow` passes the output limit; `timeout` passes the time limit.

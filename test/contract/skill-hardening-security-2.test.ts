@@ -153,6 +153,8 @@ describe("skill hardening contracts: security (2/2)", () => {
   });
 
   it("uses non-executing Git inspection and phase-aware persistence recovery", () => {
+    // The common-threats reference, the public skills guide and the dashboard preset must state these two Git rules alike.
+    // Backticks are optional because the preset states the same rules as plain text.
     const cleanGitEnvironment =
       /env -i GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 \/usr\/bin\/git.*The cleared environment omits `?HOME`? and `?XDG_CONFIG_HOME`?/u;
     const validatedCommonDirectory =

@@ -1,7 +1,8 @@
 /**
  * Checks the forecast bands and work-unit estimates that plan authors see before implementation.
  *
- * Most cases run the CLI on milestone files; calibration-eligibility and quantile cases call the summary and interpolation helpers directly.
+ * Most cases run the CLI on milestone files.
+ * Replay, calibration-eligibility and quantile cases call the summary and interpolation helpers directly.
  * Invalid flags and thin history must produce the same usage errors and report lines an author gets in the terminal.
  */
 import { describe, it } from "node:test";
@@ -55,7 +56,7 @@ describe("plans check: configured forecast bands", () => {
         raw,
       );
     }
-    // An override on another command must be rejected so users never mistake an ignored flag for a changed forecast.
+    // The flag on another command, or without its value, must fail as usage so users never mistake an ignored flag for a changed forecast.
     for (const args of [
       ["plans", "export", ".", "--band-quantiles", "20,80"],
       ["plans", "check", ".", "--band-quantiles"],
@@ -842,7 +843,7 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
     }
   });
 
-  // Writes four temporary milestones, runs the CLI feedback loop, then removes every fixture.
+  // Writes three samples measuring 3.33 min/unit and a milestone forecast at 2.5; the new rate is reported without demanding a reforecast.
   it("reports minutes per unit without requesting revisions when rates change", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-units-"));
     const futureMilestone = estimatedMilestoneBody(

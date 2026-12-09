@@ -21,7 +21,6 @@ describe("diagnostics command parsing", () => {
     });
   }
 
-  // One test per diagnostics readout, each parsed with the same path, agent and format flags.
   for (const subcommand of [
     // A maintainer can select the static context readout and a target in one predictable order.
     "context",

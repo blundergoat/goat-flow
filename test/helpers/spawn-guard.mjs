@@ -40,7 +40,7 @@ function propagate(environment = process.env) {
   };
 }
 
-// Missing candidates recover to null; only the first real path can reach the allowlist.
+// Resolve to the real path of the first existing candidate, or null when none exists; only that path can reach the allowlist.
 function resolveGuardExecutable(executable, environment, cwd) {
   const pathValue = Object.entries(environment).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? (process.platform === "win32" ? process.env.PATH ?? "" : "/usr/bin:/bin");
   const suffixes = process.platform === "win32" && !/\.[a-z]+$/iu.test(executable)

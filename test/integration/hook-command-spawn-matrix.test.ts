@@ -1036,7 +1036,6 @@ describe("retained policy registrations", () => {
     const root = createRegisteredHostileProject();
     const saved = registeredHandler(root, "PreToolUse");
     const config = join(root, ".goat-flow/config.yaml");
-    // Measure both saved choices so enabled enforcement and an explicit opt-out remain bounded.
     for (const enabled of [true, false]) {
       writeFileSync(config, `hooks: {deny-dangerous: {enabled: ${enabled}}}`);
       const label = `enabled=${enabled} `;

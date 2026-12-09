@@ -2,6 +2,7 @@
  * Proves an unpublished npm tarball contains a working Codex feedback launcher.
  *
  * The fixture runs real package bytes in disposable consumer projects so source-only success cannot hide a broken release.
+ * The same packed CLI also covers fresh install, upgrades from pinned earlier releases, timing opt-out and interrupted-install recovery.
  * Use before release; a separate live Codex canary owns provider delivery evidence.
  */
 import { after, describe, it } from "node:test";
@@ -71,7 +72,7 @@ after(() => {
  * Create one isolated package workspace and register it for test cleanup.
  * Use when npm pack or extraction must not leave release artifacts in the repository.
  *
- * @param workspaceName - non-empty UI label for the temp prefix; empty would obscure failures
+ * @param workspaceName - non-empty case label in the temp folder prefix; an empty label hides which test created a leftover folder
  * @returns Absolute disposable path; never empty after the operating system creates it.
  */
 function makeDisposablePackageWorkspace(workspaceName: string): string {
@@ -623,7 +624,7 @@ describe("packaged hook installation canary", () => {
       false,
     );
     assertInstalledCodexPolicy(freshProjectPath);
-    // Replay both decisions against the installed launcher to check what the consumer's shell receives.
+    // Run the installed policy script directly under the restricted environment, so the spawn journal below also covers policy runs.
     for (const [command, status] of [
       ["echo safe", 0],
       ["rm -rf /", 2],
@@ -897,7 +898,7 @@ require("node:module").syncBuiltinESMExports();
           );
         }, 15000);
         const poll = setInterval(() => {
-          // Wait for the installer to claim its first write before interrupting it.
+          // READY means the installer is paused at its second staging folder, holding its claims with one file already published.
           if (!readFileSync(join(output, "stdout"), "utf8").includes("READY\n"))
             return;
           clearInterval(poll);

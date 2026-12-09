@@ -1,8 +1,8 @@
 /**
- * Native input primitives keep provider command bytes intact before complete policy integration.
+ * Native input primitives read and split provider commands before any policy rule judges them.
  *
  * They cover assignments, separators, env wrappers and each provider's tool-call fields.
- * A command therefore reaches the policy exactly as the agent sent it.
+ * A wrong primitive lets a rule judge different text from what the shell would run, or miss a form it must refuse.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
