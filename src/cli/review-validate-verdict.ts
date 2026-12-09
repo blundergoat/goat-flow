@@ -474,7 +474,7 @@ export function validateDegradationFlags(
  *
  * @param integrity - declared flags and their explanation map; no flags requires an empty object
  * @param violations - errors to append for missing, extra, or incompatible explanations
- * @returns nothing; each missing explanation is added to `violations`
+ * @returns nothing; the first failed explanation check is added to `violations`
  */
 export function validateDegradationEvidence(
   integrity: IntegrityResult,

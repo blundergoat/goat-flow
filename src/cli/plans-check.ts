@@ -297,7 +297,7 @@ function collectForecastRangeErrors(record: PlanExportRecord): string[] {
  * Check that the optional `Forecast basis:` line agrees with the milestone's counted work items and the `Forecast range:` it derives.
  *
  * @param record - milestone with a basis or checklist rows that require one
- * @returns source-labelled errors; empty means the basis is absent or fully reconciled
+ * @returns source-labelled errors, including one when fixed proof minutes have no basis; empty means the basis is absent or fully reconciled
  */
 function collectForecastBasisErrors(record: PlanExportRecord): string[] {
   const forecastBasis = record.effort?.forecastBasis;
@@ -837,6 +837,7 @@ function collectMilestoneErrors(
         `${record.sourceFile}: strict mode requires an Effort estimate with a product/proof/other split`,
       );
     }
+    // Fixed proof minutes still need a Forecast basis when the milestone has no Effort line.
     return [...errors, ...collectForecastBasisErrors(record)];
   }
 
@@ -905,6 +906,7 @@ export function runPlansCheckReport(options: ParsedCLI): {
       redactPlanExportRecord,
     );
   } catch (error) {
+    // Input the plan loader rejects, such as an unreadable or empty plan folder, exits 2 with its message; any other failure propagates.
     if (isPlansExportInputError(error)) throw new CLIError(error.message, 2);
     throw error;
   }
@@ -919,7 +921,7 @@ export function runPlansCheckReport(options: ParsedCLI): {
     options.plansStrict,
   );
 
-  // Milestones with estimates become report rows; legacy ones contribute nothing.
+  // A measured Actual that does not reconcile with its receipt shows as a failed claim on its row and stays out of calibration.
   const invalidMeasured = new Set(
     records
       .filter(
@@ -929,6 +931,7 @@ export function runPlansCheckReport(options: ParsedCLI): {
       )
       .map((record) => record.sourceFile),
   );
+  // Milestones with estimates become report rows; legacy ones contribute nothing.
   const milestoneLines = records
     .map((record) =>
       renderMilestoneLine(record, invalidMeasured.has(record.sourceFile)),
@@ -1018,6 +1021,7 @@ function isWithinPlanRoot(root: string, selectedPath: string): boolean {
 
 /**
  * Find the project that owns the selected plan folder, so its `.goat-flow/config.yaml` can supply the configured cap and forecast percentiles.
+ * The same project's plans supply the measured history behind `advised rates:`.
  *
  * The folder must really sit under that project's `.goat-flow/plans/` once symlinks resolve; anything else returns null and defaults apply.
  * A path that cannot be resolved also returns null, and the plan loader then reports it as unreadable.
@@ -1049,9 +1053,11 @@ function canonicalPlanProjectRoot(planPath: string): string | null {
 
 /**
  * Select the owning project's usable measurements at the instant advice is requested.
+ *
  * @param projectRoot - verified owner of the selected plan, or null for an external path
  * @param cutoffEpoch - exclusive Unix timestamp in seconds
- * @returns the selected samples and the number eligible before applying the pool limit
+ * @returns the selected samples and the number eligible before applying the pool limit; null when there is no owning project
+ * @throws an unexpected milestone parser error from reading the project's plan history
  */
 export function projectRatePoolAt(
   projectRoot: string | null,

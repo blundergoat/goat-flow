@@ -49,7 +49,7 @@ export function emitManagedSetupDryRun(
   options: ParsedCLI,
   preview: ManagedSetupPreview,
 ): void {
-  // The v1 contract stays limited to human text and stable machine-readable JSON.
+  // The dry-run contract stays limited to human text and stable machine-readable JSON.
   if (options.format !== "text" && options.format !== "json") {
     throw new CLIError(
       "Managed setup preview supports --format text or --format json.",

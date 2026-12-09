@@ -122,7 +122,8 @@ export function readProjectTextFile(
 
 /**
  * Read bounded, unchanged project bytes before hashing or decoding evidence.
- * Reuses the text reader's containment and descriptor checks; throws on unsafe or changing files.
+ * readProjectTextFile decodes the bytes this returns, so text and byte callers get the same containment and descriptor checks.
+ *
  * @param projectRoot - selected project; a resolved directory alias is allowed
  * @param path - absolute or project-relative file inside the selected project
  * @param maxBytes - largest accepted file; defaults to the evidence ceiling

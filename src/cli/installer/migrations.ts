@@ -113,11 +113,13 @@ function migrateDirectory(
 }
 
 /**
- * Residual layouts can survive supported upgrades; omit obsolete config rewrites and unconditional pruning.
+ * Move files from older directory layouts into their current places; old layouts can survive supported upgrades, so every install runs this.
+ * A source directory is removed only once it is empty, and no config is rewritten here.
  *
  * @param project - Project root whose old directory layout is migrated.
  * @param report - Receives the migration messages.
  * @returns nothing; files from the old layout are in their current places once this returns, except those whose new place was taken
+ * @throws {Error} when a source or destination path is unsafe, or a link-then-unlink move fails; the source is preserved
  */
 export function migrateInstallerDirectories(
   project: string,

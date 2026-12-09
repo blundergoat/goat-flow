@@ -106,9 +106,9 @@ function assertCurrentQualityDraftDirectory(componentPath: string): void {
 }
 
 /**
- * Keep the POSIX staging leaf private; it throws when the mode stays group or world readable after the change.
+ * Keep the POSIX staging leaf private; it throws when any group or world permission bit survives the change.
  *
- * @throws {Error} when the directory stays group or world readable
+ * @throws {Error} when the directory keeps any group or world permission bit
  */
 function enforcePrivateQualityStagingDirectory(
   componentPath: string,

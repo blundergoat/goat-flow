@@ -563,7 +563,7 @@ function validateDraftLedgerEnvelope(
  *
  * @param input - Draft envelope text holding the report and its transient ledger.
  * @param projectRoot - Reviewed project root the report's anchors resolve against.
- * @returns the validation result for the report and ledger together
+ * @returns pass only when neither the report nor its transient ledger has a violation, with every violation and warning listed
  */
 export function validateReviewDraftEnvelope(
   input: string,

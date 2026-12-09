@@ -834,7 +834,7 @@ function setupAttributionGuidance(
  * @param facts - project facts used to derive installed state and prompt paths
  * @param agentId - agent whose setup instructions should be rendered
  * @param options - optional output scope and deny-mechanism evidence hint
- * @returns setup prompt text, or null when no setup action applies
+ * @returns setup prompt text for the detected install state; every current path returns text, never null
  */
 export function composeSetup(
   auditReport: AuditReport,

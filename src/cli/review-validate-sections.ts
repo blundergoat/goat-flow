@@ -96,7 +96,7 @@ export function validateFindingSections(
  * Count live finding-like bullets before selecting full or compact integrity.
  *
  * @param lines - the report split into lines; an empty report fails earlier than this
- * @returns how many list items look like findings, used to distinguish an empty section from a malformed one
+ * @returns how many list items look like findings; any nonzero count rules out the compact clean-review form
  */
 export function countFindingCandidates(lines: string[]): number {
   return FINDING_SECTIONS.flatMap((heading) => readSections(lines, heading))
@@ -136,7 +136,7 @@ export function validateUniqueFindingIds(
 /**
  * Integrity totals must reconcile with visible findings and the refutation ledger claim; each mismatch reports a violation.
  *
- * @param integrity - the parsed Review Integrity block; absent fields are reported individually rather than failing the whole block
+ * @param integrity - parsed Review Integrity claims; when Final dispositions is omitted, legacy inference may write finalDispositions
  *
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
@@ -864,7 +864,7 @@ function warnEmptyOptionalSections(
  * @param topFive - the Top 5 Risks section; absent means the author did not provide one
  * @param findingsHeadingLine - line the Findings heading sits on, so a shape warning points the author at the right place
  *
- * @param surfacedCount - how many findings the report actually surfaced, cross-checked against its own claims
+ * @param surfacedCount - active findings in Findings and Systemic Patterns; Top 5 Risks is expected only above five
  * @param warnings - shared advisory list; entries here inform the author without changing the pass/fail verdict
  */
 function warnTopFiveShape(

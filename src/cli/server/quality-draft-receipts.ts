@@ -110,7 +110,7 @@ function removeUnsafeReceiptEntry(resultPath: string): boolean {
  * Write one scrubbed private receipt with exclusive-create and link-count enforcement.
  * It throws when the destination is already taken or is not a plain single-link file, so a receipt can never overwrite another owner's outcome.
  *
- * @param stagingDir - private capture directory; empty causes the filesystem write to throw
+ * @param stagingDir - private capture directory; empty resolves the filesystem write against the process working directory
  * @param draftName - source draft identity; empty cannot satisfy the filename contract
  * @param body - bounded outcome shown to the agent; never contains raw draft text
  * @returns nothing; the receipt file exists once this returns

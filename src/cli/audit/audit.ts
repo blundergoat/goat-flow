@@ -3,6 +3,7 @@
  *
  * Setup and agent checks establish installation status; optional harness, drift, and content checks add their own results.
  * Single and batch entry points share the same report rules while keeping each agent's extracted facts separate.
+ * A project on a newer goat-flow release than this CLI gets only the config-version check; the other build checks are listed as skipped.
  */
 import type { AgentId, ProjectFacts, ReadonlyFS } from "../types.js";
 import { loadConfig } from "../config/index.js";
@@ -530,7 +531,7 @@ function skippedHookCoverage(ctx: AuditContext): AuditHookCoverageReport {
  *
  * @param ctx - audit context whose valid configuration names a newer release
  * @param projectPath - target root recorded in the report
- * @param options - audit switches; harness, drift and content requests are recorded but not run
+ * @param options - audit switches; the harness flag is echoed in the report, but harness, drift and content checks do not run
  * @returns a failing report whose only finding is the config-version mismatch, with every other check skipped
  */
 function newerTargetReport(

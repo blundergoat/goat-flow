@@ -503,7 +503,7 @@ function validateLearnReportDestination(
  * @param rendered - complete report body; one trailing newline is appended
  * @returns nothing; the report file exists once this returns
  * @throws {CLIError} when the destination is unsafe or changed between validation and writing
- * @throws {SafeFileWriteRejection} when the target or temporary path is outside the project; write errors are rethrown after cleanup
+ * @throws {SafeFileWriteRejection} when the target or temporary path escapes the report's own directory; write errors are rethrown after cleanup
  */
 export function writeLearnReport(
   projectRoot: string,
@@ -854,6 +854,7 @@ function assertBucketUnchanged(
  * Writes the prepared bucket through an adjacent temporary file so readers see complete old or new content.
  * On failure, it attempts temporary-file cleanup and throws; the final recheck rejects a concurrent editor save.
  *
+ * @throws {CLIError} when the final recheck cannot inspect the bucket or finds it changed, after attempting to remove the temporary file
  * @throws the original write or rename error, after attempting to remove the temporary file
  */
 function replaceBucketAtomically(

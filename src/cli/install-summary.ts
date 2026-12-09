@@ -198,7 +198,7 @@ function trackedRemovalLines(
 }
 
 /**
- * Prints the hook check a user runs after install, for example after `goat-flow install . --agent claude` finishes.
+ * Builds the closing lines for the hook check a user runs after install, for example after `goat-flow install . --agent claude` finishes.
  * One `--scenario all` command covers every hook, and a warning names any disabled policy hook that will make it fail.
  *
  * @param projectPath - installed project whose hook choices are read after apply

@@ -441,8 +441,8 @@ function validateClaimsRecoveryFlags(values: ParsedArgValues): void {
  * The branches stay separate because inspection must remain read-only while recovery requires two independent operator inputs.
  * Error behavior: throws CLIError with exit code 2 before marker access for misplaced, missing, malformed, or persistence-capable options.
  *
- * @throws {CLIError} when --target is missing or holds a terminal control character, the output or format is not allowed for claims, or a recovery
- *   flag is missing, malformed or given to inspect
+ * @throws {CLIError} when a claims-only flag is given to another command, --target is missing or holds a terminal control character, the output or
+ *   format is not allowed for claims, or a recovery flag is missing, malformed or given to inspect
  */
 function validateClaimsFlags(
   command: Command,
@@ -531,8 +531,7 @@ function validateDryRunFlag(command: Command, values: ParsedArgValues): void {
       2,
     );
   }
-  // Authority and migration flags change what apply would do, so a preview that
-  // rejected them could not answer the question the user is actually asking.
+  // Authority flags stay valid on a preview because they change what apply would do; --migrate-state-only is rejected separately.
 }
 
 /**
@@ -894,24 +893,7 @@ function validateLearnFlags(command: Command, values: ParsedArgValues): void {
   validateLearnEvidenceKindFlag(entryType, values);
 }
 
-/**
- * Validate flag combinations after strict parseArgs has accepted their individual shapes.
- *
- * This is the single ordering point for every per-command validator, so a user with several misplaced flags always sees the same first complaint
- * rather than a parse-order accident.
- *
- * @param command - command the user invoked
- * @param values - parsed flag map handed to each validator in turn
- *
- * @param qualitySubcommand - selected quality subcommand
- * @param skillSubcommand - skill subcommand, or null when the command is not `skill`
- *
- * @param hookSubcommand - hooks subcommand, or null when the command is not `hooks`
- * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
- *
- * @param plansTimeAction - timing action, or null when the subcommand is not `time`
- * @returns nothing; returning means every combination check passed. It throws the first CLIError raised by any validator, all with exit code 2.
- */
+/** Subcommands resolved from positionals, passed together so each flag validator can check the route it guards. */
 interface SelectedSubcommands {
   claims: ClaimsSubcommand | null;
   quality: QualitySubcommand;
@@ -949,7 +931,7 @@ function validateFlagCombinations(
  * @throws {CLIError} when the limit is not a positive integer
  */
 function parseEventsLimitArg(rawLimit: string | undefined): number {
-  // History and list views show the default 20 entries when no limit is requested.
+  // Without --limit, events tail shows the 20 most recent entries.
   if (rawLimit === undefined) return 20;
   const parsed = Number.parseInt(rawLimit, 10);
   // Reject malformed limits instead of silently truncating or widening the requested result set.
@@ -1103,10 +1085,10 @@ function parsePrimaryPositionals(
 }
 
 /**
- * Parse option tokens and classify missing or ambiguous active-cap values as usage errors.
+ * Parse option tokens and turn a missing or ambiguous value of a listed option into a usage error.
  * Other option-parsing failures propagate unchanged.
  *
- * @throws CLIError with exit 2 when Node rejects the value of --max-active
+ * @throws CLIError with exit 2 when Node rejects the value of --max-active, --band-quantiles, --project or --expected-version
  */
 function parseCLITokens(filteredArgs: string[]) {
   try {
@@ -1143,7 +1125,6 @@ function parseCLITokens(filteredArgs: string[]) {
 export function parseCLIArgs(argv: string[]): ParsedCLI {
   const { command, filteredArgs } = parseCommand(argv);
 
-  /** Destructured parseArgs result containing option values and positional arguments */
   const { values, positionals } = parseCLITokens(filteredArgs);
   const parsedValues = values as ParsedArgValues;
   const commandPositionals = selectCommandPositionals(
@@ -1312,5 +1293,3 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     showVersion: parsedFlag(parsedValues, "version"),
   };
 }
-
-/** Remove heavy per-check detail payloads from compact JSON audit output. */

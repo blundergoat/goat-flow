@@ -245,8 +245,6 @@ export interface SharedFacts {
     userRole: "developer" | "investigator" | "tester";
   };
   architecture: { exists: boolean; lineCount: number };
-  // evals removed - evals system removed in v1.1.0.
-  // ci removed - CI workflow is a project-level concern.
   ignoreFiles: {
     copilotignore: boolean;
     cursorignore: boolean;
@@ -254,7 +252,6 @@ export interface SharedFacts {
   gitignore: { exists: boolean; hasRequiredEntries: boolean };
   preflightScript: { exists: boolean };
   skillConventions: { exists: boolean };
-  // changelog removed - project-level concern, not AI workflow.
   localInstructions: {
     dirExists: boolean;
     // Which directory convention is used: ai/ or .github/
@@ -303,7 +300,6 @@ export interface AgentFacts {
     parsed: unknown;
     hasDenyPatterns: boolean;
   };
-  // settingsLocal removed - personal preference file, not a project quality signal.
   skills: {
     /** All skill directories present under the agent's skills dir that contain a SKILL.md file */
     installedDirs: string[];

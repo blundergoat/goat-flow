@@ -222,7 +222,7 @@ function omitRetiredMethodLines(content: string): string {
     ),
   );
   let sectionContent = content;
-  // Remove an old selector even when it follows section prose.
+  // Remove declarations from last to first so each removal leaves earlier match offsets valid.
   for (const declaration of declarations.reverse()) {
     const sourceLine = content.slice(
       declaration.index,

@@ -145,6 +145,7 @@ function analyzeDenyScript(
       ),
     handlesChaining:
       /&&|\|\||;/.test(denyContent) && /split|segment|chain/i.test(denyContent),
+    // Hooks other than the managed Node deny modules have no verified rule uses, so keyword matching over the hook text decides these rules.
     ...(managedRules ?? {
       blocksRmRf: /rm\s*.*-.*r.*f|rm\s*-rf/i.test(denyContent),
       blocksGitPush: /git\s+push/i.test(denyContent),

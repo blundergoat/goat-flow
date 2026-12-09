@@ -1,5 +1,5 @@
 /**
- * Replays configured Gruff and post-turn commands with fixed offline payloads for `goat-flow hooks verify`.
+ * Replays configured Gruff, post-turn and milestone-timing commands with fixed offline payloads for `goat-flow hooks verify`.
  *
  * Use when a user checks that the exact command in agent config returns a recognized result, without launching a provider model.
  * Shared report contracts remain in the deny-runtime evidence module, and hook output is never kept.
@@ -140,7 +140,7 @@ export function managedHookReasonCode(
   installed: boolean,
   scriptPath: string | null,
 ): HookRuntimeReasonCode | null {
-  // Unsupported agents cannot receive this managed PreToolUse hook.
+  // Unsupported agents cannot receive this managed hook.
   if (!isSupported) return "agent-hook-unsupported";
   // A disabled hook is intentionally absent from the user's active policy.
   if (!isEnabled) return "hook-disabled";
@@ -355,7 +355,7 @@ interface ManagedConfiguredHookState {
   reasonCode: HookRuntimeReasonCode | null;
 }
 
-/** Request for the post-turn or Gruff configured-command groups. */
+/** Request for the post-turn, Gruff or milestone-timing configured-command groups. */
 export interface ConfiguredHookRuntimeRequest {
   projectPath: string;
   agent: AgentId;
@@ -645,6 +645,7 @@ function completedConfiguredScenarioResult(
   scenario: ConfiguredHookScenario,
   execution: HookProbeExecution,
 ): HookRuntimeScenarioResult {
+  // The timing scenario expects silence, so only a quiet zero exit counts as clean; any output, timeout or failed launch is an error.
   const observed =
     scenarioGroup === "post-turn-hook"
       ? classifyPostTurnProbe(execution)
@@ -850,7 +851,7 @@ function recordConfiguredScenarioResults(
 
 /**
  * Replay the selected feedback hook through its exact registered command.
- * Use for explicit post-turn or Gruff verification without launching a model.
+ * Use for explicit post-turn, Gruff or milestone-timing verification without launching a model.
  *
  * @param request - selected project, provider, scenario group, and trust choice; never null
  * @returns complete metadata-only report; scenarios remain present when proof cannot run

@@ -19,7 +19,7 @@ import { resolveIndexBucketPaths } from "./parse-bucket.js";
  * The installer has just created the bucket directories, so this never creates them itself.
  *
  * @param projectPath - target project root whose existing bucket indexes should be regenerated
- * @returns nothing; the indexes are regenerated and the result is printed
+ * @returns nothing; the indexes are regenerated, and a summary prints only when at least one index was written
  */
 export function emitIndexGenerationInstallResult(projectPath: string): void {
   const fs = createFS(projectPath);

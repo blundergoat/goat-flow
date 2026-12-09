@@ -34,7 +34,7 @@ export function ensureIgnoreEntry(content: string, entry: string): string {
  * @param content - Current config.yaml text.
  * @param version - Version to save in place of the current one.
  * @returns the text with the top-level version replaced and its trailing comment kept
- * @throws {Error} when the content has no top-level numeric version line to refresh
+ * @throws {Error} when the content has no top-level version line to refresh
  */
 export function updateConfigVersion(content: string, version: string): string {
   const entry =

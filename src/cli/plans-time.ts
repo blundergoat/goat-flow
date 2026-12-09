@@ -661,7 +661,7 @@ function validateStopTransition(
       2,
     );
   }
-  // Discard derives no duration, so skipping clock order preserves rollback recovery.
+  // Discard records no duration, so it skips the clock checks; that is how the owner recovers after the clock moved backwards.
   if (transition.discardOpen) return;
   validateClosingDuration(
     stamp.epochSeconds - openSegment.startEpochSeconds,
@@ -877,7 +877,7 @@ export function applyPlanTimeTransition(
     transitioned.receipt,
     hasDeclaredGap,
   );
-  // Finalize or discard updates the Actual line the author reads beside the estimate.
+  // Finalize writes the measured Actual, a discarded span writes incomplete, and reopening finished timing clears the line.
   if (actualLine) nextContent = writeActualField(nextContent, actualLine);
   writeMilestoneAtomically(
     context,
@@ -932,7 +932,7 @@ function hasOwnerDeclaredGap(
   return parseUnknownActual(actualField) !== undefined;
 }
 
-/** Read the issued minutes and the owner's explicit coverage gap from the same pre-write snapshot. */
+/** Read the estimated minutes and whether the owner already said the clock missed work, both from the content read before this write. */
 function readTimingBudget(content: string) {
   const estimates = readRenderedMarkdownFieldValues(content, "Effort estimate");
   // Two or more estimate lines give no single budget to compare against, so none is used.

@@ -27,6 +27,7 @@ import {
 import { basename, join, resolve } from "node:path";
 import type { AgentId } from "../types.js";
 import type { CandidacyResult } from "./candidacy.js";
+import type { QualityMode } from "./schema-types.js";
 import type { ParsedCLI } from "../cli-types.js";
 import { scrubDurableText } from "../evidence/redaction.js";
 import { getPackageVersion } from "../paths.js";
@@ -340,9 +341,8 @@ function qualitySaveTimestamp(date: Date = new Date()): string {
  * @param path - absolute prospective directory to inspect
  * @param displayPath - project-relative label used in the error, so no absolute path is echoed
  * @param deps - injected CLI error type
- * @returns the stat result, or null when the directory does not exist yet. It throws CLIError with exit code 2 for any failure other than a
- *   missing path, so an unreadable or redirected component blocks the save instead of being treated as absent.
- * @throws {CLIError} when the directory component cannot be inspected for any reason other than being absent
+ * @returns the stat result, or null when the directory does not exist yet
+ * @throws {CLIError} with exit code 2 when the directory component cannot be inspected for any reason other than being absent
  */
 function qualitySaveDirectoryStats(
   path: string,
@@ -914,8 +914,33 @@ function handleQualitySaveSubcommand(
 }
 
 /**
+ * Refuse a framework-only quality mode for a folder that is not the goat-flow checkout.
+ * Process and skills grade the framework itself, so another folder would get framework grounding saved as its own consumer report.
+ *
+ * @param qualityMode - selected mode; agent-setup and harness assess the selected project and always pass
+ * @param projectPath - selected folder, whose package name marks the goat-flow checkout
+ * @param deps - supplies the CLI error type
+ * @returns nothing when the mode may assess this folder
+ * @throws CLIError with exit code 2 when process or skills names a folder that is not the goat-flow checkout
+ */
+async function assertFrameworkModeTarget(
+  qualityMode: QualityMode,
+  projectPath: string,
+  deps: QualityCommandDeps,
+): Promise<void> {
+  if (qualityMode !== "process" && qualityMode !== "skills") return;
+  const { inferQualityScope } =
+    await import("../prompt/compose-quality-common.js");
+  if (inferQualityScope(projectPath) === "framework-self") return;
+  throw new deps.CLIError(
+    `quality --mode ${qualityMode} assesses the goat-flow framework checkout, and ${projectPath} is not one. Pass the framework checkout as the path, or use --mode agent-setup or --mode harness for this project.`,
+    2,
+  );
+}
+
+/**
  * Compose one quality prompt from a fresh audit whose target-execution level follows the CLI trust choice.
- * @throws CLIError when the request omits the required agent selection.
+ * @throws CLIError when the request omits the required agent selection, or selects process or skills for a folder that is not the goat-flow checkout.
  */
 async function handleQualityPromptSubcommand(
   options: ParsedCLI,
@@ -927,6 +952,9 @@ async function handleQualityPromptSubcommand(
       2,
     );
   }
+
+  const qualityMode = options.qualityMode ?? "agent-setup";
+  await assertFrameworkModeTarget(qualityMode, options.projectPath, deps);
 
   const { createFS } = await import("../facts/fs.js");
   const { runAudit } = await import("../audit/audit.js");
@@ -951,7 +979,6 @@ async function handleQualityPromptSubcommand(
     );
   }
 
-  const qualityMode = options.qualityMode ?? "agent-setup";
   const { entry: priorReport, warnings: historyWarnings } =
     findLatestQualityReport(options.projectPath, options.agent, qualityMode);
   const { entries: otherAgentReports, warnings: peerWarnings } =

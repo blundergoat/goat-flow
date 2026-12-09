@@ -12,15 +12,16 @@ import type { AuditContext } from "./types.js";
  * Use manifest paths because --agent has already narrowed the context and would hide other installed agents.
  *
  * @param ctx - target filesystem used to find instruction files, including agents outside the selected filter
- * @returns - true when more than one instruction file exists; zero or one keeps drift opt-in
+ * @returns - true when more than one distinct instruction file exists; zero or one keeps drift opt-in
  */
 export function shouldAutoRunDrift(ctx: AuditContext): boolean {
   const manifest = loadManifest();
-  let instructionFilesPresent = 0;
+  const instructionFilesPresent = new Set<string>();
   // Count installed instruction files across all agents, including those the user did not select for this report.
   for (const agent of Object.values(manifest.agents)) {
-    // An existing instruction file is the signal that this agent's installed copies may need drift checks.
-    if (ctx.fs.exists(agent.instruction_file)) instructionFilesPresent++;
+    // A set counts AGENTS.md once although Codex and Antigravity both name it, so one shared file stays a single-file setup.
+    if (ctx.fs.exists(agent.instruction_file))
+      instructionFilesPresent.add(agent.instruction_file);
   }
-  return instructionFilesPresent > 1;
+  return instructionFilesPresent.size > 1;
 }

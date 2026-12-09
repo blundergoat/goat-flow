@@ -269,9 +269,11 @@ export class PreparedHookChange {
 
   /**
    * Read the prepared text so successive provider changes compose without rereading the project.
+   * The first read of a path also captures it, so it is claimed and bound into the review identity even when nothing replaces it.
    *
    * @param path - admitted project-relative config or hook path
    * @returns latest prepared text; null means missing or scheduled for removal
+   * @throws {HookManagedInstallationError} when the file changes during its first capture; unsafe or unreadable paths also throw
    */
   readText(path: string): string | null {
     const destination = this.capture(path);

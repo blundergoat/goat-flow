@@ -2,7 +2,7 @@
  * Checks the file references in saved quality fixes, without running their evidence commands or certifying the assessor's conclusion.
  *
  * Quality history shows each fix with whether its reference was confirmed when saved and whether it still resolves today.
- * Nothing here runs a command or changes a saved report.
+ * It never changes a saved report; the only process it spawns is a read-only Git query for committed evidence.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

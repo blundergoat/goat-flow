@@ -152,7 +152,7 @@ const PRESET_CATALOG_PATHS = [
 ] as const;
 
 /**
- * Count preset objects in the dashboard preset catalog; throws when no usable catalog exists.
+ * Count the entries in the dashboard preset catalog, reading the source copy when both the source and built copies exist.
  *
  * @throws {ManifestValidationError} when no preset catalog is found or the catalog is not a JSON array
  * @throws {SyntaxError} when the catalog is not JSON
@@ -228,8 +228,8 @@ function sameSortedSet(
  * @param json - parsed manifest JSON from `workflow/manifest.json`
  * @param observed - facts observed from the current source or packaged install
  * @returns nothing; it throws `ManifestValidationError` carrying one finding per drift, so the user sees every repair at once
- * @throws {ManifestValidationError} when the manifest has no facts block, its file ownership metadata is invalid, or a declared fact differs from the
- *   observed state
+ * @throws {ManifestValidationError} when file ownership or skill artifact metadata is invalid, the manifest has no facts block, an agent capability
+ *   block is malformed, or a declared fact differs from the observed state
  */
 export function validateManifest(
   json: ManifestJson,
@@ -276,7 +276,8 @@ export function validateManifest(
 
 /**
  * Compose the resolved manifest every later reader treats as truth, filling derived counts from observed facts.
- * Calling this before `validateManifest` breaks that contract and throws, because a half-checked manifest would ship wrong counts to users.
+ * Callers must run `validateManifest` first; this function enforces that contract only by throwing on a missing facts block.
+ * Skipping validation when facts are present would ship wrong counts to users.
  *
  * @param json - manifest JSON that has already passed `validateManifest`
  * @param observed - current facts used to fill derived fields

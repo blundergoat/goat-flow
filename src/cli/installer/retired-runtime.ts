@@ -56,7 +56,7 @@ export function retiredRuntimePaths(
  * One retired runtime file found in the project, and what install may do with it.
  *
  * - `canRemove`: a regular file whose bytes match the recorded hash, so install can delete it safely.
- * - `needsMigrationReview`: a provider config still runs the file, so it cannot be removed safely.
+ * - `needsMigrationReview`: a provider config still names a retired file and this copy is not proven unedited, so it needs review first.
  */
 export interface RuntimeRetirementFile {
   path: string;
@@ -159,7 +159,7 @@ function containsRetiredRuntime(
  * @param project - Project root to inspect.
  * @param expected - Stored hash for each managed path.
  * @param packagePaths - Paths the installed package ships.
- * @returns one entry per retired file present in the project, with whether install may remove it or must ask for review first
+ * @returns one entry per retired file that is present or recorded, with whether install may remove it or must ask for review first
  */
 export function inspectRuntimeRetirement(
   project: string,

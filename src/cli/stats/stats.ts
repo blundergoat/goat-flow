@@ -253,10 +253,10 @@ export function buildStatsReport(shared: {
 
 /**
  * Read the selected decision directory into the stats report.
- * Use when users request ADR structure checks; an absent directory becomes an empty section rather than a failure, and the row order follows the
- * directory listing so two runs over unchanged files stay stable.
+ * Use when users request ADR structure checks; an absent directory becomes an empty section rather than a failure.
+ * Rows are sorted by filename, so their order stays stable across runs over unchanged files.
  *
- * @param projectFiles - selected-project reader; unreadable files remain rows with empty content.
+ * @param projectFiles - selected-project reader; an unreadable file stays a row with null content.
  * @param configuredDecisionPath - configured ADR path; an empty path yields an absent section.
  * @returns decision section for stats checks; empty files mean no ADRs were available to inspect.
  */
@@ -503,7 +503,7 @@ function collectMemoryQualityWarnings(
     string,
     Array<{ entry: LearningLoopEntryFact; issues: string[] }>
   >();
-  // Only footguns and lessons use the forward-looking incident metadata in this milestone.
+  // Only footguns and lessons use the forward-looking incident metadata.
   for (const entry of learningLoopEntries) {
     // Patterns and decisions have different authoring contracts, so they are not metadata candidates.
     if (entry.kind !== "footgun" && entry.kind !== "lesson") {
@@ -758,6 +758,7 @@ export function checkStats(report: StatsCheckInput): StatsCheckReport {
   const indexFindings = report.indexes
     ? collectIndexFindings(report.indexes)
     : [];
+  // Older direct callers may omit entry facts, so users still get legacy checks instead of a crash.
   const learningLoopEntries = report.learningLoopEntries ?? [];
   const patternReferenceFindings =
     collectPatternReferenceFindings(learningLoopEntries);
@@ -778,7 +779,6 @@ export function checkStats(report: StatsCheckInput): StatsCheckReport {
   const indexWarnings = report.indexes
     ? collectIndexWarnings(report.indexes)
     : [];
-  // Older direct callers may omit entry facts, so users still get legacy checks instead of a crash.
   // Advisory states combine separately so cleanup guidance never changes a passing exit status.
   const warnings = [
     ...collectWarnings(report.footguns),

@@ -1,9 +1,8 @@
 /**
  * Shared building blocks for composing agent quality-review prompts.
  *
- * Collects the cross-mode helpers the per-mode composers reuse: shell/JSON/date escaping for embedded snippets, project-path shaping that survives
- * Windows and UNC roots, audit-summary rendering, prior-report delta context, bounded learning-loop context, and the focused JSON-report contract
- * appended to the end of every prompt.
+ * Collects the cross-mode helpers the per-mode composers reuse: shell/JSON/date escaping for embedded snippets, quality scope and mode labels,
+ * audit-summary rendering, prior-report delta context, and bounded learning-loop context.
  *
  * Pure string assembly; the only I/O is the `package.json` read behind `inferQualityScope`.
  */
@@ -480,13 +479,13 @@ function isSupersededLocalArtifactWriteFinding(
  * Rewrite a superseded phrase while carrying an otherwise useful prior finding into a new prompt.
  * The user sees current tracked-file language without losing the historical evidence.
  *
- * @param summary - saved finding summary; empty text remains empty
- * @returns summary with legacy no-write wording replaced, or the original text when it contains no legacy phrase
+ * @param summary - saved summary, ID, file path or refutation text from a prior report; empty text remains empty
+ * @returns one line with prior scores and report paths omitted, legacy no-write wording replaced and pipes escaped
  */
 function renderPriorFindingSummary(summary: string): string {
   // Flatten first: the schema caps a summary at 200 characters but permits newlines inside that budget, and this value
   // is rendered as a two-space `  - ` bullet, so an embedded newline would start a sibling list item or a `## ` heading
-  // and restructure the section. Mirrors the guard renderPriorRefutationText already applies to its sibling field.
+  // and restructure the section. renderPriorRefutationText reuses this guard for refutation claims and reasons.
   const flattened = scoreFreePriorText(summary);
   return (
     flattened
@@ -517,8 +516,7 @@ function hasValidFindingIdSuffix(
  * Keep a saved finding's location stable, so a new report can cite the same finding. Only the optional summary slug comes from prose.
  *
  * @param finding - prior finding with a stored ID from the quality report
- * @returns the type, file, line and duplicate number unchanged for a built ID, with prior scores scrubbed
- * from its summary slug. An unrecognised or legacy ID is scrubbed in full.
+ * @returns a built ID with type, file, line and occurrence unchanged and its summary slug scrubbed; an unrecognised or legacy ID scrubbed in full
  */
 function renderPriorFindingId(finding: SavedQualityFinding): string {
   const parts = finding.id.split(":");
@@ -706,7 +704,7 @@ export function renderPriorReportContext(
       `Set top-level \`prior_report_id\` to \`${priorReport.id}\` so readers can tell that \`delta_tag: "new"\` means newly discovered relative to that same-agent report, not necessarily newly introduced in the codebase.`,
     );
     lines.push(
-      'When a prior finding cannot be re-tested, do not carry the unverified claim into the current findings array solely to keep it visible and do not assign it `delta_tag: "persisted"`. List it under `What You Did Not Verify`, include the literal denied or unavailable probe, and state that omission is not verified resolution; the diff\'s derived `absent` bucket means absent from the later report, not proven fixed.',
+      "When a prior finding cannot be re-tested, do not carry the unverified claim into the current findings array solely to keep it visible and do not assign it `delta_tag: \"persisted\"`. Record the literal denied or unavailable probe in `assessment_context.unverified_probes` (and in the prompt's not-verified section when it asks for prose), and state that omission is not verified resolution; the diff's derived `absent` bucket means absent from the later report, not proven fixed.",
     );
   } else {
     // Agent-setup copy reads naturally without a mode prefix; focused modes name which prior report is absent.
@@ -776,7 +774,7 @@ function renderOtherAgentClaims(reports: QualityHistoryEntry[] = []): string[] {
  * Render the slice of a project's learning loop that belongs in a quality prompt, bounded so it cannot crowd out the assessment itself.
  *
  * Only agent-setup and harness modes include it, because those are the assessments where the user's own recorded footguns and lessons
- * change the answer; the focused modes would just be paying context cost for it.
+ * change the answer; process and skills modes would just be paying context cost for it.
  *
  * @param sharedFacts - project facts holding the learning loop; null or undefined means the project has none to include
  * @param qualityMode - selected mode; any mode outside agent-setup and harness deliberately renders nothing
@@ -790,7 +788,7 @@ export function renderBoundedLearningLoopContext(
 ): string {
   // A project without extracted learning facts adds no empty context block to the prompt the user launches.
   if (!sharedFacts) return "";
-  // Process and skills reviews do not consume this pilot, so those focused prompts retain their existing output.
+  // Process and skills prompts never include this block, so new learning-loop entries cannot change their output.
   if (qualityMode !== "agent-setup" && qualityMode !== "harness") return "";
   const surface =
     qualityMode === "harness" ? "quality-harness" : "quality-agent-setup";
@@ -865,6 +863,38 @@ function appendAuditFindingSignals(
 }
 
 /**
+ * Add signals from required hook surfaces that are not effective for the selected agents, in registry order.
+ * The hook ID, agent and state stay stable between runs; evidence identities and repair commands are left out.
+ *
+ * @param concreteSignals - retrieval input collected so far; appended to in place
+ * @param auditReport - audit whose hook coverage names the warning and danger surfaces
+ * @returns nothing; a disabled, unsupported, effective or earlier-build surface adds no signal
+ */
+function appendHookCoverageSignals(
+  concreteSignals: string[],
+  auditReport: AuditReport,
+): void {
+  const coverage = auditReport.hookCoverage;
+  for (const hook of coverage.hooks) {
+    // A hook the user turned off is not required, so its state does not describe the target's problem.
+    if (!hook.enabled) continue;
+    for (const agentId of coverage.selectedAgents) {
+      const agentState = hook.agents[agentId];
+      const severity = agentState.effectiveState.severity;
+      // Only required surfaces with a warning or danger state point at an incident worth retrieving.
+      if (!agentState.supported) continue;
+      if (severity !== "warning" && severity !== "danger") continue;
+      appendConcreteAuditSignals(concreteSignals, [
+        hook.id,
+        agentId,
+        agentState.effectiveState.status,
+        agentState.effectiveStateLabel,
+      ]);
+    }
+  }
+}
+
+/**
  * Collect concrete, audit-owned retrieval signals without accepting or storing user task prose.
  *
  * A quality mode is only added when a failed check or finding supplies a concrete check, path, or failure class. A generic mode label by itself
@@ -882,6 +912,7 @@ function qualityLearningLoopTaskSignals(
   if (!auditReport) return [];
   const concreteSignals: string[] = [];
   appendFailedAuditCheckSignals(concreteSignals, auditReport);
+  appendHookCoverageSignals(concreteSignals, auditReport);
   appendAuditFindingSignals(concreteSignals, auditReport);
 
   // A clean or evidence-free audit keeps prompt bytes and ranking identical to the non-targeted baseline.

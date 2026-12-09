@@ -123,7 +123,10 @@ interface HookScanRootState {
   issue: string | null;
 }
 const GIT_CHECK_ISSUE =
-  "Git could not be run, so the post-turn scan root could not be checked.";
+  "Git could not run or check this folder, so the post-turn scan root could not be checked.";
+/** Start of the issue for one configured scan root Git could not check; the root as written in config follows. */
+const SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX =
+  "Git could not run or check the configured scan root: ";
 export { HookRegistrarError };
 type HookEffectiveStatus = HookEffectiveState["status"];
 
@@ -334,6 +337,7 @@ function postTurnScanRootState(
   const configuredRoots = readHookScanRoots(projectPath, spec.id);
   // A non-Git workspace needs the user to select its child Git repositories explicitly.
   if (configuredRoots === null) {
+    // A failed Git check cannot tell a Git project from a non-Git workspace, so repair asks for runnable Git rather than scan roots.
     if (topLevel === GIT_CHECK_FAILED)
       return { status: "invalid", roots: [], issue: GIT_CHECK_ISSUE };
     return {
@@ -389,7 +393,7 @@ function explicitScanRootState(
         roots: configuredRoots,
         issue:
           topLevel === GIT_CHECK_FAILED
-            ? GIT_CHECK_ISSUE
+            ? `${SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX}${configuredRoot}`
             : `Configured scan root is not a Git repository: ${configuredRoot}`,
       };
     }
@@ -633,6 +637,7 @@ function unsupportedAgentHookState(
  * @param shouldBeEnabled - whether the user has this hook switched on
  *
  * @param installed - whether the file is really present and registered
+ * @param honorsDisabledChoice - true when the installed policy launcher reads the saved off choice, so a retained registration is not drift
  * @returns the drift direction, or `undefined` when the two agree and nothing needs repairing
  */
 function hookDrift(
@@ -717,10 +722,25 @@ function applyScanRootRepairGuidance(
   // A disabled hook or valid root selection needs no scan-folder repair prompt.
   if (!isDesiredByUser || !scanRootState?.issue) return;
   effectivePresentation.repairCommand = null;
-  effectivePresentation.repairSummary =
-    scanRootState.issue === GIT_CHECK_ISSUE
-      ? "Make Git runnable for this project, then check hook status again."
-      : "Configure valid scan roots or disable this hook before registering it.";
+  effectivePresentation.repairSummary = scanRootRepairSummary(
+    scanRootState.issue,
+  );
+}
+
+/**
+ * Choose the repair line for a scan-root issue.
+ *
+ * @param issue - the scan-root issue shown to the user
+ * @returns the Git command to run in the project or in the named scan root after a failed Git check; otherwise the scan-roots repair
+ */
+function scanRootRepairSummary(issue: string): string {
+  // The selected project itself could not be checked, so the user runs Git there to see the error.
+  if (issue === GIT_CHECK_ISSUE)
+    return "Run `git rev-parse --show-toplevel` in this project, fix the Git error it prints, then check hook status again.";
+  // In a non-Git workspace the same command at the project root would only say "not a git repository", so it names the scan root.
+  if (issue.startsWith(SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX))
+    return "Run `git rev-parse --show-toplevel` in that scan root, fix the Git error it prints, then check hook status again.";
+  return "Configure valid scan roots or disable this hook before registering it.";
 }
 
 /**
@@ -1083,7 +1103,7 @@ const timingState = (await import(
 };
 
 /**
- * Applies a hook change that turns off milestone timing in the selected project.
+ * Applies a hook change that leaves milestone timing off in the selected project, whether a toggle turns it off or Sync runs while it is off.
  *
  * The installer still holds its claims when the saved selections are cleared.
  * The user's milestone files and timing receipts stay available.

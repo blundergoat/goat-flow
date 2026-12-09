@@ -182,7 +182,7 @@ function trackedReportingAnchors(
       .split("\0")
       .filter((path) => path.length > 0);
   } catch {
-    // Canonical committed anchors below remain the conservative fallback.
+    // Without Git or a repository there are no tracked anchors; REPORTING_COMMITTED_ANCHOR_FALLBACKS still keep canonical files read-only.
     return [];
   }
 }
@@ -293,7 +293,7 @@ function protectedPathsForCandidate(
 }
 
 /**
- * Return the protected paths when every workspace has an identical layout.
+ * Return the protected paths when every workspace has an identical layout; null leaves the candidate read-only.
  *
  * Shared profile rules apply to every root, so asymmetric layouts cannot safely receive the same write rule without either a missing-path startup
  * failure or an unprotected tracked file.

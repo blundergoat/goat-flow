@@ -835,6 +835,7 @@ export function copyHookScripts(
 ): void {
   // A provider with no hook surface cannot receive managed scripts.
   if (!agent.hooksDir) return;
+  // Capturing an old Bash entrypoint lets policy review count it as an existing policy installation.
   if (["deny-dangerous", "deny-git-mutations"].includes(hookSpec.id))
     change.readText(`${agent.hooksDir}/${hookSpec.id}.sh`);
   // Retain the version guard beside copy preparation; replacement confirmation never authorizes a downgrade.

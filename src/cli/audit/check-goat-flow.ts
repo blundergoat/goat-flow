@@ -151,7 +151,7 @@ export const REQUIRED_GOAT_FLOW_GITIGNORE_PATTERNS = [
   "!**/logs/security/README.md",
 ];
 
-// === Named structure checks (10) ===
+// === Named structure checks ===
 
 const lessons: BuildCheck = {
   id: "lessons",

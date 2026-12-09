@@ -13,9 +13,8 @@ import { getPackageVersion } from "./paths.js";
 import { getTemplatePath } from "./paths.js";
 
 /**
- * ADR-023 raised the dispatcher ceiling from 555 to 600 when the required
- * goat-clarity route exhausted the old headroom. Diagnostics and contracts
- * share this value so reporting cannot silently preserve the obsolete cap.
+ * Word ceiling for the dispatcher skill, set by ADR-023.
+ * Diagnostics and contracts share this value so reporting cannot silently preserve an obsolete cap.
  */
 export const DISPATCHER_SKILL_WORD_LIMIT = 600;
 

@@ -637,7 +637,7 @@ export function gitContext(projectRoot: string): GitContext {
  * @param objectIdText - resolved full object ID; abbreviations and non-Git contexts cannot provide this authority
  * @returns the unchanged complete object ID
  *
- * @throws ReviewAuthorityError when the ID length or spelling does not match the repository
+ * @throws ReviewAuthorityError when the project has no Git repository, or the ID length or spelling does not match the repository
  */
 export function objectId(context: GitContext, objectIdText: string): string {
   requireAuthority(

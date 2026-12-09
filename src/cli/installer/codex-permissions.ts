@@ -80,12 +80,12 @@ function parseTomlBasicString(quotedText: string) {
   }
 }
 
-/** Read the permission key from a deny-rule match, whichever of the quoted or bare key groups matched. */
+/** Read the permission key from an access-rule match, whichever of the double-quoted or single-quoted key groups matched. */
 function tomlKeyFromMatch(match: RegExpMatchArray) {
   return match[1] ?? match[2] ?? "";
 }
 
-/** Read the access mode from a deny-rule match, whichever of the quoted or bare mode groups matched. */
+/** Read the access mode from an access-rule match, whichever of the double-quoted or single-quoted mode groups matched. */
 function tomlModeFromMatch(match: RegExpMatchArray) {
   return match[3] ?? match[4] ?? "";
 }

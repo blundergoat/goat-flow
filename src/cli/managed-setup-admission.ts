@@ -161,7 +161,7 @@ export function managedSetupAdmissionFailure(
   const withheldFiles = preview.files.filter(
     (file) => file.authority === "withheld",
   );
-  // A ready or warning preview with nothing withheld and no unsafe target needs no override.
+  // A pass, ready or warning preview, or one with nothing withheld, needs no override unless a target is unsafe.
   if (preview.verdict !== "blocked" && !unsafeManagedTarget) return null;
   if (withheldFiles.length === 0 && !unsafeManagedTarget) return null;
   // Every conflict stays on its own bullet so the user can inspect the exact paths first.

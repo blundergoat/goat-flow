@@ -124,7 +124,7 @@ function validatePlansStrictFlag(
 }
 
 /**
- * Require a category on timing starts and reject it everywhere else.
+ * Require a category on timing starts, accept it on learn new, and reject it everywhere else.
  *
  * Error behavior: throws CLIError with exit code 2 in both directions, because a start with no category would record time that no later report can
  * attribute.

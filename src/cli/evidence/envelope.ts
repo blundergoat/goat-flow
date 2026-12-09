@@ -136,7 +136,7 @@ interface EvidenceDirectory {
 }
 
 /**
- * Create one missing component; filesystem errors or an unsafe concurrent winner throws.
+ * Create one missing component, accepting a directory a concurrent writer created first; other filesystem errors throw.
  *
  * @throws {Error} when the path cannot be inspected or a concurrent writer left something other than a directory there; filesystem errors other than
  *   EEXIST are rethrown

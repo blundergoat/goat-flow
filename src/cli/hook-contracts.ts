@@ -122,7 +122,7 @@ export function hookCoverageCountsText(counts: {
 }): string {
   const ineffective = `${counts.requiredIneffective} required surface(s) ineffective`;
   const verifiedEarlier = counts.verifiedEarlier ?? 0;
-  // A project with no such hook keeps the headline it had before this count existed.
+  // With nothing resting on earlier-build proof, the headline leaves out that clause instead of printing a zero.
   if (verifiedEarlier === 0) return ineffective;
   return `${ineffective}; ${verifiedEarlier} verified on an earlier build`;
 }
@@ -323,7 +323,7 @@ function classifyProviderEvidenceState(
     return { status: "provider-live-unsupported", severity: "warning" };
   }
 
-  // No provider gap means the UI can continue through local install and runtime checks.
+  // No provider gap means the UI can continue to runtime checks.
   return undefined;
 }
 
@@ -352,7 +352,7 @@ function classifyInstalledHookState(
     return { status: "runtime-untrusted", severity: "danger" };
   }
 
-  // No install gap means the UI can continue to observed runtime and result checks.
+  // No install gap means the UI can continue to provider-evidence checks.
   return undefined;
 }
 

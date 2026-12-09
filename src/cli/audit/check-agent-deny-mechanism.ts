@@ -26,7 +26,7 @@ import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
 
 // === 4. Agent Deny Mechanism ===
 
-// Retain the existing per-host smoke budget while switching the policy runtime.
+// Per-host limit for one dispatcher smoke self-test; Windows hosts get the longer budget.
 const DENY_POLICY_SMOKE_TIMEOUT_MS =
   process.platform === "win32" ? 120_000 : 30_000;
 

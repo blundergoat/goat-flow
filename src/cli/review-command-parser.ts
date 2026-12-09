@@ -43,6 +43,7 @@ function validateReviewOptions(
   fingerprintOnly: boolean,
   subcommand: string | undefined,
 ): void {
+  // Only a snapshot has an authority fingerprint to print, so the flag is a usage error on any other command.
   if (fingerprintOnly && (command !== "review" || subcommand !== "snapshot"))
     throw new CLIError(
       "--fingerprint-only is available only for review snapshot.",
@@ -72,7 +73,7 @@ function validateReviewOptions(
  * @param fingerprintOnly - request the fingerprint line from a snapshot
  * @returns review fields; a null input path means the selected operation reads stdin
  *
- * @throws CLIError when review has no supported operation or receives multiple input paths
+ * @throws CLIError when the operation is unsupported, an option is ambiguous or misplaced, or more than one input path is given
  */
 export function buildReviewCLIFields(
   command: Command,

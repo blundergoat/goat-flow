@@ -716,6 +716,7 @@ function claudeAttributionGaps(
 ): string[] {
   // Only Claude settings carry these attribution values.
   if (agentFacts.agent.id !== "claude") return [];
+  // Settings with no attribution block lack every value, so each one is reported.
   const attribution =
     (
       agentFacts.settings.parsed as {
@@ -755,7 +756,7 @@ function settingsGapAdvice(
       "Review the reported inert rules with the project owner. An approved install normalizes or removes stale deny rules and prints the changes, but preserves allow and ask arrays verbatim. Review those separately: activating an inert allow or ask rule changes its meaning.",
     );
   }
-  // Missing attribution values get the merge instruction, because install never adds them.
+  // Differing attribution values get the merge instruction, because install preserves existing settings and never sets them.
   if (hasAttributionGaps) {
     recommendations.push(ATTRIBUTION_RECOMMENDATION);
     fixes.push(ATTRIBUTION_FIX);
@@ -809,7 +810,7 @@ const settingsRulesMatched: HarnessCheck = {
         );
       }
       const attributionGaps = claudeAttributionGaps(agentFacts);
-      // A missing attribution value is a second score-only gap in the same settings file.
+      // An attribution value that differs from what setup writes is a second score-only gap in the same settings file.
       if (attributionGaps.length > 0) {
         hasAttributionGaps = true;
         failures.push(...attributionGaps);

@@ -433,7 +433,7 @@ function retainedInventory(
 
 /**
  * Check rename labels against actual deleted and added members.
- * Renames are sorted by old path, so the result is stable.
+ * Renames must already be sorted by old path, so the retained order is stable.
  */
 function retainedRenames(
   rawRenames: JsonValue | undefined,
@@ -502,8 +502,11 @@ function retainedIndex(capture: JsonRecord, source: JsonRecord): string | null {
 
 /**
  * Validate every retained field and its fingerprint without recapturing mutable source state.
+ *
  * @param retainedAuthority - authority object from a saved snapshot; invalid metadata throws
+ *
  * @returns the validated frozen authority, usable even after the workspace changes
+ * @throws ReviewAuthorityError when a retained field, source, inventory, rename, or fingerprint is invalid
  */
 export function parseRetainedReviewAuthority(
   retainedAuthority: JsonValue | undefined,

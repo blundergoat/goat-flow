@@ -178,7 +178,7 @@ type HookRegistrationEdit = "restore" | "repair" | "remove";
 
 /**
  * Return whether install keeps this provider registration, restoring or repairing it as needed, so the preview names only removals install makes.
- * The saved choice goes through the hook writer's rule, then setup's root contract applies.
+ * The saved choice goes through the hook writer's rule, and a hook that scans folders also needs implicit or configured scan roots.
  */
 function hookRegistrationIsAllowed(
   profile: AgentProfile,
@@ -250,8 +250,8 @@ function pendingHookRegistrationEdit(
  * Missing configs are covered by the preview's create action, while invalid JSON stays preserved.
  *
  * @param projectPath - selected target whose current config and root contract are inspected
- *
  * @param agent - selected provider whose one hook-config row receives the summary
+ * @param selectedHookId - one hook to preview, only for a provider already enrolled; omitted previews every registry hook
  * @returns concise edit phrases; empty means hook reconciliation leaves the config unchanged
  */
 function pendingHookConfigEdits(
@@ -803,8 +803,9 @@ function blockedInstallPreview(
 /**
  * Apply, verify, and record one install while its caller retains every write claim.
  *
- * Error behavior: preserves installer exits and translates verified-but-unrecorded state into the accepted recovery error.
- * @returns verified closing text after post-install writes, or null after preserving a non-zero child status
+ * Error behavior: translates verified-but-unrecorded state into the accepted recovery error; other failures propagate as thrown errors.
+ *
+ * @returns verified closing text after post-install writes
  * @throws {CLIError} when admission or an overwrite is blocked, the preview inputs changed, install state cannot be recorded, or installed files
  *   differ from their templates
  * @throws {Error} when the install state is malformed or conflicting or the installer refuses the project; other errors are rethrown
@@ -954,10 +955,11 @@ function migrateInstallStateOnly(projectPath: string): void {
 
 /**
  * Run preview, installation or explicit state-only recovery after the user chooses an agent.
- * Use for install or setup dry-run/apply; it throws CLI errors or preserves a non-zero child exit.
+ * Use for install or setup dry-run/apply; failures are thrown, mostly as CLI errors.
  *
  * @param options - parsed user choices; a missing agent is rejected before preview or installation
  * @returns completion after preview, migration or install; no value means output and exit state already describe the result
+ * @throws {CLIError} when the request, admission, claims or installed result is refused; unexpected errors propagate unchanged
  */
 export async function handleInstallCommand(options: ParsedCLI): Promise<void> {
   const selectedAgent = validateManagedSetupRequest(options);

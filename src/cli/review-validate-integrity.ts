@@ -506,7 +506,7 @@ function readScopeAuthority(
   return { anchorAuthority, isAreaAudit: scope.isAreaAudit };
 }
 
-/** Validate the full Review Integrity field set and return its ledger claim. */
+/** Validate the full Review Integrity field set and return its parsed claims for later passes. */
 function validateFullIntegrity(
   projectRoot: string,
   section: MarkdownSection,

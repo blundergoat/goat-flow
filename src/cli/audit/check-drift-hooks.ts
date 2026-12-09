@@ -916,7 +916,7 @@ export function compareManagedHookRegistrations(
  * @param fs - ReadonlyFS rooted at the audited project.
  * @param spec - Registry hook spec whose script is a comparison candidate.
  * @param installedRel - Project-relative path of the installed hook script.
- * @returns True when the installed copy is present or the hook is explicitly enabled.
+ * @returns True when the installed copy is present or the hook is enabled by its saved choice, else by its registry default.
  */
 function shouldCompareRegistryHookScript(
   fs: ReadonlyFS,

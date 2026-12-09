@@ -75,11 +75,10 @@ function escapeTerminalControlCharacters(terminalField: string): string {
 
 /**
  * Normalize one caller path without letting it escape the selected project.
- * Error behavior: throws CLIError with exit code 2 for empty, absolute, or escaping paths.
  *
  * @param rawPath - file or directory operand exactly as the caller supplied it
  * @returns normalized POSIX-shaped project-relative path
- * @throws {CLIError} when the path is empty, absolute, or escapes the selected project
+ * @throws {CLIError} with exit code 2 when the path is empty, absolute, or escapes the selected project
  */
 function normalizeRecallPath(rawPath: string): string {
   const slashPath = rawPath.trim().replace(/\\/g, "/");
@@ -103,7 +102,6 @@ function normalizeRecallPath(rawPath: string): string {
 /**
  * Normalize and classify user operands before examining citations.
  * Invariant: each sorted path appears once, with directory intent retained from any duplicate.
- * Error behavior: throws CLIError when no operand exists or one path is unsafe.
  *
  * @param fs - read-only selected-project filesystem used to identify existing directories
  * @param rawPaths - file or directory operands exactly as the caller supplied them

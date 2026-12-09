@@ -3,8 +3,9 @@
  *
  * Curated documents and installed skills receive prose checks; learning-loop buckets omit vague-word warnings.
  * Additional Markdown receives readiness and semantic-anchor checks; active instructions also receive retired policy-probe warnings.
- * Local working artifacts are excluded.
+ * Local working artifacts are excluded; given Git's file list, the additional sweep also skips unlisted files and nested repositories.
  *
+ * Scripts, CI workflows and `package.json` are checked only for calls of removed goat-flow paths.
  * Fence, heading, and anchor parsers preserve source line numbers so each finding points to the text the author can repair.
  */
 import type { AuditContext } from "./types.js";
@@ -752,8 +753,9 @@ function isLocalMarkdownArtifact(path: string): boolean {
 }
 
 /**
- * Check ancestors of a Git-visible relative path for a nested repository. Git can list descendants
- * when the outer index already tracks a file there. Resolve each marker once per sweep.
+ * Report whether a Git-visible path sits inside a nested repository, so the additional sweep leaves that repository's Markdown out.
+ * Git can still list such a file when the outer index already tracks it, so each ancestor is checked for a `.git` marker.
+ * The markers map caches each resolution for the rest of the sweep.
  */
 function belongsToNestedWorktree(
   ctx: AuditContext,

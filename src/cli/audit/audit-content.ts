@@ -23,13 +23,15 @@ export function computeContent(ctx: AuditContext): ContentReport {
   let ignoreCase = false;
   let limitation =
     "Does not verify arbitrary project or domain facts. Coverage depends on the documents and snapshots available.";
-  // A worktree has a .git file or directory at its root. A selected subfolder keeps its own filesystem scope.
+  // A work tree has a .git file or directory at its root; there, the additional Markdown sweep skips files Git ignores.
+  // A selected subfolder has no .git entry, so it keeps the folder walk.
   if (ctx.fs.exists(".git")) {
     try {
       const root = realpathSync(ctx.projectPath);
       const topLevel = readGit(root, ["rev-parse", "--show-toplevel"])
         .toString("utf8")
         .replace(/\n$/u, "");
+      // A .git entry that Git resolves to a different top level leaves this folder on the folder walk.
       if (realpathSync(topLevel) === root) {
         ignoreCase =
           readGit(root, [

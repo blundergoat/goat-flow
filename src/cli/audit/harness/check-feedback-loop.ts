@@ -1,6 +1,10 @@
 /**
- * Feedback Loop concern: Are feedback loop directories in place? 2 checks: feedback-loop-active (directory existence), decisions-tracked.
+ * Feedback Loop concern: are the learning-loop directories in place, and can their entries still be trusted?
  * A fresh install with zero entries is a valid PASS.
+ *
+ * feedback-loop-active fails on a missing footguns or lessons directory, references to removed files or by line number,
+ * malformed bucket metadata, or buckets overdue for review.
+ * decisions-tracked fails only when the decisions directory is missing.
  */
 import type {
   AuditContext,

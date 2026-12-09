@@ -363,8 +363,7 @@ function writeMultiAgentSyncBanner(withDivider: boolean): void {
 /**
  * Handle the setup command: compose and render setup prompts per agent.
  *
- * Error behavior: throws CLIError when the selected agent has no composable setup, so a user asking for an unsupported agent gets that message rather
- * than an empty prompt.
+ * Error behavior: throws CLIError when no agent is named and none is detected, so the user sees the supported agent flags instead of no output.
  *
  * @throws {CLIError} when no agent is detected and none is named
  */

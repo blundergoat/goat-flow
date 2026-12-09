@@ -81,11 +81,11 @@ const PREVIEW_LIMITS = [
 /**
  * User-visible outcome for one destination.
  *
- * The first nine values are the three-way template comparison; the last three describe destinations with no exact-copy template, where install seeds,
- * preserves, or regenerates rather than matching bytes.
+ * `user-seeded`, `user-preserved`, `user-migrated` and `regenerated` describe destinations with no exact-copy template, where install seeds,
+ * preserves, migrates or regenerates rather than matching bytes. The other values come from comparing template hashes.
  *
- * `local-preserved` replaced the former `local-edited`: divergent local bytes under a template this package did not change are kept rather than
- * blocked, so no state now describes "the user edited a managed file" without also saying what the package wants.
+ * `unmanaged` also marks any destination whose path cannot be verified safely.
+ * `local-preserved` keeps divergent local bytes under a template this package did not change, rather than blocking the install on them.
  */
 export type ManagedSetupFileState =
   | "unchanged"
@@ -103,7 +103,7 @@ export type ManagedSetupFileState =
   | "user-migrated"
   | "regenerated";
 
-/** Repair-facing direction derived from M02's three-way managed-file state. */
+/** Repair-facing direction derived from the three-way managed-file state. */
 export type ManagedSetupChangeDirection =
   "current" | "behind" | "diverged" | "unclassified";
 
@@ -524,10 +524,8 @@ export function classifyManagedSetupFile(
   // Matching current and new bytes require no write, even when old state is unavailable.
   if (input.currentSha256 === input.newExpectedSha256) return "unchanged";
 
-  // Without an old baseline, a missing destination is created and an existing differing regular file is adopted: pre-install-state targets
-  //
-  // legitimately hold older-package bytes, and the managed refresh matches what the installer always did for system-owned templates before baselines
-  // existed.
+  // Without an old baseline, a missing destination is created and an existing differing regular file is adopted.
+  // Targets older than install state legitimately hold older-package bytes, which the installer always refreshed before baselines existed.
   //
   // The verdict stays "warning" so users see every adopted path before Bash runs.
   if (input.oldExpectedSha256 === null) {
@@ -589,7 +587,7 @@ function collectManagedTemplates(agent: AgentId): ManagedTemplateDefinition[] {
   }
 
   const definitions = new Map<string, ManagedTemplateDefinition>();
-  // Source-backed system files are the shared exact-copy contract established by M07.
+  // Source-backed system files are the shared exact-copy contract.
   for (const [managedPath, ownership] of Object.entries(
     manifest.file_ownership,
   )) {
@@ -1071,7 +1069,7 @@ export function buildManagedSetupPreview(
   }
 
   const peerOwners = peerSkillOwners(agent, baseline.facade);
-  // Baseline-only paths remain on disk unless the user later chooses a separate cleanup action.
+  // Baseline-only paths default to preserved; the retirement pass below decides which retired files apply deletes, keeps or forgets.
   for (const [managedPath, expectedSha256] of baseline.facade.expectedHashes) {
     // Current templates were already classified, so only retired baseline paths remain here.
     if (currentTemplatePaths.has(managedPath)) continue;
@@ -1146,7 +1144,8 @@ export function buildManagedSetupPreview(
 /**
  * Build verified baseline rows and a full-install receipt after checking the user's installed files.
  *
- * Every selected exact-copy file must verify before its receipt changes; throws if a required row is missing and preserves unrelated history.
+ * Every selected exact-copy file must verify before its receipt changes; throws if a required row is missing.
+ * Unrelated history is kept, except rows and receipt references for retired files already gone from disk.
  *
  * @throws {Error} when a verified managed path has no state row or a row cannot be built from its fields
  */
@@ -1305,8 +1304,8 @@ export function recordManagedInstallAfterVerification(
   agent: AgentId,
 ): string[] {
   const installedPreview = buildManagedSetupPreview(projectPath, agent);
-  // Only current package templates are verified; retired paths are preserved and excluded, and user-owned or generated rows legitimately differ from
-  // any template.
+  // Only current package templates are verified; retired paths have no template to match.
+  // User-owned and generated rows legitimately differ from any template.
   //
   // A preserved row is intentionally divergent - the package delivered nothing for it - so demanding a template match there would fail an install
   // that behaved correctly.

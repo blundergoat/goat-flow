@@ -38,7 +38,7 @@ export interface MarkdownSection {
   lines: LocatedLine[];
 }
 
-/** Refutation claim extracted while validating the integrity surface. */
+/** Parsed Review Integrity claims that the finding, ledger, and verdict checks reconcile against the report. */
 export interface IntegrityResult {
   fields: IntegrityFieldMap;
   flags: ReadonlySet<string>;

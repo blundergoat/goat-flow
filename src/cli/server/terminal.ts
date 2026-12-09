@@ -283,7 +283,7 @@ class TerminalManager {
     const minutes = idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
     this.idleTimeoutMs = minutes === 0 ? null : minutes * 60 * 1000;
     this.traceSink = traceSink ?? null;
-    // Resolve all runner CLI paths at startup
+    // Runners are resolved once, so a CLI installed after the server starts stays unavailable until restart.
     for (const profile of getAgentProfiles()) {
       const path = resolveCLIPath(profile.terminalBinary);
       if (path) this.runnerPaths.set(profile.id, path);
@@ -502,7 +502,7 @@ class TerminalManager {
    * @param pty - the PTY just spawned, killed when the reservation is already gone
    * @returns nothing when the session is still live; it throws when the session was cancelled during startup, which
    *   stops an untracked runner outliving its session and frees the reserved slot rather than resurrecting it
-   * @throws {Error} always, because the startup was cancelled
+   * @throws {Error} when the session was cancelled during startup, after the spawned PTY is killed
    */
   private rejectCancelledStartup(session: TerminalSession, pty: IPty): void {
     // Still the live session for this id, so the launch may carry on.

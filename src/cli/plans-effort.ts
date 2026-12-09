@@ -222,7 +222,7 @@ function readCapturedSplit(
   return { product: parsedProduct, proof: parsedProof, other: parsedOther };
 }
 
-/** Parse decimal minute text without admitting precision-losing integers. */
+/** Parse whole-number text such as minutes or a unit count; absent, fractional or precision-losing values return undefined. */
 function readSafeMinutes(minutesText: string | undefined): number | undefined {
   const parsed = Number(minutesText);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
@@ -289,7 +289,8 @@ function selectActualText(
 
 /**
  * Parse one task line's trailing est entry into estimate fields.
- * Est-shaped but unreadable text (or a foreign category) warns with a fixed string naming the task position - never user text.
+ * Est-shaped but unreadable text, or a foreign category, warns with the accepted shape and the received est text, JSON-escaped.
+ * An invalid [FIXED] row warns with a fixed message and returns no fields, so its minutes reach no sum.
  *
  * @param text - full task text after the checkbox
  * @param taskIndex - zero-based task position used in warning labels
@@ -308,7 +309,6 @@ export function readTaskEstimate(
     ? normalizeEstimateCategory(estimateMatch[2])
     : undefined;
 
-  // A well-formed entry gives the task the minutes and category later sums rely on.
   const estimateMinutes = readSafeMinutes(estimateMatch?.[1]);
   // An invalid fixed-proof entry gets a diagnostic and contributes no minutes to the budget.
   if (isInvalidFixedEstimate(text, itemLabel, estimateMinutes, category)) {
@@ -401,10 +401,11 @@ function readOptionalMinutes(capture: string | undefined): number | undefined {
 
 /**
  * Parse the optional forecast band users see beside a milestone estimate.
- * Missing text preserves legacy point estimates; malformed text emits a fixed warning.
+ * Missing text preserves legacy point estimates; malformed text warns with the accepted shape and the received text.
  * `plans check` owns ordering and headline agreement after parsing.
+ *
  * @param rangeText - raw text after the `Forecast range:` label; empty means absent
- * @param warnings - record warning sink receiving the fixed-string parse warning
+ * @param warnings - record warning sink receiving the parse warning, with the received text JSON-escaped
  * @returns the parsed band; undefined means absent or unreadable
  */
 function parseForecastRangeValue(
@@ -470,8 +471,9 @@ function hasCompleteForecastBasis(
 
 /**
  * Parse the countable units and evidence source behind an optional forecast.
+ *
  * @param basisText - text after `Forecast basis:`; empty means a legacy or point estimate
- * @param warnings - fixed warning sink; empty stays unchanged for users
+ * @param warnings - record warning sink; a malformed or incomplete basis adds one warning quoting the received text
  * @param fixedProofMinutes - checklist evidence that supports a fixed-only basis
  * @returns parsed basis; undefined means the field is absent or cannot be reviewed safely
  */
@@ -493,7 +495,7 @@ function parseForecastBasisValue(
     source: basisMatch?.[5]?.trim(),
   };
 
-  // A fixed-only milestone can explain its forecast with zero ordinary units.
+  // An incomplete basis warns and is dropped; zero ordinary units count as complete only when fixed proof supplies the minutes.
   if (!hasCompleteForecastBasis(forecastBasisCandidate, fixedProofMinutes)) {
     warnings.push(
       formatActionableParseWarning(
@@ -568,6 +570,7 @@ export function deriveForecastRangeFromBasis(
   basis: PlanEffortForecastBasis,
   fixedProofMinutes = 0,
 ): Omit<PlanEffortForecastRange, "rationale"> {
+  // With any ordinary units each bound is at least one minute; a fixed-only basis adds nothing beyond its reserved proof minutes.
   const minimum = basis.agentWorkUnits === 0 ? 0 : 1;
   const lowMinutes = Math.max(
     minimum,
@@ -682,7 +685,7 @@ export function sumTaskEstimates(
  *
  * @param fieldValue - raw text after the `Effort estimate:` label; empty means the
  *   milestone predates estimation and stays silent
- * @param warnings - record warning sink receiving fixed-string parse warnings
+ * @param warnings - record warning sink; effort and Actual warnings are fixed strings, while forecast warnings quote the received text
  * @param actualFieldValue - optional structured Actual text; empty means no completed-work comparison is available
  * @param forecastRangeFieldValue - optional `Forecast range:` text; empty means the milestone forecasts one point
  * @param forecastBasisFieldValue - optional countable forecast inputs; empty preserves legacy plans

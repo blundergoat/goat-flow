@@ -110,7 +110,12 @@ function claimStillMatches(path: string, expected: ClaimSnapshot): boolean {
   );
 }
 
-/** Treat unsafe marker shapes as abandoned and valid files as stale after their lease; it swallows an unreadable marker as no claim at all. */
+/**
+ * Treat unsafe marker shapes as abandoned and valid files as stale after their lease.
+ * A missing marker is no claim, and it swallows a failed second inspection as no claim too.
+ *
+ * @throws the first inspection's error for anything other than a missing path
+ */
 function staleClaimSnapshot(
   path: string,
   staleMs: number,
@@ -134,7 +139,7 @@ function staleClaimSnapshot(
 }
 
 /**
- * Writes a private marker atomically; `EEXIST` returns false and the function throws otherwise.
+ * Writes a private marker with exclusive create; an existing marker (`EEXIST`) returns false and any other failure throws.
  *
  * @throws {Error} when the marker cannot be created for a reason other than EEXIST, or is not a single-link file holding this token
  */
@@ -207,6 +212,7 @@ function rejectIfClaimIsStale(
   const existingReap = claimSnapshot(reapPath);
   if (existingReap !== null) {
     const staleReap = staleClaimSnapshot(reapPath, options.staleMs);
+    // A fresh reaper marker means another process owns the rejection, so this one skips the draft.
     if (staleReap === null) return true;
     // A refreshed owner outlived an abandoned reaper, so its draft remains untouched.
     if (anyClaim !== null && claimIdentity === null) {
@@ -225,6 +231,7 @@ function rejectIfClaimIsStale(
   if (claimIdentity === null) return false;
 
   const reapToken = randomBytes(16).toString("hex");
+  // Losing the exclusive create means another reaper fenced this claim first and owns its rejection.
   if (!writeExclusiveMarker(reapPath, reapToken)) return true;
   const reapIdentity = claimSnapshot(reapPath);
   if (reapIdentity === null) return true;

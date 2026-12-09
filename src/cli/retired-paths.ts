@@ -140,7 +140,8 @@ function replacementFor(
     RETIRED_RUNTIME.find(([name]) => `${HOOKS}/${name}` === path)?.[1] ?? null;
   // Internal runtime files had no callers of their own in a supported setup, so the advice is to remove the call.
   if (runtime === null) return { replacement: null, note: INTERNAL_NOTE };
-  // Node entrypoints accept the same options, so a written option carries over.
+  // A single Node entrypoint accepts the same options, so a written option carries over.
+  // The combined self-test replacement already names its option, so nothing is appended to it.
   const keepsOption =
     option !== undefined &&
     runtime.startsWith("node ") &&

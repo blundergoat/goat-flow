@@ -414,6 +414,6 @@ export function appendClosing(lines: string[]): void {
   lines.push("---");
   lines.push("");
   lines.push(
-    "**IMPORTANT:** Respond with a concise prose assessment covering Pre-check Results through What You Did Not Verify. Lead with the supported findings and best improvements; summarize clean checks and skill coverage without repeating every saved JSON field. Write the JSON report to the file path described above. Then end your reply with the one-line confirmation. Do not edit any tracked file. Do not emit the JSON as a fenced block in your reply.",
+    "**IMPORTANT:** Respond with a concise prose assessment covering Pre-check Results through What You Did Not Verify. Lead with the supported findings and best improvements; summarize clean checks and skill coverage without repeating every saved JSON field. Persist the JSON report only as the **Write the JSON report** section above describes. Then end your reply with the one-line confirmation. Do not edit any tracked file. Do not emit the JSON as a fenced block in your reply.",
   );
 }

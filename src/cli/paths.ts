@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * Find the goat-flow project root by walking up from this file's directory; throws when no package root is found.
+ * Find the goat-flow project root: the nearest directory holding a package.json, checking this file's directory and up to nine parents.
  *
  * @throws {Error} when no package root is found above this file
  */

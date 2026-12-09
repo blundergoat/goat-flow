@@ -104,7 +104,7 @@ export function appendQualityReportContract(
   lines.push(
     usesStagedDraft
       ? "Do **not** emit the JSON as a fenced block in your reply. Follow the dashboard staging contract below; no tracked-file writes or implementation edits are permitted."
-      : "Do **not** emit the JSON as a fenced block in your reply. Write it as a file to `.goat-flow/logs/quality/` - that path is gitignored and expected. No tracked-file writes or implementation edits are permitted.",
+      : "Do **not** emit the JSON as a fenced block in your reply. Save it only through the bounded `quality save` command below, which writes the file under the gitignored `.goat-flow/logs/quality/`; never write the report file yourself. No tracked-file writes or implementation edits are permitted.",
   );
   lines.push("");
   // CLI-owned saves need a durable filename and saver instructions for history to find the report.
@@ -115,7 +115,9 @@ export function appendQualityReportContract(
       "**CRITICAL:** Use the bounded saver below. It prints `OK <absolute-report-path>` only after redaction, strict validation, and an exclusive file write. A report that exists only in conversation history is invisible to `goat-flow quality history` and `goat-flow quality diff`.",
       "",
     );
-    lines.push("**Filename format:** `YYYY-MM-DD-HHMM-<agent>-<rand5>.json`");
+    lines.push(
+      "**Filename format:** `YYYY-MM-DD-HHMM-<agent>-<rand5>.json`, chosen by the saver at write time.",
+    );
     lines.push("");
     pushFull(
       `The saver derives the timestamp and random suffix at write time and uses the report's \`agent\` field (\`${input.agent}\`).`,
@@ -279,7 +281,7 @@ function appendReportJsonRules(
   lines.push(
     "- Capture command output and its real exit code together. A grep with no matches can exit 1; a failed analyzer startup is not a clean run. Truncated output, a signal, or an unavailable exit code cannot support a precise count or a fabricated exit 0; name the missing evidence in `unverified_probes`.",
     "- Recheck each candidate against current source, accepted decisions, and a negative control before scoring it. Report findings only for concrete current defects. Keep qualification gaps, maintenance work, and design opportunities distinct; a local classifier test does not prove live provider delivery. State whether a skill was inspected or invoked; static inspection is valid evidence for static claims.",
-    `- Record up to ${QUALITY_MAX_IMPROVEMENTS} actionable recommendations in \`improvements\`, or \`[]\` when none remain. Each row has \`category\` (${backtickList(QUALITY_IMPROVEMENT_CATEGORIES)}), \`summary\` (up to 240 characters), \`action\` and \`evidence\` (up to 1000 each), and \`file\` (path or null for project-wide work). Text must be non-empty and single-line. Preserve the same recommendations in prose; do not repeat refuted candidates or change rubric scores merely because an opportunity exists.`,
+    `- Record up to ${QUALITY_MAX_IMPROVEMENTS} actionable recommendations in \`improvements\`, or \`[]\` when none remain. Each row has \`category\` (${backtickList(QUALITY_IMPROVEMENT_CATEGORIES)}), \`summary\` (up to 240 characters), \`action\` and \`evidence\` (up to 1000 each), and \`file\` (path or null for project-wide work). Text must be non-empty and single-line. When this prompt asks for a prose response, repeat the same recommendations there; do not repeat refuted candidates or change rubric scores merely because an opportunity exists.`,
   );
   pushVariant(
     "- `refuted_candidates` is REQUIRED and may be `[]`. Preserve every candidate you tested and excluded; never repeat those candidates in `findings`. Each row requires `claim`, `why_excluded`, nullable `file` and `line`, `evidence_quality`, `evidence_method`, and `evidence_summary`; `evidence_command`, `evidence_exit_code`, and `evidence_excerpt` are optional unless the method rule below requires them.",
@@ -437,7 +439,7 @@ function appendStagedDraftPersistence(
   promptLines: string[],
   reportContractInput: ReportContractInput,
 ): void {
-  // e.g. a user finishes an enforced Claude review, and the dashboard needs one draft to persist.
+  // Trailing slashes or backslashes on the project path are dropped so the staged draft path has no doubled separator.
   const reportOwnerRoot = reportContractInput.projectPath.replace(
     /[\\/]+$/u,
     "",

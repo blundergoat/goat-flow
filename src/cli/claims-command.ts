@@ -136,7 +136,7 @@ function claimInspectionError(
  * Require the complete parser-owned command shape for programmatic dispatch callers too.
  * Error behavior: throws a usage error before marker access when required fields, terminal output, or format constraints are bypassed.
  *
- * @throws {CLIError} when the subcommand or target is missing, the target holds a terminal control character, --output is given, or the format is
+ * @throws {CLIError} when the subcommand or target is missing, either path holds a terminal control character, --output is given, or the format is
  *   neither text nor json
  */
 function validateClaimsOptions(

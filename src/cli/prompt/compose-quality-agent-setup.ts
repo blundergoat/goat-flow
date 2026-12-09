@@ -505,7 +505,7 @@ function appendSetupQuality(
 }
 
 /**
- * Append Parts 3 to 5 in reading order: skill testing, the system assessment, then the contradiction sweep.
+ * Append Parts 3 to 6 in reading order: skill testing, the system assessment, the contradiction sweep, then skill template integrity.
  *
  * @param lines - prompt line buffer; appended to in place
  * @param promptContext - resolved prompt context supplying the skill inventory

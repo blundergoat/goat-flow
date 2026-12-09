@@ -303,7 +303,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
  *
  * @param options - admitted install options, including the runtime paths the user reviewed
  * @returns the retired runtime files with their status, and the recorded hashes later retirement checks compare against
- * @throws Error when a registered retired file has edited bytes the user has not reviewed
+ * @throws Error when a registered retired file has edited bytes the user has not reviewed, or local install state needs the public CLI
  */
 function prepareRuntimeRetirement(options: InstallerApplyOptions): {
   files: ReturnType<typeof inspectRuntimeRetirement>;
@@ -467,7 +467,7 @@ function pruneSkillReferences(
 ): number {
   let removed = 0;
   /**
-   * Remove every reference file under the directory that the skill's manifest no longer lists, descending into subfolders; it writes to the
+   * Remove every Markdown file under the directory that the skill's manifest no longer lists, descending into subfolders; it writes to the
    * filesystem by unlinking each stale file.
    */
   const walk = (directory: string): void => {

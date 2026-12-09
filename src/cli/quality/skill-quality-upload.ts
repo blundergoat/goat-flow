@@ -443,7 +443,7 @@ interface EvaluateBundleInput {
  * @param projectRoot - project whose quality config supplies rubric settings
  * @param input - dropped files in drop order, plus optional naming and classification hints
  * @param config - scoring config; host composition is stripped before scoring so no on-disk sibling can join the score
- * @returns the bundle score, with `composedFrom` listing every dropped file plus the preamble and conventions when they were composed in
+ * @returns the bundle score, with `composedFrom` listing every dropped file; uploads never compose in the host preamble or conventions
  * @throws {Error} when the drop holds no files
  */
 // eslint-disable-next-line complexity -- intentional because each branch is one distinct upload case: primary-file selection, single-file fast path, and the manual compose+score pipeline; the @throws tag above covers its one error

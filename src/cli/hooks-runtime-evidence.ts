@@ -905,6 +905,7 @@ export function summarizeHookRuntimeBatch(
   const passedGroups = new Set<HookScenario>();
   for (const report of reports) {
     const reasonCode = optionalBatchSkipReason(report);
+    // A deliberately omitted group adds only to the skipped count, so its not-run rows never inflate unsupported or not-configured totals.
     if (reasonCode !== null) {
       skippedGroups.push({ scenarioGroup: report.scenarioGroup, reasonCode });
       summary.skipped += report.scenarios.length;

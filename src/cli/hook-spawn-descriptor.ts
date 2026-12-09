@@ -133,6 +133,7 @@ function assertNativeOperands(args: string[], executable: string): void {
  * @throws {Error} when the text is not the canonical Node command or its operands are not the native hook and launcher operands
  */
 function nativeShellReplay(commandText: string): AgentHookSpawnDescriptor {
+  // A post-turn registration may lead with its scan budget as a shell assignment; replay strips it and passes the same value as env.
   const scanBudgetPrefix = "GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES=4194304 ";
   const hasScanBudget = commandText.startsWith(scanBudgetPrefix);
   const command = hasScanBudget

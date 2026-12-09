@@ -1,7 +1,8 @@
 /**
  * Repairs only the deny entries in a Claude settings file; allow and ask choices, and unchanged bytes, survive.
  *
- * Install runs it on the Claude settings file when a saved deny rule uses a retired spelling, such as the removed MultiEdit tool.
+ * Install runs it on each Claude settings file it refreshes; a file changes only when a saved deny rule needs repair.
+ * Repairs cover retired rules, broad `.env*` denies, legacy or unpaired credential-store rules, and retired tool spellings such as MultiEdit.
  * A user sees each repaired rule named in the install preview before anything is written.
  */
 // Claude removed MultiEdit in favor of Edit; keep all three migration lists aligned with agent-config-template-parity.test.ts.

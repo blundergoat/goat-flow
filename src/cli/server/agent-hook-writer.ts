@@ -197,7 +197,7 @@ export function deriveManagedHookDesiredState(
   }
 
   const providerMatcher = matcherForAgent(agent, spec);
-  // Keep one policy handler per event; Claude's alternation covers both shell tools without duplicating the launcher.
+  // Timing, Antigravity, and Claude policy hooks keep one handler per event whose matcher alternation covers every tool.
   if (
     spec.id === "milestone-timing" ||
     agent.id === "antigravity" ||

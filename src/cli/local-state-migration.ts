@@ -309,30 +309,6 @@ function verifyPublishedBackup(
 }
 
 /**
- * Refuse to retire an existing backup unless its receipt survived in a public or pending location.
- * @throws Error when prior backup bytes have no valid identifying receipt
- */
-function assertIdentifiedPreviousBackup(
-  project: string,
-  hasPublicBackup: boolean,
-): void {
-  const hasPendingBackup =
-    directoryStats(project, `${PENDING_BACKUP}/previous`) !== null;
-  if (!hasPublicBackup && !hasPendingBackup) return;
-  const recordPath = lstatSync(
-    installerDestination(project, INSTALL_BACKUP_RECORD),
-    { throwIfNoEntry: false },
-  )
-    ? INSTALL_BACKUP_RECORD
-    : `${PENDING_BACKUP}/previous.json`;
-  if (!readBackupRecord(project, recordPath)) {
-    throw new Error(
-      "Existing install backup has no valid identifying receipt. Preserve both backups and inspect them before retrying.",
-    );
-  }
-}
-
-/**
  * Publish a staged backup under the install claims, or finish the same publication after interruption.
  * Side effects: moves the copy to its public path, writes its receipt, then removes the finished transaction and prior backup.
  * @throws Error if the pending record, staged directories or public destination cannot be validated or published
@@ -357,7 +333,6 @@ function publishPendingBackup(project: string): BackupRecord {
   const hasCopy = directoryStats(project, `${PENDING_BACKUP}/copy`) !== null;
   if (hasCopy) {
     const hasBackup = directoryStats(project, INSTALL_BACKUP) !== null;
-    assertIdentifiedPreviousBackup(project, hasBackup);
     // Retire the old receipt first, so it can never identify the incoming directory as the previous release.
     if (lstatSync(receipt, { throwIfNoEntry: false }))
       renameSync(receipt, join(pending, "previous.json"));

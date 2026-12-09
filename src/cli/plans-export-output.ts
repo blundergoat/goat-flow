@@ -324,7 +324,6 @@ function assertRealDirectoryPathOrAbsent(
 
 /**
  * Reject filename sanitization or redaction collisions before any export is written.
- * Throws when two milestones resolve to one destination, so no partial bundle lands.
  *
  * @throws {PlansExportInputError} when two milestones resolve to the same export filename
  */

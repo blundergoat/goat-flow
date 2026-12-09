@@ -90,7 +90,7 @@ function readStringArray(rawValue: unknown, label: string): string[] {
 /**
  * Read language/path/glob rows; throws with row indexes so bad shipped data is fixable.
  *
- * @throws {Error} when the table is not a list or a row lacks a language
+ * @throws {Error} when the table is not a list, a row lacks a language, or a row's paths or globs are not string arrays
  */
 function readLanguageSignals(
   rawRows: unknown,
@@ -116,7 +116,7 @@ function readLanguageSignals(
 /**
  * Read tool/path/glob rows; throws before detector startup can use malformed data.
  *
- * @throws {Error} when the table is not a list or a row lacks a tool
+ * @throws {Error} when the table is not a list, a row lacks a tool, or a row's paths or globs are not string arrays
  */
 function readToolSignals(
   rawValue: unknown,
@@ -142,7 +142,7 @@ function readToolSignals(
 /**
  * Read setup-framework marker rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
  *
- * @throws {Error} when the table is not a list or a row lacks a name
+ * @throws {Error} when the table is not a list, a row lacks a name, or a row's files or markers are not string arrays
  */
 function readSetupFrameworkMarkers(
   rawRows: unknown,
@@ -168,7 +168,7 @@ function readSetupFrameworkMarkers(
 /**
  * Read Node framework rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
  *
- * @throws {Error} when the table is not a list or a row lacks a language
+ * @throws {Error} when the table is not a list, a row lacks a language, or a row's packages are not a string array
  */
 function readNodeFrameworkSignals(
   rawRows: unknown,
@@ -193,7 +193,7 @@ function readNodeFrameworkSignals(
 /**
  * Read Node test framework rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
  *
- * @throws {Error} when the table is not a list or a row lacks a name
+ * @throws {Error} when the table is not a list, a row lacks a name, or a row's packages are not a string array
  */
 function readNodeTestFrameworkSignals(
   rawRows: unknown,
@@ -218,7 +218,7 @@ function readNodeTestFrameworkSignals(
 /**
  * Read formatter mappings; throws if a language maps to anything other than strings.
  *
- * @throws {Error} when the formatter map is not an object
+ * @throws {Error} when the formatter map is not an object or a language maps to anything other than a string array
  */
 function readFormatterMap(rawValue: unknown): Record<string, string[]> {
   if (!isRecord(rawValue)) {

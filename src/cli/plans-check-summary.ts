@@ -8,6 +8,7 @@
  * - Slots and readiness: `active:` rows above cap one, then one `ready:` or `waiting:` line per unstarted milestone.
  * - Calibration: estimate-to-Actual ratios and work-unit rates need at least three eligible finished milestones.
  * - Coverage and plan-total lines describe smaller cohorts with their sample counts; they do not establish estimator bias.
+ * - Advice: `timing:` reminders for executing milestones with a missing or paused clock, and `advised rates:` from project history.
  */
 import {
   countAgentWorkUnits,
@@ -988,11 +989,13 @@ export function selectProjectRatePool(
 }
 
 /**
- * Publish rates authors can copy into a new forecast basis.
+ * Build the `advised rates:` line authors can copy into a new forecast basis.
+ * The default band stands in when the plan has no owning project, too few eligible samples, or a band too low to price whole-minute checklists.
+ *
  * @param pool - eligible project history at issuance, or null for an external plan
  * @param quantiles - configured percentiles for the low and high rates
  * @param unstarted - unstarted milestones whose issued forecasts passed validation
- * @returns the rate source and any changed budgets for the same unstarted scope
+ * @returns the `advised rates:` line, then one `planning comparison:` line per unstarted milestone whose budget changes at project rates
  */
 export function renderAdvisedRates(
   pool: ReturnType<typeof selectProjectRatePool> | null,
@@ -1072,7 +1075,7 @@ function previewUnstartedBudget(
  * Score one past milestone against the band its earlier history would have given: `inside`, `below` or `above`.
  *
  * Replay predictions use the rounded low and high rates a planner could have copied at that time.
- * Coverage uses the endpoints; the median is reported as measured.
+ * Coverage uses only the low and high endpoints; the median-rate likely value is reported on each `rule sample:` line but never scored.
  *
  * @param sample - the finished milestone being scored
  * @param prior - eligible samples that completed strictly earlier; the caller skips milestones with fewer than eight

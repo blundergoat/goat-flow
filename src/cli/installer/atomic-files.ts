@@ -73,12 +73,13 @@ export function installerDestination(
 }
 
 /**
- * Create parents one component at a time, checking them again before publication.
+ * Create a project directory and its missing parents, checking every component before and after creation so a swapped-in link throws.
  * It mutates the filesystem by creating each missing folder.
  *
  * @param project - Project root the directory must stay inside.
  * @param relative - Project-relative directory path.
  * @returns the absolute directory path, which exists once this returns
+ * @throws {Error} when the path is not project-relative, one of its components is unsafe, or the directory cannot be created
  */
 export function installerDirectory(project: string, relative: string): string {
   installerDestination(project, `${relative}/.goat-flow-directory-check`);
@@ -221,13 +222,14 @@ export function copyInstallerFile(
 
 /**
  * Publish generated or transformed content, retaining an existing destination's mode.
- * It writes a temporary payload beside the destination, then renames it over the destination.
+ * It writes a temporary payload beside the destination, then renames it over the destination, or links it into place for a create-only write.
  *
  * @param project - Project root that receives the file.
  * @param relative - Project-relative destination path.
  * @param bytes - Complete content to publish.
  * @param options - Whether the write only creates, and the file mode to use.
  * @returns nothing; the destination holds the complete content once this returns
+ * @throws {Error} when the destination is unsafe, staging fails, or the atomic replacement or create-only link fails
  */
 export function writeInstallerFile(
   project: string,

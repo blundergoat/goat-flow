@@ -68,19 +68,6 @@ export function resolveOutputPath(
 }
 
 /**
- * Work out which quality action the user asked for and where it should run.
- * Covers everything after `goat-flow quality` - save, history, diff, validate, candidacy, or the default prompt - so each one gets the arguments it
- * needs before anything executes.
- *
- * @param positionals - words typed after `quality`; empty means the default prompt for the
- *   current directory
- * @param draftFlag - path from `--draft`; null means the user described their candidate
- *   inline instead of pointing at a file
- * @returns the chosen subcommand plus resolved paths for it
- * @throws CLIError when the subcommand is unknown or given the wrong number of arguments
- */
-
-/**
  * Work out what the user asked `quality candidacy` to assess: a draft file, or a description they typed.
  *
  * The two are mutually exclusive on purpose, because supplying both leaves it ambiguous which one the verdict describes.
@@ -253,9 +240,8 @@ function isQualitySubcommand(
  *
  * @param positionals - positional arguments after the `quality` command word
  * @param draftFlag - value of `--draft`, which only `candidacy` consumes; null means it was not supplied
- * @returns the resolved subcommand and its arguments. It throws CLIError with exit code 2 for the removed `capture` subcommand, or when a
- *   subcommand's own argument rules are broken.
- * @throws {CLIError} when the removed capture subcommand is requested
+ * @returns the resolved subcommand and its arguments
+ * @throws {CLIError} with exit code 2 when the removed capture subcommand is requested, or a subcommand's own argument rules are broken
  */
 export function parseQualityPositionals(
   positionals: string[],
@@ -418,7 +404,6 @@ export function parseHookScenarioArg(
       2,
     );
   }
-  // Unknown groups must fail before the CLI can imply an unimplemented proof ran.
   // `all` is the only non-group word accepted; every other value must fail before a proof looks like it ran.
   if (
     scenarioArg !== "deny-hook" &&
@@ -461,10 +446,10 @@ export function parsePlansPositionals(positionals: string[]): {
  * Read the timing action and milestone file the user wants to record against.
  *
  * @param action - timing verb such as start or stop; omitted means none was typed
- * @param milestonePath - milestone file to record against; omitted means none was given
+ * @param milestonePath - milestone file to record against; for release it is an optional checkout path that defaults to the current directory
  * @param extraPositionals - anything typed beyond those two, which is always a mistake
- * @returns the parsed timing action and resolved milestone path
- * @throws CLIError when the action is unknown or extra arguments were supplied
+ * @returns the parsed timing action and resolved milestone or checkout path
+ * @throws CLIError when the action is unknown, a non-release action has no milestone file, or extra arguments were supplied
  */
 function parsePlansTimePositionals(
   action: string | undefined,

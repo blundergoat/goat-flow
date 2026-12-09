@@ -1,7 +1,8 @@
 /**
  * Scaffolds and validates skill and playbook drafts for `goat-flow skill new`.
  *
- * A maintainer runs `goat-flow skill new` and picks the draft, interactive or description flow; this module writes the draft files.
+ * A maintainer runs `goat-flow skill new` and picks the draft, interactive or description flow;
+ * only the interactive and description flows write a scaffold.
  * Change it when the shape of a new skill or playbook draft changes.
  */
 import {
@@ -451,7 +452,7 @@ async function writeResolvedScaffold(
 }
 
 /**
- * Run the description-driven flow: assess the description, scaffold it, then score the result.
+ * Run the description-driven flow: assess the description, then scaffold the recommended skill or playbook without scoring it.
  * Side effect: may create the scaffold file when the user confirms or confirmation is skipped.
  *
  * @param description - natural-language description of the intended artifact
@@ -532,16 +533,16 @@ async function runDescriptionMode(
 }
 
 /**
- * Score a scaffold that was just written, so the user immediately sees its starting quality.
- * Returns undefined rather than a zero score when discovery cannot find the new artifact, because a missing artifact means the score is unknown
+ * Score a draft that already sits at its expected skill path, so the user sees its current quality.
+ * Returns undefined rather than a zero score when discovery cannot find the artifact, because a missing artifact means the score is unknown
  * rather than bad.
  *
- * @param projectRoot - project the artifact was written into
+ * @param projectRoot - project the draft lives in
  * @param name - skill name used to build the artifact id
- * @param absolutePath - absolute path of the file just written
- * @returns the score, or undefined when the new artifact is not discoverable yet
+ * @param absolutePath - absolute path of the draft being assessed
+ * @returns the score, or undefined when the draft is not discoverable as that skill's main file or one of its mirrors
  */
-function scoreFreshSkill(
+function scoreSkillDraft(
   projectRoot: string,
   name: string,
   absolutePath: string,
@@ -755,7 +756,7 @@ function runDraftMode(
     );
     output.push("(not executed; review before moving.)");
   } else if (!scaffolded.isReference) {
-    postScaffoldScore = scoreFreshSkill(
+    postScaffoldScore = scoreSkillDraft(
       projectRoot,
       suggestedName,
       absolutePath,

@@ -113,8 +113,3 @@ export function extractRouterFacts(
     unresolved: resolution.unresolved,
   };
 }
-
-// settingsLocal extraction removed - personal preference file, not a project quality signal.
-// askFirst extraction removed - ask_first config field removed from CLI (ADR-014).
-
-// ─── Composer ────────────────────────────────────────────────────────

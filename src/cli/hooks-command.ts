@@ -123,7 +123,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
           agent,
           scenarioGroup,
           // The runtime-evidence layer uses this field as its no-execution gate.
-          // Omission and the deprecated alias both stay static; only explicit trusted-target selection releases the gate.
+          // Omitting the flag stays static; only explicit trusted-target selection releases the gate.
           isTargetUntrusted: !options.isTargetTrusted,
         })
       : verifyManagedConfiguredHook({

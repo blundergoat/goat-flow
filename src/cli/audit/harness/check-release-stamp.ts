@@ -84,7 +84,7 @@ const instructionReleaseStamp: HarnessCheck = {
   skip: isFrameworkCheckout,
   /** Run the Instruction heading carries no goat-flow release check. */
   run: (ctx) => {
-    // Each agent's instruction file is read separately, because ports bumped some files and not others.
+    // Each agent's instruction file is judged on its own, because a project can carry a release stamp in one file and not another.
     const releaseStamps = ctx.agents.map((agentFacts) => {
       const heading = firstHeading(agentFacts.instruction.content);
       return {

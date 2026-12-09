@@ -3,8 +3,9 @@ import type { PlanTimingReceipt } from "./plans-time-receipt.js";
 
 /**
  * A partial or ambiguous receipt cannot establish a budget comparison or a rate sample.
+ *
  * @param warnings - diagnostics from parsing the milestone and its receipt
- * @returns true when the segment history or its authority fields failed validation
+ * @returns true when any warning names the timing receipt, a discarded span, or a repeated receipt field
  */
 export function hasInvalidReceipt(warnings: readonly string[]): boolean {
   return warnings.some((warning) =>

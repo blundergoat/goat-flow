@@ -110,10 +110,11 @@ function readOptionalText(filePath: string): string | null {
 }
 
 /**
- * Report whether a path is a file the current user may execute; swallows stat and access errors because each one means node cannot run from that path.
+ * Report whether a path is a file the current user may execute.
+ * Swallows stat and access errors because each one means node cannot run from that path.
  *
  * @param filePath - Absolute candidate path for `node`.
- * @returns True for an executable regular file, including through a symlink; false for directories, missing paths and files without execute permission.
+ * @returns True for an executable regular file, including through a symlink; false for directories, missing paths and non-executable files.
  */
 export function isExecutableFile(filePath: string): boolean {
   try {

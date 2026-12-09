@@ -48,7 +48,7 @@ function span<T>(
 }
 
 /**
- * Stack sentinel for profiles without stack facts; throws because invalid checks must fail loudly.
+ * Stack sentinel for profiles without stack facts; reading any field except toJSON throws, because a check that needs stack facts must fail loudly.
  *
  * @throws never; the proxy it returns throws an Error on any property read other than JSON serialization
  */

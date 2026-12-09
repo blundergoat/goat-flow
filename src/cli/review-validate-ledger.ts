@@ -282,7 +282,7 @@ function validatePersistedRefutationLedger(
       );
     }
   } catch (error) {
-    // A reviewer may move a receipt, point at a linked folder, or supply malformed records; show the concrete repairable cause.
+    // A reviewer may move a receipt, point at a linked folder, or reuse an existing draft destination; show the concrete repairable cause.
     addViolation(
       violations,
       "refutation-ledger",
@@ -295,8 +295,8 @@ function validatePersistedRefutationLedger(
 /**
  * Check that one declared ledger contains exactly the claimed canonical records.
  *
- * @param projectRoot - reviewed project root; anchors are confined to it so a report cannot cite files it was never authorised to read
- * @param integrity - the parsed Review Integrity block; absent fields are reported individually rather than failing the whole block
+ * @param projectRoot - selected project whose review directory must contain the declared ledger
+ * @param integrity - parsed refutation count and ledger claims; a readable ledger with valid records writes its IDs to ledgerIds
  *
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
  * @param shouldVerifyPersistedLedger - false checks the declaration only, before the transient bytes are persisted

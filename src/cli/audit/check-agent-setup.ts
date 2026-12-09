@@ -535,9 +535,9 @@ const agentSkills: BuildCheck = {
   },
 };
 
-// === 3. Agent Settings ===
+// === Agent Check Registry ===
 
-// 4 agent setup checks
+// Agent-scope build checks; the audit runs them and lists their rows in this order.
 export const AGENT_CHECKS: BuildCheck[] = [
   agentInstruction,
   agentSkills,

@@ -1181,8 +1181,7 @@ function prevalidateClaimTargets(
  * Acquire every sorted marker, then compare user-visible file identities while the full batch is held.
  * Error behavior: throws one typed admission failure with every partial cleanup result attached for operator recovery.
  *
- * @throws {PathWriteClaimError} when a target's identity changed after its claim was taken, or acquisition fails; the error carries each cleanup
- *   result
+ * @throws {PathWriteClaimError} when a target differs from the caller's captured identity or acquisition fails; the error carries cleanup results
  */
 function acquireAndValidateClaims(
   projectRoot: string,

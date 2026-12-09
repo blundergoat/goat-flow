@@ -280,7 +280,6 @@ function selectPaths(
         path,
       ) ?? { kind: "absent" };
     } else // An index-qualified file uses its staged bytes even if the editor shows a newer save.
-    // An index-selected member is compared with staged bytes, keeping the review bound to the source the caller selected.
     if (member.from === "index") {
       usesIndex = true;
       state = indexFiles(context).get(path) ?? { kind: "absent" };
@@ -901,7 +900,7 @@ export function reviewScopeLabels(snapshot: ReviewAuthoritySnapshot): {
  * @param line - report location where the reviewer can repair a contradictory scope
  *
  * @param violations - appended contradictions; an empty list after validation means no mismatch was found
- * @returns nothing; each mismatch is added to `violations`
+ * @returns nothing; any mismatch adds one `authority-format` violation to `violations`
  */
 export function validateAuthorityScope(
   scope: ParsedScopeSnapshot,

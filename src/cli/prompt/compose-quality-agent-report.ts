@@ -23,7 +23,6 @@ export function appendAgentReportContract(
   input: ReportContractInput,
 ): void {
   appendQualityReportContract(lines, input, { detail: "full" });
-  // Agent-setup prompts continue with a closing section -> keep the blank line
-  // the previous inline implementation always emitted.
+  // Agent-setup prompts append a closing section that opens with a `---` rule; this blank line keeps the two apart.
   lines.push("");
 }

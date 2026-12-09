@@ -449,13 +449,14 @@ function throwForArtifactFindings(findings: readonly string[]): void {
 }
 
 /**
- * Validate optional skill-docs metadata before consumers read it.
+ * Validate skill artifact metadata before consumers read it: unique required paths, unique non-conflicting skill IDs, and safe reference packs.
  *
  * Throws `ManifestValidationError` on malformed references because stale or
  * misspelled reference lists change what the installer copies.
  *
  * @param json - parsed manifest; empty identity/reference arrays mean no artifacts are declared
  * @returns nothing on success; throws with all identity/reference findings on failure
+ * @throws {ManifestValidationError} when a required path or skill ID repeats, a skill is canonical and retired, or a reference pack is malformed
  */
 export function validateSkillReferenceSchema(json: ManifestJson): void {
   const findings = [
@@ -467,10 +468,12 @@ export function validateSkillReferenceSchema(json: ManifestJson): void {
 }
 
 /**
- * Read and skill-docs-validate the on-disk `workflow/manifest.json`.
+ * Read the on-disk `workflow/manifest.json` and validate its file ownership and skill artifact metadata.
  *
- * @returns the parsed manifest JSON - throws on a missing or malformed file, or
- *   when `skills.references` is structurally invalid (`ManifestValidationError`).
+ * @returns the parsed manifest JSON
+ * @throws {ManifestValidationError} when file ownership, required-path, skill-ID or reference-pack metadata is invalid
+ * @throws {SyntaxError} when the file is not valid JSON
+ * @throws {Error} when the file is missing or unreadable
  */
 export function readManifestJson(): ManifestJson {
   const path = getTemplatePath("workflow/manifest.json");
@@ -481,8 +484,10 @@ export function readManifestJson(): ManifestJson {
   return json;
 }
 
-/** Regex for a markdown heading whose text equals `label` (case-insensitive).
- *  Used by harness checks to find required instruction-file sections. */
+/**
+ * Build a case-insensitive regex for a Markdown heading, at any level, whose text starts with `label`.
+ * Used by harness checks to find required instruction-file sections.
+ */
 function instructionSectionRegex(label: string): RegExp {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`^#+\\s+${escaped}`, "im");

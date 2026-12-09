@@ -136,7 +136,7 @@ function isMarkdownHeading(line: string): boolean {
   );
 }
 
-/** Return the next balanced inline-code span on one source line. */
+/** Count the backslashes directly before one index; an odd count means the character there is escaped. */
 function countPrecedingBackslashes(line: string, index: number): number {
   let count = 0;
   for (let cursor = index - 1; line[cursor] === "\\"; cursor -= 1) {
@@ -194,6 +194,7 @@ function findInlineCodeSpan(
     if (closerEnd >= 0) {
       return { start: openerStart, end: closerEnd, delimiterLength };
     }
+    // A same-length run on a later paragraph line closes this span, so its end is past this line and the caller carries it over.
     if ((lastDelimiterLines?.get(delimiterLength) ?? -1) > lineIndex) {
       return {
         start: openerStart,
@@ -477,7 +478,7 @@ function consumeOpenMarkdownSpan(
   cursor: number,
   state: MarkdownMaskState,
 ): { text: string; nextCursor: number; stop: boolean } | null {
-  // A code span opened on an earlier line keeps comment-like text visible.
+  // A code span opened on an earlier line is blanked up to its closing backticks, so a comment marker inside it cannot hide later text.
   if (state.inlineCodeDelimiterLength > 0) {
     const closerEnd = findClosingBacktickRun(
       line,
@@ -558,6 +559,7 @@ function maskHtmlComments(
     );
     // HTML-like text inside a balanced code span is visible code, not a comment.
     if (inlineCode && codeSpanPrecedesCommentOpener(inlineCode, openIndex)) {
+      // A span that closes on a later line is blanked from its opener, and its delimiter length stays open for the next line.
       if (inlineCode.end > line.length) {
         rendered += line.slice(cursor, inlineCode.start);
         rendered += maskCharacters(line.slice(inlineCode.start));
@@ -607,6 +609,7 @@ function indexParagraphBacktickRuns(
   let lastDelimiterLines = new Map<number, number>();
   for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
     const sourceLine = sourceLines[lineIndex] ?? "";
+    // A blank line or block opener ends the paragraph, so a backtick run after it cannot close a span opened before it.
     if (
       lineIndex > paragraphStart &&
       interruptsInlineCodeParagraph(sourceLine)
