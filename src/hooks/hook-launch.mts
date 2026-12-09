@@ -251,6 +251,7 @@ export async function prepareHookLaunchRuntime(
     }
     return {
       failureReason: null,
+      // The timing hook reads the agent name from GOAT_FLOW_HOOK_PROVIDER and stays silent without it.
       hookEnvironment: hookResponseMode.startsWith("timing-")
         ? {
             ...initialHookEnvironment,
@@ -336,6 +337,7 @@ function reportNativeHookUnavailable(
   reason: string,
   hookIdentifier: string,
 ): number {
+  // A failed timing reminder is advice only, so the tool call proceeds without a report.
   if (["timing-codex", "timing-claude"].includes(mode)) return 0;
   const parts = mode.split(":");
   const provider = ["antigravity", "copilot"].includes(mode)

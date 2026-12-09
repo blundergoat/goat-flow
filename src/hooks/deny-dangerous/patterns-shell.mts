@@ -880,7 +880,10 @@ function isPowerShellOnlyCommand(verb: string, normalized: string): boolean {
   );
 }
 
-/** Inside a PowerShell or cmd body, or as PowerShell-only text anywhere else, refuse the verbs that delete, format or shut down. */
+/**
+ * Inside a PowerShell or cmd body, or as PowerShell-only text anywhere else, refuse the verbs that delete, format or shut down.
+ * PowerShell text that sets the execution policy to Unrestricted or Bypass is refused as well.
+ */
 function windowsHostReason(context: PolicySegmentContext): string | null {
   const verb = asciiLowerCase(context.verb);
   const cmdHost =

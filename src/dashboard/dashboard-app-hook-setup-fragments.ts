@@ -331,7 +331,7 @@ async function dashboardRunHookAction(
       },
     );
     const payload = readRecord(await response.json(), "Hook action response");
-    // For example, a user can leave Hooks and return while the original Sync request is still in flight.
+    // A user can leave Hooks and return while the original Sync request is in flight; that stale response then changes nothing.
     if (!isCurrent()) return;
     const error = readErrorMessage(payload);
     // Refusal details describe the available recovery; no failed request earns a success toast.
@@ -402,8 +402,8 @@ async function dashboardToggleHookState(
  * Load agent choices and plan state, and expose project browsing actions to the dashboard.
  * Requests recover through configured runner defaults or panel errors so failed discovery does not prevent navigation.
  *
- * @param supportedAgents - agents the server can launch, used to scope installed-agent detection
- * @returns the fragment object of agent/plans/hooks loader methods merged into the Alpine app
+ * @param supportedAgents - declared runner metadata; installed-agent detection reads the merged app's live list instead
+ * @returns agent-detection, project-browser and plan loader methods merged into the Alpine app
  * @throws never; its loadTasks and setActiveTaskPlan methods show request errors in the plan panel
  */
 function dashboardAgentPlanHookLoadersFragment(

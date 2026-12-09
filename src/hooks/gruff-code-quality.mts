@@ -95,6 +95,7 @@ function shortenRepeatedSetup(
   finding: Finding,
   setupRoot: string,
 ): void {
+  // Markers are kept per session, so a reply without a session id always carries the full repair.
   if (!session) return;
   const identity = JSON.stringify([
     session,
@@ -105,6 +106,7 @@ function shortenRepeatedSetup(
   const digest = createHash("sha256").update(identity).digest("hex");
   try {
     let directory = realpathSync(root);
+    // A symlinked level could place the marker outside the project, so the full repair is kept instead.
     for (const part of [".goat-flow", "logs", "events"]) {
       directory = join(directory, part);
       mkdirSync(directory, { recursive: true });
@@ -114,6 +116,7 @@ function shortenRepeatedSetup(
     try {
       writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
     } catch (error) {
+      // An existing marker means this session already showed the same repair in full; any other write failure keeps the full text.
       if (
         (error as NodeJS.ErrnoException).code === "EEXIST" &&
         lstatSync(marker).isFile()
@@ -200,6 +203,7 @@ async function emit(
   if (!managed) return;
   const provider = process.env.GOAT_FLOW_HOOK_PROVIDER ?? "claude";
   const event = process.env.GOAT_FLOW_HOOK_EVENT ?? "post-tool";
+  // Keep this cap equal to the one in prepareReplyFindings, which marks a repair as reported only when it reaches the reply.
   const delivered = findings.slice(0, 20);
   const omitted = alreadyOmitted + findings.length - delivered.length;
   const summary = {

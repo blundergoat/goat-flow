@@ -199,6 +199,7 @@ function configuredAnalyzer(
       if (!beneath(realpathSync(candidate), realpathSync(owner)))
         return { command: null, reason: "outside" };
     } catch {
+      // A candidate removed or replaced after the existence check cannot be resolved, so the configured analyzer counts as missing.
       return { command: null, reason: "missing" };
     }
     const found = discoveryAt(candidate, platform);
@@ -342,6 +343,7 @@ export function rerunAnalyzer(
   root: string,
 ): string {
   const windows = process.platform === "win32";
+  // Windows retries target PowerShell, which escapes a single quote by doubling it and runs a quoted path only through the & operator.
   const words = [resolve(command.path), ...args].map((word) => {
     if (/^[A-Za-z0-9_./:-]+$/u.test(word)) return word;
     return "'" + word.replaceAll("'", windows ? "''" : "'\\''") + "'";
@@ -401,6 +403,7 @@ function parseCapabilities(
   const detail =
     reply.stderr.trim().split(/\r?\n/u)[0] ||
     "no readable capability advertisement";
+  // Each phrasing is an argument parser's unknown-command error, which means the analyzer predates the hook protocol.
   if (
     reply.status !== 0 &&
     !reply.invalid &&
@@ -424,7 +427,15 @@ function parseCapabilities(
   };
 }
 
-/** Capability results are scoped to this invocation and exact analyzer path. */
+/**
+ * Probe an analyzer's hook protocol, spawning it only when this hook run has no result for the same analyzer path and root.
+ *
+ * @param command - analyzer to run; its path keys the cache and starts the retry command in a failure message
+ * @param root - directory the probe runs from; a different root probes again
+ * @param binary - analyzer name, such as gruff-ts, used in messages and to choose the timeout
+ * @param cache - results already probed during this hook run; a new result is stored here
+ * @returns the advertised protocol version and any native changed-range flag, or an error explaining why the analyzer cannot be used
+ */
 export async function capabilities(
   command: AnalyzerCommand,
   root: string,

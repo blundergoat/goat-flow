@@ -513,7 +513,7 @@ function claimTimingAdvice(
   );
   // `wx` fails when the marker exists, so only the first tool call in this receipt state gets the reminder.
   writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
-  // The user may select another milestone while this reminder is being prepared.
+  // If the user selected another milestone meanwhile, this reminder is dropped; the new selection gets its own marker.
   if (readRegularFile(selection, 8192) !== selectedBytes) return null;
   // Single-quote the path for a POSIX shell, so a milestone name with spaces or quotes stays one argument.
   const quotedPath = "'" + path.replaceAll("'", "'\\''") + "'";

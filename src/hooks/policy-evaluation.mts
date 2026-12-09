@@ -1054,7 +1054,10 @@ function readPolicyRequest(
   }
 }
 
-/** Decide whether this guard owns the request: unknown and shell tools always, file tools only for deny-dangerous. */
+/**
+ * Decide whether this guard owns the request: unknown and shell tools always, file tools only for deny-dangerous.
+ * A Monitor WebSocket watch runs no command, so neither guard owns it.
+ */
 function ownsPolicyRequest(run: PolicyRun, request: RequestState): boolean {
   if (request.webSocketOnly) return false;
   return (

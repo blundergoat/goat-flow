@@ -184,7 +184,7 @@ async function dashboardRunAudit(
  * Regenerate the project's learning-loop indexes after the user clicks the Home memory card, then refresh what that card shows.
  * It reports a failed regenerate in the card's own error line rather than throwing, so the rest of Home keeps working.
  *
- * @param ctx - live Alpine dashboard context
+ * @param ctx - live dashboard state; only the project selected at click time receives the refreshed audit or card error
  * @throws never; a failed regeneration is shown in the card's error line
  */
 async function dashboardRegenerateLearningLoopIndex(

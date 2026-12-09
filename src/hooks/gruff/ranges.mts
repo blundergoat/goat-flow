@@ -8,9 +8,16 @@ export interface EditRanges {
   status: "ready" | "whole-file" | "none" | "clean" | "missing" | "failed";
   /** Only proven no-change cases can complete without starting the analyzer. */
   noneReason?: "deleted-file" | "rename-only" | "deleted-lines";
+  /** Ranges came from Claude's own edit event, so the analyzer may receive them through its changed-ranges flag. */
   fromClaudeEvent?: boolean;
 }
 
+/**
+ * Reads a file and returns a range covering all of its lines, for a new file or one outside any Git repository.
+ *
+ * @param path - absolute path of the file to read
+ * @returns `1-<line count>`, or an empty string when the file is empty or cannot be read
+ */
 export function wholeFile(path: string): string {
   try {
     const text = readFileSync(path, "utf8");
@@ -91,6 +98,7 @@ function patchRanges(
       );
       const text = hunkRanges(sectionDiff);
       if (text) return { text, status: "ready" };
+      // Hunks without line numbers give no range here; unless the section only deletes lines, a later source such as Git supplies it.
       if (deletionOnlyPatch(sectionDiff))
         return { text, status: "none", noneReason: "deleted-lines" };
     }
@@ -302,6 +310,7 @@ function headDiff(root: string, path: string) {
       break;
     }
   }
+  // Diffing a renamed file together with its old path lets Git pair them, so only lines changed after the move count as the edit.
   return git(root, [
     ...options,
     "HEAD",
@@ -316,6 +325,7 @@ function diffRanges(
   hasHead: boolean,
 ): EditRanges {
   if (!diff || diff.status !== 0) return { text: "", status: "failed" };
+  // An empty diff proves no change only against a commit; before the first commit the range stays unknown.
   if (diff.stdout === "")
     return { text: "", status: hasHead ? "clean" : "missing" };
   const text = hunkRanges(diff.stdout);
@@ -329,6 +339,7 @@ function diffRanges(
     return { text, status: "none", noneReason: "rename-only" };
   if (hasDeletedLines(diff.stdout))
     return { text, status: "none", noneReason: "deleted-lines" };
+  // A diff with no line hunks, such as a mode-only or binary change, leaves Gruff no lines to check.
   return { text, status: "none" };
 }
 
@@ -339,9 +350,11 @@ function trackedRanges(
 ): EditRanges {
   const head = git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   if (head.status === 0) return diffRanges(headDiff(root, path), true);
+  // Exit 1 means the branch has no commit yet; any other failure leaves the range unknown.
   if (head.status !== 1) return { text: "", status: "failed" };
   const options = ["diff", "--no-ext-diff", "--no-textconv"];
   const diff = git(root, [...options, "--unified=0", "--", path]);
+  // Before the first commit, a file with no unstaged change can still be scoped by its staged lines when the caller allows it.
   if (diff.status === 0 && diff.stdout === "" && allowCached)
     return diffRanges(
       git(root, [...options, "--cached", "--unified=0", "--", path]),
@@ -379,6 +392,7 @@ function repositoryRanges(
       if (deleted.stdout)
         return { text: "", status: "none", noneReason: "deleted-file" };
     }
+    // An untracked file is new to Git, so all of its lines are the edit.
     const text = wholeFile(absolute);
     return { text, status: text ? "ready" : "none" };
   }

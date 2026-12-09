@@ -263,6 +263,15 @@ export function ownerSettings(root: string): {
   }
 }
 
+/**
+ * Reads the filesystem upward from an edited file to find the nearest analyzer config inside its owning project.
+ *
+ * @param root - selected project root that the edited path is resolved against
+ * @param path - edited file path
+ * @param binary - Gruff analyzer name, such as `gruff-ts`, which names its `.yaml` or `.yml` config
+ * @param owner - root of the project that owns the file; the upward search stops there
+ * @returns the config's directory, the file's path relative to it and the config file; `ambiguousRoot` when both spellings exist; null when none
+ */
 export function analyzerTarget(
   root: string,
   path: string,
