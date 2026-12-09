@@ -718,7 +718,11 @@ with sync_playwright() as p:
         page.screencast.start(on_frame=lambda frame: frames.append(bool(frame["data"])))
         try:
             page.set_content("<p>Recording probe</p>")
-            page.wait_for_timeout(500)
+            # A slow host can take over a second to deliver the first frame, so wait up to 5 seconds for one.
+            for _ in range(50):
+                if any(frames):
+                    break
+                page.wait_for_timeout(100)
         finally:
             page.screencast.stop()
     finally:
