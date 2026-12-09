@@ -1,6 +1,6 @@
 ---
 category: cli-contracts
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-09
 ---
 
 **Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, path-argument shapes, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
@@ -95,7 +95,7 @@ last_reviewed: 2026-12-03
 
 **What happened:** During final quality-report verification, I passed two JSON file paths to `quality diff`. The CLI exited 2 because an explicit comparison is one colon-delimited `<from-id>:<to-id>` argument; selecting the latest same-agent reports with `--agent codex --mode agent-setup` then completed successfully.
 
-**Recurrence 2026-12-03:** During M33 closeout, I passed its milestone file to `plans check --strict`. The checker tried to scan that file as a directory and exited 2 with `ENOTDIR`. The current help's plan-directory example identified the mismatch; rerunning the command against `.goat-flow/plans/1.20.0-skill-qa-critique` exited 0. `src/cli/cli-parser-positionals.ts` (search: `Read the timing action and milestone file`) distinguishes timing's milestone-file operand from read-only plan-directory consumers.
+**Recurrence 2026-12-03:** During a milestone closeout, I passed the milestone file to `plans check --strict`. The checker tried to scan that file as a directory and exited 2 with `ENOTDIR`. The current help's plan-directory example identified the mismatch; rerunning the command against the plan's folder exited 0. `src/cli/cli-parser-positionals.ts` (search: `Read the timing action and milestone file`) distinguishes timing's milestone-file operand from read-only plan-directory consumers.
 
 **Root cause:** I inferred a familiar path shape instead of reading the command contract before the auxiliary closeout check.
 
@@ -294,3 +294,20 @@ array without changing the plan's effort state.
 **What happened:** The ported Node segment parser exposed `equ git push origin main` from `if defined equ equ git push origin main`; the frozen Bash parser exposed `git push origin main`. Treating the leading `equ` as an executable could hide the protected Git command. The existing ordinary-condition cases had passed.
 
 **Fix and evidence:** `src/hooks/policy-syntax.mts` (search: `longestPolicyCmdCondition`) compares unary and comparison forms with their valid optional prefixes. `test/unit/hook-policy-syntax.test.ts` (search: `if defined equ equ git push origin main`) retains the reproduction and its prefixed form. The reference remains `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `native_cmd_condition_re`); its bytes were unchanged. Direct comparisons now expose the same command. Complete policy verdicts remain a separate integration requirement.
+
+## Lesson: List every caller before changing shared behaviour for one case
+
+**Status:** active | **Created:** 2026-12-09 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Before changing a guard, message or prompt line for the case in front of you, list every caller and variant that reaches it and check each one against the new behaviour.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Incident count:** 3 | **Latest occurrence:** 2026-12-09
+
+**Prevention:** A change made for one case reaches every caller of the same code. Before editing, search the source for callers and the tests for uses of the changed input or text. Check each variant against the new behaviour. Where one differs, give it its own wording and its own test; a test that lists specific forbidden phrases does not catch a new phrase.
+
+**What happened:** `quality --mode process` and `--mode skills` started refusing a folder that is not the goat-flow checkout. The new focused test and the quality suites passed. The full `npm test` run then failed one integration test that ran `quality prompt <temporary folder> --mode skills` to check that saved peer claims reach the prompt. Its fixture report already declared `scope: "framework-self"`, but the temporary folder had no goat-flow `package.json`.
+
+**Recurrence 2026-12-09:** I reworded the closing reminder of the agent-setup quality prompt to name the bounded saver. Dashboard-launched sessions receive the same reminder, and their prompt forbids running a saver command. Every suite passed, because the staged-prompt test listed specific saver phrases and the new one was not among them. A later re-read of the diff found it.
+
+**Recurrence 2026-12-09:** I changed a Git error inside a repository from "non-Git workspace" to a failed Git check. Configured scan roots share that result, so a broken child repository lost its name from the message, and the repair told the user to run Git in the project root, where it only prints "not a git repository".
+
+**Fix and evidence:** `src/cli/quality/quality-command.ts` (search: `assertFrameworkModeTarget`) owns the refusal. `test/integration/quality-history-ownership.test.ts` (search: `passes saved peer claims through the CLI prompt entrypoint`) now writes the framework's package name, matching its report. `src/cli/prompt/compose-quality-static-sections.ts` (search: `Persist the JSON report only as`) names the report section and no saver; `test/unit/quality-report-contract.test.ts` (search: `staged variant still names the bounded saver`) fails on any saver mention. `src/cli/server/hook-registrar.ts` (search: `SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX`) names the scan root; `test/unit/hook-registrar-surfaces.test.ts` (search: `names the configured scan root whose Git check failed`) covers it.

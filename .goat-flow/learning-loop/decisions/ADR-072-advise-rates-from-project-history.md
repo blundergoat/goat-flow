@@ -5,7 +5,7 @@
 
 ## Context
 
-A new plan can have substantial measured project history while its own folder has fewer than three completed milestones. In the M28 replay, 38 comparable 1.19.0 milestones took 1,981 minutes. The newest 40 receipts forecast 1,740 minutes, the newest 20 forecast 1,394, and all history forecast 2,376. The 1.20.0 comparison had only two observations. The maintainer accepted the newest 40 and the lower cold-start bound on 2026-12-02. The local M28 decision note records the comparison under “History pool” and “Fallback rates.”
+A new plan can have substantial measured project history while its own folder has fewer than three completed milestones. In a replay against 38 comparable 1.19.0 milestones, which took 1,981 minutes, the newest 40 receipts forecast 1,740 minutes, the newest 20 forecast 1,394, and all history forecast 2,376. The 1.20.0 comparison had only two observations. The maintainer accepted the newest 40 and the lower cold-start bound on 2026-12-02.
 
 ## Decision
 

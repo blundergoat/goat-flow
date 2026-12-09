@@ -11,7 +11,7 @@ This supersedes the instruction-only timing provision in clause 6 of [ADR-037](A
 
 ## Context
 
-In the M27 timing investigation, intake preceded the first clock start. M32 reproduced the gap in a disposable project. Codex CLI 0.173.0 and Claude Code 2.1.333 both delivered additional context before a file read and preserved an independent denial. At Stop, Claude resumed the turn and Codex completed without a timing tag in its native rollout. The local plan's M32 decision note records the versions, registrations and event evidence under “Native results.”
+A 1.20.0 timing investigation found that intake ran before the first clock start, so the receipt missed it. A disposable project reproduced the gap. In native runs, Codex CLI 0.173.0 and Claude Code 2.1.333 both delivered a pre-tool hook's additional context before a file read and still honoured an independent denial. At Stop, Claude resumed the turn and Codex completed without a timing tag in its native rollout. The advice logic lives in `src/hooks/milestone-timing-advice.ts` (search: `export function preToolTimingAdvice`), and `test/unit/milestone-timing.test.ts` (search: `reminds a bound session once per missing or paused receipt episode`) covers one reminder per missing or paused episode.
 
 ## Reversibility
 

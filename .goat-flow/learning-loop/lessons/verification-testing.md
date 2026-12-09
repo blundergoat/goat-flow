@@ -123,7 +123,7 @@ The change rejected an alias, hid restored evidence and admitted a capture witho
 **Trigger phase:** ACT | **Caught at:** VERIFY
 **Decision changed:** When a probe or test replays the Gruff hook repeatedly, compare the result's status, coverage and finding lines; never require byte-identical stdout or stderr.
 
-**Prevention:** Key a stability check on the envelope's outcome, coverage and finding rows, and strip the output-size line before comparing, because that line reports whatever stderr length the run produced. Keep the raw bytes as recorded evidence only. The envelope renderer is `workflow/hooks/hook-provider-adapters.mjs` (search: `const coverageSummary`).
+**Prevention:** Key a stability check on the envelope's outcome, coverage and finding rows, and strip the output-size line before comparing, because that line reports whatever stderr length the run produced. Keep the raw bytes as recorded evidence only. The envelope renderer's coverage and output-size lines come from `workflow/hooks/hook-provider-adapters.mjs` (search: `function resultStatusLines`).
 
 **What happened:** A timing probe replayed the registered Claude PostToolUse Gruff command 31 times on one unchanged fixture and asserted byte-identical output per cell. The first timed round failed against the warm-up round: both runs reported ADVISORY, complete coverage and the same three findings, but stderr was 1016 bytes in one run and 921 in the other, and the envelope's output-size line followed it. The guidance lines chosen in `src/hooks/gruff/feedback.mts` (search: `function reviewGuidance`) depend only on the finding codes, which matched, so the variation sits elsewhere in stderr; the varying segment was not isolated.
 
