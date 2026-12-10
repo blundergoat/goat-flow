@@ -173,6 +173,7 @@ function formatUtcDate(now: Date): string {
 }
 
 // Reject a category that could escape its learning-loop directory; throws a usage error before any path is opened.
+// @throws {CLIError} when the category is not a lowercase kebab-case bucket name
 function validateCategory(category: string): void {
   // A lowercase kebab-case bucket is one filename; slashes, control characters, absolute paths, and dot segments all fail this single rule.
   if (!SAFE_CATEGORY.test(category)) {
@@ -184,6 +185,7 @@ function validateCategory(category: string): void {
 }
 
 // Reject title text that could create another heading; throws a usage error before the developer sees a misleading preview.
+// @throws {CLIError} when the title is empty, contains a control character, or begins with a heading marker
 function validateTitle(title: string): string {
   const normalizedTitle = title.trim();
   // Blank input would create an unsearchable heading, while control characters can split or hide what the author sees.
@@ -204,6 +206,7 @@ function validateTitle(title: string): string {
 }
 
 // Pair evidence flags in developer order; throws a usage error when a missing or unsafe value prevents a checkable citation.
+// @throws {CLIError} when evidence and search flags are unpaired, a footgun has none, or a path or literal is unsafe
 function buildEvidenceCitations(
   request: LearnScaffoldRequest,
 ): EvidenceCitation[] {
@@ -254,6 +257,7 @@ function buildEvidenceCitations(
 }
 
 // Enforce the footgun-only evidence taxonomy; throws a usage error when the chosen entry type cannot carry the supplied value.
+// @throws {CLIError} when a footgun lacks --evidence-kind or another entry type supplies it
 function validateEvidenceKind(request: LearnScaffoldRequest): void {
   // Footgun readers need one canonical evidence kind before trusting an architectural warning.
   if (request.entryType === "footgun" && request.evidenceKind === null) {
@@ -345,6 +349,7 @@ export function renderLearnEntrySkeleton(
 }
 
 // Require one real project directory; throws a usage error when the selected root is missing, unreadable, redirected, or not a directory.
+// @throws {CLIError} when the project root cannot be inspected or is not a real directory
 function inspectProjectRoot(projectRoot: string): void {
   let projectStats: Stats;
   try {
@@ -366,6 +371,7 @@ function inspectProjectRoot(projectRoot: string): void {
 }
 
 // Read one path identity without following links; returns null for a new bucket and throws a usage error for every other inspection failure.
+// @throws {CLIError} when the path cannot be inspected for any reason other than being absent
 function lstatOrNull(path: string): Stats | null {
   try {
     return lstatSync(path);
@@ -381,6 +387,7 @@ function lstatOrNull(path: string): Stats | null {
 }
 
 // Inspect every parent; throws a usage error when a missing, linked, or non-directory component makes the write destination unsafe.
+// @throws {CLIError} when a parent directory is missing, a symlink, not a directory, or cannot be inspected
 function inspectBucketParents(
   projectRoot: string,
   absoluteBucketPath: string,
@@ -431,6 +438,7 @@ function isOutsideDirectory(relativePath: string): boolean {
  * @param projectRoot - inspected project with an existing learning-loop directory
  * @param reportOutputPath - caller-selected report file; absent or empty means print the result without saving a report
  * @returns the resolved destination, or null for stdout; throws a usage error when the destination cannot safely be distinguished from learning content
+ * @throws {CLIError} when the destination has no accessible parent, is a linked file or a directory, or lies inside the learning-loop directory
  */
 function validateLearnReportDestination(
   projectRoot: string,
@@ -493,6 +501,9 @@ function validateLearnReportDestination(
  * @param projectRoot - selected project whose learning-loop content must remain separate
  * @param outputPath - caller-selected report destination, including destinations outside the project
  * @param rendered - complete report body; one trailing newline is appended
+ * @returns nothing; the report file exists once this returns
+ * @throws {CLIError} when the destination is unsafe or changed between validation and writing
+ * @throws {SafeFileWriteRejection} when the target or temporary path escapes the report's own directory; write errors are rethrown after cleanup
  */
 export function writeLearnReport(
   projectRoot: string,
@@ -510,6 +521,8 @@ export function writeLearnReport(
 }
 
 // Resolve and snapshot one category bucket; throws a usage error when containment, link identity, or readable-file checks fail.
+// @throws {CLIError} when the project root or a parent is not a real directory, the bucket resolves outside the project or is a symlink or hard link,
+//   or a path cannot be inspected or read
 function inspectBucketDestination(
   projectRoot: string,
   bucketDirectory: string,
@@ -569,6 +582,7 @@ function newBucketFrontmatter(category: string, reviewDate: string): string {
 }
 
 // Return an existing bucket with only its review date changed and no filesystem writes; malformed or mismatched frontmatter throws a usage error.
+// @throws {CLIError} when the frontmatter is missing, lacks exactly one category and one last_reviewed field, or names another category
 function renderRefreshedFrontmatter(
   content: string,
   category: string,
@@ -674,6 +688,7 @@ function prospectiveBucketFS(
 }
 
 // Confirm the prospective bucket parses as one active entry; throws before publication when shared index/stats grammar disagrees.
+// @throws {CLIError} when the prospective bucket has invalid frontmatter, fails the footgun checks, or does not hold the new entry exactly once
 function validateProspectiveBucket(
   entryType: LearnEntryType,
   bucketDirectory: string,
@@ -730,6 +745,7 @@ function validateProspectiveBucket(
 }
 
 // Verify every rendered path-plus-literal pair through the shared extractor; throws one usage error that lists all stale citations.
+// @throws {CLIError} when a citation does not resolve to a checkable project file and literal
 function validateCitations(
   projectRoot: string,
   targetPath: string,
@@ -770,6 +786,7 @@ function validateCitations(
 }
 
 // Build the complete target bytes; throws before publication for a duplicate heading or malformed existing frontmatter.
+// @throws {CLIError} when the bucket already has an entry with the same heading, or its frontmatter is missing or malformed
 function buildProspectiveContent(
   snapshot: BucketSnapshot,
   category: string,
@@ -802,6 +819,7 @@ function buildProspectiveContent(
 }
 
 // Recheck the bucket snapshot; throws without publication when a normal editor save changed its existence, identity, or content.
+// @throws {CLIError} when the bucket cannot be inspected again, or its existence, identity or content changed since the snapshot
 function assertBucketUnchanged(
   initialSnapshot: BucketSnapshot,
   bucketDirectory: string,
@@ -835,6 +853,9 @@ function assertBucketUnchanged(
 /**
  * Writes the prepared bucket through an adjacent temporary file so readers see complete old or new content.
  * On failure, it attempts temporary-file cleanup and throws; the final recheck rejects a concurrent editor save.
+ *
+ * @throws {CLIError} when the final recheck cannot inspect the bucket or finds it changed, after attempting to remove the temporary file
+ * @throws the original write or rename error, after attempting to remove the temporary file
  */
 function replaceBucketAtomically(
   snapshot: BucketSnapshot,
@@ -887,6 +908,8 @@ function regenerateLearningLoopIndexes(projectRoot: string): void {
  *
  * Index regeneration rewrites every bucket's index, so claims reserve them all to avoid conflicting cooperative writes.
  * Throws a CLI error with retry guidance when the write set cannot be reserved.
+ *
+ * @throws {CLIError} when a path-write claim is refused; any other error is rethrown unchanged
  */
 function acquireLearningLoopWriteClaims(
   projectRoot: string,
@@ -935,6 +958,8 @@ function acquireLearningLoopWriteClaims(
 /**
  * Release one learning-loop write set without hiding an earlier publication failure.
  * Error behavior: reports unsafe cleanup on stderr during failure, or throws after an otherwise successful publication.
+ *
+ * @throws {CLIError} when a claim release cannot be confirmed after an otherwise successful publication
  */
 function releaseLearningLoopWriteClaims(
   claims: PathWriteClaimBatch,
@@ -997,6 +1022,8 @@ function partialStateError(
 /**
  * Regenerate the indexes and run the stats gate after publication so the developer can immediately retrieve the new entry.
  * Throws a recovery-focused CLI error when either follow-up fails after the valid bucket is already visible.
+ *
+ * @throws {CLIError} when index regeneration or stats --check fails after the bucket was published
  */
 function publishLearningLoopFollowUps(
   targetPath: string,

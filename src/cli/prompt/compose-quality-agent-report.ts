@@ -16,13 +16,13 @@ import type { ReportContractInput } from "./compose-quality-contract.js";
  *
  * @param lines - prompt line buffer; appended to in place
  * @param input - run facts embedded into the contract (agent, paths, prior report, mode)
+ * @returns nothing; the section is appended to `lines`
  */
 export function appendAgentReportContract(
   lines: string[],
   input: ReportContractInput,
 ): void {
   appendQualityReportContract(lines, input, { detail: "full" });
-  // Agent-setup prompts continue with a closing section -> keep the blank line
-  // the previous inline implementation always emitted.
+  // Agent-setup prompts append a closing section that opens with a `---` rule; this blank line keeps the two apart.
   lines.push("");
 }

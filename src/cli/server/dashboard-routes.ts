@@ -17,6 +17,7 @@ import { createSkillQualityRouteHandlers } from "./dashboard-skill-quality-route
  * Build the non-terminal dashboard route handlers for one server instance.
  *
  * @param deps - Server-owned dependencies and IO hooks shared by the route handlers.
+ * @returns the shell, audit, quality, skill-quality, project and index route handlers, all sharing one route context
  */
 export function createDashboardRouteHandlers(deps: DashboardRouteDependencies) {
   const ctx = createDashboardRouteContext(deps);

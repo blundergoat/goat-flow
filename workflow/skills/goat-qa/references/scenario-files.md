@@ -1,0 +1,127 @@
+---
+goat-flow-reference-version: "1.20.0"
+---
+# goat-qa Scenario Files
+
+Read this reference when the request asks for manual test scenarios to approve, or for manual testing of a change. It replaces Phase 3. The run writes a ranked list for the tester to approve, tests only the approved rows, then writes a results file that pastes into the issue. Every other request keeps the skill's usual output.
+
+> **Illustrative templates - input/output shape only; never evidence.** Bracketed text is a placeholder for the current run's facts.
+
+## Rules for Both Files
+
+- **Location:** when the request names a plan, that plan's folder; otherwise `.goat-flow/scratchpad/<issue-or-branch>-<short-name>/`. Update an existing file in place.
+- **Kind:** gitignored working files, not narrative records, so the redactor does not apply. Follow `references/manual-testing.md` → Sensitive Data.
+- **Wording:** read `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` before writing either file. Run no other skill. The playbook governs the text that fills a template; the template's own words stay as written: its headings, lead line, `Approved` line and column names.
+- **Cells:** Every table cell holds 15 words or fewer. The plan file takes no notes under a table: what a row needs or changes goes in its `Setup` cell, and other detail goes in the chat reply.
+- **IDs:** `S1`, `S2` and so on for scenarios, and `P1`, `P2` for checks a person must make, fixed at the first draft and kept in both files. Never `#1`: an issue comment turns it into a link to another issue.
+- **Chat reply:** open with the file path and the file's lead line. The `Tested:` or `Assessed:` identity line comes straight after them, not first. Then give the rest of the mode's usual report without its Targeted Testing Plan, which the file replaces.
+
+## Before Approval
+
+1. Run Phases 1 and 2 without asking whether to continue to Phase 3: the approval stop replaces that question. Existing automated checks may run under `references/execution.md`. Send no request to the site, open no page and change no data until rows are approved.
+2. Read the pull request or issue for the developer's own test notes. With none, proceed.
+3. List a scenario only when existing coverage does not already prove it. Leave out a check the developer's notes show was already run, as `Already covered`. Keep it only for a named behaviour that run did not exercise, and write the row to test that behaviour. "Not independently observed" and "no evidence kept" are not gaps.
+4. For every row, state what covers it today and how the developer ran it, or that the developer did not test it.
+5. Put a scenario you cannot run, such as one needing a credential or access you lack, under `A person must test`. Keep it out of the table. A narrower check you can run in its place may take a row; that row ends `Partial` at best, and names the check it stands in for by ID, such as `P1`.
+6. Write `SCENARIOS_PLAN.md`, then stop. End the chat reply with these, in order:
+   - where the developer's test notes were found, or that none were, so coverage rests on the automated tests;
+   - one line for each question the tester must answer before a row can be written or run, such as which site serves the change;
+   - one line for each doubt about intended behaviour found while reading the change;
+   - the question of which rows to test, naming the replies it takes: `all`, `musts`, IDs such as `S1 S3`, or `all but S2`.
+
+## `SCENARIOS_PLAN.md`
+
+Order: the lead line, `A person must test`, `The agent can test`, `Skipped: covered or low value`, then the `Approved` line once the tester replies. The file pastes into an issue comment as it is, so it holds nothing else: no key, questions or notes.
+
+```markdown
+# Manual test scenarios: [change title or issue]
+
+[N] scenarios: [n] Must, [n] Should. About [N or low-high] min for the Must rows, [N or low-high] min for all. Assessed [revision identity].
+
+## A person must test (about [N or low-high] min)
+
+- P1: [Scenario] - [what the agent lacks] - about [N] min, or `unknown`
+
+## The agent can test
+
+| ID | Scenario | Priority | Test type | Setup | Est. min | Existing coverage | Why important | Why not skip |
+|---|---|---|---|---|---|---|---|---|
+| S1 | [Action, then expected result] | Must · 95 | New · API call | None | 1 | None | [What breaks, and for whom] | [Why other coverage is insufficient] |
+
+## Skipped: covered or low value
+
+| ID | Scenario | Reason | Why |
+|---|---|---|---|
+| S4 | [Action, then expected result] | Already covered | [What already proves it] |
+
+Approved: [S1, S3 on YYYY-MM-DD, limit 10 min]
+```
+
+Column values:
+
+- Priority: `Must` or `Should`, then a score out of 100. Best first; every Must sits above every Should.
+- Test type: `New` for behaviour the change adds or `Regression` for behaviour that must still work, then the planned proof: `Browser`, `Command`, `API call`, `Live data` or `Code check`.
+- Setup: `None`, or what the row needs or changes on the test site, and that it is restored. Approving a row approves that change.
+- Est. min: the agent's testing time for the row: minutes, a `low-high` range when the time is uncertain, or `unknown`.
+- Existing coverage: `None`, `Code read only`, `Developer tested (how)`, `Automated test` or `Unknown`. Name coverage of part of the row by the part it covers, never as `None`. `Unknown` is for coverage that reading the tests and notes cannot settle.
+- Reason: `Already covered` or `Low value`.
+
+Matrix Blocking rows are `Must` and High-value rows are `Should`. The score only orders rows inside a tier: higher means more likely broken and more costly when broken. Defer rows go under `Skipped: covered or low value` as `Low value`. Give `Est. min` as a range, such as `8-20`, when a download, a wait or setup could stretch the row; keep a single number otherwise. When any summed row is a range, give that lead-line total as a range: add the lows and the highs separately, counting a single number as both. If several rows share one-time setup, such as an install, name it in the `Setup` of the first row that needs it and add its time to that row's `Est. min`; each lead-line total is the sum of its rows and nothing else. Total the `A person must test` heading the same way from its items, and leave the bracket off when an item is `unknown` or the list is `None`. Write `None` under that heading when nothing needs a person; never drop the heading.
+
+When the Standard Scope-Size Gate applies, rank the slice and continue: the approval stop replaces the gate's confirmation. Open the lead line with `[N] scenarios for [slice]:` so a pasted list says what it covers, and ask about the slice in the chat reply.
+
+## After Approval
+
+1. Write the `Approved` line as the plan file's last line: the rows and any time limit. A later session tests from that line, and a plan file without one is not approved.
+2. Test only approved rows, Must before Should, following `references/execution.md` → Browser Checks and `references/manual-testing.md`.
+3. After a row fails, test every row that does not depend on it. Mark each dependent row `Blocked` with the reason.
+4. Take one screenshot for each failed row tested in a browser, under Screenshot Evidence, and name it in the chat reply. Take no others unless asked.
+5. Write `SCENARIOS_TESTED.md`. Give the time testing took in the chat reply only.
+
+## `SCENARIOS_TESTED.md`
+
+Order: result line, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
+
+```markdown
+# Manual test results: [change title or issue]
+
+[N] of [N] approved scenarios tested on [branch or build], YYYY-MM-DD: [n] passed, [n] failed, [n] blocked, [n] not run, [n] partial.
+
+## Failures and findings
+
+- S1 failed: expected [value], observed [value]. [Decision needed, or `None`]
+- Noticed: [something seen outside the approved rows, and whether it predates the change when known]
+
+## The agent tested
+
+| ID | Scenario | Test type | Existing coverage | Why important | Outcome | Observed |
+|---|---|---|---|---|---|---|
+| S1 | [Same wording as the plan] | New | None | [Same wording as the plan] | ❌ Fail · API call | [What was seen instead] |
+| S2 | [Same wording as the plan] | New | Automated test | [Same wording as the plan] | 🚫 Blocked · [what blocked it] | - |
+| S3 | [Same wording as the plan] | Regression | Code read only | [Same wording as the plan] | ✅ Pass · Browser | [What was seen] |
+
+## S1: [short title]
+
+- Steps: [what was done]
+- Expected: [value]
+- Observed: [value]
+- Evidence: [output line, or screenshot name]
+
+## A person must test (about [N or low-high] min)
+
+- P1: [Same wording as the plan]
+
+## Not tested
+
+- [Rows not approved, and anything a reader might assume was covered]
+
+Test data restored: [what was restored | nothing was changed]
+```
+
+An approved row keeps its ID and scenario wording. `Test type` keeps `New` or `Regression` alone, because `Outcome` carries the proof that was used. `Observed` says what the agent saw, so a Pass shows its evidence; a row that did not run takes `-`. `A person must test` repeats the plan's heading and items. Write `None` under `Failures and findings` when there is neither. Each row takes one outcome, followed by the proof surface or the reason:
+
+- `✅ Pass` - the approved check ran and matched the expected result.
+- `❌ Fail` - it ran and did not match. Give steps, expected, observed and evidence under the table.
+- `🚫 Blocked` - it could not run. Name what blocked it.
+- `➖ Not run` - not reached. Give the reason, such as the time limit.
+- `🟡 Partial` - only part ran, or the row is a narrower check standing in for the real one. Name the part not run. Never report a narrower check as Pass.

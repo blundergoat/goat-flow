@@ -28,17 +28,27 @@ import {
 } from "../../src/cli/managed-setup-state.js";
 import { getTemplatePath } from "../../src/cli/paths.js";
 import {
+  git,
   makeTempProject,
   runCliInstaller,
   symlinkDirectoryOrSkip,
   symlinkFileOrSkip,
 } from "./setup-install.helpers.js";
+import {
+  assertPreviewLists,
+  isFreshTemplateCreate,
+  isProjectWriteRow,
+  isSafeFreshTargetRow,
+  type PreviewRow,
+} from "./setup-install-preview.helpers.js";
 
 const CODEX_GOAT_CLARITY_PATH = ".agents/skills/goat-clarity/SKILL.md";
 const MANAGED_INSTALL_STATE_PATH =
   ".goat-flow/state/install/managed.json" as const;
+const HOOK_REMOVAL_EDIT = /remove inactive managed hook registrations/u;
 
 let codexFixturePath: string | undefined;
+let claudeGitFixturePath: string | undefined;
 
 /** Build one real Codex installation and give each mutation case an independent copy. */
 function installedCodexProject(): string {
@@ -48,12 +58,52 @@ function installedCodexProject(): string {
     assert.equal(install.status, 0, install.stderr || install.stdout);
     codexFixturePath = fixturePath;
   }
+  return copyInstalledProject(codexFixturePath);
+}
+
+/**
+ * Build one Claude installation inside a Git repository, where post-turn safety registers, and give each case its own copy.
+ * Side effects: creates disposable targets and runs `git init` and the public installer in the first one.
+ */
+function installedClaudeGitProject(): string {
+  if (claudeGitFixturePath === undefined) {
+    const fixturePath = makeTempProject();
+    git(fixturePath, ["init", "--initial-branch", "fixture"]);
+    const install = runCliInstaller(fixturePath, "--agent", "claude");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    claudeGitFixturePath = fixturePath;
+  }
+  return copyInstalledProject(claudeGitFixturePath);
+}
+
+/**
+ * Writes one hook's on or off choice into a disposable target's `.goat-flow/config.yaml`.
+ * Fails the test when setup saved no choice for that hook, so a renamed key cannot pass silently.
+ */
+function saveHookChoice(
+  projectPath: string,
+  hookId: string,
+  isEnabled: boolean,
+): void {
+  const configPath = join(projectPath, ".goat-flow", "config.yaml");
+  const config = readFileSync(configPath, "utf-8");
+  const savedChoice = new RegExp(
+    `(^\\s*${hookId}:\\r?\\n\\s*enabled: )(?:true|false)`,
+    "mu",
+  );
+  assert.match(config, savedChoice, `setup must save a ${hookId} choice`);
+  writeFileSync(configPath, config.replace(savedChoice, `$1${isEnabled}`));
+}
+
+/** Copy an installed seed project into a new disposable target whose directories keep the seed's permission bits. */
+function copyInstalledProject(seedPath: string): string {
   const projectPath = makeTempProject();
   const directories: Array<{ path: string; mode: number }> = [];
-  cpSync(codexFixturePath, projectPath, {
+  cpSync(seedPath, projectPath, {
     recursive: true,
     errorOnExist: true,
     force: false,
+    /** Record each copied directory's permission bits so they can be restored after the copy; every entry is still copied. */
     filter(source, destination) {
       const stats = lstatSync(source);
       if (stats.isDirectory()) {
@@ -131,61 +181,6 @@ function recordStaleManagedStateHashes(
       });
     }
   });
-}
-
-/** One preview row as the JSON contract publishes it. */
-interface PreviewRow {
-  path: string;
-  ownership: string;
-  state: string;
-  action: string;
-  reason: string;
-  currentStatus: string;
-  newExpectedSha256: string | null;
-}
-
-/** Every row on a fresh target names a safe relative path with an explained absent destination. */
-function isSafeFreshTargetRow(file: PreviewRow): boolean {
-  return (
-    file.path.length > 0 &&
-    !file.path.startsWith("/") &&
-    file.reason.length > 0 &&
-    file.currentStatus === "missing"
-  );
-}
-
-/** An exact-copy template on a fresh target is created from a package hash. */
-function isFreshTemplateCreate(file: PreviewRow): boolean {
-  return (
-    file.state === "added" &&
-    file.action === "create" &&
-    /^[a-f0-9]{64}$/u.test(file.newExpectedSha256 ?? "")
-  );
-}
-
-/** A non-template destination declares user or generated ownership and carries no template hash. */
-function isProjectWriteRow(file: PreviewRow): boolean {
-  return (
-    (file.ownership === "user-owned" || file.ownership === "generated") &&
-    file.newExpectedSha256 === null
-  );
-}
-
-/**
- * Assert the preview lists one path, optionally with the exact fields the user must see.
- *
- * @param files - every row the preview reported for this target
- * @param expected - path to find plus any row fields that must match it
- */
-function assertPreviewLists(
-  files: PreviewRow[],
-  expected: Partial<PreviewRow> & { path: string },
-): void {
-  const row = files.find((file) => file.path === expected.path);
-  assert.ok(row, `preview must list ${expected.path}`);
-  for (const [field, value] of Object.entries(expected)) {
-    assert.equal(row[field as keyof PreviewRow], value, expected.path);
-  }
 }
 
 describe("managed setup preview", () => {
@@ -396,11 +391,13 @@ describe("managed setup preview", () => {
     const clarityFile = report.files.find(
       (file) => file.path === CODEX_GOAT_CLARITY_PATH,
     );
-    assert.equal(report.verdict, "ready");
+    // The repeated install left nothing to write, so the preview reports the install as finished.
+    assert.equal(report.verdict, "pass");
     assert.equal(clarityFile?.state, "unchanged");
     assert.equal(clarityFile?.action, "none");
   });
 
+  // It rolls the baseline back to seven Codex skills and writes a developer-owned goat-clarity file at the path, which install must leave alone.
   it("protects an existing goat-clarity path a loaded baseline never owned", () => {
     const projectPath = installedCodexProject();
     downgradeManagedStateToSevenCodexSkills(projectPath);
@@ -439,6 +436,7 @@ describe("managed setup preview", () => {
     );
   });
 
+  // It writes a local edit to a managed README and a stale baseline hash, so both sides changed and install must refuse until --force is given.
   it("blocks a changed template over a local edit until the user supplies force", () => {
     const projectPath = installedCodexProject();
     const managedReadmePath = join(
@@ -450,7 +448,7 @@ describe("managed setup preview", () => {
     );
     const localEdit = "keep this local managed edit\n";
     writeFileSync(managedReadmePath, localEdit);
-    // Divergent bytes alone are preserved now; a stale baseline makes the package want this path too.
+    // Divergent bytes alone are preserved as local content; a stale baseline makes the package want this path too.
     recordStaleManagedStateHashes(projectPath, [
       ".goat-flow/logs/quality/README.md",
     ]);
@@ -610,7 +608,7 @@ describe("managed setup preview", () => {
       readFileSync(configPath, "utf-8"),
       userConfig.replace(
         "ui:\n",
-        "  deny-git-mutations:\n    enabled: false\nui:\n",
+        "  deny-git-mutations:\n    enabled: false\n  milestone-timing:\n    enabled: false\nui:\n",
       ),
     );
     assert.equal(readFileSync(activePlanPath, "utf-8"), userActivePlan);
@@ -625,6 +623,7 @@ describe("managed setup preview", () => {
     assert.doesNotMatch(installedHookConfig, /post-turn-safety\.mjs/u);
   });
 
+  // It writes a local edit to a managed README, and an install that only previews must not change the saved install state.
   it("keeps dry-run state unchanged after a local managed edit", () => {
     const projectPath = installedCodexProject();
     const managedReadmePath = join(
@@ -772,6 +771,157 @@ describe("managed setup preview", () => {
     assert.equal(hooksRow?.state, "user-migrated");
     assert.equal(hooksRow?.action, "migrate");
     assert.match(hooksRow?.reason ?? "", /restore.*deny-dangerous/u);
+  });
+
+  /**
+   * The Git policy is switched off in a Claude install, then Copilot is installed.
+   * Install keeps the enrolled Claude config's policy row, so the preview must not announce its removal.
+   */
+  it("previews no removal of an enrolled provider's disabled Git policy row", () => {
+    const projectPath = installedClaudeGitProject();
+    saveHookChoice(projectPath, "deny-git-mutations", false);
+    const settingsPath = join(projectPath, ".claude", "settings.json");
+    const settingsBefore = readFileSync(settingsPath, "utf-8");
+    assert.match(settingsBefore, /deny-git-mutations\.mjs/u);
+
+    const preview = runCliInstaller(
+      projectPath,
+      "--agent",
+      "copilot",
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    const report = JSON.parse(preview.stdout) as { files: PreviewRow[] };
+    const settingsRow = report.files.find(
+      (file) => file.path === ".claude/settings.json",
+    );
+    assert.doesNotMatch(settingsRow?.reason ?? "", HOOK_REMOVAL_EDIT);
+
+    const apply = runCliInstaller(projectPath, "--agent", "copilot");
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.equal(readFileSync(settingsPath, "utf-8"), settingsBefore);
+  });
+
+  /** A repeat Copilot install keeps its own hook file's disabled Git policy row, so the preview must not announce removing it. */
+  it("previews no removal of the selected provider's disabled Git policy row", () => {
+    const projectPath = installedClaudeGitProject();
+    saveHookChoice(projectPath, "deny-git-mutations", false);
+    const firstInstall = runCliInstaller(projectPath, "--agent", "copilot");
+    assert.equal(
+      firstInstall.status,
+      0,
+      firstInstall.stderr || firstInstall.stdout,
+    );
+    const hooksPath = join(projectPath, ".github", "hooks", "hooks.json");
+    const hooksBefore = readFileSync(hooksPath, "utf-8");
+    assert.match(hooksBefore, /deny-git-mutations\.mjs/u);
+
+    const preview = runCliInstaller(
+      projectPath,
+      "--agent",
+      "copilot",
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    const report = JSON.parse(preview.stdout) as { files: PreviewRow[] };
+    const hooksRow = report.files.find(
+      (file) => file.path === ".github/hooks/hooks.json",
+    );
+    assert.doesNotMatch(hooksRow?.reason ?? "", HOOK_REMOVAL_EDIT);
+
+    const apply = runCliInstaller(projectPath, "--agent", "copilot");
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.equal(readFileSync(hooksPath, "utf-8"), hooksBefore);
+  });
+
+  /**
+   * A disabled Git policy keeps its row, so once that row is deleted by hand the preview must announce the restore that install makes.
+   * Filesystem side effects: rewrites a disposable target's Copilot hook file, then previews and runs install on it.
+   */
+  it("previews and applies the restore of a deleted disabled Git policy row", () => {
+    const projectPath = installedClaudeGitProject();
+    saveHookChoice(projectPath, "deny-git-mutations", false);
+    const firstInstall = runCliInstaller(projectPath, "--agent", "copilot");
+    assert.equal(
+      firstInstall.status,
+      0,
+      firstInstall.stderr || firstInstall.stdout,
+    );
+    const hooksPath = join(projectPath, ".github", "hooks", "hooks.json");
+    const hooksConfig = JSON.parse(readFileSync(hooksPath, "utf-8")) as {
+      hooks: Record<string, unknown[]>;
+    };
+    for (const [eventName, rows] of Object.entries(hooksConfig.hooks)) {
+      hooksConfig.hooks[eventName] = rows.filter(
+        (row) => !JSON.stringify(row).includes("deny-git-mutations.mjs"),
+      );
+    }
+    writeFileSync(hooksPath, `${JSON.stringify(hooksConfig, null, 2)}\n`);
+    const hooksWithoutRow = readFileSync(hooksPath, "utf-8");
+    assert.doesNotMatch(hooksWithoutRow, /deny-git-mutations\.mjs/u);
+
+    const preview = runCliInstaller(
+      projectPath,
+      "--agent",
+      "copilot",
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    assert.equal(readFileSync(hooksPath, "utf-8"), hooksWithoutRow);
+    const report = JSON.parse(preview.stdout) as { files: PreviewRow[] };
+    const hooksRow = report.files.find(
+      (file) => file.path === ".github/hooks/hooks.json",
+    );
+    assert.equal(hooksRow?.action, "migrate");
+    assert.match(
+      hooksRow?.reason ?? "",
+      /restore managed hook registrations: deny-git-mutations/u,
+    );
+
+    const apply = runCliInstaller(projectPath, "--agent", "copilot");
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.match(readFileSync(hooksPath, "utf-8"), /deny-git-mutations\.mjs/u);
+  });
+
+  /** Control: a disabled hook that is not a policy loses its row, so the preview still announces that removal and install makes it. */
+  it("previews and applies the removal of a disabled post-turn row", () => {
+    const projectPath = installedClaudeGitProject();
+    const settingsPath = join(projectPath, ".claude", "settings.json");
+    assert.match(readFileSync(settingsPath, "utf-8"), /post-turn-safety\.mjs/u);
+    saveHookChoice(projectPath, "post-turn-safety", false);
+
+    const preview = runCliInstaller(
+      projectPath,
+      "--agent",
+      "claude",
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    const report = JSON.parse(preview.stdout) as { files: PreviewRow[] };
+    assertPreviewLists(report.files, {
+      path: ".claude/settings.json",
+      action: "migrate",
+    });
+    assert.match(
+      report.files.find((file) => file.path === ".claude/settings.json")
+        ?.reason ?? "",
+      /remove inactive managed hook registrations: post-turn-safety/u,
+    );
+
+    const apply = runCliInstaller(projectPath, "--agent", "claude");
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.doesNotMatch(
+      readFileSync(settingsPath, "utf-8"),
+      /post-turn-safety\.mjs/u,
+    );
   });
 
   /**

@@ -45,6 +45,8 @@ function renderRedactedDurableText(inputText: string): string {
 /**
  * Resolve the selected project before any output directory or file is created.
  * Error behavior: throws CLIError when the path is missing, unreadable, or not a directory.
+ *
+ * @throws {CLIError} when the path is missing, unreadable or not a directory
  */
 function resolveRedactProjectRoot(projectPath: string): string {
   try {
@@ -61,6 +63,8 @@ function resolveRedactProjectRoot(projectPath: string): string {
 /**
  * Bind the caller's lexical output path to the real selected project root.
  * Error behavior: throws CLIError when the destination is not a child of the selected project.
+ *
+ * @throws {CLIError} when the output path is not inside the selected project
  */
 function resolveRedactOutputPath(
   projectPath: string,
@@ -114,6 +118,8 @@ function redactDirectoryComponents(
 /**
  * Read one output-directory component without accepting symlinks or files.
  * A missing component returns null; another metadata failure throws CLIError.
+ *
+ * @throws {CLIError} when a component cannot be inspected for any reason other than being absent
  */
 function redactDirectoryStats(
   component: RedactDirectoryComponent,
@@ -132,6 +138,8 @@ function redactDirectoryStats(
 /**
  * Require every output parent to remain a real project-local directory.
  * Error behavior: throws CLIError when a component is missing, redirected, or not a directory.
+ *
+ * @throws {CLIError} when a parent cannot be inspected, is missing, redirected or not a directory
  */
 function assertRedactDirectories(
   components: readonly RedactDirectoryComponent[],
@@ -151,6 +159,8 @@ function assertRedactDirectories(
  *
  * Side effects: writes only missing filesystem directories in the selected project.
  * Error behavior: unsafe or failed creation throws CLIError.
+ *
+ * @throws {CLIError} when a parent cannot be inspected, exists but is not a real directory, cannot be created, or is replaced by something else
  */
 function ensureRedactDirectories(
   components: readonly RedactDirectoryComponent[],
@@ -211,6 +221,8 @@ function isExpectedRedactAllocation(
 /**
  * Recheck ancestry and descriptor identity before accepting sensitive bytes.
  * Error behavior: throws CLIError when the directory chain or allocation identity changed.
+ *
+ * @throws {CLIError} when the directory chain or the allocation's identity changed
  */
 function assertRedactAllocation(
   components: readonly RedactDirectoryComponent[],
@@ -322,6 +334,8 @@ function unlinkRejectedRedactAllocation(
  * Attempt every cleanup step, then unlink only the create-only path still matching this descriptor.
  *
  * Error behavior: throws the first truncation, flush, close, or unlink error after later cleanup attempts.
+ *
+ * @throws the first cleanup error, after every cleanup step was attempted
  */
 function discardRejectedRedactAllocation(
   components: readonly RedactDirectoryComponent[],
@@ -356,6 +370,9 @@ function discardRejectedRedactAllocation(
  *
  * Side effects: writes parent directories and one private output file to the filesystem.
  * Error behavior: throws CLIError without replacing an existing artifact.
+ *
+ * @throws {CLIError} when the project or output path is invalid, the output already exists, a parent is not a real directory, a rejected allocation
+ *   cannot be discarded, or the text cannot be persisted
  */
 function persistRedactedOutput(options: ParsedCLI, rendered: string): void {
   if (!options.output) throw new CLIError("redact: missing output path.", 2);

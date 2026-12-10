@@ -64,8 +64,64 @@ function analyzePostTurnScript(hookContent: string): {
   };
 }
 
+/** Check each generated decision and the call that dispatches it in its owning module. */
+function managedDenyRuleUses(
+  hookPath: string,
+  modules: ReadonlyMap<string, string>,
+) {
+  if (!/\/deny-(?:dangerous|git-mutations)\.mjs$/u.test(hookPath))
+    return undefined;
+  /** Read executable statements from the generated module, excluding its block comments. */
+  const source = (name: string) =>
+    (modules.get(name) ?? "").replace(/\/\*[\s\S]*?\*\//gu, "");
+  const shell = source("deny-dangerous/patterns-shell.mjs");
+  const git = source("deny-dangerous/git-command.mjs");
+  const evaluation = source("policy-evaluation.mjs");
+  const shellDispatched =
+    /^\s*return\s*\(+\s*await\s+checkDestructiveSegment\s*\(\s*context\s*,/mu.test(
+      evaluation,
+    );
+  return {
+    blocksRmRf:
+      shellDispatched &&
+      /^\s*if\s*\(\s*!\s*rmHasRecursive\s*\(\s*context\.normalized\s*\)\s*\)/mu.test(
+        shell,
+      ) &&
+      /^\s*const\s+cleanup\s*=\s*recursiveRemovalReason\s*\(\s*context\s*\)\s*\?\?/mu.test(
+        shell,
+      ),
+    blocksGitPush:
+      /^\s*const\s+reason\s*=\s*\(\s*await\s+checkGitSegment\s*\(\s*context\.trimmed\s*,/mu.test(
+        evaluation,
+      ) &&
+      /^\s*if\s*\(\s*isGitPush\s*\(\s*context\s*\)\s*\)/mu.test(git) &&
+      /^\s*const\s+reason\s*=\s*gitWriteBlockReason\s*\(\s*inspection\.context\s*\)/mu.test(
+        git,
+      ),
+    blocksChmod:
+      shellDispatched &&
+      /^\s*\(c\)\s*=>\s*ruleReason\s*\(\s*chmodCommand\.test\(c\.normalized\)\s*&&\s*chmodWorldWritable\.test\(c\.normalized\)\s*,/mu.test(
+        shell,
+      ) &&
+      /^\s*return\s+deny\s*\(\s*firstSegmentRuleReason\s*\(\s*destructiveRules\s*,\s*context\s*\)/mu.test(
+        shell,
+      ),
+    blocksPipeToShell:
+      shellDispatched &&
+      /^\s*const\s+consumer\s*=\s*checkPipelineShellConsumers\s*\(\s*context\.trimmed\s*,/mu.test(
+        shell,
+      ) &&
+      /^\s*if\s*\(\s*consumer\s*!==\s*null\s*\)\s*return\s+deny\s*\(\s*consumer\s*\)/mu.test(
+        shell,
+      ),
+  };
+}
+
 /** Check deny hook script content for quality indicators. */
-function analyzeDenyScript(denyContent: string): {
+function analyzeDenyScript(
+  denyContent: string,
+  managedRules?: ReturnType<typeof managedDenyRuleUses>,
+): {
   hasBlocks: boolean;
   usesJq: boolean;
   handlesChaining: boolean;
@@ -89,14 +145,17 @@ function analyzeDenyScript(denyContent: string): {
       ),
     handlesChaining:
       /&&|\|\||;/.test(denyContent) && /split|segment|chain/i.test(denyContent),
-    blocksRmRf: /rm\s*.*-.*r.*f|rm\s*-rf/i.test(denyContent),
-    blocksGitPush: /git\s+push/i.test(denyContent),
-    blocksChmod: /chmod.*777/.test(denyContent),
-    blocksPipeToShell:
-      /(curl|wget)[^|]*\|\s*(ba)?sh/i.test(denyContent) ||
-      /pipe-to-shell/i.test(denyContent) ||
-      (denyContent.includes("function checkPipelineShellConsumers(") &&
-        denyContent.includes("function isDownloaderPipeSource(")),
+    // Hooks other than the managed Node deny modules have no verified rule uses, so keyword matching over the hook text decides these rules.
+    ...(managedRules ?? {
+      blocksRmRf: /rm\s*.*-.*r.*f|rm\s*-rf/i.test(denyContent),
+      blocksGitPush: /git\s+push/i.test(denyContent),
+      blocksChmod: /chmod.*777/.test(denyContent),
+      blocksPipeToShell:
+        /(curl|wget)[^|]*\|\s*(ba)?sh/i.test(denyContent) ||
+        /pipe-to-shell/i.test(denyContent) ||
+        (denyContent.includes("function checkPipelineShellConsumers(") &&
+          denyContent.includes("function isDownloaderPipeSource(")),
+    }),
     blocksCloudDestructive:
       /docker\s+push|terraform\s+(destroy|apply.*-auto-approve)|aws\s+(s3\s+rm|ec2\s+terminate)/i.test(
         denyContent.replaceAll("[ \\t\\n\\v\\f\\r]+", " "),
@@ -318,18 +377,24 @@ function analyzeDenyHookPath(
   ) {
     return createEmptyDenyFacts(false);
   }
-  const guardrailContents = requiredPaths
-    // Corpus examples and vendored text cannot establish active policy coverage.
-    .filter(
-      (path) =>
-        !path.includes("/vendor/") &&
-        !path.endsWith("/corpus.json") &&
-        !path.endsWith("/policy-corpus.mjs"),
-    )
-    .map((path) => fs.readFile(path))
-    .filter((content): content is string => typeof content === "string");
+  const directory = denyHookPath.slice(0, denyHookPath.lastIndexOf("/") + 1);
+  const guardrailContents = new Map(
+    requiredPaths
+      // Corpus examples and vendored text cannot establish active policy coverage.
+      .filter(
+        (path) =>
+          !path.includes("/vendor/") &&
+          !path.endsWith("/corpus.json") &&
+          !path.endsWith("/policy-corpus.mjs"),
+      )
+      .map(
+        (path) =>
+          [path.slice(directory.length), fs.readFile(path) ?? ""] as const,
+      ),
+  );
   const analysis = analyzeDenyScript(
-    guardrailContents.length > 0 ? guardrailContents.join("\n") : denyContent,
+    [...guardrailContents.values()].join("\n") || denyContent,
+    managedDenyRuleUses(denyHookPath, guardrailContents),
   );
   return {
     ...hook,

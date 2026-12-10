@@ -90,7 +90,11 @@ function parseSkillNewPositionals(
   return null;
 }
 
-/** Parse either supported project-path placement for read-only `skill doctor`; it throws a usage error when extra positionals are supplied. */
+/**
+ * Parse either supported project-path placement for read-only `skill doctor`; it throws a usage error when extra positionals are supplied.
+ *
+ * @throws {CLIError} when more than one positional project path is given
+ */
 function parseSkillDoctorPositionals(
   positionals: string[],
 ): SkillPositionals | null {
@@ -169,7 +173,11 @@ export function parseSkillPositionals(positionals: string[]): SkillPositionals {
   );
 }
 
-/** Validate draft input against candidacy and skill-new modes; it throws a usage error when `--draft` is passed to a command that ignores it. */
+/**
+ * Validate draft input against candidacy and skill-new modes; it throws a usage error when `--draft` is passed to a command that ignores it.
+ *
+ * @throws {CLIError} when --draft is used outside quality candidacy and skill new
+ */
 function validateDraftFlag(
   command: Command,
   values: ParsedArgValues,
@@ -192,7 +200,11 @@ function validateDraftFlag(
   }
 }
 
-/** Validate the write-capable authoring flags through one rule table; it throws a usage error when one is used outside `skill new`. */
+/**
+ * Validate the write-capable authoring flags through one rule table; it throws a usage error when one is used outside `skill new`.
+ *
+ * @throws {CLIError} when an authoring flag is used outside skill new
+ */
 function validateAuthoringOnlyFlags(
   values: ParsedArgValues,
   isSkillNew: boolean,
@@ -212,7 +224,11 @@ function validateAuthoringOnlyFlags(
   }
 }
 
-/** Validate the read-only canonical skill filter; it throws a usage error when `--skill` is passed to anything but `skill doctor`. */
+/**
+ * Validate the read-only canonical skill filter; it throws a usage error when `--skill` is passed to anything but `skill doctor`.
+ *
+ * @throws {CLIError} when --skill is used outside skill doctor
+ */
 function validateDoctorFilter(
   values: ParsedArgValues,
   isSkillDoctor: boolean,

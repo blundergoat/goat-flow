@@ -581,6 +581,7 @@ function dashboardGlobalLaunchContext(
 }
 
 // Read loaded xterm.js constructors; throws if asset loading did not attach globals.
+// @throws {Error} when xterm.js did not attach its globals
 function getXtermConstructors(): {
   Terminal: NonNullable<Window["Terminal"]>;
   FitAddon: new () => FitAddonInstance;

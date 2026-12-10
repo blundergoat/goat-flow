@@ -15,6 +15,11 @@ import type {
   ContentReport,
   DriftReport,
 } from "./types.js";
+import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
+import {
+  hookCoverageCountsText,
+  type HookEffectiveState,
+} from "../hook-contracts.js";
 export { renderAuditSarif } from "./sarif.js";
 
 // === Text renderer ===
@@ -86,12 +91,19 @@ function renderEnforcementMatrix(matrix: AgentEnforcementCapability[]): string {
   return lines.join("\n").trimEnd();
 }
 
-/** Color one effective-hook severity without turning warnings into a success badge. */
-function hookSeverityLabel(
-  severity: "neutral" | "warning" | "danger" | "success",
-): string {
+/**
+ * Color one effective-hook state without turning warnings into a success badge.
+ *
+ * @param effectiveState - state of one hook for one agent
+ * @returns the badge shown before the state label in the terminal report; the two neutral states read differently
+ */
+function hookStateBadge(effectiveState: HookEffectiveState): string {
+  const severity = effectiveState.severity;
   // Complete evidence is the only hook state rendered in green.
   if (severity === "success") return `${GREEN}EFFECTIVE${RESET}`;
+  // Proof from an earlier build is neither a fault nor a user's off switch, so it must not read as DISABLED.
+  if (effectiveState.status === "provider-capture-earlier-build")
+    return `${DIM}EARLIER BUILD${RESET}`;
   // Untrusted or undelivered results are danger states users must not rely on.
   if (severity === "danger") return `${RED}DANGER${RESET}`;
   // Missing or stale links remain visible as warnings rather than implied coverage.
@@ -101,8 +113,12 @@ function hookSeverityLabel(
 
 /** Render coverage per agent because shared files cannot prove shared provider support. */
 function renderHookCoverage(hookCoverage: AuditHookCoverageReport): string {
+  // Unjudged coverage says why, rather than printing a zero count that reads as a pass.
+  if (hookCoverage.skipped !== undefined) {
+    return `${BOLD}Effective Hook Coverage:${RESET}  ${statusBadge("skipped")}  ${DIM}(${hookCoverage.skipped})${RESET}`;
+  }
   const lines = [
-    `${BOLD}Effective Hook Coverage:${RESET}  ${statusBadge(hookCoverage.status)}  ${DIM}(${hookCoverage.summary.requiredIneffective} required surface(s) ineffective; offline status only)${RESET}`,
+    `${BOLD}Effective Hook Coverage:${RESET}  ${statusBadge(hookCoverage.status)}  ${DIM}(${hookCoverageCountsText(hookCoverage.summary)}; offline status only)${RESET}`,
   ];
   // Each registry hook keeps agent evidence separate so shared files never imply shared support.
   for (const hook of hookCoverage.hooks) {
@@ -110,7 +126,7 @@ function renderHookCoverage(hookCoverage: AuditHookCoverageReport): string {
     for (const agentId of hookCoverage.selectedAgents) {
       const agentState = hook.agents[agentId];
       lines.push(
-        `  ${hook.id}/${agentId}: ${hookSeverityLabel(agentState.effectiveState.severity)} ${agentState.effectiveStateLabel}`,
+        `  ${hook.id}/${agentId}: ${hookStateBadge(agentState.effectiveState)} ${agentState.effectiveStateLabel}`,
       );
       // The first broken link carries one non-mutating next action where a command exists.
       if (agentState.effectiveState.status !== "effective") {
@@ -162,8 +178,11 @@ const CONCERN_LABELS: Record<AuditConcernKey, string> = {
  */
 function renderHarnessConcerns(report: AuditReport, lines: string[]): void {
   if (!report.concerns || !report.scopes.harness) {
+    // A requested harness can be withheld only when the project is newer than this CLI, so the tip would be wrong.
     lines.push(
-      `${DIM}Tip: Run with --harness for AI harness completeness checks across 5 concerns.${RESET}`,
+      report.harness
+        ? `${DIM}Harness checks skipped: this CLI is older than the project's goat-flow release.${RESET}`
+        : `${DIM}Tip: Run with --harness for AI harness completeness checks across 5 concerns.${RESET}`,
     );
     return;
   }
@@ -329,19 +348,26 @@ function renderTextDriftFindings(drift: DriftReport, lines: string[]): void {
   if (staleAgents.size > 0) {
     const agentList = [...staleAgents].sort().join(" / ");
     lines.push(
-      `  ${DIM}Multi-agent drift: run \`goat-flow install . --agent <agent>\` for each stale agent (${agentList}).${RESET}`,
+      `  ${DIM}Multi-agent drift: run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <agent>\` for each stale agent (${agentList}).${RESET}`,
     );
   }
 }
 
 // === JSON renderer ===
 
+/**
+ * Render an audit report as indented JSON, the output of `audit --format json` that scripts parse.
+ *
+ * @param report - the report to print; the caller has already removed detail fields the user did not ask for
+ * @returns the whole report as two-space-indented JSON text with no trailing newline
+ */
 export function renderAuditJson(report: AuditReport): string {
   return JSON.stringify(report, null, 2);
 }
 
 // === Markdown renderer ===
 
+/** Spell a scope status the way the Markdown report shows it: PASS, WARNING or FAIL. */
 function mdScopeStatus(status: "pass" | "warning" | "fail"): string {
   if (status === "warning") return "WARNING";
   return status === "pass" ? "PASS" : "FAIL";
@@ -376,8 +402,13 @@ function renderMdHookCoverage(
   lines: string[],
 ): void {
   lines.push("");
+  // Unjudged coverage says why, rather than printing a zero count that reads as a pass.
+  if (hookCoverage.skipped !== undefined) {
+    lines.push(`## Effective Hook Coverage: SKIP (${hookCoverage.skipped})`);
+    return;
+  }
   lines.push(
-    `## Effective Hook Coverage: ${mdScopeStatus(hookCoverage.status)} (${hookCoverage.summary.requiredIneffective} required surface(s) ineffective; offline status only)`,
+    `## Effective Hook Coverage: ${mdScopeStatus(hookCoverage.status)} (${hookCoverageCountsText(hookCoverage.summary)}; offline status only)`,
   );
   lines.push("");
   // Every selected agent receives its own status so provider gaps never inherit another runner's evidence.
@@ -408,8 +439,11 @@ function renderMdHookCoverage(
  */
 function renderMdHarnessConcerns(report: AuditReport, lines: string[]): void {
   if (!report.concerns || !report.scopes.harness) {
+    // A requested harness can be withheld only when the project is newer than this CLI, so the tip would be wrong.
     lines.push(
-      "> Tip: Run with --harness for AI harness completeness checks across 5 concerns.",
+      report.harness
+        ? "> Harness checks skipped: this CLI is older than the project's goat-flow release."
+        : "> Tip: Run with --harness for AI harness completeness checks across 5 concerns.",
     );
     lines.push("");
     return;

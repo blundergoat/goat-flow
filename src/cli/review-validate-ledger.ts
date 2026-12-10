@@ -109,7 +109,12 @@ export function readReviewReceipt(
   return readUnchangedReceipt(candidate, observed);
 }
 
-/** Inspect the named receipt and its parents; throws on an unsafe or missing final receipt, while null leaves draft persistence unverified. */
+/**
+ * Inspect the named receipt and its parents; throws on an unsafe or missing final receipt, while null leaves draft persistence unverified.
+ *
+ * @throws {Error} when the final receipt is absent, an entry is a symlink or the wrong type, a draft destination already exists, or an entry changed
+ *   during validation
+ */
 function inspectReceiptPath(
   root: string,
   candidate: string,
@@ -146,7 +151,11 @@ function inspectReceiptPath(
   return observed;
 }
 
-/** Read the inspected file once and reject observed substitution before crediting its retained evidence; throws when the file changed. */
+/**
+ * Read the inspected file once and reject observed substitution before crediting its retained evidence; throws when the file changed.
+ *
+ * @throws {Error} when the receipt or an ancestor changed between inspection and open, during the read, or during validation
+ */
 function readUnchangedReceipt(
   candidate: string,
   observed: Array<{ path: string; details: Stats }>,
@@ -172,7 +181,11 @@ function readUnchangedReceipt(
   }
 }
 
-/** Recheck every observed entry after reading; a replaced parent or leaf throws instead of validating substituted evidence. */
+/**
+ * Recheck every observed entry after reading; a replaced parent or leaf throws instead of validating substituted evidence.
+ *
+ * @throws {Error} when the receipt or an ancestor changed during validation
+ */
 function assertReceiptEntries(
   entries: Array<{ path: string; details: Stats }>,
 ): void {
@@ -269,7 +282,7 @@ function validatePersistedRefutationLedger(
       );
     }
   } catch (error) {
-    // A reviewer may move a receipt, point at a linked folder, or supply malformed records; show the concrete repairable cause.
+    // A reviewer may move a receipt, point at a linked folder, or reuse an existing draft destination; show the concrete repairable cause.
     addViolation(
       violations,
       "refutation-ledger",
@@ -282,11 +295,12 @@ function validatePersistedRefutationLedger(
 /**
  * Check that one declared ledger contains exactly the claimed canonical records.
  *
- * @param projectRoot - reviewed project root; anchors are confined to it so a report cannot cite files it was never authorised to read
- * @param integrity - the parsed Review Integrity block; absent fields are reported individually rather than failing the whole block
+ * @param projectRoot - selected project whose review directory must contain the declared ledger
+ * @param integrity - parsed refutation count and ledger claims; a readable ledger with valid records writes its IDs to ledgerIds
  *
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
  * @param shouldVerifyPersistedLedger - false checks the declaration only, before the transient bytes are persisted
+ * @returns nothing; each mismatch is added to `violations`
  */
 export function validateRefutationLedger(
   projectRoot: string,
@@ -359,6 +373,7 @@ export function validateRefutationLedgerText(
  *
  * @param integrity - parsed scope and persistence claims; absent scope is diagnosed by its owning field check
  * @param violations - report errors to append when receipt claims disagree or the named file is unsafe
+ * @returns nothing; an unsafe receipt is added to `violations`
  */
 export function validateBundleReceipt(
   projectRoot: string,

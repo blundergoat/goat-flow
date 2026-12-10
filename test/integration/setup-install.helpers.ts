@@ -131,7 +131,15 @@ export function runInstallerWithEnvironment(
   return runNodeInstaller(root, environmentOverrides, ...extraArgs);
 }
 
-/** Run the explicit native writer target in process, or in a child when a fixture needs environment injection. */
+/**
+ * Call the Node writer in this process, or spawn it in a child process when a fixture supplies environment overrides.
+ *
+ * @param root - target project directory the writer installs into
+ * @param environment - child-only environment values; an empty object runs the writer in this process
+ * @param args - installer fixture flags such as `--agent codex`; `--force` is accepted and ignored
+ * @returns captured status, output and signal; status 1 means the writer reported an error
+ * @throws {Error} when a fixture flag is unknown; installer errors come back as a failed result instead
+ */
 export function runNodeInstaller(
   root: string,
   environment: NodeJS.ProcessEnv = {},
@@ -217,7 +225,7 @@ export function runNodeInstaller(
  * subprocess; the install command writes scaffolding into root.
  *
  * @param root - target project directory passed as the install command's argument
- * @param extraArgs - additional install flags appended after the target (e.g. --agents codex)
+ * @param extraArgs - additional install flags appended after the target (e.g. --agent codex)
  * @returns the spawnSync result (status, stdout, stderr) for the CLI process
  */
 export function runCliInstaller(root: string, ...extraArgs: string[]) {
@@ -347,6 +355,7 @@ export function recordStaleBaselineHashes(
  * @param target - existing directory the link should point at
  * @param link - link path the install check will then try to write through
  * @returns true when the link exists and the check can run; false means the test has already been skipped
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 export function symlinkDirectoryOrSkip(
   testContext: TestContext,

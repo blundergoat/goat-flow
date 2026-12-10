@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Changelog
 
@@ -32,7 +32,7 @@ Load [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) on
 
 Read release evidence, write the smallest accurate changelog entry for the product's actual reader, and preserve enough history to identify what changed and which version shipped it.
 
-Agents default verbose. Counter that deliberately: write the first accurate entry, then cut about half the words while preserving user-visible effect, breaking-change markers, measurements, and migration steps.
+Keep the user-visible effect, breaking-change markers, measurements, and migration steps. Cut introductory prose and implementation detail that readers cannot act on.
 
 ## Audience Gate
 
@@ -102,11 +102,17 @@ Never generalise an exact public flag, config key, version, error, or measuremen
 Pass the exact heading of the section being edited so published history does not drown the current candidates. Then judge each hit against the exemptions in this section:
 
 ```bash
-awk -v heading='## [1.4.0] - 2026-03-12' '
+awk -v heading='## Unreleased' '
 $0 == heading { active=1; next }
 active && /^## / { exit }
 active && /^- / && length($0)>150 {
   print FILENAME ":" FNR " (" length($0) ")"
+}
+END {
+  if (!active) {
+    print "Heading not found: " heading > "/dev/stderr"
+    exit 1
+  }
 }
 ' CHANGELOG.md
 ```

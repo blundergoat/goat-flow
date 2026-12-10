@@ -1,5 +1,8 @@
 /**
- * Unit tests for skill quality scoring, evidence parsing, and report shaping.
+ * Shared fixtures for the skill-quality unit tests: isolated temporary projects, written skills and cached repository artifacts.
+ *
+ * Use them so a test places a skill where the scanner expects it, without touching the real repository tree.
+ * Repository artifacts are discovered once and reused, because walking the whole repository dominates this suite's time.
  */
 import { describe, it } from "node:test";
 import type { TestContext } from "node:test";
@@ -20,8 +23,8 @@ import { dirname, join, resolve } from "node:path";
  * @param testContext - the running test, marked skipped when the host forbids unprivileged symlinks
  * @param target - existing path the symlink should point at
  * @param link - path of the symlink to create
- * @returns true when the symlink was created; false after skipping on an EPERM host; throws on any other error so
- *   a genuine failure is not silently swallowed
+ * @returns true when the symlink was created; false after skipping on an EPERM host
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 export function symlinkOrSkip(
   testContext: TestContext,

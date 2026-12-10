@@ -1,4 +1,9 @@
-/** Regression coverage for reviewed Node protections and their ordinary-command controls. */
+/**
+ * Regression coverage for reviewed Node protections and their ordinary-command controls.
+ *
+ * Each case runs one command through the installed `deny-dangerous` and `deny-git-mutations` hooks in a disposable project.
+ * `expected` holds each hook's exit code: 0 allows with empty stderr, 2 refuses with a `BLOCKED: Policy` reason.
+ */
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -644,6 +649,16 @@ const cases = [
     command: 'g=git; echo "$g" push origin main',
     expected: [0, 0],
   },
+  // Documented limit, not a protection: this recursive delete passes while the literal `rm -rf src` is refused.
+  //
+  // A variable-computed executable name is outside classification (docs/guardrails.md); the shipped corpus pins the same decision for both hooks.
+  // A hook that starts refusing the command fails this test and its own self-test; update both and the limit in the docs together.
+  {
+    id: "variable-command-word",
+    gap: 0,
+    command: "cmd=rm; $cmd -rf src",
+    expected: [0, 0],
+  },
   {
     id: "case-half-spaced-alternatives",
     gap: 13,
@@ -802,6 +817,29 @@ describe("reviewed Node policy protections", () => {
   const gitConfig = join(project, "global.gitconfig");
   writeFileSync(gitConfig, "");
   after(() => rmSync(project, { recursive: true, force: true }));
+  for (const [reader, body] of [
+    ["cat", "Document the `preview` command."],
+    ["python3 -", 'print("Document the `preview` command.")'],
+    ["node -", 'console.log("Document the `preview` command.");'],
+  ] as const) {
+    it(`explains the backtick denial for a chained ${reader} heredoc and allows the reader alone`, () => {
+      const hook = join(hooks, "deny-dangerous.mjs");
+      const heredoc = `${reader} <<'NOTE'\n${body}\nNOTE`;
+      const chained = checkInstalledPolicy(
+        hook,
+        project,
+        `mkdir -p build && ${heredoc}`,
+      );
+      assert.equal(chained.status, 2, chained.stderr);
+      assert.match(
+        chained.stderr,
+        /run the heredoc command in its own tool call with no other command on the opening line/u,
+      );
+      const alone = checkInstalledPolicy(hook, project, heredoc);
+      assert.equal(alone.status, 0, alone.stderr);
+      assert.equal(alone.stderr, "");
+    });
+  }
   for (const fixture of cases) {
     for (const [index, policy] of (
       ["deny-dangerous", "deny-git-mutations"] as const

@@ -13,9 +13,8 @@ import { getPackageVersion } from "./paths.js";
 import { getTemplatePath } from "./paths.js";
 
 /**
- * ADR-023 raised the dispatcher ceiling from 555 to 600 when the required
- * goat-clarity route exhausted the old headroom. Diagnostics and contracts
- * share this value so reporting cannot silently preserve the obsolete cap.
+ * Word ceiling for the dispatcher skill, set by ADR-023.
+ * Diagnostics and contracts share this value so reporting cannot silently preserve an obsolete cap.
  */
 export const DISPATCHER_SKILL_WORD_LIMIT = 600;
 
@@ -45,7 +44,11 @@ function readObservedSkillDirs(): string[] {
     .sort();
 }
 
-/** Read the manifest canonical skill list; throws when manifest/schema or template dirs drift. */
+/**
+ * Read the manifest canonical skill list; throws when manifest/schema or template dirs drift.
+ *
+ * @throws {Error} when the manifest's canonical skill list is not an array of strings or differs from the workflow/skills folders
+ */
 function readCanonicalSkillNames(): readonly string[] {
   const manifest = readSkillsManifest();
   const canonical = manifest.skills?.canonical;
@@ -80,7 +83,11 @@ function readCanonicalSkillNames(): readonly string[] {
   return canonical;
 }
 
-/** Read the manifest stale skill-name list; throws when the manifest schema stops being an array of strings. */
+/**
+ * Read the manifest stale skill-name list; throws when the manifest schema stops being an array of strings.
+ *
+ * @throws {Error} when the manifest's stale skill-name list is not an array of strings
+ */
 function readStaleSkillNames(): readonly string[] {
   const manifest = readSkillsManifest();
   const staleNames = manifest.skills?.stale_names;

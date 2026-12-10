@@ -15,6 +15,7 @@ export interface HookVerificationContract {
   hookId:
     | "deny-dangerous"
     | "deny-git-mutations"
+    | "milestone-timing"
     | "gruff-code-quality"
     | "post-turn-safety";
   scenarioGroup: HookScenario;
@@ -46,6 +47,12 @@ export const HOOK_VERIFICATION_CONTRACTS = {
       "read-only-control",
     ],
     evidenceLevel: "managed-hook-classifier",
+  },
+  "timing-hook": {
+    hookId: "milestone-timing",
+    scenarioGroup: "timing-hook",
+    requiredScenarioIds: ["unbound-session"],
+    evidenceLevel: "configured-hook-command",
   },
   "gruff-hook": {
     hookId: "gruff-code-quality",

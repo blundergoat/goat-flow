@@ -13,6 +13,7 @@ import { AGENT_CHECKS } from "../../src/cli/audit/check-agent-setup.js";
 import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { HARNESS_CHECKS } from "../../src/cli/audit/harness/index.js";
 import { runAudit } from "../../src/cli/audit/audit.js";
+import { renderAuditText } from "../../src/cli/audit/render.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { createFS } from "../../src/cli/facts/fs.js";
@@ -31,9 +32,9 @@ import {
 } from "../fixtures/projects/index.js";
 
 // ---------------------------------------------------------------------------
-// Cached repo audits - this file runs 4 audits against the goat-flow repo
-// itself (1× build-only, 3× harness). Each audit is ~6–12s; lazy-caching by
-// (agent, harness) key prevents repeats. Tests must treat reports as read-only.
+// Cached repo audits - getRepoAudit audits the goat-flow repo itself, which takes ~6–12s per audit.
+// Lazy-caching by (agent, harness) key prevents repeats.
+// Tests must treat reports as read-only.
 // ---------------------------------------------------------------------------
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 const cachedRepoAudits = new Map<string, AuditReport>();
@@ -52,7 +53,7 @@ function getRepoAudit(opts: {
 }
 
 describe("audit against a project from a newer goat-flow release", () => {
-  it("reports version skew without older-template agent or drift findings", () => {
+  it("reports only the version finding, with no repair command from the older CLI", () => {
     const futureVersion = "999.0.0";
     const base = createFS(PROJECT_ROOT);
     const fs = {
@@ -73,26 +74,41 @@ describe("audit against a project from a newer goat-flow release", () => {
 
     const report = runAudit(fs, PROJECT_ROOT, {
       agentFilter: "codex",
-      harness: false,
+      harness: true,
       checkDrift: true,
       checkContent: true,
       denyMechanismEvidenceLevel: "static",
     });
 
-    const setupFailures = report.scopes.setup.checks
-      .filter((check) => check.status === "fail")
-      .map((check) => check.id);
-    assert.deepEqual(setupFailures, ["config-version", "hook-version"]);
-    for (const id of ["agent-skills", "agent-guardrails"]) {
-      const check = report.scopes.agent.checks.find(
-        (candidate) => candidate.id === id,
-      );
+    // An older CLI judging a newer install by its own templates would advise a downgrade, so the version finding is the whole report.
+    const failures = [
+      ...report.scopes.setup.checks,
+      ...report.scopes.agent.checks,
+    ].filter((check) => check.status === "fail");
+    assert.deepEqual(
+      failures.map((check) => check.id),
+      ["config-version"],
+    );
+    assert.match(failures[0]?.failure?.howToFix ?? "", /stale side/u);
+    for (const id of ["hook-version", "agent-skills", "agent-guardrails"]) {
+      const check = [
+        ...report.scopes.setup.checks,
+        ...report.scopes.agent.checks,
+      ].find((candidate) => candidate.id === id);
       assertExists(check);
       assert.equal(check.status, "skipped");
       assert.equal(check.failure, undefined);
     }
+    assert.equal(report.scopes.harness, null);
+    assert.equal(report.concerns, null);
     assert.equal(report.drift, null);
     assert.equal(report.content, null);
+    // The older registry's hook states would offer its own `hooks sync`, which overwrites the newer hook files.
+    assert.deepEqual(report.hookCoverage.hooks, []);
+    assert.match(report.hookCoverage.skipped ?? "", /newer/u);
+    // The older registry cannot rate a newer install's protections, so the report carries no ratings and the terminal shows no matrix.
+    assert.deepEqual(report.enforcement, []);
+    assert.doesNotMatch(renderAuditText(report), /Agent Enforcement Matrix:/u);
   });
 });
 
@@ -483,7 +499,7 @@ describe("deny-hook-registered harness check", () => {
 // Zero footguns/lessons passes harness (fresh install regression)
 // ---------------------------------------------------------------------------
 describe("zero-entry fresh install", () => {
-  // Create, audit, then remove an empty temporary project so repository review dates cannot affect this case.
+  // Write, audit, then remove an empty temporary project on the filesystem so repository review dates cannot affect this case.
   it("a project with zero footguns and lessons passes harness", async () => {
     const projectRoot = await mkdtemp(
       join(tmpdir(), "goat-flow-empty-learning-loop-"),
@@ -700,5 +716,44 @@ describe("harness scoring honesty", () => {
 
     assert.equal(result.status, "fail");
     assert.match(result.findings.join("\n"), /2 stale file reference/);
+  });
+
+  it("reports stale references and stale bucket reviews in one run", () => {
+    const check = HARNESS_CHECKS.find((c) => c.id === "feedback-loop-active");
+    assert.ok(check, "feedback-loop-active check must exist");
+    const shared = makeSharedFacts();
+    shared.footguns.staleRefs = ["missing-footgun-ref.md"];
+    shared.lessons.buckets = [
+      {
+        path: ".goat-flow/learning-loop/lessons/old-bucket.md",
+        lastReviewed: "2025-01-02",
+        freshnessDays: 400,
+        freshnessBand: "stale",
+        entryCount: 1,
+        staleRefs: [],
+        invalidLineRefs: [],
+        maxEntryDate: null,
+        sizeBytes: 10,
+        lineCount: 1,
+        graduationCandidates: [],
+      },
+    ];
+    const result = check.run(
+      makeCtx({ facts: { ...makeCtx().facts, shared } }),
+    );
+
+    // Both causes must appear in one run; otherwise a project owner fixes one, reruns the audit, and only then sees the other.
+    assert.equal(result.status, "fail");
+    const findings = result.findings.join("\n");
+    assert.match(findings, /1 stale file reference/u);
+    assert.match(findings, /lessons\/old-bucket\.md/u);
+    assert.match((result.howToFix ?? []).join("\n"), /stats \. --check/u);
+    assert.match((result.howToFix ?? []).join("\n"), /last_reviewed/u);
+    assert.deepEqual(result.details?.freshness?.[0]?.staleBuckets, [
+      {
+        path: ".goat-flow/learning-loop/lessons/old-bucket.md",
+        lastReviewed: "2025-01-02",
+      },
+    ]);
   });
 });

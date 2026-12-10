@@ -347,17 +347,24 @@ describe("Claude host failure policy", () => {
         ".goat-flow/hooks",
         spec,
       );
-      assert.ok(descriptor.form === "argv", "Claude uses argv descriptors");
+      assert.ok(
+        descriptor.form === "argv",
+        `${hookId}: Claude uses argv descriptors`,
+      );
       assert.equal(
         descriptor.onFailure,
         policyIds.includes(hookId) ? "block" : undefined,
         hookId,
       );
-      // Replay never carries the host-only field, so `hooks verify` spawns the same argv as before.
-      assert.deepEqual(agentHookSpawnDescriptor(descriptor, "linux"), {
-        command: descriptor.command,
-        args: descriptor.args,
-      });
+      // Replay never carries the host-only field, so `hooks verify` spawns only the registered command and argv.
+      assert.deepEqual(
+        agentHookSpawnDescriptor(descriptor, "linux"),
+        {
+          command: descriptor.command,
+          args: descriptor.args,
+        },
+        `${hookId}`,
+      );
       // Shell-form providers never receive the Claude-only field.
       for (const agent of ["codex", "copilot", "antigravity"] as const) {
         assert.equal(
@@ -530,10 +537,12 @@ describe("managed Node replay descriptors", () => {
       assert.throws(
         () => agentHookSpawnDescriptor(mixed, "linux"),
         /native candidate replay/u,
+        `${agent}`,
       );
       assert.throws(
         () => agentHookSpawnDescriptor(mixed, "win32"),
         /native candidate replay/u,
+        `${agent}`,
       );
     }
     assert.throws(

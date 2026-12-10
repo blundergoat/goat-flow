@@ -1,7 +1,7 @@
 ---
 name: goat-debug
 description: "Use when diagnosing a bug, unexpected behaviour, system failure, or unfamiliar code that needs structured investigation."
-goat-flow-skill-version: "1.19.0"
+goat-flow-skill-version: "1.20.0"
 ---
 # /goat-debug
 
@@ -13,7 +13,7 @@ On full-depth, also read `.goat-flow/skill-docs/skill-conventions.md`.
 ## When to Use
 
 Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use investigate mode.
-- Bug/symptom --> **Diagnose mode**. Exploring, no bug --> **Investigate mode**. Already-applied fix --> Step 0 verification.
+- Bug/symptom --> **Diagnose mode**. Exploring, no bug --> **Investigate mode**. Verifying a fix that is already applied --> `/goat-qa` Fix Replay.
 
 **If you want to "just try something" before tracing the code path, STOP.** That is the failure mode this skill exists to prevent.
 
@@ -30,11 +30,11 @@ Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use 
 
 - **NEVER:** Turn diagnosis into review, test planning, milestone planning, or an ungated fix.
 - **ALWAYS in Diagnose mode:** Trace the live path, test competing hypothesis categories, and state the reproduction and evidence limits.
-- **DEFER TO:** `/goat-review` for quality, `/goat-qa` for test plans, `/goat-plan` for milestones, and the dispatcher for feature briefs.
+- **DEFER TO:** `/goat-review` for quality, `/goat-qa` for test plans and already-applied fix verification, `/goat-plan` for milestones, and the dispatcher for feature briefs.
 
 ## Step 0 - Choose Depth
 
-**Already-applied change: existing-fix verification.** Identify change, environment/state, original failing steps, expected result, earlier evidence, and execution authority; historical proof is context. Go directly to D4 without D2/D3, hypotheses, minimisation, or causal confidence. Use the reference's verification report; diagnosis-only obligations apply only if diagnosis runs.
+**Already-applied fix:** If the request is only to verify a fix that is already applied, load `/goat-qa` and give it the change, the original failing steps, and the expected result for Fix Replay; run no D1-D4 here. Pass the steps as supplied, never reconstructed. If that replay fails and the user asks why, start a new diagnosis at D1. Exception: a fix implemented from this skill's approved D3 plan is verified at D4, even when the request arrives in a later session.
 
 **New diagnosis:** Valid explicit depth wins within governing policy. Otherwise Full risk/scope triggers override Quick defaults:
 - **Quick:** isolated 1-2 files, diagnosis only, or supplied reproduction; bounded primary-path investigation and compact report.
@@ -48,11 +48,13 @@ If vague, ask about: goal, symptom/error message, area involved, and what was al
 
 **Browser evidence detection:** URL, local page, screenshot, rendering, or browser console/network symptoms require `.goat-flow/skill-docs/playbooks/browser-use.md`; it owns availability, installation approval, and manual fallback.
 
-For Diagnose/existing-fix modes, read `references/diagnostic-techniques.md` only for ranking-matrix detail, mutation classification, reduction-method selection, causal-distinction detail, worked diagnosis, or existing-fix reporting.
+For Diagnose mode, read `references/diagnostic-techniques.md` only for ranking-matrix detail, mutation classification, reduction-method selection, causal-distinction detail, or worked diagnosis.
 
 ## Diagnose Mode
 
 ### D1 - Investigate (no fixes)
+
+**UI-visible bugs:** Use the browser playbook to observe the symptom before forming hypotheses. Browser output is OBSERVED. Interpretations remain INFERRED until mapped to `file + semantic anchor`.
 
 After reading the primary file (the first relevant file at the entry or failure boundary, not a file named by chance), declare a scope snapshot: symptom boundary (what is failing), affected components (files/modules/services involved), read estimate, and decision-relevant source/runtime/configuration state as the baseline. Drift is material when it touches an affected component or the reproduction; record it without persisting secrets or raw sensitive values.
 
@@ -60,14 +62,11 @@ Write 2-3 hypotheses spanning at least 2 of: Data, Logic, Timing, Environment, C
 
 **Hypothesis ranking:** Before expensive tracing, reduction, or experiments, rank the hypotheses by likelihood and cost; re-rank whenever evidence changes.
 
-
 Test cheap-and-likely first; skip expensive-and-unlikely until cheap options are eliminated. When survivors remain, run the cheapest authorized distinguishing check, or cite deterministic proof that entails the symptom; one intervention per hypothesis is never required.
 
 After tracing, mark each: CONFIRMED / ADJUSTED / ELIMINATED / UNRESOLVED with `file + semantic anchor` evidence.
 
 **Multi-component failures:** Record each boundary's input, output, and broken invariant; investigate the failing component. New instrumentation follows diagnostic-experiment authority below.
-
-**UI-visible bugs:** After hypotheses, apply the browser playbook. Browser output is OBSERVED; interpretations remain INFERRED until mapped to `file + semantic anchor`.
 
 **Diagnostic-experiment authority:** Read-only observation may proceed within repository rules, as may execution against disposable state created by this investigation; disclose target-controlled execution (running code or configuration the target project supplies) when required. Experiments affecting existing source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary. Before mutation, state target, expected signal, affected state, rollback, and a cleanup marker; wait for explicit current-session approval. Track diagnostic mutations separately from fixes. Incomplete cleanup blocks a fixed claim, and user-owned diagnostics are never removed without permission.
 
@@ -101,6 +100,8 @@ Symptom reproduction is not root-cause proof. HIGH requires a traced mechanism p
 
 For high-stakes diagnoses (production availability, persistent-data loss, or a security boundary at risk), run a 5-Whys chain. Every "because" MUST cite `file + semantic anchor` or a reproduction step, not just prose; the chain ends where cited evidence ends, and a missing link is reported as the gap, never invented to reach five.
 
+When drafting a GitHub investigation comment, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. Prepare the concise comment from D2 findings and keep the full diagnosis available to the developer.
+
 **BLOCKING GATE:** Present diagnosis, then pause. Human decides: dig deeper, propose fix, or stop. If confidence is MEDIUM or LOW with multiple competing hypotheses, consider `/goat-critique` on the hypothesis set before choosing a fix direction.
 
 ### D3 - Fix Plan (only if human approved)
@@ -109,12 +110,14 @@ Approval to write D3 authorizes planning only, not implementation. State what ch
 
 **BLOCKING GATE:** Present the fix plan, then pause. Implement only after explicit approval.
 
-### D4 - Post-Fix Verification (approved implementation or existing fix)
-First complete approved diagnostic cleanup, confirm each marker, retain user-owned diagnostics, and confirm the intended source/configuration state. Rerun the **original, unminimized reproduction** from D2 or existing-fix intake: a minimised case proves less. Run applicable D3 verification, adjacent checks at the changed causal boundary, and old-pattern searches after renames. Do not close while any approved diagnostic mutation from D1 remains uncleaned.
+### D4 - Post-Fix Verification (approved implementation)
+First complete approved diagnostic cleanup, confirm each marker, retain user-owned diagnostics, and confirm the intended source/configuration state. Rerun the **original, unminimized reproduction** from D2: a minimised case proves less. Run applicable D3 verification, adjacent checks at the changed causal boundary, and old-pattern searches after renames. Do not close while any approved diagnostic mutation from D1 remains uncleaned.
 
 Missing or unsafe original proof: UNVERIFIED; human-owned: HUMAN-PENDING with owner. Remaining symptom: return to D1; no new patch authority. Passing verification does not prove root cause.
 
 Cite the literal reproduction output for any fixed claim.
+
+For a regression test added with the fix, follow `.goat-flow/skill-docs/skill-quality-testing/deployment.md` (search: `Regression test works`). Report the observed failure on pre-fix code and the pass with the fix restored. If the failing run is missing, say so.
 
 **3-fix abort rule:** If three independent fixes have failed to resolve the symptom, STOP and reconsider whether the architecture or the root-cause hypothesis is wrong. Do not attempt a fourth patch without first re-entering D1 with a fresh hypothesis set.
 
@@ -167,7 +170,7 @@ Read `references/diagnostic-techniques.md` → Investigate Report for the layout
 
 ## Output Format
 
-Existing-fix verification uses the reference report; otherwise use the applicable block.
+Use the applicable block.
 
 ### Diagnose mode (through the current gate)
 

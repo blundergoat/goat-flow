@@ -1,7 +1,7 @@
 ---
 name: goat-qa
-description: "Use when evaluating test coverage gaps, planning test strategy, or assessing testing risk for code changes."
-goat-flow-skill-version: "1.19.0"
+description: "Use when evaluating test coverage gaps, planning test strategy, assessing testing risk for code changes, checking a change against the project's existing tests, or verifying that an applied fix works."
+goat-flow-skill-version: "1.20.0"
 ---
 # /goat-qa
 
@@ -12,13 +12,13 @@ On full-depth, also read `.goat-flow/skill-docs/skill-conventions.md`.
 
 ## When to Use
 
-goat-qa maps changed code or a codebase area to coverage and prioritized must/should/skip guidance. It neither writes nor runs tests.
+goat-qa maps changed code or a codebase area to coverage and prioritized must/should/skip guidance. In Standard mode it also runs the target project's existing checks and reports their real results. It never writes tests.
 
 ## Boundary Commands
 
-- **NEVER:** Run or write tests, verify fixes, review code, or certify merges.
-- **ALWAYS:** Map code risk to tests read; return tiers with Verification Integrity.
-- **DEFER TO:** Direct test execution, `/goat-debug`, `/goat-review`, `/goat-plan`, or the dispatcher.
+- **NEVER:** Write or edit tests or application code, generate test code, review code, or certify merges.
+- **ALWAYS:** Map code risk to tests read; report each check run with its actual result; return tiers with Verification Integrity.
+- **DEFER TO:** `/goat-debug` for new failures and their root cause, `/goat-review`, `/goat-plan`, or the dispatcher.
 
 | Excuse | Reality |
 |--------|---------|
@@ -55,9 +55,15 @@ The playbook owns creation, existing-test, added-test, removed-test, and relocat
 
 Mock collaborator call counts, call order, non-calls, and simulated cooperation remain `STRUCTURAL` unless the interaction is a named public protocol; they earn no integration confidence. Prefer consolidation when nearby cases lack distinct regression stories. Every recommendation carries the playbook's compact record. goat-qa stays report-only: ordinary ACT must re-read current code and coverage before any separately approved add, move, consolidation, or prune action.
 
+## Existing-Test Execution
+
+Standard mode runs existing checks after gap analysis and before its Phase 2 gate. Audit runs them only on request; Regression Guard never does. An explicit analysis-only, no-run, or assessment-only request runs nothing, including browser checks and Fix Replay. Report `Commands run: none (analysis-only request)`, journeys as untested, and any claimed fix as unverified.
+
+Before the first command, read `references/execution.md` and follow its Existing Checks steps. When execution is authorized and the change alters a page or other browser-visible behaviour, also follow its Browser Checks; capture screenshots only under its Screenshot Evidence rules.
+
 ## Candidate Disproval Pass
 
-Run this pass immediately before every gated or final output. Re-read the evidence for each candidate and assign exactly one outcome:
+Before every gated or final output, re-read the evidence for each candidate and assign exactly one outcome:
 
 - `confirm` - the candidate survives disproval and may enter the gap report or testing plan when it also passes the test-selection gate.
 - `kill as false positive` - current evidence disproves the candidate, so exclude it from gaps and recommendations.
@@ -69,20 +75,24 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 **Mode detection - scope wins over vocabulary:**
 
+- Explicit request to verify a claimed fix → Fix Replay mode: apply the analysis-only rule above, then follow `references/execution.md` when execution is authorized
 - Explicit request to preserve a verified fix, prevent regression, or add regression guards → Regression Guard mode
+- Explicit request for manual test scenarios to approve, or to manually test a change → Standard mode; read `references/scenario-files.md` before Phase 1; its files replace Phase 3
 - Explicit diff, PR, branch, changed-file, or recent-change scope → Standard mode (quick depth), even when the request also says "audit", "coverage", or "gaps"
 - Explicit codebase area, directory, module, or risk-class coverage audit with no recent-change scope → Audit mode (full depth)
 - Bare "audit", "coverage", or "gaps" with no change or area scope → ask whether the user means recent-change Standard or no-diff area Audit
 
 **Depth mapping:** Regression Guard reads cited evidence plus code/tests; Standard reads changes; Audit reads a no-diff area. Scope semantics outrank dispatcher depth.
 
-**Gather:** scope, existing test plan (if any), audience. Check instruction Essential Commands or `package.json` for test/lint commands.
+**Gather:** scope, existing test plan, audience.
 
-**Standard Scope-Size Gate:** Count changed files before deep analysis. If too large, rank a load-bearing/interface slice; proceed after confirmation.
+**Standard Scope-Size Gate:** Count changed files before deep analysis. Above 20 files or 3000 changed lines, rank a load-bearing/interface slice; proceed after confirmation.
 
 **Footgun check:** Run the preamble's target-area learning-loop retrieval. Emit matches or an explicit miss; never broad-load a bucket.
 
 **PR / issue link:** benchmark acceptance criteria. With `gh`, read the PR and diff; otherwise record `no-intent-spec`, lowering `safe to skip` confidence.
+
+Retain the selected PR number, URL, target branch and head SHA at intake. Record the checkout branch, commit and working-tree state before the first project check, or at intake for assessment only. Metadata reads do not count as checks.
 
 **No existing tests:** mark coverage `NONE`: "No automated tests; verification falls to human and AI reviewers."
 
@@ -90,9 +100,9 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 ## Phase 1 - Change Risk Analysis
 
-Read every changed file. For each, understand WHAT changed and WHY it's risky.
+Read every changed file: WHAT changed and WHY it's risky.
 
-**Diff analysis - not just file names.** Read the actual diff, not just `--stat`; one auth line can outrank 200 CSS lines.
+**Diff analysis:** read the actual diff, not just `--stat`; one auth line can outrank 200 CSS lines.
 
 Classify each change:
 
@@ -131,7 +141,7 @@ For CRITICAL items with no coverage, annotate why: new path / missed coverage on
 
 Map each stated expectation to the code path that implements it. Gaps between intent and code are undertested-risk candidates.
 
-**BLOCKING GATE (auto-released on explicit test-plan intent):** Run the Candidate Disproval Pass, then present gap analysis, Refuted Candidates, and Verification Integrity. Ask "Continue to Phase 3, or adjust first?" unless the invocation explicitly requested what to test or a test plan; then treat it as a CHECKPOINT and continue. Reserve diagrams for Phase 3, then suggest `/goat-plan`.
+**BLOCKING GATE (auto-released on explicit test-plan intent):** Run Existing-Test Execution and the Candidate Disproval Pass, then present gap analysis, test results, Refuted Candidates, and Verification Integrity. Ask "Continue to Phase 3, or adjust first?" unless the invocation explicitly requested what to test or a test plan; then treat it as a CHECKPOINT and continue. Reserve diagrams for Phase 3, then suggest `/goat-plan`.
 
 **Illustrative scenario - input/output shape only; never evidence.**
 
@@ -139,7 +149,7 @@ Map each stated expectation to the code path that implements it. Gaps between in
 
 ## Phase 3 - Targeted Testing Plan
 
-Based on the gaps, produce a focused plan and order by risk.
+Produce a focused plan ordered by risk. When it includes steps for a person, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
 
 **Must test (matrix Blocking):** value-gated recommendations with dispositions, what breaks, and grounded effort estimate; if effort is unknown, write `unknown - needs harness/project context`
 **Should test if time allows (matrix High-value):** same record, lower priority
@@ -152,24 +162,24 @@ Based on the gaps, produce a focused plan and order by risk.
 
 ## Audit Mode
 
-For a codebase area with no recent change. Audit mode analyses existing load-bearing files, coverage depth, and structural-vs-behavioural gaps. It does NOT read a diff; skip Phase 1.
+For a codebase area with no recent change: analyse load-bearing files, coverage depth, and structural-vs-behavioural gaps. It does NOT read a diff; skip Phase 1.
 
 ### A1 - Scope
 
-Declare the audit boundary explicitly. Supported shapes:
+Declare the audit boundary. Supported shapes:
 - A directory (e.g. `src/payments/`) - every source file inside.
 - A module (e.g. `src/reporting/`) - the module's entry point and direct callees.
 - A risk class (e.g. "everything touching auth tokens") - files you would need to read to verify the claim.
 
-If unsure, ask the user before A1.5.
+If unsure, ask before A1.5.
 
 ### A1.5 - Scope-Size Gate
 
-Count files before deep analysis. If too large, rank a load-bearing/interface slice; proceed after scope confirmation.
+Count files before deep analysis. Above 20 files, rank a load-bearing/interface slice; proceed after confirmation.
 
 ### A2 - Inventory and Risk Ranking
 
-Without any diff, classify each in-scope file by its *role*, not its recency:
+Classify each in-scope file by its *role*, not its recency:
 
 | Role | Examples |
 |------|----------|
@@ -195,7 +205,7 @@ Misaligned effort is an observed test-to-risk mismatch. Evidence must show dupli
 
 ### A4 - Gap Report
 
-Rank each behaviour row by `Risk × uncovered fraction`: CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1; NONE=1.0, STRUCTURAL=0.66, PARTIAL-BEHAVIOURAL=0.33, BEHAVIOURAL=0. Output:
+Rank each behaviour row by `Risk × uncovered fraction` within its matrix tier: CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1; NONE=1.0, STRUCTURAL=0.66, PARTIAL-BEHAVIOURAL=0.33, BEHAVIOURAL=0. Output:
 
 - **Blocking gaps** - every matrix Blocking pair. One line per behaviour/invariant: file + code anchor, missing assertion, value-gated disposition, and intended owning surface or next evidence check.
 - **High-value additions** - every matrix High-value pair; describe the untested path and value-gated disposition.
@@ -214,7 +224,6 @@ After a verified fix, cite its source; define the human-readable invariants; com
 
 ## Constraints
 
-- goat-qa is a testing GAP ANALYSER - it finds mismatches between code (changed or existing) and testing coverage
 - MUST compare in-scope code against existing testing coverage (manual plan, automated tests, or neither)
 - MUST assess gaps in BOTH directions: undertested risks AND misaligned test effort; report `none found` rather than inventing either
 - MUST use the declared mode's priority tiers: Standard uses "must test / should test / safe to skip"; Audit uses "Blocking / High-value / Defer"
@@ -222,9 +231,7 @@ After a verified fix, cite its source; define the human-readable invariants; com
 - MUST run the Candidate Disproval Pass before every gated or final output and preserve killed candidates under Refuted Candidates
 - MUST apply the preamble's Proof Gate to every claim made in the gap analysis or testing plan.
 - MUST apply `test-selection.md` before recommending an addition or an existing-test change; priority never substitutes for disposition
-- MUST NOT generate test code - hand off to the coding agent
 - If flow diagrams are requested, use Mermaid flowcharts (8-15 nodes, happy path first, annotate gap status per node).
-- Regression guard: MUST state invariants as human-readable sentences; MUST cite prior fix-verification source; MUST NOT verify the fix itself
 - MUST defend zero-gap results explicitly: state what was checked and why no gaps surfaced. Zero gaps without justification is an error condition, not a clean bill.
 
 ## Output Format

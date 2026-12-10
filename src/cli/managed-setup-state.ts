@@ -116,6 +116,7 @@ function isRecord(candidate: unknown): candidate is Record<string, unknown> {
  *
  * @param rawEntry - one parsed row; null or empty fields cannot identify prior installed bytes
  * @returns safe relative path and SHA-256 hash; never null after validation
+ * @throws {Error} when the entry is not an object, its path is not a safe repository-relative path, or its hash is not SHA-256
  */
 function parseManagedStateEntry(rawEntry: unknown): ManagedInstallStateEntry {
   // Non-object rows cannot identify one managed path for the user's next preview.
@@ -149,6 +150,7 @@ function parseManagedStateEntry(rawEntry: unknown): ManagedInstallStateEntry {
  * @param pathToInspect - absolute local path; empty is invalid upstream and cannot be inspected
  * @param displayPath - repository-relative label shown to the user; empty would make errors unusable
  * @returns path metadata, or null when the path does not exist and first-install behavior applies
+ * @throws {Error} when inspection fails; the message names the display path, never the absolute one
  */
 function readStatePathStats(
   pathToInspect: string,
@@ -173,6 +175,8 @@ function readStatePathStats(
  * Throws safe relative-path errors that preview converts into an invalid-state block.
  *
  * @param projectPath - selected target root; empty is invalid upstream and cannot contain local state
+ * @throws {Error} when a state parent cannot be inspected, exists but is not a directory, has an unsafe ancestor, or competes with a second
+ *   installation directory
  */
 function assertManagedStateParentDirectories(projectPath: string): void {
   const parentDirectories = [
@@ -208,6 +212,8 @@ function assertManagedStateParentDirectories(projectPath: string): void {
  * @param projectPath - selected target root; empty is invalid upstream and cannot safely contain state
  * @param agent - installed agent whose state file may be replaced; never null after CLI validation
  * @returns nothing; returning at all means the write path is safe
+ * @throws {Error} when a state path or parent cannot be inspected or has the wrong type; parents must be directories and the agent's state path a
+ *   regular file
  */
 function assertManagedStateWritePath(
   projectPath: string,
@@ -240,6 +246,8 @@ function assertManagedStateWritePath(
  * @param projectPath - selected target root; empty is invalid upstream and cannot store state safely
  * @param preview - verified managed report; an empty files list records an empty baseline
  * @returns nothing; the new baseline is the file left on disk
+ * @throws {Error} when the state path or its parents are unsafe
+ * @throws the original write or rename error, after removing the temporary file
  */
 export function writeManagedInstallState(
   projectPath: string,
@@ -418,6 +426,8 @@ function compareUtf8(left: string, right: string): number {
 /**
  * Reject extra or missing JSON keys before target-controlled state can become authority.
  * Error behavior: throws a field-name-only diagnostic, never target-controlled values.
+ *
+ * @throws {Error} when the object's keys are not exactly the expected set
  */
 function assertExactKeys(
   candidateObject: Record<string, unknown>,
@@ -438,6 +448,8 @@ function assertExactKeys(
 /**
  * Require one non-empty display-safe line without retaining unsafe raw state in diagnostics.
  * Error behavior: throws the caller-owned field label without echoing the candidate.
+ *
+ * @throws {Error} when the value is not one non-empty, control-free line
  */
 function requiredSafeSingleLineString(
   candidateText: unknown,
@@ -456,6 +468,8 @@ function requiredSafeSingleLineString(
 /**
  * Narrow one target-controlled agent id to the canonical supported tuple.
  * Error behavior: throws a fixed label and never echoes an unknown candidate.
+ *
+ * @throws {Error} when the value is not a known agent id
  */
 function requiredAgentId(candidateAgent: unknown, label: string): AgentId {
   if (
@@ -470,6 +484,8 @@ function requiredAgentId(candidateAgent: unknown, label: string): AgentId {
 /**
  * Validate a safe persisted path and return it unchanged for canonical output.
  * Error behavior: throws the caller-owned label without echoing an unsafe path.
+ *
+ * @throws {Error} when the value is not a safe repository-relative path
  */
 function requiredManagedPath(candidatePath: unknown, label: string): string {
   if (typeof candidatePath !== "string" || !isSafeRelativePath(candidatePath)) {
@@ -481,6 +497,8 @@ function requiredManagedPath(candidatePath: unknown, label: string): string {
 /**
  * Validate a lowercase SHA-256 string before it can authorize any managed bytes.
  * Error behavior: throws the safe path or field label, never the invalid hash.
+ *
+ * @throws {Error} when the value is not a lowercase SHA-256 string
  */
 function requiredSha256(candidateHash: unknown, label: string): string {
   if (
@@ -496,6 +514,9 @@ function requiredSha256(candidateHash: unknown, label: string): string {
  * Parse and canonically order one row's provenance object.
  * Invariant: a legacy agent contributes at most one observation to a row generation.
  * Error behavior: throws safe schema diagnostics without retaining raw provenance.
+ *
+ * @throws {Error} when the provenance is not an object or has an unknown kind, a verified-install entry has other keys or an unsafe
+ *   version, or a legacy bootstrap entry lacks a non-empty list of well-formed observations, one per agent
  */
 function parseManagedInstallProvenance(
   rawProvenance: unknown,
@@ -612,6 +633,9 @@ export function createManagedInstallStateRow(
 /**
  * Parse one persisted v2 path row and verify its content-derived generation.
  * Error behavior: throws before returning any hash when shape or generation is invalid.
+ *
+ * @throws {Error} when the row is not an object, has other keys, holds an unsafe path, a hash that is not SHA-256 or invalid provenance, or its
+ *   generation does not match its content
  */
 function parseManagedInstallStateRow(rawRow: unknown): ManagedInstallStateRow {
   if (!isRecord(rawRow)) {
@@ -646,6 +670,9 @@ function parseManagedInstallStateRow(rawRow: unknown): ManagedInstallStateRow {
  * Parse one receipt while allowing stale row references to remain syntactically valid.
  * Invariant: missing paths and non-current generations are preserved for stale-receipt classification.
  * Error behavior: throws on malformed identity or duplicate path references.
+ *
+ * @throws {Error} when the receipt is not an object, has other keys or an unknown agent, its files are not an array, or a reference is malformed or
+ *   repeats a path
  */
 function parseManagedInstallReceipt(
   rawReceipt: unknown,
@@ -710,6 +737,9 @@ function parseManagedInstallReceipt(
  * Validate and canonically order one complete project-wide state object.
  * Invariant: each path and receipt agent appears once, with nested rows sorted by UTF-8 byte order.
  * Error behavior: throws before the state can become authority when any schema value is malformed.
+ *
+ * @throws {Error} when the state is not an object of the current schema with exactly the expected keys, its files or receipts are not arrays, or a
+ *   path or receipt agent repeats
  */
 function parseManagedInstallStateV2(rawState: unknown): ManagedInstallStateV2 {
   if (!isRecord(rawState)) {
@@ -777,6 +807,9 @@ export function canonicalManagedInstallStateBytes(
 /**
  * Parse one complete legacy v1 file for a known path-derived agent.
  * Error behavior: throws on unknown keys, invalid values, or duplicate managed paths.
+ *
+ * @throws {Error} when the state is not a legacy-schema object with exactly the expected keys for the expected agent, a field is malformed, its files
+ *   are not an array, or an entry is malformed or repeats a path
  */
 function parseLegacyInstallState(
   rawState: unknown,
@@ -842,6 +875,7 @@ function parseLegacyInstallState(
  * @param statePath - absolute legacy state path already inspected as a single-link regular file
  * @param agent - agent named in the thrown diagnostics
  * @returns the exact bytes read and their parsed JSON value
+ * @throws {Error} when the file cannot be read or is not valid JSON
  */
 function readLegacyInstallStateJson(
   projectPath: string,
@@ -868,6 +902,9 @@ function readLegacyInstallStateJson(
  * Read every known legacy state file before resolving any path baseline.
  * Invariant: every present known-agent file is inspected without consulting agent selection.
  * Error behavior: throws if any discovered legacy file is unsafe, malformed, or non-canonical.
+ *
+ * @throws {ManagedInstallStateEvidenceError} when a legacy state file is unsafe, unreadable, malformed or not canonical
+ * @throws {Error} when the install-state directory has an unsafe ancestor or competes with a second installation directory
  */
 function readLegacyInstallStateInventory(
   projectPath: string,
@@ -1039,6 +1076,9 @@ function facadeEvidence(state: ManagedInstallStateV2): {
 /**
  * Read and validate one existing managed.json file into a loaded facade result.
  * Error behavior: throws if the authority file is unsafe, unreadable, malformed, or non-canonical.
+ *
+ * @throws {Error} when the state file is not a safe regular file, cannot be read, is not valid JSON, fails the state schema, or is not
+ *   in canonical byte form
  */
 function readPersistedManagedInstallStateFacade(
   projectPath: string,
@@ -1189,6 +1229,9 @@ export function readManagedInstallStateFacade(
 /**
  * Require the managed.json destination to remain a project-local regular file.
  * Error behavior: throws when a parent or existing destination violates safe-file constraints.
+ *
+ * @throws {Error} when a state path or parent cannot be inspected or has the wrong type; parents must be directories and managed.json a single-link
+ *   regular file
  */
 function assertManagedStateV2WritePath(projectPath: string): void {
   assertManagedStateParentDirectories(projectPath);
@@ -1206,10 +1249,12 @@ function assertManagedStateV2WritePath(projectPath: string): void {
 /**
  * Atomically publish canonical project-wide state without following a planted temp link.
  * Side effects: creates the install-state directory, writes and flushes a private temp file, then renames it.
+ *
  * @throws Error when schema validation, path safety, or atomic publication fails; cleanup is attempted before propagation.
  *
  * @param projectPath - Project root that receives managed.json.
  * @param state - Complete v2 state to validate and publish.
+ * @returns nothing; the state file holds the new state once this returns
  */
 export function writeManagedInstallStateV2(
   projectPath: string,

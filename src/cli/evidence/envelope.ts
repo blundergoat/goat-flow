@@ -113,7 +113,11 @@ function eventsLogDir(projectRoot: string): string {
   return join(projectRoot, EVENTS_LOG_RELATIVE_DIR);
 }
 
-/** Inspect one target-controlled path without following symlinks; missing entries recover to null. */
+/**
+ * Inspect one target-controlled path without following symlinks; missing entries recover to null.
+ *
+ * @throws {Error} when the path cannot be inspected for any reason other than being absent
+ */
 function evidencePathStats(path: string, displayPath: string): Stats | null {
   try {
     return lstatSync(path);
@@ -131,7 +135,12 @@ interface EvidenceDirectory {
   displayPath: string;
 }
 
-/** Create one missing component; filesystem errors or an unsafe concurrent winner throws. */
+/**
+ * Create one missing component, accepting a directory a concurrent writer created first; other filesystem errors throw.
+ *
+ * @throws {Error} when the path cannot be inspected or a concurrent writer left something other than a directory there; filesystem errors other than
+ *   EEXIST are rethrown
+ */
 function createMissingEvidenceDirectory(directory: EvidenceDirectory): void {
   try {
     mkdirSync(directory.path);
@@ -146,7 +155,12 @@ function createMissingEvidenceDirectory(directory: EvidenceDirectory): void {
   }
 }
 
-/** Verify or create one component; the function throws for redirected or unreadable paths. */
+/**
+ * Verify or create one component; the function throws for redirected or unreadable paths.
+ *
+ * @throws {Error} when the path cannot be inspected, exists but is not a directory, or a concurrent writer replaced it; creation errors other than
+ *   EEXIST are rethrown
+ */
 function ensureEvidenceDirectory(directory: EvidenceDirectory): void {
   const stats = evidencePathStats(directory.path, directory.displayPath);
   if (stats === null) {
@@ -362,6 +376,7 @@ function warn(
  * @param envelope - Validated or caller-created envelope to append.
  * @param options - Optional warning callback for non-fatal validation or filesystem failures.
  * @returns Append outcome with a path on success and an error string on failure.
+ * @throws never; an unsafe destination or a failed write comes back as a failed result
  */
 export function appendEvidenceEnvelope(
   projectRoot: string,

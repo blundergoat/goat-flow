@@ -1,5 +1,6 @@
 /** Preserve analyzer findings, coverage failures and direct-call diagnostics as separate outcomes. */
 import { relative, resolve } from "node:path";
+import { HOOK_STDERR_RETENTION_LIMIT_BYTES } from "../hook-output.mjs";
 import {
   analyzerTarget,
   object,
@@ -7,16 +8,19 @@ import {
   ownerSettings,
   variant,
   type EditRequest,
+  type AnalyzerTarget,
   type JsonObject,
 } from "./scope.mjs";
-import { changedRanges, wholeFile } from "./ranges.mjs";
+import { changedRanges, type EditRanges } from "./ranges.mjs";
 import {
   capabilities,
   discoverAnalyzer,
   invokeAnalyzer,
   parseReply,
+  rerunAnalyzer,
   timeoutSeconds,
   type AnalyzerCommand,
+  type AnalyzerDiscovery,
   type AnalyzerReply,
   type Capabilities,
 } from "./analyzer.mjs";
@@ -31,9 +35,11 @@ export interface FileResult {
   outcome: "pass" | "advisory" | "incomplete" | "unavailable";
   reason: string;
   findings: Finding[];
+  omittedFindings: number;
   completed: number;
   verified: boolean;
   binary: string;
+  setupRoot?: string;
 }
 interface FileContext {
   root: string;
@@ -58,13 +64,25 @@ interface DisplayFinding {
 interface Report {
   rows: DisplayFinding[];
   visible: DisplayFinding[];
+  aboveFloor: number;
   suppressed: number;
-  contract: boolean;
 }
 
+/** Last line of a findings report, pointing the agent at the triage playbook. */
 export const footer =
   "For triage: consult .goat-flow/skill-docs/playbooks/gruff-code-quality.md";
 
+/**
+ * Build one file's hook outcome with at most one finding.
+ *
+ * @param priority - rank of this result; when several files are checked, the hook reports the highest-priority one
+ * @param outcome - verdict for this file; incomplete and unavailable mean Gruff could not finish checking it
+ * @param reason - machine-readable cause, such as `completed-clean` or `hook-unavailable`
+ * @param finding - the single finding to report; omitted when there is none yet
+ * @param completed - 1 when this file's check is finished, including a proven no-change; 0 leaves it unfinished
+ * @param verified - true only when an analyzer ran and returned a valid result
+ * @returns a result with no analyzer name; callers set `binary` after an analyzer runs
+ */
 export function result(
   priority: number,
   outcome: FileResult["outcome"],
@@ -78,6 +96,7 @@ export function result(
     outcome,
     reason,
     findings: finding ? [finding] : [],
+    omittedFindings: 0,
     completed,
     verified,
     binary: "",
@@ -145,22 +164,15 @@ function lineNumber(value: unknown): number | null {
     ? null
     : Number(value);
 }
-function displayFinding(row: JsonObject, contract: boolean): DisplayFinding {
-  const location = object(row.location);
-  const rawLine = contract
-    ? row.line
-    : first(row.line, location.line, location.startLine);
-  const structural = contract && ["file", "project"].includes(text(row.scope));
-  const severity =
-    text(row.severity).toLowerCase() || (contract ? "advisory" : "unknown");
-  const file = contract
-    ? first(row.file, row.filePath, row.path)
-    : first(row.filePath, row.file, row.path);
+function displayFinding(row: JsonObject): DisplayFinding {
+  const structural = ["file", "project"].includes(text(row.scope));
+  const severity = text(row.severity).toLowerCase() || "advisory";
+  const file = first(row.file, row.filePath, row.path);
   return {
     severity,
     rank: rank(severity),
     file: text(file),
-    line: structural ? null : lineNumber(rawLine),
+    line: structural ? null : lineNumber(row.line),
     code: text(row.ruleId) || "unknown-rule",
     message: text(row.message),
     structural,
@@ -170,12 +182,12 @@ function attributable(
   row: JsonObject,
   finding: DisplayFinding,
   ctx: FileContext,
-  native: boolean,
 ): boolean {
+  // File- and project-scope findings have no single line, so any edit to the file surfaces them.
   if (finding.structural) return true;
   if (finding.line === null) return false;
   const end = Math.max(finding.line, Number(row.endLine) || finding.line);
-  return native || inRanges(finding.line, end, ctx.ranges);
+  return inRanges(finding.line, end, ctx.ranges);
 }
 
 function compareFindings(left: DisplayFinding, right: DisplayFinding): number {
@@ -186,24 +198,17 @@ function compareFindings(left: DisplayFinding, right: DisplayFinding): number {
     left.code.localeCompare(right.code)
   );
 }
-function selectFindings(
-  output: JsonObject,
-  ctx: FileContext,
-  contract: boolean,
-  native: boolean,
-) {
-  let suppressed = 0;
+function selectFindings(output: JsonObject, ctx: FileContext, native: boolean) {
   const eligible: DisplayFinding[] = [];
+  let locallySuppressed = 0;
   for (const row of rows(output.findings)) {
-    const finding = displayFinding(row, contract);
-    const matching =
-      contract || sameFile(finding.file, ctx.operand, ctx.absolute);
-    const included = attributable(row, finding, ctx, native);
-    if (matching && !included) suppressed += 1;
-    if (matching && included) eligible.push(finding);
+    const finding = displayFinding(row);
+    // An analyzer given the edit's ranges has already scoped its findings; otherwise findings off the changed lines count as suppressed.
+    if (native || attributable(row, finding, ctx)) eligible.push(finding);
+    else locallySuppressed++;
   }
   eligible.sort(compareFindings);
-  return { eligible, suppressed };
+  return { eligible, locallySuppressed };
 }
 function displaySettings(): { floor: number; max: number } {
   const floor = rank(
@@ -219,27 +224,18 @@ function displaySettings(): { floor: number; max: number } {
 function reportFor(
   output: JsonObject,
   ctx: FileContext,
-  contract: boolean,
   native: boolean,
 ): Report {
-  const { eligible, suppressed: hidden } = selectFindings(
-    output,
-    ctx,
-    contract,
-    native,
-  );
+  const { eligible, locallySuppressed } = selectFindings(output, ctx, native);
   const { floor, max } = displaySettings();
-  let suppressed = hidden;
-  if (contract) suppressed = Number(object(output.suppressed).count) || 0;
-  else if (native)
-    suppressed =
-      Number(output.suppressedCount ?? object(output.diff).suppressedCount) ||
-      0;
+  const suppressed =
+    (Number(object(output.suppressed).count) || 0) + locallySuppressed;
+  const aboveFloor = eligible.filter((finding) => finding.rank >= floor);
   return {
     rows: eligible,
-    visible: eligible.filter((finding) => finding.rank >= floor).slice(0, max),
+    visible: aboveFloor.slice(0, max),
+    aboveFloor: aboveFloor.length,
     suppressed,
-    contract,
   };
 }
 
@@ -270,21 +266,15 @@ function reportTail(report: Report, more: number, floored: number): string[] {
   const lines: string[] = [];
   if (more > 0)
     lines.push(
-      report.contract
-        ? `gruff-code-quality: ${more} more attributable finding(s) were capped`
-        : `gruff-code-quality: (${more} more on changed lines; raise GRUFF_CODE_QUALITY_MAX_FINDINGS to list them)`,
+      `gruff-code-quality: ${more} more attributable finding(s) were capped`,
     );
   if (floored > 0)
     lines.push(
-      report.contract
-        ? `gruff-code-quality: ${floored} attributable finding(s) below the configured floor`
-        : `gruff-code-quality: ${floored} finding(s) below GRUFF_CODE_QUALITY_MIN_SEVERITY=${process.env.GRUFF_CODE_QUALITY_MIN_SEVERITY ?? "advisory"} not listed`,
+      `gruff-code-quality: ${floored} attributable finding(s) below the configured floor`,
     );
   if (report.suppressed > 0)
     lines.push(
-      report.contract
-        ? `gruff-code-quality: suppressed ${report.suppressed} finding(s) outside the changed scope`
-        : `gruff-code-quality: suppressed ${report.suppressed} pre-existing finding(s) outside changed lines`,
+      `gruff-code-quality: suppressed ${report.suppressed} finding(s) outside the changed scope`,
     );
   if (report.visible.length > 0)
     lines.push(...reviewGuidance(report.visible), footer);
@@ -292,12 +282,8 @@ function reportTail(report: Report, more: number, floored: number): string[] {
 }
 
 function renderReport(report: Report, ctx: FileContext): void {
-  if (ctx.managed && !report.contract) return;
   const all = report.rows;
-  const floor = rank(
-    (process.env.GRUFF_CODE_QUALITY_MIN_SEVERITY ?? "advisory").toLowerCase(),
-  );
-  const surfaced = all.filter((finding) => finding.rank >= floor).length;
+  const surfaced = report.aboveFloor;
   const floored = all.length - surfaced;
   const more = surfaced - report.visible.length;
   const lines: string[] = [];
@@ -321,15 +307,15 @@ function renderReport(report: Report, ctx: FileContext): void {
 function reportResult(
   output: JsonObject,
   ctx: FileContext,
-  contract: boolean,
   native = false,
 ): FileResult {
-  const report = reportFor(output, ctx, contract, native);
+  const report = reportFor(output, ctx, native);
   renderReport(report, ctx);
+  const hasFindings = report.visible.length > 0;
   const value = result(
-    report.rows.length > 0 ? 20 : 0,
-    report.rows.length > 0 ? "advisory" : "pass",
-    report.rows.length > 0 ? "findings-reported" : "completed-clean",
+    hasFindings ? 20 : 0,
+    hasFindings ? "advisory" : "pass",
+    hasFindings ? "findings-reported" : "completed-clean",
     undefined,
     1,
     true,
@@ -338,8 +324,12 @@ function reportResult(
   value.findings = report.visible.slice(0, 20).map((finding) => ({
     code: finding.code,
     message: `[${finding.severity}] ${finding.message}`,
-    target: ctx.path,
+    target:
+      finding.line !== null && finding.line > 0
+        ? `${ctx.path}:${finding.line}`
+        : ctx.path,
   }));
+  value.omittedFindings = report.aboveFloor - value.findings.length;
   return value;
 }
 
@@ -361,17 +351,7 @@ function configError(output: JsonObject): string {
     ),
   );
   if (configDiagnostic) return diagnosticMessage(configDiagnostic);
-  const paths = object(output.paths);
-  const ignored = [
-    ...rows(object(output.ignored).paths),
-    ...rows(paths.ignoredPaths),
-    ...rows(output.ignoredPaths),
-    ...rows(paths.skipped),
-  ];
-  return (output.filesDiscovered ?? paths.analysedFiles) === 0 &&
-    ignored.length === 0
-    ? diagnosticMessage(diagnostics[0] ?? {})
-    : "";
+  return "";
 }
 
 function array(value: unknown): unknown[] {
@@ -381,19 +361,8 @@ function ignoreDetail(value: unknown): string {
   const row = object(value);
   return text(first(row.pattern, row.source, row.reason));
 }
-function ignoredBy(
-  output: JsonObject,
-  ctx: FileContext,
-  contract: boolean,
-): string {
-  const paths = object(output.paths);
-  const values = contract
-    ? array(object(output.ignored).paths)
-    : [
-        ...array(paths.ignoredPaths),
-        ...array(output.ignoredPaths),
-        ...array(paths.skipped),
-      ];
+function ignoredBy(output: JsonObject, ctx: FileContext): string {
+  const values = array(object(output.ignored).paths);
   const matches = values.filter((value) =>
     sameFile(
       typeof value === "string"
@@ -407,34 +376,26 @@ function ignoredBy(
     matches.find((value) => ignoreDetail(value) !== "") ?? matches[0];
   if (match === undefined) return "";
   const row = object(match);
-  if (contract)
-    return `${text(row.source) || "config"}${row.pattern ? " " + text(row.pattern) : ""}`;
-  const detail = ignoreDetail(match);
-  return `gruff config${detail ? " (matched " + detail + ")" : ""}`;
+  return `${text(row.source) || "config"}${row.pattern ? " " + text(row.pattern) : ""}`;
 }
 
-function ignoredResult(
-  ctx: FileContext,
-  reason: string,
-  contract: boolean,
-): FileResult {
+function ignoredResult(ctx: FileContext, reason: string): FileResult {
   const value = result(
     20,
     "advisory",
     "findings-reported",
     {
       code: "analysis-not-applicable",
-      message: `This file is ignored by ${reason}${contract ? ", so Gruff did not request changes" : ""}`,
+      message: `This file is ignored by ${reason}, so Gruff did not request changes`,
       target: ctx.path,
     },
     1,
     true,
   );
   value.binary = ctx.binary;
-  if (!ctx.managed || contract)
-    (ctx.managed ? process.stderr : process.stdout).write(
-      `gruff-code-quality: skipped ${ctx.binary} ${ctx.path} - ignored by ${reason}; out of scope${contract ? "" : ", do not modify to satisfy gruff."}\n`,
-    );
+  (ctx.managed ? process.stderr : process.stdout).write(
+    `gruff-code-quality: skipped ${ctx.binary} ${ctx.path} - ignored by ${reason}; out of scope\n`,
+  );
   return value;
 }
 
@@ -467,11 +428,36 @@ function validV2Result(output: JsonObject): boolean {
   );
 }
 
+/** Put the retry command first so provider truncation can shorten the diagnostic safely. */
+function failedAnalysis(
+  ctx: FileContext,
+  detail: string,
+  args: string[],
+): FileResult {
+  const lines = detail.trim().split(/\r?\n/u, 3).join("\n");
+  const bytes = Buffer.from(lines);
+  // JSON diagnostics arrive on stdout and can be much larger than the hook's result envelope.
+  // A streaming decode holds back a character split by the cut, so the excerpt never ends in a replacement mark.
+  const excerpt =
+    bytes.length <= HOOK_STDERR_RETENTION_LIMIT_BYTES
+      ? lines
+      : new TextDecoder().decode(
+          bytes.subarray(0, HOOK_STDERR_RETENTION_LIMIT_BYTES - 3),
+          { stream: true },
+        ) + "…";
+  return failure(
+    ctx,
+    "analyzer-failed",
+    `${rerunAnalyzer(ctx.command, args, ctx.target)}\n${excerpt}`,
+  );
+}
+
 function contractFailure(
   reply: AnalyzerReply,
   output: JsonObject | null,
   ctx: FileContext,
   version: string,
+  args: string[],
 ): FileResult | null {
   if (reply.timedOut)
     return failure(
@@ -483,25 +469,26 @@ function contractFailure(
     );
   const statuses = version === "gruff.hook.v1" ? [0] : [0, 1, 2];
   if (!statuses.includes(reply.status ?? -1))
-    return failure(
+    return failedAnalysis(
       ctx,
-      "analyzer-failed",
       reply.stderr ||
         `${ctx.binary} exited ${reply.status} without a complete result`,
+      args,
     );
   if (reply.invalid || !validateContract(output, version, reply.status))
-    return invalidContractReply(reply, ctx);
+    return invalidContractReply(reply, ctx, args);
   return null;
 }
 function invalidContractReply(
   reply: AnalyzerReply,
   ctx: FileContext,
+  args: string[],
 ): FileResult {
   if (reply.status === 2)
-    return failure(
+    return failedAnalysis(
       ctx,
-      "analyzer-failed",
       reply.stderr || `${ctx.binary} exited 2 without a readable result`,
+      args,
     );
   return failure(
     ctx,
@@ -526,6 +513,7 @@ function contractContentFailure(
   reply: AnalyzerReply,
   ctx: FileContext,
   version: string,
+  args: string[],
 ): FileResult | null {
   const config = contractConfigError(output, version);
   if (config) return failure(ctx, "analyzer-config-invalid", config);
@@ -534,10 +522,10 @@ function contractContentFailure(
     rows(output.diagnostics).find((row) => row.severity === "fatal") ?? {},
   );
   if (reply.status === 2 || fatal)
-    return failure(
+    return failedAnalysis(
       ctx,
-      "analyzer-failed",
       fatal || reply.stderr || `${ctx.binary} could not run for this edit`,
+      args,
     );
   return null;
 }
@@ -561,20 +549,20 @@ function addDiagnostics(
     value.outcome = "advisory";
     value.reason = "findings-reported";
   }
+  value.omittedFindings += Math.max(0, value.findings.length - 20);
   value.findings = value.findings.slice(0, 20);
 }
 async function contractResult(
   ctx: FileContext,
   version: string,
+  changedRangesFlag?: string,
 ): Promise<FileResult> {
-  const reply = await invokeAnalyzer(
-    ctx.command,
-    ["hook", "--format", "json", ctx.operand],
-    ctx.target,
-    ctx.binary,
-  );
+  const args = ["hook", "--format", "json"];
+  if (changedRangesFlag) args.push(changedRangesFlag, ctx.ranges);
+  args.push(ctx.operand);
+  const reply = await invokeAnalyzer(ctx.command, args, ctx.target, ctx.binary);
   const output = parseReply(reply.stdout);
-  const failed = contractFailure(reply, output, ctx, version);
+  const failed = contractFailure(reply, output, ctx, version, args);
   if (failed) return failed;
   if (!output)
     return failure(
@@ -584,10 +572,16 @@ async function contractResult(
       "output-invalid",
       60,
     );
-  const contentFailure = contractContentFailure(output, reply, ctx, version);
+  const contentFailure = contractContentFailure(
+    output,
+    reply,
+    ctx,
+    version,
+    args,
+  );
   if (contentFailure) return contentFailure;
-  const ignored = ignoredBy(output, ctx, true);
-  if (ignored) return ignoredResult(ctx, ignored, true);
+  const ignored = ignoredBy(output, ctx);
+  if (ignored) return ignoredResult(ctx, ignored);
   if (version === "gruff.hook.v2" && object(output.run).analysedFiles === 0)
     return failure(
       ctx,
@@ -596,124 +590,56 @@ async function contractResult(
       "coverage-incomplete",
       60,
     );
-  const value = reportResult(output, ctx, true);
+  const value = reportResult(output, ctx, Boolean(changedRangesFlag));
   if (version === "gruff.hook.v2") addDiagnostics(value, output, ctx);
   return value;
 }
 
-function legacyArguments(
-  help: string,
-  ctx: FileContext,
-): { args: string[]; native: boolean } {
-  const native = ["--changed-ranges", "--changed-scope", "--no-baseline"].every(
-    (flag) => help.includes(flag),
-  );
-  const args = [
-    "analyse",
-    help.includes("--format") ? "--format" : "-format",
-    "json",
-  ];
-  if (help.includes("--format") && help.includes("--fail-on"))
-    args.push("--fail-on", "none");
-  if (native && help.includes("--format")) {
-    const scopeHelp =
-      help
-        .slice(help.indexOf("--changed-scope"))
-        .split(/\r?\n/u)
-        .slice(0, 3)
-        .join("\n")
-        .slice("--changed-scope".length)
-        .split(/--[a-z]/u)[0] ?? "";
-    const scope =
-      ctx.ranges === wholeFile(ctx.absolute) &&
-      /(^|[^A-Za-z-])file([^A-Za-z-]|$)/u.test(scopeHelp)
-        ? "file"
-        : "symbol";
-    args.push(
-      "--no-baseline",
-      "--changed-ranges",
-      ctx.ranges,
-      "--changed-scope",
-      scope,
-    );
-  }
-  args.push(ctx.operand);
-  return { args, native };
-}
-
-function renderSchemaRejection(ctx: FileContext, reply: AnalyzerReply): void {
-  if (!ctx.managed && (reply.stderr + reply.stdout).includes("schemaVersion")) {
-    process.stdout.write(
-      `gruff-code-quality: ${ctx.binary} could not analyse - its project config (.${ctx.binary}.yaml) was rejected. gruff reported:\n${(
-        reply.stderr + reply.stdout
-      )
-        .split("\n")
-        .filter(Boolean)
-        .slice(0, 12)
-        .map((line) => "  " + line)
-        .join(
-          "\n",
-        )}\nSafety: Do not run ${ctx.binary} init --force in this project. Generate defaults in a fresh temporary directory, compare them with .${ctx.binary}.yaml, and merge deliberately.\n`,
-    );
-  }
-}
-
-function invalidLegacyReply(
-  ctx: FileContext,
-  reply: AnalyzerReply,
+/** Remember which config root owns the notice so another edit can shorten the same setup failure. */
+function setupFailure(
+  path: string,
+  setupRoot: string,
+  code: string,
+  message: string,
 ): FileResult {
-  renderSchemaRejection(ctx, reply);
-  return failure(
-    ctx,
-    "analyzer-response-invalid",
-    reply.stdout
-      ? `${ctx.binary} returned non-JSON analysis output after exit ${reply.status}`
-      : reply.stderr
-        ? `${ctx.binary} exited ${reply.status} without analysis output: ${reply.stderr.split("\n")[0]}`
-        : `${ctx.binary} returned no analysis result`,
-    "output-invalid",
-    60,
-  );
+  return { ...failure({ path }, code, message), setupRoot };
 }
 
-async function legacyResult(ctx: FileContext): Promise<FileResult> {
-  const help = await invokeAnalyzer(
-    ctx.command,
-    ["analyse", "--help"],
-    ctx.target,
-    ctx.binary,
-  );
-  const helpText = help.stdout + help.stderr;
-  if (!helpText.includes("--format") && !helpText.includes("-format"))
-    return failure(
-      ctx,
-      "analyzer-capability-unsupported",
-      `${ctx.binary} does not expose JSON analysis output`,
+/** Report the setting that ended discovery, including a configured path that escaped its install. */
+function discoveryFailure(
+  root: string,
+  path: string,
+  binary: string,
+  target: AnalyzerTarget,
+  found: AnalyzerDiscovery,
+): FileResult {
+  const setting = found.setting;
+  if (found.reason === "invalid-config-path")
+    return setupFailure(
+      path,
+      target.root,
+      "invalid-config-path",
+      `Set ${setting} to a relative executable path inside its owning install, without parent-directory segments.`,
     );
-  const request = legacyArguments(helpText, ctx);
-  const reply = await invokeAnalyzer(
-    ctx.command,
-    request.args,
-    ctx.target,
-    ctx.binary,
-  );
-  if (reply.timedOut)
-    return failure(
-      ctx,
-      "analyzer-timeout",
-      `${ctx.binary} exceeded the configured feedback deadline`,
-      "execution-timeout",
-      70,
+  if (found.reason === "outside")
+    return setupFailure(
+      path,
+      target.root,
+      "analyzer-binary-outside-project",
+      `${setting} resolves outside the repository. Set it to an executable inside its owning install.`,
     );
-  const output = parseReply(reply.stdout);
-  if (reply.invalid || !output || !Array.isArray(output.findings)) {
-    return invalidLegacyReply(ctx, reply);
-  }
-  const config = configError(output);
-  if (config) return failure(ctx, "analyzer-config-invalid", config);
-  const ignored = ignoredBy(output, ctx, false);
-  if (ignored) return ignoredResult(ctx, ignored, false);
-  return reportResult(output, ctx, false, request.native);
+  if (found.reason === "unsupported-wrapper")
+    return setupFailure(
+      path,
+      target.root,
+      "analyzer-wrapper-unsupported",
+      `${setting || binary} selects an unsupported wrapper. Use a standard npm shim or a directly launchable analyzer.`,
+    );
+  const lang = binary.slice(6);
+  const message = setting
+    ? `${setting} does not select an executable ${binary}. Set it to a usable executable path.`
+    : `${relative(root, target.config).replaceAll("\\", "/")} present but ${binary} not found on search paths. Set hooks.gruff-code-quality.binaries.${lang} in .goat-flow/config.yaml or GRUFF_${lang.toUpperCase()}_BIN to an executable path.`;
+  return setupFailure(path, target.root, "analyzer-binary-missing", message);
 }
 
 function prepareFile(
@@ -729,59 +655,37 @@ function prepareFile(
   const binary = variant(path);
   const owner = ownerRoot(root, path);
   if (ownerSettings(owner).choice === "invalid")
-    return failure(
-      { path },
+    return setupFailure(
+      path,
+      owner,
       "owner-config-invalid",
-      `hooks.gruff-code-quality.enabled in ${relative(root, resolve(owner, ".goat-flow/config.yaml")).replaceAll("\\", "/")} is unreadable or not true/false`,
+      `Set hooks.gruff-code-quality.enabled to true or false in ${relative(root, resolve(owner, ".goat-flow/config.yaml")).replaceAll("\\", "/")} and check its YAML.`,
     );
   const target = analyzerTarget(root, path, binary, owner);
-  if (target === "ambiguous")
-    return failure(
-      { path },
-      "analyzer-config-ambiguous",
-      `Both .${binary}.yaml and .${binary}.yml exist for this file`,
-    );
   if (!target)
-    return failure(
-      { path },
+    return setupFailure(
+      path,
+      owner,
       "analyzer-config-missing",
-      `No .${binary}.yaml or .${binary}.yml config owns this edited file`,
+      `No .${binary}.yaml or .${binary}.yml config owns this edited file. Add .${binary}.yaml in the analyzer's project, or opt this folder out in its nested .goat-flow/config.yaml with hooks.gruff-code-quality.enabled: false.`,
+    );
+  if ("ambiguousRoot" in target)
+    return setupFailure(
+      path,
+      target.ambiguousRoot,
+      "analyzer-config-ambiguous",
+      `Both .${binary}.yaml and .${binary}.yml exist in ${relative(root, target.ambiguousRoot) || "."}. Keep a single analyzer config there.`,
     );
   const found = discoverAnalyzer(root, owner, target.root, binary);
-  if (!found.command) {
-    if (found.reason === "unsupported-wrapper")
-      return failure(
-        { path },
-        "analyzer-wrapper-unsupported",
-        `${binary} uses an unsupported custom wrapper; install a standard npm shim or directly launchable analyzer`,
-      );
-    return failure(
-      { path },
-      found.outside
-        ? "analyzer-binary-outside-project"
-        : "analyzer-binary-missing",
-      found.outside
-        ? `hooks.gruff-code-quality.binaries.${binary.slice(6)} resolves outside the repository`
-        : `${binary} could not be resolved for ${relative(root, target.config)}`,
-    );
-  }
+  if (!found.command)
+    return discoveryFailure(root, path, binary, target, found);
   return { binary, target, command: found.command };
 }
 
-/** An edited file resolves its owner and analyzer before any analysis may run. */
-export async function inspectFile(
-  request: EditRequest,
-  root: string,
-  path: string,
-  count: number,
-  allowCached: boolean,
-  managed: boolean,
-  cache: Map<string, Capabilities>,
-): Promise<FileResult> {
-  const selected = prepareFile(root, path);
-  if ("outcome" in selected) return selected;
-  const { binary, target, command } = selected;
-  const ranges = changedRanges(request, root, path, count, allowCached);
+/** Count a proven no-change as complete without recording a verified analyzer exchange. */
+function unscannedResult(ranges: EditRanges, path: string): FileResult | null {
+  if (ranges.status === "clean" || ranges.noneReason)
+    return result(0, "pass", "completed-clean", undefined, 1);
   if (ranges.status === "none")
     return result(20, "advisory", "findings-reported", {
       code: "analysis-not-applicable",
@@ -804,6 +708,26 @@ export async function inspectFile(
       "coverage-incomplete",
       60,
     );
+  return null;
+}
+
+/** A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures. */
+export async function inspectFile(
+  request: EditRequest,
+  root: string,
+  path: string,
+  count: number,
+  allowCached: boolean,
+  managed: boolean,
+  cache: Map<string, Capabilities>,
+): Promise<FileResult> {
+  const ranges = changedRanges(request, root, path, count, allowCached);
+  const unscanned = unscannedResult(ranges, path);
+  if (unscanned?.outcome === "pass") return unscanned;
+  const selected = prepareFile(root, path);
+  if ("outcome" in selected) return selected;
+  const { binary, target, command } = selected;
+  if (unscanned) return unscanned;
   if (ranges.status === "whole-file")
     process.stderr.write(
       `gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`,
@@ -820,13 +744,18 @@ export async function inspectFile(
     managed,
   };
   const caps = await capabilities(command, target.root, binary, cache);
-  if (caps.unsupported)
-    return failure(
-      ctx,
-      "analyzer-capability-unsupported",
-      `${binary} advertises ${caps.unsupported}, which this hook cannot read; update goat-flow`,
-    );
-  return caps.version ? contractResult(ctx, caps.version) : legacyResult(ctx);
+  if ("error" in caps) {
+    if (caps.error === "analyzer-timeout")
+      return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
+    if (caps.error === "analyzer-capability-unsupported")
+      return setupFailure(path, target.root, caps.error, caps.message);
+    return failure(ctx, caps.error, caps.message);
+  }
+  return contractResult(
+    ctx,
+    caps.version,
+    ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined,
+  );
 }
 
 /** Direct callers receive legacy prose without turning missing analysis into a clean result. */
@@ -835,16 +764,18 @@ export function renderDirectFailure(value: FileResult, path: string): void {
   const finding = value.findings[0];
   if (finding.code === "analyzer-config-missing") return;
   if (finding.code === "analyzer-config-invalid") {
+    const binary = variant(path);
     process.stdout.write(
-      `gruff-code-quality: ${variant(path)} could not analyse ${path} - ${finding.message}\n`,
+      `gruff-code-quality: ${binary} could not analyse ${path} - ${finding.message}\n`,
     );
+    if (finding.message.includes("schemaVersion"))
+      process.stdout.write(
+        `Do not run ${binary} init --force in this project. Generate defaults in a fresh temporary directory, compare them with .${binary}.yaml, and merge the required fields.\n`,
+      );
     return;
   }
   let message = finding.message;
-  if (finding.code === "analyzer-binary-missing") {
-    const binary = message.split(" ")[0] ?? "gruff";
-    message = `.${binary}.yaml present but ${binary} not found on search paths (vendor/bin, node_modules/.bin, bin, .venv/bin, ~/.local/bin, PATH); set hooks.gruff-code-quality.binaries.${binary.slice(6)} in .goat-flow/config.yaml or GRUFF_${binary.slice(6).toUpperCase()}_BIN to an executable path for non-standard monorepo layouts; skipped`;
-  } else if (
+  if (
     finding.code.startsWith("git-scope") ||
     finding.code === "analysis-not-applicable"
   )

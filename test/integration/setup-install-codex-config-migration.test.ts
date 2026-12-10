@@ -38,6 +38,7 @@ function readReleaseFile(relativePath: string): string | null {
 /**
  * Runs the Node writer's permission migration in process to rewrite one disposable config when needed.
  * Full-install cases below retain staging, validation, hook registration and repeat-install coverage.
+ * It writes the migrated text back only when it changed.
  */
 function runCodexPermissionMigration(root: string) {
   const path = join(root, ".codex/config.toml");
@@ -85,13 +86,13 @@ describe("codex config migration", () => {
         V1_16_0_BASH_RUNNER,
       );
 
-      // The registered 1.16.0 runner has no saved install hash, so the user approves switching its registration by name.
+      // The registered 1.16.0 runner has no saved install hash, so the user approves switching its registration and keeps the file;
+      // naming the path with --force-path would delete it instead.
       const installResult = runCliInstaller(
         targetProjectPath,
         "--agent",
         "codex",
-        "--force-path",
-        ".goat-flow/hooks/run-with-bash.mjs",
+        "--force-managed",
       );
       // When setup fails, show whichever user-facing stream explains the problem.
       assert.equal(

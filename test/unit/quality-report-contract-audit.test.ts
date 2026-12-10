@@ -1,13 +1,19 @@
 /**
- * Audit evidence inside generated quality prompts: the effective-hook chain and the project root a mode grounds its commands in.
+ * Audit evidence inside generated quality prompts: the effective-hook chain, audit limits and failures, and the cache-miss note.
+ * Each mode's audit, stats, Git and snapshot commands must name the project that mode owns.
  *
- * Split from `quality-report-contract.test.ts`, which sits exactly on the repository's 1000-substantive-line file budget and cannot take another
- * case. This file owns the audit-evidence slice so both files stay inside that budget.
+ * Audit-evidence cases go here so this file and `quality-report-contract.test.ts` both stay inside the 1000-substantive-line file budget.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import { composeQuality } from "../../src/cli/prompt/compose-quality.js";
-import type { QualityInput } from "../../src/cli/prompt/compose-quality-common.js";
+import type { LearningLoopEntryFact } from "../../src/cli/types.js";
+import { makeSharedFacts } from "../fixtures/projects/index.js";
+import {
+  renderDegradedNote,
+  type QualityInput,
+} from "../../src/cli/prompt/compose-quality-common.js";
 
 const HOOK_REPAIR_COMMAND = "npx @blundergoat/goat-flow install .";
 const HOOK_REPAIR_SUMMARY =
@@ -87,6 +93,7 @@ function makeIneffectiveHookCoverage(
       requiredSurfaces: 1,
       requiredIneffective: 1,
       effective: 0,
+      verifiedEarlier: 0,
       warning: severity === "warning" ? 1 : 0,
       danger: severity === "danger" ? 1 : 0,
       disabled: 0,
@@ -201,13 +208,17 @@ function assertGroundsInOwningProject(
     selectedProjectPath: selectedPath,
   }).prompt;
   assert.ok(
-    prompt.includes(`audit ${owningPath}`),
+    prompt.includes(`audit '${owningPath}' --agent claude --harness`),
     `${qualityMode}: grounding audit does not name the owning project`,
   );
   assert.ok(
-    prompt.includes(`stats ${owningPath} --check`),
+    prompt.includes(`stats '${owningPath}' --check`),
     `${qualityMode}: grounding stats does not name the owning project`,
   );
+  if (qualityMode === "process")
+    assert.ok(
+      prompt.includes(`audit '${owningPath}' --check-content --format json`),
+    );
   // A bare dot leaves the audited root to whatever directory the runner happens to start in.
   assert.equal(
     prompt.includes("cli.ts audit . "),
@@ -320,6 +331,7 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -332,7 +344,52 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
   };
 }
 
+/**
+ * Build one active footgun whose words overlap the fixture's unregistered deny-dangerous hook.
+ *
+ * @param title - footgun heading the prompt shows when the entry is selected
+ * @param excerpt - entry body whose words decide whether the audit's hook signals match it
+ * @param order - position in the learning loop, used to keep ties deterministic
+ * @returns a learning-loop fact that a bounded quality prompt may select
+ */
+function makeHookFootgunFact(
+  title: string,
+  excerpt: string,
+  order: number,
+): LearningLoopEntryFact {
+  return {
+    sourcePath: `.goat-flow/learning-loop/footguns/hooks-${order}.md`,
+    kind: "footgun",
+    title,
+    heading: `## Footgun: ${title}`,
+    status: "active",
+    created: "2026-05-01",
+    updated: null,
+    resolved: null,
+    hasDecisionChangedGuidance: true,
+    triggerPhase: null,
+    caughtAt: null,
+    incidentCount: null,
+    latestOccurrence: null,
+    excerpt,
+    staleRefs: [],
+    invalidLineRefs: [],
+    hasValidAnchor: true,
+    bucketSizeBytes: 1_000,
+    order,
+  };
+}
+
 describe("quality report contract: audit evidence", () => {
+  it("treats a routed original as a valid outcome of setup", () => {
+    const { prompt } = composeQuality(makeInput("agent-setup"));
+    assert.match(
+      prompt,
+      /canonical `\.goat-flow\/` counterpart, did setup merge its content there and keep the original linked from the router table unless the user approved its removal/u,
+    );
+    assert.doesNotMatch(prompt, /Did setup create duplicate surfaces/u);
+  });
+
   it("surfaces a warning-only effective-hook chain under a passing audit", () => {
     const auditReport = makePassingAuditWithHookGap("warning");
     assertDisclosesIneffectiveHook(
@@ -360,6 +417,65 @@ describe("quality report contract: audit evidence", () => {
     assertDisclosesIneffectiveHook("harness", auditReport, "FAIL", "DANGER");
   });
 
+  // A required hook that is not effective is the target's concrete problem, so its incidents must rank ahead of unrelated history.
+  it("targets learnings from a required hook surface that is not effective", () => {
+    const sharedFacts = makeSharedFacts();
+    const matchingTitle = "Sync left the deny hook unregistered";
+    const unrelatedTitle = "Dashboard terminal prompts can be dropped";
+    sharedFacts.learningLoopEntries = [
+      makeHookFootgunFact(unrelatedTitle, "Browser attachment races.", 1),
+      makeHookFootgunFact(
+        matchingTitle,
+        "deny-dangerous was not registered for claude after sync.",
+        2,
+      ),
+    ];
+    const prompt = composeQuality({
+      ...makeInput("harness"),
+      auditReport: makePassingAuditWithHookGap("warning"),
+      sharedFacts,
+    }).prompt;
+
+    assert.ok(prompt.indexOf(matchingTitle) < prompt.indexOf(unrelatedTitle));
+    assert.match(prompt, /task_matches="1" task_zero_hit="false"/u);
+    assert.match(prompt, /task match: deny, dangerous, claude, registered/u);
+
+    // A fully effective chain names no problem, so selection keeps its original ranking.
+    const effectiveAudit = makePassingAuditWithHookGap("warning");
+    const effectiveHook = effectiveAudit.hookCoverage.hooks[0];
+    assert.ok(effectiveHook);
+    effectiveHook.agents.claude = makeHookAgentState("effective");
+    const effectivePrompt = composeQuality({
+      ...makeInput("harness"),
+      auditReport: effectiveAudit,
+      sharedFacts,
+    }).prompt;
+    assert.doesNotMatch(effectivePrompt, /task match:/u);
+  });
+
+  // A newer project's hooks are not judged by an older CLI, so the assessor must see why instead of a zero-count warning.
+  it("states why hook coverage was skipped", () => {
+    const reason =
+      "the project's goat-flow 999.0.0 is newer than this CLI, whose hook registry cannot judge the installed hooks";
+    const auditReport = {
+      ...makePassingAuditWithHookGap("warning"),
+      hookCoverage: {
+        ...makeIneffectiveHookCoverage("warning"),
+        selectedAgents: [],
+        hooks: [],
+        skipped: reason,
+      },
+    };
+    const prompt = composeQuality({
+      ...makeInput("harness"),
+      auditReport,
+    }).prompt;
+    assert.ok(
+      prompt.includes(`- **Effective Hook Coverage**: SKIP (${reason})`),
+    );
+    assert.doesNotMatch(prompt, /required surface\(s\) ineffective/u);
+  });
+
   it("names the agents a coverage result covers", () => {
     // A one-agent audit and an all-agent audit render the same sentence, so the row must say which scope produced it.
     const narrowed = makePassingAuditWithHookGap();
@@ -382,6 +498,7 @@ describe("quality report contract: audit evidence", () => {
         requiredSurfaces: 4,
         requiredIneffective: 0,
         effective: 4,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -409,6 +526,7 @@ describe("quality report contract: audit evidence", () => {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -425,13 +543,123 @@ describe("quality report contract: audit evidence", () => {
     );
   });
 
-  it("grounds focused modes in their owning project path", () => {
-    const controllerPath = "/tmp/goat-flow-controller";
-    const targetPath = "/tmp/goat-flow-selected-target";
+  // The quality prompt carries the audit headline, so earlier-build proof must read there as it does in audit output.
+  it("says how many hook surfaces rest on earlier-build proof", () => {
+    const proven = makePassingAuditWithHookGap();
+    proven.hookCoverage = {
+      status: "pass",
+      selectedAgents: ["claude"],
+      summary: {
+        selectedSurfaces: 2,
+        requiredSurfaces: 2,
+        requiredIneffective: 0,
+        effective: 0,
+        verifiedEarlier: 2,
+        warning: 0,
+        danger: 0,
+        disabled: 0,
+      },
+      hooks: [],
+    };
+    const provenPrompt = composeQuality({
+      ...makeInput("process"),
+      auditReport: proven,
+    }).prompt;
+    assert.ok(
+      provenPrompt.includes(
+        "PASS (0 required surface(s) ineffective; 2 verified on an earlier build; offline status only; agents covered: claude)",
+      ),
+      "the coverage row does not say how many surfaces rest on earlier-build proof",
+    );
+
+    // A report saved before the count existed has no such field and keeps the headline it was saved with.
+    const saved = makePassingAuditWithHookGap();
+    const savedSummary: Record<string, number> = {
+      ...proven.hookCoverage.summary,
+    };
+    delete savedSummary.verifiedEarlier;
+    saved.hookCoverage = {
+      ...proven.hookCoverage,
+      summary: savedSummary as typeof proven.hookCoverage.summary,
+    };
+    const savedPrompt = composeQuality({
+      ...makeInput("process"),
+      auditReport: saved,
+    }).prompt;
+    assert.ok(
+      savedPrompt.includes(
+        "PASS (0 required surface(s) ineffective; offline status only; agents covered: claude)",
+      ),
+      "a report without the count does not keep its earlier headline",
+    );
+  });
+
+  const controllerPath = "/tmp/controller workspace";
+  const targetPath = "/tmp/selected project";
+
+  it("prints a one-line Bash command for the assessed project's snapshot fingerprint", () => {
+    const { prompt } = composeQuality({
+      ...makeInput("harness"),
+      projectPath: targetPath,
+    });
+    assert.ok(
+      prompt.includes(
+        `\`goat-flow review snapshot --project '${targetPath}' --expected-version ${getPackageVersion()} --fingerprint-only <<< '{"schema":"goat-review-request/v1","source":{"kind":"area","roots":["."],"sample":null}}'\``,
+      ),
+    );
+  });
+
+  it("quotes the owning project in every focused audit and stats command", () => {
     // Callers resolve mode ownership before the request, so `projectPath` is already the project whose evidence this mode owns.
     assertGroundsInOwningProject("process", controllerPath, targetPath);
     assertGroundsInOwningProject("harness", targetPath, targetPath);
+  });
 
+  for (const [mode, projectPath] of [
+    ["process", controllerPath],
+    ["harness", targetPath],
+  ] as const) {
+    it(`runs Git status against the assessed checkout in ${mode} mode`, () => {
+      const { prompt } = composeQuality({
+        ...makeInput(mode),
+        projectPath,
+        selectedProjectPath: targetPath,
+      });
+      assert.ok(
+        prompt.includes(
+          `git -C '${projectPath}' status --short --untracked-files=all`,
+        ),
+      );
+    });
+  }
+
+  for (const mode of QUALITY_MODES) {
+    it(`names the project and agent in the ${mode} cache-miss audit command`, () => {
+      const projectPath =
+        mode === "process" || mode === "skills" ? controllerPath : targetPath;
+      const { prompt } = composeQuality({
+        ...makeInput(mode),
+        projectPath,
+        selectedProjectPath: targetPath,
+        agent: "codex",
+        auditUnavailableReason: "fast-cache-only",
+      });
+      const note = prompt
+        .split("\n")
+        .find((line) => line.includes("for live audit status."));
+      assert.ok(
+        note?.includes(`audit '${projectPath}' --harness --agent codex\``),
+      );
+    });
+  }
+
+  it("quotes a project containing an apostrophe and omits an unknown agent", () => {
+    const note = renderDegradedNote("fast-cache-only", "/tmp/owner's project");
+    assert.ok(note.includes("audit '/tmp/owner'\\''s project' --harness`"));
+    assert.doesNotMatch(note, /--agent/u);
+  });
+
+  it("keeps the selected target out of skills grounding commands", () => {
     // Skills reviews read shared workflow definitions, so the selected target is never their command root.
     const skillsPrompt = composeQuality({
       ...makeInput("skills"),
@@ -449,6 +677,20 @@ describe("quality report contract: audit evidence", () => {
       "skills: selected target became a stats root",
     );
   });
+  for (const mode of ["agent-setup", "harness"] as const) {
+    it(`requires a reason to suspect a claim before listing a passing check in ${mode}`, () => {
+      const { prompt } = composeQuality(makeInput(mode));
+      const section = prompt
+        .split("### Refuted Candidates\n")[1]
+        ?.split("\n\n")[0];
+      assert.ok(
+        section?.includes(
+          "Use a passing check as evidence only when it rules out a claim you already had reason to suspect.",
+        ),
+      );
+    });
+  }
+
   // A user choosing any Quality mode must receive the same deterministic evidence boundaries.
   for (const qualityMode of QUALITY_MODES) {
     it(`embeds live Verification and Recovery limits in ${qualityMode} prompt and summary`, () => {

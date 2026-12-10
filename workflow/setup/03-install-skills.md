@@ -41,13 +41,18 @@ Install the meta references from `workflow/skills/reference/`:
 
 Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/README.md` from `workflow/skills/playbooks/README.md` - index for tool/capability playbooks and availability-check discipline
+- `.goat-flow/skill-docs/playbooks/ai-image-creation.md` from `workflow/skills/playbooks/ai-image-creation.md` - art direction, generation, editing, and visual review
 - `.goat-flow/skill-docs/playbooks/browser-use.md` from `workflow/skills/playbooks/browser-use.md` - browser evidence capture reference used when tasks involve URLs, local HTML, screenshots, localhost pages, or rendered UI
 - `.goat-flow/skill-docs/playbooks/changelog.md` from `workflow/skills/playbooks/changelog.md` - changelog writing discipline for Keep a Changelog, SemVer, breaking markers, and version-surface sync
 - `.goat-flow/skill-docs/playbooks/code-comments.md` from `workflow/skills/playbooks/code-comments.md` - inline comment, docstring, TODO/FIXME/HACK, and annotation discipline
+- `.goat-flow/skill-docs/playbooks/github-bug-issues.md` from `workflow/skills/playbooks/github-bug-issues.md` - GitHub bug descriptions and investigation handoffs
+- `.goat-flow/skill-docs/playbooks/answering-review-comments.md` from `workflow/skills/playbooks/answering-review-comments.md` - triaging automated comments on the author’s pull request
 - `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` from `workflow/skills/playbooks/gruff-code-quality.md` - gruff analyzer triage, remediation, and verification discipline
 - `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` from `workflow/skills/playbooks/hook-policy-testing.md` - deny-hook policy, source/install parity, and central agent-registration verification
 - `.goat-flow/skill-docs/playbooks/naming-and-placement.md` from `workflow/skills/playbooks/naming-and-placement.md` - responsibility-first placement, truthful naming, guard classification, and verification discipline
 - `.goat-flow/skill-docs/playbooks/observability.md` from `workflow/skills/playbooks/observability.md` - instrumentation discipline for logs, metrics, spans, trace context, and sensitive-data rules
+- `.goat-flow/skill-docs/playbooks/manual-test-gif.md` from `workflow/skills/playbooks/manual-test-gif.md` - recording a requested GIF of a browser test
+- `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` from `workflow/skills/playbooks/manual-test-gif-capture.py` - the recorder script that playbook runs
 - `.goat-flow/skill-docs/playbooks/page-capture.md` from `workflow/skills/playbooks/page-capture.md` - batch page capture reference for multi-page browser evidence workflows
 - `.goat-flow/skill-docs/playbooks/release-notes.md` from `workflow/skills/playbooks/release-notes.md` - per-release narrative discipline derived from the changelog source of truth
 - `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` from `workflow/skills/playbooks/skill-playbook-authoring-sync.md` - built-in playbook shape, source/install enrollment, discovery, and verification contract
@@ -79,15 +84,15 @@ grep -E '^!plans/(\*\*)?$' .goat-flow/.gitignore
 
 All greps must return matches. If any is missing, the installer either did not run or was an older version. Re-run `npx @blundergoat/goat-flow@latest install . --agent <id>` (it always overwrites `.goat-flow/.gitignore`), then `git add .goat-flow/learning-loop/ .goat-flow/skill-docs/ .goat-flow/hooks/ .goat-flow/plans/` to track files that were previously hidden. The `goat-flow-gitignore` audit check enforces this.
 
-## Clean stale cross-agent skills
+## Report stale cross-agent skills
 
 After installing canonical skills for the current agent, check other agents' skill directories for stale goat-flow skill names. For Claude: check `.agents/skills/`, `.github/skills/`. For Codex: check `.claude/skills/`, `.github/skills/`. For Antigravity: check `.claude/skills/`, `.github/skills/`. For Copilot: check `.claude/skills/`, `.agents/skills/`. Do NOT check the current agent's own skill directory here - that was handled during installation above. Stale names to look for (manifest `skills.stale_names`):
 
 `goat-audit`, `goat-investigate`, `goat-onboard`, `goat-reflect`, `goat-resume`, `goat-preflight`, `goat-research`, `goat-simplify`, `goat-refactor`, `goat-context`, `goat-sbao`, `goat-test`
 
-Delete any stale directories found. Then check the corresponding agent instruction file (`AGENTS.md`, `CLAUDE.md`) for references to deleted skills - remove or update those references.
+Do NOT delete or edit them: this setup configures one agent, and another agent's skills and instruction file stay unchanged. List each stale directory found, and each reference to it in that agent's instruction file (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`), in the setup summary as cleanup for the user to approve or for that agent's own setup run.
 
-Do NOT delete non-goat-prefixed skills (e.g., `audit/`, `review/`, `migration-debug/`) - those are the project's custom skills.
+Never report non-goat-prefixed skills (e.g., `audit/`, `review/`, `migration-debug/`) as stale - those are the project's custom skills.
 
 ## Version check
 
@@ -108,13 +113,18 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/skill-preamble.md` exists
 - [ ] `.goat-flow/skill-docs/skill-conventions.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/README.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/ai-image-creation.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/browser-use.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/changelog.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/code-comments.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/github-bug-issues.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/answering-review-comments.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/naming-and-placement.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/observability.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` exists
 - [ ] `.goat-flow/skill-docs/playbooks/page-capture.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/release-notes.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` exists

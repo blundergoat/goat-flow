@@ -5,25 +5,14 @@
  * It keeps report fields, audit limits, score calibration, and save instructions consistent across every mode.
  * Dashboard launch contracts are produced by the same CLI composer through the quality API.
  */
-import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
+import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CLIError } from "../../src/cli/cli-error.js";
-import { getPackageVersion } from "../../src/cli/paths.js";
 import { composeQuality } from "../../src/cli/prompt/compose-quality.js";
 import type { QualityInput } from "../../src/cli/prompt/compose-quality-common.js";
-import { persistQualityReportText } from "../../src/cli/quality/quality-command.js";
 import type { LearningLoopEntryFact } from "../../src/cli/types.js";
 import {
   QUALITY_EVIDENCE_METHODS,
@@ -355,6 +344,7 @@ function makeLimitedAuditReport(): NonNullable<QualityInput["auditReport"]> {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -492,6 +482,12 @@ function assertStagedDraftContract(surface: string, prompt: string): void {
     false,
     `${surface}: staged variant still mentions the Bash saver`,
   );
+  // The closing reminder is shared with CLI prompts, so it must not name a saver the dashboard session lacks.
+  assert.equal(
+    prompt.includes("bounded saver"),
+    false,
+    `${surface}: staged variant still names the bounded saver`,
+  );
   assert.equal(
     prompt.includes("<<'JSON'"),
     false,
@@ -508,6 +504,50 @@ function assertStagedDraftContract(surface: string, prompt: string): void {
 }
 
 describe("quality report contract: CLI surfaces", () => {
+  for (const profile of getAgentProfiles()) {
+    it(`uses ${profile.name}'s invocation syntax in every quality mode`, () => {
+      const expectedPrefix =
+        profile.promptInvocationStyle === "dollar" ? "$" : "/";
+      for (const qualityMode of QUALITY_MODES) {
+        const { prompt } = composeQuality({
+          ...makeInput(qualityMode),
+          agent: profile.id,
+        });
+        // A skill directory or package path can contain /goat without being an invocation.
+        const invocations = [
+          ...prompt.matchAll(
+            /(?<![\w./-])([/$])(goat(?:-[\w-]+)?)(?![\w/-])/gu,
+          ),
+        ];
+        assert.ok(
+          invocations.some((match) => match[2] === "goat-review"),
+          qualityMode,
+        );
+        assert.deepEqual(
+          new Set(invocations.map((match) => match[1])),
+          new Set([expectedPrefix]),
+          qualityMode,
+        );
+      }
+    });
+  }
+
+  it("describes preflight as an optional project check with goat-flow as an example", () => {
+    const { prompt } = composeQuality(makeInput("agent-setup"));
+    const glossary = prompt
+      .split("\n")
+      .find((line) => line.includes("*Preflight*"));
+    assert.ok(glossary);
+    assert.match(
+      glossary,
+      /project.*(?:if|when).*goat-flow.*scripts\/preflight-checks\.sh/iu,
+    );
+    assert.doesNotMatch(
+      prompt,
+      /any writes land in gitignored build directories/u,
+    );
+  });
+
   it("agent-setup prompt carries the full contract", () => {
     const payload = composeQuality(makeInput("agent-setup"));
     assertCarriesContract("agent-setup", payload.prompt);
@@ -669,12 +709,12 @@ describe("quality report contract: CLI surfaces", () => {
     // The selected agent must reach the grounding command, and the command must name the project instead of the runner's directory.
     assert.match(
       payload.prompt,
-      /audit \/tmp\/example-project --agent codex --harness --format json run from the controlling workspace/u,
+      /audit '\/tmp\/example-project' --agent codex --harness --format json run from the controlling workspace/u,
     );
     // The agent-less aggregate form would silently widen a single-agent harness review.
     assert.doesNotMatch(
       payload.prompt,
-      /audit \/tmp\/example-project --harness --format json run from the controlling workspace/u,
+      /audit '\/tmp\/example-project' --harness --format json run from the controlling workspace/u,
     );
   });
 
@@ -912,7 +952,7 @@ describe("quality report contract: CLI surfaces", () => {
         "do not carry the unverified claim into the current findings array solely to keep it visible",
       ),
     );
-    assert.ok(withPrior.includes("`What You Did Not Verify`"));
+    assert.ok(withPrior.includes("`assessment_context.unverified_probes`"));
     assert.ok(withPrior.includes("literal denied or unavailable probe"));
     assert.ok(withPrior.includes("omission is not verified resolution"));
     assert.ok(
@@ -1039,72 +1079,4 @@ describe("quality report contract: staged-draft persistence variant", () => {
       assert.equal(prompt.includes(safetyGuidance), false, safetyGuidance);
     });
   }
-});
-
-describe("quality report contract: rejected persistence", () => {
-  // Fixture purpose: writes partial bytes, throws, and proves cleanup removes only that owned filesystem path.
-  it("removes an owned allocation when report writing fails", () => {
-    const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-rejected-"));
-    execFileSync("git", ["-C", projectRoot, "init", "--quiet"], {
-      stdio: "ignore",
-    });
-    writeFileSync(
-      resolve(projectRoot, ".gitignore"),
-      ".goat-flow/logs/quality/*.json\n",
-    );
-    const version = getPackageVersion();
-    const priorReport = makePriorQualityReport("skills").report;
-    const currentReport = {
-      ...priorReport,
-      goat_flow_version: version,
-      project_path: projectRoot,
-      run_date: "2026-08-28",
-      audit_status: "pass",
-      scope: "framework-self",
-      rubric_version: getQualityRubricId("skills"),
-      prior_report_id: null,
-      assessment_context: {
-        project_revision: "a".repeat(40),
-        working_tree_state: "clean",
-        grounding_status: "complete",
-        unverified_probes: [],
-        score_confidence: "high",
-        workspace_snapshot: {
-          start: `review-v1:sha256:${"a".repeat(64)}`,
-          end: `review-v1:sha256:${"a".repeat(64)}`,
-        },
-      },
-      findings: [],
-      refuted_candidates: [],
-      improvements: [],
-    };
-
-    try {
-      assert.throws(
-        () =>
-          persistQualityReportText(
-            {
-              projectPath: projectRoot,
-              rawText: JSON.stringify(currentReport),
-            },
-            {
-              CLIError,
-              /** Writes partial bytes to the allocated descriptor, then throws the transient failure under test. */
-              writeReportFile(reportDescriptor: number): void {
-                writeFileSync(reportDescriptor, "partial report bytes");
-                throw new Error("fixture report write failure");
-              },
-            },
-          ),
-        /could not persist the validated report/u,
-      );
-      assert.deepEqual(
-        readdirSync(resolve(projectRoot, ".goat-flow/logs/quality")),
-        [],
-      );
-    } finally {
-      // For example, a simulated partial write can throw before cleanup, so the test-owned temporary project must still be removed.
-      rmSync(projectRoot, { recursive: true, force: true });
-    }
-  });
 });

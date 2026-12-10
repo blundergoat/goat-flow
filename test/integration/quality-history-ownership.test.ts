@@ -1,4 +1,9 @@
-/** Real history admission rejects copied reports while preserving canonical project aliases and valid rows. */
+/**
+ * Real history admission rejects copied reports while keeping canonical project aliases and valid rows.
+ *
+ * The dashboard and `quality prompt` read this history, so a report copied from another project must never mix into a user's scores.
+ * A directory link to the same project still counts as that project's history.
+ */
 import assert from "node:assert/strict";
 import {
   mkdirSync,
@@ -22,7 +27,10 @@ import {
   loadQualityHistoryWindow,
 } from "../../src/cli/quality/history.js";
 
-/** Create only a disposable quality directory; each test owns its cleanup. */
+/**
+ * Create only a disposable quality directory; each test owns its cleanup.
+ * It writes the quality folder to the filesystem and removes it when the test ends.
+ */
 function project(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), "goat-quality-owner-"));
   mkdirSync(join(root, ".goat-flow/logs/quality"), { recursive: true });
@@ -31,6 +39,7 @@ function project(t: TestContext): string {
 }
 
 // Mixed owners exercise real persisted admission and prove rejected scores never reach comparisons.
+// It writes each report into the shared quality folder.
 it("rejects foreign and unresolvable project reports across history readers without mixing scores", (t) => {
   const root = project(t);
   const foreign = project(t);
@@ -73,6 +82,7 @@ it("rejects foreign and unresolvable project reports across history readers with
   assert.equal(latest.warnings.length, 2);
 });
 
+// It writes one report and a directory link to the project, so reading through either path must return that report.
 it("retains project ownership through a real filesystem alias", (t) => {
   const root = project(t);
   const alias = join(project(t), "alias");
@@ -97,10 +107,12 @@ it("retains project ownership through a real filesystem alias", (t) => {
 });
 
 // Newer malformed, foreign and wrong-mode rows must not hide the newest eligible peer report.
+// It writes each report into the shared quality folder.
 it("selects each peer's latest valid same-mode report without crossing project ownership", (t) => {
   const root = project(t);
   const foreign = project(t);
   // Persist a valid report with controlled filename order, mode and project ownership.
+  // It writes the report file.
   const saveReport = (
     id: string,
     agent: "claude" | "codex" | "copilot",
@@ -158,8 +170,14 @@ it("returns no peer reports for empty history", (t) => {
   );
 });
 
+// It writes a saved Codex report with a changed finding and runs the real CLI prompt command, to check the peer claim reaches the output.
 it("passes saved peer claims through the CLI prompt entrypoint", async (t) => {
   const root = project(t);
+  // Skills mode assesses only the goat-flow checkout, so the fixture carries the framework's package name like its framework-self report.
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "@blundergoat/goat-flow" }),
+  );
   const report = makeCurrentQualityReport(root, "CLI_PEER_DETAIL_OMITTED");
   report.agent = "codex";
   report.findings[0]!.severity = "MAJOR";

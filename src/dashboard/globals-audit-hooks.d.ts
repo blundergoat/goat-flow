@@ -183,6 +183,7 @@ type HookEffectiveStatus =
   | "provider-documented-unsupported"
   | "provider-capture-absent"
   | "provider-capture-stale"
+  | "provider-capture-earlier-build"
   | "provider-capture-untrusted"
   | "provider-capture-inconclusive"
   | "provider-live-unsupported"

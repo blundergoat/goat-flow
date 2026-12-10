@@ -1,6 +1,6 @@
 ---
 category: review-feedback
-last_reviewed: 2026-11-14
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** Weighing human and multi-agent critique - why synthesis is the expensive half, not applying findings before verifying them, and what repeated review rounds still miss. Automated reviewer output is [review-bot-evidence.md](review-bot-evidence.md).
@@ -68,17 +68,21 @@ last_reviewed: 2026-11-14
 ## Lesson: Blindly applying critique recommendations without verifying claims
 
 **Status:** active | **Created:** 2026-04-14
+**Incident count:** 2 | **Latest occurrence:** 2026-12-06
 
 **Prevention:**
 1. Before changing any numeric claim in a canonical doc, run the verification command yourself - never trust a critique's count.
 2. The preflight should validate sub-breakdowns, not just totals.
 3. Treat external critique findings as hypotheses, not facts. Verify each one independently before applying.
+4. A verified problem does not verify its proposed fix. Before a note's remedy enters a plan, trace the condition it relies on and every test it names to source.
 
 **What happened:** A critique agent claimed `.goat-flow/architecture.md` (search: `20 build checks`) had the wrong build-check breakdown: "says 7+9, actual code shows 12+4." The agent accepted the claim at face value and changed the doc. A subsequent refactor restructured the checks into `SETUP_CHECKS` and `AGENT_CHECKS`, and the breakdown has moved since: it was 14 setup plus 4 agent when this lesson was written and 16 plus 4 when last measured on 2026-09-05, as checks such as `goat-flow-gitignore` and `hook-version` were added. Never quote that pair from memory or from this entry; recompute it with the command below. Preflight's architecture-count check now validates the total and the sub-breakdown, because an incorrect breakdown with a correct total previously passed every automated gate.
 
 **Root cause:** The first critique agent likely miscounted or read a stale build of the code. The claim was plausible (it got the total right), which made it easy to accept without running the verification command. The same session also changed `code-map.md` correctly for a different issue, creating a false sense that all claims were verified.
 
 **Evidence:** `node --input-type=module -e "const a=await import('./dist/cli/audit/check-goat-flow.js'); const b=await import('./dist/cli/audit/check-agent-setup.js'); console.log('setup:', a.SETUP_CHECKS.length, 'agent:', b.AGENT_CHECKS.length)"` outputs the current setup and agent counts; their sum is the build-check total.
+
+**Recurrence 2026-12-06 (remedy copied after the problem was verified):** While planning hook reply changes from outside feedback notes, the agent checked each reported problem against source and then copied two proposed remedies into the plan unchecked. One rule showed the reply's byte-count line whenever stderr was shortened. `workflow/hooks/hook-launch-runtime.mjs` (search: `isStderrTruncated: isManagedResult`) sets that flag past 4,096 bytes, and the Gruff hook's own stderr report passes that on long replies, so the rule would have kept the line where it cost most. The other named `test/unit/hook-stop-delivery.test.ts` (search: `Output: exact 7 stdout`) as the assertion to update; that test pins `codexStopRecoveryWarning`, a different renderer. A review of the plan against source caught both before any code changed.
 
 ---
 ## Lesson: Structural audit passing hides cold-path content drift (8-critique finding)
@@ -118,3 +122,16 @@ last_reviewed: 2026-11-14
 **Root cause:** The red-flags catalogue what not to claim without naming the specific excuses that convert "I did not run the proof" into "it is fine", so under deadline, fatigue, a long turn, or a trusted sub-agent report the agent reaches for an excuse the red-flags never named and the claim lands anyway.
 
 ---
+
+## Lesson: A reproduced finding still needs its stakes stated before a fix is built
+
+**Status:** active | **Created:** 2026-12-07 | **Evidence:** OBSERVED
+**Decision changed:** After reproducing another reviewer's finding, say what a user loses and how likely that is, and get the maintainer's call before building the fix.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Reproduction proves the mechanism, not that it matters. Before writing a fix for a forwarded finding, answer three questions in the report: what the affected data holds, what a user loses without it, and what has to go wrong first. A fix that adds a stop or a prompt is a behaviour change for the maintainer to decide, because a user must understand the message to act on it.
+
+**What happened:** Another agent reported that a retried upgrade replaces the install backup when its receipt is unreadable. A reproduction confirmed it. A guard that stopped the upgrade, five tests, a guide sentence and a changelog clause were then built, reviewed and verified. Only when the maintainer asked what the backup held did the report say that it holds the installer's own records and no project content, and that a receipt is lost only through damage. The maintainer rejected the change: nobody would understand the stop or care about the backup. The backup module in `src/cli/local-state-migration.ts` (search: `function earlierAttemptBackup`) was restored unchanged.
+
+**Root cause:** I took "reproduced" to mean "worth fixing", and described the loss as the only copy of the records without saying what the records were for.

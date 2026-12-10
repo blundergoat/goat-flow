@@ -1,9 +1,9 @@
 ---
 category: agent-evidence-claims
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-06
 ---
 
-**Scope:** What counts as citable evidence - mechanism claims need a read source, absence and exact-count claims need untruncated searches, gitignored paths are never durable anchors, and final verification gates need supported scopes with captured logs. Reading the request and retrieving memory is [agent-behavior.md](agent-behavior.md); using tools and the environment is [agent-tooling.md](agent-tooling.md); skill-trial evidence is [skill-trial-evidence.md](skill-trial-evidence.md).
+**Scope:** What counts as citable evidence - mechanism claims need a read source, absence and exact-count claims need untruncated searches, and gitignored paths are never durable anchors. Final verification claims are [agent-gate-claims.md](agent-gate-claims.md). Reading the request and retrieving memory is [agent-behavior.md](agent-behavior.md); using tools and the environment is [agent-tooling.md](agent-tooling.md); skill-trial evidence is [skill-trial-evidence.md](skill-trial-evidence.md).
 
 Related evidence moved intact to [evidence-attribution.md](evidence-attribution.md).
 
@@ -34,24 +34,14 @@ Related evidence moved intact to [evidence-attribution.md](evidence-attribution.
 3. Apply the same rule to test files and code comments; fixtures and inline comments shape contributor habits.
 4. When auditing docs, run `command grep -rnE '\.goat-flow/(scratchpad|plans|logs)/' --include='*.md' --include='*.ts' .` for gitignored citations plus a project-specific list of competitor names, and record findings in the `docs-and-crossrefs` footgun resolution rounds. The detector is structural: `src/cli/facts/shared/learning-loop-common.ts` (search: `gitignored path used as durable evidence anchor`) fails evidence-grammar references to gitignored paths, and `src/cli/facts/shared/learning-loop-common.ts` (search: `isCheckableForStaleness`) resolves backticked slash-containing paths locally.
 
-**What happened:** A 2026-05-11 documentation audit found four committed surfaces citing `.goat-flow/scratchpad/skills-example-prime/...` skill files as authoritative evidence: `docs/dashboard.md` for the anti-convergence checklist, `.goat-flow/skill-docs/skill-quality-testing/README.md` for two authoring patterns and a verification-claim table, `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` as verbatim "empirical evidence" with a search anchor, and `workflow/skills/reference/skill-preamble.md`, which allowed Excuse/Reality additions from "the prime corpus". The same surfaces leaked third-party skill names (MySQL, Valyu, a writing-skills pack, an external frontend-design skill) and a `VALYU_API_KEY` example. The Evidence Standard requires citations anyone can re-read: `workflow/skills/reference/skill-preamble.md` (search: `re-read each cited file and anchor`); the surfaces fixed are recorded in `.goat-flow/learning-loop/footguns/docs-drift.md` (search: `Round 4 (2026-05-11`).
+**What happened:** A 2026-05-11 documentation audit found four committed surfaces citing skill files from a scratchpad copy of a third-party skill pack as authoritative evidence: `docs/dashboard.md` for the anti-convergence checklist, `.goat-flow/skill-docs/skill-quality-testing/README.md` for two authoring patterns and a verification-claim table, `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` as verbatim "empirical evidence" with a search anchor, and `workflow/skills/reference/skill-preamble.md`, which allowed Excuse/Reality additions from "the prime corpus". The same surfaces leaked third-party skill names (MySQL, Valyu, a writing-skills pack, an external frontend-design skill) and a `VALYU_API_KEY` example. The Evidence Standard requires citations anyone can re-read: `workflow/skills/reference/skill-preamble.md` (search: `re-read each cited file and anchor`); the surfaces fixed are recorded in `.goat-flow/learning-loop/footguns/docs-drift.md` (search: `Round 4 (2026-05-11`).
 
 **Root cause:** Pattern docs seeded from material staged under `.goat-flow/scratchpad/` kept verbatim citations because the path lived inside `.goat-flow/`, missing that the whole subtree is gitignored, and imported provider vocabulary with the structural pattern.
 
-**Recurrence 2026-07-16:** Pre-1.14.0 quality report `2026-07-16-1018-codex-vwcaf` found five new `.goat-flow/scratchpad/related/` citations in `.goat-flow/learning-loop/lessons/coordination.md`, the external-lessons patterns bucket (empty since 2026-08-01 and removed 2026-09-02), and `.goat-flow/learning-loop/patterns/refactoring.md`; each now cites upstream provenance in plain prose.
+**Recurrence 2026-07-16:** A pre-1.14.0 quality report found five new citations of a scratchpad folder of related notes in `.goat-flow/learning-loop/lessons/coordination.md`, the external-lessons patterns bucket (empty since 2026-08-01 and removed 2026-09-02), and `.goat-flow/learning-loop/patterns/refactoring.md`; each now cites upstream provenance in plain prose.
 **Recurrence 2026-07-17:** `.goat-flow/plans/**` and one quality-report path were cited as durable evidence in seven lessons and four footguns, three of them already deleted; all were replaced with committed anchors or plain prose, and the detector above became the structural prevention.
 **Recurrence 2026-08-06:** A new recurrence about an ignored-search failure cited the renamed gitignored milestone; `stats --check` failed with `stale-ref` and `gitignored path used as durable evidence anchor`, and the citation was replaced with the ignore rule and detector anchors.
 **Recurrence 2026-09-03:** A committed verification lesson named a gitignored session receipt while cross-linking Security Quick deployment evidence; write-scope reconciliation caught it before closeout, and the lesson now cites `.goat-flow/learning-loop/lessons/verification-testing.md` (search: `Depth headings do not create runtime stop boundaries`) and `test/contract/skill-hardening-security-2.test.ts` (search: `uses one Quick gap-ledger row while Full keeps exhaustive rows`).
-
----
-
-## Lesson: Structural audit pass does not mean the project is correct
-
-**Status:** active | **Created:** 2026-03-31
-
-**Prevention:** Do not treat a structural audit pass as a quality gate for the whole project; use structural checks for what they cover and preflight or targeted verification for functional correctness, and investigate when they disagree.
-
-**What happened:** goat-flow scored 100 percent on its own scanner system (removed per ADR-013) while `preflight-checks.sh` failed with 8 errors; the scanner checked structural presence, preflight checked that commands work, paths resolve, and versions match.
 
 ---
 
@@ -74,7 +64,7 @@ Related evidence moved intact to [evidence-attribution.md](evidence-attribution.
 
 **Status:** active | **Created:** 2026-04-15 | **Merged during:** learning-loop consolidation
 
-**Prevention:** When a profile field says an agent cannot do something, verify against current product docs and runtime evidence before building a workaround. For Codex permission grammar the anchors are `workflow/hooks/agent-config/codex.toml` (search: `hooks = true`), `test/fixtures/hooks-bash/.goat-flow/hooks/deny-dangerous/patterns-paths.sh` (search: `is_secret_path_touch`), and `src/cli/facts/agent/settings.ts` (search: `collectCodexWorkspaceRootEntries`).
+**Prevention:** When a profile field says an agent cannot do something, verify against current product docs and runtime evidence before building a workaround. For Codex permission grammar the anchors are `workflow/hooks/agent-config/codex.toml` (search: `hooks = true`), `src/hooks/deny-dangerous/patterns-paths.mts` (search: `isSecretPathTouch`), and `src/cli/facts/agent/settings.ts` (search: `collectCodexWorkspaceRootEntries`).
 
 **What happened:** Codex was assumed to lack PreToolUse hook support, so its profile left the hook field empty and a parallel Starlark execpolicy workaround was built; later doc and runtime checks showed Codex did support hooks, leaving copied guardrail scripts as dead code until registration was fixed.
 
@@ -86,7 +76,7 @@ Related evidence moved intact to [evidence-attribution.md](evidence-attribution.
 
 **Status:** active | **Created:** 2026-07-03 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
-**Incident count:** 10 | **Latest occurrence:** 2026-10-19
+**Incident count:** 13 | **Latest occurrence:** 2026-12-06
 
 **Prevention:** Before claiming a pattern is absent, rerun the exact single pattern with no `head` or `tail` truncation, or count with `grep -c`. For an exact path claim, use `test -e` on that path or an exact tracked-file query; a filename filter designed for neighbouring names is only a sample. Derive an exact-count claim from the widest search it implies, `git grep` over the tracked tree, before pinning it into a stop condition. When the target text may be assembled at runtime from a template, format string or concatenation, search a stable literal fragment and read the producer before treating zero hits as absence. Evidence anchor: `scripts/preflight-checks.sh` (search: `Learning-Loop Schema`).
 
@@ -101,11 +91,15 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 - **Recurrence 2026-08-12:** A six-directory census found seven five-call paths; the tracked-tree search found eight. The missed path was `.goat-flow/learning-loop/decisions/ADR-042-cross-harness-invocation-ask-first.md` (search: `5-call`).
 - **Recurrence 2026-08-16:** A contiguous-name filter missed `src/cli/hooks-configured-runtime-evidence.ts` (search: `readManagedConfiguredHookState`); an exact existence check disproved the absence claim.
 - **Recurrence 2026-09-09:** The all-copy baseline JSON and lessons INDEX captures exceeded output budgets. Bounded fifty-line reads and exact character counts recovered them before source edits; failed captures earned no baseline credit. Contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `Exact count`).
-- **Recurrence 2026-09-11:** Guidance and drift captures truncated; another capture repeated the problem and printed full export rows after treating an array as an object. Complete in-memory parsing recovered the evidence. DG-03 also lost required input when five file reads shared one response despite large budgets; that attempt was invalidated. Emit each complete input separately and distinguish command success from evidence delivery. Contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `## Proof Gate`); affected guidance: `workflow/skills/goat-debug/SKILL.md` (search: `Post-Fix Verification`).
+- **Recurrence 2026-09-11:** Guidance and drift captures truncated, and complete in-memory parsing recovered the evidence.
+- **Recurrence 2026-09-11 (second milestone):** Another milestone's capture repeated the problem and printed full export rows after treating an array as an object; complete in-memory parsing again recovered the evidence. A debug-trial candidate also lost required input when five file reads shared one response despite large budgets; that attempt was invalidated. Emit each complete input separately and distinguish command success from evidence delivery. Contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `## Proof Gate`); affected guidance: `workflow/skills/goat-debug/SKILL.md` (search: `Post-Fix Verification`).
 - **Recurrence 2026-09-11:** Combined source reads, context JSON and a full plan export exceeded capture budgets; increasing the export budget still failed. Parsing the complete export inside the command process and emitting scalar assertions recovered its 72-record graph. Filename guesses also missed existing inputs. An oversized preparation command was rejected by the 16 KB hook before execution. Discover exact paths, keep commands inspectable, reconcile capture lengths and retain rejected attempts separately. Contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `Exact count`, `## Proof Gate`); export owner: `src/cli/plans-export.ts` (search: `loadPlanExportRecords`).
 - **Recurrence 2026-10-02:** Recall closeout notes stated 650 test lines before final measurement; `wc -l` measured 653. A learning draft then emitted its full 34 KB bucket and exceeded the tool capture budget; bounded patch-only output recovered the proposal. Measure final bytes before exact-count claims, and keep full draft state in memory while emitting only the reviewed patch. `test/unit/learning-loop-recall.test.ts` (search: `recall citation freshness`); capture contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `Exact count`).
 - **Recurrence 2026-10-10:** During learning-loop cleanup and its subsequent review, a recursive search across ignored logs and plans, whole-draft previews and combined file reads exceeded tool output limits. A growing inline helper then hit the enforced command-inspection limit before execution. Review persistence also rejected a pipe into the source CLI; the version-matched executable and direct stdin supplied allowed input without a raw draft on disk. Restrict discovery to the relevant files, display bounded changed spans, and use a reviewed file helper for large transformations. Complete patch captures and source hashes were checked before writes; truncated captures were not credited as complete evidence. Capture contract: `.goat-flow/skill-docs/skill-preamble.md` (search: `Exact count`).
 - **Recurrence 2026-10-19:** Qualifying a test change, an exact search for `retired Claude deny rule removed` found nothing in the installer's Claude migration block, suggesting the asserted message came from elsewhere. The block builds it as `${label} deny rule removed`, with `label` set to `retired Claude` at runtime; searching the fragment `deny rule removed` found the producer before any assertion changed. `src/cli/installer/claude-permissions.ts` (search: `deny rule removed`).
+- **Recurrence 2026-11-30 (untracked buckets):** An inventory of learning-loop citations built from `git ls-files` missed six bucket files split earlier that day and not yet committed, so a re-point reported 100 fixture citations left when 129 remained. `git ls-files --cached --others --exclude-standard` lists untracked files as well; `CLAUDE.md` (search: `gitignore-aware search tools`) already warns that index-aware searches omit local state.
+- **Recurrence 2026-12-05 (unsearched pack):** An analysis of outside pull-request reviews said no skill or playbook requires a regression test to fail on the pre-fix code. The skill-testing pack's verification table requires exactly that: `workflow/skills/playbooks/skill-quality-testing/deployment.md` (search: `Regression test works`). An earlier outside-ideas review had made the same miss, because its search skipped that pack and its wording ("revert the fix") missed the table's ("revert fix"). Two independent verifiers caught the repeat. Search the `skill-quality-testing/` pack with several phrasings before saying a testing rule is absent.
+- **Recurrence 2026-12-06 (single phrase):** A recommendation list said no test pinned the preamble's redaction-route order, because `first CLI whose version matches` had no hit under `test/`. `test/contract/skill-hardening-shared-3.test.ts` (search: `missing or mismatched CLIs as unavailable`) already pins the order and the mismatch rule through other clauses of the same sentence. Reading the owning suite before adding a test caught the false claim. Search each clause of a guarded sentence before saying no test covers it.
 
 ---
 
@@ -129,84 +123,6 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 
 ---
 
-## Lesson: Final verification gates need supported scopes and captured logs
-
-**Status:** active | **Created:** 2026-05-19
-**Severity:** CORRECTNESS
-**Decision changed:** Use repository-owned package scripts for supported gates; baseline bespoke checks and scope them to the claim they prove.
-**Trigger phase:** VERIFY
-**Incident count:** 35 | **Latest occurrence:** 2026-11-15
-
-**Prevention:** Run `npm run check:touched` for its supported format, lint, typecheck, Gruff and guidance scopes, then run Knip and owning tests separately. Capture each literal result and invoke mandatory gates alone so later diagnostics cannot replace their exit status. A predecessor may exempt one named RED fixture only when a blocked dependent owns it; retain the failure, run every other test and stop on any extra failure. Copy invocations from their owners: `package.json` (search: `test:fast`, `"format:check"`), `scripts/preflight-checks.sh` (search: `lint_targets[@]`) and `knip.json` (search: `ignoreDependencies`). Registration evidence: `test/unit/hook-registrar.test.ts` (search: `the reported duplicate Stop state must converge to one row`).
-
-**Recurrence 2026-11-15 (masked exit):** A shell batch ran `check:touched` before Git diagnostics; its final status was zero although Prettier failed. Run each mandatory gate alone or preserve its status before diagnostics. Evidence: `scripts/check-touched.mjs` (search: `process.exitCode = await main()`).
-
-**Recurrence 2026-10-17 (manifest gate):** Scaffold validation guessed a manifest-check script name and failed because that command does not exist. Reading the preflight owner and actual test paths led to the manifest and ownership suites; the combined manifest/candidate run reported 42 passes. Discover a gate before invoking it. `scripts/preflight-checks.sh` (search: `manifest_eval`) and `test/unit/manifest.test.ts` (search: `checkManifest (real repo)`).
-
-**What happened:** Several closeouts sent ignored tests or workflow `.mjs` files to TypeScript-only ESLint, and one ran `npm test` beside expensive checks and lost the failing block; a captured rerun passed (`# tests 881`, `# pass 881`, `# fail 0`).
-
-**Root cause:** Repo-supported verification scopes were mixed with improvised paths, and parallel final gates were treated as interchangeable with a clean final evidence run, so the first failure was ambiguous and had to be rerun.
-
-**Recurrence 2026-10-11 (decisions-guide transfer):** Noncanonical v1 JSON invalidated the RED; checks then found private imports, complexity, missing fixtures and a stale anchor. Review found a fixed Windows timeout and an omitted migration input. Validate failure causes and migration inputs; source typecheck excludes tests. Evidence: `test/integration/setup-install-decisions-readme.test.ts` (search: `inheritedTarget`), `src/cli/managed-setup-state.ts` (search: `normalizedLegacyBytes`) and `src/cli/decisions-readme-transfer.ts` (search: `readInheritedGuide`).
-
-**Recurrence 2026-10-11 (dependency readiness):** Dependency guards made `renderReadinessSummary` exceed the complexity limit although runtime tests passed. Extracting clauses into `listDependencyBlockers` restored the gate; the remaining loop advisory named an unchanged test. Read analyzer symbols before fixing. Owners: `src/cli/plans-check-summary.ts` (search: `listDependencyBlockers`) and `test/unit/plans-check.test.ts` (search: `reports the same cap-one transcript with omitted and explicit policy`).
-
-**Recurrence 2026-10-10:** Invoking the managed-hook generator with plain Node failed with `ERR_MODULE_NOT_FOUND` before checking the contract: its TypeScript imports require the repository loader. The package-owned command in `package.json` (search: `"check:managed-hook-contract"`) supplies `--import tsx`; that exact check reported `managed-hook contract current`. Read the script owner before improvising a verification invocation, and preserve the failed launch separately from the completed check.
-
-**Recurrences 2026-05-19 and 2026-08-08:** Commit-guidance helpers passed focused tests, but preflight reported `Knip: 2 unused exports/types`; making internal types private fixed it. Later, removing the history detector also removed the cited `CommitGuidanceStatus`, so audit failed on a stale anchor until the type was kept as the template-copy status. Run `goat-flow stats --check` before deleting cited symbols. `src/cli/prompt/commit-guidance.ts` (search: `type CommitGuidanceStatus`).
-**Recurrence 2026-05-19 (perf fixture):** A dashboard Markdown performance test used a newline-heavy 500KB fixture; focused runs passed, but preflight's concurrent fast suite exceeded the 100ms budget, and the fixture was changed to measure plain Markdown throughput.
-**Recurrences 2026-05-26 and 2026-06-14:** The same test, since removed with the 1.13.0 viewer (formerly `test/unit/dashboard-markdown.test.ts`), passed alone and in `npm test` but failed under `npm run test:coverage` with `expected <100ms, got 115ms` and later `159ms`; a 750ms ceiling stayed machine-sensitive, so the test compared the 500KB render with a same-process 100KB baseline.
-**Recurrence 2026-07-03:** Every 1.13.0 milestone passed its scoped gate, but `npm run publish:check` found three full-tree failures: `test/integration/dashboard-server.test.ts` still matched `alpinejs@3` after the asset was vendored at `/assets/alpine.js`; `appendQualityReportContract` shipped at complexity 21 because scoped ESLint checked only the diff; deleting `coming-soon` left its name in `.goat-flow/code-map.md`, `docs/dashboard.md`, `.goat-flow/architecture.md`, and seven backticked learning-loop references that tripped the round-trip fixture's preflight. Run publish-check last after deleting files, moving symbols, or swapping served assets.
-**Recurrences 2026-07-12 and 2026-08-09:** Two hook-contract batches aimed ESLint at ignored tests; `--no-ignore` failed outside the parser project, and one batch omitted Gruff's `analyse` subcommand. `test/contract/command-phrases.test.ts` (search: `agent mutation and external-write authority`), `test/unit/playbook-contract.test.ts` (search: `assertRegistrationCommandForEachPlaybook`).
-**Recurrence 2026-07-12:** A gate listed ignored unit and integration files in `npx eslint --max-warnings 0`; the corrected gate linted only changed `src/cli/audit/` files. `eslint.config.mjs` (search: `"test/**"`).
-**Recurrence 2026-07-13:** A context-report gate hit Prettier on three files, ESLint on out-of-project tests, and Knip on four internal exports. `test/unit/context-report.test.ts` (search: `static context report`).
-**Recurrence 2026-07-31:** Two audit batches caught ESLint complexity, a Node directory target, a probe without `PATH`, and stale terminal-environment smoke expectations; the fixes extracted a helper, targeted `*.test.ts` (91/91), reused `process.env`, and aligned the smoke contract (20/20). `src/cli/audit/check-factual-claims.ts`, `test/smoke/dashboard-endpoints.test.ts` (search: `GOAT_CLAUDE_REPORTING_SETTINGS`).
-**Recurrence 2026-08-07:** An EXIT-trap cleanup made the executor reject the `test:fast` wrapper before npm ran; retaining the printed `mktemp` log produced `1580` passes and `0` failures, and gate wrappers no longer bundle destructive cleanup.
-**Recurrence 2026-08-09:** A runtime-adapter check sent workflow `.mjs` to TypeScript-only ESLint; workflow modules use `node --check`, Prettier, targeted Gruff, runtime fixtures, and preflight instead. `workflow/hooks/hook-provider-adapters.mjs` (search: `Decodes bounded provider-neutral hook results`), `scripts/preflight-checks.sh` (search: `lint_targets[@]`).
-**Recurrence 2026-08-14:** The change ran `scripts/generate-managed-hook-desired-state.mjs` with plain Node, which could not resolve `registry.ts`'s `.js` import of the TypeScript manifest; the `check:managed-hook-contract` package script supplied `--import tsx`. `package.json` (search: `check:managed-hook-contract`), `src/cli/agents/registry.ts` (search: `loadManifest`), `scripts/generate-managed-hook-desired-state.mjs` (search: `managed-hook contract current`).
-**Recurrence 2026-08-14 (path integrity):** Full preflight rejected the slash-joined "workflow" and "job permissions" phrase in all three goat-security mirrors as a framework-local path, the generic skill-creator validator rejected the required `goat-flow-skill-version`, and backticking the slash phrase while recording the incident triggered `stale-ref`. `scripts/check-path-integrity.sh` (search: `framework-local`), `scripts/check-versions.mjs` (search: `goat-flow-skill-version`), `src/cli/facts/shared/reference-paths.ts` (search: `export function isFileRef`), `workflow/skills/goat-security/references/supply-chain-and-cicd.md` (search: `workflow and job permissions`).
-**Recurrence 2026-08-15:** Four PR-backed skill RED attempts spent their bounded implementation calls reproducing fixture seals with unavailable isolate hashing, over-limit segments, or cleanup displacing final-state verification; all four were excluded, and host preflight now seals fixtures. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command has more than 50 chained segments`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `rm -r without safe scoping`), `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `Each phase is one isolated evaluator run`).
-**Recurrence 2026-08-15 (owner comparison):** An exact-owner comparison repeated the over-50-segment failure and proved nothing; one bounded read per owner with immediate completion evidence replaced it. `AGENTS.md` (search: `Sub-agents: ONE objective`).
-**Recurrence 2026-08-15 (fifth call):** A fresh evaluator hit orchestration guards, then used the verification-only fifth call to finish reads, write four files, and run checks; the run was invalid despite its contained diff. Reserve the final call by behaviour, not number. `AGENTS.md` (search: `Fix verification`).
-**Recurrence 2026-08-27 (formatter scope):** `npx prettier --check` was given the then-shipped Bash installer beside supported paths and exited 2 with no parser for the shell file; use `npm run format:check` and keep shell proof in the shell gates.
-**Recurrence 2026-08-27 (Knip heap):** Ad-hoc `npx knip` reached Node's default heap and aborted with exit 134; the repository command `node --max-old-space-size=5120 node_modules/knip/bin/knip.js --no-progress --no-gitignore` exited zero. `scripts/preflight-checks.sh` (search: `The project graph exceeds`).
-**Recurrence 2026-08-27 (yielded handle):** Three commands in one orchestrated call, then `Promise.all`, discarded a live session identifier and terminal status from the long install matrix; the process was terminated by PID and rerun serially to `# tests 13`, `# pass 13`, `# fail 0`. `AGENTS.md` (search: `literal pass/fail line copied verbatim`).
-**Recurrence 2026-08-27 (plan command shape):** `plans check --strict` was given a milestone file and rejected it with `ENOTDIR`; it consumes the version directory while `plans time` consumes one file. `src/cli/help.ts` (search: `goat-flow plans check`), `src/cli/plans-export.ts` (search: `Cannot read plan directory`).
-**Recurrence 2026-08-27 (ignored lint):** `npx eslint test/integration/preflight-progress.test.ts` exited zero with an ignored-file diagnostic and was labelled PASS; `eslint.config.mjs` (search: `"test/**"`) keeps that path outside the lint scope, so cover ignored tests with typecheck, Prettier, and their runtime suite.
-**Recurrence 2026-08-28 (export capture):** A full plan export exited 0 but the tool truncated its 10,093 JSON lines; piping it into inline `node -e` was blocked as `Pipe to interpreter`, and a bounded `jq` selector exposed the required fields. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Known language runtimes may consume local data only when their program is explicit`), `src/cli/plans-export.ts` (search: `No output path is the safe preview mode`).
-**Recurrence 2026-08-28 (proof scope):** A line-budget command scanned every physical line in eight instruction files although the claim covered only ACT-local reminders, and exited 1 on a 1,677-character READ line measured before the edit; baseline bespoke proof before editing and scope it to the claim. `workflow/setup/reference/execution-loop.md` (search: `MUST read relevant files before changes`), `test/contract/command-phrases.test.ts` (search: `assertMilestoneReminder`).
-
-
-**Recurrence 2026-09-08 (comment contracts):** Rewording two private test helpers introduced `docs.missing-invariant-doc` advisories despite the scoped baseline having none. Reading the installed rule showed that it recognizes specific contract words. State the actual must-hold rule in plain English, preserve useful parameter and return context, then repeat the same scoped formatter and analyzer commands. The repaired check reported no findings across the three selected files. **Evidence:** OBSERVED; `test/contract/skill-hardening-security-1.test.ts` (search: `posturesInReadingOrder`, `tokensInReadingOrder`); `scripts/gruff-ts.sh` (search: `exec "$GRUFF_BIN" "$@"`).
-
-**Recurrence 2026-09-18 (ignored test lint):** Installer closeout again treated ESLint's ignored-file exit zero as proof, then `--no-ignore` failed because tests are outside the parser projects. Read the supported target set before issuing a check; keep the ignored result and parser failure visible, and use Prettier plus runtime tests for this test source. Owners: `eslint.config.mjs` (search: `"test/**"`), `scripts/preflight-checks.sh` (search: `lint_targets=(`), and `test/integration/hook-sync-recovery.test.ts` (search: `recovers a full v1.16.0 installation`).
-
-**Recurrence 2026-09-18 (policy selector):** The broad installer suite failed two archived-package migrations because its helper replayed the first PreToolUse row as the general guard. The migrated first row belonged to Git policy, which correctly allowed the destructive-shell payload. An isolated candidate selecting `deny-dangerous.sh` passed both failures without changing the payload or expected deny result. Bind policy proof to its owned script, preserve user-reviewed row order, and run the packaged cases after registration changes. Owners: `test/integration/packaged-hook-install.test.ts` (search: `readInstalledCodexDenyHandler`) and `src/cli/server/hook-registrar.ts` (search: `prepareGitProtection`). The candidate remained unapplied at the scope gate.
-
-**Recurrence 2026-09-18 (comments pass):** Comment edits exposed verification mistakes that changed the next gate decision.
-
-- A staged-only selected file gained an unstaged edit, and the snapshot check treated its working-copy status change as outside drift.
-  Record each write before admitting that status change; keep HEAD, staged columns, path membership and outside bytes fixed.
-  A nonzero tool exit did not throw automatically, so dependent writes also need an explicit exit-code gate.
-- Gruff reported two new documentation findings after rewording helpers. Read the installed rule and state the actual throws or writes contract.
-  Owners: `workflow/hooks/hook-policy-state.cjs` (search: `requireIdentity`) and
-  `test/unit/hooks-runtime-evidence.test.ts` (search: `Fixture side effects: writes managed files`).
-- Shortened shell comments removed cited search phrases, and the learning-loop check reported stale references.
-  Restore cited phrases before rerunning the check; passing runtime tests cannot validate evidence links.
-  Owner: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `chain-count cap at nested depths`, `SAFE BY DEFAULT`).
-- The layout scan checked block comments but missed dense paragraphs formed by adjacent line comments.
-  Check both forms before claiming full layout coverage; `src/cli/cli-parser.ts` (search: `Trusted audit needs full runtime deny proof`).
-
-**Evidence:** OBSERVED. Write-accounting owner: `AGENTS.md` (search: `record the write allowlist`, `literal pass/fail line copied verbatim`).
-
-
-**Recurrence 2026-10-18 (notes gate):** A bespoke check rejected valid progress text containing "earlier". Check facts and unchanged history, using literal source anchors. Owner: `.goat-flow/skill-docs/skill-preamble.md` (search: `not an adjacent one`).
-
-
-**Recurrence 2026-10-18 (CLI repair baseline):** Fresh CLI receipts made all four repair cases refuse a fixture-deleted skill. Authorize only that skill with `--force-path`, preserve the refusal and rerun. Evidence: `test/integration/setup-install-agent-matrix.test.ts` (search: `The CLI baseline records this removal`).
-
----
-
 ## Lesson: Calling text a duplicate is a claim that its rule survives elsewhere
 
 **Status:** active | **Created:** 2026-09-08
@@ -214,6 +130,7 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 **Decision changed:** Before cutting a sentence as redundant, name the exact surviving location, confirm every reader who needed the rule loads that location first, and add or re-point a contract assertion there before the cut.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-09-18
 
 **Prevention:** Treat "already said elsewhere" as an evidence claim with three parts: where, reachable by whom, asserted how. Before cutting the old wording, search inbound semantic anchors as well as contract assertions; preserve a cited phrase or explicitly migrate its consumers. A cut that cannot fill all three is not a cut. Measure the token delta per pair first; pipe-joined lists are nearly free under a whitespace cap, prose is not, and the cheapest-looking cut is often a single-owner rule.
 
@@ -241,3 +158,16 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 **Root cause:** The request was written from the measured incident and the file names that mention the bootstrap, without reading the generator that owns those bytes. The accepted decisions that constrain it were found only while editing.
 
 **Recurrence 2026-11-15:** Replacing inline hook source left Base64 Windows fields on the old bootstrap; Gruff exposed 12 stale previews. Refresh encoded fields from the managed desired-state contract, then check every encoded mirror. `src/cli/server/agent-hook-command.ts` (search: `windowsPowerShellHookCommand`), `workflow/hooks/agent-config/managed-hook-desired-state.json` (search: `commandWindows`).
+
+---
+
+## Lesson: A scan hit is a lead until its matched line is read
+
+**Status:** active | **Created:** 2026-11-30 | **Evidence:** OBSERVED
+**Severity:** CORRECTNESS
+**Decision changed:** Before reporting a scan hit as a defect, read the matched line and confirm it has the shape the scan was written to find.
+**Trigger phase:** VERIFY
+
+**Prevention:** Print each hit with enough surrounding text to show what matched, and check it against the defect the scan targets before it reaches a report. When a pattern matches by file name, anchor it to a path boundary, so a `docs/` file cannot pass for a bucket with the same name.
+
+**What happened:** A scan for learning-loop citations of their own bucket matched any path ending in the bucket's file name. Its only hit that predated the change under review was reported to the user as a dangling self-citation in `footguns/skill-authoring.md`, and the user approved a fix. Reading the line showed a citation of a different file, `docs/skill-authoring.md` (search: `Decide First`), whose heading still exists.

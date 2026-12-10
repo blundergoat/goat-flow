@@ -1,6 +1,6 @@
 ---
 category: policy-runtime-probes
-last_reviewed: 2026-10-29
+last_reviewed: 2026-12-10
 ---
 
 ## Lesson: Policy feature changes must include the frozen expectation owner
@@ -15,6 +15,8 @@ last_reviewed: 2026-10-29
 **What happened:** The native PowerShell plan included source, unit and child-process tests but omitted the frozen corpus. Focused tests passed while the full self-tests still required denial of the harmless PowerShell request. The implementation paused for a four-file amendment. Only the two candidate expectations and their explicit exception changed; the original locale observations and other cases stayed intact.
 
 **Evidence:** `src/hooks/policy-corpus.mts` (`loadPolicyCorpus`, `policyRowMismatch`); `scripts/check-hook-parity.mjs` (`validateCorpora`, `isApprovedException`); `workflow/hooks/deny-dangerous/corpus.json` and `test/fixtures/hooks-bash/policy-reference.json` (search: `selftest-deny-dangerous-05c6ef8113f35b5d-1`, `native-powershell`).
+
+**Recurrence 2026-12-06:** Searching for the old backtick denial text missed four cases because the shipped corpus stores stderr as Base64. The focused tests accepted the new wording, but the full self-test reported `stderr differs` for all four rows. Decode `expected.stderrBase64` when checking which rows pin a reply. The current parity check reads the shipped corpus and its installed mirror. The frozen Bash reference preserves the original wording. See `src/hooks/policy-corpus.mts` (`policyRowMismatch`), `scripts/check-hook-parity.mjs` (`loadCorpus`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `selftest-deny-dangerous-5c0b2e1fe9264ab7-1`).
 
 ## Lesson: Standalone hook probes need the generated dependency graph
 
@@ -32,14 +34,19 @@ last_reviewed: 2026-10-29
 ## Lesson: Finish runtime edits before running broad verification
 
 **Status:** active | **Created:** 2026-10-29
-**Decision changed:** Keep the generated runtime stable for the full duration of integration, touched-file and preflight checks.
+**Decision changed:** Keep installable source and generated runtime stable for the full duration of integration, touched-file and preflight checks.
 **Trigger phase:** VERIFY
+**Incident count:** 3 | **Latest occurrence:** 2026-12-10
 
-**Prevention:** Finish source edits, generate both runtime trees and check their hashes before starting broad checks. If a required correction changes source or runtime during a run, retain its output as invalidated evidence and rerun on stable final bytes.
+**Prevention:** Finish edits to installable source, including Markdown, before starting broad checks. For runtime changes, generate both runtime trees and check their hashes. If source or runtime changes during a run, preserve its output and rerun on stable final bytes.
 
 **What happened:** During the native-policy repair, broad checks were still running when the PowerShell helpers were simplified. Typecheck observed stale generated output, and hook-sync integration observed files changing during admission. Those runs could not verify the final implementation. The separate complexity failures were real and required source refactoring; they were not dismissed as concurrency noise.
 
 **Evidence:** `scripts/generate-hook-runtime.mjs` (`writeOrCheckRuntimeFiles`); `src/cli/server/hook-operation.ts` (search: `Hook files or choices changed during admission`); `test/integration/hook-sync-recovery.test.ts` (search: `migrates only the`).
+
+**Recurrence 2026-11-29:** A built-in playbook edit overlapped preflight. The fresh-install fixture reported changed inputs after admission, then passed on stable files. Evidence in `test/integration/managed-install-status.test.ts` (search: `renders confirmed and orphan evidence`) and `src/cli/install-command.ts` (search: `Managed install inputs changed after claim admission`).
+
+**Recurrence 2026-12-10:** A Windows installer helper moved and a comment changed after the native proof had run, so the recorded installer hash no longer matched the file. Every native case reran on the final bytes, about nine more minutes. Evidence in `scripts/install-browser-tools.ps1` (search: `function Write-Wrapper`).
 
 ## Lesson: Unicode policy probes need valid request encoding
 

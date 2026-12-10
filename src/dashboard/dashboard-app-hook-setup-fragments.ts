@@ -69,6 +69,7 @@ function dashboardHookRequestFailureMessage(error: unknown): string {
  *
  * @param shouldPreserveError - true after a partial write; false lets a deliberate refresh clear the previous error
  * @returns nothing; stale replies are ignored and a failed read leaves an error in the Hooks panel
+ * @throws never; a failed read is shown in the Hooks banner
  */
 async function dashboardLoadHookStates(
   ctx: DashboardAppContext,
@@ -297,6 +298,7 @@ function dashboardHookActionSuccessMessage(action: HookUserAction): string {
  *
  * @param review - matching server review; absent means no permission to discard differing local bytes
  * @returns nothing; a refusal stays visible and partial writes trigger a read of current rows
+ * @throws never; a failed or incomplete hook change is shown in the Hooks banner
  */
 async function dashboardRunHookAction(
   ctx: DashboardAppContext,
@@ -329,7 +331,7 @@ async function dashboardRunHookAction(
       },
     );
     const payload = readRecord(await response.json(), "Hook action response");
-    // For example, a user can leave Hooks and return while the original Sync request is still in flight.
+    // A user can leave Hooks and return while the original Sync request is in flight; that stale response then changes nothing.
     if (!isCurrent()) return;
     const error = readErrorMessage(payload);
     // Refusal details describe the available recovery; no failed request earns a success toast.
@@ -400,8 +402,9 @@ async function dashboardToggleHookState(
  * Load agent choices and plan state, and expose project browsing actions to the dashboard.
  * Requests recover through configured runner defaults or panel errors so failed discovery does not prevent navigation.
  *
- * @param supportedAgents - agents the server can launch, used to scope installed-agent detection
- * @returns the fragment object of agent/plans/hooks loader methods merged into the Alpine app
+ * @param supportedAgents - declared runner metadata; installed-agent detection reads the merged app's live list instead
+ * @returns agent-detection, project-browser and plan loader methods merged into the Alpine app
+ * @throws never; its loadTasks and setActiveTaskPlan methods show request errors in the plan panel
  */
 function dashboardAgentPlanHookLoadersFragment(
   supportedAgents: SupportedAgent[],
@@ -489,6 +492,7 @@ function dashboardAgentPlanHookLoadersFragment(
      *
      * @param planName - optional plan to load; absent means use the currently selected plan
      * @returns nothing; endpoint errors recover into the plan banner and stale responses are ignored
+     * @throws never; a failed request is shown in the plan panel
      */
     async loadTasks(planName?: string) {
       this.tasksLoading = true;
@@ -543,6 +547,7 @@ function dashboardAgentPlanHookLoadersFragment(
      *
      * @param planName - plan to activate; empty means no save is attempted
      * @returns nothing; endpoint errors recover into the plan banner and leave the prior selection intact
+     * @throws never; a failed save is shown in the plan panel and a toast
      */
     async setActiveTaskPlan(planName: string) {
       // Empty names or an active save should not start another plan activation.
@@ -811,12 +816,29 @@ function dashboardHookSetupActionsFragment(
      * Use under each row to show the exact broken link and operator-controlled repair.
      *
      * @param hook - hook row to inspect; empty agent state returns no repair rows
-     * @returns ineffective supported rows; unsupported reasons use their separate disclosure
+     * @returns ineffective supported rows; unsupported reasons and earlier-build proof use their own disclosures
      */
     ineffectiveHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
       return this.hookAgents(hook).filter(
         ([, state]: [RunnerId, HookAgentState]) =>
-          state.supported && state.effectiveState.status !== "effective",
+          state.supported &&
+          state.effectiveState.status !== "effective" &&
+          // Proof from an earlier build has nothing to repair, so it is listed apart from the repair rows.
+          state.effectiveState.status !== "provider-capture-earlier-build",
+      );
+    },
+
+    /**
+     * List agent surfaces whose delivery was proven by live capture before the hook files last changed.
+     * Use under each row to say where and when that proof was recorded.
+     *
+     * @param hook - hook row to inspect; empty agent state returns no rows
+     * @returns earlier-build rows, each carrying the hosts, agent version and capture date in its summary
+     */
+    earlierBuildHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
+      return this.hookAgents(hook).filter(
+        ([, state]: [RunnerId, HookAgentState]) =>
+          state.effectiveState.status === "provider-capture-earlier-build",
       );
     },
   };
@@ -882,7 +904,21 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
     },
 
     /**
-     * Count enabled hooks with at least one non-green agent surface.
+     * Count agent surfaces resting on earlier-build proof across all hooks.
+     * Use for the Hooks overview so a low effective count is read beside the surfaces that were proven before the last hook change.
+     *
+     * @returns earlier-build surface count; zero when every proven surface is current or nothing was proven
+     */
+    hooksEarlierBuildSurfaceCount(): number {
+      return this.hooksState.reduce(
+        (total: number, hook: HookState) =>
+          total + Number(this.earlierBuildHookAgents(hook).length),
+        0,
+      );
+    },
+
+    /**
+     * Count enabled hooks with at least one warning or danger agent surface.
      * Use for the Hooks summary and Ineffective filter badge.
      *
      * @returns enabled hooks with warning or danger surfaces; zero also covers no loaded or enabled hooks
@@ -1000,12 +1036,16 @@ function dashboardHookFilterActionsFragment(): DashboardAppFragment {
      * Use so only complete evidence renders green while warnings and danger stay visible.
      *
      * @param state - hook state for one agent; disabled states render muted
-     * @returns CSS class for the hook status pill
+     * @returns CSS class for the hook status pill; earlier-build proof has its own class so it reads as neither disabled nor a warning
      */
     hookAgentStatusClass(state: HookAgentState): string {
       // Complete provider, install, trust, delivery, and scenario evidence is green.
       if (state.effectiveState.severity === "success") {
         return "gf-hook-status-ok";
+      }
+      // Delivery proven on an earlier build shares the neutral severity with disabled, so it is told apart by status.
+      if (state.effectiveState.status === "provider-capture-earlier-build") {
+        return "gf-hook-status-earlier";
       }
       // Disabled coverage is a neutral user choice.
       if (state.effectiveState.severity === "neutral") {

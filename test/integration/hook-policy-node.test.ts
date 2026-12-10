@@ -1,4 +1,9 @@
-/** Real candidate entrypoints decide policy, scan edits and honor saved launcher choices without a shell fallback. */
+/**
+ * Real candidate entrypoints decide policy, scan edits and honour saved launcher choices without a shell fallback.
+ *
+ * They cover what a provider sees when it runs an installed hook: its decision, saved opt-outs, and refusals of invalid input.
+ * Run it after changing a policy hook entrypoint or the launcher in front of it.
+ */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -44,7 +49,10 @@ function assertNoSpawnDenials(environment: NodeJS.ProcessEnv): void {
   );
 }
 
-/** Run one candidate entrypoint directly, as the launcher does, with `--root` first. */
+/**
+ * Run one candidate entrypoint directly, as the launcher does, with `--root` first.
+ * It spawns Node on the entrypoint.
+ */
 function runEntrypoint(
   testContext: TestContext,
   policy: string,
@@ -208,6 +216,7 @@ test("candidate launcher scans the selected project on a repeated post-turn Stop
 });
 
 // Use the real process boundary to catch permissive decoding or byte-limit regressions.
+// It spawns the candidate entrypoint directly with each invalid payload.
 test("post-turn-safety candidate rejects invalid Stop fields and bytes without a shell fallback", (testContext) => {
   const { root, hooks, environment } = candidateFixture(testContext);
   const entrypoint = selectedHookPath(
@@ -479,7 +488,10 @@ for (const policyIdentifier of ["deny-dangerous", "deny-git-mutations"]) {
   });
 }
 
-/** Delay a provider payload until the child has started waiting on its pipe. */
+/**
+ * Send a provider payload 400 ms after the child starts, so the hook has to wait on an open stdin pipe.
+ * It spawns the policy hook, and for an incomplete install it first removes the policy evaluator from the copied hooks.
+ */
 async function delayedPolicyInput(
   context: TestContext,
   policy: string,

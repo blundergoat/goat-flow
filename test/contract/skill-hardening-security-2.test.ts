@@ -153,6 +153,13 @@ describe("skill hardening contracts: security (2/2)", () => {
   });
 
   it("uses non-executing Git inspection and phase-aware persistence recovery", () => {
+    // The common-threats reference, the public skills guide and the dashboard preset must state these two Git rules alike.
+    // Backticks are optional because the preset states the same rules as plain text.
+    const cleanGitEnvironment =
+      /env -i GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 \/usr\/bin\/git.*The cleared environment omits `?HOME`? and `?XDG_CONFIG_HOME`?/u;
+    const validatedCommonDirectory =
+      /independently resolved trusted absolute common directory through validated `?commondir`? metadata.*Recheck the gitfile, `?commondir`?, and resolved directory identities before and after each Git read.*Withhold output on any mismatch and mark the affected evidence `?UNVERIFIED`?/u;
+
     assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
       assert.match(
         readMarkdownSection(skillPath, "Step 0 - Intake"),
@@ -200,10 +207,10 @@ describe("skill hardening contracts: security (2/2)", () => {
             /GIT_NO_LAZY_FETCH=1.*GIT_OPTIONAL_LOCKS=0.*git/iu,
             /trusted absolute Git binary.*clean, allowlisted environment.*clear every inherited `GIT_\*`/iu,
             /GIT_DIR.*GIT_WORK_TREE.*GIT_COMMON_DIR.*GIT_INDEX_FILE.*GIT_OBJECT_DIRECTORY.*GIT_ALTERNATE_OBJECT_DIRECTORIES.*GIT_EXEC_PATH.*GIT_CONFIG_/u,
-            /GIT_CONFIG_NOSYSTEM=1.*GIT_CONFIG_GLOBAL=\/dev\/null/u,
+            cleanGitEnvironment,
             /before invoking Git.*non-Git.*repository config.*includes.*alternates/iu,
             /before invoking Git.*non-Git no-follow.*gitfile.*commondir.*resolved common directory.*bind.*--git-dir.*--work-tree/iu,
-            /set `GIT_COMMON_DIR`.*independently resolved trusted absolute common directory/iu,
+            validatedCommonDirectory,
             /Record the snapshot identity each Git read used.*object IDs, index entries, worktree hashes.*bind evidence to it.*does not exclude concurrent mutation.*re-read and re-bind on observed drift.*never present a status check as containment/isu,
             /Resolved Git and common directories require validated repository config, includes, and alternates; otherwise evidence is `UNVERIFIED` and Git MUST NOT run\./u,
             /allowlisted non-executing plumbing/iu,
@@ -247,12 +254,14 @@ describe("skill hardening contracts: security (2/2)", () => {
         /target-controlled invocation.*never erases an independently supported finding/isu,
         /Quick Scan.*read.*`references\/common-threats\.md`.*`references\/supply-chain-and-cicd\.md`.*`references\/identity-and-data\.md`.*identity.*authentication.*authorization.*sessions.*secrets.*data.*`references\/file-upload-and-paths\.md`.*uploads.*paths.*archives.*applicable reference.*unavailable.*`not-assessed`.*coverage-degraded.*MUST NOT recommend clearance/isu,
         /trusted absolute Git binary.*clean, allowlisted environment.*inherited `GIT_\*`/iu,
+        cleanGitEnvironment,
         /worktree-sensitive Git diff\/status.*filters.*neutralized.*worktree bytes.*non-Git read-only/iu,
         /no-follow.*before every worktree content read.*symlink.*link text.*escape.*`UNVERIFIED`/iu,
         /supported environment is an explicitly trusted checkout with trusted tools.*no-follow classification places it beneath the validated root.*bounded raw bytes.*not race-safe.*hostile-checkout containment and exclusion of concurrent untrusted mutation are unsupported.*`unsupported: <capability>`.*`UNVERIFIED`.*coverage-degraded.*withholds clearance.*never emulates containment with a status check or an `lstat`-then-read sequence/isu,
         /before invoking Git.*non-Git.*repository config.*includes.*alternates/iu,
         /before invoking Git.*non-Git no-follow.*gitfile.*commondir.*resolved common directory.*bind.*Git-dir.*work-tree/iu,
-        /GIT_COMMON_DIR.*independently resolved trusted absolute common directory.*snapshot identity each Git read used.*object IDs, index entries, worktree hashes.*re-read and re-bind on observed drift.*status check is not containment/isu,
+        validatedCommonDirectory,
+        /snapshot identity each Git read used.*object IDs, index entries, worktree hashes.*re-read and re-bind on observed drift.*status check is not containment/isu,
         /fixed allowlisted argv.*repo-controlled refs or options.*literal pathspec.*`--` before every untrusted path/iu,
         /Git stdin.*repo-controlled data.*batch.*`-Z`.*full-format OIDs.*untrusted revision\/object expressions.*bounded output\/runtime.*response-to-object identity/iu,
         /every Git command emitting repo-controlled names\/paths.*NUL-delimited output.*byte-safe schema parsing.*record-to-object verification/iu,
@@ -274,12 +283,14 @@ describe("skill hardening contracts: security (2/2)", () => {
         /target-controlled invocation.*never erases an independently supported finding/isu,
         /Quick Scan.*read.*common-threats\.md.*supply-chain-and-cicd\.md.*identity-and-data\.md.*identity.*authentication.*authorization.*sessions.*secrets.*data.*file-upload-and-paths\.md.*uploads.*paths.*archives.*applicable reference.*unavailable.*not-assessed.*coverage-degraded.*must not recommend clearance/isu,
         /trusted absolute Git binary.*clean, allowlisted environment.*inherited GIT_\*/iu,
+        cleanGitEnvironment,
         /worktree-sensitive Git diff\/status.*filters.*neutralized.*worktree bytes.*non-Git read-only/iu,
         /no-follow.*before every worktree content read.*symlink.*link text.*escape.*UNVERIFIED/iu,
         /no-follow classification places it beneath the validated root.*bounded raw bytes.*not race-safe.*hostile-checkout containment and exclusion of concurrent untrusted mutation are unsupported.*unsupported: capability.*UNVERIFIED.*coverage-degraded.*withholds clearance.*never emulate containment with a status check or an lstat-then-read sequence/isu,
         /before invoking Git.*non-Git.*repository config.*includes.*alternates/iu,
         /before invoking Git.*non-Git no-follow.*gitfile.*commondir.*resolved common directory.*bind.*git-dir.*work-tree/iu,
-        /GIT_COMMON_DIR.*independently resolved trusted absolute common directory.*snapshot identity each Git read used.*object IDs, index entries, worktree hashes.*re-read and re-bind on observed drift.*status check is not containment/isu,
+        validatedCommonDirectory,
+        /snapshot identity each Git read used.*object IDs, index entries, worktree hashes.*re-read and re-bind on observed drift.*status check is not containment/isu,
         /fixed allowlisted argv.*repo-controlled refs or options.*literal pathspec.*-- before every untrusted path/iu,
         /Git stdin.*repo-controlled data.*batch.*-Z.*full-format OIDs.*untrusted revision\/object expressions.*bounded output\/runtime.*response-to-object identity/iu,
         /every Git command emitting repo-controlled names\/paths.*NUL-delimited output.*byte-safe schema parsing.*record-to-object verification/iu,

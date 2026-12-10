@@ -5,25 +5,20 @@
  * provider adaptation. Legacy rendering remains covered while registration is gated by
  * separate live-provider evidence.
  */
-import { copyHookTree, selectedHookPath } from "../helpers/hook-entrypoint.js";
 import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
-  openSync,
   readFileSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
@@ -35,62 +30,16 @@ import {
   readMigratedGruffResult,
   runHook,
   runMigratedHook,
+  runProviderLauncher,
   sampleGruffEditPayload,
+  writeAnalysablePackage,
   writeContractGruffBinary,
+  writeOwnerGruffConfig,
 } from "./gruff-code-quality-smoke.helpers.js";
 import { withCommandShim } from "./post-turn-safety-hook.helpers.js";
 
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
 after(cleanupHookTestDirs);
-
-/**
- * Spawns the real provider launcher with finite input and private output captures.
- * Writes and removes temporary files around the Node and Bash child processes.
- *
- * @param payload - exact provider JSON, including intentionally malformed fixture shapes
- * @param responseMode - provider adaptation contract passed to the launcher
- * @returns unchanged process metadata plus captured provider feedback
- */
-function runProviderLauncher(payload: string, responseMode: string) {
-  const captureDirectory = mkdtempSync(join(tmpdir(), "goat-gruff-launcher-"));
-  copyHookTree(join(captureDirectory, "workflow/hooks"));
-  copyHookTree(join(captureDirectory, ".goat-flow/hooks"), "installed");
-  const selectedRunner = selectedHookPath(
-    join(captureDirectory, "workflow/hooks/run-with-bash.mjs"),
-  );
-  const selectedScript = selectedHookPath(
-    join(captureDirectory, "workflow/hooks/gruff-code-quality.sh"),
-  );
-  const payloadPath = join(captureDirectory, "stdin");
-  const stdoutPath = join(captureDirectory, "stdout");
-  const stderrPath = join(captureDirectory, "stderr");
-  const descriptors: number[] = [];
-  try {
-    writeFileSync(payloadPath, payload, { flag: "wx", mode: 0o600 });
-    // Nested Bash readers need EOF; Node-owned input pipes can leave them waiting.
-    descriptors.push(openSync(payloadPath, "r"));
-    for (const path of [stdoutPath, stderrPath]) {
-      descriptors.push(openSync(path, "wx", 0o600));
-    }
-    const result = spawnSync(
-      process.execPath,
-      [selectedRunner, selectedScript, responseMode],
-      {
-        cwd: captureDirectory,
-        encoding: "utf8",
-        stdio: descriptors,
-      },
-    );
-    return {
-      ...result,
-      stdout: readFileSync(stdoutPath, "utf8"),
-      stderr: readFileSync(stderrPath, "utf8"),
-    };
-  } finally {
-    for (const descriptor of descriptors) closeSync(descriptor);
-    rmSync(captureDirectory, { recursive: true, force: true });
-  }
-}
 
 describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   it("routes naming guidance to the naming and placement owner", () => {
@@ -628,14 +577,12 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     );
   });
 
-  it("reports deletion-only scope as not applicable", () => {
-    // Filesystem side effect: commits then deletes the user's file before hook execution.
-    const deletionProjectRoot = makeEditedGruffContractProject(
-      CLEAN_GRUFF_CONTRACT_ENVELOPE,
-    );
-    initGit(deletionProjectRoot);
-    git(deletionProjectRoot, ["add", ".gruff-ts.yaml", "src/sample.ts"]);
-    git(deletionProjectRoot, [
+  /** A real HEAD distinguishes a restored file from staged content in a new repository. */
+  function committedProject() {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    initGit(root);
+    git(root, ["add", ".gruff-ts.yaml", "src/sample.ts"]);
+    git(root, [
       "-c",
       "user.email=t@test",
       "-c",
@@ -645,58 +592,83 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
       "baseline",
       "--quiet",
     ]);
-    rmSync(join(deletionProjectRoot, "src", "sample.ts"));
-    const deletionResult = readMigratedGruffResult(
+    return root;
+  }
+
+  /** Named Git edits omit provider ranges and must finish without claiming an analyzer exchange. */
+  function assertQuietScope(root: string, payload: unknown) {
+    const reply = readMigratedGruffResult(
+      runMigratedHook(root, payload, "/usr/bin:/bin"),
+    );
+    assert.equal(reply.outcome, "pass");
+    assert.equal(reply.reasonCode, "completed-clean");
+    assert.deepEqual(reply.findings, []);
+    assert.deepEqual(reply.coverage, {
+      status: "complete",
+      attemptedUnits: 1,
+      completedUnits: 1,
+      skippedUnits: 0,
+    });
+    assert.equal(existsSync(join(root, "gruff-hook-args.log")), false);
+    assert.equal(existsSync(join(root, ".goat-flow/logs/events")), false);
+  }
+
+  it("completes a Git-only edit that restores the committed bytes", () => {
+    const root = committedProject();
+    rmSync(join(root, ".gruff-ts.yaml"));
+    const file = join(root, "src/sample.ts");
+    const original = readFileSync(file);
+    writeFileSync(file, "replaced\n");
+    writeFileSync(file, original);
+    assertQuietScope(root, {
+      tool_name: "Edit",
+      session_id: "restored",
+      tool_input: { file_path: "src/sample.ts" },
+    });
+  });
+
+  it("keeps an empty named diff incomplete before the first commit", () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    initGit(root);
+    git(root, ["add", "src/sample.ts"]);
+    const reply = readMigratedGruffResult(
       runMigratedHook(
-        deletionProjectRoot,
-        {
-          tool_name: "apply_patch",
-          tool_input: {
-            patch:
-              "*** Begin Patch\n*** Delete File: src/sample.ts\n*** End Patch",
-          },
-        },
+        root,
+        { tool_name: "Edit", tool_input: { file_path: "src/sample.ts" } },
         "/usr/bin:/bin",
       ),
     );
-    assert.equal(deletionResult.outcome, "advisory");
+    assert.equal(reply.outcome, "incomplete");
     assert.equal(
-      (deletionResult.findings as Array<{ code: string }>)[0]?.code,
-      "analysis-not-applicable",
+      (reply.findings as { code: string }[])[0]?.code,
+      "git-scope-unavailable",
     );
   });
 
-  // Fixture purpose: proves a rename without source changes is inapplicable for users.
-  // Side effects: creates a project, commits and renames a file, then runs the hook.
-  it("classifies rename-only Git changes as not applicable", () => {
-    const renameProjectRoot = makeEditedGruffContractProject(
-      CLEAN_GRUFF_CONTRACT_ENVELOPE,
-    );
-    initGit(renameProjectRoot);
-    git(renameProjectRoot, ["add", ".gruff-ts.yaml", "src/sample.ts"]);
-    git(renameProjectRoot, [
-      "-c",
-      "user.email=t@test",
-      "-c",
-      "user.name=Test",
-      "commit",
-      "-m",
-      "baseline",
-      "--quiet",
-    ]);
-    git(renameProjectRoot, ["mv", "src/sample.ts", "src/renamed.ts"]);
-    const renameResult = readMigratedGruffResult(
-      runMigratedHook(
-        renameProjectRoot,
-        { tool_name: "Edit", tool_input: { file_path: "src/renamed.ts" } },
-        "/usr/bin:/bin",
-      ),
-    );
-    assert.equal(renameResult.outcome, "advisory");
-    assert.equal(
-      (renameResult.findings as Array<{ code: string }>)[0]?.code,
-      "analysis-not-applicable",
-    );
+  it("completes deletion-only scope without running the analyzer", () => {
+    const deletionProjectRoot = committedProject();
+    rmSync(join(deletionProjectRoot, ".gruff-ts.yaml"));
+    rmSync(join(deletionProjectRoot, "src", "sample.ts"));
+    assertQuietScope(deletionProjectRoot, {
+      tool_name: "apply_patch",
+      session_id: "deleted",
+      tool_input: {
+        patch: "*** Begin Patch\n*** Delete File: src/sample.ts\n*** End Patch",
+      },
+    });
+  });
+
+  it("completes a rename without source changes", () => {
+    const root = committedProject();
+    // Force Git's quoted display form, even on hosts configured to print Unicode paths directly.
+    git(root, ["config", "core.quotePath", "true"]);
+    const destination = "src/résumé.ts";
+    git(root, ["mv", "src/sample.ts", destination]);
+    assertQuietScope(root, {
+      tool_name: "Edit",
+      session_id: "renamed",
+      tool_input: { file_path: destination },
+    });
   });
 
   // Fixture covers binary scope; writes binary user content and runs Git and hook processes.
@@ -731,6 +703,39 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     assert.equal(
       (binaryResult.findings as Array<{ code: string }>)[0]?.code,
       "analysis-not-applicable",
+    );
+  });
+
+  it("prunes only expired Gruff health markers on a new verified exchange", () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    /**
+     * Run the migrated hook for one session's edit with a minimal PATH.
+     * @param session - session ID, so each call can leave its own health marker
+     * @returns the decoded hook result for that edit
+     */
+    const verify = (session: string) =>
+      readMigratedGruffResult(
+        runMigratedHook(root, sampleGruffEditPayload(session), "/usr/bin:/bin"),
+      );
+    assert.equal(verify("old").outcome, "pass");
+    const events = join(root, ".goat-flow/logs/events");
+    const oldMarker = readdirSync(events).find((name) =>
+      name.startsWith(".gruff-hook-health."),
+    );
+    assert.ok(oldMarker);
+    const stale = new Date(Date.now() - 8 * 86_400_000);
+    const unrelated = join(events, "event-history.jsonl");
+    writeFileSync(unrelated, "event history");
+    utimesSync(unrelated, stale, stale);
+    utimesSync(join(events, oldMarker), stale, stale);
+    assert.equal(verify("today").outcome, "pass");
+    assert.equal(existsSync(join(events, oldMarker)), false);
+    assert.equal(readFileSync(unrelated, "utf8"), "event history");
+    assert.equal(
+      readdirSync(events).filter((name) =>
+        name.startsWith(".gruff-hook-health."),
+      ).length,
+      1,
     );
   });
 
@@ -909,37 +914,6 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     );
   });
 });
-
-/**
- * Writes one analysable package: a Gruff config, a clean contract analyzer and one source file.
- * It creates files under the given directory only.
- *
- * @param packageRoot - package directory to create; its analyzer logs argv beside the config
- */
-function writeAnalysablePackage(packageRoot: string): void {
-  writeContractGruffBinary(packageRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE);
-  writeFileSync(join(packageRoot, ".gruff-ts.yaml"), "rules: {}\n");
-  mkdirSync(join(packageRoot, "src"), { recursive: true });
-  writeFileSync(join(packageRoot, "src", "sample.ts"), "a\nb\nc\n");
-}
-
-/**
- * Saves a nested install's Gruff settings the way a consumer's `.goat-flow/config.yaml` holds them.
- * It writes one config file under the given install root.
- *
- * @param installRoot - nested project that owns the edited files
- * @param gruffSettings - YAML lines nested under `hooks.gruff-code-quality`
- */
-function writeOwnerGruffConfig(
-  installRoot: string,
-  gruffSettings: string[],
-): void {
-  mkdirSync(join(installRoot, ".goat-flow"), { recursive: true });
-  writeFileSync(
-    join(installRoot, ".goat-flow", "config.yaml"),
-    ["hooks:", "  gruff-code-quality:", ...gruffSettings, ""].join("\n"),
-  );
-}
 
 describe("gruff-code-quality hook resolves ownership from the edited file", () => {
   // Writes a nested install that enables Gruff without an analyzer config; it must report the config missing, not borrow the parent's.

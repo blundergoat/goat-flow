@@ -147,8 +147,11 @@ function scanResult(
   };
 }
 
-/** Write one Node fixture for the selected launcher; reference Bash only forwards to it.
- * Side effects: replaces files only inside the caller-owned disposable hook directory.
+/**
+ * Write one Node fixture for the selected launcher; the reference Bash launcher only forwards to it.
+ *
+ * It writes the fixture and creates the hook folder, replacing files only inside the caller-owned disposable hook directory.
+ *
  * @param projectRoot - Disposable project that owns all fixture files.
  * @param scriptBody - Node module body providing the test's scanner behavior.
  */
@@ -886,7 +889,11 @@ await new Promise(() => {});`,
     const result = scanResult("block");
     result.findings = Array.from({ length: 25 }, (_, index) => ({
       code: "safety-hazard",
-      message: "Confirmed conflict in changed content " + index,
+      // ESC from terminal diagnostics costs six bytes when serialized to JSON.
+      message:
+        "Confirmed conflict in changed content " +
+        index +
+        "\u001b".repeat(1100),
       target: "資料/".repeat(2200) + index + ".php",
     }));
     const bounded = compactHookResultEnvelope(result);
@@ -1007,14 +1014,23 @@ await new Promise(() => {});`,
       }
     }));
 
-  it("keeps complete coverage and a decisive code when provider JSON must be summarized", () => {
+  it("keeps partial coverage and a decisive code when provider JSON must be summarized", () => {
     const result = scanResult("block", '"quoted" \\ 漢字 '.repeat(2000));
+    result.coverage = {
+      status: "partial",
+      attemptedUnits: 2,
+      completedUnits: 1,
+      skippedUnits: 1,
+    };
     const decoded = decodeHookResultOutput(JSON.stringify(result));
     assert.equal(decoded.state, "valid");
     const response = adaptHookResultForProvider(result, "codex", "turn-stop");
     assert.equal(response.state, "adapted");
     assert.match(JSON.parse(response.stdout).reason, /secret-pattern/);
-    assert.match(JSON.parse(response.stdout).reason, /complete/);
+    assert.match(
+      JSON.parse(response.stdout).reason,
+      /Coverage: 1\/2 completed; 1 skipped \(partial\)\./u,
+    );
     assert.ok(Buffer.byteLength(response.stdout) <= 10000);
   });
 });

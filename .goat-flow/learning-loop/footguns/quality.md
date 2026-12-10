@@ -1,6 +1,6 @@
 ---
 category: quality
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Audit score tempering fields must survive every renderer
@@ -74,24 +74,3 @@ last_reviewed: 2026-09-05
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: CI gates run only on pull_request, so direct pushes and merges bypass format/lint/test enforcement
-
-**Status:** resolved | **Created:** 2026-07-04 | **Resolved:** 2026-07-04 | **Evidence:** ACTUAL_MEASURED
-**hallucination-risk:** high
-
-**Resolution:** `.github/workflows/ci.yml` (search: `push:`) declares both `push` and `pull_request` triggers for `[main, dev]` since 2026-07-04, and the 17 stale files were formatted in the same change; preflight returned `PASS 75 checks`.
-
-**Original symptoms:** `bash scripts/preflight-checks.sh` failed on a clean `dev` checkout with `Prettier (17 unformatted files)` last touched weeks earlier while CI was green. The workflow had only a `pull_request` trigger, so direct commits to `main` or `dev` and merge commits never ran `npm run format:check`, shellcheck, or tests. The step (search: `npm run format:check`) existed the whole time; a reviewer who read the steps concluded CI enforced formatting, and a quality assessment that saw the failure claimed no enforcement point existed.
-
-**Prevention retained:** When verifying a CI enforcement claim, read the workflow's `on:` block, not only its steps; a present gate step proves nothing about when it runs.
-
-## Footgun: Metric checks inflated harness concern scores to 100% even when the capability was absent
-
-**Status:** resolved | **Created:** 2026-04-30 | **Resolved:** 2026-04-30 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** Three layers were fixed separately. `computeHarness` in `src/cli/audit/audit.ts` (search: `counts[check.concern].total++`) treats metric-type degraded evidence as score-only; `agentScore()` in `home.html`, `quality.html`, and `setup.html` counts score-only metric failures in dashboard percentages and labels them warnings; `buildScope` in `src/cli/audit/audit.ts` (search: `impact === "scope-fail"`) keeps score-only failures out of the scope failure filter, so a failing metric no longer flips `harness.status` and `overall.status` to fail.
-
-**Original symptoms:** `audit --harness` reported Verification and Recovery at 100 while its own findings said "no structured toolchain.test configured" and "26 milestone files at 0%"; all four quality-assessment agents named it the top structural flaw across 16 reports. The `AuditConcern` contract already separated metric counts from gating checks, but the score and scope calculations lacked their own handling.
-
-**Prevention retained:** The metric contract has three enforcement points: concern score, dashboard display, and scope status. `integrity` gates status, `advisory` gates status unless acknowledged, `metric` lowers scores but never creates a scope failure. Verify that check type and impact are intentional when adding harness checks.

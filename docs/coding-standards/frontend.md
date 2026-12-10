@@ -61,6 +61,10 @@ Each AI Harness Completeness check is a `HarnessCheck` object in the `src/cli/au
 
 Harness checks feed the AI Harness Completeness score. When `audit --harness` is used, harness failures contribute to the overall audit status and exit code.
 
+When adding or removing a build or harness check, review the registered-check count assertions and documented totals.
+For a new check, inspect the JSON audit result for its ID, impact, and `provenance.verified_on` date. Confirm the `type` for a harness check.
+[Audit-check lesson](../../.goat-flow/learning-loop/lessons/verification-preflight.md#lesson-new-harness-checks-need-count-locks-and-provenance-date-proof)
+
 ## Key Patterns
 
 - `AuditFailure`: returned by failing build checks. Fields: `check`, `message`, `evidence?`, `howToFix?`
@@ -73,4 +77,7 @@ Harness checks feed the AI Harness Completeness score. When `audit --harness` is
 - New harness check? Add a `HarnessCheck` to the appropriate file in `audit/harness/`
 - New fact? Add to `SharedFacts` or `AgentFacts` in `types.ts`, extract in `facts/shared/` or `facts/agent/`
 - New CLI command? Add to the `Command` union in `cli-types.ts` and the command table in `cli-parser.ts`
-- New dashboard behavior? Add it under `src/dashboard/`, register any new classic script in `src/dashboard/index.html`, and cover the browser-visible flow
+- New dashboard behavior? Add it under `src/dashboard/` and cover the browser-visible flow
+- New classic dashboard script? Register it in dependency order in `src/dashboard/index.html` and add the source file to the ignore list in `knip.json`.
+  When splitting a script, update the affected VM test load lists in the same change and run the focused suites.
+  [Knip lesson](../../.goat-flow/learning-loop/lessons/dashboard-testing.md#lesson-classic-dashboard-script-splits-need-knip-ignore-coverage) and [VM load order lesson](../../.goat-flow/learning-loop/lessons/refactor-fallout.md#lesson-size-refactors-must-preserve-browser-script-load-graphs-in-tests).

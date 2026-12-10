@@ -1,6 +1,6 @@
 ---
 category: preflight-plumbing
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Data crossing the Node-to-shell boundary inside preflight and CI scripts: command substitution, formatting that shell arithmetic cannot parse, and stdout fed into pattern matchers. What the audit checks mean lives in [auditor.md](auditor.md).
@@ -99,6 +99,7 @@ last_reviewed: 2026-11-15
 
 **Status:** active | **Created:** 2026-10-22 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Gate Gruff on the build marker and preserve the package build's executable CLI permission before writing that marker.
+**Incident count:** 2 | **Latest occurrence:** 2026-11-15
 
 **Prevention:** `scripts/preflight-checks.sh` (search: `check_typescript`, `tests|audit|memory|content|drift|gruff|links`) must complete both compiler output and the CLI permission step before Gruff starts. Test a checkout with no `dist`, not only an existing development build. `test/integration/preflight-test-diagnostics.test.ts` (search: `start gruff`) checks the scheduler order.
 
@@ -110,16 +111,17 @@ with a delayed compiler and a build requirement for links, fails before adding l
 Keep every generated-file consumer behind that marker. Evidence: `scripts/preflight-checks.sh` (search: `run_preflight_workers`) and
 `test/integration/preflight-test-diagnostics.test.ts` (search: `waits for a complete build before checking packaged README links`).
 
+## Footgun: A sub-second heartbeat test fails when the machine is busy
+
+**Status:** active | **Created:** 2026-11-29 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When preflight fails only on the quiet-short-command case, read the machine load and rerun that file alone before suspecting the change under test.
+
+**Prevention:** `test/integration/preflight-progress.test.ts` (search: `keeps short successful commands quiet`) gives a child a 0.2-second heartbeat and expects no progress line. A child that needs longer than that to start and exit prints one, so the case fails on a loaded machine whatever the change. Rerun the file alone, then rerun preflight, and treat the failure as real only if it repeats at normal load.
+
+**Symptoms:** Preflight reported `Tests failed (1/3835 failures)`: the case expected empty progress and got `[preflight] Tests still running (0.22s elapsed)`. The one-minute load average was 22.60. The file then passed 24 of 24 three times alone, and the next preflight run passed.
+
+**Why it happens:** The case asserts on elapsed wall-clock time, and process start-up takes longer as load rises.
+
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Preflight node-to-grep pipeline passes unsanitized stdout into regex patterns
-
-**Status:** resolved | **Created:** 2026-04-21 | **Resolved:** 2026-04-21 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** Node output is piped through `grep -oE '^[0-9]+$' | tail -1` to keep only numeric lines, architecture doc matching switched from `grep -q` to `grep -Fq`, and `setup_count` is initialized before the conditional block to avoid a `set -u` crash: `scripts/preflight-checks.sh` (search: `grep -oE '^[0-9]+$'`).
-
-**Original symptoms:** `npm publish` failed because `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `installs fixture-backed references`) intermittently crashed with `grep: Unmatched [, [^, [:, [., or [=` in the Doc/Code Drift section. `node --input-type=module` commands that compute check counts captured stray diagnostic lines containing `[`, which grep then read as a character class, and the first fix left `setup_count` unset when the sanitized pipeline returned empty in a fixture without a working `dist/`.
-
----

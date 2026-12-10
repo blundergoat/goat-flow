@@ -1,4 +1,10 @@
-/** Repair only Claude deny entries; allow/ask choices and unchanged bytes survive. */
+/**
+ * Repairs only the deny entries in a Claude settings file; allow and ask choices, and unchanged bytes, survive.
+ *
+ * Install runs it on each Claude settings file it refreshes; a file changes only when a saved deny rule needs repair.
+ * Repairs cover retired rules, broad `.env*` denies, legacy or unpaired credential-store rules, and retired tool spellings such as MultiEdit.
+ * A user sees each repaired rule named in the install preview before anything is written.
+ */
 // Claude removed MultiEdit in favor of Edit; keep all three migration lists aligned with agent-config-template-parity.test.ts.
 const REMOVED_CLAUDE_TOOLS = new Set(["MultiEdit"]);
 // File checks use Edit(path) for editing and Read(path) for reading; these unmatched forms warn at launch and enforce nothing.
@@ -169,7 +175,13 @@ const repairRules = (rules: unknown) => {
   return changed ? kept : null;
 };
 
-/** Repair only saved deny rules, preserving allow/ask and byte-identical current settings. */
+/**
+ * Repair only saved deny rules, preserving allow/ask and byte-identical current settings.
+ *
+ * @param content - Claude settings JSON text.
+ * @param report - Receives one message per repaired rule.
+ * @returns the original text when nothing needs repair, otherwise the repaired settings text
+ */
 export function migrateClaudePermissions(
   content: string,
   report: (message: string) => void = () => {},

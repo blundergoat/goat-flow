@@ -1,6 +1,6 @@
 ---
 category: agent-routing
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 **Scope:** Turning a request into the right action - distinguishing context from approval, writing a plan versus executing it, holding a position under contradiction, and not inflating a clear request. What an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md); tool and environment habits are [agent-tooling.md](agent-tooling.md).
@@ -33,7 +33,7 @@ last_reviewed: 2026-09-05
 
 **Status:** active | **Created:** 2026-04-04
 
-**Prevention:** Listen for the verb. "Update the plan", "create a plan", and "write a plan" mean write Markdown only; "execute", "implement", "do it", and "fix it" mean change code. If the verb is absent or ambiguous, write the plan and ask whether to execute it, and never auto-execute a plan the user has just asked you to write.
+**Prevention:** Write the plan when the user asks to create or update it. Execute it when the user asks to implement it. For an ambiguous request or a bare task path, summarize the current state and ask what action the user wants before writing.
 
 **What happened:** The user asked to create a plan and later to update it with a detailed design spec. The agent wrote the plan file, then launched a sub-agent to rewrite `index.html`, implementing the plan unasked, and the user interrupted with "dont change anything. just update this plan."
 
@@ -75,7 +75,7 @@ last_reviewed: 2026-09-05
 **Severity:** INTEGRATION
 **Incident count:** 2 | **Latest occurrence:** 2026-07-17
 
-**Prevention:** Before reporting findings about `.goat-flow/plans/`, `.goat-flow/logs/`, scratchpad files, or other gitignored state, classify the artifact as committed knowledge or local session state; for local state, review behaviour and fallback handling rather than existence. In goat-flow reviews, read-only, reporting-only, no-write, and no-implementation all mean no committed-file changes and no implementation: gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state are not writes.
+**Prevention:** Before reporting a missing plan, log or scratchpad file, check whether the skill treats it as local session state and how it handles absence. A reporting skill may write the gitignored artifacts its contract calls for. An explicit no-file instruction also covers gitignored files. For a plan reconciliation under that constraint, use the read-only mode in `workflow/skills/goat-plan/SKILL.md` (search: `No-file guard`).
 
 **What happened:** A quality follow-up treated the active-plan marker pointing at a missing subdirectory as a MAJOR setup defect. The user corrected that the marker is local working state whose target can disappear when a project completes, can change several times a day, and can be irrelevant when goat-flow is used only for bug work. The same review treated `/goat-critique` writing gitignored critique logs as a read-only violation.
 

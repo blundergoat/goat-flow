@@ -1,6 +1,8 @@
 /**
- * Setup-detection helpers for dashboard routes.
- * These helpers keep project inspection and setup payload shaping out of the main HTTP server so route code can stay focused on request handling.
+ * Setup-detection helpers for the dashboard's `/api/setup/detect` route.
+ *
+ * They inspect a project and shape the setup payload, keeping that work out of the HTTP server so routes only handle requests.
+ * The dashboard calls this when a user selects a project, to show which setup steps it still needs.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -106,7 +108,8 @@ function detectExistingArtifacts(projectPath: string): ExistingArtifacts {
           break;
         }
       } catch {
-        /* unreadable */
+        // An unreadable skills folder counts as holding no goat skills; the next root is still checked.
+        continue;
       }
     }
   }

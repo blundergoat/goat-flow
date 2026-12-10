@@ -6,13 +6,13 @@ This step should take the longest - it's doing real work, not copying templates.
 
 ## Preserve existing docs/ surfaces
 
-If existing documentation surfaces exist (e.g., `docs/footguns.md`, `docs/lessons.md`), migrate content into the canonical `.goat-flow/` directories. Merge with any existing `.goat-flow/` content - do not overwrite. Check for inbound references (README, CI, external links) before deleting originals.
+If existing documentation surfaces exist (e.g., `docs/footguns.md`, `docs/lessons.md`), migrate content into the canonical `.goat-flow/` directories. Merge with any existing `.goat-flow/` content - do not overwrite. Keep the originals and add them to the router table, as step 02 requires; remove one only when the user approves, after checking inbound references (README, CI, external links).
 
 All learning loop surfaces use canonical paths: `.goat-flow/learning-loop/footguns/`, `.goat-flow/learning-loop/lessons/`, `.goat-flow/learning-loop/decisions/`. No path overrides in config.yaml.
 
 ## Check recovery references for stale paths
 
-If existing instruction files, settings, or local docs reference legacy task-state files or other stale recovery paths, update them to `.goat-flow/plans/` or `.goat-flow/logs/sessions/`. Recovery uses milestone tracking plus optional local session logs; do not add notification hooks for recovery.
+Update stale recovery paths only in files setup owns for the selected agent. Point milestone references to `.goat-flow/plans/` and optional session log references to `.goat-flow/logs/sessions/`. For any other file, report the stale path and suggested correction to the user and leave the file unchanged. Do not add notification hooks for recovery.
 
 ## First: resume project context
 
@@ -81,7 +81,7 @@ For a promoted footgun, use `OBSERVED` when current code or configuration direct
 After the final footgun, lesson, pattern, or decision edit in this step, regenerate the generated bucket indexes before running the verification gate:
 
 ```bash
-node --import tsx src/cli/cli.ts index
+goat-flow index
 ```
 
 Re-run `goat-flow index` after adding, editing, renaming, or resolving entries; `goat-flow stats --check` fails while the index is stale. See `docs/cli.md` for the lifecycle reference.
@@ -112,12 +112,12 @@ Re-run `goat-flow index` after adding, editing, renaming, or resolving entries; 
 - [ ] Every footgun entry has a grep-friendly semantic anchor, a non-obvious failure mode, and a calibrated `OBSERVED` or `ACTUAL_MEASURED` label
 - [ ] Every lesson references a verified incident and root cause; relevant commits support rather than replace that verification
 - [ ] No correlation-only history candidate was written as a durable footgun or lesson; unpromoted candidates remain under `History candidates` in the setup session log
-- [ ] Generated learning-loop indexes were regenerated after the final learning-loop edit: `node --import tsx src/cli/cli.ts index`
-- [ ] Every `.goat-flow/learning-loop/footguns/*.md` and `.goat-flow/learning-loop/lessons/*.md` bucket has `category:` + `last_reviewed:` frontmatter; `node --import tsx src/cli/cli.ts stats --check` exits 0
+- [ ] Generated learning-loop indexes were regenerated after the final learning-loop edit: `goat-flow index`
+- [ ] Every `.goat-flow/learning-loop/footguns/*.md` and `.goat-flow/learning-loop/lessons/*.md` bucket has `category:` + `last_reviewed:` frontmatter; `goat-flow stats --check` exits 0
 - [ ] Every `## Footgun:` entry begins with `**Status:**` (active | resolved)
 - [ ] `.goat-flow/learning-loop/patterns/README.md` exists
-- [ ] If `docs/` surfaces exist, they are referenced (not duplicated) in `.goat-flow/`
-- [ ] Recovery references use current paths (not legacy task-state files)
+- [ ] For project docs with a canonical `.goat-flow/` counterpart, their content was merged there and the router table links to each retained original
+- [ ] Recovery references in files setup owns use current paths (not legacy task-state files); every other stale path was reported to the user and left unchanged
 - [ ] If legacy task-state files exist, they are reported in the session log
 - [ ] architecture.md mentions at least 2 real components by name
 - [ ] glossary.md has at least 3 project-specific terms

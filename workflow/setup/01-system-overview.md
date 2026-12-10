@@ -5,7 +5,7 @@ Read this first. This is what you're installing and why.
 ## Before you begin
 
 1. Read your agent config file (`workflow/setup/agents/claude.md`, `workflow/setup/agents/codex.md`, etc.) for paths and agent-specific setup.
-2. This setup configures one agent. Only modify instruction files, hooks, and settings belonging to the agent specified in the agent config file. **Exception:** Step 03 includes a narrow cross-agent task - deleting stale goat-flow skill directories from other agents and removing references to deleted skills from their instruction files. This is cleanup only (deletion of known-stale artifacts), not creation or modification of other agents' active surfaces.
+2. This setup configures one agent. Only modify instruction files, hooks, and settings belonging to the agent specified in the agent config file. Step 03 also checks other agents' skill directories for stale goat-flow skill names, but only reports them; it never deletes or edits another agent's files.
 
 ## State check
 

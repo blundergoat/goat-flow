@@ -1,18 +1,19 @@
 /**
  * Shared building blocks for composing agent quality-review prompts.
  *
- * Collects the cross-mode helpers the per-mode composers reuse: shell/JSON/date escaping for embedded snippets, project-path shaping that survives
- * Windows and UNC roots, audit-summary rendering, prior-report delta context, bounded learning-loop context, and the focused JSON-report contract
- * appended to the end of every prompt.
+ * Collects the cross-mode helpers the per-mode composers reuse: shell/JSON/date escaping for embedded snippets, quality scope and mode labels,
+ * audit-summary rendering, prior-report delta context, and bounded learning-loop context.
  *
  * Pure string assembly; the only I/O is the `package.json` read behind `inferQualityScope`.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pinnedGoatFlowCommand } from "../advised-command.js";
 import type { AgentId, SharedFacts } from "../types.js";
 import type { AuditConcernKey, AuditReport } from "../audit/types.js";
+import { hookCoverageCountsText } from "../hook-contracts.js";
 import type { QualityHistoryEntry } from "../quality/history.js";
-import type { QualityMode } from "../quality/schema.js";
+import type { QualityMode, SavedQualityFinding } from "../quality/schema.js";
 import {
   renderLearningLoopContext,
   selectLearningLoopContext,
@@ -247,6 +248,12 @@ function appendContentSummary(lines: string[], report: AuditReport): void {
  */
 function appendHookCoverageSummary(lines: string[], report: AuditReport): void {
   const hookCoverage = report.hookCoverage;
+  // Coverage this CLI could not judge, such as a newer project's hooks, states the reason instead of a zero-count warning.
+  if (hookCoverage.skipped !== undefined) {
+    lines.push("");
+    lines.push(`- **Effective Hook Coverage**: SKIP (${hookCoverage.skipped})`);
+    return;
+  }
   // An agent-scoped audit and an all-agent audit produce the same sentence, so the scope is stated rather than left to the reader to assume.
   const coveredAgents =
     hookCoverage.selectedAgents.length > 0
@@ -254,7 +261,7 @@ function appendHookCoverageSummary(lines: string[], report: AuditReport): void {
       : "no agent surface selected";
   lines.push("");
   lines.push(
-    `- **Effective Hook Coverage**: ${hookCoverage.status.toUpperCase()} (${hookCoverage.summary.requiredIneffective} required surface(s) ineffective; offline status only; ${coveredAgents})`,
+    `- **Effective Hook Coverage**: ${hookCoverage.status.toUpperCase()} (${hookCoverageCountsText(hookCoverage.summary)}; offline status only; ${coveredAgents})`,
   );
   // Each selected agent keeps its own row because a shared hook file never proves shared provider support.
   for (const hook of hookCoverage.hooks) {
@@ -328,15 +335,25 @@ export function renderAuditUnavailableHeading(
  * Render the fallback note used when audit data is unavailable.
  *
  * @param reason - why audit data is absent (failed run vs fast cache miss)
+ * @param projectPath - assessed project to name in the live audit command
+ * @param agent - selected audit profile, omitted for an aggregate audit
  * @returns a blockquote telling the reviewer not to infer setup failure from the gap
  */
-export function renderDegradedNote(reason: AuditUnavailableReason): string {
+export function renderDegradedNote(
+  reason: AuditUnavailableReason,
+  projectPath: string,
+  agent?: AgentId,
+): string {
   // A cache miss points the user to Re-audit while preserving the distinction from an actual audit failure.
   if (reason === "fast-cache-only") {
+    const agentFlag = agent ? ` --agent ${agent}` : "";
+    const auditCommand = pinnedGoatFlowCommand(
+      `audit ${shellSingleQuote(projectPath)} --harness${agentFlag}`,
+    );
     return [
       "",
       "> **Note:** The dashboard requested a fast quality prompt and no cached audit report was available.",
-      "> This does not mean the audit failed. Run the Re-audit action or `goat-flow audit . --harness --agent <id>` for live audit status.",
+      `> This does not mean the audit failed. Run the Re-audit action or \`${auditCommand}\` for live audit status.`,
       '> The pre-filled `audit_status: "unavailable"` is a placeholder superseded by any live audit completed during this assessment.',
       "> Continue the assessment, but do not infer setup failure from this cache miss.",
       "",
@@ -462,13 +479,13 @@ function isSupersededLocalArtifactWriteFinding(
  * Rewrite a superseded phrase while carrying an otherwise useful prior finding into a new prompt.
  * The user sees current tracked-file language without losing the historical evidence.
  *
- * @param summary - saved finding summary; empty text remains empty
- * @returns summary with legacy no-write wording replaced, or the original text when it contains no legacy phrase
+ * @param summary - saved summary, ID, file path or refutation text from a prior report; empty text remains empty
+ * @returns one line with prior scores and report paths omitted, legacy no-write wording replaced and pipes escaped
  */
 function renderPriorFindingSummary(summary: string): string {
   // Flatten first: the schema caps a summary at 200 characters but permits newlines inside that budget, and this value
   // is rendered as a two-space `  - ` bullet, so an embedded newline would start a sibling list item or a `## ` heading
-  // and restructure the section. Mirrors the guard renderPriorRefutationText already applies to its sibling field.
+  // and restructure the section. renderPriorRefutationText reuses this guard for refutation claims and reasons.
   const flattened = scoreFreePriorText(summary);
   return (
     flattened
@@ -476,6 +493,44 @@ function renderPriorFindingSummary(summary: string): string {
       // The row separates its fields with ` | `, so an unescaped pipe would forge a field boundary.
       .replaceAll("|", "\\|")
   );
+}
+
+const findingIdSlug = /^(?:_|[a-z0-9]+(?:-[a-z0-9]+)*)$/u;
+
+/** A missing or shared line adds a summary slug. Repeated findings also carry an occurrence number starting at 2. */
+function hasValidFindingIdSuffix(
+  parts: string[],
+  line: number | null,
+): boolean {
+  const [, , , summary, occurrence] = parts;
+  if (summary === undefined) return line !== null;
+  return (
+    parts.length <= 5 &&
+    summary.length <= 60 &&
+    findingIdSlug.test(summary) &&
+    (occurrence === undefined || /^(?:[2-9]|[1-9][0-9]+)$/u.test(occurrence))
+  );
+}
+
+/**
+ * Keep a saved finding's location stable, so a new report can cite the same finding. Only the optional summary slug comes from prose.
+ *
+ * @param finding - prior finding with a stored ID from the quality report
+ * @returns a built ID with type, file, line and occurrence unchanged and its summary slug scrubbed; an unrecognised or legacy ID scrubbed in full
+ */
+function renderPriorFindingId(finding: SavedQualityFinding): string {
+  const parts = finding.id.split(":");
+  const [type, file = "", line, summary] = parts;
+  if (
+    type !== finding.type ||
+    !findingIdSlug.test(file) ||
+    line !== String(finding.line ?? "_") ||
+    !hasValidFindingIdSuffix(parts, finding.line)
+  )
+    return renderPriorFindingSummary(finding.id);
+
+  if (summary !== undefined) parts[3] = renderPriorFindingSummary(summary);
+  return parts.join(":");
 }
 
 /**
@@ -607,7 +662,7 @@ export function renderPriorReportContext(
       // Each retained claim stays visible with its stable ID, severity, type, and current-contract summary.
       for (const finding of priorTopFindings) {
         lines.push(
-          `  - \`${renderPriorFindingSummary(finding.id)}\` | ${finding.severity} | ${finding.type} | ${renderPriorFindingSummary(finding.summary)}`,
+          `  - \`${renderPriorFindingId(finding)}\` | ${finding.severity} | ${finding.type} | ${renderPriorFindingSummary(finding.summary)}`,
         );
       }
     }
@@ -643,13 +698,13 @@ export function renderPriorReportContext(
       "A prior finding is a claim to re-test, not a fact. Validate its premise (who the violated standard binds, whether an accepted ADR already resolves it, whether the code still shows it) before carrying it forward; a prior severity is not evidence.",
     );
     lines.push(
-      'For the final JSON block in THIS run, use `delta_tag: "persisted"` when a current finding materially matches a prior finding by root cause and affected behavior. Cite the matched prior finding ID in detail. This is your semantic judgment: exact-ID comparison can differ when summaries or locations change. Use `delta_tag: "new"` when it does not. Do NOT emit `absent` in current findings - absence is derived later by `goat-flow quality diff` when a prior finding id disappears from a later run, and it is not proof that the issue was resolved.',
+      'For the final JSON block in THIS run, use `delta_tag: "persisted"` when a current finding materially matches a prior finding by root cause and affected behavior. Cite the matched prior finding ID in detail. This is your semantic judgment: exact-ID comparison can differ when summaries or locations change. Use `delta_tag: "new"` when it does not. Do NOT emit `absent` in current findings - absence is derived later by the `quality diff` command when a prior finding id disappears from a later run, and it is not proof that the issue was resolved.',
     );
     lines.push(
       `Set top-level \`prior_report_id\` to \`${priorReport.id}\` so readers can tell that \`delta_tag: "new"\` means newly discovered relative to that same-agent report, not necessarily newly introduced in the codebase.`,
     );
     lines.push(
-      'When a prior finding cannot be re-tested, do not carry the unverified claim into the current findings array solely to keep it visible and do not assign it `delta_tag: "persisted"`. List it under `What You Did Not Verify`, include the literal denied or unavailable probe, and state that omission is not verified resolution; the diff\'s derived `absent` bucket means absent from the later report, not proven fixed.',
+      "When a prior finding cannot be re-tested, do not carry the unverified claim into the current findings array solely to keep it visible and do not assign it `delta_tag: \"persisted\"`. Record the literal denied or unavailable probe in `assessment_context.unverified_probes` (and in the prompt's not-verified section when it asks for prose), and state that omission is not verified resolution; the diff's derived `absent` bucket means absent from the later report, not proven fixed.",
     );
   } else {
     // Agent-setup copy reads naturally without a mode prefix; focused modes name which prior report is absent.
@@ -719,7 +774,7 @@ function renderOtherAgentClaims(reports: QualityHistoryEntry[] = []): string[] {
  * Render the slice of a project's learning loop that belongs in a quality prompt, bounded so it cannot crowd out the assessment itself.
  *
  * Only agent-setup and harness modes include it, because those are the assessments where the user's own recorded footguns and lessons
- * change the answer; the focused modes would just be paying context cost for it.
+ * change the answer; process and skills modes would just be paying context cost for it.
  *
  * @param sharedFacts - project facts holding the learning loop; null or undefined means the project has none to include
  * @param qualityMode - selected mode; any mode outside agent-setup and harness deliberately renders nothing
@@ -733,7 +788,7 @@ export function renderBoundedLearningLoopContext(
 ): string {
   // A project without extracted learning facts adds no empty context block to the prompt the user launches.
   if (!sharedFacts) return "";
-  // Process and skills reviews do not consume this pilot, so those focused prompts retain their existing output.
+  // Process and skills prompts never include this block, so new learning-loop entries cannot change their output.
   if (qualityMode !== "agent-setup" && qualityMode !== "harness") return "";
   const surface =
     qualityMode === "harness" ? "quality-harness" : "quality-agent-setup";
@@ -808,6 +863,38 @@ function appendAuditFindingSignals(
 }
 
 /**
+ * Add signals from required hook surfaces that are not effective for the selected agents, in registry order.
+ * The hook ID, agent and state stay stable between runs; evidence identities and repair commands are left out.
+ *
+ * @param concreteSignals - retrieval input collected so far; appended to in place
+ * @param auditReport - audit whose hook coverage names the warning and danger surfaces
+ * @returns nothing; a disabled, unsupported, effective or earlier-build surface adds no signal
+ */
+function appendHookCoverageSignals(
+  concreteSignals: string[],
+  auditReport: AuditReport,
+): void {
+  const coverage = auditReport.hookCoverage;
+  for (const hook of coverage.hooks) {
+    // A hook the user turned off is not required, so its state does not describe the target's problem.
+    if (!hook.enabled) continue;
+    for (const agentId of coverage.selectedAgents) {
+      const agentState = hook.agents[agentId];
+      const severity = agentState.effectiveState.severity;
+      // Only required surfaces with a warning or danger state point at an incident worth retrieving.
+      if (!agentState.supported) continue;
+      if (severity !== "warning" && severity !== "danger") continue;
+      appendConcreteAuditSignals(concreteSignals, [
+        hook.id,
+        agentId,
+        agentState.effectiveState.status,
+        agentState.effectiveStateLabel,
+      ]);
+    }
+  }
+}
+
+/**
  * Collect concrete, audit-owned retrieval signals without accepting or storing user task prose.
  *
  * A quality mode is only added when a failed check or finding supplies a concrete check, path, or failure class. A generic mode label by itself
@@ -825,6 +912,7 @@ function qualityLearningLoopTaskSignals(
   if (!auditReport) return [];
   const concreteSignals: string[] = [];
   appendFailedAuditCheckSignals(concreteSignals, auditReport);
+  appendHookCoverageSignals(concreteSignals, auditReport);
   appendAuditFindingSignals(concreteSignals, auditReport);
 
   // A clean or evidence-free audit keeps prompt bytes and ranking identical to the non-targeted baseline.

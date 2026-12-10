@@ -845,14 +845,18 @@ describe("unchanged binary coverage gap", () => {
     withTempRepo((root) => {
       writeFile(root, "asset.glb", GLB_BYTES);
       writeFile(root, "conflict.txt", CONFLICT_TEXT);
-      for (const result of assertStops(root, [false, true], [2, 2]))
-        assert.match(result.stderr, /merge conflict marker/u);
+      const conflictStops = assertStops(root, [false, true], [2, 2]);
+      // Both the first and the repeated Stop still report the conflict marker.
+      for (const [stop, result] of conflictStops.entries())
+        assert.match(result.stderr, /merge conflict marker/u, `stop ${stop}`);
       rmSync(join(root, "conflict.txt"));
       assertStops(root, [true, true], [2, 0]);
       writeFile(root, "conflict.txt", CONFLICT_TEXT);
-      for (const result of assertStops(root, [true, true], [2, 2])) {
-        assert.match(result.stderr, /merge conflict marker/u);
-        assert.doesNotMatch(result.stderr, GAP_RELEASE);
+      const restoredStops = assertStops(root, [true, true], [2, 2]);
+      // Restoring the marker blocks both Stops again, and the binary gap may not release them.
+      for (const [stop, result] of restoredStops.entries()) {
+        assert.match(result.stderr, /merge conflict marker/u, `stop ${stop}`);
+        assert.doesNotMatch(result.stderr, GAP_RELEASE, `stop ${stop}`);
       }
     });
   });
@@ -863,13 +867,25 @@ describe("unchanged binary coverage gap", () => {
       writeFile(root, "notes.txt", "text longer than the lowered limit\n");
       const lowLimit = { GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES: "16" };
       const flags = [false, true, true];
-      for (const result of assertStops(root, flags, [2, 2, 2], "s", lowLimit))
-        assert.match(result.stderr, /oversized untracked text not scanned/u);
+      const oversizedStops = assertStops(root, flags, [2, 2, 2], "s", lowLimit);
+      // Every Stop names the oversized file as not scanned.
+      for (const [stop, result] of oversizedStops.entries())
+        assert.match(
+          result.stderr,
+          /oversized untracked text not scanned/u,
+          `stop ${stop}`,
+        );
       rmSync(join(root, "notes.txt"));
       writeFile(root, "settings.env", "MODE=local\n");
       withScannerFileFault("readSync", (fault) => {
-        for (const result of assertStops(root, flags, [2, 2, 2], "s", fault))
-          assert.match(result.stderr, /untracked path unavailable/u);
+        const faultStops = assertStops(root, flags, [2, 2, 2], "s", fault);
+        // Every Stop names the path the scanner could not read.
+        for (const [stop, result] of faultStops.entries())
+          assert.match(
+            result.stderr,
+            /untracked path unavailable/u,
+            `stop ${stop}`,
+          );
       });
     });
   });
@@ -882,14 +898,20 @@ describe("unchanged binary coverage gap", () => {
       const recordsBefore = stateRecords(root);
       assert.equal(recordsBefore.length, 2);
       for (const payload of [undefined, undefined, "not JSON"])
-        assert.equal(runHook(root, {}, payload).status, 2);
+        assert.equal(runHook(root, {}, payload).status, 2, `${payload}`);
       assert.deepEqual(stateRecords(root), recordsBefore);
-      // A directory where the record belongs is unsafe state, so every callback blocks and says why.
+      // A directory where the record belongs is unsafe state.
       const key = createHash("sha256").update("unsafe").digest("hex");
       const record = `post-turn-safety-reentry-v1-${key.slice(0, 32)}.state`;
       mkdirSync(join(root, SCRATCHPAD, record));
-      for (const result of assertStops(root, [false, true], [2, 2], "unsafe"))
-        assert.match(result.stderr, /repeated-Stop state unavailable/u);
+      const unsafeStops = assertStops(root, [false, true], [2, 2], "unsafe");
+      // Unsafe saved state blocks every Stop and says the repeat state is unavailable.
+      for (const [stop, result] of unsafeStops.entries())
+        assert.match(
+          result.stderr,
+          /repeated-Stop state unavailable/u,
+          `stop ${stop}`,
+        );
     });
   });
 
@@ -906,6 +928,7 @@ describe("unchanged binary coverage gap", () => {
         ),
       );
       const hooks = join(root, ".goat-flow/hooks");
+      /** Spawns the Stop hook once in the given mode through the launcher, as a first stop or a repeated one. */
       const launch = (mode: string, isActive: boolean) => {
         // Each mode uses its own session so one replay record cannot serve the other.
         const payload = {

@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Code Comments
 
@@ -199,7 +199,7 @@ If prose is false because behaviour is defective, preserve it as
 Identifier and placement claims are verified through [`naming-and-placement.md`](./naming-and-placement.md)
 before comment work begins. Comments cannot make an unverified claim true.
 
-## Discretionary Inline Comments (tier 5)
+## Discretionary Inline Comments
 
 Extra inline comments are a last resort after authorized naming and structural work. If intent remains
 hidden, one of four reasons earns a line:

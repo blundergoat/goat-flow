@@ -1,16 +1,30 @@
-/** Upgrade contracts use real directories and the public installer in disposable projects. */
+/**
+ * Upgrade contracts for moving install records and write claims from the legacy `.goat-flow/install-state` and
+ * `.goat-flow/write-claims` folders into `.goat-flow/state`, and for the pre-upgrade backup of those records.
+ *
+ * Each case builds real directories in a disposable project and calls the migration and backup functions, not the installer.
+ * A failure means an upgrade could lose, overwrite or mislabel install records, or admit a write past an unmigrated claim.
+ */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { migrateLegacyLocalState } from "../../src/cli/local-state-migration.js";
+import {
+  backUpInstallState,
+  migrateLegacyLocalState,
+  stageLegacyInstallBackup,
+} from "../../src/cli/local-state-migration.js";
 import { readManagedInstallStateFacade } from "../../src/cli/managed-setup-state.js";
 import {
   acquirePathWriteClaims,
@@ -21,6 +35,7 @@ import {
 } from "../../src/cli/path-write-claim.js";
 import {
   makeTempProject,
+  PROJECT_ROOT,
   symlinkDirectoryOrSkip,
 } from "./setup-install.helpers.js";
 
@@ -156,6 +171,215 @@ describe("local operational-state directory migration", () => {
       readFileSync(join(root, ".goat-flow/state/install/managed.json"), "utf8"),
       "preserved evidence\n",
     );
+  });
+
+  // Writes a legacy project, then moves and rewrites its records the way a failed first upgrade attempt can before retrying.
+  it("keeps the first attempt's pre-upgrade copy when the same upgrade is retried", () => {
+    const root = legacyProject();
+    const backup = ".goat-flow/state/install-before-upgrade";
+    assert.deepEqual(backUpInstallState(root, "1.16.0"), {
+      backup,
+      source: ".goat-flow/install-state",
+      isFromEarlierAttempt: false,
+    });
+    assert.equal(migrateLegacyLocalState(root), true);
+    writeFileSync(
+      join(root, ".goat-flow/state/install/managed.json"),
+      "converted evidence\n",
+    );
+
+    assert.deepEqual(backUpInstallState(root, "1.16.0"), {
+      backup,
+      source: ".goat-flow/install-state",
+      isFromEarlierAttempt: true,
+    });
+    assert.equal(
+      readFileSync(join(root, backup, "managed.json"), "utf8"),
+      "preserved evidence\n",
+    );
+
+    // An upgrade from a different release replaces the copy.
+    assert.deepEqual(backUpInstallState(root, "1.19.0"), {
+      backup,
+      source: ".goat-flow/state/install",
+      isFromEarlierAttempt: false,
+    });
+    assert.equal(
+      readFileSync(join(root, backup, "managed.json"), "utf8"),
+      "converted evidence\n",
+    );
+  });
+
+  it("preserves the previous install backup when staging the next copy fails", (t) => {
+    const root = legacyProject();
+    const backup = backUpInstallState(root, "1.16.0");
+    assert.ok(backup);
+    const record = join(root, `${backup.backup}.json`);
+    const savedRecord = readFileSync(record);
+    assert.equal(migrateLegacyLocalState(root), true);
+    t.mock.method(fs, "cpSync", () => {
+      throw new Error("injected backup copy failure");
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(
+        () => backUpInstallState(root, "1.19.0"),
+        /injected backup copy failure/u,
+      );
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(readFileSync(record), savedRecord);
+    assert.equal(
+      readFileSync(join(root, backup.backup, "managed.json"), "utf8"),
+      "preserved evidence\n",
+    );
+  });
+
+  // The backup holds install bookkeeping only, so a damaged receipt must not stop an upgrade: the new copy replaces it.
+  for (const receiptState of ["missing", "malformed"] as const) {
+    it(`replaces a backup whose identifying receipt is ${receiptState}`, () => {
+      const root = legacyProject();
+      const original = backUpInstallState(root, "1.15.0");
+      assert.ok(original);
+      writeFileSync(
+        join(root, ".goat-flow/install-state/managed.json"),
+        "next release\n",
+      );
+      stageLegacyInstallBackup(root, "1.16.0");
+      const receipt = join(root, original.backup + ".json");
+      if (receiptState === "missing") unlinkSync(receipt);
+      else writeFileSync(receipt, "not a receipt\n");
+
+      const saved = backUpInstallState(root, "1.16.0");
+      assert.ok(saved);
+      assert.equal(
+        readFileSync(join(root, saved.backup, "managed.json"), "utf8"),
+        "next release\n",
+      );
+      assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")), {
+        from: "1.16.0",
+        source: ".goat-flow/install-state",
+      });
+      assert.equal(
+        existsSync(join(root, ".goat-flow/state/.install-backup-pending")),
+        false,
+      );
+    });
+  }
+
+  it("publishes the staged legacy records and original restore path after migration", () => {
+    const root = legacyProject();
+    stageLegacyInstallBackup(root, "1.16.0");
+    assert.equal(
+      existsSync(join(root, ".goat-flow/state/install-before-upgrade")),
+      false,
+    );
+    migrateLegacyLocalState(root);
+    const saved = backUpInstallState(root, "1.16.0");
+    assert.ok(saved);
+    assert.equal(saved.source, ".goat-flow/install-state");
+    assert.equal(
+      readFileSync(join(root, saved.backup, "managed.json"), "utf8"),
+      "preserved evidence\n",
+    );
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(root, saved.backup + ".json"), "utf8")),
+      {
+        from: "1.16.0",
+        source: ".goat-flow/install-state",
+      },
+    );
+  });
+
+  it("preserves the published receipt when an incomplete replacement belongs to another release", () => {
+    const root = legacyProject();
+    const original = backUpInstallState(root, "1.15.0");
+    assert.ok(original);
+    const receipt = join(root, original.backup + ".json");
+    const originalReceipt = readFileSync(receipt);
+    writeFileSync(
+      join(root, ".goat-flow/install-state/managed.json"),
+      "next release\n",
+    );
+    stageLegacyInstallBackup(root, "1.16.0");
+    migrateLegacyLocalState(root);
+    const copy = join(root, ".goat-flow/state/.install-backup-pending/copy");
+    const saved = join(root, "saved-separately");
+    renameSync(copy, saved);
+    assert.throws(
+      () => backUpInstallState(root, "1.16.0"),
+      /published receipt does not match/u,
+    );
+    assert.deepEqual(readFileSync(receipt), originalReceipt);
+    assert.equal(
+      readFileSync(join(root, original.backup, "managed.json"), "utf8"),
+      "preserved evidence\n",
+    );
+
+    renameSync(saved, copy);
+    backUpInstallState(root, "1.16.0");
+    assert.equal(
+      readFileSync(join(root, original.backup, "managed.json"), "utf8"),
+      "next release\n",
+    );
+    assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")), {
+      from: "1.16.0",
+      source: ".goat-flow/install-state",
+    });
+  });
+
+  it("finishes publishing the staged bytes and receipt after an interrupted replacement", () => {
+    const root = legacyProject();
+    const first = backUpInstallState(root, "1.16.0");
+    assert.ok(first);
+    migrateLegacyLocalState(root);
+    const source = join(root, ".goat-flow/state/install/managed.json");
+    writeFileSync(source, "original pre-upgrade records\n");
+    const receipt = join(root, first.backup + ".json");
+    // Exit the child at the receipt rename so no catch or finally can repair this boundary.
+    const interrupted = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        `
+      import fs from "node:fs";
+      import { syncBuiltinESMExports } from "node:module";
+      import { backUpInstallState } from "./src/cli/local-state-migration.ts";
+      const [project, receipt] = process.argv.slice(1);
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (to === receipt) process.exit(86);
+        return rename(from, to);
+      };
+      syncBuiltinESMExports();
+      backUpInstallState(project, "1.18.0");
+    `,
+        root,
+        receipt,
+      ],
+      { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 30_000 },
+    );
+    assert.equal(interrupted.status, 86, interrupted.stderr);
+    assert.equal(
+      existsSync(receipt),
+      false,
+      "the old receipt must never label new bytes",
+    );
+    writeFileSync(source, "live records changed before retry\n");
+    backUpInstallState(root, "1.18.0");
+    assert.equal(
+      readFileSync(join(root, first.backup, "managed.json"), "utf8"),
+      "original pre-upgrade records\n",
+    );
+    assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")), {
+      from: "1.18.0",
+      source: ".goat-flow/state/install",
+    });
   });
 
   it("refuses a linked state ancestor without writing outside the project", (context) => {

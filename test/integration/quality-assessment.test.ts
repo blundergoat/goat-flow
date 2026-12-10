@@ -709,6 +709,62 @@ describe("quality assessment prompt consistency", () => {
       assert.match(prompt, /"kind":"area","roots":\["\."\],"sample":null/u);
       assert.match(prompt, /not launcher attestation/u);
       assert.match(prompt, /qualification-gap/u);
+      // The first save instruction must name the saver, because a hand-written report skips redaction and validation.
+      assert.match(
+        prompt,
+        /Save it only through the bounded `quality save` command/u,
+      );
+      assert.doesNotMatch(prompt, /Write it as a file to/u);
     });
   }
+
+  // Process and Skills assess the framework itself, so another folder would get framework grounding saved as its own consumer report.
+  it("refuses framework-only modes for a folder that is not the goat-flow checkout", async () => {
+    const root = makeTempProject();
+    const deps = {
+      CLIError,
+      formatCandidacyArtifact: (artifact: string) => artifact,
+      validAgents: () => ["codex"],
+      writeOutput: () => undefined,
+    };
+    /**
+     * Expect the prompt command to refuse one framework-only mode for the temporary folder.
+     *
+     * @param mode - quality mode that must stay bound to the goat-flow checkout
+     * @returns a promise that rejects when the command does not refuse with exit code 2
+     */
+    const refusesMode = (mode: string) =>
+      assert.rejects(
+        handleQualityCommand(
+          parseCLIArgs(["quality", root, "--agent", "codex", "--mode", mode]),
+          deps,
+        ),
+        (error: unknown) =>
+          error instanceof CLIError &&
+          error.exitCode === 2 &&
+          /goat-flow framework checkout/u.test(error.message),
+        mode,
+      );
+    await refusesMode("process");
+    await refusesMode("skills");
+    // Harness assesses the selected project, so the same folder still gets a prompt.
+    let output = "";
+    const harness = parseCLIArgs([
+      "quality",
+      root,
+      "--agent",
+      "codex",
+      "--mode",
+      "harness",
+      "--format",
+      "json",
+    ]);
+    await handleQualityCommand(harness, {
+      ...deps,
+      writeOutput: (_options, rendered) => {
+        output = rendered;
+      },
+    });
+    assert.match(output, /Harness Engineering Assessment/u);
+  });
 });

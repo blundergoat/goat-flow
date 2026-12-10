@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -60,10 +61,13 @@ function findHandler(
 function createFixture(parent: string, provider: Provider) {
   const root = join(parent, provider + "'s audit & (quoted) [fixture] 🐐");
   const hooks = join(root, ".goat-flow/hooks");
-  mkdirSync(hooks, { recursive: true });
-  cpSync(resolve(import.meta.dirname, "../../workflow/hooks"), hooks, {
+  // Native Windows can leave a direct recursive copy empty beneath the emoji path; stage under the ASCII parent, then rename it into place.
+  const stagedHooks = join(parent, `${provider}-hooks-stage`);
+  cpSync(resolve(import.meta.dirname, "../../workflow/hooks"), stagedHooks, {
     recursive: true,
   });
+  mkdirSync(join(root, ".goat-flow"), { recursive: true });
+  renameSync(stagedHooks, hooks);
   const initialized = spawnSync("git", ["init", "-q", root], {
     encoding: "utf8",
   });
@@ -169,7 +173,7 @@ function runScenario(kind: "responses" | "failures") {
       runner,
       String.raw`
       import assert from "node:assert/strict";
-      import { readFileSync, rmSync } from "node:fs";
+      import { readFileSync, unlinkSync } from "node:fs";
       import { spawnSync } from "node:child_process";
       import { join } from "node:path";
       import { spawnConfiguredHookProbe } from ${JSON.stringify(AUDIT_MODULE)};
@@ -229,7 +233,7 @@ function runScenario(kind: "responses" | "failures") {
         } else {
           const legacy={...configured,scriptFile:"deny-dangerous.sh",scriptPath:".goat-flow/hooks/deny-dangerous.sh"};
           assert.throws(()=>spawnConfiguredHookProbe(legacy,probe(payload("native fixture deny")),root),/native replay requires/u);
-          rmSync(fixture.evaluator);
+          unlinkSync(fixture.evaluator);
           const missing=spawnConfiguredHookProbe(configured,probe(payload("native fixture deny")),probeCwds[0]);
           assert.match(missing.stdout+missing.stderr,/hook unavailable/u);
           assert.equal(missing.signal,null);

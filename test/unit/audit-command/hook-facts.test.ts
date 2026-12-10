@@ -1,6 +1,6 @@
 /**
- * Hook fact extraction for secret coverage: recognising current deny-hook secret coverage from the generalized
- * path matcher, while not counting self-test-only secret probes as real Bash secret coverage.
+ * Tests hook registration and fact extraction for managed and legacy hooks, including
+ * dangerous command rules, secret paths and post-turn validation.
  */
 import {
   PROJECT_ROOT,
@@ -23,10 +23,18 @@ import {
 } from "../../src.js";
 import { readdirSync, statSync } from "node:fs";
 
-/** Extract hook facts from the packaged deny hook plus its shared pattern libraries. */
-function extractPackagedDenyHookFacts(
-  missingPath?: string,
-): ReturnType<typeof extractHookFacts> {
+/**
+ * Extract hook facts from the packaged hook files under workflow/hooks, served at their installed `.goat-flow/hooks/` paths.
+ * `missingPath` leaves one file out to simulate an incomplete install.
+ * `edit` rewrites matching calls in one file, by default to `false` so the rule stops running.
+ */
+function extractPackagedDenyHookFacts({
+  missingPath,
+  edit,
+}: {
+  missingPath?: string;
+  edit?: { file: string; calls: RegExp; replace?: (call: string) => string };
+} = {}): ReturnType<typeof extractHookFacts> {
   const files = new Map(
     readdirSync(resolve(PROJECT_ROOT, "workflow/hooks"), { recursive: true })
       .map(String)
@@ -37,10 +45,20 @@ function extractPackagedDenyHookFacts(
           statSync(resolve(PROJECT_ROOT, "workflow/hooks", file)).isFile(),
       )
       .filter((file) => file !== missingPath)
-      .map((file) => [
-        `.goat-flow/hooks/${file}`,
-        readFileSync(resolve(PROJECT_ROOT, "workflow/hooks", file), "utf8"),
-      ]),
+      .map((file) => {
+        let content = readFileSync(
+          resolve(PROJECT_ROOT, "workflow/hooks", file),
+          "utf8",
+        );
+        if (file === edit?.file) {
+          // Leave the call text in a comment to distinguish wiring from a mere mention.
+          content = content.replace(
+            edit.calls,
+            edit.replace ?? ((call) => `false /* ${call} */`),
+          );
+        }
+        return [`.goat-flow/hooks/${file}`, content] as const;
+      }),
   );
   const fs = stubFS({
     exists: (path) => files.has(path),
@@ -49,13 +67,128 @@ function extractPackagedDenyHookFacts(
   return extractHookFacts(fs, STUB_AGENT_PROFILE, {}, true, true);
 }
 
+/** Check each command independently so an unrelated rule cannot fill a gap. */
+function assertDangerousRules(
+  facts: ReturnType<typeof extractHookFacts>,
+  missing?:
+    | "denyBlocksRmRf"
+    | "denyBlocksGitPush"
+    | "denyBlocksChmod"
+    | "denyBlocksPipeToShell",
+): void {
+  assert.equal(
+    facts.denyBlocksRmRf,
+    missing !== "denyBlocksRmRf",
+    "recursive delete",
+  );
+  assert.equal(
+    facts.denyBlocksGitPush,
+    missing !== "denyBlocksGitPush",
+    "Git push",
+  );
+  assert.equal(
+    facts.denyBlocksChmod,
+    missing !== "denyBlocksChmod",
+    "world-writable chmod",
+  );
+  assert.equal(
+    facts.denyBlocksPipeToShell,
+    missing !== "denyBlocksPipeToShell",
+    "pipe to shell",
+  );
+}
+
 describe("hook fact extraction", () => {
+  const rules = [
+    {
+      fact: "denyBlocksRmRf",
+      file: "deny-dangerous/patterns-shell.mjs",
+      calls: /\brmHasRecursive\((?:payload\.command|context\.normalized)\)/gu,
+    },
+    {
+      fact: "denyBlocksGitPush",
+      file: "deny-dangerous/git-command.mjs",
+      calls: /(?<=if \()isGitPush\(context\)/gu,
+    },
+    {
+      fact: "denyBlocksChmod",
+      file: "deny-dangerous/patterns-shell.mjs",
+      calls: /chmodWorldWritable\.test\(c\.normalized\)/gu,
+    },
+    {
+      fact: "denyBlocksPipeToShell",
+      file: "deny-dangerous/patterns-shell.mjs",
+      calls:
+        /checkPipelineShellConsumers\(context\.trimmed, context\.depth, context\.inlineCommandHost\)/gu,
+    },
+  ] as const;
+
+  for (const rule of rules) {
+    it(`clears ${rule.fact} when its managed rule is no longer called`, () => {
+      const facts = extractPackagedDenyHookFacts({ edit: rule });
+      assertDangerousRules(facts, rule.fact);
+    });
+  }
+
+  for (const [fact, file, calls] of [
+    [
+      "denyBlocksRmRf",
+      "patterns-shell",
+      /recursiveRemovalReason\(context\)(?= \?\?)/u,
+    ],
+    [
+      "denyBlocksChmod",
+      "patterns-shell",
+      /firstSegmentRuleReason\(destructiveRules, context\)/u,
+    ],
+    [
+      "denyBlocksGitPush",
+      "git-command",
+      /gitWriteBlockReason\(inspection\.context\)/u,
+    ],
+    ["denyBlocksPipeToShell", "patterns-shell", /deny\(consumer\)/u],
+  ] as const) {
+    it(`clears ${fact} when its handler is no longer dispatched`, () => {
+      const facts = extractPackagedDenyHookFacts({
+        edit: { file: `deny-dangerous/${file}.mjs`, calls },
+      });
+      assertDangerousRules(facts, fact);
+    });
+  }
+
+  it("recognises a managed decision across whitespace and trailing comments", () => {
+    const facts = extractPackagedDenyHookFacts({
+      edit: {
+        file: "deny-dangerous/git-command.mjs",
+        calls: /if \(isGitPush\(context\)\)/u,
+        replace: () => "if ( isGitPush(\n        context ) ) // publication",
+      },
+    });
+    assertDangerousRules(facts);
+  });
+
+  it("recognises the dangerous command and pipe-to-shell rules in the packaged runtime", () => {
+    const facts = extractPackagedDenyHookFacts();
+    assertDangerousRules(facts);
+  });
+
+  it("retains the text checks for shell deny hooks", () => {
+    const shell =
+      "# legacy deny patterns: rm -rf, git push, chmod 777, curl | sh";
+    const fs = stubFS({
+      exists: (path) => path.endsWith(".sh"),
+      readFile: (path) => (path.endsWith(".sh") ? shell : null),
+    });
+    const facts = extractHookFacts(fs, STUB_AGENT_PROFILE, {}, true, true);
+    assertDangerousRules(facts);
+  });
+
   it("does not borrow Git coverage from settings when the managed Git store is incomplete", () => {
     for (const missingPath of [
       "deny-git-mutations.mjs",
       "policy-evaluation.mjs",
     ]) {
-      const facts = extractPackagedDenyHookFacts(missingPath);
+      const facts = extractPackagedDenyHookFacts({ missingPath });
       assert.equal(facts.denyBlocksGitPush, false, missingPath);
     }
     const native = extractPackagedDenyHookFacts();

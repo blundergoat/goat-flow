@@ -63,7 +63,9 @@ Related evidence moved intact to [platform-verification.md](platform-verificatio
 
 **Prevention:** Search all tests and end-to-end invocations before classifying. Inventory every named behaviour or invariant, make CRITICAL and HIGH exhaustive, and assign one coverage row per behaviour; BEHAVIOURAL applies only to what that row proves. Keep shipped examples non-evidence unless a contract locks live coverage. Evidence anchors: `workflow/skills/goat-qa/SKILL.md` (search: `A file summary cannot promote a row`), `test/contract/skill-hardening-shared-2.test.ts` (search: `keeps covered behaviours from deferring uncovered siblings`), `src/cli/audit/check-goat-flow.ts` (search: `SETUP_CHECKS`), `test/integration/audit-build.test.ts` (search: `assertBuildChecksPass`).
 
-**What happened:** A shipped Audit example classified coverage from same-name unit files and made three NONE or untested claims that integration suites disproved or later invalidated. On 2026-07-19 goat-qa A3's single label per file let one covered behaviour hide an uncovered sibling, and the first correction required only CRITICAL and HIGH rows, leaving MEDIUM and LOW rows ambiguous until manual verification.
+**What happened:** A shipped Audit example classified coverage from same-name unit files and made three NONE or untested claims that integration suites disproved or later invalidated.
+
+**Recurrence 2026-07-19:** goat-qa A3's single label per file let one covered behaviour hide an uncovered sibling, and the first correction required only CRITICAL and HIGH rows, leaving MEDIUM and LOW rows ambiguous until manual verification.
 
 **Root cause:** Filename and file-level summaries are lossy coverage proxies; tests cross filenames, and one source file holds behaviours with different coverage depths.
 
@@ -87,7 +89,9 @@ Related evidence moved intact to [platform-verification.md](platform-verificatio
 
 **Prevention:** Every branch and nested requirement group needs an explicit stop, continue, or applicability rule plus a contract; headings are orientation, not control flow. Evidence: `workflow/skills/goat-security/SKILL.md` (search: `Quick-stop boundary`), `workflow/skills/goat-security/SKILL.md` (search: `Proportional Quick finding gate`), `workflow/skills/goat-security/SKILL.md` (search: `Exhaustive inventory gate`), `workflow/skills/goat-security/references/common-threats.md` (search: `For Proportional Quick`), `workflow/skills/goat-debug/SKILL.md` (search: `continue to I2 without waiting`), `test/contract/skill-hardening-security-1.test.ts` (search: `Quick Scan out of Full-only specialist work`), `test/contract/skill-hardening-security-1.test.ts` (search: `allows only observed trusted-component Quick risks`), `test/contract/skill-hardening-shared-2.test.ts` (search: `lets an explicit read-only investigation pass its scope checkpoint`).
 
-**What happened:** On 2026-07-12 goat-security Quick Scan entered a Full-only specialist phase and waited about eight minutes; on 2026-07-18 goat-debug Investigate made an explicit read-only scope wait at I1. In both cases headings implied flow but did not define the runtime boundary.
+**What happened:** On 2026-07-12 goat-security Quick Scan entered a Full-only specialist phase and waited about eight minutes. The heading implied flow but did not define the runtime boundary.
+
+**Recurrence 2026-07-18:** goat-debug Investigate made an explicit read-only scope wait at I1; again a heading implied flow without defining the runtime boundary.
 
 **Recurrence 2026-09-03:** Goat-security had an explicit Quick stop, but unqualified inventory and baseline-family rules still made Full-grade completeness a precondition for retaining a supported component risk; the proportional finding gate and exhaustive inventory gate now own that split. `workflow/skills/goat-security/SKILL.md` (search: `Proportional Quick finding gate`), `test/contract/skill-hardening-security-2.test.ts` (search: `uses one Quick gap-ledger row while Full keeps exhaustive rows`).
 
@@ -99,7 +103,7 @@ Related evidence moved intact to [platform-verification.md](platform-verificatio
 **Severity:** CORRECTNESS
 **Incident count:** 2 | **Latest occurrence:** 2026-10-01
 
-**Prevention:** Hash the file buffer before decoding. Malformed UTF-8 changed the hash in `src/cli/plans-forecast-history.ts` (search: `readHistoryPlan`); the raw-buffer correction passed the same reproduction. `test/unit/plans-check-history.test.ts` (search: `Buffer.from([0xff])`) preserves that case.
+**Prevention:** Hash the file buffer before decoding. Malformed UTF-8 changed the hash in readHistoryPlan in src/cli/plans-forecast-history.ts; the raw-buffer correction passed the same reproduction. At Git revision 64389d44, test/unit/plans-check-history.test.ts preserved that case with a Buffer.from([0xff]) input; both files were removed with contextual forecasting.
 
 **Recurrence 2026-10-01:** The change rejected a raw hash after decoding `0xff`. `test/integration/quality-history-diff.test.ts` (search: `hashes original evidence bytes`) failed before correction. `src/cli/project-file.ts` (search: `readProjectFileBytes`) supplies guarded bytes to `src/cli/quality/fix-references.ts` (search: `function sha256`); Git output also stays raw until hashed.
 
@@ -119,7 +123,7 @@ The change rejected an alias, hid restored evidence and admitted a capture witho
 **Trigger phase:** ACT | **Caught at:** VERIFY
 **Decision changed:** When a probe or test replays the Gruff hook repeatedly, compare the result's status, coverage and finding lines; never require byte-identical stdout or stderr.
 
-**Prevention:** Key a stability check on the envelope's outcome, coverage and finding rows, and strip the output-size line before comparing, because that line reports whatever stderr length the run produced. Keep the raw bytes as recorded evidence only. The envelope renderer is `workflow/hooks/hook-provider-adapters.mjs` (search: `const coverageSummary`).
+**Prevention:** Key a stability check on the envelope's outcome, coverage and finding rows, and strip the output-size line before comparing, because that line reports whatever stderr length the run produced. Keep the raw bytes as recorded evidence only. The envelope renderer's coverage and output-size lines come from `workflow/hooks/hook-provider-adapters.mjs` (search: `function resultStatusLines`).
 
 **What happened:** A timing probe replayed the registered Claude PostToolUse Gruff command 31 times on one unchanged fixture and asserted byte-identical output per cell. The first timed round failed against the warm-up round: both runs reported ADVISORY, complete coverage and the same three findings, but stderr was 1016 bytes in one run and 921 in the other, and the envelope's output-size line followed it. The guidance lines chosen in `src/hooks/gruff/feedback.mts` (search: `function reviewGuidance`) depend only on the finding codes, which matched, so the variation sits elsewhere in stderr; the varying segment was not isolated.
 

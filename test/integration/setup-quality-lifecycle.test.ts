@@ -1,9 +1,9 @@
 /**
  * Verifies the consumer journey from goat-flow installation to a saved quality report.
- * Use when setup, audit, harness, quality-prompt, or report-schema behavior changes.
- * The public CLI always runs from the controlling workspace while every project action targets
- * a disposable consumer, preventing framework files from being mistaken for target evidence.
- * Cleanup checks preserve a pre-existing user marker on both successful and failed scenarios.
+ *
+ * - Use when setup, audit, harness, quality-prompt, or report-schema behavior changes.
+ * - The public CLI runs from the controlling workspace but acts on a disposable consumer, so framework files are never mistaken for target evidence.
+ * - Cleanup checks preserve a pre-existing user marker on both successful and failed scenarios.
  */
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import assert from "node:assert/strict";
@@ -29,11 +29,11 @@ const CONTROLLING_WORKSPACE = resolve(import.meta.dirname, "..", "..");
 const CLI_ENTRY_PATH = join(CONTROLLING_WORKSPACE, "src", "cli", "cli.ts");
 const QUALITY_REPORT_IDENTIFIER = "2026-07-12-0101-codex-abc12";
 const USER_OWNED_MARKER = "user-owned fixture content\n";
-const QUALITY_MODES: readonly QualityMode[] = [
+// Process and skills assess the goat-flow checkout itself and refuse a consumer folder, so only these two modes run here.
+type ConsumerQualityMode = Extract<QualityMode, "agent-setup" | "harness">;
+const CONSUMER_QUALITY_MODES: readonly ConsumerQualityMode[] = [
   "agent-setup",
-  "process",
   "harness",
-  "skills",
 ];
 
 /** Audit fields the consumer lifecycle needs to distinguish target, agent, harness, and drift results. */
@@ -341,15 +341,15 @@ function consumerQualityReport(consumerTargetPath: string): object {
 
 /** Per-mode prompt patterns a Quality-page choice must still satisfy after switching mode. */
 interface QualityModeExpectations {
-  scopeContextByMode: Record<QualityMode, RegExp>;
-  agentContextByMode: Record<QualityMode, RegExp>;
-  priorContextByMode: Record<QualityMode, RegExp>;
-  priorIdentifierByMode: Record<QualityMode, RegExp>;
-  deltaContractByMode: Record<QualityMode, RegExp>;
+  scopeContextByMode: Record<ConsumerQualityMode, RegExp>;
+  agentContextByMode: Record<ConsumerQualityMode, RegExp>;
+  priorContextByMode: Record<ConsumerQualityMode, RegExp>;
+  priorIdentifierByMode: Record<ConsumerQualityMode, RegExp>;
+  deltaContractByMode: Record<ConsumerQualityMode, RegExp>;
 }
 
 /**
- * Confirm every Quality-page mode keeps the same selected target, agent, and destination.
+ * Confirm both consumer Quality-page modes keep the same selected target, agent, and destination.
  * Use after a consumer install: a user switching mode on the Quality page must not silently
  * repoint the prompt at the controlling workspace or lose their prior-report context.
  *
@@ -362,7 +362,7 @@ function assertEveryQualityModeStaysScoped(
   expectations: QualityModeExpectations,
 ): void {
   // Each Quality-page choice must retain the same selected target, agent, destination, and mode scope.
-  for (const qualityMode of QUALITY_MODES) {
+  for (const qualityMode of CONSUMER_QUALITY_MODES) {
     const qualityResult = runPublicCli([
       "quality",
       consumerTargetPath,
@@ -376,7 +376,10 @@ function assertEveryQualityModeStaysScoped(
     assertCliSucceeded(qualityResult, `${qualityMode} quality prompt`);
     const qualityPayload = parseCliJson<ConsumerQualityPayload>(qualityResult);
     assert.equal(qualityPayload.auditStatus, "pass");
-    assert.match(qualityPayload.prompt, new RegExp(consumerTargetPath, "u"));
+    assert.ok(
+      qualityPayload.prompt.includes(consumerTargetPath),
+      `${qualityMode}: quality prompt must name the exact target path`,
+    );
     assert.match(
       qualityPayload.prompt,
       expectations.agentContextByMode[qualityMode],
@@ -385,11 +388,8 @@ function assertEveryQualityModeStaysScoped(
       qualityPayload.prompt,
       expectations.scopeContextByMode[qualityMode],
     );
-    // The saver command must name the consumer's own project so the report
-    // lands in that project's .goat-flow/logs/quality/. Replaces the
-    // QUALITY_DIR shell-variable assertion that dc67f967 made dead when
-    // persistence moved behind `quality save`; plain includes() keeps the
-    // check safe for Windows paths that a RegExp would read as escapes.
+    // The saver command must name the consumer's own project so the report lands in that project's .goat-flow/logs/quality/.
+    // Plain includes() keeps the check safe for Windows paths that a RegExp would read as escapes.
     assert.ok(
       qualityPayload.prompt.includes(
         `goat-flow quality save '${consumerTargetPath}' <<'JSON'`,
@@ -426,34 +426,39 @@ describe("consumer setup to quality-report lifecycle", () => {
         "codex",
       ]);
       assertCliSucceeded(installResult, "consumer install");
-      // Iterate the audit registry so a playbook registered there can never skip fresh-install proof;
-      // an installed file the registry misses is caught separately by the stale-artifact audit check.
-      for (const playbookFilename of STANDALONE_PLAYBOOK_FILES.map(
-        (installedPath) => basename(installedPath),
-      )) {
-        assert.equal(
-          existsSync(
-            join(
-              consumerTargetPath,
-              ".goat-flow",
-              "skill-docs",
-              "playbooks",
-              playbookFilename,
-            ),
+      // Every audited playbook must reach a fresh consumer with its canonical content.
+      for (const installedPath of STANDALONE_PLAYBOOK_FILES) {
+        const filename = basename(installedPath);
+        assert.deepEqual(
+          readFileSync(join(consumerTargetPath, installedPath)),
+          readFileSync(
+            join(CONTROLLING_WORKSPACE, "workflow/skills/playbooks", filename),
           ),
-          true,
-          `${playbookFilename} must reach a fresh consumer install`,
+          `${filename} must reach a fresh consumer install`,
         );
       }
 
       for (const [installedPath, sourcePath] of [
         [
-          ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-          "workflow/skills/playbooks/writing-fidelity-audit.md",
-        ],
-        [
           ".agents/skills/goat-clarity/references/receipt-evidence.md",
           "workflow/skills/goat-clarity/references/receipt-evidence.md",
+        ],
+        // The four documents a consumer's agent follows to save a bug report from a fix plan.
+        [
+          ".agents/skills/goat-plan/SKILL.md",
+          "workflow/skills/goat-plan/SKILL.md",
+        ],
+        [
+          ".goat-flow/skill-docs/skill-preamble.md",
+          "workflow/skills/reference/skill-preamble.md",
+        ],
+        [
+          ".goat-flow/plans/README.md",
+          "workflow/setup/reference/plans-readme.md",
+        ],
+        [
+          ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
+          "workflow/skills/playbooks/github-bug-issues.md",
         ],
       ]) {
         assert.deepEqual(
@@ -471,9 +476,9 @@ describe("consumer setup to quality-report lifecycle", () => {
         "codex",
       ]);
       assertCliSucceeded(setupPromptResult, "consumer setup prompt");
-      assert.match(
-        setupPromptResult.stdout,
-        new RegExp(consumerTargetPath, "u"),
+      assert.ok(
+        setupPromptResult.stdout.includes(consumerTargetPath),
+        "consumer setup prompt must name the exact target path",
       );
       assert.match(setupPromptResult.stdout, /02-instruction-file\.md/u);
       writeCompletedConsumerSetupFixture(consumerTargetPath);
@@ -524,9 +529,9 @@ describe("consumer setup to quality-report lifecycle", () => {
         validationResult,
         "consumer quality report validation",
       );
-      assert.match(
-        validationResult.stdout,
-        new RegExp(`OK ${qualityReportPath}`, "u"),
+      assert.ok(
+        validationResult.stdout.includes(`OK ${qualityReportPath}`),
+        "quality validation must confirm the exact report path",
       );
       const installedGitignore = readFileSync(
         join(consumerTargetPath, ".goat-flow", ".gitignore"),
@@ -534,41 +539,30 @@ describe("consumer setup to quality-report lifecycle", () => {
       );
       assert.match(installedGitignore, /^\*\*\/logs\/quality\/\*\.json$/mu);
 
-      const expectedScopeContextByMode: Record<QualityMode, RegExp> = {
+      const expectedScopeContextByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": /"scope": "consumer"/u,
-        process:
-          /Scope rule: controlling goat-flow workspace, plus selected target only when it is a goat-flow installation/u,
         harness:
           /Scope rule: selected target project harness, interpreted from the controlling workspace/u,
-        skills:
-          /Scope rule: controlling goat-flow workspace skills and shared references/u,
       };
-      const expectedAgentContextByMode: Record<QualityMode, RegExp> = {
+      const expectedAgentContextByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": /\*\*Agent:\*\* Codex/u,
-        process: /Selected quality target agent: codex/u,
         harness: /Selected quality target agent: codex/u,
-        skills: /Selected quality target agent: codex/u,
       };
-      const expectedPriorContextByMode: Record<QualityMode, RegExp> = {
+      const expectedPriorContextByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": new RegExp(QUALITY_REPORT_IDENTIFIER, "u"),
-        process: /No prior same-agent process quality report exists/u,
         harness: /No prior same-agent harness quality report exists/u,
-        skills: /No prior same-agent skills quality report exists/u,
       };
-      const expectedPriorIdentifierByMode: Record<QualityMode, RegExp> = {
-        "agent-setup": new RegExp(
-          `"prior_report_id": "${QUALITY_REPORT_IDENTIFIER}"`,
-          "u",
-        ),
-        process: /"prior_report_id": null/u,
-        harness: /"prior_report_id": null/u,
-        skills: /"prior_report_id": null/u,
-      };
-      const expectedDeltaContractByMode: Record<QualityMode, RegExp> = {
+      const expectedPriorIdentifierByMode: Record<ConsumerQualityMode, RegExp> =
+        {
+          "agent-setup": new RegExp(
+            `"prior_report_id": "${QUALITY_REPORT_IDENTIFIER}"`,
+            "u",
+          ),
+          harness: /"prior_report_id": null/u,
+        };
+      const expectedDeltaContractByMode: Record<ConsumerQualityMode, RegExp> = {
         "agent-setup": /"delta_tag": "new"/u,
-        process: /"delta_tag": null/u,
         harness: /"delta_tag": null/u,
-        skills: /"delta_tag": null/u,
       };
 
       assertEveryQualityModeStaysScoped(consumerTargetPath, {

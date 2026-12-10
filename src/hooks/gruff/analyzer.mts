@@ -31,7 +31,7 @@ export interface AnalyzerCommand {
 export interface AnalyzerDiscovery {
   command: AnalyzerCommand | null;
   reason: string;
-  outside: boolean;
+  setting?: string;
 }
 export interface AnalyzerReply {
   status: number | null;
@@ -40,10 +40,15 @@ export interface AnalyzerReply {
   timedOut: boolean;
   invalid: boolean;
 }
-export interface Capabilities {
-  version: string;
-  unsupported: string;
-}
+export type Capabilities =
+  | { version: string; changedRangesFlag?: string }
+  | {
+      error:
+        | "analyzer-capability-unsupported"
+        | "analyzer-probe-failed"
+        | "analyzer-timeout";
+      message: string;
+    };
 
 function executableFile(path: string): boolean {
   try {
@@ -165,33 +170,63 @@ function configPath(owner: string, value: string): string | null {
   return resolve(owner, path);
 }
 
-function discoveryAt(path: string, outside = false): AnalyzerDiscovery {
-  if (!executableFile(path))
-    return { command: null, reason: "missing", outside };
-  const command = analyzerCommand(path);
-  return { command, reason: command ? "" : "unsupported-wrapper", outside };
+function discoveryAt(
+  path: string,
+  platform: NodeJS.Platform,
+): AnalyzerDiscovery {
+  if (!executableFile(path)) return { command: null, reason: "missing" };
+  const command = analyzerCommand(path, platform);
+  return { command, reason: command ? "" : "unsupported-wrapper" };
 }
 
+/** Check every candidate's physical location before admitting a configured executable. */
 function configuredAnalyzer(
   owner: string,
-  configured: string,
+  configured: unknown,
+  platform: NodeJS.Platform,
+  suffixes: string[],
 ): AnalyzerDiscovery {
-  const path = configPath(owner, configured);
-  if (!path)
-    return { command: null, reason: "invalid-config-path", outside: false };
-  if (existsSync(path)) {
+  const path = typeof configured === "string" && configPath(owner, configured);
+  if (!path) return { command: null, reason: "invalid-config-path" };
+  let unavailable: AnalyzerDiscovery = { command: null, reason: "missing" };
+  const hasExecutableSuffix = suffixes
+    .slice(1)
+    .includes(extname(path).toLowerCase());
+  for (const suffix of hasExecutableSuffix ? [""] : suffixes) {
+    const candidate = path + suffix;
+    if (!existsSync(candidate)) continue;
     try {
-      if (!beneath(realpathSync(path), realpathSync(owner)))
-        return { command: null, reason: "outside", outside: true };
+      if (!beneath(realpathSync(candidate), realpathSync(owner)))
+        return { command: null, reason: "outside" };
     } catch {
-      return { command: null, reason: "missing", outside: false };
+      // A candidate removed or replaced after the existence check cannot be resolved, so the configured analyzer counts as missing.
+      return { command: null, reason: "missing" };
     }
+    const found = discoveryAt(candidate, platform);
+    if (found.command) return found;
+    if (found.reason === "unsupported-wrapper") unavailable = found;
   }
-  return discoveryAt(path);
+  return unavailable;
 }
 
 function userHome(): string {
   return process.env.HOME || process.env.USERPROFILE || "";
+}
+
+/** Try co-installed npm shims before reporting an unusable analyzer in this directory. */
+function discoverInDirectory(
+  directory: string,
+  binary: string,
+  suffixes: string[],
+  platform: NodeJS.Platform,
+): AnalyzerDiscovery | undefined {
+  let unsupported: AnalyzerDiscovery | undefined;
+  for (const suffix of suffixes) {
+    const candidate = discoveryAt(join(directory, binary + suffix), platform);
+    if (candidate.command) return candidate;
+    if (candidate.reason === "unsupported-wrapper") unsupported ??= candidate;
+  }
+  return unsupported;
 }
 
 /** An explicit but unusable override ends discovery; it never silently selects another binary. */
@@ -200,15 +235,20 @@ export function discoverAnalyzer(
   owner: string,
   target: string,
   binary: string,
+  platform: NodeJS.Platform = process.platform,
 ): AnalyzerDiscovery {
   const language = binary.slice("gruff-".length);
-  const override = process.env[`GRUFF_${language.toUpperCase()}_BIN`];
-  if (override) return discoveryAt(override);
-  const configured = ownerSettings(owner).binaries[language];
-  if (typeof configured === "string" && configured)
-    return configuredAnalyzer(owner, configured);
+  const setting = `GRUFF_${language.toUpperCase()}_BIN`;
+  const override = process.env[setting];
+  if (override) return { ...discoveryAt(override, platform), setting };
   const suffixes =
-    process.platform === "win32" ? ["", ".exe", ".cmd", ".bat", ".com"] : [""];
+    platform === "win32" ? ["", ".exe", ".cmd", ".bat", ".com"] : [""];
+  const configured = ownerSettings(owner).binaries[language];
+  if (configured !== undefined)
+    return {
+      ...configuredAnalyzer(owner, configured, platform, suffixes),
+      setting: `hooks.gruff-code-quality.binaries.${language}`,
+    };
   const directories = [
     ...[target, owner, root].flatMap((base) =>
       ["vendor/bin", "node_modules/.bin", "bin", ".venv/bin"].map((part) =>
@@ -219,12 +259,15 @@ export function discoverAnalyzer(
     ...(process.env.PATH ?? "").split(delimiter).filter(Boolean),
   ];
   for (const directory of [...new Set(directories)]) {
-    for (const suffix of suffixes) {
-      const path = join(directory, binary + suffix);
-      if (executableFile(path)) return discoveryAt(path);
-    }
+    const candidate = discoverInDirectory(
+      directory,
+      binary,
+      suffixes,
+      platform,
+    );
+    if (candidate) return candidate;
   }
-  return { command: null, reason: "missing", outside: false };
+  return { command: null, reason: "missing" };
 }
 
 export function timeoutSeconds(binary: string): number {
@@ -293,57 +336,122 @@ export function parseReply(text: string): Record<string, unknown> | null {
   }
 }
 
-function supportsContract(
-  version: string,
-  parsed: Record<string, unknown>,
-): boolean {
-  return (
-    version === "gruff.hook.v2" ||
-    (version === "gruff.hook.v1" &&
-      object(parsed.supports).changedRanges === true)
-  );
+/** Format the selected executable and literal arguments for a retry from the same analyzer root. */
+export function rerunAnalyzer(
+  command: AnalyzerCommand,
+  args: string[],
+  root: string,
+): string {
+  const windows = process.platform === "win32";
+  // Windows retries target PowerShell, which escapes a single quote by doubling it and runs a quoted path only through the & operator.
+  const words = [resolve(command.path), ...args].map((word) => {
+    if (/^[A-Za-z0-9_./:-]+$/u.test(word)) return word;
+    return "'" + word.replaceAll("'", windows ? "''" : "'\\''") + "'";
+  });
+  return `From ${root}, run ${windows ? "& " : ""}${words.join(" ")}`;
 }
 
-function parseCapabilities(
+/** Decode the protocol advertisement. An unreadable shape leaves the probe diagnostic in charge. */
+function advertisedCapabilities(
   parsed: Record<string, unknown> | null,
-): Capabilities {
-  if (!parsed) return { version: "", unsupported: "" };
-  const version =
-    typeof parsed.contractVersion === "string" ? parsed.contractVersion : "";
-  const flags = parsed.flags;
-  const recognized = supportsContract(version, parsed);
+  binary: string,
+): Capabilities | null {
+  if (!parsed || typeof parsed.contractVersion !== "string") return null;
+  const version = parsed.contractVersion;
+  if (version !== "gruff.hook.v1" && version !== "gruff.hook.v2") {
+    if (!/^gruff\.hook\.v[0-9]+$/u.test(version)) return null;
+    return {
+      error: "analyzer-capability-unsupported",
+      message: `${binary} advertises ${version}, which this hook cannot read. Update goat-flow.`,
+    };
+  }
   if (
-    flags !== null &&
-    typeof flags === "object" &&
-    !Array.isArray(flags) &&
-    recognized
+    !parsed.flags ||
+    typeof parsed.flags !== "object" ||
+    Array.isArray(parsed.flags)
   )
-    return { version, unsupported: "" };
+    return null;
+  return advertisedRanges(version, parsed);
+}
+
+/** Trust a native range flag only when the advertised support and spelling agree. */
+function advertisedRanges(
+  version: string,
+  parsed: Record<string, unknown>,
+): Capabilities {
+  const flag = object(parsed.flags).changedRanges;
+  if (
+    object(parsed.supports).changedRanges === true &&
+    typeof flag === "string" &&
+    /^--[a-z][a-z0-9-]*$/u.test(flag)
+  )
+    return { version, changedRangesFlag: flag };
+  return { version };
+}
+
+/** Interpret the probe exit before trusting stdout. Only a missing subcommand calls for an analyzer upgrade. */
+function parseCapabilities(
+  reply: AnalyzerReply,
+  binary: string,
+  rerun: string,
+): Capabilities {
+  if (reply.timedOut)
+    return {
+      error: "analyzer-timeout",
+      message: `${binary} capability probe exceeded ${timeoutSeconds(binary)}s. ${rerun}`,
+    };
+  const detail =
+    reply.stderr.trim().split(/\r?\n/u)[0] ||
+    "no readable capability advertisement";
+  // Each phrasing is an argument parser's unknown-command error, which means the analyzer predates the hook protocol.
+  if (
+    reply.status !== 0 &&
+    !reply.invalid &&
+    /(?:\b(?:unknown|unrecognized) (?:sub)?command[: \t]+['"`]?hook(?:['"`]|[ \t:.]|$)|\bno such command ['"`]hook['"`]|\bcommand ["']hook["'] is not defined|\binvalid choice: ['"]hook['"])/imu.test(
+      reply.stderr,
+    )
+  )
+    return {
+      error: "analyzer-capability-unsupported",
+      message: `${binary} has no hook command. Upgrade ${binary} to a release that supports the hook protocol.`,
+    };
+  if (reply.status === 0 && !reply.invalid) {
+    const advertised = advertisedCapabilities(parseReply(reply.stdout), binary);
+    if (advertised) return advertised;
+  }
+  const status =
+    reply.status === null ? "no exit status" : `exit ${reply.status}`;
   return {
-    version: "",
-    unsupported:
-      version.startsWith("gruff.hook.") && version !== "gruff.hook.v1"
-        ? version
-        : "",
+    error: "analyzer-probe-failed",
+    message: `${binary} capability probe failed (${status}): ${detail}. ${rerun}`,
   };
 }
 
-/** Capability results are scoped to this invocation and exact analyzer path. */
+/**
+ * Probe an analyzer's hook protocol, spawning it only when this hook run has no result for the same analyzer path and root.
+ *
+ * @param command - analyzer to run; its path keys the cache and starts the retry command in a failure message
+ * @param root - directory the probe runs from; a different root probes again
+ * @param binary - analyzer name, such as gruff-ts, used in messages and to choose the timeout
+ * @param cache - results already probed during this hook run; a new result is stored here
+ * @returns the advertised protocol version and any native changed-range flag, or an error explaining why the analyzer cannot be used
+ */
 export async function capabilities(
   command: AnalyzerCommand,
   root: string,
   binary: string,
   cache: Map<string, Capabilities>,
 ): Promise<Capabilities> {
-  const known = cache.get(command.path);
+  const key = JSON.stringify([command.path, root]);
+  const known = cache.get(key);
   if (known) return known;
-  const reply = await invokeAnalyzer(
-    command,
-    ["hook", "--capabilities", "--format", "json"],
-    root,
+  const args = ["hook", "--capabilities", "--format", "json"];
+  const reply = await invokeAnalyzer(command, args, root, binary);
+  const value = parseCapabilities(
+    reply,
     binary,
+    rerunAnalyzer(command, args, root),
   );
-  const value = parseCapabilities(parseReply(reply.stdout));
-  cache.set(command.path, value);
+  cache.set(key, value);
   return value;
 }

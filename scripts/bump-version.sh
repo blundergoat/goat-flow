@@ -301,6 +301,8 @@ if [[ -d ".goat-flow/skill-docs/playbooks" ]]; then
     fi
     cp "$playbook_src" ".goat-flow/skill-docs/playbooks/${playbook_name}"
   done
+  # The GIF recorder is the one playbook file that is not Markdown; the manual-test GIF playbook runs this installed copy.
+  cp workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py
   echo "  ✓ .goat-flow/skill-docs/playbooks/"
 fi
 # The skill-quality-testing pack: its entry page becomes the folder README and its chapters copy alongside.
@@ -309,6 +311,12 @@ if [[ -d ".goat-flow/skill-docs/skill-quality-testing" ]]; then
   cp workflow/skills/playbooks/skill-quality-testing/*.md .goat-flow/skill-docs/skill-quality-testing/
   echo "  ✓ .goat-flow/skill-docs/skill-quality-testing/"
 fi
+
+# The copies above bypass the installer, so re-record their hashes.
+#
+# Otherwise a later install treats each synced file as a user edit and keeps it when it retires.
+# A failure here leaves the mirrors synced and stops the script so the stale records are not missed.
+node --import tsx scripts/refresh-install-records.mjs
 
 echo ""
 echo "Done. Verify with: npm run check-versions && npm run check-instruction-parity"

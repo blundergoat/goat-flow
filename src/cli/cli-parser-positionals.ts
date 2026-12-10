@@ -68,19 +68,6 @@ export function resolveOutputPath(
 }
 
 /**
- * Work out which quality action the user asked for and where it should run.
- * Covers everything after `goat-flow quality` - save, history, diff, validate, candidacy, or the default prompt - so each one gets the arguments it
- * needs before anything executes.
- *
- * @param positionals - words typed after `quality`; empty means the default prompt for the
- *   current directory
- * @param draftFlag - path from `--draft`; null means the user described their candidate
- *   inline instead of pointing at a file
- * @returns the chosen subcommand plus resolved paths for it
- * @throws CLIError when the subcommand is unknown or given the wrong number of arguments
- */
-
-/**
  * Work out what the user asked `quality candidacy` to assess: a draft file, or a description they typed.
  *
  * The two are mutually exclusive on purpose, because supplying both leaves it ambiguous which one the verdict describes.
@@ -91,6 +78,7 @@ export function resolveOutputPath(
  * @param rest - remaining positionals, joined into the description so an unquoted sentence still works
  * @param draftFlag - path from `--draft`; null means the user is describing the artifact instead
  * @returns the selected input, tagged with which form the user used
+ * @throws {CLIError} when both --draft and a description are given, or neither is
  */
 function parseCandidacyInput(
   second: string | undefined,
@@ -252,8 +240,8 @@ function isQualitySubcommand(
  *
  * @param positionals - positional arguments after the `quality` command word
  * @param draftFlag - value of `--draft`, which only `candidacy` consumes; null means it was not supplied
- * @returns the resolved subcommand and its arguments. It throws CLIError with exit code 2 for the removed `capture` subcommand, or when a
- *   subcommand's own argument rules are broken.
+ * @returns the resolved subcommand and its arguments
+ * @throws {CLIError} with exit code 2 when the removed capture subcommand is requested, or a subcommand's own argument rules are broken
  */
 export function parseQualityPositionals(
   positionals: string[],
@@ -313,6 +301,8 @@ export function parseEventsPositionals(positionals: string[]): {
  *
  * @param label - public claim field named by a refusal
  * @param argumentValue - exact operator-supplied path checked before display
+ * @returns nothing; returning normally means the path is safe to show
+ * @throws {CLIError} when the argument contains a terminal control character
  */
 export function assertTerminalSafeClaimArgument(
   label: "project path" | "target path",
@@ -410,21 +400,21 @@ export function parseHookScenarioArg(
   // Verification must not choose a proof group the user did not explicitly request.
   if (scenarioArg === undefined) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
-  // Unknown groups must fail before the CLI can imply an unimplemented proof ran.
   // `all` is the only non-group word accepted; every other value must fail before a proof looks like it ran.
   if (
     scenarioArg !== "deny-hook" &&
     scenarioArg !== "git-mutations-hook" &&
     scenarioArg !== "post-turn-hook" &&
+    scenarioArg !== "timing-hook" &&
     scenarioArg !== "gruff-hook" &&
     scenarioArg !== "all"
   ) {
     throw new CLIError(
-      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
+      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -456,10 +446,10 @@ export function parsePlansPositionals(positionals: string[]): {
  * Read the timing action and milestone file the user wants to record against.
  *
  * @param action - timing verb such as start or stop; omitted means none was typed
- * @param milestonePath - milestone file to record against; omitted means none was given
+ * @param milestonePath - milestone file to record against; for release it is an optional checkout path that defaults to the current directory
  * @param extraPositionals - anything typed beyond those two, which is always a mistake
- * @returns the parsed timing action and resolved milestone path
- * @throws CLIError when the action is unknown or extra arguments were supplied
+ * @returns the parsed timing action and resolved milestone or checkout path
+ * @throws CLIError when the action is unknown, a non-release action has no milestone file, or extra arguments were supplied
  */
 function parsePlansTimePositionals(
   action: string | undefined,
@@ -470,11 +460,26 @@ function parsePlansTimePositionals(
   plansTimeAction: PlansTimeAction;
   projectPath: string;
 } {
-  if (action !== "start" && action !== "stop" && action !== "status") {
+  const validActions: readonly string[] = [
+    "start",
+    "stop",
+    "status",
+    "select",
+    "release",
+  ];
+  if (!action || !validActions.includes(action))
     throw new CLIError(
-      'plans time requires action "start", "stop", or "status".',
+      'plans time requires action "start", "stop", or "status", or an explicit "select" or "release".',
       2,
     );
+  if (action === "release") {
+    if (extraPositionals.length)
+      throw new CLIError("plans time release accepts one checkout path.", 2);
+    return {
+      plansSubcommand: "time",
+      plansTimeAction: action,
+      projectPath: resolve(milestonePath ?? "."),
+    };
   }
   if (!milestonePath || extraPositionals.length > 0) {
     throw new CLIError(
@@ -484,12 +489,16 @@ function parsePlansTimePositionals(
   }
   return {
     plansSubcommand: "time",
-    plansTimeAction: action,
+    plansTimeAction: action as PlansTimeAction,
     projectPath: resolve(milestonePath),
   };
 }
 
-/** Parse the single plan directory consumed by export and check; it throws a usage error naming the accepted subcommands rather than guessing one. */
+/**
+ * Parse the single plan directory consumed by export and check; it throws a usage error naming the accepted subcommands rather than guessing one.
+ *
+ * @throws {CLIError} when the subcommand is neither export nor check, or the plan path is missing or followed by extra arguments
+ */
 function parsePlansReadPositionals(
   subcommand: string | undefined,
   planPath: string | undefined,
@@ -526,6 +535,7 @@ function parsePlansReadPositionals(
  * @param projectPath - project the user named; missing defaults to the current directory
  * @param rest - any further words typed, which have no meaning here and are rejected
  * @returns the resolved toggle request
+ * @throws {CLIError} when the hook id is missing or extra arguments follow
  */
 function parseHookTogglePositionals(
   subcommand: "enable" | "disable",
@@ -578,6 +588,7 @@ export function parseCommandPositionals(
  *
  * @param positionals - project-relative files or directories typed after `recall`
  * @returns the operands in caller order; path safety and canonicalization happen against the selected filesystem
+ * @throws {CLIError} when no file or directory is named
  */
 export function parseRecallPositionals(
   positionals: string[],

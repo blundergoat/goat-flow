@@ -1,6 +1,6 @@
 ---
 category: sentinels
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Sentinel-position policy is invisible until the LM tries trailing output

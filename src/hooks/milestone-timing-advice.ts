@@ -1,0 +1,525 @@
+/**
+ * Keeps the milestone clock reminder tied to the selected checkout and agent session.
+ *
+ * After `goat-flow plans time select` saves a session's milestone, the hook reminds that session to start or resume its clock before local work.
+ * It records which reminder was sent so repeated tool calls stay quiet.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
+import { parseTimingReceiptMarkdown } from "../cli/plans-time-receipt.js";
+import {
+  maskNonRenderedMarkdown,
+  readRenderedMarkdownFieldValues,
+} from "../cli/rendered-markdown.js";
+
+/** Agents whose sessions can select a milestone and receive clock reminders. */
+type TimingProvider = "claude" | "codex";
+
+/** Private per-checkout folder holding each session's selection file and its sent-reminder markers. */
+const STATE_DIRECTORY = ".goat-flow/state/milestone-timing";
+
+/** Tool calls that count as work on the selected milestone; anything else never triggers a reminder. */
+const WORK_TOOLS = new Set([
+  "Read",
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "Grep",
+  "Glob",
+  "Bash",
+  "exec_command",
+  "exec",
+  "apply_patch",
+]);
+
+/** Shell tools count as work only when their command looks like project work, not clock management. */
+const SHELL_TOOLS = new Set(["Bash", "exec_command", "exec"]);
+
+/** Session IDs the hosts send; anything else is rejected before it can name a state file. */
+const SESSION_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+
+/** Largest milestone the hook will read, so an oversized file cannot stall every tool call. */
+const MAX_MILESTONE_BYTES = 2 * 1024 * 1024;
+
+/** Hashes a session or receipt identifier for use in a checkout-local filename. */
+function hash(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/**
+ * Builds the filename key that keeps two providers' sessions separate in the same project.
+ *
+ * @param provider - agent that owns the session
+ * @param session - host session ID; empty or unusual characters are rejected
+ * @returns a hex key used in the session's selection and marker filenames
+ * @throws When the provider or session ID cannot identify a supported session.
+ */
+function sessionKey(provider: TimingProvider, session: string): string {
+  // An empty or unrecognized session cannot own a saved milestone selection.
+  if (!["claude", "codex"].includes(provider) || !SESSION_PATTERN.test(session))
+    throw new Error("Invalid timing session.");
+  return hash(provider + "/" + session);
+}
+
+/** Checks whether a relative path points outside the selected checkout. */
+function escapesCheckout(relativePath: string): boolean {
+  return (
+    isAbsolute(relativePath) ||
+    relativePath === ".." ||
+    relativePath.startsWith(".." + sep)
+  );
+}
+
+/**
+ * Checks each directory between the checkout and the requested path.
+ * Writes missing state directories to disk when a user selects a milestone for the first time.
+ *
+ * @param root - physical checkout root; a symlinked root is refused
+ * @param path - directory inside the checkout to verify
+ * @param create - true only when selecting a milestone; false makes a missing directory fail with ENOENT
+ * @returns the verified directory path
+ * @throws When the path leaves the checkout or a directory cannot be created or verified.
+ */
+function checkedDirectory(root: string, path: string, create = false): string {
+  const relativePath = relative(root, path);
+  // A redirected root or a path outside it must never receive this checkout's timing state.
+  if (realpathSync(root) !== root || escapesCheckout(relativePath))
+    throw new Error("Timing path escapes checkout.");
+  let current = root;
+  // Verify every parent directory before opening or creating state beneath it.
+  for (const part of relativePath.split(sep).filter(Boolean)) {
+    current = join(current, part);
+    // Selecting a first milestone can require creating the project's private timing directory.
+    if (create) {
+      try {
+        mkdirSync(current, { mode: 0o700 });
+      } catch (error) {
+        // Existing directories such as `.goat-flow` raise EEXIST and are reused; any other error stops `plans time select`.
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
+    // A file or symlink in place of a directory makes the saved location unusable.
+    if (!lstatSync(current).isDirectory())
+      throw new Error("Timing directory is redirected or unavailable.");
+  }
+  return current;
+}
+
+/**
+ * Reads a size-limited milestone or selection file after verifying that the opened file is the one it checked.
+ *
+ * @param path - milestone or selection file to read
+ * @param limit - largest accepted size in bytes
+ * @returns the file's text; an empty file returns an empty string
+ * @throws When the file is missing, linked, too large, or replaced before reading.
+ */
+function readRegularFile(path: string, limit: number): string {
+  const before = lstatSync(path);
+  // Only ordinary, size-limited files with a single link can supply milestone or selection data.
+  if (!before.isFile() || before.nlink !== 1 || before.size > limit)
+    throw new Error("Invalid timing file.");
+  const fileDescriptor = openSync(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW,
+  );
+  try {
+    const after = fstatSync(fileDescriptor);
+    // A file replaced, hard-linked or grown past the limit after the `lstat` check is refused instead of read.
+    if (
+      !after.isFile() ||
+      after.nlink !== 1 ||
+      before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      after.size > limit
+    )
+      throw new Error("Timing file changed.");
+    return readFileSync(fileDescriptor, "utf8");
+  } finally {
+    closeSync(fileDescriptor);
+  }
+}
+
+/**
+ * Resolves a milestone selected by the user and checks that its path belongs to this project's plans directory.
+ *
+ * @param root - physical checkout root
+ * @param path - milestone path as typed or saved, absolute or relative to the checkout
+ * @returns the absolute milestone path
+ * @throws When the filename or parent directory cannot identify a local milestone.
+ */
+function checkedMilestone(root: string, path: string): string {
+  const plans = join(root, ".goat-flow", "plans");
+  const target = resolve(root, path);
+  // Only milestone Markdown files beneath this project's plans directory can be selected.
+  if (
+    !target.startsWith(plans + sep) ||
+    !/^M[0-9].*[.]md$/iu.test(basename(target)) ||
+    /[\x00-\x1f\x7f]/u.test(target)
+  )
+    throw new Error("Select a milestone inside this checkout.");
+  checkedDirectory(root, dirname(target));
+  return target;
+}
+
+/**
+ * Writes the milestone selected for this session so the next eligible tool call can inspect its clock.
+ *
+ * @param root - Physical root of the selected checkout.
+ * @param provider - Agent that owns the session.
+ * @param session - Provider session ID supplied during selection.
+ * @param milestone - Path to the existing milestone, absolute or relative to the checkout.
+ * @returns Nothing. After success the new selection replaces the previous one.
+ * @throws When the milestone cannot be read or the selection cannot be saved.
+ */
+export function selectTimingMilestone(
+  root: string,
+  provider: TimingProvider,
+  session: string,
+  milestone: string,
+): void {
+  const key = sessionKey(provider, session);
+  const target = checkedMilestone(root, milestone);
+  // Read the milestone once, so a missing, linked or oversized file fails before any selection is saved.
+  readRegularFile(target, MAX_MILESTONE_BYTES);
+  const state = checkedDirectory(root, join(root, STATE_DIRECTORY), true);
+  // A fresh generation ID gives the new selection its own reminder markers, so earlier reminders do not silence it.
+  const generation = randomUUID();
+  // Write a temp file and rename it into place, so a hook running at the same moment never reads a half-written selection.
+  const pendingSelectionPath = join(state, generation + ".tmp");
+  writeFileSync(
+    pendingSelectionPath,
+    JSON.stringify({ root, path: relative(root, target), generation }),
+    { flag: "wx", mode: 0o600 },
+  );
+  try {
+    renameSync(pendingSelectionPath, join(state, key + ".json"));
+  } catch (error) {
+    // A rename onto a directory named `<session key>.json` fails (EISDIR); drop the temp file and let `plans time select` report the error.
+    unlinkSync(pendingSelectionPath);
+    throw error;
+  }
+}
+
+/**
+ * Removes this session's saved selection when the user releases a milestone.
+ *
+ * @param root - Physical root of the selected checkout.
+ * @param provider - Agent that owns the selection.
+ * @param session - Provider session ID whose selection should be released.
+ * @returns Nothing. Releasing a session with no selection is safe.
+ * @throws When the session ID is invalid or its selection cannot be removed.
+ */
+export function releaseTimingMilestone(
+  root: string,
+  provider: TimingProvider,
+  session: string,
+): void {
+  const key = sessionKey(provider, session);
+  try {
+    const state = checkedDirectory(root, join(root, STATE_DIRECTORY));
+    unlinkSync(join(state, key + ".json"));
+  } catch (error) {
+    // Releasing a selection twice is harmless. A permissions failure still needs to reach the caller.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+/**
+ * Removes this checkout's saved selections and sent-reminder markers when the user disables milestone timing.
+ *
+ * @param root - Physical root of the project where timing was disabled.
+ * @returns Nothing. A checkout with no timing state needs no cleanup.
+ * @throws When an existing timing directory cannot be inspected or a timing file cannot be removed.
+ */
+export function clearTimingSelections(root: string): void {
+  let state: string;
+  try {
+    state = checkedDirectory(root, join(root, STATE_DIRECTORY));
+  } catch (error) {
+    // A user can disable timing before selecting their first milestone.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  // An opt-out clears saved timing state for all sessions in the selected checkout.
+  for (const entry of readdirSync(state, { withFileTypes: true })) {
+    // Other files in this directory may belong to the user and are left in place.
+    if (
+      !entry.isFile() ||
+      !/^[0-9a-f]{64}(?:[.]json|-[0-9a-f]{64}[.]sent)$/u.test(entry.name)
+    )
+      continue;
+    try {
+      unlinkSync(join(state, entry.name));
+    } catch (error) {
+      // A session can release its selection during cleanup. Other removal errors still reach the caller.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+}
+
+/** Host event fields used to identify the active session and where its next tool call will work. */
+interface PreToolInput {
+  cwd?: string;
+  session_id?: string;
+  hook_event_name?: string;
+  tool_name?: string;
+  tool_input?: {
+    cmd?: string;
+    command?: string;
+    file_path?: string;
+    path?: string;
+    workdir?: string;
+  };
+}
+
+/**
+ * Reads the visible Timing Receipt section of the milestone, ignoring Markdown examples.
+ *
+ * @param content - full milestone Markdown
+ * @returns The receipt text, an empty string for an empty section, or null when there is no section.
+ * @throws When multiple receipt headings make the active receipt ambiguous.
+ */
+function receiptBody(content: string): string | null {
+  const masked = maskNonRenderedMarkdown(content);
+  const headings = Array.from(
+    masked.matchAll(/^ {0,3}##[ \t]+Timing Receipt(?:[ \t]+#+)?[ \t]*$/gimu),
+  );
+  // A milestone without a receipt may need its first clock reminder.
+  if (!headings.length) return null;
+  const heading = headings[0];
+  // Two visible receipt headings leave the hook unable to pick the user's current clock.
+  if (headings.length !== 1 || !heading)
+    throw new Error("Ambiguous Timing Receipt.");
+  const start = heading.index + heading[0].length;
+  // The receipt ends at the next level-two heading, or at the end of the file.
+  const end = masked.slice(start).search(/^ {0,3}##(?:[ \t]+|$)/mu);
+  return content.slice(start, end < 0 ? content.length : start + end).trim();
+}
+
+/**
+ * Identifies a missing or paused receipt for reminders on a milestone that is still in progress.
+ *
+ * @param content - full milestone Markdown
+ * @returns A key shared by tool calls observing the same receipt state, or null when no reminder applies.
+ * @throws When the milestone has two visible Timing Receipt headings; `preToolTimingAdvice` then stays silent.
+ */
+function receiptEpisode(content: string): string | null {
+  const statuses = readRenderedMarkdownFieldValues(content, "Status");
+  // Only one active or testing-gate status makes a milestone eligible for a reminder.
+  if (
+    statuses.length !== 1 ||
+    !["in-progress", "testing-gate"].includes(statuses[0]?.toLowerCase() ?? "")
+  )
+    return null;
+  const body = receiptBody(content);
+  // A missing receipt represents a milestone whose clock has never been recorded.
+  if (body === null) return "missing";
+  const warnings: string[] = [];
+  const receipt = parseTimingReceiptMarkdown(body, warnings);
+  // A malformed receipt, running clock, or open segment cannot produce a paused-clock reminder.
+  if (
+    warnings.length ||
+    receipt?.state !== "paused" ||
+    receipt.segments.some((segment) => segment.state === "open")
+  )
+    return null;
+  // The key changes whenever a segment is added, so each new pause earns one fresh reminder.
+  return "paused-" + hash(JSON.stringify(receipt.segments));
+}
+
+/**
+ * Checks whether a saved selection still identifies a milestone in this checkout.
+ *
+ * @param bytes - saved selection JSON
+ * @param root - physical checkout root the selection must name
+ * @returns The milestone path and selection ID, or null when the saved fields do not match the checkout.
+ * @throws When the saved selection is unreadable as JSON.
+ */
+function readSelection(
+  bytes: string,
+  root: string,
+): { path: string; generation: string } | null {
+  const binding = JSON.parse(bytes) as {
+    root?: unknown;
+    path?: unknown;
+    generation?: unknown;
+  } | null;
+  // An invalid selection or a selection from another checkout cannot direct this session.
+  if (
+    binding?.root !== root ||
+    typeof binding.path !== "string" ||
+    typeof binding.generation !== "string" ||
+    !/^[a-f0-9-]{36}$/u.test(binding.generation)
+  )
+    return null;
+  return { path: binding.path, generation: binding.generation };
+}
+
+/** Recognizes shell commands that can count as project work and excludes commands that manage the clock. */
+function isWorkCommand(command: unknown): boolean {
+  // Managing the timer should never prompt the user to start it again.
+  if (typeof command !== "string" || /\bplans[ \t]+time\b/iu.test(command))
+    return false;
+  // Only common read, build and test commands count as work; anything else leaves the clock quiet.
+  return /(?:^|[;&|][ \t]*)(?:cat|rg|grep|ls|git|sed|head|tail|find|npm|npx|pnpm|yarn|node|python3?|pytest|cargo|go|make|cmake|tsc|shellcheck|bash|sh|Get-Content|Get-ChildItem)(?:[ \t]|$)/iu.test(
+    command.trim(),
+  );
+}
+
+/**
+ * Checks whether a tool target belongs to this checkout, including a file the user is about to create.
+ *
+ * @param root - physical checkout root
+ * @param path - absolute tool target or working directory
+ * @returns false for a path outside the checkout, behind a symlink, or inside a nested repository
+ */
+function isCheckoutWorkPath(root: string, path: string): boolean {
+  const relativePath = relative(root, path);
+  // Work outside this checkout belongs to a different project.
+  if (escapesCheckout(relativePath)) return false;
+  let current = root;
+  // Walk existing parents to catch links and nested checkouts before attributing the work.
+  for (const part of relativePath.split(sep).filter(Boolean)) {
+    current = join(current, part);
+    const entry = lstatSync(current, { throwIfNoEntry: false });
+    // An editor can create a new file, so only its existing parents need checking.
+    if (!entry) break;
+    // A symlink can send a tool into a different project.
+    if (entry.isSymbolicLink()) return false;
+    // A nested repository or worktree owns the files beneath it.
+    if (
+      entry.isDirectory() &&
+      lstatSync(join(current, ".git"), { throwIfNoEntry: false })
+    )
+      return false;
+  }
+  return true;
+}
+
+/**
+ * Checks the tool's working directory and target before attributing work to the selected milestone.
+ *
+ * @param root - physical checkout root
+ * @param workdir - the host's reported working directory for this tool call
+ * @param input - host event; a missing tool input means only the working directory is checked
+ * @returns true when the call works inside this checkout on something that counts as project work
+ * @throws When the working directory is missing, outside the checkout, or reached through a symlink; `preToolTimingAdvice` then stays silent.
+ */
+function isLocalWorkCall(
+  root: string,
+  workdir: string,
+  input: PreToolInput,
+): boolean {
+  const cwd = checkedDirectory(root, resolve(workdir));
+  // Working from a nested checkout must not prompt for the outer project's milestone.
+  if (!isCheckoutWorkPath(root, cwd)) return false;
+  const tool = input.tool_input ?? {};
+  const operand = tool.file_path ?? tool.path ?? tool.workdir;
+  // A tool can run here while explicitly targeting a different checkout.
+  if (
+    typeof operand === "string" &&
+    !isCheckoutWorkPath(root, resolve(cwd, operand))
+  )
+    return false;
+  // File tools always count as work here; a shell call counts only when its command looks like project work.
+  return (
+    !SHELL_TOOLS.has(input.tool_name ?? "") ||
+    isWorkCommand(tool.command ?? tool.cmd)
+  );
+}
+
+/**
+ * Checks a host event and records a reminder only when this session is about to work on its selected milestone.
+ *
+ * @param root - Physical root of the project where the hook is installed.
+ * @param provider - Agent sending the tool event.
+ * @param input - Host event. Missing session, working directory, or tool details can leave the hook silent.
+ * @returns Clock advice for the host, or null when the event has no applicable reminder.
+ */
+export function preToolTimingAdvice(
+  root: string,
+  provider: TimingProvider,
+  input: PreToolInput,
+): string | null {
+  try {
+    // Only supported pre-tool events with a working directory and session can produce advice.
+    if (
+      input.hook_event_name !== "PreToolUse" ||
+      !input.cwd ||
+      !input.session_id ||
+      !WORK_TOOLS.has(input.tool_name ?? "")
+    )
+      return null;
+    // An unrelated command or a different project's file leaves the selected clock quiet.
+    if (!isLocalWorkCall(root, input.cwd, input)) return null;
+    return claimTimingAdvice(root, provider, input.session_id);
+  } catch {
+    // For example, an earlier tool call already sent this reminder (EEXIST), or this session never selected a milestone (ENOENT).
+    // The hook stays quiet instead of blocking the tool.
+    return null;
+  }
+}
+
+/**
+ * Writes a marker file for the current selection so later calls do not repeat the same clock reminder.
+ *
+ * @param root - physical checkout root
+ * @param provider - agent sending the tool event
+ * @param session - host session ID that selected the milestone
+ * @returns A command for the selected milestone, or null if its receipt or selection no longer needs a reminder.
+ * @throws When the selection or milestone cannot be read or checked, or this reminder's marker already exists (EEXIST).
+ */
+function claimTimingAdvice(
+  root: string,
+  provider: TimingProvider,
+  session: string,
+): string | null {
+  const state = checkedDirectory(root, join(root, STATE_DIRECTORY));
+  const key = sessionKey(provider, session);
+  const selection = join(state, key + ".json");
+  const selectedBytes = readRegularFile(selection, 8192);
+  const binding = readSelection(selectedBytes, root);
+  // A stale or malformed selection leaves this session without a reminder target.
+  if (!binding) return null;
+  const path = checkedMilestone(root, binding.path);
+  const episode = receiptEpisode(readRegularFile(path, MAX_MILESTONE_BYTES));
+  // A running or ineligible milestone needs no clock reminder.
+  if (!episode) return null;
+  const marker = join(
+    state,
+    key + "-" + hash(binding.generation + "/" + episode) + ".sent",
+  );
+  // `wx` fails when the marker exists, so only the first tool call in this receipt state gets the reminder.
+  writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
+  // If the user selected another milestone meanwhile, this reminder is dropped; the new selection gets its own marker.
+  if (readRegularFile(selection, 8192) !== selectedBytes) return null;
+  // Single-quote the path for a POSIX shell, so a milestone name with spaces or quotes stays one argument.
+  const quotedPath = "'" + path.replaceAll("'", "'\\''") + "'";
+  return (
+    "Start the selected milestone clock before work. For product work, run goat-flow plans time start " +
+    quotedPath +
+    " --category product. For verification, use --category proof. For administration, use --category other."
+  );
+}

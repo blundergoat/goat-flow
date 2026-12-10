@@ -47,14 +47,22 @@ function span<T>(
   return profile ? profile.span(name, block) : block();
 }
 
-/** Stack sentinel for profiles without stack facts; throws because invalid checks must fail loudly. */
+/**
+ * Stack sentinel for profiles without stack facts; reading any field except toJSON throws, because a check that needs stack facts must fail loudly.
+ *
+ * @throws never; the proxy it returns throws an Error on any property read other than JSON serialization
+ */
 function unavailableStack(): StackInfo {
   const message =
     "facts.stack is unavailable in dashboard-summary audit profile; mark the check requiresStack or run a full audit profile";
   return new Proxy(
     {},
     {
-      /** Throws for all stack property reads except JSON serialization because the profile excludes stack facts. */
+      /**
+       * Throws for all stack property reads except JSON serialization because the profile excludes stack facts.
+       *
+       * @throws {Error} on any property read other than JSON serialization
+       */
       get(_target, prop) {
         if (prop === "toJSON") {
           return () => ({ unavailable: true });

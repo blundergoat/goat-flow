@@ -5,6 +5,7 @@
  * Unknown hooks produce usage exit 2; other registrar failures produce exit 1.
  */
 
+import { warnIfAntigravityCannotStartNode } from "./antigravity-node-runtime.js";
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import { BATCH_HOOK_SCENARIOS } from "./cli-types.js";
@@ -46,6 +47,8 @@ function renderHooksText(hooks: HookState[]): string {
 /**
  * Require the hook ID chosen by an enable or disable command.
  * Throws a usage error with exit 2 when the ID is missing, including for callers that bypass argument parsing.
+ *
+ * @throws {CLIError} when the hook id is missing
  */
 function requireHookId(options: ParsedCLI): string {
   // An explicit hook ID identifies the row the user wants to enable or disable.
@@ -96,7 +99,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
   // Direct callers must select one bounded offline scenario group before target hook code runs.
   if (options.hookScenario === null) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "post-turn-hook", "gruff-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
       2,
     );
   }
@@ -120,7 +123,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
           agent,
           scenarioGroup,
           // The runtime-evidence layer uses this field as its no-execution gate.
-          // Omission and the deprecated alias both stay static; only explicit trusted-target selection releases the gate.
+          // Omitting the flag stays static; only explicit trusted-target selection releases the gate.
           isTargetUntrusted: !options.isTargetTrusted,
         })
       : verifyManagedConfiguredHook({
@@ -130,7 +133,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
           isTargetUntrusted: !options.isTargetTrusted,
         });
 
-  // One batch runs every shipped group in order and keeps each verdict, so a failed group never hides a later one.
+  // Each verifier determines whether its hook can run. The batch retains that evidence and names optional omissions.
   if (options.hookScenario === "all") {
     const batch = summarizeHookRuntimeBatch(
       options.projectPath,
@@ -143,7 +146,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
         ? renderHookRuntimeBatchReportJson(batch)
         : renderHookRuntimeBatchReportText(batch),
     );
-    // CI must receive failure when any group in the batch lacks matching recorded proof.
+    // CI requires both policy proofs and every optional group that was due to run.
     if (batch.status === "fail") process.exitCode = 1;
     return;
   }
@@ -179,6 +182,7 @@ function renderHookFailure(error: HookRegistrarError): string {
  *
  * @param options - parsed CLI options; reads `hookSubcommand`, `hookId`, `projectPath`, and `format`
  * @returns a promise that resolves once output is written; rejects (throws) on the error paths above
+ * @throws {CLIError} when the registrar reports a hook failure or the subcommand is unknown; any other error is rethrown unchanged
  */
 export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
   const {
@@ -213,6 +217,8 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
         return;
       case "verify":
         await handleHookVerification(options);
+        // Local replay uses this terminal's PATH, so it can pass while Antigravity on WSL cannot start Node at all.
+        warnIfAntigravityCannotStartNode(options.projectPath, options.agent);
         return;
     }
   } catch (err) {

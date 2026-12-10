@@ -3,12 +3,15 @@
  *
  * Curated documents and installed skills receive prose checks; learning-loop buckets omit vague-word warnings.
  * Additional Markdown receives readiness and semantic-anchor checks; active instructions also receive retired policy-probe warnings.
- * Local working artifacts are excluded.
+ * Local working artifacts are excluded; given Git's file list, the additional sweep also skips unlisted files and nested repositories.
  *
+ * Scripts, CI workflows and `package.json` are checked only for calls of removed goat-flow paths.
  * Fence, heading, and anchor parsers preserve source line numbers so each finding points to the text the author can repair.
  */
 import type { AuditContext } from "./types.js";
 import type { ContentFinding, ContentSeverity } from "./types.js";
+import { posix } from "node:path";
+import { readGit } from "../review-validate-anchors.js";
 import { getSkillNames } from "../constants.js";
 import { getInstalledSkillRoots, getSkillFiles } from "../manifest/manifest.js";
 import {
@@ -21,6 +24,10 @@ import {
   type MarkdownFence,
 } from "../facts/shared/search-anchors.js";
 import { STANDALONE_PLAYBOOK_FILES } from "./skill-docs-contract.js";
+import {
+  findRetiredPathReferences,
+  retiredPathCallerFiles,
+} from "../retired-paths.js";
 
 /**
  * Describe one prose pattern and the finding shown to the document's author.
@@ -576,7 +583,7 @@ function scanRetiredHookSelfTests(
   for (const [index, line] of text.split(/\r?\n/u).entries()) {
     // Match managed operands only; unrelated scripts and incidental path suffixes remain outside this migration warning.
     const commands = line.matchAll(
-      /(?:^|[\s`"'])((?:\.\/)?(?:\.goat-flow|workflow)[\\/]hooks[\\/](?:deny-dangerous|deny-git-mutations))\.sh["']?[ \t]+(--self-test(?:=(?:smoke|full))?)(?=$|[\s`"';|&])/gu,
+      /(?:^|[\s`"'])((?:\.\/)?(?:\.goat-flow|workflow)[\\/]hooks[\\/](?:deny-dangerous|deny-git-mutations|post-turn-safety|gruff-code-quality))\.sh["']?[ \t]+(--self-test(?:=(?:smoke|full))?)(?=$|[\s`"';|&])/gu,
     );
     for (const command of commands) {
       const [, operand, option] = command;
@@ -587,7 +594,7 @@ function scanRetiredHookSelfTests(
         rule: "retired-hook-self-test",
         path,
         line: index + 1,
-        message: `Instruction invokes the retired Bash policy self-test: ${scriptPath}.sh ${option}.`,
+        message: `Instruction invokes the retired Bash hook command: ${scriptPath}.sh ${option}.`,
         suggestion: `Run \`node ${scriptPath}.mjs ${option}\` instead.`,
       });
     }
@@ -746,23 +753,77 @@ function isLocalMarkdownArtifact(path: string): boolean {
 }
 
 /**
+ * Report whether a Git-visible path sits inside a nested repository, so the additional sweep leaves that repository's Markdown out.
+ * Git can still list such a file when the outer index already tracks it, so each ancestor is checked for a `.git` marker.
+ * The markers map caches each resolution for the rest of the sweep.
+ */
+function belongsToNestedWorktree(
+  ctx: AuditContext,
+  path: string,
+  markers: Map<string, boolean>,
+): boolean {
+  for (let dir = posix.dirname(path); dir !== "."; dir = posix.dirname(dir)) {
+    const marker = `${dir}/.git`;
+    if (!ctx.fs.exists(marker)) continue;
+    if (!markers.has(marker)) {
+      try {
+        readGit(ctx.projectPath, ["rev-parse", "--resolve-git-dir", marker]);
+        markers.set(marker, true);
+      } catch {
+        // An empty directory or broken gitfile does not establish a repository boundary.
+        markers.set(marker, false);
+      }
+    }
+    if (markers.get(marker)) return true;
+  }
+  return false;
+}
+
+// Git's ignoreCase comparison folds ASCII letters in pathnames.
+function foldGitPath(path: string): string {
+  return path.replace(/[A-Z]/gu, (letter) => letter.toLowerCase());
+}
+
+/**
  * Discover additional Markdown without walking local plans or scratchpad contents; retain README anchors.
  * Sort filesystem results to preserve the order of findings across repeated audits.
  *
  * @param ctx - audit context supplying the selected project's filesystem
  * @param scanned - paths already covered; an empty set excludes no previously scanned files
+ * @param visibleMarkdown - files listed at the Git work-tree root, or undefined to keep the ordinary walk
+ * @param ignoreCase - allow a listed spelling to match a case-only rename in the working tree
  * @returns additional eligible paths in stable order; empty means no further Markdown was discovered
  */
 function resolveAdditionalEvidenceTargets(
   ctx: AuditContext,
   scanned: ReadonlySet<string>,
+  visibleMarkdown?: ReadonlySet<string>,
+  ignoreCase = false,
 ): string[] {
   const targets = new Set(ctx.fs.glob("**/*.md"));
   for (const path of COMMITTED_LOCAL_STATE_READMES) {
     if (ctx.fs.exists(path)) targets.add(path);
   }
-  return [...targets]
-    .filter((path) => !scanned.has(path) && !isLocalMarkdownArtifact(path))
+  const candidates = [...targets].filter(
+    (path) => !scanned.has(path) && !isLocalMarkdownArtifact(path),
+  );
+  if (!visibleMarkdown) return candidates.sort();
+
+  // An exact spelling on disk takes precedence over an ignored, differently cased sibling.
+  const renamed = new Set<string>();
+  if (ignoreCase) {
+    for (const path of visibleMarkdown) {
+      if (!targets.has(path)) renamed.add(foldGitPath(path));
+    }
+  }
+  const markers = new Map<string, boolean>();
+  return candidates
+    .filter(
+      (path) =>
+        (visibleMarkdown.has(path) ||
+          (ignoreCase && renamed.has(foldGitPath(path)))) &&
+        !belongsToNestedWorktree(ctx, path, markers),
+    )
     .sort();
 }
 
@@ -777,13 +838,45 @@ function listBucketMarkdown(ctx: AuditContext, dir: string): string[] {
 }
 
 /**
+ * Report each call of a retired goat-flow path in the project's scripts, CI workflows and `package.json`, with what to use instead.
+ * Instruction files are left to the retired self-test rule, which checks only self-test calls; install's report lists their other references.
+ * Learning-loop or documentation mentions are not calls.
+ *
+ * @param ctx - selected project's read-only filesystem
+ * @returns one warning per retired path on a calling line; empty when no caller file names one
+ */
+function scanRetiredPathCallers(ctx: AuditContext): ContentFinding[] {
+  return retiredPathCallerFiles(ctx.fs).flatMap((path) =>
+    findRetiredPathReferences(ctx.fs.readFile(path) ?? "", false, ctx.fs).map(
+      (reference): ContentFinding => ({
+        severity: "warning",
+        rule: "retired-path-reference",
+        path,
+        line: reference.line,
+        message: `Calls the removed goat-flow path ${reference.token}.`,
+        suggestion:
+          reference.replacement === null
+            ? (reference.note ?? "Remove this call.")
+            : `Use \`${reference.replacement}\` instead.`,
+      }),
+    ),
+  );
+}
+
+/**
  * Reads the configured documentation targets and reports prose, readiness, and evidence findings for the author.
  * Missing or unreadable files are skipped, leaving available guidance covered without treating a skipped file as a pass.
  *
  * @param ctx - selected project's read-only filesystem and audit context
+ * @param visibleMarkdown - optional Git filter for the additional Markdown sweep
+ * @param ignoreCase - Git's path comparison setting for the selected worktree
  * @returns detected findings and readable-file count; zero files means no target was scanned
  */
-export function runContentQualityChecks(ctx: AuditContext): {
+export function runContentQualityChecks(
+  ctx: AuditContext,
+  visibleMarkdown?: ReadonlySet<string>,
+  ignoreCase = false,
+): {
   findings: ContentFinding[];
   filesScanned: number;
 } {
@@ -816,7 +909,12 @@ export function runContentQualityChecks(ctx: AuditContext): {
     }
   }
   // Inspect remaining eligible Markdown for unfinished readiness answers and stale evidence anchors.
-  for (const rel of resolveAdditionalEvidenceTargets(ctx, scanned)) {
+  for (const rel of resolveAdditionalEvidenceTargets(
+    ctx,
+    scanned,
+    visibleMarkdown,
+    ignoreCase,
+  )) {
     const text = ctx.fs.readFile(rel);
     // An unreadable additional document contributes no evidence finding or scanned-file count.
     if (text === null) continue;
@@ -826,5 +924,7 @@ export function runContentQualityChecks(ctx: AuditContext): {
     findings.push(...scanRetiredHookSelfTests(rel, text));
     findings.push(...scanSemanticAnchorQuality(ctx, rel, text));
   }
+  // Scripts, CI workflows and package.json are checked only for calls of removed goat-flow paths; they are not prose, so they are not counted.
+  findings.push(...scanRetiredPathCallers(ctx));
   return { findings, filesScanned };
 }

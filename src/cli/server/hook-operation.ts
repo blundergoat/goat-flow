@@ -19,6 +19,7 @@ import {
   inspectRuntimeRetirement,
   removeRetiredRuntimeFile,
 } from "../installer/retired-runtime.js";
+import { pinnedGoatFlowCommand } from "../advised-command.js";
 import { pathWriteClaimInspectCommand } from "../claims-command.js";
 import { AUDIT_VERSION } from "../constants.js";
 import {
@@ -191,6 +192,7 @@ export class PreparedHookChange {
    *
    * @param projectPath - selected project; missing or inaccessible roots refuse the action
    * @param intent - requested sync or explicit toggle, included in replacement confirmation
+   * @throws {HookManagedInstallationError} when the shared install history is neither missing nor loaded
    */
   constructor(
     projectPath: string,
@@ -206,7 +208,7 @@ export class PreparedHookChange {
       this.baseline.status !== "loaded"
     ) {
       throw new HookManagedInstallationError(
-        `${this.baseline.error ?? "Managed install history is unavailable."} Repair install-state evidence with goat-flow install before syncing hooks.`,
+        `${this.baseline.error ?? "Managed install history is unavailable."} Repair install-state evidence with ${pinnedGoatFlowCommand("install <project-path> --agent <id>")} before syncing hooks.`,
         409,
         {
           code: "hook-change-refused",
@@ -224,6 +226,7 @@ export class PreparedHookChange {
    *
    * @param path - registry-derived project-relative destination; empty or escaping paths are rejected
    * @returns captured bytes and permissions; null text means no file currently exists
+   * @throws {HookManagedInstallationError} when the file changed while sync was being prepared; unsafe or unreadable paths also throw
    */
   private capture(path: string): HookDestination {
     const captured = this.destinations.get(path);
@@ -266,9 +269,11 @@ export class PreparedHookChange {
 
   /**
    * Read the prepared text so successive provider changes compose without rereading the project.
+   * The first read of a path also captures it, so it is claimed and bound into the review identity even when nothing replaces it.
    *
    * @param path - admitted project-relative config or hook path
    * @returns latest prepared text; null means missing or scheduled for removal
+   * @throws {HookManagedInstallationError} when the file changes during its first capture; unsafe or unreadable paths also throw
    */
   readText(path: string): string | null {
     const destination = this.capture(path);
@@ -300,6 +305,7 @@ export class PreparedHookChange {
    *
    * @param hookIds - every hook sharing the file, in any order; the user's replacement list shows them in a stable sorted order
    * @param isEnabled - an enabled owner requires current bytes; false only fills a missing file
+   * @throws {HookManagedInstallationError} when the installed hook is newer than this CLI
    */
   copyOfficial(
     path: string,
@@ -339,6 +345,7 @@ export class PreparedHookChange {
 
   /**
    * Queue an exact owned legacy file for removal after current hooks are ready.
+   * A file is queued only when the v2 baseline records it and its current bytes match that hash; any other file must stay.
    *
    * @param path - one registry-owned retired file; missing files remain successful no-ops
    */
@@ -363,7 +370,12 @@ export class PreparedHookChange {
     );
   }
 
-  /** Capture ownership inputs before review identity and claims, including files preserved by disabled hooks. */
+  /**
+   * Capture ownership inputs before review identity and claims, including files kept by disabled hooks.
+   *
+   * On Sync, a retired file matching the v2 baseline's hash is queued for removal; a registered one that does not match is held for review.
+   * That hash is the only removal contract: without a v2 baseline, no retired file is removed.
+   */
   preparePolicyReview(): void {
     if (this.intent.kind === "sync") {
       const retirement = inspectRuntimeRetirement(
@@ -605,6 +617,8 @@ export class PreparedHookChange {
   /**
    * Apply the reviewed files under claims in a stable destination order, then publish only verified hook dependencies.
    * An I/O or publication failure throws a structured error with the changed paths and repair steps.
+   *
+   * @throws {HookManagedInstallationError} when a write or publication fails; it lists the changed paths and repair steps
    */
   apply(): void {
     const officialFiles = this.sortedDestinations().flatMap((destination) =>
@@ -658,8 +672,7 @@ export class PreparedHookChange {
           hookIds: [],
           replacementAvailable: false,
           changedPaths,
-          recovery:
-            "Inspect changed paths. Repair filesystem access; use goat-flow install for incomplete cutover, then retry hook sync.",
+          recovery: `Inspect changed paths. Repair filesystem access; use ${pinnedGoatFlowCommand("install <project-path> --agent <id>")} for incomplete cutover, then retry hook sync.`,
         },
       );
     }
@@ -668,6 +681,10 @@ export class PreparedHookChange {
   /**
    * Publish one queued file while its original identity still matches the selected project.
    * An intervening edit or filesystem failure throws so the caller reports a partial operation instead of success.
+   * A retired file is removed only through the hash the v2 baseline records for it, the same removal contract the review checked.
+   *
+   * @throws {Error} when the destination changed since it was captured, or a retired runtime file is still referenced or cannot be kept
+   * @throws {SafeFileWriteRejection} when the write path is outside the project; write errors are rethrown
    */
   private applyDestination(destination: HookDestination): void {
     // Read-only evidence and state checkpoints have no ordinary file replacement.
@@ -714,6 +731,8 @@ export class PreparedHookChange {
   /**
    * Check that the selected project's file now has the prepared bytes and permissions, or is absent after removal.
    * A mismatch throws before hook-history publication can claim the change succeeded.
+   *
+   * @throws {Error} when the file's bytes or permissions do not match the prepared result
    */
   private verifyDestination(destination: HookDestination): void {
     // Captured choices and canonical-state snapshots are checked separately from copied files.
@@ -749,6 +768,7 @@ export class PreparedHookChange {
  *
  * @param change - complete reviewed destination inventory for one selected project
  * @returns held claims to release after verification; acquisition failure never returns a partial batch
+ * @throws the original claim admission error, or a release-failure error naming the claims that could not be released
  */
 function acquireHookChangeClaims(change: PreparedHookChange) {
   try {
@@ -784,6 +804,9 @@ function acquireHookChangeClaims(change: PreparedHookChange) {
  *
  * @param prepare - server-owned inventory builder, rerun under claims before any destination write
  * @param confirmation - exact replacement approval; omitted for safe CLI or initial dashboard requests
+ * @returns nothing; the change has been applied and its claims released once this returns
+ * @throws {HookManagedInstallationError} when the change is refused, the reviewed files or choices changed during admission, or applying fails
+ * @throws {Error} when a claim release names a batch this process did not acquire
  */
 export function executeHookChange(
   prepare: () => PreparedHookChange,

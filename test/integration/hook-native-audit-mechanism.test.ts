@@ -1,4 +1,4 @@
-/** Mechanism audit fixtures prove native parser/self-test transport, without crediting the future policy corpus or provider delivery. */
+/** Mechanism audit fixtures prove native parser/self-test transport, without crediting the policy corpus or provider delivery. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -56,7 +56,7 @@ function runNativeMechanism(kind: "syntax" | "self-test") {
       runner,
       String.raw`
       import assert from "node:assert/strict";
-      import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+      import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
       import { join } from "node:path";
       import { env } from "node:process";
       import { checkHookFileSyntax, checkHookSelfTest } from ${JSON.stringify(MECHANISM_MODULE)};
@@ -81,7 +81,7 @@ function runNativeMechanism(kind: "syntax" | "self-test") {
         assert.match(failed.howToFix,/Run node .*\.mjs/u);
         delete env.GOAT_MECHANISM_FIXTURE_FAIL;
         const dispatcher=join(hooks,"deny-dangerous.mjs"), saved=readFileSync(dispatcher,"utf8");
-        rmSync(dispatcher);
+        unlinkSync(dispatcher);
         assert.match(checkHookSelfTest(ctx).message,/dispatcher is unavailable/u);
         writeFileSync(dispatcher,saved);
       }

@@ -1,6 +1,6 @@
 ---
 category: refactor-fallout
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** What breaks downstream when code is split, renamed, or extracted - browser script load graphs, source-shape tests that pinned the old layout, and shared scope a split test no longer imports. Using the Gruff analyzer is [gruff-cleanup.md](gruff-cleanup.md); stale built dashboard assets are [dashboard-testing.md](dashboard-testing.md).
@@ -93,6 +93,19 @@ last_reviewed: 2026-11-04
 
 **Prevention:** When a change adds a third category to a two-way split, search every surface that describes the split for complement wording, such as "every test file outside the slow set" or "the fast and slow suites already run these files", and qualify each one in the same change. Evidence anchors: ~~`scripts/run-tests.mjs` (search: `REFERENCE_JOB_TESTS`), `.github/workflows/ci.yml` (search: `outside the slow set and the reference-job list`)~~ (retired at commit `2cc5b6d2`).
 
-**What happened:** M49 took `hook-parity-reference.test.ts` out of every test mode into a weekly-only list and commented the weekly step that now runs it. The `ci.yml` header and the `test-fast` comment still said that job runs every file outside the slow set, and the `hook-reference-linux` header still said the fast and slow suites run that job's files. A read-only review found all three after the change was committed; a follow-up commit qualified them.
+**What happened:** A test-runtime change took `hook-parity-reference.test.ts` out of every test mode into a weekly-only list and commented the weekly step that now runs it. The `ci.yml` header and the `test-fast` comment still said that job runs every file outside the slow set, and the `hook-reference-linux` header still said the fast and slow suites run that job's files. A read-only review found all three after the change was committed; a follow-up commit qualified them.
 
 **Root cause:** The search before editing looked for the moved file's name, not for wording that defined one mode as the complement of another, so comments that never named the file were missed.
+
+## Lesson: Search source comments for a rule's old wording when the rule changes
+
+**Status:** active | **Created:** 2026-12-07 | **Evidence:** OBSERVED
+**Decision changed:** When a change rewords a rule, search source and test comments for the old wording before calling the documentation done.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Build the list of files to update from a repository search for a distinctive phrase of the old rule, not from the list of documents that own it. Include `src/` and `test/` in that search. A comment that restates a rule fails no test when the rule moves on.
+
+**What happened:** The capture guard began to ignore a hook file's version stamp line. The decision record, the hooks README and the lesson were updated from the plan's list. A comment above the hash tables in `src/cli/hook-provider-captures.ts` (search: `apart from the file's version stamp line`) still said a row must match the current bytes of every file its hook loads. The review's search for other statements of the rule found it. No test or gate would have.
+
+**Root cause:** I took the affected files from the plan, which named documents only, and did not search for the old sentence.

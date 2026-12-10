@@ -36,12 +36,20 @@ function renderLedgerValidationResult(
 
 /**
  * Produce canonical source metadata for the operator to retain throughout the review.
+ * The output is deterministic for one source state: canonical JSON, or only its authority fingerprint when the caller asks for that.
  *
  * @throws CLIError when the request or selected source cannot be captured without ambiguity
  */
-function renderReviewSnapshot(input: string, projectRoot: string): string {
+function renderReviewSnapshot(
+  input: string,
+  projectRoot: string,
+  fingerprintOnly: boolean,
+): string {
   try {
-    return canonicalReviewJson(captureReviewSnapshot(input, projectRoot));
+    const snapshot = captureReviewSnapshot(input, projectRoot);
+    return fingerprintOnly
+      ? snapshot.authority.fingerprint
+      : canonicalReviewJson(snapshot);
   } catch (error) {
     // A branch may have been removed or a selected path may be a symlink; neither can become a fallback review source.
     throw new CLIError(
@@ -129,7 +137,11 @@ export function handleReviewCommand(options: ParsedCLI): void {
   if (exitCode !== 0) process.exitCode = exitCode;
 }
 
-/** Refuse unsupported operations or validator versions before reading the operator's input; each refusal throws a usage error. */
+/**
+ * Refuse unsupported operations or validator versions before reading the operator's input; each refusal throws a usage error.
+ *
+ * @throws {CLIError} when the expected validator version differs, no subcommand is given, or snapshot is given --output
+ */
 function validateReviewCommandUsage(options: ParsedCLI): void {
   const actualVersion = getPackageVersion();
   // A skill can reject an older PATH binary before it reads report data or asks the operator for stdin.
@@ -165,7 +177,11 @@ function renderReviewInput(
   // The operator requested a source selection, so produce its authority before any report validation.
   if (options.reviewSubcommand === "snapshot") {
     return {
-      rendered: renderReviewSnapshot(input, projectRoot),
+      rendered: renderReviewSnapshot(
+        input,
+        projectRoot,
+        options.reviewFingerprintOnly,
+      ),
       exitCode: 0,
     };
   }
@@ -192,7 +208,11 @@ function renderReviewInput(
   return { rendered, exitCode: result.status === "fail" ? 1 : 0 };
 }
 
-/** Resolve the operator's chosen project once before any saved input is read; a missing directory throws a usage error. */
+/**
+ * Resolve the operator's chosen project once before any saved input is read; a missing directory throws a usage error.
+ *
+ * @throws {CLIError} when the path cannot be opened or is not a directory
+ */
 function resolveReviewedProject(selectedPath: string): string {
   try {
     const projectRoot = realpathSync(selectedPath);

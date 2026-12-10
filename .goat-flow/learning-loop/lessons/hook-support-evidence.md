@@ -1,6 +1,6 @@
 ---
 category: hook-support-evidence
-last_reviewed: 2026-11-17
+last_reviewed: 2026-12-08
 ---
 
 **Scope:** What a hook run proves about a provider - separating payload extraction, local availability, result delivery and model visibility before choosing a support label, keeping manual matrices clear of the live guard that inspects them, and the command shape a provider can execute. Test coverage strategy for hook changes is [hook-testing.md](hook-testing.md); driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -44,10 +44,10 @@ last_reviewed: 2026-11-17
 **Severity:** INTEGRATION
 **Decision changed:** Split all-in-one shell verification into bounded direct commands, and feed hook payloads from a temporary file when the live shell guard inspects the outer command.
 **Trigger phase:** VERIFY
-**Incident count:** 15 | **Latest occurrence:** 2026-10-17
+**Incident count:** 16 | **Latest occurrence:** 2026-12-08
 **Merged:** 2026-10-30 - moved here from `.goat-flow/learning-loop/lessons/hook-testing.md` when that bucket was split along its provider-evidence seam.
 
-**Prevention:** For manual guardrail matrices, run one direct case at a time or create a temporary harness file with a plain invocation command. Construct secret-path payloads from variables when the outer live guard would otherwise see them, prefer here-strings or file redirection over `printf | bash hook`, and record temp roots in the parent shell before using command substitution. Use the interpreter returned by `command -v python3 || command -v python` rather than assuming a `python` shim. Keep large captured output out of executable command text; capture and parse it locally as data, and use stdin when data exceeds the hook command-size ceiling or the operating system’s argument limit. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command has more than 50 chained segments`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Pipe to shell`), `.goat-flow/learning-loop/lessons/verification-scanners.md` (search: `Temp cleanup must satisfy destructive-command hooks`).
+**Prevention:** For manual guardrail matrices, run one direct case at a time or create a temporary harness file with a plain invocation command. Construct secret-path payloads from variables when the outer live guard would otherwise see them, prefer here-strings or file redirection over `printf | bash hook`, and record temp roots in the parent shell before using command substitution. Use the interpreter returned by `command -v python3 || command -v python` rather than assuming a `python` shim. Keep large captured output out of executable command text; capture and parse it locally as data, and use stdin when data exceeds the hook command-size ceiling or the operating system’s argument limit. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command has more than 50 chained segments`), `src/hooks/deny-dangerous/patterns-shell.mts` (search: `Pipe to shell`), `.goat-flow/learning-loop/lessons/verification-scanners.md` (search: `Temp cleanup must satisfy destructive-command hooks`).
 
 For large drafts, send data directly to the matched CLI's stdin. An inline interpreter that starts that CLI is still subject to shell-execution checks; after two rejected wrappers, return to the documented direct interface.
 
@@ -60,10 +60,12 @@ For large drafts, send data directly to the matched CLI's stdin. An inline inter
 **Recurrence 2026-07-14:** A disposable-target walkthrough repeated the failure when an all-in-one validation command was blocked before setup; a short temporary harness kept each reviewed step visible and unblocked.
 **Recurrence 2026-08-03:** PR-thread verification piped a bundled comment snapshot into an inline Node parser, so the guard rejected the outer command before the read-only parser ran; persisting the snapshot in a temporary file and reading it through stdin redirection preserved the workflow.
 **Recurrence 2026-08-10:** A focused Gruff verification piped generated JSON into a shell hook and was blocked; writing the payload to a securely created temporary file and redirecting the hook's stdin kept the outer command reviewable.
-**Recurrence 2026-09-10:** Milestone evidence maintenance hit two live guards: a local generator-to-redactor pipe was rejected, then a whole-file heredoc exceeded the command-size limit. Neither command wrote files. Separate the generator read from redaction and apply only bounded, already-scrubbed replacement sections; never change hook policy to admit the wrapper. Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Pipe to interpreter`) and `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `large_quality_save_heredoc_is_bounded_data`).
+**Recurrence 2026-08-15 (details not recorded):** Commit `f935d901` raised the count from 4 to 5 and added the rule to split all-in-one shell verification into bounded direct commands, without recording the incident.
+
+**Recurrence 2026-09-10:** Milestone evidence maintenance hit two live guards: a local generator-to-redactor pipe was rejected, then a whole-file heredoc exceeded the command-size limit. Neither command wrote files. Separate the generator read from redaction and apply only bounded, already-scrubbed replacement sections; never change hook policy to admit the wrapper. Evidence: `src/hooks/deny-dangerous/patterns-shell.mts` (search: `Pipe to interpreter`) and `src/hooks/policy-heredoc.mts` (search: `largeQualitySaveHeredocIsBoundedData`).
 **Recurrence 2026-09-11:** Saving critique records from in-memory heredocs into the redactor tripped the 50-segment guard three times: semicolons and pipe characters inside the heredoc body count as chained segments, and a 13 KB body trips the count even without them while a 7 KB body passes. Scrubbing each half into the project scratchpad with the redactor and then concatenating the scrubbed halves through the redactor into the create-only record kept every raw draft off disk and preserved the record schema. Evidence: test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh (search: chained segments).
 
-**Recurrence 2026-09-12:** Evidence persistence embedded a complete test transcript in a Python heredoc and exceeded the live guard’s command-size ceiling before execution. Capturing subprocess output locally kept the outer command bounded. A later classifier probe exceeded the OS argument-size limit; structured stdin reached both policies and established unchanged allow/block boundaries. The user approved clearer rejection wording, with all parser limits retained. Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `large_quality_save_heredoc_is_bounded_data`, `Command is too large for policy inspection`).
+**Recurrence 2026-09-12:** Evidence persistence embedded a complete test transcript in a Python heredoc and exceeded the live guard’s command-size ceiling before execution. Capturing subprocess output locally kept the outer command bounded. A later classifier probe exceeded the OS argument-size limit; structured stdin reached both policies and established unchanged allow/block boundaries. The user approved clearer rejection wording, with all parser limits retained. Evidence: `src/hooks/policy-heredoc.mts` (search: `largeQualitySaveHeredocIsBoundedData`), `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too large`).
 
 **Recurrence 2026-10-02:** Protocol persistence embedded a 15,750-character draft in an executable Python heredoc and was rejected before execution.
 The rejection directed file or stdin input; sending the same in-memory draft directly to the matched redactor's stdin saved the protocol.
@@ -74,35 +76,37 @@ The final live control then included `test ! -e` for a protected secret-shaped p
 Keep allowed controls free of protected operands; inspect fixture absence independently rather than treating metadata checks as policy-exempt.
 The missing valid allowed-after control left this capture inconclusive; current-runtime support remains unverified.
 
-Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command is too large for policy inspection`);
-`test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Interpreter -c/-e with shell-execution primitive`);
-`test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-paths.sh` (search: `check_secret_segment`).
+Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too large`);
+`src/hooks/deny-dangerous/patterns-shell.mts` (search: `Interpreter -c/-e with shell-execution primitive`);
+`src/hooks/deny-dangerous/patterns-paths.mts` (search: `checkSecretSegment`).
 
 **Recurrence 2026-10-02:** The observer preparation duplicated its source in a hashing literal, producing a 20,254-character command.
 The live guard rejected it before execution. Removing the duplicate reduced the command to 11,669 characters; both synthetic identity controls ran.
 
 Keep command-size checks before invocation and avoid duplicating source or captured data in executable command text.
 No fixture, provider session, parser-limit change or permission change was used.
-Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command is too large for policy inspection`).
+Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too large`).
 
 **Recurrence 2026-10-03:** An inline Node `-e` wrapper used a child-process call for a read-only Git byte count and was rejected before execution.
 Running `git show` directly into `wc -c` preserved the policy and supplied the measurement.
-Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Interpreter -c/-e with shell-execution primitive`).
+Evidence: `src/hooks/deny-dangerous/patterns-shell.mts` (search: `Interpreter -c/-e with shell-execution primitive`).
 
 **Recurrence 2026-10-03 (review receipts):** A heredoc carrying pipe-delimited refutation records was rejected as more than 50 chained segments, and `git diff` piped into the redact CLI was rejected as a pipe to an interpreter.
 Write pipe-bearing receipt text with the file tool and redirect it into the redactor; stream a diff through a small script that pipes the Git child into the CLI in-process so raw bytes never reach disk.
-Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command has more than 50 chained segments`); `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Pipe to interpreter`).
+Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command has more than 50 chained segments`); `src/hooks/deny-dangerous/patterns-shell.mts` (search: `Pipe to interpreter`).
 
 **Recurrence 2026-10-03 (renewal preparation):** The large protocol heredoc exceeded the command-inspection limit; an inline Python subprocess wrapper for stdin was then rejected as a shell-execution primitive. Both stopped before execution. The direct matched redactor accepted stdin without a raw staging file or policy change; PTY CRLF normalization preserved the exact frozen source.
 Send large drafts directly to the matched CLI's stdin rather than wrapping that CLI in an inline interpreter. After two rejected wrappers, return to the documented direct interface.
 The strict plan checker also caught open approved preparation tasks in testing-gate; restore the requested-change implementation state before those writes and return to testing-gate after the tasks close.
 The local matrix then selected a clean assertion using only `stop-competing-repair`; the primary shares that phase and must still warn. Selecting by role and phase made all eighteen direct/observer pairs agree; production and observer bytes stayed unchanged. The single native renewal later recorded every intended callback but returned exit 124: individual hook trust review used most of the 295-second deadline before the prompt ran. Its proof remains inconclusive. Check each role's expected result and the remaining deadline before prompt submission; reach graceful native exit before the independent deadline.
 The first preservation probe also resolved producer basenames at repository root and failed on `deny-dangerous.sh`; the second compared a heading-inclusive Requirements hash against a different hash carried in the summary. After two corrections, reading the saved checkpoint's exact region definition resolved the mismatch. Resolve manifest names under `workflow/hooks/` and compare the same byte region recorded by the checkpoint; source hashes, historical receipt fields and Requirements were preserved.
-Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command is too large for policy inspection`); `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `Interpreter -c/-e with shell-execution primitive`); `src/cli/plans-check.ts` (search: `open implementation tasks`).
+Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too large`); `src/hooks/deny-dangerous/patterns-shell.mts` (search: `Interpreter -c/-e with shell-execution primitive`); `src/cli/plans-check.ts` (search: `open implementation tasks`).
 
-**Recurrence 2026-10-11:** A plan generator embedded its whole source in an oversized terminal heredoc. The live policy rejected the command before it created any file. Writing the reviewed generator through the file-edit tool and invoking the file with a short command followed the rejection's file-input route; the same bounded plan writes then completed with the policy unchanged. Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Command is too large for policy inspection`).
+**Recurrence 2026-10-11:** A plan generator embedded its whole source in an oversized terminal heredoc. The live policy rejected the command before it created any file. Writing the reviewed generator through the file-edit tool and invoking the file with a short command followed the rejection's file-input route; the same bounded plan writes then completed with the policy unchanged. Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too large`).
 
-**Recurrence 2026-10-17:** A large inline JSON receipt timed out guard inspection; a native file edit preserved the controls. Evidence: `test/fixtures/hooks-bash/workflow/hooks/run-with-bash.mjs` (`reportLauncherUnavailable`).
+**Recurrence 2026-10-17:** A large inline JSON receipt timed out guard inspection; a native file edit preserved the controls. Evidence: `src/hooks/hook-launch.mts` (search: `reportNativeLauncherUnavailable`).
+
+**Recurrence 2026-12-08:** Following the manual-test GIF playbook, its capture block, run as one heredoc, exceeded the 50-segment limit before Python started, so a shipped snippet was blocked by the shipped hooks. Writing the same code to `capture.py` beside `journey.py` and running `browser-use-python -E capture.py` recorded the clip. The playbook now runs a recorder script installed beside it, and a contract test classifies every shipped playbook bash block with both hooks. Evidence: `workflow/hooks/policy-input.mjs` (search: `50-segment policy inspection limit`); `workflow/skills/playbooks/manual-test-gif.md` (search: `manual-test-gif-capture.py`); `test/unit/playbook-contract.test.ts` (search: `lets both policy hooks accept every bash block`).
 
 ---
 
@@ -138,7 +142,7 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.
 
 **Recurrence 2026-11-18:** Copilot's retained Windows profile lacked its configuration file, and two no-task launches stopped at folder trust. After the operator restored trust, the next launch loaded three hooks and required sign-in. A fourth launch showed the expected fixture and three loaded hooks and exited cleanly after sign-in. The readiness record used that fourth observation before the claim was spent.
 
-**Related contract:** `.goat-flow/learning-loop/footguns/hooks.md` (search: "Registered Stop hooks can be dead config behind agent trust gates") separates project trust, hook trust and live delivery.
+**Related contract:** `.goat-flow/learning-loop/footguns/hook-stop-recovery.md` (search: "Registered Stop hooks can be dead config behind agent trust gates") separates project trust, hook trust and live delivery.
 
 ---
 
@@ -162,18 +166,22 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.
 ## Lesson: Check live-capture hash pins before planning a hook runtime change
 
 **Status:** active | **Created:** 2026-11-03 | **Evidence:** OBSERVED
-**Incident count:** 2 | **Latest occurrence:** 2026-11-17
+**Incident count:** 4 | **Latest occurrence:** 2026-11-30
 **Decision changed:** Before planning any edit to a shipped hook runtime file, decide which live captures it invalidates and when they will be redone.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
 
-**Prevention:** A live host capture row must match the current bytes of every runtime file its own hook loads; the other hashes it records stay as captured. For each file the plan edits, find the hooks whose registered list includes it in `src/cli/server/hooks-registry.ts` (search: `scriptFiles`), then schedule the recapture of those hooks' rows, or the hold before commit, in the same plan. The row constants are in `src/cli/hook-provider-captures.ts` (search: `VERIFIED_RUNTIME_SHA256`). Every hook loads the launcher and provider adapter files, so changing one of those still invalidates every provider's captures, not only the event being fixed.
+**Prevention:** A verified host capture must match every runtime file its hook loads, apart from the version stamp line a release rewrites. Any other edit to a pinned file forces a recapture, including comment and naming cleanup. Find the affected rows through `src/cli/server/hooks-registry.ts` (search: `scriptFiles`) before editing. Shared launcher and provider adapter changes reach every hook that loads them. If recapture is deferred and the maintainer approves recording the gap, move the original receipt to `historicalCapture` with its hashes intact, mark the row `incomplete`, and set the affected registry entries to `provider-capture-stale`. Align the docs and run the capture test and preflight. Fresh reviewed captures are required to restore the current delivery claim.
 
 **What happened:** A post-turn repair planned its owning tests, generation and replay proof, but not the capture pins. Its focused suites passed, then the fast suite failed `retains runtime hashes for all required host captures` because 5 of the 41 pinned files changed, invalidating all 18 verified Windows and WSL captures. Preflight failed on the same test.
 
-**Recurrence 2026-11-17:** Startup hardening changed `workflow/hooks/policy-evaluation.mjs`, `workflow/hooks/policy-input.mjs` and `workflow/hooks/antigravity-hook-bootstrap.cjs`. The focused run, `npm test` and preflight each failed the capture-hash assertion for C1, C4, C7, C9, C10, C13, C16 and C18. The changelog still claimed all 18 rows covered the current runtime. Keep release claims aligned with capture validity; local classifier tests cannot renew provider delivery evidence.
+**Recurrence 2026-11-17:** Startup hardening changed `workflow/hooks/policy-evaluation.mjs`, `workflow/hooks/policy-input.mjs` and `workflow/hooks/antigravity-hook-bootstrap.cjs`. The focused run, `npm test` and preflight each failed the capture-hash assertion for the eight capture rows whose hooks load those files. The changelog still claimed all 18 rows covered the current runtime. Keep release claims aligned with capture validity; local classifier tests cannot renew provider delivery evidence.
 
-**Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
+**Recurrence 2026-11-29:** An advisory Gruff pass added `@throws` tags and renamed a parameter in `workflow/hooks/hook-policy-state.cjs`, added one tag in `workflow/hooks/hook-launch-runtime.mjs`, and changed two `return` statements to `break` in `src/hooks/post-turn/scanner.mts`. None of these changes alter behaviour, but `npm test` and preflight failed `retains runtime hashes for all required host captures` for the six capture rows whose hooks load those files. The approval covered hook byte changes, but the request did not say a required test would stay red until those rows were recaptured. Reverting the three edits restored the test suite. When asking to change shipped hook bytes, name the rows that go stale and explain the preflight impact.
+
+**Recurrence 2026-11-30:** Reapplying the Gruff fixes made six Windows and WSL captures stale again. The maintainer approved retaining the fixes and recording the captures as historical. The original receipts preserved the observed Gruff and Stop delivery, and the registry reported the current evidence gap. Preflight passed all 76 checks after the capture metadata, test and docs agreed. Evidence: `src/cli/hook-provider-captures.ts` (search: `caseId: "C2"`) and `test/integration/hook-provider-captures.test.ts` (search: `retains historical delivery receipts for stale provider captures`).
+
+**Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes, after setting each file's version stamp to the release the row recorded. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
 
 ---
 
@@ -214,3 +222,16 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.
 **Recurrence 2026-11-18:** A Windows Antigravity preflight passed its file checks while the pinned readiness recorder still opened a historical packet and named a historical receipt. The later offline check caught that before refresh. The replacement preflight invoked the recorder with the exact packet and a fresh destination before requesting approval.
 
 **Related contract:** `.goat-flow/learning-loop/lessons/hook-support-evidence.md` (search: "Check live-capture hash pins before planning a hook runtime change") covers pins at planning time.
+
+## Lesson: Read the architecture's rule for a support gate before planning how it is chosen
+
+**Status:** active | **Created:** 2026-12-06 | **Evidence:** OBSERVED
+**Decision changed:** Before a plan says how a hook support gate gets its value, read the architecture sentence that owns the gate and plan within it.
+**Trigger phase:** SCOPE
+**Caught at:** ACT
+
+**Prevention:** `.goat-flow/architecture.md` (search: `never derives or advances`) says the registry never derives or advances `effectiveSupportGate` at run time. A reviewer sets each gate by hand, and a test holds the gate to its capture rows. Plan a new gate value the same way: change the reviewed value in `src/cli/server/hooks-registry.ts`, then add a test that fails when the value and the rows disagree. Read that sentence while writing the plan, not while editing the file.
+
+**What happened:** A plan for a new neutral hook state had the registrar compute the state from the capture rows each time it ran. The plan's tasks, estimate and proof were written around that design. The architecture rule surfaced only when the registry was opened for editing. The work switched to nine hand-set gates and a helper the test uses to compare each gate with its receipts: `src/cli/server/hooks-registry.ts` (search: `export function earlierBuildDelivery`) and `test/integration/hook-provider-captures.test.ts` (search: `the reviewed gate must match its receipts`). The task line was amended and no code had to be discarded, but the plan was approved on a design it could not ship.
+
+**Root cause:** I planned from the registrar's code path and the capture rows, and did not open the architecture section for the field the plan changed.

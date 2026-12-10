@@ -25,17 +25,21 @@ function isPolicyHook(hookId) {
 }
 
 // Recognize plain YAML mappings; nulls and lists cannot hold the user's named policy choices.
-function isMapping(value) {
+function isMapping(yamlNode) {
   return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    (Object.getPrototypeOf(value) === Object.prototype ||
-      Object.getPrototypeOf(value) === null)
+    yamlNode !== null &&
+    typeof yamlNode === "object" &&
+    !Array.isArray(yamlNode) &&
+    (Object.getPrototypeOf(yamlNode) === Object.prototype ||
+      Object.getPrototypeOf(yamlNode) === null)
   );
 }
 
-/** Validate an alias before conflict resolution; invalid shape or a nonboolean choice throws. */
+/**
+ * Read an alias's explicit choice before conflict resolution. A missing `enabled` field supplies no choice.
+ *
+ * @throws {Error} When the alias is not a mapping or its `enabled` field is not a boolean.
+ */
 function readEntryChoice(entry, alias) {
   // A malformed saved hook row cannot authorize disabling its protection.
   if (!isMapping(entry))
@@ -48,7 +52,11 @@ function readEntryChoice(entry, alias) {
   return entry.enabled;
 }
 
-/** Read explicit saved policy choices; throws on malformed YAML or conflicting aliases so ambiguous config cannot authorize an off switch. */
+/**
+ * Read explicit saved policy choices. An empty document or an absent `hooks` key leaves the defaults in effect.
+ *
+ * @throws {Error} When the YAML or policy choices are malformed or aliases disagree.
+ */
 function parsePolicyChoices(text) {
   let config;
   try {
@@ -76,7 +84,11 @@ function parsePolicyChoices(text) {
   return normalizePolicyChoices(config.hooks);
 }
 
-/** Resolve current and retired policy spellings; throws on conflicting choices so iteration order cannot disable the user's protection. */
+/**
+ * Resolve current and retired policy spellings without letting iteration order determine the user's protection.
+ *
+ * @throws {Error} When an alias is malformed or aliases for the same policy disagree.
+ */
 function normalizePolicyChoices(hooks) {
   const choices = {};
   // Resolve both policy switches before deciding whether the user's launcher must enforce protection.
@@ -98,7 +110,11 @@ function normalizePolicyChoices(hooks) {
   return choices;
 }
 
-/** Missing paths alone default on; throws on other read failures. A dangling link remains present for validation. */
+/**
+ * Inspect the config path without following links. A missing path leaves policy defaults in effect.
+ *
+ * @throws {Error} When the filesystem reports a failure other than a missing path.
+ */
 function statIfPresent(file) {
   try {
     return fs.lstatSync(file);
@@ -122,7 +138,11 @@ function sameIdentity(before, after) {
   );
 }
 
-/** Require the captured config identity; throws if it changed so the launcher cannot skip protection using a replaced file. */
+/**
+ * Require the captured config identity before trusting a choice that could disable enforcement.
+ *
+ * @throws {Error} When the path disappeared or its identity or metadata changed during the read.
+ */
 function requireIdentity(before, after) {
   // A changed or missing file invalidates the policy choice instead of granting permission to skip enforcement.
   if (!after || !sameIdentity(before, after))

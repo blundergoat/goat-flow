@@ -1,6 +1,6 @@
 ---
 category: agent-output-trust
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Agent-produced output may contain control sequences that hijack the host terminal
@@ -8,7 +8,7 @@ last_reviewed: 2026-09-05
 **Status:** active | **Created:** 2026-05-25 | **Evidence:** EXTERNAL_REFERENCE
 
 **Prevention:**
-1. When code displays agent stdout anywhere other than an ANSI-aware renderer (host shell, log file, audit report, dashboard tooltip), strip control characters first: at minimum `data.replace(/\x00/g, "").replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "")`, or a library such as `strip-ansi`.
+1. For plain-text logs, reports, tooltips, and host-terminal messages, strip terminal control sequences and remove unsupported control characters, including NUL. Cover the sequences in the recorded TUI output below when testing the sanitizer.
 2. Every new consumer of `pty.onData` output states, at the consumer, whether it is ANSI-aware (xterm.js, Textual `from_ansi`) or must strip, so a maintainer does not strip the right thing for the wrong target.
 3. Any new agent-output renderer passes a fixture containing real TUI escape sequences before it ships.
 

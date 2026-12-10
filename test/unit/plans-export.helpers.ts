@@ -133,6 +133,7 @@ export function runPlansExportCli(...args: string[]) {
  * @param target - existing path the link should point at
  * @param link - path the export then meets: the selected plan, an output file or folder, or a folder above the output
  * @returns true when the link exists and the check runs; false means the host cannot express the attack and the test has already been skipped
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 export function symlinkOrSkip(
   testContext: TestContext,
@@ -167,6 +168,7 @@ export function symlinkOrSkip(
  * @param target - existing file the link should alias
  * @param link - export destination the test then passes as `--output`, so an unguarded forced export would also rewrite `target`
  * @returns true when the link exists and the check runs; false means the filesystem cannot express the attack and the test has already been skipped
+ * @throws the hardlink error for anything but EACCES, EPERM or EXDEV, which skip the test
  */
 export function hardlinkOrSkip(
   testContext: TestContext,

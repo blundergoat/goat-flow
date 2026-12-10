@@ -7,6 +7,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import {
+  GIT_CHECK_FAILED,
   gitTopLevel,
   physicalDirectory,
   relativePathEscapesRoot,
@@ -24,7 +25,6 @@ import {
   type HookEffectiveState,
   type HookEffectiveStateFacts,
 } from "../hook-contracts.js";
-import { hookScenarioForHookId } from "../hook-verification-contracts.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import {
   currentHookProviderSupportGate,
@@ -54,6 +54,7 @@ import {
   shouldReconcileAgent,
   type ManagedHookInstallationFacts,
 } from "./hook-managed-installation.js";
+import { effectiveStateRepair } from "./hook-repair-advice.js";
 import { hookSupportGateAfterLocalProof } from "./hook-runtime-proof.js";
 import {
   executeHookChange,
@@ -121,6 +122,11 @@ interface HookScanRootState {
   roots: string[];
   issue: string | null;
 }
+const GIT_CHECK_ISSUE =
+  "Git could not run or check this folder, so the post-turn scan root could not be checked.";
+/** Start of the issue for one configured scan root Git could not check; the root as written in config follows. */
+const SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX =
+  "Git could not run or check the configured scan root: ";
 export { HookRegistrarError };
 type HookEffectiveStatus = HookEffectiveState["status"];
 
@@ -131,6 +137,7 @@ const HOOK_EFFECTIVE_STATE_LABELS: Record<HookEffectiveStatus, string> = {
   "provider-documented-unsupported": "provider documented unsupported",
   "provider-capture-absent": "provider capture absent",
   "provider-capture-stale": "provider capture stale",
+  "provider-capture-earlier-build": "verified on an earlier build",
   "provider-capture-untrusted": "provider capture untrusted",
   "provider-capture-inconclusive": "provider capture inconclusive",
   "provider-live-unsupported": "provider live unsupported",
@@ -156,6 +163,7 @@ const HOOK_GATE_FACT_OVERRIDES: Record<
   },
   "provider-capture-absent": { providerCapture: "absent" },
   "provider-capture-stale": { providerCapture: "stale" },
+  "provider-capture-earlier-build": { providerCapture: "earlier-supported" },
   "provider-capture-untrusted": { providerCapture: "untrusted" },
   "provider-capture-inconclusive": { providerCapture: "inconclusive" },
   "provider-live-unsupported": { providerCapture: "fresh-unsupported" },
@@ -171,6 +179,8 @@ const HOOK_GATE_FACT_OVERRIDES: Record<
 /**
  * Resolve the hook selected by the user.
  * Throws HTTP 400 for invalid IDs and HTTP 404 when a valid ID names no shipped hook.
+ *
+ * @throws {HookRegistrarError} with status 400 for an invalid id, or 404 when no shipped hook has that id
  */
 function resolveSpec(hookId: string): HookSpec {
   // Reject an invalid hook ID before it can select a registration or filesystem destination.
@@ -317,14 +327,19 @@ function postTurnScanRootState(
     };
   }
   // A project that is itself a Git worktree can scan its own root without extra folder settings.
+  const topLevel = gitTopLevel(projectRoot);
   if (
-    filesystemPathsAreEquivalent(gitTopLevel(projectRoot) ?? "", projectRoot)
+    typeof topLevel === "string" &&
+    filesystemPathsAreEquivalent(topLevel, projectRoot)
   ) {
     return { status: "implicit", roots: ["."], issue: null };
   }
   const configuredRoots = readHookScanRoots(projectPath, spec.id);
   // A non-Git workspace needs the user to select its child Git repositories explicitly.
   if (configuredRoots === null) {
+    // A failed Git check cannot tell a Git project from a non-Git workspace, so repair asks for runnable Git rather than scan roots.
+    if (topLevel === GIT_CHECK_FAILED)
+      return { status: "invalid", roots: [], issue: GIT_CHECK_ISSUE };
     return {
       status: "missing",
       roots: [],
@@ -368,16 +383,18 @@ function explicitScanRootState(
       };
     }
     // A contained folder still needs to be its own Git repository to qualify as a scan root.
+    const topLevel = gitTopLevel(physicalRoot);
     if (
-      !filesystemPathsAreEquivalent(
-        gitTopLevel(physicalRoot) ?? "",
-        physicalRoot,
-      )
+      typeof topLevel !== "string" ||
+      !filesystemPathsAreEquivalent(topLevel, physicalRoot)
     ) {
       return {
         status: "invalid",
         roots: configuredRoots,
-        issue: `Configured scan root is not a Git repository: ${configuredRoot}`,
+        issue:
+          topLevel === GIT_CHECK_FAILED
+            ? `${SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX}${configuredRoot}`
+            : `Configured scan root is not a Git repository: ${configuredRoot}`,
       };
     }
   }
@@ -435,84 +452,6 @@ function providerGateFacts(
   return {
     ...fullyEffectiveFacts,
     ...HOOK_GATE_FACT_OVERRIDES[effectiveSupportGate],
-  };
-}
-
-/** States repaired by regenerating the user's managed config and files. */
-const HOOK_SYNC_REPAIR_STATES = new Set<HookEffectiveStatus>([
-  "not-registered",
-  "installation-stale",
-]);
-/** States repaired by running the user's bounded offline scenarios. */
-const HOOK_VERIFY_REPAIR_STATES = new Set<HookEffectiveStatus>([
-  "not-observed",
-  "result-undelivered",
-  "scenario-unverified",
-]);
-
-/**
- * Explain the next operator-controlled action for the first unmet effective-state link.
- * Provider exclusions stay command-free because project sync cannot repair host delivery.
- */
-function effectiveStateRepair(
-  projectPath: string,
-  agent: AgentProfile,
-  spec: HookSpec,
-  effectiveState: HookEffectiveState,
-  doesProviderExclusionOwnState = false,
-): { command: string | null; summary: string } {
-  const quotedProjectPath = JSON.stringify(resolve(projectPath));
-  // A provider-limited hook needs new delivery evidence, not a local command the user can rerun.
-  if (doesProviderExclusionOwnState && effectiveState.status !== "disabled") {
-    return {
-      command: null,
-      summary:
-        "Provider result delivery must be proven before Goat Flow can register this hook.",
-    };
-  }
-  // A disabled hook is an intentional user choice, so no repair command is offered.
-  if (effectiveState.status === "disabled") {
-    return {
-      command: null,
-      summary:
-        "The hook is intentionally disabled; enable it when this coverage is wanted.",
-    };
-  }
-  // Provider evidence gaps require new proof rather than a local project mutation.
-  if (effectiveState.status.startsWith("provider-")) {
-    return {
-      command: null,
-      summary:
-        "Provider evidence must be refreshed before local setup can claim this hook is effective.",
-    };
-  }
-  // Missing or stale managed files can be restored through the canonical sync path.
-  if (HOOK_SYNC_REPAIR_STATES.has(effectiveState.status)) {
-    return {
-      command: `goat-flow hooks sync ${quotedProjectPath}`,
-      summary:
-        "Re-sync the selected project to restore the registry-owned command and current hook files.",
-    };
-  }
-  // Untrusted paths need human inspection before Goat Flow can safely rewrite them.
-  if (effectiveState.status === "runtime-untrusted") {
-    return {
-      command: null,
-      summary:
-        "Inspect the managed config and hook paths, remove symlinks or hard links, then re-sync.",
-    };
-  }
-  // Missing runtime proof has one bounded offline verification command for the user.
-  if (HOOK_VERIFY_REPAIR_STATES.has(effectiveState.status)) {
-    return {
-      command: `goat-flow hooks verify ${quotedProjectPath} --agent ${agent.id} --scenario ${hookScenarioForHookId(spec.id)} --trusted-target`,
-      summary:
-        "After confirming the checkout is trusted, run the explicit configured-command scenarios; normal audit does not execute project hooks.",
-    };
-  }
-  return {
-    command: null,
-    summary: "Every required hook link has current evidence.",
   };
 }
 
@@ -698,6 +637,7 @@ function unsupportedAgentHookState(
  * @param shouldBeEnabled - whether the user has this hook switched on
  *
  * @param installed - whether the file is really present and registered
+ * @param honorsDisabledChoice - true when the installed policy launcher reads the saved off choice, so a retained registration is not drift
  * @returns the drift direction, or `undefined` when the two agree and nothing needs repairing
  */
 function hookDrift(
@@ -777,13 +717,30 @@ function supportedHookLocalDetails(
 function applyScanRootRepairGuidance(
   effectivePresentation: ReturnType<typeof effectiveAgentState>,
   isDesiredByUser: boolean,
-  doesRootContractAllowRegistration: boolean,
+  scanRootState: HookScanRootState | null,
 ): void {
   // A disabled hook or valid root selection needs no scan-folder repair prompt.
-  if (!isDesiredByUser || doesRootContractAllowRegistration) return;
+  if (!isDesiredByUser || !scanRootState?.issue) return;
   effectivePresentation.repairCommand = null;
-  effectivePresentation.repairSummary =
-    "Configure valid scan roots or disable this hook before registering it.";
+  effectivePresentation.repairSummary = scanRootRepairSummary(
+    scanRootState.issue,
+  );
+}
+
+/**
+ * Choose the repair line for a scan-root issue.
+ *
+ * @param issue - the scan-root issue shown to the user
+ * @returns the Git command to run in the project or in the named scan root after a failed Git check; otherwise the scan-roots repair
+ */
+function scanRootRepairSummary(issue: string): string {
+  // The selected project itself could not be checked, so the user runs Git there to see the error.
+  if (issue === GIT_CHECK_ISSUE)
+    return "Run `git rev-parse --show-toplevel` in this project, fix the Git error it prints, then check hook status again.";
+  // In a non-Git workspace the same command at the project root would only say "not a git repository", so it names the scan root.
+  if (issue.startsWith(SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX))
+    return "Run `git rev-parse --show-toplevel` in that scan root, fix the Git error it prints, then check hook status again.";
+  return "Configure valid scan roots or disable this hook before registering it.";
 }
 
 /**
@@ -883,7 +840,7 @@ function supportedAgentHookState(
   applyScanRootRepairGuidance(
     effectivePresentation,
     isDesiredByUser,
-    doesRootContractAllowRegistration,
+    scanRootState,
   );
   const hookState: HookAgentState = {
     supported: true,
@@ -1132,6 +1089,59 @@ function assertDisabledPolicyReady(change: PreparedHookChange): void {
     assertPolicyDisableReady(change, resolveSpec(intent.hookId));
 }
 
+const timingState = (await import(
+  new URL("../../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
+    .href
+)) as {
+  /**
+   * Removes saved milestone selections and reminder markers when the user turns timing off.
+   *
+   * @param root - Selected project whose timing reminders are being disabled.
+   * @returns Nothing. A project with no saved selections needs no cleanup.
+   */
+  clearTimingSelections(root: string): void;
+};
+
+/**
+ * Applies a hook change that leaves milestone timing off in the selected project, whether a toggle turns it off or Sync runs while it is off.
+ *
+ * The installer still holds its claims when the saved selections are cleared.
+ * The user's milestone files and timing receipts stay available.
+ */
+class TimingOptOutChange extends PreparedHookChange {
+  /**
+   * Applies the prepared installation changes before clearing the project's timing reminders.
+   * @returns Nothing. If applying the hook changes fails, the saved selections remain in place.
+   */
+  override apply(): void {
+    super.apply();
+    // Timing state accepts only the physical root. A project opened through a linked parent folder is still this project.
+    timingState.clearTimingSelections(
+      physicalDirectory(this.projectPath) ?? this.projectPath,
+    );
+  }
+}
+
+/**
+ * Chooses whether a dashboard toggle or hook sync also needs to clear saved timing reminders.
+ *
+ * @param projectPath - Project selected in the dashboard or on the command line.
+ * @param intent - The hook toggle or sync requested for that project.
+ * @returns A prepared change that performs any required timing cleanup when applied.
+ */
+function createHookChange(
+  projectPath: string,
+  intent: HookChangeIntent,
+): PreparedHookChange {
+  const clearsTiming =
+    intent.kind === "toggle"
+      ? intent.hookId === "milestone-timing" && !intent.enabled
+      : !readHookEnabled(projectPath, "milestone-timing", false);
+  return clearsTiming
+    ? new TimingOptOutChange(projectPath, intent)
+    : new PreparedHookChange(projectPath, intent);
+}
+
 /**
  * Prepare the complete Sync or toggle result before any destination mutation.
  *
@@ -1145,7 +1155,7 @@ function prepareHookChange(
   projectPath: string,
   intent: HookChangeIntent,
 ): PreparedHookChange {
-  const change = new PreparedHookChange(projectPath, intent);
+  const change = createHookChange(projectPath, intent);
   assertDisabledPolicyReady(change);
   const configPath = ".goat-flow/config.yaml";
   const config = prepareHookConfig(

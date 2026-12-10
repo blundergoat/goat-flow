@@ -394,6 +394,7 @@ async function dashboardAddProject(
  * @param path - project path selected by the user
  * @param isArchived - `true` archives the record; `false` restores it
  * @returns promise that settles after state and visible status rows are refreshed; it reports a failed server action as a toast
+ * @throws never; a rejected action or lost connection is shown as a toast
  */
 async function dashboardSetProjectArchived(
   ctx: DashboardProjectsContext,

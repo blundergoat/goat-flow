@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # ISSUE.md Format
 
@@ -88,7 +88,7 @@ New plans contain `_PROGRESS.md`, initially only `# Plan and implementation prog
 
 After meaningful planning or implementation batches and at handoff, compare plan amendments, completed tasks, observed evidence and saved entries. Prepend `## YYYY-MM-DD HH:MM +HH:MM: <short subject>` below the title, newest first even on the same day. Obtain the date, time and UTC offset from the date command; never type them from memory. Name the change in the subject. Use brief outcome notes in prose or bullets, then actual checks and gaps and the next action. Never pad or invent completion. Update during implementation, without waiting for milestone completion.
 
-After the outcome notes, place exactly one `Agent time for this update:` line before `Checks:`; end with `Next:`. It measures the underlying work, including investigation, implementation, verification and administration, not just writing the summary. Use existing milestone timing receipts: count recorded, attributable, non-overlapping intervals once, including work across sessions. Exclude approval waits, paused or idle periods and unrelated work. Keep delegated and parallel-agent effort separate. Do not repeat time already reported or divide a mixed interval using estimates. Round recorded seconds once to display minutes; retain raw timing in the milestone. Use `Agent time for this update: unmeasured` when missing or mixed receipt coverage prevents reliable attribution, with a brief reason. Never infer time from message timestamps, heading gaps or planned estimates. This adds no separate timer or ledger.
+After the outcome notes, place one `Agent time for this update:` line before `Checks:` when a milestone timing receipt covers the reported work; otherwise omit the line. End with `Next:`. The line measures the underlying work, including investigation, implementation, verification and administration, not just writing the summary. Use existing milestone timing receipts: count recorded, attributable, non-overlapping intervals once, including work across sessions. Exclude approval waits, paused or idle periods and unrelated work. Keep delegated and parallel-agent effort separate. Do not repeat time already reported or divide a mixed interval using estimates. Round recorded seconds once to display minutes; retain raw timing in the milestone. When a receipt covers only part of the work, give its recorded minutes and name the missing part. Never infer time from message timestamps, heading gaps or planned estimates. This adds no separate timer or ledger.
 
 Aim for 100-150 characters per bullet, excluding the list marker. This is a preference, not a limit: shorter bullets are fine, and useful or important detail may run longer. Never pad a bullet or cut facts to meet the target.
 
@@ -104,7 +104,7 @@ Report each outcome once. An unchanged resume or empty batch writes nothing. Mat
 
 Apply Human-facing exports and the human-prose playbook. Preserve facts and public technical names; omit private note links, executor IDs and agent-operation details. Posting remains a human action.
 
-Before saving, follow the shared preamble's Durable Local Text Redaction → Plan-summary exception. Always run `/goat-clarity documentation .goat-flow/plans/<selected-plan>/_PROGRESS.md` on each new or revised entry before delivery for concise, natural wording that preserves facts and completion levels. Limit writes to the new entry; older entries are read-only. Compare earlier bytes before/after and require a repeated pass to preserve already-clear text. Every clarity edit follows the same pre-write redaction rule. Failed saving leaves the existing file untouched; unavailable clarity is disclosed as incomplete, never paste-ready.
+Before saving, run `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` → Minimum Pass on each new or revised entry, preserving facts and completion levels. Progress entries take this check in place of a `/goat-clarity` run. Then follow the shared preamble's Durable Local Text Redaction → Plan-summary exception. Limit writes to the new entry; older entries are read-only, so compare earlier bytes before and after. Failed saving leaves the existing file untouched.
 
 The headings below are the default ISSUE output order. The snippets are illustrative input/output shape only, never repository evidence.
 
@@ -193,18 +193,19 @@ Each task's minutes are the likely figure from the milestones it covers, the hea
 
 ### Forecast presentation
 
-Read `milestone-examples.md` → Effort Estimates before taking likely figures. Keep forecast schemas, ranges, hashes and registration commands in the milestone and its evidence; ISSUE shows likely minutes only.
+Read `milestone-examples.md` → Effort Estimates before taking likely figures. Keep the forecast basis, range and supporting evidence in the milestone. Show likely minutes in ISSUE.
 
 - For work that has not started, a task's minutes are the sum of its milestones' likely figures; count each milestone once and keep labelled prerequisites outside the sum.
 - For active work, tick finished tasks, keep their issued minutes, and state the cutoff for the remaining sum.
-- For completed work, keep the issued minutes; recorded Actual and calibration stay in the milestones and the plan's forecast history.
+- For completed work, show the issued minutes. Keep recorded Actuals in the milestones and use `plans check` for calibration.
+- When the plan closes, state its forecast total, its recorded total in minutes and how many milestones the recorded figure covers.
 - The "How long will it take?" answer equals the Tasks sum; summed likely figures are a planning estimate, not a calendar schedule or a probability guarantee.
 
 Name the main uncertainty in "Biggest risk?" or one sentence beside the headline: what makes the likely figure fragile and what the next investigation resolves. When scope or required proof changes, revise the affected milestone first, then refresh its task minutes and the headline together. Never shorten a figure by omitting mandatory checks or changing stable Requirements to disguise scope changes.
 
 ## What each task gives the user
 
-One bullet per task, in task order, 6-25 words, written from the point of view of whoever gets the benefit: the patient, the practice, the staff member, the person deploying. Each bullet says what they can now do or no longer suffer, never what ships. No milestone IDs, file paths or commands.
+One bullet per task, in task order, 6-25 words, written from the point of view of whoever gets the benefit: the customer, the business, the staff member, the person deploying. Each bullet says what they can now do or no longer suffer, never what ships. No milestone IDs, file paths or commands.
 
 ```markdown
 ## What each task gives the user
@@ -214,7 +215,7 @@ One bullet per task, in task order, 6-25 words, written from the point of view o
 
 ## Before and After Goals
 
-One lead sentence saying how to read the table, then a three-column table: Change, Before, After, one row per task in task order. Change is a short label for the task. Before is what the user gets today; After is what they get once that task ships, both in the user's own terms, with the concrete words they hear or see where known. Use bracketed placeholders such as [clinic] or [patient] rather than invented names, and label any illustrative example as illustrative. No sentence announces the section.
+One lead sentence saying how to read the table, then a three-column table: Change, Before, After, one row per task in task order. Change is a short label for the task. Before is what the user gets today; After is what they get once that task ships, both in the user's own terms, with the concrete words they hear or see where known. Use bracketed placeholders such as [branch] or [customer] rather than invented names, and label any illustrative example as illustrative. No sentence announces the section.
 
 ```markdown
 ## Before and After Goals

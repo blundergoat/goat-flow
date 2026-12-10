@@ -5,6 +5,7 @@
  *
  * Indexes are always regenerated from the bucket files rather than edited by hand, so retrieval reflects what is actually stored.
  */
+import { pinnedGoatFlowCommand } from "../advised-command.js";
 import type { ParsedCLI } from "../cli-types.js";
 import { writeOutput } from "../cli-output.js";
 import { loadConfig } from "../config/reader.js";
@@ -18,6 +19,7 @@ import { resolveIndexBucketPaths } from "./parse-bucket.js";
  * The installer has just created the bucket directories, so this never creates them itself.
  *
  * @param projectPath - target project root whose existing bucket indexes should be regenerated
+ * @returns nothing; the indexes are regenerated, and a summary prints only when at least one index was written
  */
 export function emitIndexGenerationInstallResult(projectPath: string): void {
   const fs = createFS(projectPath);
@@ -32,7 +34,7 @@ export function emitIndexGenerationInstallResult(projectPath: string): void {
   console.log("");
   console.log("Learning-loop indexes:");
   console.log(
-    `  ✓ ${written.length} INDEX.md file(s) regenerated (re-run \`goat-flow index\` after editing entries)`,
+    `  ✓ ${written.length} INDEX.md file(s) regenerated (re-run \`${pinnedGoatFlowCommand("index")}\` after editing entries)`,
   );
   for (const diagnostic of results.flatMap((result) => result.diagnostics)) {
     console.warn(`  ! ${diagnostic}`);
@@ -44,6 +46,7 @@ export function emitIndexGenerationInstallResult(projectPath: string): void {
  * Missing bucket directories are skipped rather than created, and user-visible paths stay POSIX-shaped.
  *
  * @param options - parsed CLI options carrying the target project and output mode
+ * @returns nothing; the INDEX.md file of each present bucket is rewritten and the result is printed
  */
 export function handleIndexCommand(options: ParsedCLI): void {
   const fs = createFS(options.projectPath);

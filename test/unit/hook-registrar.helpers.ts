@@ -52,6 +52,23 @@ export const CLAUDE_DANGEROUS_PAYLOAD =
 export const SUPPORTED_PROVIDER_HOOK_CASES = [
   {
     agent: PROFILES.claude,
+    hookId: "milestone-timing",
+    registrationTargets: [
+      {
+        event: "PreToolUse",
+        matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+      },
+    ],
+  },
+  {
+    agent: PROFILES.codex,
+    hookId: "milestone-timing",
+    registrationTargets: [
+      { event: "PreToolUse", matcher: "Bash|^apply_patch$" },
+    ],
+  },
+  {
+    agent: PROFILES.claude,
     hookId: "deny-git-mutations",
     registrationTargets: [
       { event: "PreToolUse", matcher: "Bash|PowerShell|Monitor" },
@@ -327,6 +344,14 @@ function assertHookUnavailableResponse(
   hookSpec: HookSpec,
   installedCommand: string,
 ): void {
+  // Timing advice never blocks a tool call, so a launcher that cannot start exits 0.
+  if (hookSpec.id === "milestone-timing") {
+    assert.match(
+      installedCommand,
+      /reportUnavailable=\(\)=>process.exit\(0\)/u,
+    );
+    return;
+  }
   // Quality-hook startup failures remain advisory instead of blocking the user's edit.
   if (hookSpec.id === "gruff-code-quality") {
     assert.match(installedCommand, /gruff-code-quality: hook unavailable/u);
@@ -574,6 +599,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
 /** Writes a cleaned temporary target project for hook-registrar assertions.
  *
  * @param scenario - the case body, given the project root; the directory is removed afterwards even on throw
+ * @throws the scenario's own error, or a removal error other than a Windows EBUSY that clears within five attempts
  */
 export function withTempProject(scenario: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "goat-flow-hook-registrar-"));

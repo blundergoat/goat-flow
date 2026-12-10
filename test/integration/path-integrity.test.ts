@@ -1,6 +1,8 @@
 /**
- * Integration tests for scripts/check-path-integrity.sh.
- * Creates minimal temp projects to verify the script catches dead paths.
+ * Runs scripts/check-path-integrity.sh against small throwaway projects and checks what it reports.
+ *
+ * A maintainer meets this script in preflight when a doc, skill or router table names a file that is not there.
+ * These cases pin both sides: a dead path fails with a message that names it, and a file that is absent by design passes.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +15,12 @@ import { AUDIT_VERSION } from "../../src/cli/constants.js";
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..", "..");
 const SCRIPT = join(REPOSITORY_ROOT, "scripts", "check-path-integrity.sh");
 
-/** Spawns the path-integrity script against an isolated project fixture. */
+/**
+ * Spawns the path check on one throwaway project, the way preflight runs it on the real repository.
+ *
+ * @param projectRoot - folder the script treats as the project; every path it checks is resolved inside it
+ * @returns `passed` is true only on exit 0, so a failed check and a 10 second timeout both read false; `output` is everything the script printed
+ */
 function runScript(projectRoot: string): { passed: boolean; output: string } {
   const result = spawnSync("bash", [SCRIPT, projectRoot], {
     encoding: "utf-8",
@@ -23,7 +30,12 @@ function runScript(projectRoot: string): { passed: boolean; output: string } {
   return { passed: result.status === 0, output };
 }
 
-/** Writes the minimum goat-flow filesystem layout required by path-integrity checks. */
+/**
+ * Writes a minimal project the path check passes on: `.goat-flow/config.yaml` and the learning-loop, plans and logs folders it names.
+ * Each case then adds only the files it is about, so a failure points at that case's reference.
+ *
+ * @returns path of the new temp folder; the calling case removes it when it ends
+ */
 function makeTempProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "gf-path-test-"));
   // Minimal .goat-flow with config
@@ -228,7 +240,8 @@ describe("path-integrity script: docs cross-references", () => {
     }
   });
 
-  // Covers two artifacts goat-flow documents but never ships: writes refs to ISSUE.md and the ADR-051 guide.
+  // Covers files goat-flow documents but never ships: writes docs refs to ISSUE.md, the two goat-qa scenario files and the commit guidance path.
+  // Example: a guide says /goat-qa writes `SCENARIOS_PLAN.md`; no checkout holds that file, so only the exemption lets the doc pass.
   it("allows docs refs to artifacts that live outside this repo by design", () => {
     const dir = makeTempProject();
     try {
@@ -237,6 +250,7 @@ describe("path-integrity script: docs cross-references", () => {
         join(dir, "docs", "guide.md"),
         [
           "Standard File-Write creates a one-screen `ISSUE.md` overview.",
+          "QA writes `SCENARIOS_PLAN.md`, then `SCENARIOS_TESTED.md` for the approved rows.",
           "Commit guidance may live at `docs/coding-standards/git-commit.md`.",
           "",
         ].join("\n"),
@@ -248,6 +262,82 @@ describe("path-integrity script: docs cross-references", () => {
         true,
         `Documented non-repo artifacts must not report as drift: ${result.output}`,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("path-integrity script: registered hook files", () => {
+  // Each agent's hook config names Node hook files under .goat-flow/hooks/; a missing one leaves that agent unprotected.
+  it("fails when a hook config names a missing Node hook file", () => {
+    const dir = makeTempProject();
+    try {
+      mkdirSync(join(dir, ".goat-flow", "hooks"), { recursive: true });
+      writeFileSync(join(dir, ".goat-flow", "hooks", "run-hook.mjs"), "");
+      mkdirSync(join(dir, ".agents"), { recursive: true });
+      writeFileSync(
+        join(dir, ".agents", "hooks.json"),
+        JSON.stringify({
+          command:
+            "node .goat-flow/hooks/run-hook.mjs .goat-flow/hooks/deny-dangerous.mjs",
+        }),
+      );
+
+      const result = runScript(dir);
+      assert.equal(result.passed, false, result.output);
+      assert.match(
+        result.output,
+        /\.agents\/hooks\.json: hook file does not exist: \.goat-flow\/hooks\/deny-dangerous\.mjs/u,
+      );
+      assert.doesNotMatch(result.output, /run-hook\.mjs/u);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * Fixture purpose: Node runs these modules, so present files pass without the execute bit; the args mirror the installed launcher's operands.
+   * Filesystem/process side effects: writes one temp project with two hook modules and a settings file, runs the check once, then removes it.
+   */
+  it("passes when every registered Node hook file exists without the execute bit", () => {
+    const dir = makeTempProject();
+    try {
+      const hooksDirectory = join(dir, ".goat-flow", "hooks");
+      mkdirSync(hooksDirectory, { recursive: true });
+      for (const moduleName of ["run-hook.mjs", "deny-dangerous.mjs"]) {
+        writeFileSync(join(hooksDirectory, moduleName), "", { mode: 0o644 });
+      }
+      mkdirSync(join(dir, ".claude"), { recursive: true });
+      writeFileSync(
+        join(dir, ".claude", "settings.json"),
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [
+              {
+                hooks: [
+                  {
+                    command: "node",
+                    args: [
+                      "-e",
+                      "launcher",
+                      ".goat-flow/hooks/deny-dangerous.mjs",
+                      "policy",
+                      "CLAUDE_PROJECT_DIR",
+                      ".claude/settings.json",
+                      ".goat-flow/hooks/run-hook.mjs",
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+
+      const result = runScript(dir);
+      assert.equal(result.passed, true, result.output);
+      assert.doesNotMatch(result.output, /hook file/u);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

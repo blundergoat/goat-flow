@@ -191,6 +191,8 @@ export function pendingCommitGuidanceMigrationInstructionPath(
 /**
  * Check the former guide before setup copies it into the developer's current documentation path.
  * Throws when a link or redirected parent would import a file from outside the selected project.
+ *
+ * @throws {Error} when the legacy guide is not a regular file inside the selected project
  */
 function assertLegacyGuideIsContained(
   projectRoot: string,
@@ -222,6 +224,8 @@ function assertLegacyGuideIsContained(
  * Throws on unsafe paths or failed writes; rollback restores instructions and removes the new copy, or reports its own failure.
  *
  * @param instructionBridge - selected Commit Messages rewrite, or null when the user's instructions contain no former-path reference
+ * @throws {Error} when the legacy guide is not a regular file inside the project, or the move fails and the rollback is incomplete; otherwise the
+ *   original error is rethrown
  */
 function renameLegacyGuide(
   projectRoot: string,
@@ -356,6 +360,7 @@ function ensureGitCommitInstructions(
  *
  * @param projectPath - selected project root; a non-Git target prints nothing at all
  * @param selectedAgent - only this agent's recognised Commit Messages bridge may change
+ * @returns nothing; the result line is printed
  */
 export function emitCommitGuidanceInstallResult(
   projectPath: string,

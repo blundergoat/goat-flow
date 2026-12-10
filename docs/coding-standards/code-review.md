@@ -3,6 +3,8 @@
 ## Priority Order
 
 1. **Correctness** - Does the code do what it claims? Do checks detect what they say?
+   For findings about malformed input, run the input through the production parser or validator and check what reaches the affected code.
+   [Review evidence lesson](../../.goat-flow/learning-loop/lessons/review-bot-evidence.md#lesson-reproduce-review-findings-through-the-production-parser-before-mutating-parsed-fixtures)
 2. **Cross-references** - Do documentation paths resolve? Do setup check IDs match `check-goat-flow.ts` and `check-agent-setup.ts`?
 3. **Consistency** - Same concept described the same way across files? Version strings in sync?
 4. **Line budgets** - Instruction files under 125 target / 150 hard limit?
@@ -13,10 +15,14 @@ All must pass before approving:
 
 - `npm run typecheck` (tsc --noEmit) clean
 - `npm run format:check` (Prettier check) clean
+- The `gruff-ts` [warning ratchet](../../scripts/check-gruff-warning-ratchet.mjs) passes. Preflight runs this gate, and `npm run check:touched` runs it for TypeScript source changes.
 - `npm test` passes
 - `shellcheck` passes for every changed `.sh` file
 - `bash scripts/preflight-checks.sh` passes
 - No broken cross-references introduced (paths in docs, router tables, Ask First boundaries)
+- Evidence cited in committed docs is traceable from a fresh clone.
+  Replace local milestone IDs and references to ignored files with a summary of the observation and searchable anchors in committed files.
+  [Evidence attribution lesson](../../.goat-flow/learning-loop/lessons/evidence-attribution.md#lesson-learning-loop-entries-must-not-name-milestones-or-gitignored-files)
 - Version consistency: AUDIT_VERSION in `src/cli/constants.ts` matches `package.json`
 
 ## Anti-Patterns to Flag

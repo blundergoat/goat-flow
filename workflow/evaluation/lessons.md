@@ -8,7 +8,7 @@ the same failure mode does not repeat.
 
 ## The Prompt
 
-```
+````
 Create or update .goat-flow/learning-loop/lessons/ for this project.
 
 This directory is for behavioural mistakes by the agent, not ordinary product
@@ -66,4 +66,4 @@ VERIFICATION:
 - Verify the bucket file has `category:` frontmatter
 - Verify every new entry has `## Lesson:` or `## Pattern:` plus Created/What happened/Prevention
 - Verify no fabricated entries were added
-```
+````

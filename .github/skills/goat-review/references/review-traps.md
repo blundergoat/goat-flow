@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Goat-review Reasoning Traps
 
@@ -37,8 +37,11 @@ three examples, report no single convention. Framework incident: `Cross-critique
 **Reality:** Review findings were applied as tasks even though other agents had already fixed several
 targets; editing the stale claims would have reintroduced defects.
 
-**Fix:** Re-read current HEAD and, for a regression claim, compare `git show <base>:<file>` with the
-frozen bundle before assigning a verdict. Framework incident: `Blindly applying review feedback without verifying findings`.
+**Fix:** Read both sides from the declared review authority, never HEAD or the redacted bundle, before assigning a
+verdict. The new side is the head, index or live bytes the selection names; a deleted file has none. The old side is
+the comparison base, empty for an added file or an unborn base, and absent for a paths or area review. Without an old
+side, report current behaviour instead of a regression. `examples.md` → State Authority Matrix maps each selection.
+Framework incident: `Blindly applying review feedback without verifying findings`.
 
 ### A finding that contradicts a passing test
 
@@ -73,6 +76,15 @@ review time. Two of its other findings were the inverse, describing defects alre
 **Fix:** Re-verify every finding against the selected review state, in both directions: a marker claiming a fix
 landed, and a finding claiming a defect remains. Resolution markers describe the commit the author last read, not
 the state under review. Framework incident: `A review bot's own "addressed" marker is not evidence the fix landed`.
+
+## Repair rechecks
+
+When a review rechecks a repair, rebind it to the repair snapshot and read the earlier report first.
+
+- Match each earlier finding to the repair by harm, path and semantic anchor. A defect that persists keeps its ID.
+- Close a finding only when the repaired bytes or a re-run of the original check show the harm is gone.
+- Trace the repair to its callers before closing anything.
+- Carry an earlier blocker the repair did not touch into the handoff as open or unverified, outside this round's counts. The verdict covers only the repair delta; a whole-PR decision needs full coverage or a disclosed open blocker.
 
 ## Placeholder trap shapes
 

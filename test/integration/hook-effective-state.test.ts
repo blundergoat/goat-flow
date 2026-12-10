@@ -323,12 +323,12 @@ describe("effective hook state", () => {
       adapterVersion: "1",
       launcherDeadlineMs: 25_000,
     });
-    // Hooks shows a stale capture for Claude until delivery is recorded on the updated runtime.
+    // Hooks shows Claude as verified on an earlier build until delivery is recorded on the updated runtime.
     assert.equal(
       claudeProviderEvidence?.effectiveSupportGate,
-      "provider-capture-stale",
+      "provider-capture-earlier-build",
     );
-    // Missing Antigravity evidence likewise fails the undelivered-result contract.
+    // Missing Antigravity evidence fails the undelivered-result contract.
     assert.equal(
       antigravityProviderEvidence?.effectiveSupportGate,
       "result-undelivered",
@@ -355,16 +355,18 @@ describe("effective hook state", () => {
     });
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
-      for (const [evidence, expected] of [
-        [denyCodexEvidence, "provider-capture-stale"],
+      // Every Codex capture stays stale in both years, so advancing the clock alone never restores support.
+      for (const [hookId, evidence, expected] of [
+        ["deny-dangerous", denyCodexEvidence, "provider-capture-stale"],
         [
+          "deny-git-mutations",
           getHookSpec("deny-git-mutations")?.providerEvidence?.codex,
           "provider-capture-stale",
         ],
-        [gruffCodexEvidence, "provider-capture-stale"],
-        [postTurnCodexEvidence, "provider-capture-stale"],
+        ["gruff-code-quality", gruffCodexEvidence, "provider-capture-stale"],
+        ["post-turn-safety", postTurnCodexEvidence, "provider-capture-stale"],
       ] as const) {
-        assert.ok(evidence);
+        assert.ok(evidence, `${hookId} at ${now}`);
         assert.equal(
           currentHookProviderSupportGate(evidence),
           expected,
@@ -768,21 +770,21 @@ describe("effective hook state", () => {
 
   // Audit users must see advisory-only gaps without audit editing their setup or turning the aggregate red.
   it("renders warning-only audit coverage across JSON, text, and Markdown", () => {
-    const projectPath = createClaudeProject();
+    const projectPath = createCodexProject();
     syncHookStates(projectPath);
-    const settingsPath = join(projectPath, ".claude", "settings.json");
+    const settingsPath = join(projectPath, ".codex", "hooks.json");
     const settingsBeforeAudit = readFileSync(settingsPath, "utf-8");
 
     const auditReport = runAudit(createFS(projectPath), projectPath, {
-      agentFilter: "claude",
+      agentFilter: "codex",
       harness: false,
       denyMechanismEvidenceLevel: "present-only",
     });
-    const directDenyState = claudeHookState(projectPath, "deny-dangerous");
+    const directDenyState = codexHookState(projectPath, "deny-dangerous");
     const auditDenyState = requiredHook(
       auditReport.hookCoverage.hooks,
       "deny-dangerous",
-    ).agents.claude;
+    ).agents.codex;
     const jsonReport = JSON.parse(renderAuditJson(auditReport)) as {
       hookCoverage: typeof auditReport.hookCoverage;
     };
@@ -797,15 +799,16 @@ describe("effective hook state", () => {
     assert.deepEqual(jsonReport.hookCoverage, auditReport.hookCoverage);
     assert.match(terminalCoverageLine ?? "", /WARNING/u);
     assert.match(markdownReport, /## Effective Hook Coverage: WARNING/u);
-    assert.match(terminalReport, /deny-dangerous\/claude:/u);
-    // After syncing a Claude project, audit can still report stale delivery evidence. There is no local repair command for this warning.
+    assert.match(terminalReport, /deny-dangerous\/codex:/u);
+    // After syncing a Codex project, audit still reports stale delivery evidence. There is no local repair command for this warning.
     assert.match(terminalReport, /provider capture stale/u);
+    assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 0);
     assert.equal(auditDenyState.repairCommand, null);
     assert.equal(readFileSync(settingsPath, "utf-8"), settingsBeforeAudit);
   });
 
   /**
-   * Fixture purpose: prove complete required rows produce PASS while disabled optional Gruff stays neutral.
+   * Fixture purpose: prove complete required rows produce PASS while the default-disabled optional hooks, Gruff and milestone timing, stay neutral.
    *
    * Filesystem side effects: writes managed hooks, agent settings, verification receipts, and one conflict fixture inside a disposable project.
    * Invariant: optional disabled rows cannot lower an otherwise effective aggregate.
@@ -859,7 +862,7 @@ describe("effective hook state", () => {
       .find((line) => line.includes("Effective Hook Coverage:"));
     assert.equal(auditReport.hookCoverage.status, "pass");
     assert.equal(auditReport.hookCoverage.summary.requiredIneffective, 0);
-    assert.equal(auditReport.hookCoverage.summary.disabled, 1);
+    assert.equal(auditReport.hookCoverage.summary.disabled, 2);
     assert.match(terminalCoverageLine ?? "", /PASS/u);
     assert.match(
       renderAuditMarkdown(auditReport),
@@ -912,10 +915,10 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["blocked", "blocked", "allowed"],
     );
-    // Passing the local deny scenarios leaves the warning in place until Claude delivery is reviewed on the current runtime.
+    // Passing the local deny scenarios leaves the earlier-build state in place until Claude delivery is reviewed on the current runtime.
     assert.deepEqual(
       claudeHookState(projectPath, "deny-dangerous").effectiveState,
-      { status: "provider-capture-stale", severity: "warning" },
+      { status: "provider-capture-earlier-build", severity: "neutral" },
     );
   });
 

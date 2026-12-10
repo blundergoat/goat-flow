@@ -9,13 +9,19 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
+  realpathSync,
+  lstatSync,
+  unlinkSync,
   rmSync,
   writeFileSync,
   chmodSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOOK_RESULT_ENVELOPE_LIMIT_BYTES } from "./hook-output.mjs";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
 import {
   entryRoot,
@@ -61,6 +67,69 @@ function checksum(text: string): number {
   return ~crc >>> 0;
 }
 
+/** Remove expired checksum-named markers inside this install's own events directory. */
+function pruneMarkers(root: string, directory: string, names: RegExp): void {
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  try {
+    if (
+      realpathSync(directory) !==
+      join(realpathSync(root), ".goat-flow/logs/events")
+    )
+      return;
+    for (const name of readdirSync(directory)) {
+      if (!names.test(name)) continue;
+      const path = join(directory, name);
+      const info = lstatSync(path);
+      if (info.isFile() && info.nlink === 1 && info.mtimeMs < cutoff)
+        unlinkSync(path);
+    }
+  } catch {
+    // A concurrent removal or inaccessible directory leaves the remaining markers for the next exchange.
+  }
+}
+
+/** Shorten identical repairs within a session and root. Different analyzers can share a failure code. */
+function shortenRepeatedSetup(
+  root: string,
+  session: string,
+  finding: Finding,
+  setupRoot: string,
+): void {
+  // Markers are kept per session, so a reply without a session id always carries the full repair.
+  if (!session) return;
+  const identity = JSON.stringify([
+    session,
+    setupRoot,
+    finding.code,
+    finding.message,
+  ]);
+  const digest = createHash("sha256").update(identity).digest("hex");
+  try {
+    let directory = realpathSync(root);
+    // A symlinked level could place the marker outside the project, so the full repair is kept instead.
+    for (const part of [".goat-flow", "logs", "events"]) {
+      directory = join(directory, part);
+      mkdirSync(directory, { recursive: true });
+      if (!lstatSync(directory).isDirectory()) return;
+    }
+    const marker = join(directory, ".gruff-hook-setup." + digest);
+    try {
+      writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      // An existing marker means this session already showed the same repair in full; any other write failure keeps the full text.
+      if (
+        (error as NodeJS.ErrnoException).code === "EEXIST" &&
+        lstatSync(marker).isFile()
+      )
+        finding.message = "Setup issue already reported this session.";
+      return;
+    }
+    pruneMarkers(root, directory, /^\.gruff-hook-setup\.[a-f0-9]{64}$/u);
+  } catch {
+    // Without a trustworthy marker, repeat the full repair instructions.
+  }
+}
+
 /** Health persistence is optional and never suppresses findings or weakens the analyzer outcome. */
 function announceHealth(
   root: string,
@@ -78,19 +147,17 @@ function announceHealth(
     new Date().toISOString().slice(0, 10);
   const expected = `schema=gruff-hook-health.v1\nsession=${request.session}\nproject=${root}\nhookVersion=${version}\nday=${day}\nbinary=${binary}\n`;
   const identity = `${request.session}|${root}|${binary}|${version}|${day}`;
-  const path = join(
-    root,
-    ".goat-flow/logs/events",
-    `.gruff-hook-health.${checksum(identity)}`,
-  );
+  const directory = join(root, ".goat-flow/logs/events");
+  const path = join(directory, `.gruff-hook-health.${checksum(identity)}`);
   try {
-    mkdirSync(join(root, ".goat-flow/logs/events"), { recursive: true });
+    mkdirSync(directory, { recursive: true });
     try {
       if (readFileSync(path, "utf8") === expected) return;
     } catch {
       /* A missing or unreadable marker cannot establish prior health. */
     }
     writeFileSync(path, expected);
+    pruneMarkers(root, directory, /^\.gruff-hook-health\.[0-9]+$/u);
     process.stderr.write(
       `gruff-code-quality: verified analyzer exchange (${binary}); health is current for this session.\n`,
     );
@@ -125,42 +192,74 @@ function coverageStatus(
       : "none";
 }
 
-function emit(
+async function emit(
   value: FileResult,
   attempted = 0,
   completed = 0,
   findings = value.findings,
   forceNone = false,
-): void {
+  alreadyOmitted = 0,
+): Promise<void> {
   if (!managed) return;
   const provider = process.env.GOAT_FLOW_HOOK_PROVIDER ?? "claude";
   const event = process.env.GOAT_FLOW_HOOK_EVENT ?? "post-tool";
+  // Keep this cap equal to the one in prepareReplyFindings, which marks a repair as reported only when it reaches the reply.
+  const delivered = findings.slice(0, 20);
+  const omitted = alreadyOmitted + findings.length - delivered.length;
+  const summary = {
+    detectedFindings: delivered.length + omitted,
+    envelopeOmittedFindings: omitted,
+    presentationOmittedFindings: 0,
+  };
+  const envelope = {
+    schema: "goat-flow.hook-result.v1",
+    hookId: "gruff-code-quality",
+    event,
+    outcome: value.outcome,
+    coverage: {
+      status: coverageStatus(attempted, completed, forceNone),
+      attemptedUnits: attempted,
+      completedUnits: completed,
+      skippedUnits: attempted - completed,
+    },
+    reasonCode: value.reason,
+    findings: delivered,
+    summary: omitted > 0 ? summary : undefined,
+    execution: executionIdentity(provider, event),
+  };
+  await writeGruffEnvelope(envelope, summary);
+}
+
+/** Write one managed hook result, retaining finding counts when a large batch needs shorter detail. */
+async function writeGruffEnvelope(
+  envelope: object,
+  summary: Record<string, number>,
+): Promise<void> {
+  const output = JSON.stringify(envelope) + "\n";
+  if (Buffer.byteLength(output) <= HOOK_RESULT_ENVELOPE_LIMIT_BYTES) {
+    process.stdout.write(output);
+    return;
+  }
+  // Compact the complete batch before the launcher decodes it. The provider has a separate reply limit.
+  const runtime = (await import(
+    new URL("./hook-launch-runtime.mjs", import.meta.url).href
+  )) as {
+    compactHookResultEnvelope(result: object): object;
+  };
   process.stdout.write(
-    JSON.stringify({
-      schema: "goat-flow.hook-result.v1",
-      hookId: "gruff-code-quality",
-      event,
-      outcome: value.outcome,
-      coverage: {
-        status: coverageStatus(attempted, completed, forceNone),
-        attemptedUnits: attempted,
-        completedUnits: completed,
-        skippedUnits: attempted - completed,
-      },
-      reasonCode: value.reason,
-      findings: findings.slice(0, 20),
-      execution: executionIdentity(provider, event),
-    }) + "\n",
+    JSON.stringify(
+      runtime.compactHookResultEnvelope({ ...envelope, summary }),
+    ) + "\n",
   );
 }
 
-function emitInvalid(): void {
+function emitInvalid(): Promise<void> {
   const value = result(60, "incomplete", "input-invalid", {
     code: "unsupported-tool-payload",
     message: "The completed tool did not identify a supported source edit",
     target: "project",
   });
-  emit(value, 0, 0, value.findings, true);
+  return emit(value, 0, 0, value.findings, true);
 }
 
 /** Exercise the installed evaluator against an isolated source file and Node analyzer. */
@@ -173,7 +272,7 @@ async function selfTest(): Promise<number> {
     const binary = join(root, "bin/gruff-ts");
     writeFileSync(
       binary,
-      '#!/usr/bin/env node\nif(process.argv.includes("--help")) console.log("--format --fail-on"); else console.log(JSON.stringify({findings:[]}));\n',
+      '#!/usr/bin/env node\nif (process.argv[2] !== "hook") process.exit(2);\nconst result = process.argv.includes("--capabilities") ? { flags: {}, supports: {} } : { findings: [] };\nconsole.log(JSON.stringify({ contractVersion: "gruff.hook.v1", ...result }));\n',
     );
     chmodSync(binary, 0o755);
     const request = parseEditRequest(
@@ -212,6 +311,29 @@ async function selfTest(): Promise<number> {
   }
 }
 
+/** Put the decisive finding first, then record setup notices that fit in this reply. */
+function prepareReplyFindings(
+  root: string,
+  session: string,
+  overallResult: FileResult,
+  findings: Finding[],
+  setupRoots: Map<Finding, string>,
+): void {
+  // Keep the decisive failure in the reply even when an earlier file filled the envelope.
+  const decisive = overallResult.findings[0];
+  if (decisive && overallResult.priority >= 60) {
+    const index = findings.indexOf(decisive);
+    findings.splice(index, 1);
+    findings.unshift(decisive);
+  }
+  // An omitted repair must still be explained in full when it first reaches the envelope.
+  if (managed)
+    for (const finding of findings.slice(0, 20)) {
+      const setupRoot = setupRoots.get(finding);
+      if (setupRoot) shortenRepeatedSetup(root, session, finding, setupRoot);
+    }
+}
+
 /**
  * Check the files this install can reach and report any remaining coverage gaps in the same reply.
  *
@@ -242,6 +364,8 @@ async function inspectSelectedFiles(
     }));
   // Keep one coverage warning visible while giving analyzer findings priority over the other missed files.
   const findings = coverageFindings.slice(0, 1);
+  const setupRoots = new Map<Finding, string>();
+  let omitted = unscannedPaths.length - coverageFindings.length;
   // For example, an edit across two subprojects can still return findings from the one this install covers.
   for (const path of paths) {
     // A pathless edit in a repo with no first commit can use staged ranges when there are no unstaged changes.
@@ -256,8 +380,11 @@ async function inspectSelectedFiles(
     );
     // Direct runs print file failures for the terminal user.
     if (!managed) renderDirectFailure(fileResult, path);
+    if (fileResult.setupRoot && fileResult.findings[0])
+      setupRoots.set(fileResult.findings[0], fileResult.setupRoot);
     completedFiles += fileResult.completed;
     findings.push(...fileResult.findings);
+    omitted += fileResult.omittedFindings;
     // Use the highest-priority result in the reply while keeping findings from all checked files.
     if (fileResult.priority > overallResult.priority)
       overallResult = fileResult;
@@ -267,11 +394,20 @@ async function inspectSelectedFiles(
   // Publish a health signal only when this edit verified an analyzer.
   if (lastVerifiedAnalyzer) announceHealth(root, request, lastVerifiedAnalyzer);
   findings.push(...coverageFindings.slice(1));
-  emit(
+  prepareReplyFindings(
+    root,
+    request.session,
+    overallResult,
+    findings,
+    setupRoots,
+  );
+  await emit(
     overallResult,
     paths.length + unscannedPaths.length,
     completedFiles,
     findings,
+    false,
+    omitted,
   );
 }
 
@@ -282,17 +418,15 @@ async function evaluate(): Promise<void> {
     request = parseEditRequest(readFileSync(0));
   } catch {
     // For example, a manual replay with truncated JSON cannot identify which edit to check.
-    emitInvalid();
-    return;
+    return emitInvalid();
   }
   // An event without a tool name cannot tell Gruff whether the agent made an edit.
   if (!request.tool) {
-    emitInvalid();
-    return;
+    return emitInvalid();
   }
   // Non-edit actions can finish quietly because there is no changed source to review.
   if (!isEdit(request)) {
-    emit(result(0, "pass", "completed-clean"));
+    await emit(result(0, "pass", "completed-clean"));
     return;
   }
   const root = entryRoot();
@@ -304,7 +438,7 @@ async function evaluate(): Promise<void> {
       message: "Git could not identify source files changed by this edit",
       target: "project",
     });
-    emit(value, 0, 0, value.findings, true);
+    await emit(value, 0, 0, value.findings, true);
     return;
   }
   await inspectSelectedFiles(

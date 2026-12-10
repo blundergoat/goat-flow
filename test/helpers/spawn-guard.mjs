@@ -1,4 +1,9 @@
-/** Test preload: journal Node launches and retain instrumentation in child environments. */
+/**
+ * Test preload that journals every child launch and carries the same guard into child environments.
+ *
+ * A shell, an exec call or a program outside the allowlist is recorded and refused, so the test sees exactly what a hook tried to run.
+ * A declared command missing from PATH is let through, so its normal not-found error still reaches the test.
+ */
 import childProcess from "node:child_process";
 import { appendFileSync, realpathSync } from "node:fs";
 import { basename, delimiter, isAbsolute, resolve } from "node:path";
@@ -8,8 +13,10 @@ const journal = process.env.GOAT_TEST_SPAWN_LOG;
 const preload = process.env.GOAT_TEST_SPAWN_PRELOAD;
 const encodedAllowlist = process.env.GOAT_TEST_SPAWN_ALLOWED;
 if (!journal || !preload || !encodedAllowlist) throw new Error("spawn guard configuration missing");
+/** Compare paths case-insensitively on Windows, where the filesystem does. */
 const normalize = (path) => process.platform === "win32" ? path.toLowerCase() : path;
 const allowed = new Set(JSON.parse(encodedAllowlist).map(normalize));
+/** Reduce an executable path to its command name, without folder or `.exe` suffix, case-folded on Windows. */
 const commandName = (path) => normalize(basename(path)).replace(/\.exe$/u, "");
 const allowedNames = new Set([...allowed].map(commandName));
 const settings = {
@@ -18,10 +25,12 @@ const settings = {
   GOAT_TEST_SPAWN_ALLOWED: encodedAllowlist,
 };
 
+/** Append one spawn event, tagged with this process ID, to the shared journal file; it writes to the filesystem. */
 function record(event) {
   appendFileSync(journal, JSON.stringify({ pid: process.pid, ...event }) + "\n");
 }
 
+/** Return an environment that loads this guard in child Node processes too, so their spawns are checked against the same allowlist. */
 function propagate(environment = process.env) {
   const options = environment.NODE_OPTIONS ?? "";
   return {
@@ -31,7 +40,7 @@ function propagate(environment = process.env) {
   };
 }
 
-// Missing candidates recover to null; only the first real path can reach the allowlist.
+// Resolve to the real path of the first existing candidate, or null when none exists; only that path can reach the allowlist.
 function resolveGuardExecutable(executable, environment, cwd) {
   const pathValue = Object.entries(environment).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? (process.platform === "win32" ? process.env.PATH ?? "" : "/usr/bin:/bin");
   const suffixes = process.platform === "win32" && !/\.[a-z]+$/iu.test(executable)
@@ -48,6 +57,12 @@ function resolveGuardExecutable(executable, environment, cwd) {
   return null;
 }
 
+/**
+ * Record each spawn attempt and deny a shell, an exec call or an executable outside the allowlist; a declared command missing from PATH is allowed
+ * through so its native ENOENT still happens.
+ *
+ * @throws {Error} with code GOAT_TEST_SPAWN_DENIED when the spawn is denied
+ */
 function inspect(api, executable, options = {}) {
   const environment = options.env ?? process.env;
   const resolved = resolveGuardExecutable(executable, environment, options.cwd ?? process.cwd());

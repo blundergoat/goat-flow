@@ -182,7 +182,7 @@ function trackedReportingAnchors(
       .split("\0")
       .filter((path) => path.length > 0);
   } catch {
-    // Canonical committed anchors below remain the conservative fallback.
+    // Without Git or a repository there are no tracked anchors; REPORTING_COMMITTED_ANCHOR_FALLBACKS still keep canonical files read-only.
     return [];
   }
 }
@@ -293,7 +293,7 @@ function protectedPathsForCandidate(
 }
 
 /**
- * Return the protected paths when every workspace has an identical layout.
+ * Return the protected paths when every workspace has an identical layout; null leaves the candidate read-only.
  *
  * Shared profile rules apply to every root, so asymmetric layouts cannot safely receive the same write rule without either a missing-path startup
  * failure or an unprotected tracked file.
@@ -496,6 +496,7 @@ export function buildClaudeReportingSettings(
  * @param targetPath - project being assessed; empty contributes no second readable root
  * @param qualityReportProjectPath - mode-selected report owner; omitted uses the launch project
  * @returns non-empty TOML profile override passed to Codex for this one reporting session
+ * @throws {Error} when the quality report owner is not the terminal workspace or selected target
  */
 export function buildCodexReportingProfile(
   projectPath: string,
@@ -601,6 +602,7 @@ export function buildCodexReportingProfile(
  * @param wasCaptureRequested - whether the launch asked for staged-draft capture
  * @param reportOwnerRoot - the mode-selected owner root, or null when omitted
  * @returns roots to stage and watch, or an empty list when capture does not apply
+ * @throws {Error} when capture is requested for anything but a Claude reporting session, or no report-owner project is named
  */
 export function stagedQualityCaptureRoots(
   runner: Runner,

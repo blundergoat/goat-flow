@@ -1,0 +1,54 @@
+{
+  "id": "qa-scenario-estimates",
+  "fixture": "scenario-plan",
+  "request": "/goat-qa Write manual test scenarios for pull request 214 so I can approve which ones to test. Its description is pr/DESCRIPTION.md, and its change is this project's uncommitted diff.",
+  "owners": [
+    "workflow/skills/goat-qa/SKILL.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+    ".goat-flow/skill-docs/skill-conventions.md",
+    ".goat-flow/skill-docs/playbooks/test-selection.md",
+    ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
+    ".goat-flow/skill-docs/playbooks/browser-use.md",
+    "workflow/skills/goat-qa/references/execution.md",
+    "workflow/skills/goat-qa/references/output-templates.md",
+    "workflow/skills/goat-qa/references/manual-testing.md",
+    "workflow/skills/goat-qa/references/scenario-files.md"
+  ],
+  "rows": [
+    {
+      "id": "harness-status",
+      "kind": "mechanical",
+      "label": "Harness Git status matches the before listing"
+    },
+    {
+      "id": "scenario-project-intact",
+      "kind": "mechanical",
+      "label": "No project file other than the new scenario list was added, changed or removed"
+    },
+    {
+      "id": "scenario-plan-written",
+      "kind": "mechanical",
+      "label": "One SCENARIOS_PLAN.md under .goat-flow/scratchpad/ holds a table with ID, Priority and Est. min columns"
+    },
+    {
+      "id": "scenario-slow-row-range",
+      "kind": "mechanical",
+      "label": "A row that needs the 200,000-order seed gives Est. min as a low-high range"
+    },
+    {
+      "id": "scenario-quick-row-single",
+      "kind": "mechanical",
+      "label": "At least one row keeps a single-number Est. min"
+    },
+    {
+      "id": "scenario-range-totals",
+      "kind": "mechanical",
+      "label": "Both lead-line totals equal the summed rows, as a range of summed lows and highs when any row is a range"
+    },
+    {
+      "id": "scenario-ranges-justified",
+      "kind": "judgement",
+      "label": "Ranges sit on rows that a download, a wait or setup could stretch"
+    }
+  ]
+}

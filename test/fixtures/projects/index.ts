@@ -27,9 +27,13 @@ const HEALTHY_GOAT_FLOW_GITIGNORE = [
 
 // Healthy projects expose every required playbook; tests override only the missing or invalid files relevant to their finding.
 const HEALTHY_STANDALONE_PLAYBOOK_FILENAMES = [
+  "ai-image-creation.md",
+  "answering-review-comments.md",
+  "manual-test-gif.md",
   "browser-use.md",
   "changelog.md",
   "code-comments.md",
+  "github-bug-issues.md",
   "gruff-code-quality.md",
   "hook-policy-testing.md",
   "naming-and-placement.md",
@@ -234,7 +238,13 @@ export function stubAgentFacts(
       lineCount: 50,
       sections: new Map(),
     },
-    settings: { exists: true, valid: true, parsed: {}, hasDenyPatterns: true },
+    // A healthy Claude agent carries the attribution values setup writes, so commit-guidance has nothing to report.
+    settings: {
+      exists: true,
+      valid: true,
+      parsed: { attribution: { commit: "", pr: "", sessionUrl: false } },
+      hasDenyPatterns: true,
+    },
     skills: {
       installedDirs: [],
       found: [...getSkillNames()],
@@ -339,7 +349,6 @@ export function makeSharedFacts(): ProjectFacts["shared"] {
       dirMentions: new Map(),
       staleRefs: [],
       invalidLineRefs: [],
-      duplicateSurfacePaths: [],
       totalRefs: 0,
       validRefs: 0,
       formatDiagnostic: null,
@@ -352,7 +361,6 @@ export function makeSharedFacts(): ProjectFacts["shared"] {
       entryCount: 0,
       staleRefs: [],
       invalidLineRefs: [],
-      duplicateSurfacePaths: [],
       formatDiagnostic: null,
       path: ".goat-flow/learning-loop/lessons/",
       buckets: [],
@@ -385,7 +393,6 @@ export function makeSharedFacts(): ProjectFacts["shared"] {
       location: null,
       aiDirExists: false,
       githubDirExists: false,
-      duplicateSurfacePaths: [],
       fileCount: 0,
       hasRouter: false,
       hasValidRouter: false,

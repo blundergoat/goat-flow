@@ -99,6 +99,7 @@ export type HookProviderCaptureState =
   | "fresh-supported"
   | "fresh-unsupported"
   | "stale"
+  | "earlier-supported"
   | "untrusted"
   | "inconclusive";
 
@@ -106,6 +107,24 @@ export type HookProviderCaptureState =
 export interface HookProviderEvidenceAssessment {
   documentation: HookProviderDocumentationState;
   capture: HookProviderCaptureState;
+}
+
+/**
+ * State the counts a reader acts on in a hook coverage headline: surfaces that are not working, then surfaces resting on earlier-build proof.
+ * Audit text, audit Markdown and the quality prompt share this wording, so the same result reads the same wherever it is shown.
+ *
+ * @param counts - coverage summary; a report saved before the earlier-build count existed has none and reads as zero
+ * @returns the ineffective count, followed by the earlier-build count only when it is above zero
+ */
+export function hookCoverageCountsText(counts: {
+  requiredIneffective: number;
+  verifiedEarlier?: number;
+}): string {
+  const ineffective = `${counts.requiredIneffective} required surface(s) ineffective`;
+  const verifiedEarlier = counts.verifiedEarlier ?? 0;
+  // With nothing resting on earlier-build proof, the headline leaves out that clause instead of printing a zero.
+  if (verifiedEarlier === 0) return ineffective;
+  return `${ineffective}; ${verifiedEarlier} verified on an earlier build`;
 }
 
 /**
@@ -240,6 +259,7 @@ export interface HookEffectiveState {
     | "provider-documented-unsupported"
     | "provider-capture-absent"
     | "provider-capture-stale"
+    | "provider-capture-earlier-build"
     | "provider-capture-untrusted"
     | "provider-capture-inconclusive"
     | "provider-live-unsupported"
@@ -258,7 +278,7 @@ export interface HookEffectiveState {
  * Use after install checks, so a fixable local gap stays visible, and before runtime checks, so documentation never replaces a live result.
  *
  * @param stateFacts - current provider facts; absent or stale layers keep support unverified
- * @returns provider status, or `undefined` when the UI may continue to runtime checks
+ * @returns provider status, or `undefined` when the UI may continue to runtime checks; an earlier-build capture returns its own neutral status
  */
 function classifyProviderEvidenceState(
   stateFacts: HookEffectiveStateFacts,
@@ -288,6 +308,11 @@ function classifyProviderEvidenceState(
     return { status: "provider-capture-stale", severity: "warning" };
   }
 
+  // Delivery was proven on every recorded host before the hook files last changed. Nothing is known to be broken, so this is not a warning.
+  if (stateFacts.providerCapture === "earlier-supported") {
+    return { status: "provider-capture-earlier-build", severity: "neutral" };
+  }
+
   // A capture that did not prove delivery remains explicitly inconclusive.
   if (stateFacts.providerCapture === "inconclusive") {
     return { status: "provider-capture-inconclusive", severity: "warning" };
@@ -298,7 +323,7 @@ function classifyProviderEvidenceState(
     return { status: "provider-live-unsupported", severity: "warning" };
   }
 
-  // No provider gap means the UI can continue through local install and runtime checks.
+  // No provider gap means the UI can continue to runtime checks.
   return undefined;
 }
 
@@ -327,7 +352,7 @@ function classifyInstalledHookState(
     return { status: "runtime-untrusted", severity: "danger" };
   }
 
-  // No install gap means the UI can continue to observed runtime and result checks.
+  // No install gap means the UI can continue to provider-evidence checks.
   return undefined;
 }
 
@@ -365,7 +390,8 @@ function classifyObservedHookState(
  * Use across setup, audit, and dashboard views so no surface skips a proof layer.
  *
  * @param stateFacts - desired and observed hook facts; false values keep users at the first unmet gate
- * @returns actionable status and severity; `effective` is returned only when every gate is satisfied
+ * @returns actionable status and severity; `effective` is returned only when every gate is satisfied, and delivery proven only on an earlier
+ *   build stays apart from it as `provider-capture-earlier-build`
  */
 export function classifyHookEffectiveState(
   stateFacts: HookEffectiveStateFacts,

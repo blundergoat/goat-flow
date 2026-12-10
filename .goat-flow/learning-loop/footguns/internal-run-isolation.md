@@ -1,6 +1,6 @@
 ---
 category: internal-run-isolation
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Internal / intermediate runs against a user target must strip side-effect-bearing config
@@ -16,7 +16,7 @@ last_reviewed: 2026-09-05
 
 **Why it happens:** The internal runner passes a single "no persistence" flag that suppresses one writer, the database, while the engine constructor still reads every other sink from config and instantiates its writer eagerly. The flag was a single-knob fix; the other side effects were never audited.
 
-**Evidence:** External, promptfoo PR #9364: `optimize` ran baseline and candidate evals through `new Eval(config, { persisted: false })`, the `Evaluator` still saw `config.outputPath` and instantiated a `JsonlFileWriter`, and every intermediate row landed in the user's jsonl until `outputPath` was stripped from the copy. Local surface with the same shape: `src/cli/server/dashboard-quality-routes.ts` (search: "function getOrRunQualityAudit") re-runs audit against the target as the user navigates, and `src/cli/audit/audit.ts` accepts an output JSON path through `--output`, so any route that builds an `AuditContext` from user config must strip that path before an internal run.
+**Evidence:** External, promptfoo PR #9364: `optimize` ran baseline and candidate evals through `new Eval(config, { persisted: false })`, the `Evaluator` still saw `config.outputPath` and instantiated a `JsonlFileWriter`, and every intermediate row landed in the user's jsonl until `outputPath` was stripped from the copy. In goat-flow, `src/cli/server/dashboard-quality-routes.ts` (search: `function getOrRunQualityAudit`) obtains the report in memory and manages its own cache. CLI export belongs to `src/cli/cli-output.ts` (search: `function writeOutput`), where an explicit output path writes the rendered report. Keep that export at the CLI boundary.
 
 ## Footgun: Nested npm commands inherit the parent publish lifecycle's config
 

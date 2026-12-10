@@ -1,4 +1,9 @@
-/** Validate retained review metadata without reading Git or today's workspace. */
+/**
+ * Validates the review metadata a saved report retained, without reading Git or today's workspace.
+ *
+ * `goat-flow review validate` uses it to check a report's frozen authority and fingerprint long after the reviewed files changed.
+ * Nothing here reads the reviewed files again, so a later edit cannot change what an old report is checked against.
+ */
 import {
   canonicalReviewJson,
   comparePaths,
@@ -18,27 +23,27 @@ import {
 
 /** Require an object name in the capture's declared Git format. */
 function objectName(
-  value: JsonValue | undefined,
+  nameField: JsonValue | undefined,
   format: JsonValue | undefined,
 ): void {
   requireAuthority(
-    typeof value === "string" &&
+    typeof nameField === "string" &&
       (format === "sha1"
         ? /^[a-f0-9]{40}$/u
         : format === "sha256"
           ? /^[a-f0-9]{64}$/u
           : null
-      )?.test(value) === true,
+      )?.test(nameField) === true,
     "invalid captured Git object name",
   );
 }
 
 /** Validate one file's origin and required metadata, including absence. */
 function fileState(
-  value: JsonValue | undefined,
+  stateField: JsonValue | undefined,
   format: JsonValue | undefined,
 ): FileState {
-  const state = record(value, "file state");
+  const state = record(stateField, "file state");
   if (state.kind === "absent") {
     exactKeys(state, ["kind"]);
     return { kind: "absent" };
@@ -82,12 +87,15 @@ function fileState(
 
 /** Validate qualified paths in either the original request or its resolved receipt. */
 function qualifiedPaths(
-  value: JsonValue | undefined,
+  pathsField: JsonValue | undefined,
   format: JsonValue | undefined,
   resolved: boolean,
 ): JsonRecord[] {
-  requireAuthority(Array.isArray(value), "selected paths must be an array");
-  const paths = value.map((item) => {
+  requireAuthority(
+    Array.isArray(pathsField),
+    "selected paths must be an array",
+  );
+  const paths = pathsField.map((item) => {
     const path = record(item, "selected path");
     exactKeys(
       path,
@@ -423,7 +431,10 @@ function retainedInventory(
   return inventory;
 }
 
-/** Check rename labels against actual deleted and added members. */
+/**
+ * Check rename labels against actual deleted and added members.
+ * Renames must already be sorted by old path, so the retained order is stable.
+ */
 function retainedRenames(
   rawRenames: JsonValue | undefined,
   inventory: InventoryMember[],
@@ -491,13 +502,16 @@ function retainedIndex(capture: JsonRecord, source: JsonRecord): string | null {
 
 /**
  * Validate every retained field and its fingerprint without recapturing mutable source state.
- * @param value - authority object from a saved snapshot; invalid metadata throws
+ *
+ * @param retainedAuthority - authority object from a saved snapshot; invalid metadata throws
+ *
  * @returns the validated frozen authority, usable even after the workspace changes
+ * @throws ReviewAuthorityError when a retained field, source, inventory, rename, or fingerprint is invalid
  */
 export function parseRetainedReviewAuthority(
-  value: JsonValue | undefined,
+  retainedAuthority: JsonValue | undefined,
 ): ReviewAuthoritySnapshot {
-  const capture = record(value, "capture authority");
+  const capture = record(retainedAuthority, "capture authority");
   exactKeys(capture, [
     "schema",
     "objectFormat",

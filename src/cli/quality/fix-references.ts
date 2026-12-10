@@ -1,4 +1,9 @@
-/** Check saved fix references without running evidence commands or certifying an assessor's conclusion. */
+/**
+ * Checks the file references in saved quality fixes, without running their evidence commands or certifying the assessor's conclusion.
+ *
+ * Quality history shows each fix with whether its reference was confirmed when saved and whether it still resolves today.
+ * It never changes a saved report; the only process it spawns is a read-only Git query for committed evidence.
+ */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -34,7 +39,11 @@ export interface QualityFixView {
   warning: string | null;
 }
 
-/** Reject escaping and secret-bearing paths before opening an assessor-supplied reference; throws on either. */
+/**
+ * Reject escaping and secret-bearing paths before opening an assessor-supplied reference; throws on either.
+ *
+ * @throws {Error} when the path is not project-relative or names a secret-bearing location
+ */
 function checkReferencePath(path: string): void {
   const parts = path.replace(/\\/gu, "/").split("/");
   if (
@@ -61,7 +70,11 @@ function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** Read exact evidence bytes; throws on unsafe paths, changed files or a mismatched digest. */
+/**
+ * Read exact evidence bytes; throws on unsafe paths, changed files or a mismatched digest.
+ *
+ * @throws {Error} when the path is unsafe, the file is too large or changes while being read, or the bytes do not match the recorded digest
+ */
 function readReference(
   projectRoot: string,
   reference: QualityEvidenceReference,
@@ -93,6 +106,8 @@ function readGit(projectRoot: string, args: string[]): Buffer {
 /**
  * Reads source bytes from Git at the recorded commit, independently of today's checkout.
  * Throws when the path is not a regular blob or its digest differs from the claim.
+ *
+ * @throws {Error} when the path is unsafe, is not a regular blob at the recorded commit, or its digest differs
  */
 function readCommittedReference(
   projectRoot: string,
@@ -116,7 +131,12 @@ function readCommittedReference(
   return bytes.toString("utf8");
 }
 
-/** The prior report and finding must match exactly, because a summary match or absent later row is insufficient; a mismatch throws. */
+/**
+ * The prior report and finding must match exactly, because a summary match or absent later row is insufficient; a mismatch throws.
+ *
+ * @throws {Error} when the prior report or finding ID is missing, invalid, from another agent or project, or does not resolve
+ * @throws {SyntaxError} when the prior report is not JSON
+ */
 function checkPriorFinding(projectRoot: string, fix: QualityFix): void {
   const reportId = fix.prior_report_id;
   if (!reportId || !REPORT_ID.test(reportId) || !fix.finding_id)
@@ -145,7 +165,12 @@ function checkPriorFinding(projectRoot: string, fix: QualityFix): void {
     throw new Error("prior finding ID does not resolve");
 }
 
-/** Verify a retained capture's frozen metadata and fingerprint without recapturing today's workspace; any invalid field throws. */
+/**
+ * Verify a retained capture's frozen metadata and fingerprint without recapturing today's workspace; any invalid field throws.
+ *
+ * @throws {Error} when the capture's metadata is invalid, its file is unsafe or changed, or its fingerprint does not match the target
+ * @throws {ReviewAuthorityError} when the capture is not a canonical JSON record
+ */
 function readWorkspaceCapture(
   projectRoot: string,
   target: Extract<
@@ -163,7 +188,11 @@ function readWorkspaceCapture(
   return capture;
 }
 
-/** Static proof must identify the exact captured source bytes, or the check throws; runtime proof names a retained result instead. */
+/**
+ * Static proof must identify the exact captured source bytes, or the check throws; runtime proof names a retained result instead.
+ *
+ * @throws {Error} when the evidence does not identify bytes in the captured workspace
+ */
 function checkCapturedSource(
   capture: ReviewAuthoritySnapshot,
   fix: QualityFix,
@@ -182,7 +211,11 @@ function checkCapturedSource(
     );
 }
 
-/** Enforce proof shape only (a missing field throws); command success and matching text do not establish semantic correctness. */
+/**
+ * Enforce proof shape only (a missing field throws); command success and matching text do not establish semantic correctness.
+ *
+ * @throws {Error} when the explanation, target or evidence is missing, static proof lacks an anchor, or runtime proof lacks its command and exit code
+ */
 function checkProofShape(fix: QualityFix): void {
   if (!fix.explanation || !fix.evidence || !fix.target)
     throw new Error("explanation, target and evidence are required");
@@ -197,7 +230,13 @@ function checkProofShape(fix: QualityFix): void {
   }
 }
 
-/** Check one complete claim's target and retained proof, leaving its interpretation with the assessor; throws when either is unavailable. */
+/**
+ * Check one complete claim's target and retained proof, leaving its interpretation with the assessor; throws when either is unavailable.
+ *
+ * @throws {Error} when the target or evidence is missing, the target revision is not a commit, a retained file or capture is unsafe or does not match
+ *   its digest or fingerprint, the evidence does not identify captured bytes, or the evidence anchor is absent
+ * @throws {ReviewAuthorityError} when a workspace capture is not a canonical JSON record
+ */
 function checkTargetEvidence(projectRoot: string, fix: QualityFix): void {
   const target = fix.target;
   const evidence = fix.evidence;

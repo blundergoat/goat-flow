@@ -16,8 +16,8 @@ import {
   CANONICAL_SKILL_ROOT,
 } from "./skill-hardening.helpers.js";
 
-// Users can finish goat-qa through five output variants, and each one must show what the agent disproved.
-const GOAT_QA_FINAL_OUTPUT_VARIANT_COUNT = 5;
+// Users can finish goat-qa through six output variants, and each one must show what the agent disproved.
+const GOAT_QA_FINAL_OUTPUT_VARIANT_COUNT = 6;
 
 describe("skill hardening contracts: debug, qa, critique, security, dispatcher (1/2)", () => {
   it("keeps goat-debug bisect reporting-only until explicit approval", () => {
@@ -93,21 +93,24 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       );
       assert.match(
         skillGuidance,
-        /### D4 - Post-Fix Verification \(approved implementation or existing fix\)/u,
+        /### D4 - Post-Fix Verification \(approved implementation\)/u,
         skillPath,
       );
       const intake = readMarkdownSection(skillPath, "Step 0 - Choose Depth");
+      // goat-qa owns verifying a fix that is already applied, so intake must hand it off instead of opening D4.
       assert.match(
         intake,
-        /existing-fix verification[\s\S]*directly to D4/u,
+        /Already-applied fix:[\s\S]*load `\/goat-qa`[\s\S]*Fix Replay/u,
         skillPath,
       );
+      assert.match(intake, /run no D1-D4 here/u, skillPath);
+      assert.doesNotMatch(intake, /directly to D4/u, skillPath);
+      // A fix this skill planned keeps its D4 cleanup check even when a later session asks for the verification.
       assert.match(
         intake,
-        /without D2\/D3, hypotheses, minimisation, or causal confidence/u,
+        /a fix implemented from this skill's approved D3 plan is verified at D4/u,
         skillPath,
       );
-      assert.match(intake, /historical proof is context/u, skillPath);
       assert.match(
         intake,
         /Valid explicit depth wins within governing policy/u,
@@ -202,6 +205,11 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       assert.match(
         closure,
         /adjacent checks at the changed causal boundary/u,
+        skillPath,
+      );
+      assert.match(
+        closure,
+        /For a regression test added with the fix,[^\n]*deployment\.md[^\n]*observed failure on pre-fix code and the pass with the fix restored[^\n]*If the failing run is missing, say so/u,
         skillPath,
       );
     });
@@ -405,10 +413,10 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /`references\/diagnostic-techniques\.md`/u,
         skillPath,
       );
-      // The exclusive loading route must cover both diagnosis techniques and existing-fix reporting.
+      // The exclusive loading route names every diagnosis technique the reference owns.
       assert.match(
         readProjectFile(skillPath),
-        /only for ranking-matrix detail, mutation classification, reduction-method selection, causal-distinction detail, worked diagnosis, or existing-fix reporting/u,
+        /only for ranking-matrix detail, mutation classification, reduction-method selection, causal-distinction detail, or worked diagnosis/u,
         skillPath,
       );
     });
@@ -425,25 +433,12 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
           /Illustrative scenario - input\/output shape only; never evidence/u,
           referencePath,
         );
-        const verification = readMarkdownSection(
+        // goat-qa owns fix verification, so a report template here would give an applied fix a second route.
+        assert.doesNotMatch(
+          referenceGuidance,
+          /Existing-Fix Verification Report/u,
           referencePath,
-          "Existing-Fix Verification Report",
         );
-        for (const field of [
-          "Change and tested state",
-          "Original steps",
-          "Expected versus observed",
-          "Approved cleanup",
-          "Retained user diagnostics",
-          "Adjacent checks",
-          "Proof class and limits",
-          "Human-pending checks and owners",
-        ]) {
-          assert.ok(
-            verification.includes(field),
-            `${referencePath}: missing verification field ${field}`,
-          );
-        }
         assert.match(
           referenceGuidance,
           /## Hypothesis Ranking Matrix/u,
@@ -604,7 +599,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       const skillGuidance = readProjectFile(skillPath);
       assert.match(
         skillGuidance,
-        /Run the Candidate Disproval Pass, then present gap analysis, Refuted Candidates, and Verification Integrity/u,
+        /the Candidate Disproval Pass, then present gap analysis, [^.\n]*Refuted Candidates, and Verification Integrity/u,
         skillPath,
       );
       assert.match(
@@ -661,6 +656,9 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
     };
     assert.deepStrictEqual(manifest.skills.references["goat-qa"], [
       "references/output-templates.md",
+      "references/execution.md",
+      "references/manual-testing.md",
+      "references/scenario-files.md",
     ]);
   });
 

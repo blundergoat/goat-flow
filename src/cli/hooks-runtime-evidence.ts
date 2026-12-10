@@ -1,8 +1,8 @@
 /**
- * Runs explicit, bounded deny-hook classifier probes for one selected checkout.
+ * Runs explicit, bounded deny-hook classifier probes for one selected checkout, and combines every group's report into one batch verdict.
  *
- * Use this module when a user asks whether the managed local hook blocks fixed scenarios; reports and events omit command operands and captured
- * process text.
+ * Use this module when a user asks whether the managed local hook blocks fixed scenarios, or runs `hooks verify --scenario all`.
+ * Reports and events omit command operands and captured process text.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -821,9 +821,18 @@ export function verifyManagedDenyHook(
 /** Schema id for one batch run; single-scenario reports keep emitting `REPORT_SCHEMA` unchanged. */
 export const BATCH_REPORT_SCHEMA = "goat-flow.hook-runtime-batch.v1";
 
+/** Policy hooks every `hooks verify --scenario all` run must pass; the install summary warns when the user has disabled one. */
+export const REQUIRED_POLICY_GROUPS: readonly HookScenario[] = [
+  "deny-hook",
+  "git-mutations-hook",
+];
+
+/** Why a `--scenario all` batch skips an optional group: the user disabled its hook, or the selected agent does not support that hook. */
+type BatchSkipReason = "hook-disabled" | "agent-hook-unsupported";
+
 /**
- * One `--scenario all` run: every group's unmodified report plus a total across them.
- * Wrapping rather than merging keeps each report readable by existing single-scenario consumers.
+ * One `--scenario all` run with batch-specific counts and every group's original report.
+ * `summary.skipped` counts skipped scenarios, while `skippedGroups` names each skipped optional group once.
  */
 export interface HookRuntimeBatchReport {
   schema: typeof BATCH_REPORT_SCHEMA;
@@ -832,48 +841,96 @@ export interface HookRuntimeBatchReport {
   projectPath: string;
   agent: AgentId;
   scenarioGroups: HookScenario[];
-  summary: HookRuntimeSummary;
+  summary: HookRuntimeSummary & { skipped: number };
+  skippedGroups: { scenarioGroup: HookScenario; reasonCode: BatchSkipReason }[];
   reports: HookRuntimeReport[];
 }
 
 /**
- * Total one batch without reclassifying any group, so an unsupported or failed group stays visible.
- * Use after every requested group has run; a batch passes only when each contained report passed.
+ * Recognize deliberate optional omissions from the verifier's no-execution rows.
+ * Registration, trust and execution failures keep their original batch impact.
+ *
+ * @param report - original report for one hook group
+ * @returns the common cause when all its scenarios were deliberately omitted; otherwise null, including for a passing or policy group
+ */
+function optionalBatchSkipReason(
+  report: HookRuntimeReport,
+): BatchSkipReason | null {
+  // A policy group is never skipped, so a disabled deny-dangerous or deny-git-mutations hook still fails the batch.
+  if (
+    report.status === "pass" ||
+    REQUIRED_POLICY_GROUPS.includes(report.scenarioGroup)
+  )
+    return null;
+  const reasonCode = report.scenarios[0]?.reasonCode;
+  // Only a disabled hook or an unsupported agent counts as a skip; a missing registration or failed probe keeps its failure.
+  if (reasonCode !== "hook-disabled" && reasonCode !== "agent-hook-unsupported")
+    return null;
+  const verdict =
+    reasonCode === "hook-disabled" ? "not-configured" : "unsupported";
+  return report.scenarios.every(
+    (scenario) =>
+      scenario.observed === "not-run" &&
+      scenario.verdict === verdict &&
+      scenario.reasonCode === reasonCode,
+  )
+    ? reasonCode
+    : null;
+}
+
+/**
+ * Summarize group results for CI while preserving each report's original proof.
+ * A pass requires both policies to pass and every other group to pass or be deliberately omitted.
  *
  * @param projectPath - checkout the batch verified; echoed so one document identifies its target
  * @param agent - selected agent every contained report belongs to
  *
- * @param reports - one completed report per requested group, in execution order; never empty
- * @returns the wrapping report; `status` is "fail" when any contained report failed
+ * @param reports - one report per requested group, in command order
+ * @returns batch verdict and counts, with explicit reasons for optional skips
  */
 export function summarizeHookRuntimeBatch(
   projectPath: string,
   agent: AgentId,
   reports: HookRuntimeReport[],
 ): HookRuntimeBatchReport {
-  const summary = reports.reduce<HookRuntimeSummary>(
-    (totals, report) => ({
-      pass: totals.pass + report.summary.pass,
-      fail: totals.fail + report.summary.fail,
-      unsupported: totals.unsupported + report.summary.unsupported,
-      notConfigured: totals.notConfigured + report.summary.notConfigured,
-      error: totals.error + report.summary.error,
-    }),
-    { pass: 0, fail: 0, unsupported: 0, notConfigured: 0, error: 0 },
-  );
-
-  // One failed group fails the batch; an empty run would otherwise report a vacuous pass.
-  const everyGroupPassed =
-    reports.length > 0 && reports.every((report) => report.status === "pass");
+  const summary = {
+    pass: 0,
+    fail: 0,
+    unsupported: 0,
+    notConfigured: 0,
+    error: 0,
+    skipped: 0,
+  };
+  const skippedGroups: HookRuntimeBatchReport["skippedGroups"] = [];
+  const passedGroups = new Set<HookScenario>();
+  for (const report of reports) {
+    const reasonCode = optionalBatchSkipReason(report);
+    // A deliberately omitted group adds only to the skipped count, so its not-run rows never inflate unsupported or not-configured totals.
+    if (reasonCode !== null) {
+      skippedGroups.push({ scenarioGroup: report.scenarioGroup, reasonCode });
+      summary.skipped += report.scenarios.length;
+      continue;
+    }
+    if (report.status === "pass") passedGroups.add(report.scenarioGroup);
+    summary.pass += report.summary.pass;
+    summary.fail += report.summary.fail;
+    summary.unsupported += report.summary.unsupported;
+    summary.notConfigured += report.summary.notConfigured;
+    summary.error += report.summary.error;
+  }
+  const isComplete =
+    passedGroups.size + skippedGroups.length === reports.length &&
+    REQUIRED_POLICY_GROUPS.every((group) => passedGroups.has(group));
 
   return {
     schema: BATCH_REPORT_SCHEMA,
-    status: everyGroupPassed ? "pass" : "fail",
+    status: isComplete ? "pass" : "fail",
     command: "hooks.verify",
     projectPath,
     agent,
     scenarioGroups: reports.map((report) => report.scenarioGroup),
     summary,
+    skippedGroups,
     reports,
   };
 }
@@ -899,14 +956,23 @@ export function renderHookRuntimeBatchReportJson(
 export function renderHookRuntimeBatchReportText(
   batch: HookRuntimeBatchReport,
 ): string {
-  const groupBlocks = batch.reports.map((report) =>
-    renderHookRuntimeReportText(report),
+  const skipped = new Map(
+    batch.skippedGroups.map(({ scenarioGroup, reasonCode }) => [
+      scenarioGroup,
+      reasonCode,
+    ]),
   );
+  const groupBlocks = batch.reports.map((report) => {
+    const skipReason = skipped.get(report.scenarioGroup);
+    return skipReason === undefined
+      ? renderHookRuntimeReportText(report)
+      : `${report.scenarioGroup}: skipped (${skipReason})`;
+  });
   return [
     `Hook runtime batch: ${batch.status.toUpperCase()}`,
     `Agent: ${batch.agent}`,
     `Groups: ${batch.scenarioGroups.join(", ")}`,
-    `Totals: pass=${batch.summary.pass} fail=${batch.summary.fail} unsupported=${batch.summary.unsupported} not-configured=${batch.summary.notConfigured} error=${batch.summary.error}`,
+    `Totals: pass=${batch.summary.pass} fail=${batch.summary.fail} unsupported=${batch.summary.unsupported} not-configured=${batch.summary.notConfigured} error=${batch.summary.error} skipped=${batch.summary.skipped}`,
     "",
     ...groupBlocks,
   ].join("\n");

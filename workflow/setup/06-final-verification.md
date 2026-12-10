@@ -12,11 +12,11 @@ goat-flow audit . --agent {agent} --harness
 goat-flow audit . --agent {agent} --check-content
 ```
 
-The `--agent` flag scopes the audit to one agent's surfaces: it checks that agent's instruction file, skills directory, hooks, and settings. It does NOT check other agents' files. For multi-agent projects, run the audit once per agent.
+The `--agent` flag scopes the agent checks to one agent's surfaces: that agent's instruction file, skills directory, hooks, and settings. Shared checks still read other agents' instruction files: the peer drift check runs automatically when more than one instruction file exists, so a peer agent's problem can appear in this audit. For multi-agent projects, run the audit once per agent.
 
 The base audit validates structural requirements: required files/dirs exist, config parses, skills installed with version tags, hooks present, and deny patterns registered. The `--check-content` audit validates supported cold-path content claims and reference integrity. It does not replace the agent-driven evidence, specificity, and duplicate-surface checks below.
 
-`goat-flow quality` is optional - it generates an agent-driven review prompt but is not required for setup completion. `goat-flow audit --harness` adds structural installation checks for 5 concerns (context, constraints, verification, recovery, feedback loop) and is part of setup completion. Harness results contribute to the overall audit status - a harness failure is an audit failure. Recovery is milestone/session-log based; missing task content in a fresh install is normal, while stale recovery paths or missing required files should be fixed.
+`goat-flow quality` is optional - it generates an agent-driven review prompt but is not required for setup completion. `goat-flow audit --harness` adds structural installation checks for 5 concerns (context, constraints, verification, recovery, feedback loop) and is part of setup completion. Harness results contribute to the overall audit status - a harness failure is an audit failure. Recovery is milestone/session-log based; missing task content in a fresh install is normal, while missing required files should be fixed. Stale recovery paths follow step 05: fix them only in files setup owns and report the rest to the user.
 
 ## Manual verification (recommended, not gated by audit)
 
@@ -47,7 +47,7 @@ For each backtick-wrapped path or hook path:
 
 - Verify the file or directory exists on disk
 - If a file was renamed during setup, grep the old name across the repo and update every remaining reference
-- For registered hook scripts, verify the file exists and has execute permissions
+- For registered hook scripts, verify the file exists and `node --check <file>` passes; hooks run through Node, so execute permissions are not required
 - For consumer projects, verify the instruction file keeps a stable project heading and any project-specific product version; removal of an old goat-flow release suffix has instruction-file review approval. When maintaining goat-flow itself, verify its versioned instruction headers with the framework parity and release checks
 - Verify `.goat-flow/config.yaml` version matches the goat-flow release version
 - Verify every installed goat skill reference Markdown file is listed in `workflow/manifest.json` `skills.references`; remove stale files left by reference merges or renames
@@ -65,13 +65,7 @@ After generating footguns and the instruction file, re-verify the evidence:
 
 ## Duplicate surface check
 
-Fail if BOTH of these exist with independent content for the same artifact type:
-- `docs/footguns.md` AND `.goat-flow/learning-loop/footguns/` (with real entries, not a bridge)
-- `docs/lessons.md` AND `.goat-flow/learning-loop/lessons/` (with real entries)
-- `docs/architecture.md` AND `.goat-flow/architecture.md` (both with real content)
-- `docs/decisions/` AND `.goat-flow/learning-loop/decisions/` (both with real ADRs)
-
-If duplicates exist, migrate the better content to the canonical `.goat-flow/` path and remove or bridge the other. The router table must NOT point to BOTH old and new surfaces for the same artifact type.
+For each project document with a canonical `.goat-flow/` counterpart, verify that step 05 merged its content there. Check that the original remains intact and the router table links to it. Accept a removed original only if the user approved its removal and inbound references were checked first.
 
 ## Path integrity check
 

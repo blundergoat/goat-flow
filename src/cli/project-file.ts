@@ -1,4 +1,9 @@
-/** Bounded reads and constant-memory hashing for project-controlled evidence, managed targets, and saved reports. */
+/**
+ * Bounded reads and constant-memory hashing for files the project controls: evidence, managed targets and saved reports.
+ *
+ * A link, a special file such as a FIFO, or a file that grows during the read is refused, never followed or read without limit.
+ * Use these readers for any file that a project, or an agent working in it, could have replaced.
+ */
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -37,7 +42,11 @@ function hasSameFileIdentity(left: BigIntStats, right: BigIntStats): boolean {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
-/** Inspect evidence without following links; throws for escapes, linked parents and non-regular leaves. */
+/**
+ * Inspect evidence without following links; throws for escapes, linked parents and non-regular leaves.
+ *
+ * @throws {Error} when the path leaves the project, a parent is not a real directory, or the file is not a regular file
+ */
 function inspectProjectFile(root: string, target: string): BigIntStats {
   const path = relative(root, target);
   if (
@@ -113,11 +122,14 @@ export function readProjectTextFile(
 
 /**
  * Read bounded, unchanged project bytes before hashing or decoding evidence.
- * Reuses the text reader's containment and descriptor checks; throws on unsafe or changing files.
+ * readProjectTextFile decodes the bytes this returns, so text and byte callers get the same containment and descriptor checks.
+ *
  * @param projectRoot - selected project; a resolved directory alias is allowed
  * @param path - absolute or project-relative file inside the selected project
  * @param maxBytes - largest accepted file; defaults to the evidence ceiling
  * @returns original bytes after the pathname and descriptor still identify the inspected file
+ * @throws {Error} when the path leaves the project or is not a regular file, the file exceeds the size limit or changes while being opened or read,
+ *   or the read fails
  */
 export function readProjectFileBytes(
   projectRoot: string,

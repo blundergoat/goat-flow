@@ -1,5 +1,10 @@
-/** Physical path and Git-root checks for post-turn scan registration. */
-import { spawnSync } from "node:child_process";
+/**
+ * Physical path and Git-root checks used when the post-turn scan hook is registered.
+ *
+ * They keep each scan path inside the selected project, so enabling the hook for one project never covers another.
+ * For example, a scan path that climbs out through `..` or a link is refused before the hook is saved.
+ */
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   closeSync,
   fstatSync,
@@ -33,19 +38,59 @@ export function physicalDirectory(directoryPath: string): string | null {
   }
 }
 
+/** The Git process could not start or finish, so its exit cannot classify the folder. */
+export const GIT_CHECK_FAILED = Symbol("Git check failed");
+type GitTopLevel = string | null | typeof GIT_CHECK_FAILED;
+
+/** A completed Git process can carry EPERM metadata in a restricted environment. Its exit status still applies. */
+function gitProcessFailed(result: SpawnSyncReturns<string>): boolean {
+  const error: NodeJS.ErrnoException | undefined = result.error;
+  return (
+    result.status === null ||
+    result.signal !== null ||
+    (error !== undefined && error.code !== "EPERM")
+  );
+}
+
+/** Largest Git output or error text read back; anything longer cannot be a usable answer. */
+const GIT_CAPTURE_LIMIT_BYTES = 16_384;
+
+/** Git's message for a folder outside every work tree. Older Git releases capitalise "Not". */
+const NOT_A_GIT_REPOSITORY = /not a git repository/iu;
+
+/**
+ * Build Git's environment with messages in the C locale, so the non-Git message reads the same in every user language.
+ *
+ * @returns a copy of the current environment with LC_ALL set to C; read per call so a changed PATH still applies
+ */
+function gitCLocaleEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, LC_ALL: "C" };
+}
+
+/**
+ * Classify a completed Git exit that printed no work-tree root.
+ *
+ * @param stderr - Git's error text in the C locale
+ * @returns null when Git says the folder is outside every repository; GIT_CHECK_FAILED for any other Git error, such as an unreadable config
+ */
+function classifyGitError(stderr: string): null | typeof GIT_CHECK_FAILED {
+  return NOT_A_GIT_REPOSITORY.test(stderr) ? null : GIT_CHECK_FAILED;
+}
+
 /**
  * Return the physical Git top-level for one directory.
  * Spawns one read-only Git process with a five-second deadline; private output files stay outside the selected project.
- * Uses bounded pipes when the temporary directory is inside the project. Capture, startup, timeout and non-work-tree failures return `null`.
+ * Uses bounded pipes when the temporary directory is inside the project. Both capture paths distinguish a failed process from a completed Git exit.
  *
  * @param directoryPath - existing directory Git should classify without modifying it
- * @returns physical work-tree root, or `null` when the bounded child process cannot prove one
+ * @returns physical work-tree root, null when Git says the folder is outside every repository or prints no usable root, or GIT_CHECK_FAILED when
+ *   Git could not run or exited with any other error
  */
-export function gitTopLevel(directoryPath: string): string | null {
+export function gitTopLevel(directoryPath: string): GitTopLevel {
   try {
     // Capture outside the selected project so a read-only lookup never adds project files.
     const temporaryRoot = physicalDirectory(tmpdir());
-    if (temporaryRoot === null) return null;
+    if (temporaryRoot === null) return GIT_CHECK_FAILED;
     if (
       !relativePathEscapesRoot(
         relative(realpathSync(directoryPath), temporaryRoot),
@@ -57,39 +102,58 @@ export function gitTopLevel(directoryPath: string): string | null {
       join(temporaryRoot, "goat-hook-root-output-"),
     );
     try {
-      const outputPath = join(directory, "stdout");
-      const descriptor = openSync(outputPath, "wx", 0o600);
-      try {
-        const result = spawnSync(
-          "git",
-          ["-C", directoryPath, "rev-parse", "--show-toplevel"],
-          {
-            encoding: "utf-8",
-            shell: false,
-            timeout: 5_000,
-            stdio: ["ignore", descriptor, "ignore"],
-          },
-        );
-        const error: NodeJS.ErrnoException | undefined = result.error;
-        // A completed EPERM result still needs successful status, bounded output and a real physical root.
-        if (
-          result.status !== 0 ||
-          result.signal !== null ||
-          (error && error.code !== "EPERM") ||
-          fstatSync(descriptor).size > 16_384
-        )
-          return null;
-        const output = readFileSync(outputPath, "utf-8").trim();
-        return output.length === 0 ? null : physicalDirectory(output);
-      } finally {
-        closeSync(descriptor);
-      }
+      return fileGitTopLevel(directoryPath, directory);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   } catch {
-    // Failed capture, cleanup or physical-path validation cannot establish a scan root.
-    return null;
+    // A capture or cleanup failure prevents the registrar from verifying the Git result.
+    return GIT_CHECK_FAILED;
+  }
+}
+
+/**
+ * Capture Git's output and error text in private files inside a temporary directory outside the project.
+ *
+ * @param directoryPath - existing directory Git should classify
+ * @param captureDirectory - private temporary directory for the two capture files; the caller removes it
+ * @returns the same three outcomes as gitTopLevel
+ * @throws when a capture file cannot be created, read or closed; gitTopLevel reports that as a failed check
+ */
+function fileGitTopLevel(
+  directoryPath: string,
+  captureDirectory: string,
+): GitTopLevel {
+  const outputPath = join(captureDirectory, "stdout");
+  const errorPath = join(captureDirectory, "stderr");
+  const outputDescriptor = openSync(outputPath, "wx", 0o600);
+  let errorDescriptor: number | null = null;
+  try {
+    errorDescriptor = openSync(errorPath, "wx", 0o600);
+    const result = spawnSync(
+      "git",
+      ["-C", directoryPath, "rev-parse", "--show-toplevel"],
+      {
+        encoding: "utf-8",
+        shell: false,
+        timeout: 5_000,
+        env: gitCLocaleEnv(),
+        stdio: ["ignore", outputDescriptor, errorDescriptor],
+      },
+    );
+    if (gitProcessFailed(result)) return GIT_CHECK_FAILED;
+    if (result.status !== 0) {
+      // Only Git's own message can say the folder is outside a repository, so an oversized message stays unclassified.
+      if (fstatSync(errorDescriptor).size > GIT_CAPTURE_LIMIT_BYTES)
+        return GIT_CHECK_FAILED;
+      return classifyGitError(readFileSync(errorPath, "utf-8"));
+    }
+    if (fstatSync(outputDescriptor).size > GIT_CAPTURE_LIMIT_BYTES) return null;
+    const output = readFileSync(outputPath, "utf-8").trim();
+    return output.length === 0 ? null : physicalDirectory(output);
+  } finally {
+    closeSync(outputDescriptor);
+    if (errorDescriptor !== null) closeSync(errorDescriptor);
   }
 }
 
@@ -107,8 +171,11 @@ export function relativePathEscapesRoot(relativePath: string): boolean {
   );
 }
 
-/** Use bounded in-memory output when no capture file can stay outside the project. */
-function pipeGitTopLevel(directoryPath: string): string | null {
+/**
+ * Use bounded in-memory output when no capture file can stay outside the project.
+ * It spawns `git rev-parse --show-toplevel` with a five-second timeout.
+ */
+function pipeGitTopLevel(directoryPath: string): GitTopLevel {
   const result = spawnSync(
     "git",
     ["-C", directoryPath, "rev-parse", "--show-toplevel"],
@@ -116,17 +183,13 @@ function pipeGitTopLevel(directoryPath: string): string | null {
       encoding: "utf8",
       shell: false,
       timeout: 5_000,
-      maxBuffer: 16_384,
-      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: GIT_CAPTURE_LIMIT_BYTES,
+      env: gitCLocaleEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  const error: NodeJS.ErrnoException | undefined = result.error;
-  if (
-    result.status !== 0 ||
-    result.signal !== null ||
-    (error && error.code !== "EPERM")
-  )
-    return null;
+  if (gitProcessFailed(result)) return GIT_CHECK_FAILED;
+  if (result.status !== 0) return classifyGitError(result.stderr);
   const output = result.stdout.trim();
   return output.length === 0 ? null : physicalDirectory(output);
 }

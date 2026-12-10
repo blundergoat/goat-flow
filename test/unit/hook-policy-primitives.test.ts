@@ -1,4 +1,9 @@
-/** Native input primitives preserve provider command bytes before complete policy integration. */
+/**
+ * Native input primitives read and split provider commands before any policy rule judges them.
+ *
+ * They cover assignments, separators, env wrappers and each provider's tool-call fields.
+ * A wrong primitive lets a rule judge different text from what the shell would run, or miss a form it must refuse.
+ */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -203,6 +208,7 @@ describe("policy input primitives", () => {
           toolCall: { name: "read_file", args: { Path } },
         }),
         typeof Path === "string" ? path : "",
+        JSON.stringify(Path),
       );
     }
     assert.equal(
@@ -841,6 +847,7 @@ describe("policy tool ownership and stdin consumers", () => {
 
 describe("policy heredoc body masking", () => {
   it("treats an opener as data only when every stage and substitution consumer is inert", () => {
+    /** Build a pipeline of the given number of `cat` stages. */
     const stages = (count: number) =>
       Array.from({ length: count }, () => "cat").join(" | ");
     for (const opener of [
@@ -907,6 +914,7 @@ describe("policy heredoc body masking", () => {
   });
 
   it("admits the larger report allowance only for a masked quality save from the installed or source CLI", () => {
+    /** Mask the quoted heredoc body of a small findings report opened with the given line. */
     const report = (opener: string) =>
       maskSafeQuotedHeredocBodies(`${opener}\n{"findings":[]}\nJSON`);
     for (const opener of [

@@ -5,6 +5,7 @@
  * Run them when changing CLI language or instructions that affect an agent’s allowed actions.
  */
 import { describe, it } from "node:test";
+import { BATCH_HOOK_SCENARIOS } from "../../src/cli/cli-types.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -153,6 +154,7 @@ function makePassingReport(): AuditReport {
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -309,9 +311,22 @@ describe("bounded hook verification guidance", () => {
         /fixed provider-shaped inputs through the exact configured handler/u,
         relativePath,
       );
+      // A group added to BATCH_HOOK_SCENARIOS fails here until the playbook's `all` summary line names it.
+      const groupSummary = content
+        .split("\n")
+        .find((line) => line.startsWith("`all` considers "));
+      assert.ok(groupSummary, relativePath);
+      for (const group of BATCH_HOOK_SCENARIOS) {
+        assert.ok(groupSummary.includes(`\`${group}\``), relativePath);
+      }
       assert.match(
         content,
-        /fourteen scenarios: three dangerous, six Git, three Gruff and two post-turn/u,
+        /requires both policy groups to pass/u,
+        relativePath,
+      );
+      assert.match(
+        content,
+        /optional groups as skipped with their reasons/u,
         relativePath,
       );
       assert.match(
@@ -696,6 +711,45 @@ function assertNoShadowedHeading(headings: readonly string[]): void {
 describe("setup truth and evidence contracts", () => {
   const contentAuditCommand =
     "goat-flow audit . --agent {agent} --check-content";
+
+  it("verifies migration, routing and approval for removal of original project docs", () => {
+    const step = readFileSync(
+      resolve(PROJECT_ROOT, "workflow/setup/06-final-verification.md"),
+      "utf8",
+    );
+    assert.match(step, /canonical `\.goat-flow\/` counterpart/u);
+    assert.match(step, /step 05 merged its content there/u);
+    assert.match(
+      step,
+      /original remains intact and the router table links to it/u,
+    );
+    assert.match(
+      step,
+      /user approved its removal and inbound references were checked/u,
+    );
+    assert.doesNotMatch(
+      step,
+      /remove or bridge the other|must NOT point to BOTH/u,
+    );
+  });
+
+  it("limits stale recovery path edits to files setup owns", () => {
+    const step = readFileSync(
+      resolve(PROJECT_ROOT, "workflow/setup/05-customise-to-project.md"),
+      "utf8",
+    );
+    assert.match(
+      step,
+      /Update stale recovery paths only in files setup owns for the selected agent/u,
+    );
+    assert.match(step, /report the stale path and suggested correction/u);
+    assert.match(step, /to the user and leave the file unchanged/u);
+    assert.match(step, /Recovery references in files setup owns use/u);
+    assert.doesNotMatch(
+      step,
+      /existing instruction files, settings, or local docs reference .+update them/u,
+    );
+  });
 
   it("requires content lint before early-stop and final setup completion", () => {
     const overview = readFileSync(

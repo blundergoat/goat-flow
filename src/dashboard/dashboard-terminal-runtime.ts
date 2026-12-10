@@ -443,8 +443,8 @@ async function loadXtermScript(src: string, label: string): Promise<void> {
  * Use before opening or reconnecting a Workspace terminal.
  *
  * @param ctx - terminal dashboard state; already-loaded state returns immediately
- * @returns nothing; it throws the underlying load failure after removing the asset tags, so the caller reports it
- *   and the next explicit launch starts from a clean slate
+ * @returns nothing; it resolves once xterm core and the fit addon are attached
+ * @throws the asset load error after removing the failed asset tags, so the next explicit launch loads the assets again
  */
 async function dashboardLoadXterm(
   ctx: DashboardTerminalContext,
@@ -822,8 +822,9 @@ interface BackendSessionRequest {
  * the user's prompt sitting in a session they cannot see.
  *
  * @param request - the launch choices to create the session with
- * @returns the new session id and the WebSocket URL to connect to; it throws the server's own message when it
- *   reports one, and throws when the reply omits either field, so an unusable session never reaches the workspace
+ * @returns the new session id and the WebSocket URL to connect to
+ * @throws {Error} with the server's own message when it reports one; also when the request fails, the reply is not a JSON object,
+ *   or it omits the session id or WebSocket URL, so an unusable session never reaches the workspace
  */
 async function requestBackendSession(
   request: BackendSessionRequest,
@@ -966,8 +967,8 @@ function discardFailedSession(
  * @param runner - agent to launch; defaults to Claude when the caller has no override
  * @param options - launch metadata; `captureQualityDrafts` must survive into retry state so a retried
  *   report still has somewhere to persist
- * @returns nothing; the session appears in `ctx.sessions` once the backend accepts it. It never throws: a rejected
- *   create, an error payload, or an incomplete reply reports as a toast and tears down any session already created.
+ * @returns nothing; the session appears in `ctx.sessions` once the backend accepts it
+ * @throws never; a rejected create, an error payload, or an incomplete reply shows a toast and tears down any session already created
  */
 async function dashboardLaunchInTerminal(
   ctx: DashboardTerminalContext,

@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Milestone Formats
 
@@ -193,20 +193,20 @@ Before using an older checker, stop every extra open receipt. Keep one milestone
 
 ## Effort Estimates
 
-- Count positive Task/Proof/Mid-proof/admin entries; `[HUMAN]`/zero-minute items are excluded from agent work units.
-- Below three matching measured bases use cold `1.0-2.5-6 min/unit`; otherwise use `plans check` low-median-high rates.
-- Units × rates: floor low (minimum one), round likely/headline, ceil high. Reforecast all estimates before implementation after scope change or `reforecast required`.
+- Count positive ordinary Task/Proof/Mid-proof/admin entries; `[HUMAN]`/zero-minute items are excluded from agent work units.
+- For a new forecast or an approved scope change, copy the three rates and source from the `plans check` line labelled `advised rates:`. Before the first milestone exists, check any milestone-bearing plan in the same project, including archives. If none exists, use the cold-start prior `0.5-2.5-6 min/unit`. Keep issued bases until scope changes.
+- Units × rates: floor low (minimum one), round likely/headline, ceil high.
 - Agent-time excludes human waits; exact minutes inform calibration, never promises.
 - Tasks/Proof/Mid-implementation proof plus `Plan/admin overhead: n min other` must reproduce product/proof/other categories and headline.
 - Roughly 70/20/10 is diagnostic, never a quota/gate. Remove duplicate proof; never pad product; retain risk-justified deviations.
-- Recalibrate after completion.
+- After completion, record Actual so future forecasts can use the receipt.
 - Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions.
 
 ### Forecast bases and ranges
 
 ```markdown
-**Forecast basis:** <units> agent work units; <low>-<likely>-<high> min/unit low-likely-high; source: <cold-start prior or local pLow/pHigh receipt history>
-**Forecast range:** <low>-<high> agent-time minutes on one recorded-unpaused milestone timeline; likely <n>; <confidence and why>
+**Forecast basis:** <units> agent work units; <low>-<likely>-<high> min/unit low-likely-high; source: <project receipt count and quantiles, including any likely floor, or the reported fallback reason>
+**Forecast range:** <low>-<high> agent-time minutes on one recorded-unpaused milestone timeline; likely <n>
 ```
 
 A basis requires its derived range/headline in both modes, excluding `[HUMAN]`/zero-minute units. Legacy points and range-only estimates remain valid.
@@ -215,15 +215,9 @@ A basis requires its derived range/headline in both modes, excluding `[HUMAN]`/z
 
 Split independently verifiable product changes into separate tasks. Count each required foreground proof execution, including baseline, post-change and repeated stability runs. Multiple commands beneath one proof checkbox still represent separate executions; give each a counted item. Reusing existing output adds no run. Record the admin item once, then derive the headline before distributing product/proof/other minutes. Planned allocations are not measured execution costs.
 
-For new saved forecasts, identify this decomposition as `observable-change-v1`. Preserve historical `legacy-checkbox-v1` counts and labels. Do not make an implementation forecast smaller by bundling changes or removing required proof.
+For foreground proof with evidence of repeatable duration, put `[FIXED]` immediately after the checkbox, before its proof ID. Use a positive `(est: N min proof)` in Proof or Mid-implementation proof. Supply a forecast basis counting ordinary items, then add the fixed minutes once to each rounded bound and include them in the proof split. For fixed-only work, use zero ordinary units and the fixed total for all three bounds. Marked milestones stay eligible for whole-milestone comparisons and are excluded from receipt-based work-unit rates.
 
-### Choose and explain history
-
-State whether the forecast covers `fresh-implementation`, `reconciliation`, `verification-only` or `unknown` work, and whether it predicts `whole` or `remaining` scope. Missing historical context stays unknown. Show one primary forecast with its selected source, sample count, percentile pair and limitations.
-
-The default remains `legacy`. Explicit `**Forecast method:** contextual-v1` opts into experimental matching and requires saved Forecast records. Matching needs at least three earlier, complete measured samples with registered snapshots and the same known work state, scope kind and rubric. History sources must also opt in. When matching is insufficient, retain the selected-plan numerical fallback, including its cold-start prior below three eligible selected-plan bases. Broad history is diagnostic, not an alternative chosen for a preferred estimate.
-
-Use the checker's published low/median/high rates and identify the actual percentile pair in `source:`. Historical percentile spans do not guarantee future coverage. When the checker's advice says `likely floored at 1.00 min/unit`, copy that rate and name the measured rate in `source:`. If rates still cannot produce valid positive integer allocations, retain issued values and report the incompatibility; never clamp or invent any other rate.
+Preserve historical counts and labels in saved forecasts. Do not make an implementation forecast smaller by bundling changes or removing required proof.
 
 ### Establish the fast case
 
@@ -231,27 +225,17 @@ Before describing the lower bound as feasible, cite comparable measured costs an
 
 If evidence is missing, label the lower bound provisional. Put a bounded investigation before dependent implementation; name the uncertainty, evidence to collect, stop condition and reforecast checkpoint. Preserve valid positive short receipts, including minutes rounded to zero. Explain their limited comparability without imposing a minimum duration or inventing a late timer.
 
-### Preserve originals and revise remaining work
+### Scope changes
 
-Before predicted work begins, save the whole-work estimate, basis, range, category split and item identities. Revisions append to exactly one `## Forecast records` JSON section; never overwrite the original to make it agree with later scope or Actual.
-
-When scope changes, stop the timer and identify the last closed segment and cumulative recorded seconds. Append a linked `remaining` snapshot before the next segment starts. Keep stable IDs for unchanged items; record added/removed IDs and only the unfinished scope. Reconcile current task allocations with the remaining snapshot, while preserving the issued whole forecast separately. Compare remaining predictions with work after their cutoff, never with whole-milestone Actual.
-
-If the original issue-time evidence or receipt cutoff is unavailable, disclose the gap and withhold a validated residual record. Do not backdate a snapshot or reconstruct missing timing from the desired total.
-
-### Register provenance and validate
-
-Before creating saved records or registrations, read the installed goat-flow package's `docs/cli.md` → Forecast context and history for the complete field schema, canonical JSON hashing and history exclusions. Each plan's `evaluation/prospective-registration.json` freezes forecast IDs, complete snapshots, hashes and actual registration times before their predicted work. Missing or mismatching registration leaves that history diagnostic-only and preserves the numerical fallback. Hash consistency cannot independently prove when a file existed.
-
-Run strict validation after authoring or revision, then reconcile ISSUE totals separately using `issue-format.md` → Forecast presentation. The checker never rewrites a plan. Context matching remains opt-in until prospective evaluation qualifies a default change; structural validity and application trials do not prove forecast accuracy.
+If scope changes, reforecast all estimates before implementation resumes. Reconcile the affected milestone’s work units, range and category totals with its task estimates, then refresh the ISSUE totals.
 
 ## Timing receipts
 
 Use absolute milestone paths under `.goat-flow/plans/`; retain repository cwd for source-loader resolution. CLI stamps UTC/epoch seconds.
 
 1. **Begin:** resolve authorization, prerequisites, lane and cap; set exactly one rendered Status to `in-progress` or `testing-gate`, then start and inspect the category receipt before work. Pending consumes capacity but cannot Start.
-2. **Change category:** stop, inspect, then start the next category at the work boundary. Tests count as proof; never invent a mixed span's split.
-3. **Pause:** Stop before every human wait, interruption, unrelated task or inactive transition; inspect, then validate. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
+2. **Change category:** tag each segment with its main work (product, proof or other). Switch when the main work changes. If edits and checks share a segment, keep the recorded allocation and note that the split is approximate.
+3. **Pause:** Stop for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
 4. **Rejected Start:** preserve unchanged bytes/error; correct authorized state, retry prospectively. Never backfill or bypass gates.
 5. **Handoff:** finish Tasks/agent proof and verification; finalize timing and inspect truthful Actual before `human-verification-pending`. Only leading zero-minute `[HUMAN]` proof stays open; acceptance never reopens timing.
 6. **Requested changes:** obtain approval, invalidate affected proof, restore execution state, start a fresh segment. Reuse only current evidence.
@@ -264,20 +248,26 @@ goat-flow plans time status <milestone-file>           # inspect receipt totals
 goat-flow plans time stop <milestone-file> --finalize  # finalize after verification
 ```
 
-Each milestone owns its receipt; separate valid lanes can hold simultaneous spans. Manual pauses miss suspend and forgotten waits. `stop --discard-open` drops an unmeasurable open span, permanently marking the receipt incomplete; never invent its end. Delegated or parallel-agent effort is disclosed separately, never folded into this timeline.
+For an open span over two hours, verify its duration before repeating `stop` with `--confirm-long-span`. Use `stop --discard-open` by itself when the duration is unknown.
+
+Each milestone owns its receipt; separate valid lanes can hold simultaneous spans. Manual pauses miss suspend and forgotten waits. `stop --discard-open` drops an unmeasurable open span, permanently marking the receipt incomplete; never invent its end. For long waits or delegated runs, add one plain `Waits:` line below Actual. State the kind of wait or run, its count and observed elapsed time. Keep delegated effort outside the owner's total.
 
 ### Actual states
 
 | State | Use when |
 |---|---|
-| `measured: ~N min agent-time (...) - receipt <n> recorded-unpaused seconds` | Finalized receipt and allocation back every minute. |
-| `retrospective: <numbers> - <reason>` | After-the-fact estimates, including untagged legacy numbers; prose never promotes them to measured. |
-| `unavailable: <reason>` | No trustworthy total or category allocation exists. |
+| `measured: ~N min agent-time (...) - receipt <n> recorded-unpaused seconds` | The finalized receipt covers all owner work up to finalize. For mixed work keep its measured total and recorded allocation. Add a separate `Actual note:` explaining the approximate split. |
+| `retrospective: ~N min agent-time (...) - <what the clock missed>` | The receipt missed owner work, such as reads before the timer started, or the figure is an after-the-fact estimate or untagged legacy number. Change only the CLI-written measured Actual's state and reason. Add bounded missed time to total and split; never promote it to measured. |
+| `unavailable: <reason>` | No honest figure exists: no receipt, or unbounded idle time in a span. Put recorded minutes in the reason. |
 | `incomplete: <reason>` | Discarded spans leave elapsed time under-recorded. |
+
+A usable figure outranks a fully justified non-answer: give minutes whenever the receipt holds attributable work. Write an owner's reason in minutes, never raw seconds, ending with the difference from the likely estimate. With missed work of unknown length the figure is a floor: say "at least", and bound the difference ("at most N under", "at least N over"). Timing commands keep a `retrospective` or `unavailable` Actual through resume and finalize: refresh a kept figure before handoff.
+
+At the gate, give effort in one line: budget with range, minutes taken and the difference, floor wording included. Outside the range, add one short reason from evidence or say what is unexplained.
 
 ### Calibration
 
-`plans check` reports estimate/Actual ratios and raw seconds per matching work unit. Only complete/measured milestones calibrate; pending never qualifies. Below three bases keep the cold-start prior; otherwise use local low-median-high rates. Unfinished `reforecast required` blocks implementation. The CLI advises, never rewrites.
+`work-unit calibration:` describes the selected plan. `advised rates:` uses up to the newest 40 eligible receipts from the owning project, including archives. A receipt qualifies after human acceptance with a reconciled measured Actual and matching unit count. Below three samples, outside a project, or with an unusable published band, copy the default. When the likely is floored to 1.00, record the measured median in the basis source.
 
 Positive raw receipts remain valid when minutes round to zero; eligibility does not establish comparability.
 
@@ -319,7 +309,7 @@ Successful AI proof records structured Actual and sets `human-verification-pendi
 M01 evidence ready — HUMAN VERIFICATION GATE (BLOCKING)
 
 Files changed: `src/auth/refresh.ts`, `src/auth/session-store.ts`, `test/auth/refresh.test.ts`.
-Effort: estimated 25 minutes; actual 35 minutes because the spike needed another proof cycle.
+Effort: budget 25 min (range 10-60); took about 35, 10 over. The spike needed another proof cycle.
 Evidence: token rotation and stale-token rejection pass; browser session remains signed in.
 Assumption INVALIDATED: concurrent refreshes can restore stale data.
 Proposed M02 amendment: add a per-session lock. No plan file changed yet.

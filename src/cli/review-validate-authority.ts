@@ -50,8 +50,8 @@ import {
   liveState,
   liveFiles,
   untrackedPaths,
-  requireRawComparison,
 } from "./review-validate-anchors.js";
+import { requireRawComparison } from "./review-content-conversion.js";
 export {
   canonicalReviewJson,
   parseReviewJson,
@@ -253,8 +253,8 @@ function selectPaths(
   const resolvedPaths: JsonRecord[] = [];
   let usesIndex = false;
   // Each member retains its own live/index/Git origin, even in a deliberately mixed selection.
-  for (const value of requested.paths) {
-    const member = record(value, "selected path");
+  for (const requestedPath of requested.paths) {
+    const member = record(requestedPath, "selected path");
     exactKeys(
       member,
       member.from === "git" ? ["path", "from", "revision"] : ["path", "from"],
@@ -280,7 +280,6 @@ function selectPaths(
         path,
       ) ?? { kind: "absent" };
     } else // An index-qualified file uses its staged bytes even if the editor shows a newer save.
-    // An index-selected member is compared with staged bytes, keeping the review bound to the source the caller selected.
     if (member.from === "index") {
       usesIndex = true;
       state = indexFiles(context).get(path) ?? { kind: "absent" };
@@ -476,15 +475,15 @@ function selectedInventory(selection: SelectedFiles): InventoryMember[] {
 
 /** Validate optional rename labels against actual deleted and added members, never using them to invent authority; pairs keep a stable order. */
 function selectedRenames(
-  value: JsonValue | undefined,
+  renamesField: JsonValue | undefined,
   inventory: InventoryMember[],
 ): { old: string; new: string }[] {
   requireAuthority(
-    value === undefined || Array.isArray(value),
+    renamesField === undefined || Array.isArray(renamesField),
     "renames must be an array",
   );
   const used = new Set<string>();
-  const renames = (value ?? []).map((item) => {
+  const renames = (renamesField ?? []).map((item) => {
     const rename = record(item, "rename");
     exactKeys(rename, ["old", "new"]);
     const old = projectPath(rename.old);
@@ -901,6 +900,7 @@ export function reviewScopeLabels(snapshot: ReviewAuthoritySnapshot): {
  * @param line - report location where the reviewer can repair a contradictory scope
  *
  * @param violations - appended contradictions; an empty list after validation means no mismatch was found
+ * @returns nothing; any mismatch adds one `authority-format` violation to `violations`
  */
 export function validateAuthorityScope(
   scope: ParsedScopeSnapshot,
@@ -1010,6 +1010,7 @@ function verifiedLiveAnchor(
  *
  * @param lines - report after non-rendered Markdown has been masked; empty means no authority is visible
  * @param violations - appended missing or duplicate field issues
+ * @returns nothing; each missing or repeated field is added to `violations`
  */
 export function validateVisibleAuthorityFields(
   lines: string[],

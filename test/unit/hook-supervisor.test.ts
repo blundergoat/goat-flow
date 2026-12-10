@@ -19,7 +19,10 @@ const managedEnvironment = {
   GOAT_FLOW_HOOK_PROVIDER_MODE: "managed",
 };
 
-/** Treat unreaped POSIX zombies as stopped; missing process identities also return false. */
+/**
+ * Treat unreaped POSIX zombies as stopped; missing process identities also return false.
+ * It spawns `ps` to read the process state.
+ */
 function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);

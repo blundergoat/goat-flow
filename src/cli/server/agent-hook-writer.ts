@@ -197,11 +197,12 @@ export function deriveManagedHookDesiredState(
   }
 
   const providerMatcher = matcherForAgent(agent, spec);
-  // Keep one policy handler per event; Claude's alternation covers both shell tools without duplicating the launcher.
+  // Timing, Antigravity, and Claude policy hooks keep one handler per event whose matcher alternation covers every tool.
   if (
+    spec.id === "milestone-timing" ||
     agent.id === "antigravity" ||
     (agent.id === "claude" &&
-      (spec.id === "deny-dangerous" || spec.id === "deny-git-mutations"))
+      ["deny-dangerous", "deny-git-mutations"].includes(spec.id))
   ) {
     return {
       managedScriptFiles,
@@ -769,6 +770,8 @@ export function writeAgentHookState(
 /**
  * Parse captured provider settings before preparing the user's hook change.
  * Missing settings start empty; malformed or non-object JSON throws before replacement can discard user commands.
+ *
+ * @throws {Error} when the captured settings are not valid JSON or not a JSON object
  */
 function readPreparedAgentHookConfig(
   text: string | null,

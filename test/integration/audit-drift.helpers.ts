@@ -60,9 +60,15 @@ export const SKILL_STUB = (name: string): string =>
 export const SHARED_STUB = "# shared\nbody\n";
 const SHARED_PLAYBOOK_FILENAMES = [
   "README.md",
+  "ai-image-creation.md",
+  "answering-review-comments.md",
+  "manual-test-gif.md",
+  // The recorder script shipped beside its playbook; drift compares it like the Markdown files.
+  "manual-test-gif-capture.py",
   "browser-use.md",
   "changelog.md",
   "code-comments.md",
+  "github-bug-issues.md",
   "gruff-code-quality.md",
   "hook-policy-testing.md",
   "naming-and-placement.md",

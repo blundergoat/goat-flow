@@ -5,11 +5,16 @@
  * These contracts also require quality scores to include the complete configured context.
  */
 import { describe, it } from "node:test";
+import { standalonePlaybooks } from "../helpers/playbook-inventory.js";
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { findArtifact } from "../../src/cli/quality/skill-quality-content.js";
 import { scoreArtifact } from "../../src/cli/quality/skill-quality-score.js";
 import { DISPATCHER_SKILL_WORD_LIMIT } from "../../src/cli/constants.js";
 import {
+  CANONICAL_SKILL_ROOT,
+  REPOSITORY_ROOT,
   assertForEachTarget,
   countSkillBodyWords,
   canonicalSkillPaths,
@@ -23,24 +28,6 @@ describe("ADR-023 word budget tiers", () => {
   const ALWAYS_LOADED_CAP = 1500;
   const AUTHORING_INDEX_CAP = 400;
   const PROGRESSIVE_CAP = 3000;
-  const TOP_LEVEL_PLAYBOOKS = [
-    "browser-use.md",
-    "changelog.md",
-    "code-comments.md",
-    "gruff-code-quality.md",
-    "hook-policy-testing.md",
-    "naming-and-placement.md",
-    "observability.md",
-    "page-capture.md",
-    "release-notes.md",
-    "skill-playbook-authoring-sync.md",
-    "test-selection.md",
-    "writing-agent-facing-instructions.md",
-    "writing-fidelity-audit.md",
-    "writing-sentence-diagnostics.md",
-    "writing-structure-diagnostics.md",
-    "writing-human-facing-prose.md",
-  ] as const;
 
   const FUNCTIONAL_SKILLS = [
     "goat-debug",
@@ -149,51 +136,34 @@ describe("ADR-023 word budget tiers", () => {
       ".goat-flow/skill-docs/skill-quality-testing/deployment.md",
     ];
     // Each playbook name expands to the source and installed paths users can reach.
-    const topLevelPlaybookPaths = TOP_LEVEL_PLAYBOOKS.flatMap(
+    const topLevelPlaybookPaths = standalonePlaybooks.flatMap(
       (playbookName) => [
         `workflow/skills/playbooks/${playbookName}`,
         `.goat-flow/skill-docs/playbooks/${playbookName}`,
       ],
     );
 
-    // Measuring every progressive reference tells authors which user-facing file is too large.
+    const skillsRoot = join(REPOSITORY_ROOT, CANONICAL_SKILL_ROOT);
+    const skillReferences = readdirSync(skillsRoot).flatMap((skillName) => {
+      const directory = join(skillsRoot, skillName, "references");
+      if (!existsSync(directory)) return [];
+      return readdirSync(directory, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+        .flatMap((entry) =>
+          canonicalSkillReferencePaths(skillName, `references/${entry.name}`),
+        );
+    });
+
     const measuredReferenceFiles = [
       ...skillQualityTestingFiles,
       ...topLevelPlaybookPaths,
-      ...[
-        "examples.md",
-        "refuter-spec.md",
-        "automated-review.md",
-        "review-traps.md",
-      ].flatMap((name) =>
-        canonicalSkillReferencePaths("goat-review", `references/${name}`),
-      ),
-      ...canonicalSkillReferencePaths(
-        "goat-debug",
-        "references/diagnostic-techniques.md",
-      ),
-      ...canonicalSkillReferencePaths(
-        "goat-clarity",
-        "references/target-scope-and-evidence.md",
-      ),
-      ...canonicalSkillReferencePaths(
-        "goat-clarity",
-        "references/receipt-evidence.md",
-      ),
-      ...[
-        "references/milestone-examples.md",
-        "references/issue-format.md",
-        "references/issue-sample.md",
-        "references/plan-completion.md",
-      ].flatMap((referencePath) =>
-        canonicalSkillReferencePaths("goat-plan", referencePath),
-      ),
+      ...skillReferences,
     ].map((referencePath) => ({
       referencePath,
       userFacingWordCount: countSkillBodyWords(referencePath),
     }));
 
-    // Only over-budget files should appear in the UI-facing failure message.
+    // Only over-budget files appear in the failure message.
     const overBudgetReferenceFiles = measuredReferenceFiles.filter(
       ({ userFacingWordCount }) => userFacingWordCount >= PROGRESSIVE_CAP,
     );
@@ -245,8 +215,7 @@ describe("ADR-023 word budget tiers", () => {
       {
         filename: "writing-sentence-diagnostics.md",
         minimum: 900,
-        // Raised 1100 -> 1150 on 2026-08-17 for the reader-cost code vocabulary and the cadence threshold: "name the reader cost" had no codes
-        // to name it with, and the cadence rule had no count, so nine sibling items opening with the same three words passed it.
+        // The cap leaves room for the reader-cost codes and the cadence rule's count of three or more sibling items.
         maximum: 1150,
       },
       {

@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Cross-Model Refuter Specification
 
@@ -54,7 +54,7 @@ Output as structured JSON matching the schema below.
 }
 ```
 
-The refuter runtime returns JSON to the host and never writes directly. The host keeps it in memory and persists only through `goat-flow redact --output .goat-flow/logs/review/goat-review-refuter.<random>.json`; only redacted output reaches disk. Any Pass 2 refutations use a separate counted ledger whose exact `goat-review-refutations.<random>.txt` path is declared in `Refutation ledger`. If the redactor is unavailable, do not persist either artifact; retain the count through `Refutations logged: <N> (persist-skipped)` and emit `Refutation ledger: persist-skipped`.
+The refuter runtime returns JSON to the host and never writes directly. The host captures the runtime's stdout in memory and never passes an output-file flag. It keeps only findings whose `finding_id` is in the submitted R-ID list and sends that accepted content through stdin to `goat-flow redact --output .goat-flow/logs/review/goat-review-refuter.<random>.json`; only redacted output reaches disk. Failed, empty or malformed output writes nothing: keep the local findings and log `cross-model-refuter-failed`. Any Pass 2 refutations use a separate counted ledger whose exact `goat-review-refutations.<random>.txt` path is declared in `Refutation ledger`. If the redactor is unavailable, do not persist either artifact; retain the count through `Refutations logged: <N> (persist-skipped)` and emit `Refutation ledger: persist-skipped`.
 
 ## Synthesis Rules
 
@@ -86,11 +86,8 @@ Emit `skipped` with zero counts and model=n/a when no refuter ran; truthful lega
 
 ## Pre-flight Check
 
-Before spawning the refuter, verify the target refuter runtime is both installed and authenticated. Host runtimes choose an external target: Claude Code usually targets Codex; Codex, Copilot, and Antigravity usually target Claude. If that target is unavailable, use another authenticated non-host runtime only when the review output names it; otherwise skip Pass 3 and log `cross-model-refuter-failed`.
+Before spawning the refuter, verify the target refuter runtime is both installed and authenticated. Codex, Copilot, and Antigravity hosts target Claude. A Claude Code host has no supported refuter recipe today (see **Codex as refuter** below): do not offer Pass 3, and record `Refuter pass: skipped; confirmed=0, refuted=0, unresolved=0, leads-verified=0, model=n/a` without `cross-model-refuter-failed`, because the reviewer cannot fix a missing recipe. If the Claude target is unavailable, use another authenticated non-host runtime only when the review output names it; otherwise skip Pass 3 and log `cross-model-refuter-failed`.
 ```bash
-# Before spawning Codex:
-command -v codex && codex login status
-
 # Before spawning Claude Code:
 command -v claude && claude auth status
 ```
@@ -104,25 +101,17 @@ flags move between versions, and a recipe you cannot verify is not a supported r
 list and authority metadata. Never send the diff, and never grant write access to the reviewed files, Git state, or
 review artifacts.
 
-**Codex as refuter, from a Claude Code host:**
-
-```bash
-codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules \
-  --output-schema <schema.json> --output-last-message <result.json> "<refuter prompt>"
-```
-
-`--sandbox read-only` is the enforced boundary: it is the sandbox policy applied to model-generated shell commands.
-`--ephemeral` suppresses session-file persistence, and `--ignore-user-config` with `--ignore-rules` keeps host
-configuration and execpolicy rules out of the run. Those three are configuration isolation and provider
-bookkeeping. None of them proves that no filesystem write can occur.
+**Codex as refuter: no supported recipe.** Codex's help documents `--output-schema <FILE>`, which takes a schema file path. It delivers the final reply only through `--output-last-message <FILE>`, which writes raw text to disk, or as `--json` event lines whose format the help does not describe. Until the installed help documents a final reply the host can capture in memory, a Claude Code host skips Pass 3 as Pre-flight Check describes.
 
 **Claude Code as refuter, from a Codex, Copilot, or Antigravity host:**
 
 ```bash
-claude -p --restricted --output-format json --json-schema <schema.json> \
+claude -p --restricted --output-format json --json-schema '<schema as a JSON string>' \
   --strict-mcp-config --setting-sources '' "<refuter prompt>"
 ```
 
+`--json-schema` takes the schema itself as a JSON string, not a file path. `--output-format json` prints one result
+object to stdout; capture it in memory and read the findings from it.
 `--restricted` is the enforced boundary: it removes the built-in command- and code-running tools and WebFetch.
 `--strict-mcp-config` and `--setting-sources` bound which servers and settings load. Add `--bare` when the host also
 wants hooks, plugin sync, auto-memory, and instruction-file auto-discovery skipped.

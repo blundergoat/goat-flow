@@ -1,4 +1,9 @@
-/** Real Stop input and provider replies protect the native boundary around shared validation/recovery. */
+/**
+ * Real Stop input and provider replies protect the native boundary around shared validation and recovery.
+ *
+ * They cover damaged or unidentified Stop input, launcher failures, and Codex recovery when its adapter module is missing.
+ * Run it after changing Stop input validation or the recovery replies a provider receives.
+ */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -18,7 +23,10 @@ import { readNativeManagedStopContext } from "../../workflow/hooks/hook-launch.m
 
 const codexMode = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 
-/** Create one selected project; recovery records and fixture scripts remain inside its owned directory. */
+/**
+ * Create one selected project; recovery records and fixture scripts remain inside its owned directory.
+ * It writes the project folder and its diagnostic.mjs fixture script to the filesystem.
+ */
 function fixture(t: TestContext) {
   const host = mkdtempSync(join(tmpdir(), "goat-native-stop-"));
   const root = join(host, "project '$& 🐐");
@@ -42,7 +50,10 @@ function input(active: boolean) {
   });
 }
 
-/** Run the native APIs with original stdin and capture their real host status and streams. */
+/**
+ * Run the native APIs with original stdin and capture their real host status and streams.
+ * It spawns the native API child.
+ */
 function failure(
   root: string,
   mode: string,
@@ -121,6 +132,7 @@ test("native Stop validation preserves accepted bytes and leaves unverified inpu
   assert.deepEqual(Buffer.concat(remaining), bytes);
 });
 
+// Empty, invalid UTF-8, oversized, unidentified, non-Stop and wrongly typed payloads, and a missing project root, must all be invalid input.
 test("native Stop validation rejects damaged, oversized and unidentified input", async (t) => {
   const root = fixture(t);
   for (const bytes of [
@@ -208,6 +220,7 @@ test("native Codex recovery blocks invalid context and preserves measured output
   );
 });
 
+// Writes a runtime copy without the adapter module; the first Codex Stop must block with a recovery reason and the repeated Stop only warns.
 test("native Codex startup recovery remains available without its adapter module", (t) => {
   const root = fixture(t);
   const runtime = join(root, "runtime");

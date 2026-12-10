@@ -429,7 +429,11 @@ describe("installer dependency preflight", () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const install = attempt === 0 ? runInstaller : runCliInstaller;
       const result = install(root, "--agent", "codex");
-      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.equal(
+        result.status,
+        0,
+        `${attempt}: ${result.stderr || result.stdout}`,
+      );
       const config = readFileSync(join(root, ".codex/hooks.json"), "utf8");
       // Once the first config is captured, later setup must retain the same bytes.
       if (previous !== undefined)
@@ -454,7 +458,11 @@ describe("installer dependency preflight", () => {
             encoding: "utf8",
           },
         );
-        assert.equal(launch.status, 0, launch.stderr);
+        assert.equal(
+          launch.status,
+          0,
+          `${attempt} ${hookId}: ${launch.stderr}`,
+        );
         assert.equal(launch.stdout, "", `attempt ${attempt} ${hookId}`);
         assert.equal(launch.stderr, "", `attempt ${attempt} ${hookId}`);
       }

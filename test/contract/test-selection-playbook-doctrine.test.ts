@@ -7,6 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { standalonePlaybooks } from "../helpers/playbook-inventory.js";
 
 const PLAYBOOK_PATHS = [
   "workflow/skills/playbooks/test-selection.md",
@@ -110,6 +111,31 @@ describe("test-selection standalone doctrine", () => {
         /\.agents\/skills\/goat-qa\/SKILL\.md/u,
         playbookPath,
       );
+    });
+  });
+
+  it("orders the targeted route and accounts for deferred and unresolved behaviour", () => {
+    assertForPlaybooks((content, playbookPath) => {
+      const start = content.indexOf("## Select checks for one change");
+      const end = content.indexOf("## Decision Route");
+      assert.ok(
+        start > content.indexOf("## Intent") && start < end,
+        playbookPath,
+      );
+      const route = content.slice(start, end);
+      assertOrdered(
+        route,
+        [
+          "unchanged callers",
+          "named assertion",
+          "highest impact first",
+          "expected result",
+          "untested",
+          "UNRESOLVED",
+        ],
+        playbookPath,
+      );
+      assert.match(route, /does not authorize execution/u, playbookPath);
     });
   });
 
@@ -486,13 +512,13 @@ describe("goat-qa application of test-selection doctrine", () => {
   });
 
   it("loads the owner without weakening risk, coverage, or actor boundaries", () => {
-    // All QA copies must retain the report-only boundary and distinguish structural checks from behavioral evidence.
+    // All QA copies must keep QA from writing tests and distinguish structural checks from behavioral evidence.
     for (const qaRoot of QA_ROOTS) {
       const skillPath = `${qaRoot}/SKILL.md`;
       const content = readFileSync(skillPath, "utf8");
       assert.match(content, /test-selection\.md/u, skillPath);
-      assert.match(content, /It neither writes nor runs tests/u, skillPath);
-      assert.match(content, /NEVER:[^\n]+Run or write tests/u, skillPath);
+      assert.match(content, /It never writes tests/u, skillPath);
+      assert.match(content, /NEVER:[^\n]+Write or edit tests/u, skillPath);
       assert.match(content, /### Exhaustive priority matrix/u, skillPath);
       assert.match(content, /STRUCTURAL is not BEHAVIOURAL/u, skillPath);
       assert.match(
@@ -602,19 +628,15 @@ const ENROLLMENT_OWNERS = [
     path: "test/integration/audit-drift.helpers.ts",
     required: ["test-selection.md"],
   },
-  {
-    path: "test/unit/playbook-contract.test.ts",
-    required: [".goat-flow/skill-docs/playbooks/test-selection.md"],
-  },
-  {
-    path: "test/contract/skill-hardening-contracts.test.ts",
-    required: ["test-selection.md"],
-  },
   { path: ".goat-flow/architecture.md", required: ["test-selection.md"] },
   { path: ".goat-flow/code-map.md", required: ["test-selection.md"] },
 ] as const;
 
 describe("test-selection enrollment", () => {
+  it("includes test-selection.md in the inventory used by audit fixtures and word budgets", () => {
+    assert.ok(standalonePlaybooks.includes("test-selection.md"));
+  });
+
   // Every discovery owner must point agents to the standalone test-selection playbook before they change tests.
   for (const owner of ENROLLMENT_OWNERS) {
     it(`enrolls the playbook in ${owner.path}`, () => {

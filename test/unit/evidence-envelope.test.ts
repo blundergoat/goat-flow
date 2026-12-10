@@ -1,5 +1,8 @@
 /**
- * Unit tests for evidence-envelope validation, redaction, writing, and tailing.
+ * Unit tests for evidence-envelope validation, redaction, writing and tailing.
+ *
+ * Raw sensitive payload fields are refused unless redacted to a hash and length, so a saved evidence log never holds a user's secrets.
+ * New events are appended as JSON lines, and tailing returns only the newest envelopes that validate.
  */
 import { describe, it, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -43,6 +46,7 @@ import { runConcurrentQualityWorkers } from "../helpers/concurrent-quality-worke
  * @param linkPath - Hardlink path this fixture writes.
  * @returns True when the caller must return early because the host filesystem
  *   blocks hardlinks; throws any error that is not a hardlink-capability refusal.
+ * @throws the hardlink error for anything but EACCES, EPERM or EXDEV, which skip the test
  */
 function skipWhenHardlinksUnsupported(
   testContext: TestContext,
@@ -121,6 +125,8 @@ function withTempProject<T>(scenario: (root: string) => T): T {
 /**
  * Create a symlink, or skip when the host blocks unprivileged link fixtures.
  * It swallows that platform failure into a skip rather than a red test.
+ *
+ * @throws the symlink error for anything but EPERM, which skips the test
  */
 function symlinkOrSkip(
   testContext: TestContext,

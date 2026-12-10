@@ -96,7 +96,7 @@ export function validateFindingSections(
  * Count live finding-like bullets before selecting full or compact integrity.
  *
  * @param lines - the report split into lines; an empty report fails earlier than this
- * @returns how many list items look like findings, used to distinguish an empty section from a malformed one
+ * @returns how many list items look like findings; any nonzero count rules out the compact clean-review form
  */
 export function countFindingCandidates(lines: string[]): number {
   return FINDING_SECTIONS.flatMap((heading) => readSections(lines, heading))
@@ -109,6 +109,7 @@ export function countFindingCandidates(lines: string[]): number {
  *
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; each repeated definition is added to `violations`
  */
 export function validateUniqueFindingIds(
   definitions: FindingDefinition[],
@@ -135,10 +136,11 @@ export function validateUniqueFindingIds(
 /**
  * Integrity totals must reconcile with visible findings and the refutation ledger claim; each mismatch reports a violation.
  *
- * @param integrity - the parsed Review Integrity block; absent fields are reported individually rather than failing the whole block
+ * @param integrity - parsed Review Integrity claims; when Final dispositions is omitted, legacy inference may write finalDispositions
  *
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; each mismatch is added to `violations`
  */
 export function validateIntegrityCounts(
   integrity: IntegrityResult,
@@ -722,6 +724,7 @@ export function readTopFiveSection(
  *
  * @param authority - selected live, index, or Git source used to resolve anchors; invalid authority supplies no evidence
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; each unresolved anchor is added to `violations`
  */
 export function validateSectionAnchors(
   section: MarkdownSection | null,
@@ -756,6 +759,7 @@ export function validateSectionAnchors(
  *
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; each reference without a definition is added to `violations`
  */
 export function validateTopFiveReferences(
   section: MarkdownSection | null,
@@ -791,6 +795,7 @@ export function validateTopFiveReferences(
  *
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; each reference without a definition is added to `violations`
  */
 export function validateRefuterReferences(
   lines: string[],
@@ -859,7 +864,7 @@ function warnEmptyOptionalSections(
  * @param topFive - the Top 5 Risks section; absent means the author did not provide one
  * @param findingsHeadingLine - line the Findings heading sits on, so a shape warning points the author at the right place
  *
- * @param surfacedCount - how many findings the report actually surfaced, cross-checked against its own claims
+ * @param surfacedCount - active findings in Findings and Systemic Patterns; Top 5 Risks is expected only above five
  * @param warnings - shared advisory list; entries here inform the author without changing the pass/fail verdict
  */
 function warnTopFiveShape(
@@ -905,6 +910,7 @@ function warnTopFiveShape(
  *
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param warnings - shared advisory list; entries here inform the author without changing the pass/fail verdict
+ * @returns nothing; each contradiction is added to `warnings`
  */
 export function validateConditionalSections(
   lines: string[],
@@ -926,6 +932,7 @@ export function validateConditionalSections(
  *
  * @param lines - the report split into lines; an empty report fails earlier than this
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; each malformed bullet is added to `violations`
  */
 export function validateSpecDrift(
   lines: string[],
@@ -1057,6 +1064,7 @@ export function readVerdictCounts(
  *
  * @param lines - rendered report lines used to locate the excluded surroundings
  * @param violations - errors to append when a sampled area lacks a meaningful exclusion disclosure
+ * @returns nothing; a missing disclosure is added to `violations`
  */
 export function validateAreaSampleBoundary(
   integrity: IntegrityResult,
@@ -1107,11 +1115,15 @@ export function readFinalDispositions(
   fields: IntegrityFieldMap,
   violations: ReviewValidationViolation[],
 ): Record<string, FinalDisposition> | null {
-  const value = readIntegrityJson(fields, "Final dispositions", violations);
+  const dispositionsJson = readIntegrityJson(
+    fields,
+    "Final dispositions",
+    violations,
+  );
   // Legacy output may omit the map only when active findings and available ledger IDs determine it without guessing.
-  if (value === null) return null;
+  if (dispositionsJson === null) return null;
   try {
-    const entries = record(value, "Final dispositions");
+    const entries = record(dispositionsJson, "Final dispositions");
     const dispositions: Record<string, FinalDisposition> = {};
     // Every suspicion needs one recognized terminal state; arbitrary labels would hide unresolved work.
     for (const [id, disposition] of Object.entries(entries)) {

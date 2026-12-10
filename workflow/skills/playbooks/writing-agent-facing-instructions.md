@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Writing Agent-Facing Instructions
 
@@ -35,7 +35,6 @@ Work in this order:
 4. **Shape** the instruction to task fragility and failure class.
 5. **Test** it against the baseline in fresh contexts, including variations and near-misses.
 6. **Prune** until every remaining line changes behaviour or carries a hard boundary.
-
 
 ## The Two Loads
 

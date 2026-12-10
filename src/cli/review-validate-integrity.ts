@@ -506,7 +506,7 @@ function readScopeAuthority(
   return { anchorAuthority, isAreaAudit: scope.isAreaAudit };
 }
 
-/** Validate the full Review Integrity field set and return its ledger claim. */
+/** Validate the full Review Integrity field set and return its parsed claims for later passes. */
 function validateFullIntegrity(
   projectRoot: string,
   section: MarkdownSection,
@@ -561,18 +561,18 @@ function validateFullIntegrity(
 
 /** Read a canonical list of literal selected paths; empty means no file received the claimed coverage. */
 function readCoveragePaths(
-  value: unknown,
+  coverageField: unknown,
   label: string,
   line: number | null,
   violations: ReviewValidationViolation[],
 ): string[] | null {
   // Delimiter-bearing paths must survive as literal JSON strings, without empty entries or repeated file credit.
   if (
-    !Array.isArray(value) ||
-    !value.every(
+    !Array.isArray(coverageField) ||
+    !coverageField.every(
       (path): path is string => typeof path === "string" && path.length > 0,
     ) ||
-    new Set(value).size !== value.length
+    new Set(coverageField).size !== coverageField.length
   ) {
     addViolation(
       violations,
@@ -582,7 +582,7 @@ function readCoveragePaths(
     );
     return null;
   }
-  return value;
+  return coverageField;
 }
 
 /** Resolve the opened-file list without letting commas or Markdown delimiters silently change a filename. */

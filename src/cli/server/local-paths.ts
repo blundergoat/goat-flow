@@ -169,6 +169,7 @@ function blockedClassForPath(
  * @param resolvedPath - the path as typed, resolved to absolute
  * @param realPath - the same path with symlinks followed, which is where work would actually land
  * @param purpose - what the caller intends to do, which selects the rules and appears in the error
+ * @throws {LocalPathValidationError} when the typed path or the path it resolves to is blocked for this purpose
  */
 function assertAllowedByPurpose(
   resolvedPath: string,
@@ -192,6 +193,7 @@ function assertAllowedByPurpose(
  * @param rawPath - submitted path; an empty string resolves to the server process's working directory
  * @param purpose - intended use, which selects the location policy and appears in rejection messages
  * @returns the typed and resolved directory paths with the purpose that was checked
+ * @throws {LocalPathValidationError} when the path is missing, is not a directory, or is blocked for the purpose
  */
 export function validateLocalPath(
   rawPath: string,
@@ -240,6 +242,7 @@ function existingPathComponents(from: string, target: string): string[] {
  *
  * @param realRoot - project root with symlinks already resolved
  * @param components - existing path components from the root down to the target, in order
+ * @throws {LocalPathValidationError} when an existing component is a symlink or resolves outside the project
  */
 function assertExistingComponentsStayInside(
   realRoot: string,
@@ -263,6 +266,7 @@ function assertExistingComponentsStayInside(
  * It throws `LocalPathValidationError`; returning normally narrows the type so later code cannot forget the check.
  *
  * @param project - a path already validated for some purpose, which must be a writing one here
+ * @throws {LocalPathValidationError} when the project was not validated for writing local state or for upload
  */
 function assertLocalStatePathPurpose(
   project: ValidatedLocalPath,
@@ -280,6 +284,8 @@ function assertLocalStatePathPurpose(
  * @param project - project already checked by validateLocalPath for a write or upload purpose
  * @param relativePath - state destination; empty selects .goat-flow itself, and normalization must keep the result inside that directory
  * @returns absolute destination; throws LocalPathValidationError when the purpose or containment checks reject it
+ * @throws {LocalPathValidationError} when the project was not validated for local-state writes or upload, or the destination leaves the project's
+ *   .goat-flow directory or passes through a symlink
  */
 export function resolveValidatedLocalStatePath(
   project: ValidatedLocalPath,

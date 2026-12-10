@@ -254,6 +254,7 @@ function extractFootgunEntries(
       const referenceHealth = summarizeFootgunRefs(
         projectFiles,
         footgunSection.content,
+        { sourcePath: bucketFile.path },
       );
       // Malformed status remains null so the existing structure check can explain the repair.
       const canonicalStatus =
@@ -309,9 +310,10 @@ function extractLessonLikeEntries(
         learningSection.content,
         // Patterns may cite external projects. Missing external files are not
         // local drift, but a literal needle in a target that exists here is.
-        defaultEntryKind === "pattern"
-          ? { allowMissingFiles: true }
-          : undefined,
+        {
+          allowMissingFiles: defaultEntryKind === "pattern",
+          sourcePath: bucketFile.path,
+        },
       );
       learningEntries.push({
         sourcePath: bucketFile.path,

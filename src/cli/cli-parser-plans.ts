@@ -1,6 +1,8 @@
 /**
- * Parse plan-only flags before dispatch, keeping timing writes and read-only checks on their permitted routes.
- * Usage errors name the misplaced or malformed flag and exit with code 2.
+ * Parses the flags of `goat-flow plans` commands before dispatch, keeping timing writes and read-only checks on their own routes.
+ *
+ * A user who types, for example, `plans check --category product` gets a usage error that names the misplaced flag.
+ * Usage errors exit with code 2.
  */
 import { CLIError } from "./cli-error.js";
 import { isForecastBandQuantiles } from "./config/config-vocabulary.js";
@@ -28,6 +30,39 @@ function parsedString(
 }
 
 /**
+ * Check that `plans time select` and `release` name the agent session whose reminders change, and that no other command passes `--session-id`.
+ *
+ * @param values - parsed command-line flags; only `--agent` and `--session-id` are read here
+ * @param plansTimeAction - the `plans time` action, or null when the command is not a timing command
+ * @throws {CLIError} with exit 2 for a missing agent or session on select/release, or a session ID on another command
+ */
+function validateBindingFlags(
+  values: ParsedArgValues,
+  plansTimeAction: PlansTimeAction | null,
+): void {
+  const isBinding =
+    plansTimeAction === "select" || plansTimeAction === "release";
+  const session = parsedString(values, "session-id");
+  // Selecting or releasing a milestone must name one Codex or Claude session, so the reminder change reaches exactly that agent.
+  if (
+    isBinding &&
+    (!session ||
+      !["codex", "claude"].includes(parsedString(values, "agent") ?? ""))
+  ) {
+    throw new CLIError(
+      "Timing selection requires --agent codex or claude and --session-id.",
+      2,
+    );
+  }
+  // Every other command, including `plans time start` and `stop`, works on the milestone directly and has no session reminder to change.
+  if (session !== undefined && !isBinding)
+    throw new CLIError(
+      "--session-id is only valid for plans time select or release.",
+      2,
+    );
+}
+
+/**
  * Validate plan flags before dispatch so a check cannot acquire timing or export write semantics.
  *
  * @param command - selected namespace; misplaced plan flags are rejected in other namespaces
@@ -43,13 +78,16 @@ export function validatePlansFlags(
   plansSubcommand: PlansSubcommand | null,
   plansTimeAction: PlansTimeAction | null,
 ): void {
+  validateBindingFlags(values, plansTimeAction);
   validatePlansStrictFlag(command, values, plansSubcommand);
+  // Choosing forecast percentiles only makes sense when the user asks for a plan check.
   if (
     parsedString(values, "band-quantiles") !== undefined &&
     (command !== "plans" || plansSubcommand !== "check")
   ) {
     throw new CLIError("--band-quantiles is only valid for plans check.", 2);
   }
+  // Only a plan check compares active milestones with the requested limit.
   if (
     parsedString(values, "max-active") !== undefined &&
     (command !== "plans" || plansSubcommand !== "check")
@@ -69,12 +107,14 @@ export function validatePlansFlags(
  * @param values - parsed flag map; only `--strict` is inspected here
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @returns nothing; returning means the flag is on its only valid route
+ * @throws {CLIError} when --strict is used outside plans check
  */
 function validatePlansStrictFlag(
   command: Command,
   values: ParsedArgValues,
   plansSubcommand: PlansSubcommand | null,
 ): void {
+  // Strict validation belongs to a plan check and cannot change how an export or timing command runs.
   if (
     parsedFlag(values, "strict") &&
     (command !== "plans" || plansSubcommand !== "check")
@@ -84,7 +124,7 @@ function validatePlansStrictFlag(
 }
 
 /**
- * Require a category on timing starts and reject it everywhere else.
+ * Require a category on timing starts, accept it on learn new, and reject it everywhere else.
  *
  * Error behavior: throws CLIError with exit code 2 in both directions, because a start with no category would record time that no later report can
  * attribute.
@@ -94,6 +134,7 @@ function validatePlansStrictFlag(
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @param plansTimeAction - timing action, or null when the subcommand is not `time`
  * @returns nothing; returning means the category is present exactly where it is required
+ * @throws {CLIError} when --category is used outside plans time start or learn new, or plans time start omits it
  */
 function validatePlansCategoryFlag(
   command: Command,
@@ -120,16 +161,16 @@ function validatePlansCategoryFlag(
 }
 
 /**
- * Keep pause recovery and finalization flags on timing stops, and mutually exclusive.
+ * Keep timing stop flags on the stop route. A span may be retained or discarded.
  *
- * Error behavior: throws CLIError with exit code 2 for a misplaced flag and again for the combined pair, because finalizing and discarding open
- * entries are opposite resolutions of the same state.
+ * Finalization can retain a confirmed long span. Discarding leaves the receipt incomplete.
  *
  * @param command - command the user invoked
- * @param values - parsed flag map; `--finalize` and `--discard-open` are inspected here
+ * @param values - parsed flag map containing the stop options
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @param plansTimeAction - timing action, or null when the subcommand is not `time`
- * @returns nothing; returning means at most one stop flag is set, on the stop route
+ * @returns nothing; returning means the stop options can be applied together on this route
+ * @throws {CLIError} when a stop flag is used outside plans time stop or discard conflicts with confirmation or finalization
  */
 function validatePlansStopFlags(
   command: Command,
@@ -139,19 +180,42 @@ function validatePlansStopFlags(
 ): void {
   const shouldFinalize = parsedFlag(values, "finalize");
   const shouldDiscardOpen = parsedFlag(values, "discard-open");
-  const hasStopFlag = shouldFinalize || shouldDiscardOpen;
+  const shouldConfirmLongSpan = parsedFlag(values, "confirm-long-span");
   const isTimingStop =
     command === "plans" &&
     plansSubcommand === "time" &&
     plansTimeAction === "stop";
-  if (hasStopFlag && !isTimingStop) {
+  // Only stopping the clock lets the owner decide what to do with the open span.
+  if (isTimingStop) {
+    // Keeping the span allows a normal pause or finalization, including confirmation of a long run.
+    if (!shouldDiscardOpen) return;
+    // A discarded span leaves time unknown, so the same command cannot declare the receipt final.
+    if (shouldFinalize)
+      throw new CLIError(
+        "--finalize and --discard-open cannot be combined.",
+        2,
+      );
+    // Confirming a long span records it. The owner must choose whether to keep or discard that time.
+    if (shouldConfirmLongSpan)
+      throw new CLIError(
+        "--confirm-long-span and --discard-open cannot be combined.",
+        2,
+      );
+    return;
+  }
+  // No command other than `plans time stop` closes a span, so none can finalize or discard one.
+  if (shouldFinalize || shouldDiscardOpen) {
     throw new CLIError(
       "--finalize and --discard-open are only valid for plans time stop.",
       2,
     );
   }
-  if (shouldFinalize && shouldDiscardOpen) {
-    throw new CLIError("--finalize and --discard-open cannot be combined.", 2);
+  // The owner confirms a long run when closing it, once its duration is known.
+  if (shouldConfirmLongSpan) {
+    throw new CLIError(
+      "--confirm-long-span is only valid for plans time stop.",
+      2,
+    );
   }
 }
 
@@ -165,12 +229,14 @@ function validatePlansStopFlags(
  * @param values - parsed flag map; only `--force` is inspected here
  * @param plansSubcommand - plans subcommand, or null when the command is not `plans`
  * @returns nothing; returning means force is absent or on the export route
+ * @throws {CLIError} when --force is used with a plans subcommand other than export
  */
 function validatePlansForceFlag(
   command: Command,
   values: ParsedArgValues,
   plansSubcommand: PlansSubcommand | null,
 ): void {
+  // Only a plan export can explicitly replace an existing output file.
   if (
     parsedFlag(values, "force") &&
     command === "plans" &&
@@ -187,12 +253,15 @@ function validatePlansForceFlag(
  * @param rawCategory - flag text as typed; undefined is only valid on a non-start action
  * @param action - timing action; anything but `start` yields null without inspecting the text
  * @returns the category, or null when this action does not carry one
+ * @throws {CLIError} when the category is not product, proof or other
  */
 export function parsePlansTimeCategoryArg(
   rawCategory: string | undefined,
   action: PlansTimeAction | null,
 ): PlansTimeCategory | null {
+  // Only a new timing segment needs a category. The start command checks separately that one was supplied.
   if (action !== "start" || rawCategory === undefined) return null;
+  // Reject an unknown category before its minutes can enter the milestone receipt.
   if (
     rawCategory !== "product" &&
     rawCategory !== "proof" &&
@@ -211,8 +280,10 @@ export function parsePlansTimeCategoryArg(
  * @throws CLIError with exit 2 when the value is not a positive safe integer.
  */
 export function parsePlansMaxActive(rawCap: string | undefined): number | null {
+  // Omitting the limit keeps the project's existing cap for this check.
   if (rawCap === undefined) return null;
   const cap = Number(rawCap);
+  // A fractional, zero or oversized limit cannot describe a number of active milestones.
   if (!/^[1-9][0-9]*$/u.test(rawCap) || !Number.isSafeInteger(cap)) {
     throw new CLIError(
       "--max-active must be a positive safe integer in decimal notation.",
@@ -224,6 +295,7 @@ export function parsePlansMaxActive(rawCap: string | undefined): number | null {
 
 /**
  * Parse the one-command historical percentile override; an omitted flag leaves project selection to the checker.
+ *
  * @param rawPair - comma-separated decimal percentiles, or undefined when the flag is absent
  * @returns validated endpoints, or null to use config/defaults
  * @throws CLIError with exit 2 for malformed syntax or a band that does not straddle 50
@@ -231,8 +303,10 @@ export function parsePlansMaxActive(rawCap: string | undefined): number | null {
 export function parsePlansBandQuantiles(
   rawPair: string | undefined,
 ): ForecastBandQuantiles | null {
+  // With no override, the checker uses the project's forecast percentiles.
   if (rawPair === undefined) return null;
   const pair = rawPair.split(",").map(Number);
+  // An invalid pair cannot define the low and high sides of the displayed forecast band.
   if (
     !/^\d+(?:\.\d+)?,\d+(?:\.\d+)?$/u.test(rawPair) ||
     !isForecastBandQuantiles(pair)

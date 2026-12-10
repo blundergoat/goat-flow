@@ -23,9 +23,9 @@ Evidence: `test/contract/documented-shellcheck-command.test.ts` (search: `setupS
 
 **Prevention:** Trace validation before accepting an automated finding. A fixture changed after parsing can construct a state the application rejects and cannot deliver to the consumer. Test malformed source through the real parser and assert its acceptance status before interpreting downstream output.
 
-**What happened:** During PR #61 triage, an in-memory forecast mutation appeared to show invalid revisions inflating growth. Double-checking the authored Markdown through `src/cli/plans-export.ts` (search: `forecastContext.method = null`) showed that semantic validation disables the forecast first. The proposed runtime change was unnecessary and was removed. `test/unit/plans-check-growth.test.ts` (search: `invalid revisions`) retains the production-parser regression.
+**What happened:** During PR #61 triage, an in-memory forecast mutation appeared to show invalid revisions inflating growth. Double-checking the authored Markdown through the forecastContext.method = null branch in src/cli/plans-export.ts at Git revision 64389d44 showed that semantic validation disabled the forecast first. The proposed runtime change was unnecessary and was removed. At that revision, the “invalid revisions” case in test/unit/plans-check-growth.test.ts exercised the production parser. The registered-additions report and its regression case have since been retired.
 
-**Verification correction:** The same response pass replaced shell-body extraction and initially lost ANSI-C quote handling. Full self-tests reported `FAIL: shell should block ansi-c bash-c recursive rm (exit=0)` and the equivalent Git publication failure. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `raw_shell_body`) now preserves that handling, while `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `shell forwarding with empty argv zero`) covers the adjacent positional-argument case. Run the full parser corpus after an extraction change; a passing incident-only probe is insufficient.
+**Verification correction:** The same response pass replaced shell-body extraction and initially lost ANSI-C quote handling. Full self-tests reported `FAIL: shell should block ansi-c bash-c recursive rm (exit=0)` and the equivalent Git publication failure. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `raw_shell_body`) now preserves that handling, while `workflow/hooks/deny-dangerous/corpus.json` (search: `shell forwarding with empty argv zero`) covers the adjacent positional-argument case. Run the full parser corpus after an extraction change; a passing incident-only probe is insufficient.
 
 **Recurrence 2026-09-25:** A PR #61 goat-review confirmed a Codex claim that `learn new` could publish an entry into an unindexed bucket after a mid-run config edit. The confirmation rested on `src/cli/learn-scaffold.ts` (search: `function regenerateLearningLoopIndexes`) alone. A double-check traced the paths through `src/cli/config/reader.ts` (search: `old path overrides are ignored`), which always keeps the canonical learning-loop paths, and the re-issued report withdrew the finding. Trace how a consumer's input is produced before confirming a bot claim about that consumer.
 
@@ -54,30 +54,11 @@ All three were wrong. Locally: `npm run typecheck` exits 0, `npm test` passes 83
 
 ---
 
-## Lesson: Ordering findings ("section X must be first") are grep-position-independent - rate them by how the artifact is consumed
-
-**Status:** resolved | **Created:** 2026-06-05 | **Resolved:** 2026-07-13
-
-**What happened:** A 3-agent goat-critique of `workflow/skills/playbooks/` reached HIGH consensus that the README's "first section MUST be `## Availability Check`" rule was violated by `gruff-code-quality.md` (leads with `## Gruff at a glance`) and `page-capture.md` (leads with `## Boundary`), and recommended reordering both. Orchestrator double-check downgraded it: agents locate the section by grepping `## Availability Check`, which succeeds at any line position, so "present but not first" is cosmetic - while the sections that precede it (gruff's at-a-glance TL;DR, page-capture's "am I in the right playbook?" routing table) legitimately earn the top slot. The only real defect was `skill-quality-testing.md` having NO such section (grep returns zero) - the one file actually fixed.
-
-**Root cause:** The finding conflated two consumption models. "Must be FIRST" serves *human top-down scanning*; "must be PRESENT and findable" serves *grep/agent retrieval*. These playbooks are consumed by agents that grep for the heading, so position is nearly irrelevant and absence is the only real failure. The README's own justification even says "This is what agents grep for" - i.e. position-independent. Three agents rated by the letter of the rule; consensus amplified the miscalibration instead of catching it.
-
-**Evidence at the time:** `workflow/skills/playbooks/README.md` required a grep-findable Availability Check, while the first H2 remained different in two playbooks and the skill-quality-testing reference had no such section.
-
-**Resolution:** A later revision made Availability Check the deliberate first-H2 contract because cold-start users and agents need capability limits before procedural guidance. The audit now parses and enforces that order, and every standalone playbook conforms. Current anchors: `workflow/skills/playbooks/skill-playbook-authoring-sync.md` (search: "After the title and short orientation") and `src/cli/audit/skill-docs-contract.ts` (search: "standalonePlaybookContractFailure"). The original critique was over-scoped against the old contract; the later explicit contract change does not retroactively make that unverified recommendation correct.
-
-**Prevention:**
-1. For an ordering finding ("X must be first/before Y"), identify how the artifact is consumed (grep, top-down scan, or parser) and read the current contract before assigning severity.
-2. Do not infer an ordering rule from a presence rule; add deterministic enforcement when ordering becomes intentional.
-3. Consensus severity is not a substitute for the consumption-model check. Verify the premise, then rate.
-
----
-
 ## Lesson: A bot finding that contradicts a passing test is a design question, not a bug
 
 **Status:** active | **Created:** 2026-08-10 | **Evidence:** ACTUAL_MEASURED
 
-**Prevention:** Before acting on any review finding, grep the test suite and self-test for the behaviour it wants changed. Run the full suite after each guard edit rather than at the end - the 22-failure spike localised both mistakes immediately. Prefer narrowing a fix to the unsafe input (`/dev`, `/proc`, `-`) over removing a whole capability; the codebase usually already owns that predicate. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `is_shell_name`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `stdin rcfile before bash script`).
+**Prevention:** Before acting on any review finding, grep the test suite and self-test for the behaviour it wants changed. Run the full suite after each guard edit rather than at the end - the 22-failure spike localised both mistakes immediately. Prefer narrowing a fix to the unsafe input (`/dev`, `/proc`, `-`) over removing a whole capability; the codebase usually already owns that predicate. Evidence anchors: `src/hooks/deny-dangerous/patterns-shell.mts` (search: `isShellName`), `workflow/hooks/deny-dangerous/corpus.json` (search: `stdin rcfile before bash script`).
 
 **What happened:** Among 41 automated review comments triaged on PR #58, two Codex findings were mechanically correct about the code yet wrong to act on. Codex reported that the managed hook launcher walks past a nested Git root and adopts an enclosing project's install. The code confirmed it. Applying the suggested reorder (explicit host root before the ancestor walk, walk bounded at the Git root) turned 2 test failures into 22, because `test/unit/hook-registrar.test.ts` (search: `selects Git first, then the nearest complete managed ancestor`) creates a plain `git init` directory inside a managed root and asserts the launcher still resolves the outer install. The reported hazard and the asserted behaviour are the same behaviour. Separately, blanket-rejecting `--rcfile` in the shell exemption to close a real `bash --rcfile /dev/stdin -i script.sh` bypass also broke `printf payload | bash --rcfile scripts/bashrc scripts/import-data.sh`, a legitimate checked-in startup file the self-test already covered.
 

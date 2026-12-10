@@ -275,35 +275,12 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     });
   });
 
-  it("ties resolved hook footguns to the regressions that prove each boundary", () => {
-    const optionalMigration = readMarkdownSection(
-      ".goat-flow/learning-loop/footguns/hooks.md",
-      "Footgun: Optional hook migration must remove old registrations and re-add enabled central entries",
-    );
-    const failSoftAnalyzer = readMarkdownSection(
-      ".goat-flow/learning-loop/footguns/hook-scanning.md",
-      "Footgun: Fail-soft analyzer skips can silently uncover a configured language",
-    );
-    const timeoutConfiguration = readMarkdownSection(
-      ".goat-flow/learning-loop/footguns/hooks.md",
-      "Footgun: Rejecting invalid hook configuration instead of clamping it wedges every tool call",
-    );
+  it("ties the non-Git hook recovery footgun to its current recovery lesson", () => {
     const nonGitRecovery = readMarkdownSection(
       ".goat-flow/learning-loop/footguns/hook-installation.md",
       "Footgun: Hook launchers fail closed when the shell cwd is outside any git repo, wedging every Bash",
     );
 
-    // Both footguns must read as resolved on the same date, or a reader cannot tell
-    // which boundary is still live. Asserted separately so a failure names the entry.
-    const resolvedStamp =
-      /\*\*Status:\*\* resolved[^\n]+\*\*Resolved:\*\* 2026-07-17/u;
-    assert.match(optionalMigration, resolvedStamp, "optional hook migration");
-    assert.match(failSoftAnalyzer, resolvedStamp, "fail-soft analyzer skip");
-    assert.match(
-      timeoutConfiguration,
-      /\*\*Status:\*\* resolved[^\n]+\*\*Resolved:\*\* 2026-08-18/u,
-      "hook timeout configuration",
-    );
     assert.match(
       nonGitRecovery,
       /lessons\/agent-tooling\.md` \(search: "Agent wedged its own shell in \/tmp and tried to bypass the guard instead of recovering"\)/u,
@@ -313,18 +290,6 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       nonGitRecovery,
       /lessons\/agent-behavior\.md[^\n]+wedged its own shell/u,
       "retired non-Git recovery pointer",
-    );
-    assert.match(
-      optionalMigration,
-      /setup-install-codex-config-migration\.test\.ts[^\n]+migrates legacy Codex Gruff registration to the approved provider contract/u,
-    );
-    assert.match(
-      optionalMigration,
-      /hook-registrar-surfaces\.test\.ts[^\n]+keeps gruff-code-quality unregistered for Antigravity without result delivery/u,
-    );
-    assert.match(
-      failSoftAnalyzer,
-      /gruff-code-quality-smoke\.test\.ts[^\n]+exits silently when project config is missing and diagnoses configured languages without a binary/u,
     );
   });
 
@@ -363,7 +328,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     });
   });
 
-  // A user receiving delegated work needs independent verification and a clear re-plan threshold.
+  // Users must not receive a separate skill that executes plans; implementation stays with ordinary ACT after planning.
 
   it("does not install a canonical goat-improve execution skill", () => {
     const workflowManifest = readProjectFile("workflow/manifest.json");

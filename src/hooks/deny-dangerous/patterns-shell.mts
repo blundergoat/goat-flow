@@ -775,8 +775,31 @@ const powerShellDestructiveVerbs = new Set([
   "stop-computer",
   "restart-computer",
 ]);
+/**
+ * Destructive PowerShell names that no POSIX shell defines. On Windows, Codex and Antigravity run their generic shell tool
+ * through PowerShell, so these are refused whatever host the request names; `rm`, `rmdir` and `ri` keep their POSIX meaning.
+ */
+const powerShellOnlyVerbs = new Set([
+  "remove-item",
+  "rd",
+  "del",
+  "erase",
+  "clear-disk",
+  "format-volume",
+  "stop-computer",
+  "restart-computer",
+  "set-executionpolicy",
+]);
+/** Remove-Item aliases POSIX also defines; a recurse parameter, which POSIX `rmdir` and Ruby's `ri` lack, marks the PowerShell form. */
+const powerShellRecursiveAliases = new Set(["ri", "rmdir"]);
+const powerShellRecurseParameter =
+  /[ \t]-r(?:e(?:c(?:u(?:r(?:se?)?)?)?)?)?(?=[ \t:]|$)/iu;
+// PowerShell binds a parameter value after a colon too, as in `-ExecutionPolicy:Bypass`.
 const powerShellUnsafePolicy =
-  /(?:^|[ \t\n\v\f\r'"])(?:unrestricted|bypass)(?:[ \t\n\v\f\r'"]|$)/u;
+  /(?:^|[ \t\n\v\f\r'":])(?:unrestricted|bypass)(?:[ \t\n\v\f\r'"]|$)/u;
+/** `Module\Cmdlet` runs the named module's cmdlet, e.g. `Microsoft.PowerShell.Management\Remove-Item`. */
+const powerShellModuleQualifiedName =
+  /^[A-Za-z_][A-Za-z0-9_.-]*\\([A-Za-z][A-Za-z0-9-]*)$/u;
 const cmdDestructiveVerbs = new Set(["del", "erase", "rmdir", "rd", "format"]);
 const privilegedPackageChange =
   /(?:^|[ \t\n\v\f\r;&|])sudo[ \t\n\v\f\r]+(?:apt(?:-get)?|dnf|yum|pacman|brew)[ \t\n\v\f\r]+(?:install|remove|upgrade|update)/u;
@@ -852,23 +875,56 @@ function interpreterEvalReason(context: PolicySegmentContext): string | null {
     : null;
 }
 
-/** Inside a PowerShell or cmd body, refuse the verbs that delete, format or shut down. */
+/** Outside an explicit PowerShell host, a PowerShell-only name or a recursive Remove-Item alias still shows PowerShell text. */
+function isPowerShellOnlyCommand(verb: string, normalized: string): boolean {
+  return (
+    powerShellOnlyVerbs.has(verb) ||
+    (powerShellRecursiveAliases.has(verb) &&
+      powerShellRecurseParameter.test(normalized))
+  );
+}
+
+/**
+ * Name the command PowerShell would run. A POSIX parse drops the backslash in `Module\Cmdlet`, so the raw first word is read too.
+ *
+ * @param context - segment facts; `verb` is the normalized first word and `trimmed` keeps the raw segment text
+ * @returns the lower-case cmdlet name when either word is module-qualified, otherwise the lower-case verb
+ */
+function powerShellCommandName(context: PolicySegmentContext): string {
+  const rawWord = (context.trimmed.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "").replace(
+    /^(['"])(.*)\1$/u,
+    "$2",
+  );
+  for (const word of [context.verb, rawWord]) {
+    const qualified = powerShellModuleQualifiedName.exec(word);
+    if (qualified?.[1]) return asciiLowerCase(qualified[1]);
+  }
+  return asciiLowerCase(context.verb);
+}
+
+/**
+ * Inside a PowerShell or cmd body, or as PowerShell-only text anywhere else, refuse the verbs that delete, format or shut down.
+ * PowerShell text that sets the execution policy to Unrestricted or Bypass is refused as well.
+ */
 function windowsHostReason(context: PolicySegmentContext): string | null {
   const verb = asciiLowerCase(context.verb);
-  if (powerShellHosts.has(context.inlineCommandHost)) {
+  const commandName = powerShellCommandName(context);
+  const cmdHost =
+    context.inlineCommandHost === "cmd" ||
+    context.inlineCommandHost === "cmd.exe";
+  if (
+    powerShellHosts.has(context.inlineCommandHost) ||
+    (!cmdHost && isPowerShellOnlyCommand(commandName, context.normalized))
+  ) {
     const unsafe =
-      powerShellDestructiveVerbs.has(verb) ||
-      (verb === "set-executionpolicy" &&
+      powerShellDestructiveVerbs.has(commandName) ||
+      (commandName === "set-executionpolicy" &&
         powerShellUnsafePolicy.test(asciiLowerCase(context.normalized)));
     return unsafe
       ? "PowerShell destructive verb. Run manually with explicit confirmation."
       : null;
   }
-  if (
-    context.inlineCommandHost !== "cmd" &&
-    context.inlineCommandHost !== "cmd.exe"
-  )
-    return null;
+  if (!cmdHost) return null;
   const windowsVerb = verb.replace(/\.exe$/u, "").replace(/\.com$/u, "");
   return cmdDestructiveVerbs.has(windowsVerb)
     ? "cmd.exe destructive verb (del/rmdir/rd/format). Run manually with explicit confirmation."

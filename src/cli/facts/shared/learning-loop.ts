@@ -21,7 +21,6 @@ import {
   type MarkdownEntry,
   computeFreshness,
   countMatches,
-  findCompetingArtifactSurfaces,
   listMarkdownEntries,
   parseFrontmatterFields,
   parseMarkdownFrontmatter,
@@ -38,17 +37,6 @@ import { maskNonRenderedMarkdown } from "../../rendered-markdown.js";
 
 export { extractLearningLoopEntries } from "./learning-loop-entries.js";
 
-/** Known filesystem locations where footgun artifacts may appear. */
-const FOOTGUN_SURFACE_CANDIDATES = [
-  ".goat-flow/learning-loop/footguns/",
-  "docs/footguns.md",
-];
-/** Known filesystem locations where lesson artifacts may appear. */
-const LESSON_SURFACE_CANDIDATES = [
-  ".goat-flow/learning-loop/lessons/",
-  "docs/lessons/",
-  "docs/lessons.md",
-];
 /** Exact evidence labels accepted by current learning-loop templates. */
 const CANONICAL_EVIDENCE_LABELS = new Set([
   "ACTUAL_MEASURED",
@@ -476,7 +464,7 @@ function summarizeFootgunEntries(
     labelCount += bucketLabelCount;
     hasEvidence ||= hasFootgunEvidence(content);
     mergeDirMentions(dirMentions, content);
-    const refSummary = summarizeFootgunRefs(fs, content);
+    const refSummary = summarizeFootgunRefs(fs, content, { sourcePath: path });
     totalRefs += refSummary.totalRefs;
     validRefs += refSummary.validRefs;
     staleRefs.push(...refSummary.staleRefs);
@@ -547,7 +535,7 @@ function summarizeLessonEntries(
     const { content, path } = entry;
     const bucketEntryCount = countLessonEntries(content);
     entryCount += bucketEntryCount;
-    const refSummary = summarizeLessonRefs(fs, content);
+    const refSummary = summarizeLessonRefs(fs, content, { sourcePath: path });
     staleRefs.push(...refSummary.staleRefs);
     invalidLineRefs.push(...refSummary.invalidLineRefs);
     const diagnostic = getMissingFrontmatterDiagnostic(path, content);
@@ -604,11 +592,6 @@ export function extractFootgunFacts(
     dirMentions: summary.dirMentions,
     staleRefs: summary.staleRefs,
     invalidLineRefs: summary.invalidLineRefs,
-    duplicateSurfacePaths: findCompetingArtifactSurfaces(
-      fs,
-      [configState.config.footguns.path],
-      FOOTGUN_SURFACE_CANDIDATES,
-    ),
     totalRefs: summary.totalRefs,
     validRefs: summary.validRefs,
     formatDiagnostic,
@@ -644,11 +627,6 @@ export function extractLessonsFacts(
     entryCount: summary.entryCount,
     staleRefs: summary.staleRefs,
     invalidLineRefs: summary.invalidLineRefs,
-    duplicateSurfacePaths: findCompetingArtifactSurfaces(
-      fs,
-      [configState.config.lessons.path],
-      LESSON_SURFACE_CANDIDATES,
-    ),
     formatDiagnostic,
     path: configState.config.lessons.path,
     buckets: summary.buckets,

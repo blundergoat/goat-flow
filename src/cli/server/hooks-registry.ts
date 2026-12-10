@@ -39,7 +39,8 @@ export interface HookProviderRegistryEvidence {
   /**
    * Reviewed observations for this provider/event. They never select or advance the gate at runtime.
    *
-   * `test/integration/hook-provider-captures.test.ts` requires a scenario-unverified gate to carry verified delivery from both captured hosts.
+   * `test/integration/hook-provider-captures.test.ts` requires a scenario-unverified gate to carry verified delivery from both captured hosts,
+   * and an earlier-build gate to carry a delivered earlier receipt from every recorded host.
    */
   hostCaptures?: readonly HookProviderHostEvidence[];
 }
@@ -133,6 +134,7 @@ const POLICY_RUNTIME_FILES = [
 ];
 
 // A stale capture leaves delivery unverified for the current runtime, even if a user can install and register the hook.
+// An earlier-build gate is the reviewed form of that state for a row whose every recorded host holds a delivered earlier receipt.
 const HOOKS: HookSpec[] = [
   {
     id: "deny-dangerous",
@@ -152,7 +154,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -170,7 +172,7 @@ const HOOKS: HookSpec[] = [
       },
       antigravity: {
         identity: "hook-provider-adapter.v1:antigravity:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
@@ -179,7 +181,7 @@ const HOOKS: HookSpec[] = [
       },
       copilot: {
         identity: "hook-provider-adapter.v1:copilot:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "copilot" &&
@@ -207,7 +209,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -225,7 +227,7 @@ const HOOKS: HookSpec[] = [
       },
       antigravity: {
         identity: "hook-provider-adapter.v1:antigravity:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
@@ -234,13 +236,40 @@ const HOOKS: HookSpec[] = [
       },
       copilot: {
         identity: "hook-provider-adapter.v1:copilot:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "copilot" &&
             capture.canonicalEvent === "pre-tool",
         ),
       },
+    },
+  },
+  {
+    id: "milestone-timing",
+    displayName: "milestone timing",
+    description:
+      "Remind a bound session to start its missing or paused milestone clock before work.",
+    event: "PreToolUse",
+    matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+    scriptFiles: [
+      ...NATIVE_LAUNCH_RUNTIME_FILES,
+      "milestone-timing.mjs",
+      "milestone-timing-state.mjs",
+    ],
+    primaryScript: "milestone-timing.mjs",
+    togglable: true,
+    defaultEnabled: false,
+    requiresConfirmDialog: false,
+    deliveryContract: {
+      resultProtocol: "legacy",
+      adapterVersion: "1",
+      launcherDeadlineMs: 5000,
+    },
+    unsupportedAgents: {
+      antigravity:
+        "Antigravity pre-tool timing delivery has not been qualified.",
+      copilot: "Copilot pre-tool timing delivery has not been qualified.",
     },
   },
   {
@@ -268,7 +297,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -295,7 +324,7 @@ const HOOKS: HookSpec[] = [
       },
       copilot: {
         identity: "hook-provider-adapter.v1:copilot:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "copilot" &&
@@ -338,7 +367,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:turn-stop",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -395,6 +424,47 @@ export function currentHookProviderSupportGate(
   providerEvidence: HookProviderRegistryEvidence,
 ): HookEffectiveState["status"] {
   return providerEvidence.effectiveSupportGate;
+}
+
+/** Where and when one host's live capture showed a hook result reaching the agent. */
+export interface HookEarlierDeliveryReceipt {
+  host: HookProviderHostEvidence["host"];
+  providerVersion: string;
+  capturedAt: string;
+}
+
+/**
+ * List the receipts that back a "verified on an earlier build" report for one provider and event.
+ * Use when the Hooks page or audit names where and when delivery was last seen, and when a test checks a reviewed earlier-build gate.
+ *
+ * @param providerEvidence - registry proof for the provider and event under review
+ * @returns one receipt per recorded host in registry order; null when no host is recorded, or when any host is on security hold or lacks a
+ *   trusted, supported and delivered receipt, because one unproven host leaves the claim unsupported
+ */
+export function earlierBuildDelivery(
+  providerEvidence: HookProviderRegistryEvidence,
+): HookEarlierDeliveryReceipt[] | null {
+  const receipts: HookEarlierDeliveryReceipt[] = [];
+  for (const row of providerEvidence.hostCaptures ?? []) {
+    // A host on security hold has its evidence withdrawn, so whatever its earlier capture recorded proves nothing for now.
+    if (row.verification === "security-hold") return null;
+    // A current capture proves at least as much as an earlier one, so either backs the claim for its host.
+    const receipt = row.capture ?? row.historicalCapture;
+    // A host never captured, or captured without a trusted delivered result, leaves the whole row unproven.
+    if (
+      receipt?.supportOutcome !== "supported" ||
+      receipt.resultDelivery !== "delivered" ||
+      receipt.trustState !== "trusted"
+    )
+      return null;
+    receipts.push({
+      host: row.host,
+      providerVersion: receipt.providerVersion,
+      capturedAt: receipt.capturedAt,
+    });
+  }
+  // A provider and event with no recorded host has nothing that could have proven delivery.
+  return receipts.length > 0 ? receipts : null;
 }
 
 /**

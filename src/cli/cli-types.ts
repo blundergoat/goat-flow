@@ -39,7 +39,8 @@ export type Command =
 export type PlansSubcommand = "export" | "check" | "time";
 
 /** Explicit lifecycle actions under `plans time`. */
-export type PlansTimeAction = "start" | "stop" | "status";
+export type PlansTimeAction =
+  "start" | "stop" | "status" | "select" | "release";
 
 /** Categories stamped on timing spans and reconciled into structured Actuals. */
 export type PlansTimeCategory = "product" | "proof" | "other";
@@ -94,7 +95,11 @@ export const HOOK_SUBCOMMANDS = new Set<string>([
 
 /** Bounded offline scenario groups users may request through `hooks verify`. */
 export type HookScenario =
-  "deny-hook" | "git-mutations-hook" | "post-turn-hook" | "gruff-hook";
+  | "deny-hook"
+  | "git-mutations-hook"
+  | "post-turn-hook"
+  | "gruff-hook"
+  | "timing-hook";
 
 /**
  * Every shipped scenario group, in the order one `--scenario all` run executes them.
@@ -105,6 +110,7 @@ export const BATCH_HOOK_SCENARIOS: readonly HookScenario[] = [
   "git-mutations-hook",
   "post-turn-hook",
   "gruff-hook",
+  "timing-hook",
 ];
 
 /**
@@ -191,7 +197,6 @@ export interface ParsedCLI extends CLIOptions {
   checkDrift: boolean;
   checkContent: boolean;
   isTargetTrusted: boolean;
-  isTargetUntrusted: boolean;
   includeAuditDetails: boolean;
   shouldCheck: boolean;
   shouldApply: boolean;
@@ -230,14 +235,17 @@ export interface ParsedCLI extends CLIOptions {
   reviewValidatePath: string | null;
   /** Caller-supplied installed skill contract; null leaves legacy callers without a version-match guarantee. */
   reviewExpectedVersion: string | null;
+  reviewFingerprintOnly: boolean;
   plansSubcommand: PlansSubcommand | null;
   plansStrict: boolean;
   plansMaxActive: number | null;
   plansBandQuantiles: ForecastBandQuantiles | null;
   plansTimeAction: PlansTimeAction | null;
+  plansTimeSessionId?: string | undefined;
   plansTimeCategory: PlansTimeCategory | null;
   plansTimeFinalize: boolean;
   plansTimeDiscardOpen: boolean;
+  plansTimeConfirmLongSpan: boolean;
   learnSubcommand: LearnSubcommand | null;
   learnEntryType: LearnEntryType | null;
   learnCategory: string | null;

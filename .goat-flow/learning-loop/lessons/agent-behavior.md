@@ -1,6 +1,6 @@
 ---
 category: agent-behavior
-last_reviewed: 2026-10-10
+last_reviewed: 2026-11-26
 ---
 
 **Scope:** Reading the request and retrieving memory - parsing what was asked, honouring an explicit next step, naming the real failure class in retrieval terms, sizing a proposal to the reproduced defect, and treating end-of-task rules as deliverables. Using tools and the environment is [agent-tooling.md](agent-tooling.md); what an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md).
@@ -124,7 +124,7 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Status:** active | **Created:** 2026-06-10
 
-**Prevention:** `skill-preamble.md` now requires every functional goat-* skill Step 0 to emit `Relevant prior learnings:`; a miss must also emit `Terms searched:`. `test/contract/skill-hardening-contracts.test.ts` pins both preamble copies, and `test/contract/skill-hardening-clarity.test.ts` (search: `runs visible learning-loop retrieval before freezing write authority`) closes the goat-clarity omission. Local TDD receipt filename: `2026-08-18-goat-clarity-tdd.md`.
+**Prevention:** `skill-preamble.md` now requires every functional goat-* skill Step 0 to emit `Relevant prior learnings:`; a miss must also emit `Terms searched:`. `test/contract/skill-hardening-contracts.test.ts` pins both preamble copies, and `test/contract/skill-hardening-clarity.test.ts` (search: `runs visible learning-loop retrieval before freezing write authority`) closes the goat-clarity omission.
 
 **What happened:** Agents skipped the learning loop and re-tripped on documented traps. Old doctrine required retrieval but no visible Step 0 output, so a skip stayed silent until the user noticed.
 
@@ -152,14 +152,23 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Status:** active | **Created:** 2026-04-08 | **Merged during:** learning-loop consolidation
 **Severity:** INTEGRATION
+**Incident count:** 7 | **Latest occurrence:** 2026-08-09
 
 **Prevention:** Make closing gates part of the deliverable, not an optional afterword. Separate executor and human proof into distinct rows: close automated evidence before promotion and mark each remaining human-owned row with leading `[human]`. After completing milestone tasks, run the named testing gate and strict plan validation before lifecycle promotion. Report what was done and stop; do not make commits, pushes, PRs, staging commands, or follow-on Git write workflows the default next action. Coding agents never run `git commit` or `git push`, even when asked; hand those operations back to the user. If asked "what's next" after verified work, default to non-mutating options: review the diff, inspect a file, or wait for the requested handoff. Providing a suggested commit message is allowed only when asked for one.
 
-**What happened:** Multiple incidents shared the same shape: the agent skipped an AI testing gate after completing milestone tasks, treated an AI gate's "14/14 checks passed" as proof real-world setup worked, skipped session/learning-loop closure steps, or offered to commit after completing work. On 2026-08-01, the change was promoted before strict validation caught a human proof row with no estimate, then an estimate outside the declared split.
+**What happened:** Merged incidents share one shape. In the first, the agent skipped an AI testing gate after completing milestone tasks.
+
+**Recurrence (date not recorded, setup proof):** The agent treated an AI gate's "14/14 checks passed" as proof that real-world setup worked.
+
+**Recurrence (date not recorded, closure steps):** The agent skipped session and learning-loop closure steps.
+
+**Recurrence (date not recorded, commit offer):** The agent offered to commit after completing work.
 
 **Root cause:** Closing rules fire after the primary work feels done, so attention shifts to reporting instead of executing the gate.
 
 **Recurrence update 2026-05-30:** After completing the deny-dangerous hook consolidation, the user asked "whats next". The agent responded with `git add` / `git commit` sequences and a PR follow-up path, even though the user had not asked to commit, stage, push, or open a PR. No commit was executed, but the answer still steered the user into a write workflow as the default next action. The current rule is stronger and unambiguous: `AGENTS.md` (search: `Coding agents never run`) reserves commits and pushes for the user.
+
+**Recurrence 2026-08-01:** The change was promoted before strict validation caught a human proof row with no estimate, then an estimate outside the declared split.
 
 **Recurrence update 2026-08-09:** Automated proof passed, but its final compatibility row combined `[automated, HUMAN-PENDING: ...]` metadata and remained unchecked. Strict plan validation correctly rejected the row as executor-owned because human ownership requires a leading `[human]` marker. The correction closed the automated row and added a separate open `[human]` native-runtime row before presenting the gate.
 
@@ -169,6 +178,7 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Status:** active | **Created:** 2026-04-24 | **Merged during:** learning-loop consolidation
 **Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-07-12
 
 **Prevention:** When rerunning a fresh-eyes critique after leak-scan discard, instruct the sub-agent to cite section titles or neutral labels only. Do not include repository-local paths in the output unless the phase permits them.
 
@@ -214,3 +224,14 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 **Root cause:** The instruction named two rules and asserted a relationship between them. Reading the instruction is not reading the rules, and a plausible relationship between two quoted fragments survives a check for whether the fragments exist. Nothing in the repair path required naming which axis each rule moved, so a category error passed as a citation.
 
 **Recurrence 2026-09-11:** A critique host verified a fresh-eyes finding that a plan never enumerated its five mutation dimensions by reading the owner document, not the cited row: the CL-STABILITY row already listed all five in other words, so the accepted amendment shrank to a cross-reference at apply time. Quote the cited span itself before confirming an absence claim. Evidence: .goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md (search: Capability-aware evaluation fixtures).
+
+## Lesson: A product default stated in a multiple-choice option is a claim to measure before asking
+
+**Status:** active | **Created:** 2026-11-26
+**Decision changed:** Before writing an option that says how the product behaves by default, read the default in source or measure it on a scratch install.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** The user picks an option on the premise its text states, so an unmeasured default can make the chosen option apply the wrong rule. Check hook, config and template defaults in the registry or with a fresh scratch install before the question, and state the measured value in the option. Evidence anchors: `src/cli/server/hooks-registry.ts` (search: `id: "gruff-code-quality"`), `src/cli/install-summary.ts` (search: `function runtimeVerifyLines`).
+
+**What happened:** A question about which hook verify command the install summary should print said Claude and Codex register every hook group, so they could keep the single all-groups line. A scratch install showed the Gruff hook is off by default, so Claude's all-groups run also exits 1. The chosen option was applied as its principle, one all-groups line only when every group is registered, by reading registrations after install, and the user was told the premise had been wrong.

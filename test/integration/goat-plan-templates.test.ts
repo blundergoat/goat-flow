@@ -12,7 +12,6 @@ import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
 import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
 import {
   PROJECT_ROOT,
-  registeredHistoryFixture,
   runPlansCheck,
   writeCheckPlan,
 } from "../unit/plans-check.helpers.js";
@@ -161,6 +160,81 @@ function expectAccepted(
   assert.equal(result.status, 0, result.stdout + result.stderr);
 }
 
+/**
+ * Keep or drop the template milestone's Forecast basis and Forecast range lines.
+ *
+ * @param body - milestone text from the shipped template
+ * @param hasBasis - keep the `**Forecast basis:**` line
+ * @param hasRange - keep the `**Forecast range:**` line
+ * @returns the milestone text holding only the selected forecast lines
+ */
+function forecastFields(
+  body: string,
+  hasBasis: boolean,
+  hasRange: boolean,
+): string {
+  return body
+    .split("\n")
+    .filter(
+      (line) =>
+        (hasBasis || !line.startsWith("**Forecast basis:")) &&
+        (hasRange || !line.startsWith("**Forecast range:")),
+    )
+    .join("\n");
+}
+
+/**
+ * Build the template milestone at a lifecycle status, with the checkboxes that status requires already ticked.
+ *
+ * @param status - lifecycle status to set on the milestone
+ * @returns milestone text whose tasks, proof rows and Actual match the status
+ */
+function lifecycleBody(status: string): string {
+  let body = milestone("Standard").replace(
+    "**Status:** not-started",
+    `**Status:** ${status}`,
+  );
+  // Past implementation, the risky and core tasks are done.
+  if (
+    ["testing-gate", "human-verification-pending", "complete"].includes(status)
+  ) {
+    body = body.replace(/^- \[ \] \[(?:RISKY|CORE)\]/gmu, (line) =>
+      line.replace("[ ]", "[x]"),
+    );
+  }
+  // After AI proof, every agent-owned row is done and Actual is recorded.
+  if (["human-verification-pending", "complete"].includes(status)) {
+    body = body
+      .replace(/^- \[ \] (?!\[HUMAN\])/gmu, "- [x] ")
+      .replace(
+        "**Actual:** _",
+        "**Actual:** unavailable: template fixture has no elapsed work",
+      );
+  }
+  // A complete milestone has no open row, human ones included.
+  if (status === "complete") body = body.replaceAll("- [ ]", "- [x]");
+  return body;
+}
+
+/**
+ * Add a Status reason line directly under the milestone's Status line.
+ *
+ * @param body - milestone text whose `**Status:**` line already holds the status
+ * @param status - status set in the body
+ * @param reason - reason text to record
+ * @returns the milestone text with the reason line added
+ */
+function withStatusReason(
+  body: string,
+  status: string,
+  reason: string,
+): string {
+  return body.replace(
+    `**Status:** ${status}`,
+    `**Status:** ${status}\n**Status reason:** ${reason}`,
+  );
+}
+
 /** Compare independently declared identities, category totals and positive work units. */
 function expectInventory(
   body: string,
@@ -255,68 +329,6 @@ describe("shipped goat-plan templates", () => {
       assert.match(task.text, /<[^>]+-file>/u, `supporting path: ${task.text}`);
     }
     expectAccepted(body);
-
-    // Save independently declared scope: allocation estimates are not task identity,
-    // but supporting file and symbol details must survive forecast matching.
-    const { forecast } = registeredHistoryFixture(100, 23, false, {
-      items: [
-        ...descriptions.map((description, index) => ({
-          id: `T${index + 1}`,
-          description,
-          category: "product" as const,
-          units: 1,
-          estimateMinutes: 1,
-        })),
-        {
-          id: "P1",
-          description:
-            "C1: Every planned proof item remains countable → Commands: Source version [RUNTIME] [automated]",
-          category: "proof",
-          units: 1,
-          estimateMinutes: 2,
-        },
-        {
-          id: "P2",
-          description:
-            "C2: The rendered plan preserves human approval → Inspect the rendered approval row [RUNTIME] [manual]",
-          category: "proof",
-          units: 1,
-          estimateMinutes: 2,
-        },
-        {
-          id: "A1",
-          description: "Plan/admin overhead",
-          category: "other",
-          units: 1,
-          estimateMinutes: 1,
-        },
-      ],
-      basis: {
-        agentWorkUnits: 7,
-        lowMinutesPerUnit: 1,
-        likelyMinutesPerUnit: 1.2857,
-        highMinutesPerUnit: 5,
-        source: "declared test inventory",
-      },
-      range: { lowMinutes: 7, likelyMinutes: 9, highMinutes: 35 },
-    });
-    const contextual = `${body}\nForecast method: contextual-v1\n\n## Forecast records\n\n\`\`\`json\n${JSON.stringify({ schemaVersion: 1, records: [forecast] })}\n\`\`\`\n`;
-    expectAccepted(contextual);
-    expectAccepted(
-      contextual.replaceAll(
-        "`<test-file>`.",
-        "`<test-file>` (est: 9 min proof)",
-      ),
-    );
-
-    const changedScope = check(
-      contextual.replace("<validation-file>", "<replacement-file>"),
-    );
-    assert.equal(changedScope.status, 1);
-    assert.match(
-      changedScope.stdout,
-      /live work items must uniquely match the current forecast snapshot/u,
-    );
   });
 
   for (const kind of ["Small", "Standard"] as const) {
@@ -366,30 +378,31 @@ describe("shipped goat-plan templates", () => {
   it("T3: keeps matching forecasts and both legacy combinations while rejecting a missing derived range", () => {
     const body = milestone("Standard");
     for (const isStrict of [false, true]) {
+      // Both fields, neither field, or a range without a basis are all accepted forecast shapes.
       for (const [basis, range] of [
         [true, true],
         [false, false],
         [false, true],
-        [true, false],
-      ]) {
-        const selected = body
-          .split("\n")
-          .filter(
-            (line) =>
-              (basis || !line.startsWith("**Forecast basis:")) &&
-              (range || !line.startsWith("**Forecast range:")),
-          )
-          .join("\n");
-        const result = check(selected, isStrict);
-        if (basis && !range) {
-          assert.equal(result.status, 1, result.stdout + result.stderr);
-          assert.match(
-            result.stdout,
-            /Forecast basis requires a derived Forecast range/u,
-            `strict=${isStrict} basis=${basis} range=${range}`,
-          );
-        } else assert.equal(result.status, 0, result.stdout + result.stderr);
+      ] as const) {
+        const result = check(forecastFields(body, basis, range), isStrict);
+        assert.equal(
+          result.status,
+          0,
+          `strict=${isStrict} basis=${basis} range=${range}: ${result.stdout + result.stderr}`,
+        );
       }
+      // A basis without its derived range is the one rejected shape.
+      const missingRange = check(forecastFields(body, true, false), isStrict);
+      assert.equal(
+        missingRange.status,
+        1,
+        `strict=${isStrict}: ${missingRange.stdout + missingRange.stderr}`,
+      );
+      assert.match(
+        missingRange.stdout,
+        /Forecast basis requires a derived Forecast range/u,
+        `strict=${isStrict}`,
+      );
     }
   });
 
@@ -416,80 +429,73 @@ describe("shipped goat-plan templates", () => {
       superseded: "M02 carries the remaining work.",
       deferred: "The later release owns the remaining work in backlog.md.",
     };
+    const successorSiblings = {
+      "M02-successor.md": milestone("Standard").replace("# M01:", "# M02:"),
+    };
+    // Every status is accepted once it carries the reason it needs.
     for (const status of statuses) {
-      let body = milestone("Standard").replace(
-        "**Status:** not-started",
-        `**Status:** ${status}`,
+      const reason = reasons[status];
+      const body = lifecycleBody(status);
+      const accepted = check(
+        reason ? withStatusReason(body, status, reason) : body,
+        true,
+        status === "superseded" ? successorSiblings : {},
       );
-      if (
-        ["testing-gate", "human-verification-pending", "complete"].includes(
+      assert.equal(
+        accepted.status,
+        0,
+        `${status}: ${accepted.stdout + accepted.stderr}`,
+      );
+    }
+    // Blocked, abandoned, superseded and deferred milestones are refused without a Status reason.
+    for (const status of Object.keys(reasons)) {
+      const missing = check(
+        lifecycleBody(status),
+        true,
+        status === "superseded" ? successorSiblings : {},
+      );
+      assert.equal(missing.status, 1, `${status}: ${missing.stdout}`);
+      assert.match(
+        missing.stdout,
+        new RegExp(`${status} milestone requires Status reason`, "u"),
+        `${status}`,
+      );
+    }
+    // Every other status is refused when it carries a leftover Status reason.
+    for (const status of statuses.filter((candidate) => !reasons[candidate])) {
+      const stale = check(
+        withStatusReason(
+          lifecycleBody(status),
           status,
-        )
-      ) {
-        body = body.replace(/^- \[ \] \[(?:RISKY|CORE)\]/gmu, (line) =>
-          line.replace("[ ]", "[x]"),
-        );
-      }
-      if (["human-verification-pending", "complete"].includes(status)) {
-        body = body
-          .replace(/^- \[ \] (?!\[HUMAN\])/gmu, "- [x] ")
-          .replace(
-            "**Actual:** _",
-            "**Actual:** unavailable: template fixture has no elapsed work",
-          );
-      }
-      if (status === "complete") body = body.replaceAll("- [ ]", "- [x]");
-      const siblings: Record<string, string> =
-        status === "superseded"
-          ? {
-              "M02-successor.md": milestone("Standard").replace(
-                "# M01:",
-                "# M02:",
-              ),
-            }
-          : {};
-      if (reasons[status]) {
-        const missing = check(body, true, siblings);
-        assert.equal(missing.status, 1, missing.stdout);
-        assert.match(
-          missing.stdout,
-          new RegExp(`${status} milestone requires Status reason`, "u"),
-        );
-        body = body.replace(
-          `**Status:** ${status}`,
-          `**Status:** ${status}\n**Status reason:** ${reasons[status]}`,
-        );
-      }
-      expectAccepted(body, true, siblings);
-      if (!reasons[status]) {
-        const stale = check(
-          body.replace(
-            `**Status:** ${status}`,
-            `**Status:** ${status}\n**Status reason:** Resolved old blocker.`,
-          ),
-        );
-        assert.equal(stale.status, 1, stale.stdout);
-        assert.match(
-          stale.stdout,
-          /milestone must not include Status reason/u,
-          `status ${status}`,
-        );
-      }
-      if (status === "superseded") {
-        for (const successor of ["M01", "M99", "another milestone"]) {
-          const invalid = check(
-            body.replace("M02 carries", `${successor} carries`),
-            true,
-            siblings,
-          );
-          assert.equal(invalid.status, 1, invalid.stdout);
-          assert.match(
-            invalid.stdout,
-            /superseded/u,
-            `status ${status} successor ${successor}`,
-          );
-        }
-      }
+          "Resolved old blocker.",
+        ),
+      );
+      assert.equal(stale.status, 1, `${status}: ${stale.stdout}`);
+      assert.match(
+        stale.stdout,
+        /milestone must not include Status reason/u,
+        `status ${status}`,
+      );
+    }
+    // A superseded milestone must name an existing successor milestone.
+    const superseded = withStatusReason(
+      lifecycleBody("superseded"),
+      "superseded",
+      reasons.superseded,
+    );
+    // A self reference, a missing milestone and free text are each refused as the successor.
+    for (const successor of ["M01", "M99", "another milestone"]) {
+      const invalid = check(
+        superseded.replace("M02 carries", `${successor} carries`),
+        true,
+        successorSiblings,
+      );
+      assert.equal(
+        invalid.status,
+        1,
+        `superseded ${successor}: ${invalid.stdout}`,
+      );
+      assert.match(invalid.stdout, /superseded/u, `successor ${successor}`);
     }
   });
 

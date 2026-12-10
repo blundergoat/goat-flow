@@ -1,9 +1,8 @@
 /**
  * Unit tests for provenance schema validator.
  *
- * The `source_type: "unknown"` + required `reason` contract is the critique-locked
- * The escape hatch must be mechanically enforced so back-fill work can't
- * silently ship without-reason unknowns.
+ * The `source_type: "unknown"` escape hatch is a contract: it must carry a non-blank `reason`.
+ * The validator rejects a missing or blank reason so back-fill work cannot silently ship an unexplained unknown.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -166,9 +165,9 @@ describe("validateProvenance", () => {
 });
 
 describe("check evidence constants validate", () => {
-  it("all 39 registered build and harness checks satisfy the schema", () => {
+  it("all 40 registered build and harness checks satisfy the schema", () => {
     const checks = registeredChecks();
-    const expectedRegisteredCheckCount = 39;
+    const expectedRegisteredCheckCount = 40;
     assert.equal(checks.length, expectedRegisteredCheckCount);
     assertChecksHaveValidProvenance(checks);
   });

@@ -170,11 +170,15 @@ export function isEdit(request: EditRequest): boolean {
   );
 }
 
+/**
+ * Name the Gruff analyzer that scans a file, or "" when none does.
+ *
+ * gruff-ts 0.6.0 scans no `.mts` or `.cts` file (its `SCRIPT_FILE_EXTENSIONS`), so routing one to it would report a coverage
+ * gap on every edit.
+ */
 export function variant(path: string): string {
   const extension = extname(path).slice(1);
-  if (
-    ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].includes(extension)
-  )
+  if (["ts", "tsx", "js", "jsx", "mjs", "cjs"].includes(extension))
     return "gruff-ts";
   return (
     (
@@ -259,12 +263,21 @@ export function ownerSettings(root: string): {
   }
 }
 
+/**
+ * Reads the filesystem upward from an edited file to find the nearest analyzer config inside its owning project.
+ *
+ * @param root - selected project root that the edited path is resolved against
+ * @param path - edited file path
+ * @param binary - Gruff analyzer name, such as `gruff-ts`, which names its `.yaml` or `.yml` config
+ * @param owner - root of the project that owns the file; the upward search stops there
+ * @returns the config's directory, the file's path relative to it and the config file; `ambiguousRoot` when both spellings exist; null when none
+ */
 export function analyzerTarget(
   root: string,
   path: string,
   binary: string,
   owner: string,
-): AnalyzerTarget | "ambiguous" | null {
+): AnalyzerTarget | { ambiguousRoot: string } | null {
   const absolute = resolve(root, path);
   let directory = dirname(absolute);
   while (directory === owner || beneath(directory, owner)) {
@@ -279,7 +292,7 @@ export function analyzerTarget(
         return false;
       }
     });
-    if (configs.length > 1) return "ambiguous";
+    if (configs.length > 1) return { ambiguousRoot: directory };
     if (configs[0])
       return {
         root: directory,
@@ -297,21 +310,22 @@ function eligiblePath(root: string, path: string): string | null {
   if (process.platform !== "win32" && /^[A-Za-z]:\//u.test(normalized))
     return null;
   if (normalized.split("/").includes("..")) return null;
-  let base = root;
-  let absolute = resolve(root, normalized);
+  let base = resolve(root);
+  let absolute = resolve(base, normalized);
+  const lexicallyInside = beneath(absolute, base);
   // A symlinked directory or a Windows short name can spell a file inside the root differently from Git's toplevel.
   // The native call asks the OS for the final path, which expands 8.3 short names that the JavaScript realpath keeps.
-  if (!beneath(absolute, base)) {
-    try {
-      base = realpathSync.native(root);
-      absolute = realpathSync.native(absolute);
-    } catch {
-      // A file that no longer exists has no real path, so it stays outside this install.
-      return null;
-    }
-    // Only a file whose real path is inside the root belongs to this install; a link out of it is still refused.
-    if (!beneath(absolute, base)) return null;
+  try {
+    const physicalBase = realpathSync.native(base);
+    const physicalAbsolute = realpathSync.native(absolute);
+    base = physicalBase;
+    absolute = physicalAbsolute;
+  } catch {
+    // A newly named file may not exist yet. Keep only its already-contained lexical spelling.
+    if (!lexicallyInside) return null;
   }
+  // Only a file whose real path is inside the root belongs to this install; a link out of it is still refused.
+  if (!beneath(absolute, base)) return null;
   const rel = relative(base, absolute).replaceAll("\\", "/");
   return supported(rel) &&
     ownerSettings(ownerRoot(base, rel)).choice !== "disabled"
@@ -393,18 +407,22 @@ export function unattributedPaths(
         const absolute = resolve(root, path.replaceAll("\\", "/"));
         let base = boundary;
         let selected = absolute;
+        const lexicallyInside = beneath(selected, base);
         // A link or a Windows short name may make a file in the agent's project appear to be outside it.
-        if (!beneath(selected, base)) {
-          try {
-            base = realpathSync.native(base);
-            selected = realpathSync.native(selected);
-          } catch {
-            // For example, a file removed after the edit event cannot be resolved to a project through a link.
-            return [];
-          }
+        try {
+          const physicalBase = realpathSync.native(base);
+          const physicalSelected = realpathSync.native(selected);
+          base = physicalBase;
+          selected = physicalSelected;
+        } catch {
+          // A removed file cannot be resolved through a link; keep only an already-contained lexical spelling.
+          if (!lexicallyInside) return [];
         }
         // Leave files outside the agent's project out of its coverage count.
-        if (!beneath(selected, base)) return [];
+        if (!beneath(selected, base)) {
+          // A path spelled inside the project but linked out is still an unchecked named edit.
+          return lexicallyInside && supported(path) ? [absolute] : [];
+        }
         const rel = relative(base, selected).replaceAll("\\", "/");
         // Unsupported files and projects that opted out of Gruff contribute no coverage warning.
         return supported(rel) &&

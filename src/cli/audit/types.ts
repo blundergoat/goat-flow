@@ -96,13 +96,18 @@ export interface AuditHookCoverageReport {
   summary: {
     selectedSurfaces: number;
     requiredSurfaces: number;
+    /** Required surfaces that are neither effective nor proven on an earlier build. */
     requiredIneffective: number;
     effective: number;
+    /** Surfaces whose delivery was proven by live capture before the hook files last changed; counted apart from `disabled`. */
+    verifiedEarlier: number;
     warning: number;
     danger: number;
     disabled: number;
   };
   hooks: HookState[];
+  /** Why coverage was not judged, such as a project on a newer goat-flow release than this CLI; absent when coverage was read. */
+  skipped?: string;
 }
 
 /** Top-level audit JSON schema returned by CLI and dashboard audit routes. */
@@ -373,11 +378,20 @@ export interface HarnessCheckDetails {
     fileCount: number;
     mostRecent?: string;
   }[];
+  /** instruction-release-stamp: each agent's instruction heading and whether it carries a goat-flow release */
+  releaseStamps?: {
+    agent: AgentId;
+    file: string;
+    heading: string | null;
+    stamped: boolean;
+  }[];
   /** feedback-loop-active / decisions-tracked */
   freshness?: {
     agent: AgentId;
     fresh: number;
     aging: number;
     stale: number;
+    /** feedback-loop-active only: each bucket whose `last_reviewed` date is past the stale threshold, with that date */
+    staleBuckets?: { path: string; lastReviewed: string | null }[];
   }[];
 }

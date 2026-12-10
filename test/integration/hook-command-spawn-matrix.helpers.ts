@@ -1,4 +1,9 @@
-/** Windows provider-launch regressions, replay diagnostics and PowerShell parse checks for the spawn-matrix suite. */
+/**
+ * Helpers for the spawn-matrix suite: Windows provider-launch regressions, replay diagnostics and PowerShell parse checks.
+ *
+ * They reproduce how Antigravity and Windows PowerShell hosts launch a registered hook command.
+ * A quoting regression then fails here, before a user's hook breaks on Windows.
+ */
 import assert from "node:assert/strict";
 import {
   spawnSync,
@@ -30,12 +35,14 @@ type FileStreamRunner = (
 /** Match Go syscall.appendEscapeArg, used by Antigravity's exec.Command("cmd", "/c", command).
  * Source: https://go.dev/src/syscall/exec_windows.go (appendEscapeArg).
  */
-export function goWindowsEscapeArg(value: string): string {
-  if (value.length === 0) return '""';
-  const hasSpace = /[ \t]/u.test(value);
+export function goWindowsEscapeArg(argument: string): string {
+  // An empty argument still needs a pair of quotes, or Windows drops it from the command line.
+  if (argument.length === 0) return '""';
+  const hasSpace = /[ \t]/u.test(argument);
   let escaped = hasSpace ? '"' : "";
   let slashes = 0;
-  for (const character of value) {
+  // Escape quotes and the backslashes before them, the way Go's Windows launcher does.
+  for (const character of argument) {
     if (character === '"') {
       escaped += "\\".repeat(slashes + 1);
       slashes = 0;
@@ -49,7 +56,15 @@ export function goWindowsEscapeArg(value: string): string {
   return hasSpace ? escaped + "\\".repeat(slashes) + '"' : escaped;
 }
 
-/** Record the argv Node receives through Go's cmd launch in a caller-owned temporary project. */
+/**
+ * Record the argv Node receives through Go's cmd launch in a caller-owned temporary project, and assert it is the registered hook's argv.
+ * It writes the probe files into the project and spawns cmd.exe to run the command.
+ *
+ * @param root - caller-owned temporary project that receives `.agents`, the hook install and the argv recorder
+ * @param hookId - policy hook whose Antigravity registration is launched
+ * @param install - caller step that installs the hook files into the project before registration
+ * @returns nothing; fails the test when cmd exits non-zero or Node sees other argv or another working directory
+ */
 export function assertAntigravityWindowsArgv(
   root: string,
   hookId: string,
@@ -133,8 +148,15 @@ export function recordWindowsReplayStage(
 
 /**
  * Compare shell startup and direct Node replay without replacing the registered-command assertions.
- * Compare the managed module path present, absent, then restored to distinguish its effect from probe order.
+ * Each control runs alone because a Windows failure can come from PowerShell startup, the working directory, Node startup or the module path.
+ * Managed variants compare the module path present, absent, then restored, to distinguish its effect from probe order.
+ *
+ * @param projectRoot - fixture project each control runs in
  * @param command - Registered non-Windows command, decoded into native Node argv for the control.
+ * @param payload - hook input given only to the native Node control
+ * @param variants - replay environments; only file-stdin variants run the controls
+ * @param runWithFileStreams - caller's spawner for each control, given the control's payload as stdin when it has one
+ * @returns nothing; each control's start, end or skip is written to stderr as a stage record
  */
 export function runWindowsDiagnosticControls(
   projectRoot: string,
@@ -246,6 +268,9 @@ export function runWindowsDiagnosticControls(
 /**
  * List the PowerShell hosts on this machine that can parse registered Windows commands.
  * Windows always offers Windows PowerShell; `pwsh` joins wherever it is on PATH, which is the host Copilot uses.
+ * It spawns each candidate host once to check that it starts.
+ *
+ * @returns each candidate that started and exited 0, `pwsh` first; empty when no host can start
  */
 export function availablePowerShellHosts(): string[] {
   const windowsRoot = process.env.SystemRoot ?? process.env.WINDIR;

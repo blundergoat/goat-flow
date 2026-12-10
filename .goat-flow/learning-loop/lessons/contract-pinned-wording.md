@@ -1,6 +1,6 @@
 ---
 category: contract-pinned-wording
-last_reviewed: 2026-10-22
+last_reviewed: 2026-11-29
 ---
 
 **Scope:** Changing prose, a path, an adjacent section, or a word budget that tests or semantic anchors already pin, and the full-suite failures that follow when the exact old text was not searched first. Other pinned-contract lessons, such as anchor-preserving compaction and user-visible serialization, are [contract-testing.md](contract-testing.md); instruction and reference word budgets are [instruction-word-budgets.md](instruction-word-budgets.md).
@@ -9,14 +9,21 @@ last_reviewed: 2026-10-22
 
 **Status:** active | **Created:** 2026-04-25 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 28 | **Latest occurrence:** 2026-10-18
+**Incident count:** 35 | **Latest occurrence:** 2026-11-29
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
 
 **Prevention:** Before changing prose, a path, or an adjacent command, search the tests and durable semantic anchors for the exact old text; sibling parity proves agreement, not preservation of downstream contracts. Keep fixtures inside their consuming subtest. When fixture size feeds a derived assertion, recompute it with the production formula after every fixture edit. Update a contract only when product semantics change. Before drafting in a near-cap skill, measure the current word budget and pay for additions from unpinned text; before quoting a budget or score outcome, measure the exact sizes with the function the gate uses and state the margin.
 
 Read Markdown helper signatures before calling them; a setup exception is not evidence that the intended contract is missing.
 
-**What happened:** Removing one forbidden phrase and changing dashboard quality-report ownership failed two contract checks in the first full `npm test`: a skill-hardening contract still required the "hardening debt" evidence language, and a dashboard prompt-source assertion still expected the old relative quality-report path message. `test/contract/skill-hardening-shared-3.test.ts` (search: `hardening debt`).
+- **Recurrence 2026-11-29:** The agent reported a skill reference's `description:` frontmatter as an inconsistency and removed it. A contract requires that line through a regular expression, so a literal search for the removed text found no pin and the focused contract suite failed. Before deleting a line, search the test tree for the file's path and read every assertion on that file; a regular-expression pin need not contain the literal text it matches. Evidence: `test/contract/skill-hardening-skills-1.test.ts` (search: `The discovery pointer must name reduction`) and `workflow/skills/goat-debug/references/diagnostic-techniques.md` (search: `description: "Progressive ranking`).
+- **Recurrence 2026-11-28 (PR #71):** Changing installer advice to a release-pinned npm command left both direct-Bash decisions-guide assertions expecting `goat-flow install`. Slow shard 5/6 failed on both paths, and a focused local replay reproduced both failures. Search the old invocation across integration tests when command guidance changes. Run the affected slow suite and assert the running release, target and provider. Evidence: `src/cli/installer/apply.ts` (search: `decisions guide ownership requires the public CLI`) and `test/integration/setup-install-decisions-readme.test.ts` (search: `refuses direct Bash before mutation when an inherited guide exists`).
+- **Recurrence 2026-11-28 (PR #71 evals):** A dispatcher-route negative control landed in the preceding stale-plan test and failed with `report is not defined`. Anchor edits to the test name and run the owning suite after adding the assertion. Evidence: `test/unit/evals-cases.test.ts` (search: `the dispatcher case checks the interview route field`).
+- **Recurrence 2026-11-28 (PR #71 retirement diagnostics):** Two existing assertions still expected old audit advice and raw caller lines after install began reporting only the location, retired token and replacement. Update every output assertion in the owning suite when the report changes. Preserve checks that diagnostics identify the caller and leave its bytes intact. Evidence: `test/integration/setup-install-renamed-playbooks.test.ts` (search: `lists each retired token and replacement`).
+
+**What happened:** Removing one forbidden phrase and changing dashboard quality-report ownership failed a contract check in the first full `npm test`: a skill-hardening contract still required the "hardening debt" evidence language. `test/contract/skill-hardening-shared-3.test.ts` (search: `hardening debt`).
+
+**Recurrence (date not recorded, same run):** In that run, a dashboard prompt-source assertion also still expected the old relative quality-report path message.
 
 **Root cause:** Wording cleanup and path-semantics changes were treated as local edits, but these surfaces are pinned by tests because agents consume the exact phrasing.
 
@@ -35,7 +42,7 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 - **Recurrence 2026-08-03:** The first GREEN wording for oversized review scope and critique context merging pushed `goat-review` and `goat-critique`
   from 2495/2494 words to 2592/2531; budget-neutral rewrites finished at 2498/2495. `workflow/skills/goat-review/SKILL.md` (search: `never guess
   commit windows`), `workflow/skills/goat-critique/SKILL.md` (search: `never replace baseline context`),
-  `test/contract/skill-hardening-review-1.test.ts` (search: `stops oversized inferred branch scopes before review begins`).
+  `test/contract/skill-hardening-review-1.test.ts` (search: `announces chunks and proceeds automatically within an oversized selected scope`).
 - **Recurrence 2026-08-09:** A new roadmap passed `plans check --strict` after six mid-proof estimates were fixed, while 24 `Read first` anchors still
   named stale paths or paraphrases; each validator proves only its named contract, so paths and semantic anchors need their own exact check.
   `src/cli/plans-check.ts` (search: `mid-proof item(s) missing an (est: ...) entry`), `test/unit/plans-check-lifecycle.test.ts` (search: `strict mode
@@ -55,15 +62,17 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 - **Recurrence 2026-08-23:** Compressing the evidence matrix to restore its word budget changed a phrase cited by the new proof-boundary lesson;
   `stats --check` rejected the stale reference, retargeted to the live anchor. `.goat-flow/learning-loop/lessons/verification-gate-runs.md` (search:
   `Mid-implementation proof gates split edit batches`).
-- **Recurrence 2026-08-23 (report schema):** The first full fast suite failed nine tests: one goat-qa contract still pinned the old gate sentence, and
-  the shared dashboard capture fixture omitted the newly required `refuted_candidates` field. Updating the doctrine assertion and the one
+- **Recurrence 2026-08-23 (report schema):** The first full fast suite failed nine tests, one of them a goat-qa contract that still pinned the old gate sentence.
+- **Recurrence 2026-08-23 (capture fixture):** In the same suite, the shared dashboard capture fixture omitted the newly required `refuted_candidates` field. Updating the doctrine assertion and the one
   current-report fixture restored `# pass 2174`; legacy fixtures stay field-optional. `test/contract/skill-hardening-skills-1.test.ts` (search:
   `requires goat-qa Standard-mode gap output`), `test/unit/quality-draft-capture.test.ts` (search: `function validReport`).
 - **Recurrence 2026-08-24:** Adding a heading to the INDEX unit fixture fixed the parser regression but changed the fixture's byte-derived token
-  estimate from 70 to 80, failing the adjacent expectation; the first lesson record then cited the guessed field `tokenEstimate` until a source read
+  estimate from 70 to 80, failing the adjacent expectation.
+- **Recurrence 2026-08-24 (guessed field):** The first lesson record then cited the guessed field `tokenEstimate` until a source read
   gave the real name. `test/unit/learning-loop-index.test.ts` (search: `approxTokenEstimate`).
 - **Recurrence 2026-08-24 (goat-plan):** A budget-neutral trim removed the adjacent Step 0 ordering contract's exact anchor; `Pick exactly one mode.
-  First match:` restored both goat-plan contract files at 2,149 words, and the first evidence search omitted the Markdown bold boundary until narrowed
+  First match:` restored both goat-plan contract files at 2,149 words.
+- **Recurrence 2026-08-24 (bold boundary):** The first evidence search omitted the Markdown bold boundary until it was narrowed
   to a raw-text substring. `workflow/skills/goat-plan/SKILL.md` (search: `Pick exactly one mode.`), `test/contract/skill-hardening-plan-1.test.ts`
   (search: `missing mode selection`).
 - **Recurrence 2026-08-29:** Changing the code-comment playbook's tag doctrine failed one adjacent contract that required the superseded sentence; the
@@ -95,10 +104,16 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 
 - **Recurrence 2026-09-26:** Documenting the recovery guard changed the architecture claim path and the manifest's claim recovery wording. The full fast suite failed its local-data contract, which pins both phrases. Restoring the claim contract and adding guard detail beside it passed the focused contract. `test/contract/local-data-contract.test.ts` (search: `registers path-write claims as transient fail-closed coordination`), `.goat-flow/architecture.md` (search: `Local coordination state`), `workflow/manifest.json` (search: `exclusive path-write coordination`).
 
-**Recurrence 2026-10-01:** A new Gruff test guessed the result label as `clean` instead of the observed `pass`, and native launch fixtures put `call` and `start` outside the explicit cmd body. The first assertions failed before proving the intended regressions. Read the result vocabulary and interpreter boundary before extending a fixture. For native WSL-to-cmd probes, inspect the transported bytes: argv quoting inserted backslashes into a quoted echo control, while stdin preserved the intended command and established the literal-caret result. A quality-diff wording change also left a row-integrity assertion matching the old prefix; preserve its control-character invariant while updating the displayed text. Owners: `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `cmd caret-obfuscated publication`), and `test/unit/quality-diff-delta-tag.test.ts` (search: `keeps line-feed and carriage-return summaries on their own rows`).
+**Recurrence 2026-10-01:** A new Gruff test guessed the result label as `clean` instead of the observed `pass`, and native launch fixtures put `call` and `start` outside the explicit cmd body. The first assertions failed before proving the intended regressions. Read the result vocabulary and interpreter boundary before extending a fixture. For native WSL-to-cmd probes, inspect the transported bytes: argv quoting inserted backslashes into a quoted echo control, while stdin preserved the intended command and established the literal-caret result. A quality-diff wording change also left a row-integrity assertion matching the old prefix; preserve its control-character invariant while updating the displayed text. Owners: `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`), `workflow/hooks/deny-dangerous/corpus.json` (search: `cmd caret-obfuscated publication`), and `test/unit/quality-diff-delta-tag.test.ts` (search: `keeps line-feed and carriage-return summaries on their own rows`).
 
 **Recurrence 2026-10-01:** Three text assertions failed against the CLI's default JSON output. Read format defaults; explicit `--format text` restored the suite. `test/integration/quality-history-diff.test.ts` (search: `retains workspace conclusions`).
 
 **Recurrence 2026-10-11:** Removing the runner's performance mode also rewrote the adjacent concurrency ternary; the first fast suite failed one source-regex pin that the grep for the removed mode's names could not find. Restoring the pinned line fixed it: search each adjacent edited line for its exact text. `scripts/run-tests.mjs` (search: `testConcurrencyForMode`), `test/integration/preflight-progress.test.ts` (search: `keeps fast concurrency bounded`).
 
 - **Recurrence 2026-10-18:** Moving quality version/rubric cases from CLI processes to the shared parser modes renamed a test title still cited by a lesson. All 151 focused tests passed, but preflight reported a stale reference. Restore the stable test title when changing execution level, or migrate its durable consumers in the same packet; assertion equivalence alone does not preserve retrieval. Evidence: `test/unit/quality-subcommands.test.ts` (search: `parses ${name} as legacy and rejects it under current schema rules`) and `.goat-flow/learning-loop/lessons/audit-contracts.md` (search: `Recurrence 2026-09-30`).
+
+- **Recurrence 2026-11-28:** Adding the existing-test run to goat-qa's Phase 2 gate sentence failed the same goat-qa contract as the 2026-08-23 recurrence. The RED run could not show it, because the old sentence was still present then. Only searching the tests for the exact old sentence before drafting would have caught it. The fix loosened the pattern to the invariant (gap analysis, Refuted Candidates and Verification Integrity after the disproval pass), so the new wording is not pinned twice. `test/contract/skill-hardening-skills-1.test.ts` (search: `requires goat-qa Standard-mode gap output`).
+
+- **Recurrence 2026-11-28 (manifest list):** The next goat-qa change searched the tests for every sentence it rewrote, but not for the manifest array it extended. A contract that compares goat-qa's whole reference list for exact equality failed only after the guidance landed. Pins include data shapes: search the tests for the exact list or key being changed, not only the prose. `test/contract/skill-hardening-skills-1.test.ts` (search: `loads goat-qa output templates progressively from canonical references`).
+
+- **Recurrence 2026-11-28 (review chunking):** Capitalizing `never guess commit windows` failed a case-sensitive contract. Renaming `stops oversized inferred branch scopes before review begins` also left two lessons with stale citations. Preserve exact phrases when the rule stays the same and update citations when a test changes behavior. `test/contract/skill-hardening-review-1.test.ts` (search: `announces chunks and proceeds automatically within an oversized selected scope`).

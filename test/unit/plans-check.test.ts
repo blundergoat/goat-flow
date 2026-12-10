@@ -475,37 +475,38 @@ describe("plans check: dependency validity", () => {
 });
 
 describe("plans check: effort arithmetic and plan shapes", () => {
-  /** Writes two in-progress milestones at cap one and pins the full strict report, which omitted and explicit cap-one policy must print alike. */
-  it("reports the same cap-one transcript with omitted and explicit policy", () => {
-    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-golden-"));
-    const expected = {
-      stdout:
-        'M18-go.md: ~2 min (1 product / 1 proof / 0 other)\nM19-php.md: ~2 min (1 product / 1 proof / 0 other)\nM20-join.md: ~2 min (1 product / 1 proof / 0 other)\nwaiting: M20 | needs M18 (in-progress), M19 (in-progress); cap 1 full: M18 (in-progress), M19 (in-progress)\nplan: 6 min estimated - mix 50% product / 50% proof / 0% other (rough guide ~70/20/10)\nadvisory: plan mix drifts more than 15 percentage points from the rough ~70/20/10 guide - check for duplicated proof or missing verification; keep and explain the mix when task risk warrants it\ncalibration: uncalibrated - 0 of 3 eligible measured samples\nband coverage: 0 of 0 inside (n/a) - 0 below, 0 above; median width n/a\nplan total: unavailable over 0 measured\nwork-unit calibration: uncalibrated - 0 of 3 eligible measured samples with countable bases\nforecast rule: historical p10/p90; nominal span 80 percentage points is not a future coverage promise\nrule coverage: scored 0 of 0 eligible work-unit samples; no score (n/a); skipped 0 insufficient history, 0 missing completion time\nwarning: M18-go.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M18-go.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nerror: plan: multiple active milestones: M18, M19\n',
-      stderr: "",
-      status: 1,
-    };
-    try {
-      // Lanes only matter above cap one, so adding `Lane:` lines must leave this cap-one report unchanged.
-      for (const withLane of [false, true]) {
-        const plan = writeCheckPlan(root, {
-          "M18-go.md":
-            canonicalMilestoneBody({
-              title: "M18: Go work",
-              status: "in-progress",
-            }) + (withLane ? "\nLane: go\n" : ""),
-          "M19-php.md":
-            canonicalMilestoneBody({
-              title: "M19: PHP work",
-              status: "in-progress",
-            }) + (withLane ? "\nLane: php\n" : ""),
-          // The not-started join keeps this transcript about the cap rather than the plan's separate endings.
-          "M20-join.md": canonicalMilestoneBody({
-            title: "M20: Join work",
-            dependsOn: "M18, M19",
-          }),
-        });
-        // Omitting `--max-active` must print exactly what `--max-active 1` prints.
-        for (const flags of [[], ["--max-active", "1"]]) {
+  // Lanes only matter above cap one, and omitting `--max-active` must print exactly what `--max-active 1` prints.
+  // So every combination below must reproduce this one strict report.
+  const capOneTranscript = {
+    stdout:
+      'M18-go.md: ~2 min (1 product / 1 proof / 0 other)\nM19-php.md: ~2 min (1 product / 1 proof / 0 other)\nM20-join.md: ~2 min (1 product / 1 proof / 0 other)\nwaiting: M20 | needs M18 (in-progress), M19 (in-progress); cap 1 full: M18 (in-progress), M19 (in-progress)\nplan: 6 min estimated - mix 50% product / 50% proof / 0% other (rough guide ~70/20/10)\nadvisory: plan mix drifts more than 15 percentage points from the rough ~70/20/10 guide - check for duplicated proof or missing verification; keep and explain the mix when task risk warrants it\ncalibration: uncalibrated - 0 of 3 eligible measured samples\nband coverage: 0 of 0 inside (n/a) - 0 below, 0 above; median width n/a\nplan total: unavailable over 0 measured\nwork-unit calibration: uncalibrated - 0 of 3 eligible measured samples with countable bases\nforecast rule: historical p10/p90; nominal span 80 percentage points is not a future coverage promise\nrule coverage: scored 0 of 0 eligible work-unit samples; no score (n/a); skipped 0 insufficient history, 0 missing completion time\nadvised rates: 0.50-2.50-6.00 min/unit - default; no owning project\nwarning: M18-go.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M18-go.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nerror: plan: multiple active milestones: M18, M19\n',
+    stderr: "",
+    status: 1,
+  };
+  // One test per lane and policy combination, so a failure names the combination.
+  for (const withLane of [false, true]) {
+    // An omitted policy and an explicit `--max-active 1` must print the same report.
+    for (const flags of [[], ["--max-active", "1"]]) {
+      // It writes two in-progress milestones and a not-started join, so the report is about the cap rather than the plan's endings.
+      it(`reports the same cap-one transcript ${withLane ? "with" : "without"} lanes and ${flags.length > 0 ? "explicit" : "omitted"} policy`, () => {
+        const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-golden-"));
+        try {
+          const plan = writeCheckPlan(root, {
+            "M18-go.md":
+              canonicalMilestoneBody({
+                title: "M18: Go work",
+                status: "in-progress",
+              }) + (withLane ? "\nLane: go\n" : ""),
+            "M19-php.md":
+              canonicalMilestoneBody({
+                title: "M19: PHP work",
+                status: "in-progress",
+              }) + (withLane ? "\nLane: php\n" : ""),
+            "M20-join.md": canonicalMilestoneBody({
+              title: "M20: Join work",
+              dependsOn: "M18, M19",
+            }),
+          });
           const actual = runPlansCheck(plan, "--strict", ...flags);
           assert.deepEqual(
             {
@@ -513,15 +514,14 @@ describe("plans check: effort arithmetic and plan shapes", () => {
               stderr: actual.stderr,
               status: actual.status,
             },
-            expected,
-            `lane=${withLane} flags=${flags.join(" ")}`,
+            capOneTranscript,
           );
+        } finally {
+          rmSync(root, { recursive: true, force: true });
         }
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+      });
     }
-  });
+  }
   const timingEvidenceFailureCases = [
     {
       name: "an open segment on an inactive milestone",

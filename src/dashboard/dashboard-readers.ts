@@ -83,6 +83,7 @@ function isRecord(candidate: unknown): candidate is JsonRecord {
 }
 
 // Read a required object record; throws when a top-level API payload is malformed.
+// @throws {Error} when the payload is not an object
 function readRecord(rawPayload: unknown, context: string): JsonRecord {
   // Missing or malformed top-level data cannot become a believable dashboard result; its loader must handle the error.
   if (!isRecord(rawPayload)) {
@@ -407,6 +408,7 @@ function readStringRecord(rawValue: unknown): Record<string, string> {
 }
 
 // Read one audit scope; throws when required scope status is missing or invalid.
+// @throws {Error} when the scope is not an object, or its status is missing or invalid
 function readAuditScope(rawScope: unknown, context: string): AuditScope {
   const payload = readRecord(rawScope, context);
   const status = readAuditStatus(payload.status);
@@ -753,6 +755,7 @@ function readTaskState(rawState: unknown): TaskState {
 }
 
 // Read the full dashboard report; throws when required audit status fields drift.
+// @throws {Error} when the report, its scopes or overall section, or a scope is not an object, or a status is missing or invalid
 function readDashboardReport(rawReport: unknown): DashboardClientReport {
   const payload = readRecord(rawReport, "Audit response");
   const status = readAuditStatus(payload.status);

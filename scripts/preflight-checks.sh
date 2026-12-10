@@ -1354,11 +1354,15 @@ const files = [
   ] },
   { cap: 3000, paths: [
     ...[
+      "ai-image-creation.md",
+      "answering-review-comments.md",
       "browser-use.md",
       "changelog.md",
       "code-comments.md",
+      "github-bug-issues.md",
       "gruff-code-quality.md",
       "hook-policy-testing.md",
+      "manual-test-gif.md",
       "naming-and-placement.md",
       "observability.md",
       "page-capture.md",
@@ -2067,11 +2071,48 @@ fi
 return 0
 }
 
+# Compare only direct server entries. A wildcard row can document several route modules.
+# shellcheck disable=SC2329 # -- Invoked by check_drift in the generated worker.
+check_server_code_map() {
+    local rows row listed actual
+    if ! rows=$(awk '
+        /^## / { cli = ($2 == "src/cli/") }
+        cli && /^(├──|└──) server\/[[:space:]]/ { server = 1; next }
+        server && /^(│   |    )(├──|└──) / {
+            sub(/^(│   |    )(├──|└──) /, "")
+            sub(/[[:space:]]+=[[:space:]].*$/, "")
+            print
+            next
+        }
+        server { exit }
+    ' .goat-flow/code-map.md) || [[ -z "$rows" ]]; then
+        fail "code-map.md has no readable src/cli/server/ inventory"
+        return
+    fi
+
+    # Expand each wildcard against the server directory. Literal rows stay in the list so a removed file remains visible.
+    listed=$(while IFS= read -r row; do
+        case "$row" in
+            *'*'*) find src/cli/server -maxdepth 1 -type f -name "$row" -printf '%f\n' ;;
+            *) printf '%s\n' "$row" ;;
+        esac
+    done <<< "$rows" | sort -u)
+    actual=$(find src/cli/server -maxdepth 1 -type f -name '*.ts' -printf '%f\n' | sort -u)
+
+    if [[ "$listed" == "$actual" ]]; then
+        pass "code-map.md src/cli/server/ inventory matches filesystem"
+    else
+        fail "code-map.md src/cli/server/ inventory drifts from filesystem"
+        comm -23 <(printf '%s' "$actual") <(printf '%s' "$listed") | sed 's|^|Missing code-map row: src/cli/server/|' | details_pipe
+        comm -13 <(printf '%s' "$actual") <(printf '%s' "$listed") | sed 's|^|Code-map row has no file: src/cli/server/|' | details_pipe
+    fi
+}
+
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_drift() {
 # ── Doc/Code Drift ───────────────────────────────────────────────────
+section "Doc/Code Drift"
 if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
-    section "Doc/Code Drift"
 
     # B.8a: Architecture count validation Pipe through grep to strip any stray node diagnostics down to a bare number.
     build_count=$(node --input-type=module -e "const s=await import('./dist/cli/audit/check-goat-flow.js');const a=await import('./dist/cli/audit/check-agent-setup.js');console.log(s.SETUP_CHECKS.length+a.AGENT_CHECKS.length)" 2>/dev/null | grep -oE '^[0-9]+$' | tail -1 || echo "")
@@ -2183,6 +2224,9 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
         done
     fi
 fi
+
+# B.8f: Server rows and top-level TypeScript files must cover each other.
+check_server_code_map
 
 # Check template-refs.ts doesn't reference missing workflow docs
 if [[ -f src/cli/prompt/template-refs.ts ]]; then
@@ -2306,6 +2350,33 @@ if [[ -f workflow/skills/playbooks/README.md ]] && [[ -f .goat-flow/skill-docs/p
     fi
 else
     skip "skill-docs playbooks README.md sync (one or both files missing)"
+fi
+# A built-in playbook needs both the source and the installed copy.
+if cmp -s workflow/skills/playbooks/ai-image-creation.md .goat-flow/skill-docs/playbooks/ai-image-creation.md; then
+    pass "ai-image-creation.md: template and installed copy match"
+else
+    fail "ai-image-creation.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/github-bug-issues.md .goat-flow/skill-docs/playbooks/github-bug-issues.md; then
+    pass "github-bug-issues.md: template and installed copy match"
+else
+    fail "github-bug-issues.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/answering-review-comments.md .goat-flow/skill-docs/playbooks/answering-review-comments.md; then
+    pass "answering-review-comments.md: template and installed copy match"
+else
+    fail "answering-review-comments.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/manual-test-gif.md .goat-flow/skill-docs/playbooks/manual-test-gif.md; then
+    pass "manual-test-gif.md: template and installed copy match"
+else
+    fail "manual-test-gif.md: template and installed copy differ or a copy is missing"
+fi
+# The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
+if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then
+    pass "manual-test-gif-capture.py: template and installed copy match"
+else
+    fail "manual-test-gif-capture.py: template and installed copy differ or a copy is missing"
 fi
 # Matching canonical and installed bytes keep the agent's reference guidance consistent.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then

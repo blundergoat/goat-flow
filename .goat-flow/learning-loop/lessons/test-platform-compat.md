@@ -1,13 +1,13 @@
 ---
 category: test-platform-compat
-last_reviewed: 2026-11-03
+last_reviewed: 2026-12-07
 ---
 
 **Scope:** Platform and runtime differences that break tests - CI Node versions older than local, Windows path/URL shapes and symlink privileges, filesystem-clock skew, and npm scripts that assume a POSIX shell. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md); shell and process behaviour under a test is [test-shell-environment.md](test-shell-environment.md).
 
 ## Lesson: Test runners need CI-runtime reproduction when local Node is newer
 
-**Status:** active | **Created:** 2026-06-07 | **Incident count:** 9 | **Latest occurrence:** 2026-10-23
+**Status:** active | **Created:** 2026-06-07 | **Incident count:** 14 | **Latest occurrence:** 2026-12-07
 **Severity:** INTEGRATION
 
 **Prevention:** When changing test infrastructure or platform-sensitive runtime code, reproduce the package's minimum supported Node path or the exact CI runner before treating local output as release evidence. Prefer CLI-shaped `node --import tsx --test ...` execution when CI already proves that form, and keep `scripts/run-tests.mjs` aligned with the `engines.node` floor. For shell-wrapped binaries, put the alternate Node on `PATH`; do not pass the wrapper to Node. Timing overrides must define zero explicitly and include a future-timestamp fixture instead of assuming the filesystem clock never leads `Date.now()`. A Windows path comparison that decides ownership or containment must handle aliases by proven filesystem identity, not case and separators alone. Evidence anchors: `scripts/run-tests.mjs` (search: `--import`), `test/unit/quality-draft-capture.test.ts` (search: `disables the mtime gate when the stability window is zero`), and `test/unit/hook-registrar-surfaces.test.ts` (search: `uses directory identity when Windows aliases have different spellings`).
@@ -15,6 +15,16 @@ last_reviewed: 2026-11-03
 **What happened:** PR #48 local verification ran on Node 22 and passed the programmatic `node:test` runner path. GitHub Actions ran Node 20.20.2 and failed every `.ts` test with `TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".ts"` because the programmatic runner's `execArgv: ["--import", "tsx"]` path did not behave like the CLI preload path on the supported minimum Node version.
 
 **Incident ledger:**
+
+- **Recurrence 2026-12-07:** The complete native preflight proved a timed-out evaluator and its child had stopped, then the test fixture's immediate recursive cleanup raised Windows `EPERM`; the same case passed alone. Keep the process-tree assertions unchanged and give only the Windows temporary-directory removal a bounded retry window, while all persistent and non-Windows cleanup errors still fail the test. Evidence: `test/unit/hook-launch.test.ts` (search: `maxRetries`).
+
+- **Recurrence 2026-12-07:** The configured-audit transport fixture repeated both native Windows Unicode-path failures: direct recursive `cpSync()` left the managed hook root incomplete, and its generated missing-evaluator scenario used single-file `rmSync()`. Stage the hook tree under the ASCII parent before renaming it into place, and use `unlinkSync()` for the executed evaluator. Evidence: `test/integration/hook-native-audit-configured.test.ts` (search: `stagedHooks`).
+
+- **Recurrence 2026-12-07:** Under the native Windows `--import tsx` test runner, `cpSync()` returned success but copied zero entries when its recursive destination was beneath a path containing the goat emoji. Copy the hook tree to an ASCII sibling first, then rename that complete directory into the Unicode fixture path; retain the Unicode path because it is part of the transport contract. The embedded missing-dispatcher transition also uses `unlinkSync()` so it exercises absence rather than the single-file `rmSync()` defect. Evidence: `test/integration/hook-native-audit-discovery.test.ts` (search: `stagedHooks`).
+
+- **Recurrence 2026-12-07:** A native Windows audit fixture executed an `.mjs` file beneath a path containing the goat emoji, then `rmSync()` returned without removing that one file. The intended unavailable-dispatcher assertion therefore exercised the still-installed dispatcher and received `null`. Use `unlinkSync()` for this single-file transition; the same measured fixture removed the file immediately and reached the unavailable branch. Because the operation runs in a generated child runner, its embedded import list must own `unlinkSync`; changing only the outer test import produced a measured `ReferenceError`. Evidence: `test/integration/hook-native-audit-mechanism.test.ts` (search: `unlinkSync(dispatcher)`).
+
+- **Recurrence 2026-12-07:** Native Windows fast tests rejected Gruff's valid PowerShell retry command because three assertions required the POSIX-only sequence `gruff-ts hook`. The runtime deliberately emits the resolved executable as `& '<path>\gruff-ts' hook`; verify the executable and literal argument suffix without assuming one shell's quoting. Evidence: `src/hooks/gruff/analyzer.mts` (search: `Format the selected executable and literal arguments for a retry`) and `test/integration/gruff-code-quality-failures.test.ts` (search: `limits analyzer stderr to three lines`).
 
 - **Recurrence 2026-10-23 (native controller):** The manual Windows matrix rejected configured scan roots while Linux passed. The native port compared path strings even though the CLI already recognized aliases by directory identity. A controlled alias fixture reproduced that rejection and verified acceptance only for matching directory IDs; other directories, files, missing paths and zero IDs remain rejected. Carry the identity contract into runtime ports and rerun the actual Windows job before claiming host coverage. Evidence: `src/hooks/post-turn/controller.mts` (search: `samePhysicalDirectory`); `test/integration/post-turn-safety-controller.test.ts` (search: `uses directory identity when an alias`).
 
@@ -40,7 +50,7 @@ last_reviewed: 2026-11-03
 
 **Status:** active | **Created:** 2026-05-11 | **Evidence:** ACTUAL_MEASURED
 **Trigger phase:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-10-23
+**Incident count:** 4 | **Latest occurrence:** 2026-12-07
 
 **Prevention:**
 1. Any caller that spawns Node with `--import`, `--loader`, or `--experimental-loader` and passes an absolute path must convert it via `pathToFileURL` first.
@@ -60,7 +70,11 @@ const TSX_LOADER_URL = pathToFileURL(
 spawnSync(process.execPath, ["--import", TSX_LOADER_URL, CLI_PATH, ...args], ...);
 ```
 
-**Recurrence 2026-10-23:** Native Windows Node 20.12.0 rejected the npm analyzer loader with protocol `c:` during M16 proof. `src/hooks/gruff/analyzer.mts` (search: `packagedGruffCommand`) passed an absolute `tsx` filename to `--import`; the existing case in `test/integration/gruff-code-quality-quiet-feedback.test.ts` (search: `launches the installed Gruff npm package through Node without its shell wrapper`) exposed the failure. Convert the loader with `pathToFileURL(loader).href` and repeat the native package launch.
+**Recurrence 2026-10-23:** Native Windows Node 20.12.0 rejected the npm analyzer loader with protocol `c:` during a Windows proof run. `src/hooks/gruff/analyzer.mts` (search: `packagedGruffCommand`) passed an absolute `tsx` filename to `--import`; the existing case in `test/integration/gruff-code-quality-quiet-feedback.test.ts` (search: `launches the installed Gruff npm package through Node without its shell wrapper`) exposed the failure. Convert the loader with `pathToFileURL(loader).href` and repeat the native package launch.
+
+**Recurrence 2026-12-01:** On Windows the Gruff warning ratchet ran gruff-ts 0.6.0's `bin/gruff-ts` sh shim through Git Bash, and the shim passes tsx's absolute path to `--import`, so every run exited 2 with `ERR_UNSUPPORTED_ESM_URL_SCHEME` (protocol `c:`). The ratchet passed no loader itself; the dependency's wrapper carried the defect. Start the package CLI through Node with a file-URL loader instead of running its shell wrapper. Evidence: `scripts/check-gruff-warning-ratchet.mjs` (search: `pass tsx as a file URL`) and `test/integration/gruff-warning-ratchet.test.ts` (search: `launches the installed analyzer through the production ratchet`).
+
+**Recurrence 2026-12-07:** On Windows, the Gruff playbook's availability check found `node_modules/.bin/gruff-ts`, the same sh shim, and its `--version` call failed with `ERR_UNSUPPORTED_ESM_URL_SCHEME`. Gruff was installed: launching the package CLI through Node with tsx as a file URL, as the ratchet does, ran the before-and-after comparison cleanly. A failed shim call on Windows is this loader defect, not a missing tool. Evidence: `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `"node_modules/.bin/$target"`) and `scripts/check-gruff-warning-ratchet.mjs` (search: `pass tsx as a file URL`).
 
 ---
 
@@ -117,7 +131,7 @@ Incident ledger: distinguish a missing fixture capability from a product failure
 
 **Root cause:** A child process can start successfully while still receiving paths in the wrong dialect. Git for Windows supplied a POSIX-oriented tar, but the native Node parent passed a Windows drive path to tar's `-f` argument.
 
-**Recurrence 2026-10-25:** M19's native Windows Node 20.12.0 package canary passed five cases, then the pinned 1.18.0 upgrade failed before extraction: GNU tar 1.35 parsed the absolute archive drive letter as a remote host and returned 128. The same archive listed successfully with a relative filename and explicit working directory on Node 20.12.0 and 24.21.0. Windows bsdtar 3.8.9 accepted both forms, so a probe must match the suite-selected archive tool. Evidence: test/integration/packaged-hook-install.test.ts (search: "upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files").
+**Recurrence 2026-10-25:** A native Windows Node 20.12.0 package canary passed five cases, then the pinned 1.18.0 upgrade failed before extraction: GNU tar 1.35 parsed the absolute archive drive letter as a remote host and returned 128. The same archive listed successfully with a relative filename and explicit working directory on Node 20.12.0 and 24.21.0. Windows bsdtar 3.8.9 accepted both forms, so a probe must match the suite-selected archive tool. Evidence: test/integration/packaged-hook-install.test.ts (search: "upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files").
 
 ---
 

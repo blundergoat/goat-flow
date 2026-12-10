@@ -1,12 +1,14 @@
 # ADR-067: Narrow the cold-start forecast range to 1.0-2.5-6 minutes per work unit
 
-**Status:** Accepted
+**Status:** Superseded by ADR-072
 **Date:** 2026-09-20
 **Updated:** 2026-10-11 - the comparison table verdicts now match the 1.0 low rate adopted on 2026-09-20, and the retired Implemented status became Accepted.
 
+[ADR-072](ADR-072-advise-rates-from-project-history.md) sets the current project pool, fallback and whole-minute advice for newly issued forecasts.
+
 ## Context
 
-A plan with fewer than three measured milestones has no history of its own, so it forecasts from a fixed default: counted work units multiplied by a low, likely and high rate in minutes per unit (`src/cli/plans-check-summary.ts`, search: `function selectedPlanForecastBasis`). The goat-plan skill tells authors to use the same three numbers until the plan has three eligible bases (`workflow/skills/goat-plan/SKILL.md`, search: `until three eligible bases`). The default shipped as 0.5-2.5-10, a twenty-fold range.
+A plan with fewer than three measured milestones had no history of its own, so it forecast from a fixed default: counted work units multiplied by a low, likely and high rate in minutes per unit (at Git revision 64389d44, function selectedPlanForecastBasis in src/cli/plans-check-summary.ts). The goat-plan skill told authors to use the same three numbers until the plan had three eligible bases (at Git revision 64389d44, the "until three eligible bases" sentence in workflow/skills/goat-plan/SKILL.md). The default shipped as 0.5-2.5-10, a twenty-fold range.
 
 On 2026-09-19 the maintainer relayed what users report: the effort estimate is good, and the range is too wide to plan around.
 
@@ -34,7 +36,7 @@ The cold-start forecast default becomes 1.0-2.5-6 minutes per work unit. This am
 2. The likely rate stays at 2.5. The pooled median is 2.41 and 72 of 133 samples finish under 2.5, which matches what users report about the estimate.
 3. The low rate is 1.0. This is a maintainer-selected default, not a floor on measured historical rates or evidence that the low is feasible for every milestone. The original decision kept 0.5 to avoid the additional below-range outcomes; this amendment reverses that choice.
 4. Saved forecasts are never migrated. Milestones issued at 0.5-2.5-10 or 0.5-2.5-6 keep their numbers and still validate, because the checker compares no saved basis with the current default.
-5. Every statement of the default moves together: the source constant (`src/cli/plans-check-summary.ts`, search: `function selectedPlanForecastBasis`), the skill sentence above, its reference (`workflow/skills/goat-plan/references/milestone-examples.md`, search: `Below three matching measured bases`), the installed skill copies, `docs/cli.md` (search: `cold-start prior. At three or more`) and `docs/skills.md` (search: `cold prior; otherwise use the rates`).
+5. Every statement of the default moves together. At Git revision 64389d44 those statements were the source constant (function selectedPlanForecastBasis in src/cli/plans-check-summary.ts), the skill sentence above, its reference (the "Below three matching measured bases" text in workflow/skills/goat-plan/references/milestone-examples.md), the installed skill copies, docs/cli.md ("cold-start prior. At three or more") and docs/skills.md ("cold prior; otherwise use the rates"). The source constant was removed with contextual forecasting; ADR-072 subsequently replaced the authoring default.
 6. A later change to these rates pools every plan's measured samples first. One plan's history does not set a shipped default.
 
 ## Failure Mode Comparison
@@ -57,9 +59,11 @@ The amendment accepts `1.0-2.5-6` for a narrower optimistic bound. Keeping 0.5 w
 
 - New plans, and plans with fewer than three measured milestones, use the higher optimistic bound. Historical inclusion falls from 113 of 133 (85%) for 0.5-2.5-6 to 96 of 133 (72%) for 1.0-2.5-6; the likely and upper bounds do not change. The original high-rate reduction had narrowed the median range from 95 to 55 minutes and increased above-range outcomes from 3 to 15.
 - Plans with three or more measured milestones are unaffected. They already use their own measured rates (`src/cli/plans-check-summary.ts`, search: `MINIMUM_CALIBRATION_SAMPLES`).
-- Two tests derive numbers from the default and moved with it: `test/unit/plans-forecast-model.test.ts` (search: `pool cold-prior; 0 samples`) and `test/contract/skill-hardening-plan-1.test.ts` (search: `cold-start prior is missing`). They check CLI arithmetic, unchanged saved files, and the skill/reference defaults in every installed harness. Existing saved-text fixtures retain 0.5-2.5-10 and 0.5-2.5-6 to exercise backward compatibility; measured-history tests retain sub-minute low rates. These deterministic checks do not establish model compliance or predictive accuracy.
+- Two tests derived numbers from the default and moved with it: test/unit/plans-forecast-model.test.ts (at Git revision 64389d44, the "pool cold-prior; 0 samples" case; the file was removed with contextual forecasting) and `test/contract/skill-hardening-plan-1.test.ts` (search: `cold-start prior is missing`). At that revision they checked CLI arithmetic, unchanged saved files, and the skill/reference defaults in every installed harness; saved-text fixtures retained 0.5-2.5-10 and 0.5-2.5-6 to exercise backward compatibility, and measured-history tests retained sub-minute low rates. These deterministic checks do not establish model compliance or predictive accuracy.
 - The plan's first requirement, fewer typical-duration errors and narrower ranges without lost coverage on agreed evaluation cases, was never tested. This change trades coverage for width and says so.
 
 ## Reversibility
 
 Two-way. The default is one constant and the text that states it, and no saved forecast depends on it. The amendment proceeds with the observed 72% inclusion, below the original 80% revisit threshold, as an explicit maintainer choice rather than an accuracy claim. Revisit on new pooled evidence or reports that the range is too narrow. To repeat the pooling, run `plans check` on every plan folder and collect its `work-unit sample:` lines; compare raw seconds with the bounds derived from each sample's counted units, not rounded displayed rates.
+
+**Retirement note:** The CLI cold-start fallback was removed with the contextual model. ADR-072 restored a CLI fallback using the project pool. The historical fallback is available with `git show 64389d44:src/cli/plans-check-summary.ts` under `selectedPlanForecastBasis`.

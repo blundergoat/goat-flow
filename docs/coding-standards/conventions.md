@@ -57,7 +57,7 @@ Run these checks from a goat-flow framework checkout. Installed target projects 
 
 ```bash
 npm run build          # tsc -> dist/
-npm run test           # runs test:fast (node --test; excludes slow/dashboard/perf suites)
+npm test               # runs the fast suite (node:test)
 npm run typecheck      # tsc --noEmit
 npm run audit          # node dist/cli/cli.js audit .
 
@@ -72,6 +72,8 @@ node --import tsx src/cli/cli.ts install . --agent claude       # Copy/update sy
 node --import tsx src/cli/cli.ts setup --agent claude           # Generate setup prompt
 node --import tsx src/cli/cli.ts quality . --agent claude       # Generate quality-assessment prompt
 ```
+
+See [Testing and verification](testing.md) for focused runs, suite selection, and verification evidence.
 
 ## Conventions
 

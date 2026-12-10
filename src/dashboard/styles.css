@@ -5609,6 +5609,10 @@ body {
   border-style: dashed;
   color: var(--text-disabled);
 }
+.gf-hook-status-earlier {
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+}
 .gf-hook-unsupported {
   display: grid;
   gap: 6px;
@@ -5722,6 +5726,10 @@ body {
 }
 .gf-hooks-swatch.is-available {
   border: 1px dashed var(--border-default);
+  background: transparent;
+}
+.gf-hooks-swatch.is-earlier {
+  border: 1px solid var(--border-default);
   background: transparent;
 }
 .gf-hooks-swatch.is-drift {

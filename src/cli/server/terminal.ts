@@ -38,7 +38,6 @@ import {
 export {
   buildTerminalSpawnSpec,
   chunkTerminalInput,
-  INITIAL_PROMPT_CHUNK_SIZE,
   pickWindowsRunnerPath,
 } from "./terminal-spawn.js";
 
@@ -103,7 +102,7 @@ export interface TerminalTraceEvent {
 }
 
 /** Observer hook for terminal input traces; sink failures are isolated from session writes. */
-export type TerminalTraceSink = (event: TerminalTraceEvent) => void;
+type TerminalTraceSink = (event: TerminalTraceEvent) => void;
 
 /**
  * Confirm the quality report owner a launch named is a project the user actually launched into.
@@ -115,6 +114,7 @@ export type TerminalTraceSink = (event: TerminalTraceEvent) => void;
  * @param validatedCwd - already-validated PTY working directory
  * @param validatedTarget - already-validated target project the agent was pointed at
  * @returns the accepted owner path, or null when the launch named none; throws when the named owner is neither of the two
+ * @throws {Error} when the named report owner is not a project this launch opened
  */
 function resolveQualityReportOwner(
   requestedOwnerPath: string | undefined,
@@ -283,14 +283,18 @@ class TerminalManager {
     const minutes = idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
     this.idleTimeoutMs = minutes === 0 ? null : minutes * 60 * 1000;
     this.traceSink = traceSink ?? null;
-    // Resolve all runner CLI paths at startup
+    // Runners are resolved once, so a CLI installed after the server starts stays unavailable until restart.
     for (const profile of getAgentProfiles()) {
       const path = resolveCLIPath(profile.terminalBinary);
       if (path) this.runnerPaths.set(profile.id, path);
     }
   }
 
-  /** Lazy-load node-pty on first use; throws a rebuild diagnostic when the native module is missing. */
+  /**
+   * Lazy-load node-pty on first use; throws a rebuild diagnostic when the native module is missing.
+   *
+   * @throws {Error} when node-pty fails to load
+   */
   private async loadNodePty(): Promise<NodePtyModule> {
     if (this.nodePtyModule) return this.nodePtyModule;
     try {
@@ -309,6 +313,8 @@ class TerminalManager {
    * Reserve and create one runner terminal for the user's selected project.
    * The synchronous placeholder keeps double-clicks under the session cap, then becomes active or is released; it reports a failed launch to the
    * caller after releasing that reservation, so a crashed spawn never leaves a phantom session in the list.
+   *
+   * @throws {Error} when the session cap is reached; a failed launch is rethrown after its slot is released
    */
   async create(
     prompt: string,
@@ -381,6 +387,7 @@ class TerminalManager {
    * @param projectPath - requested working directory, validated here before spawn
    * @param options - optional explicit target path for the launched agent
    * @returns the create response describing the now-active session
+   * @throws {Error} when the runner's CLI is not found or the named report owner is not a project this launch opened
    */
   private async startReservedSession(
     session: TerminalSession,
@@ -495,6 +502,7 @@ class TerminalManager {
    * @param pty - the PTY just spawned, killed when the reservation is already gone
    * @returns nothing when the session is still live; it throws when the session was cancelled during startup, which
    *   stops an untracked runner outliving its session and frees the reserved slot rather than resurrecting it
+   * @throws {Error} when the session was cancelled during startup, after the spawned PTY is killed
    */
   private rejectCancelledStartup(session: TerminalSession, pty: IPty): void {
     // Still the live session for this id, so the launch may carry on.

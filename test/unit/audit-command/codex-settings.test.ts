@@ -3,6 +3,8 @@
  * TOML, deciding when a permission profile counts as secret-file coverage
  * (broad env/credentials denies, exact/subtree denies, active vs inactive
  * profiles), and failing agent-settings on codex_hooks or hooks-not-enabled.
+ *
+ * Also covers the plaintext credential-store denies that the Claude and Codex settings audits both require.
  */
 import {
   BUILD_CHECKS,
@@ -20,6 +22,7 @@ import {
   stubAgentFacts,
   stubFS,
 } from "./helpers.js";
+import { pinnedGoatFlowCommand } from "../../src.js";
 
 describe("plaintext credential-store coverage", () => {
   it("does not count Git credentials as Claude private-key coverage", () => {
@@ -384,7 +387,12 @@ describe("codex settings feature flags", () => {
 
     assertExists(result);
     assert.match(result.message, /Deprecated Codex feature flag/);
-    assert.match(result.howToFix ?? "", /goat-flow install \. --agent codex/);
+    assert.ok(
+      (result.howToFix ?? "").includes(
+        pinnedGoatFlowCommand("install . --agent codex"),
+      ),
+      result.howToFix,
+    );
   });
 });
 

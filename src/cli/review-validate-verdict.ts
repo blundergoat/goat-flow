@@ -266,6 +266,7 @@ function expectedShipVerdict(
  * @param integrity - the parsed Review Integrity block; absent fields are reported individually rather than failing the whole block
  * @param definitions - parsed active findings and optional refuter history; empty means the report defines no issue IDs
  * @param violations - shared violation list, appended in report order so a reader sees issues top-down; a violation makes the report fail
+ * @returns nothing; an understated or contradicted verdict is added to `violations`
  */
 export function validateShipVerdict(
   lines: string[],
@@ -473,19 +474,20 @@ export function validateDegradationFlags(
  *
  * @param integrity - declared flags and their explanation map; no flags requires an empty object
  * @param violations - errors to append for missing, extra, or incompatible explanations
+ * @returns nothing; the first failed explanation check is added to `violations`
  */
 export function validateDegradationEvidence(
   integrity: IntegrityResult,
   violations: ReviewValidationViolation[],
 ): void {
   const field = integrity.fields.get("Degradation evidence");
-  const value = readIntegrityJson(
+  const evidenceJson = readIntegrityJson(
     integrity.fields,
     "Degradation evidence",
     violations,
   );
   try {
-    const evidence = record(value, "Degradation evidence");
+    const evidence = record(evidenceJson, "Degradation evidence");
     const flags = [...integrity.flags].filter((flag) => flag !== "none");
     requireAuthority(
       Object.keys(evidence).length === flags.length &&

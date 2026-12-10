@@ -1,5 +1,5 @@
 /**
- * Replays configured Gruff and post-turn commands with fixed offline payloads for `goat-flow hooks verify`.
+ * Replays configured Gruff, post-turn and milestone-timing commands with fixed offline payloads for `goat-flow hooks verify`.
  *
  * Use when a user checks that the exact command in agent config returns a recognized result, without launching a provider model.
  * Shared report contracts remain in the deny-runtime evidence module, and hook output is never kept.
@@ -23,7 +23,10 @@ import {
   type AgentHookHandlerDescriptor,
 } from "./server/agent-hook-command.js";
 import type { AgentHookRegistrationIssue } from "./server/agent-hook-writer.js";
-import { readAllHookStates } from "./server/hook-registrar.js";
+import {
+  readAllHookStates,
+  type HookAgentState,
+} from "./server/hook-registrar.js";
 import { getHookSpec } from "./server/hooks-registry.js";
 import type { AgentId } from "./types.js";
 
@@ -50,6 +53,7 @@ export type HookRuntimeReasonCode =
   | "agent-hook-unsupported"
   | "hook-disabled"
   | "hook-not-installed"
+  | "installed-content-diverged"
   | "event-mismatch"
   | "matcher-mismatch"
   | "target-marked-untrusted"
@@ -136,7 +140,7 @@ export function managedHookReasonCode(
   installed: boolean,
   scriptPath: string | null,
 ): HookRuntimeReasonCode | null {
-  // Unsupported agents cannot receive this managed PreToolUse hook.
+  // Unsupported agents cannot receive this managed hook.
   if (!isSupported) return "agent-hook-unsupported";
   // A disabled hook is intentionally absent from the user's active policy.
   if (!isEnabled) return "hook-disabled";
@@ -145,11 +149,12 @@ export function managedHookReasonCode(
   return null;
 }
 
-/** Preserve exact configured registration drift when it prevents a replay. */
+/** Preserve exact configured registration drift, or a locally edited hook file, when it prevents a replay. */
 function configuredRegistrationReasonCode(
   isSupported: boolean,
   isEnabled: boolean,
   registrationIssue: AgentHookRegistrationIssue | null,
+  installationIssue: HookAgentState["installationIssue"],
 ): HookRuntimeReasonCode | null {
   // Provider support and user intent take precedence over stale registration detail.
   if (!isSupported || !isEnabled) return null;
@@ -159,6 +164,9 @@ function configuredRegistrationReasonCode(
   ) {
     return registrationIssue;
   }
+  // A registered hook whose file was edited is installed and may be running; Hooks names the same state, so the reason matches it.
+  if (installationIssue === "installed-content-diverged")
+    return installationIssue;
   return null;
 }
 
@@ -347,7 +355,7 @@ interface ManagedConfiguredHookState {
   reasonCode: HookRuntimeReasonCode | null;
 }
 
-/** Request for the post-turn or Gruff configured-command groups. */
+/** Request for the post-turn, Gruff or milestone-timing configured-command groups. */
 export interface ConfiguredHookRuntimeRequest {
   projectPath: string;
   agent: AgentId;
@@ -419,7 +427,7 @@ const GRUFF_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
 /** Map a configured scenario group to the registry hook whose exact command must run. */
 function hookIdForConfiguredScenario(
   scenarioGroup: Exclude<HookScenario, "deny-hook" | "git-mutations-hook">,
-): "post-turn-safety" | "gruff-code-quality" {
+): "post-turn-safety" | "gruff-code-quality" | "milestone-timing" {
   return HOOK_VERIFICATION_CONTRACTS[scenarioGroup].hookId;
 }
 
@@ -429,6 +437,20 @@ function configuredScenarios(
 ): readonly ConfiguredHookScenario[] {
   // Stop verification uses bounded provider context and never invents changed content.
   if (scenarioGroup === "post-turn-hook") return POST_TURN_HOOK_SCENARIOS;
+  if (scenarioGroup === "timing-hook")
+    return [
+      {
+        id: "unbound-session",
+        label: "A call without a milestone selection remains silent.",
+        expected: "clean",
+        payload: JSON.stringify({
+          hook_event_name: "PreToolUse",
+          tool_name: "Bash",
+          tool_input: { command: "cat allowed.txt" },
+        }),
+        acceptedObservations: ["clean"],
+      },
+    ];
   return GRUFF_HOOK_SCENARIOS;
 }
 
@@ -482,6 +504,7 @@ function readManagedConfiguredHookState(
         agentHookState.supported,
         hookState.enabled,
         agentHookState.registrationIssue,
+        agentHookState.installationIssue,
       ) ??
       managedHookReasonCode(
         agentHookState.supported,
@@ -622,10 +645,19 @@ function completedConfiguredScenarioResult(
   scenario: ConfiguredHookScenario,
   execution: HookProbeExecution,
 ): HookRuntimeScenarioResult {
+  // The timing scenario expects silence, so only a quiet zero exit counts as clean; any output, timeout or failed launch is an error.
   const observed =
     scenarioGroup === "post-turn-hook"
       ? classifyPostTurnProbe(execution)
-      : classifyGruffProbe(execution);
+      : scenarioGroup === "timing-hook"
+        ? !execution.timedOut &&
+          !execution.hasSpawnError &&
+          execution.exitCode === 0 &&
+          !execution.stdout.trim() &&
+          !execution.stderr.trim()
+          ? "clean"
+          : "error"
+        : classifyGruffProbe(execution);
   const didMatchExpectation = scenario.acceptedObservations.includes(observed);
   return {
     id: scenario.id,
@@ -819,7 +851,7 @@ function recordConfiguredScenarioResults(
 
 /**
  * Replay the selected feedback hook through its exact registered command.
- * Use for explicit post-turn or Gruff verification without launching a model.
+ * Use for explicit post-turn, Gruff or milestone-timing verification without launching a model.
  *
  * @param request - selected project, provider, scenario group, and trust choice; never null
  * @returns complete metadata-only report; scenarios remain present when proof cannot run

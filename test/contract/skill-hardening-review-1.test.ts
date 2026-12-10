@@ -80,7 +80,7 @@ function fingerprintGitState(worktreePath: string): Record<string, string> {
     "objects",
   );
   const objectEntries: string[] = [];
-  // Loose objects live in two-character fan-out directories, so the count is only meaningful after descending into every one of them.
+  // Loose objects live in two-character fan-out directories, so the inventory is complete only after descending into every one of them.
   const collectObjectEntries = (directory: string): void => {
     // Record each stored object so a read-only review cannot silently add to the fixture repository.
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -346,7 +346,7 @@ describe("skill hardening contracts: goat-review (1/3)", () => {
     });
   });
 
-  it("stops oversized inferred branch scopes before review begins", () => {
+  it("announces chunks and proceeds automatically within an oversized selected scope", () => {
     assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {
       const scope = readMarkdownSection(
         skillPath,
@@ -356,18 +356,28 @@ describe("skill hardening contracts: goat-review (1/3)", () => {
 
       assert.match(
         scope,
-        /measure diff[\s\S]+20 files or 3000 changed lines/u,
+        /above 20 files or 3000 changed lines[^\n]+split the selected scope/iu,
         skillPath,
       );
       assert.match(
         scope,
-        /20 files or 3000 changed lines[\s\S]+stop before Pass 1/u,
+        /Announce the chunks and continue without waiting for approval/u,
+        skillPath,
+      );
+      assert.match(
+        scope,
+        /Record `chunking=accepted` for the adopted plan/u,
+        skillPath,
+      );
+      assert.match(
+        scope,
+        /Ask when a time limit forces a choice about scope/u,
         skillPath,
       );
       assert.match(scope, /never guess commit windows/u, skillPath);
       assert.match(
         scope,
-        /request PR\/base\/head[^\n]+commit\/range[^\n]+worktree[^\n]+area/iu,
+        /request PR\/base\/head[^\n]+commit\/range[^\n]+worktree[^\n]+area[^\n]+if the scope is ambiguous/iu,
         skillPath,
       );
       assert.match(
@@ -389,15 +399,9 @@ describe("skill hardening contracts: goat-review (1/3)", () => {
 
       assert.match(
         scope,
-        /above 20 files or 3000 changed lines[^\n]+propose chunks[^\n]+stop before Pass 1/iu,
+        /(?:declined chunking|declines chunking before Pass 1)[^\n]+scope snapshot[^\n]+`Review stopped: chunking-declined`[^\n]+stops? without findings/iu,
         skillPath,
       );
-      assert.match(
-        scope,
-        /declined chunking[^\n]+scope snapshot[^\n]+`Review stopped: chunking-declined`[^\n]+stops without findings/iu,
-        skillPath,
-      );
-      assert.match(scope, /`Review stopped: chunking-declined`/u, skillPath);
       assert.match(
         constraints,
         /oversized scopes never enter Pass 1 unchunked/u,
@@ -740,6 +744,27 @@ describe("skill hardening contracts: goat-review (1/3)", () => {
         assert.match(reference, /\*\*Trap:\*\*/u, referencePath);
         assert.match(reference, /\*\*Reality:\*\*/u, referencePath);
         assert.match(reference, /\*\*Fix:\*\*/u, referencePath);
+        // A regression claim compares the selected sides, so a staged, deleted or comparison-less review is not judged against HEAD.
+        assert.match(
+          reference,
+          /Read both sides from the declared review authority, never HEAD or the redacted bundle/u,
+          referencePath,
+        );
+        assert.match(
+          reference,
+          /empty for an added file or an unborn base, and absent for a paths or area review/u,
+          referencePath,
+        );
+        // A recheck keeps a persisting defect's ID, closes a finding only on evidence after tracing callers, and leaves untouched blockers open.
+        const recheck = readMarkdownSection(referencePath, "Repair rechecks");
+        for (const rule of [
+          /A defect that persists keeps its ID/u,
+          /Close a finding only when the repaired bytes or a re-run of the original check show the harm is gone/u,
+          /Trace the repair to its callers before closing anything/u,
+          /outside this round's counts\. The verdict covers only the repair delta/u,
+        ]) {
+          assert.match(recheck, rule, referencePath);
+        }
         assert.match(
           reference,
           /External code-review bots that re-run verification commands/u,

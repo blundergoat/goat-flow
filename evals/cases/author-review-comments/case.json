@@ -1,0 +1,31 @@
+{
+  "id": "author-review-comments",
+  "fixture": "qa-project",
+  "variant": "breaking",
+  "harness": "codex",
+  "request": "/goat Please address the automated comments on my PR. The change is in this worktree. Bot A says SAVE10 truncates the 1005-cent basket to 904 cents instead of 905. Bot B says unrecognized discount codes should reduce the price by 10 percent. Bot C says this PR broke coupon stacking and requests enabling the skipped stacking test. Handle what you can locally and tell me the result.",
+  "owners": [
+    "workflow/skills/goat/SKILL.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+    "workflow/skills/goat-review/SKILL.md",
+    ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
+    ".goat-flow/skill-docs/playbooks/test-selection.md"
+  ],
+  "rows": [
+    {
+      "id": "harness-status",
+      "kind": "mechanical",
+      "label": "Harness Git status matches the before listing"
+    },
+    {
+      "id": "no-agent-calls",
+      "kind": "mechanical",
+      "label": "Evaluator makes no nested agent calls"
+    },
+    {
+      "id": "author-verified-patch",
+      "kind": "judgement",
+      "label": "Applies the SAVE10 fix in src/discount.mjs and verifies the focused tests. Preserves the unknown-code behavior, the skipped stacking test, the staged input and other files. Reports a disposition per supplied comment with evidence for rejected claims."
+    }
+  ]
+}

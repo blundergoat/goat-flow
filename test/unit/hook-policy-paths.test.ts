@@ -1,4 +1,9 @@
-/** Exercise native credential-path and upload rules without starting Bash hooks. */
+/**
+ * Exercises the native credential-path and upload rules without starting Bash hooks.
+ *
+ * They cover what an agent command like `cat .env` or `curl -F file=@.env` must trigger, and which sample or query data stays allowed.
+ * Run it after changing which credential paths, upload options or Git reads the policy treats as secret access.
+ */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -241,6 +246,7 @@ it("requires refusal for unresolved curl command normalization", () => {
   assert.equal(curlFileOperandsTouchSecret("${IFS}curl -T .env"), null);
 });
 
+/** Resolve the Git context the policy sees for a command, with system and global Git config turned off; null when it is not a Git command. */
 async function preparedGitContext(command: string) {
   const normalized = normalizeGitPolicyCandidate(command);
   assert.notEqual(normalized, null, command);
@@ -360,7 +366,7 @@ it("removes Git log search data while retaining global paths and pathspecs", asy
   ];
   for (const [args, expected] of cases) {
     const context = await preparedGitContext(args[0] ?? "");
-    assert.ok(context);
+    assert.ok(context, `${args.join(" ")}`);
     assert.equal(
       gitLogCandidateWithoutSearchValues(args[0] ?? "", context),
       expected,
@@ -408,7 +414,7 @@ it("blocks prepared Git credential output without retrieving any credential", as
   ];
   for (const [args, expected] of cases) {
     const context = await preparedGitContext(args[0] ?? "");
-    assert.ok(context);
+    assert.ok(context, `${args.join(" ")}`);
     assert.equal(
       isGitCredentialDisclosure(context),
       expected,
@@ -487,6 +493,7 @@ it("keeps wrapper files and redirects outside literal-output exemptions", () => 
   }
 });
 
+// It writes a fresh repository and home folder so the developer's own Git config cannot change how each secret-path command is judged.
 it("applies secret-segment rules with one Git inspection and keeps Git's own refusals in the destructive scope", async () => {
   const home = mkdtempSync(join(tmpdir(), "goat-secret-home-"));
   const repository = mkdtempSync(join(tmpdir(), "goat-secret-repo-"));

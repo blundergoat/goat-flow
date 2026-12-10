@@ -34,6 +34,7 @@ import {
   isPolicySecretFileTool,
   isPolicyShellTool,
   isPolicyPowerShellTool,
+  isPolicyWebSocketMonitor,
   parsePolicyPayload,
   policyCommandSizeRefusal,
   policySegmentCountRefusal,
@@ -951,6 +952,8 @@ interface RequestState {
   tool: string;
   command: string;
   structured: boolean;
+  /** A Monitor WebSocket watch carries no command, so neither policy owns it. */
+  webSocketOnly: boolean;
 }
 
 /** Refuse oversized raw stdin before decoding or parsing its provider envelope. */
@@ -1023,7 +1026,13 @@ function readPolicyRequest(
     args.check === "" && payload.replace(leadingSpace, "").startsWith("{");
   if (!structured)
     return {
-      request: { mode: "stderr-exit", tool: "", command: payload, structured },
+      request: {
+        mode: "stderr-exit",
+        tool: "",
+        command: payload,
+        structured,
+        webSocketOnly: false,
+      },
     };
   const mode = detectPolicyOutputMode(payload);
   try {
@@ -1034,6 +1043,7 @@ function readPolicyRequest(
         tool: extractPolicyToolName(parsed),
         command: extractPolicyCommandText(parsed),
         structured,
+        webSocketOnly: isPolicyWebSocketMonitor(parsed),
       },
     };
   } catch {
@@ -1044,8 +1054,12 @@ function readPolicyRequest(
   }
 }
 
-/** Decide whether this guard owns the request: unknown and shell tools always, file tools only for deny-dangerous. */
+/**
+ * Decide whether this guard owns the request: unknown and shell tools always, file tools only for deny-dangerous.
+ * A Monitor WebSocket watch runs no command, so neither guard owns it.
+ */
 function ownsPolicyRequest(run: PolicyRun, request: RequestState): boolean {
+  if (request.webSocketOnly) return false;
   return (
     request.tool === "" ||
     isPolicyShellTool(request.tool) ||

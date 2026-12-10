@@ -1,4 +1,9 @@
-/** Exercise Node filesystem failures and races without shell-command substitutes. */
+/**
+ * Exercises install's atomic staging against real Node filesystem failures and races, without shell-command substitutes.
+ *
+ * Whatever fails mid-install, the user's previous file stays in place and no staging leftovers remain.
+ * Run it after changing how install stages, renames or checks a destination file.
+ */
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -31,13 +36,18 @@ function preserved(project: string): void {
   );
 }
 
+/** Writes the original target file into a new temporary project for the staging tests to replace. */
 function target(): string {
   const project = makeTempProject();
   fs.writeFileSync(join(project, "target"), ORIGINAL);
   return project;
 }
 
-/** Inject the failure in the operation the Node writer actually calls. */
+/**
+ * Inject the failure in the operation the Node writer actually calls.
+ *
+ * @throws never; the replacement it installs on `fs` throws an Error carrying the injected code
+ */
 function fail(
   operation: "copyFileSync" | "mkdtempSync" | "renameSync",
   code: string,

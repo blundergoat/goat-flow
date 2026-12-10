@@ -251,6 +251,7 @@ function readServerSessionInfo(rawSession: unknown): ServerSessionInfo | null {
 }
 
 // Read a quality-command response; throws when route identity or status fields drift.
+// @throws {Error} when the response's route identity or status fields are invalid
 function readQualityResult(rawResult: unknown): QualityResult {
   const payload = readRecord(rawResult, "Quality response");
   const agent = readRunnerId(payload.agent);

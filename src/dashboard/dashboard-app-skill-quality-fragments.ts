@@ -619,6 +619,7 @@ function dashboardSkillEvaluatorLabelsFragment(): DashboardAppFragment {
  * Add Copy report to the evaluator result panel; its handler reports clipboard failures through a toast.
  *
  * @returns the copy handler and its success-badge lifecycle for the dashboard app
+ * @throws never; its copy handler shows a failed clipboard write as a toast
  */
 function dashboardSkillEvaluatorClipboardFragment(): DashboardAppFragment {
   return {
@@ -627,6 +628,7 @@ function dashboardSkillEvaluatorClipboardFragment(): DashboardAppFragment {
      * The handler reports failures as toasts and clears any previous copy-success badge.
      *
      * @returns nothing; missing result leaves the clipboard unchanged
+     * @throws never; a failed clipboard write is shown as a toast
      */
     async copySkillEvaluatorReport() {
       const result = this.skillEvaluatorResult;

@@ -538,6 +538,7 @@ export function migrateGitHookChoice(projectPath: string): void {
  *
  * @param hookId - canonical hook id to update
  * @param isEnabled - desired enabled state to persist
+ * @returns nothing; the config file holds the new enabled state once this returns
  */
 export function setHookEnabled(
   projectPath: string,

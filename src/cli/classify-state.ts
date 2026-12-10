@@ -11,6 +11,7 @@ import {
   getSkillNames,
   getStaleSkillNames,
 } from "./constants.js";
+import { pinnedGoatFlowCommand } from "./advised-command.js";
 import { getAgentProfiles } from "./agents/registry.js";
 import type { AgentProfile } from "./types.js";
 import { load } from "js-yaml";
@@ -46,7 +47,7 @@ let cachedAgentProfiles: AgentProfile[] | undefined;
 /**
  * Agent profiles, read lazily so merely importing this module never touches the manifest.
  * This module sits on the CLI's hot import path: if it read the manifest at import time, a drifted install would crash `goat-flow --help` before the
- * user could see any guidance (the bug M03/1.13.0 fixed).
+ * user could see any guidance.
  */
 function agentProfiles(): AgentProfile[] {
   // First call in this process -> load profiles from the manifest now.
@@ -136,8 +137,6 @@ function buildProbeErrorState(error: unknown): ProjectState {
     details: `Could not read goat-flow manifest while classifying project state: ${message}`,
   };
 }
-
-/** Classify a project's GOAT Flow adoption state. */
 
 /** What the probe found on disk, gathered once so the installed-project branch can weigh it without re-reading. */
 interface InstalledProjectProbe {
@@ -247,7 +246,7 @@ function classifyInstalledProject(
     return {
       state: "current",
       action: "audit",
-      details: `Current version (${version}) - run \`goat-flow audit . --agent <agent>\` for per-agent validation`,
+      details: `Current version (${version}) - run \`${pinnedGoatFlowCommand("audit . --agent <agent>")}\` for per-agent validation`,
       version,
     };
   }

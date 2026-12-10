@@ -127,6 +127,45 @@ describe("prior-report summary boundary", () => {
 });
 
 describe("prior-score isolation", () => {
+  it("keeps the numbered file slug in a prior finding's location ID", () => {
+    const prior = priorReportWithSummary("Setup instructions conflict");
+    const finding = prior.report.findings[0]!;
+    Object.assign(finding, {
+      type: "contradiction",
+      file: "workflow/setup/05-customise-to-project.md",
+      line: 14,
+      id: "contradiction:workflow-setup-05-customise-to-project-md:14",
+    });
+
+    assert.ok(
+      renderPriorReportContext(prior, "process").includes(`\`${finding.id}\``),
+    );
+  });
+
+  it("scrubs scores from both the summary and the summary slug of a prior ID", () => {
+    const prior = priorReportWithSummary(
+      "Setup score 92 contradicts the instructions",
+    );
+    const finding = prior.report.findings[0]!;
+    Object.assign(finding, {
+      type: "contradiction",
+      file: "workflow/setup/05-customise-to-project.md",
+      line: null,
+      id: "contradiction:workflow-setup-05-customise-to-project-md:_:setup-score-92-contradicts-the-instructions:2",
+    });
+
+    const context = renderPriorReportContext(prior, "process");
+    assert.doesNotMatch(context, /\b92\b/u);
+    assert.match(
+      context,
+      /setup-score \[prior score omitted\]-contradicts-the-instructions:2/u,
+    );
+    assert.match(
+      context,
+      /Setup score \[prior score omitted\] contradicts the instructions/u,
+    );
+  });
+
   it("removes JSON, Markdown and serialized score labels without discarding claim evidence", () => {
     for (const agent of ["claude", "codex"] as const) {
       for (const qualityMode of [

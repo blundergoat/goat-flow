@@ -1,4 +1,10 @@
-/** Scaffolds and validates `goat-flow skill new` skill/playbook drafts. */
+/**
+ * Scaffolds and validates skill and playbook drafts for `goat-flow skill new`.
+ *
+ * A maintainer runs `goat-flow skill new` and picks the draft, interactive or description flow;
+ * only the interactive and description flows write a scaffold.
+ * Change it when the shape of a new skill or playbook draft changes.
+ */
 import {
   existsSync,
   lstatSync,
@@ -186,7 +192,11 @@ function selectedInputModes(options: SkillNewOptions): string[] {
   return modes;
 }
 
-/** Throws on mixed modes because description, draft, and interactive flows branch early. */
+/**
+ * Throws on mixed modes because description, draft, and interactive flows branch early.
+ *
+ * @throws {SkillNewInputError} when more than one input mode is chosen, or --red-log is combined with --draft
+ */
 function assertSingleInputMode(options: SkillNewOptions): void {
   if (options.redLogPath && options.draftPath) {
     throw new SkillNewInputError(
@@ -442,7 +452,7 @@ async function writeResolvedScaffold(
 }
 
 /**
- * Run the description-driven flow: assess the description, scaffold it, then score the result.
+ * Run the description-driven flow: assess the description, then scaffold the recommended skill or playbook without scoring it.
  * Side effect: may create the scaffold file when the user confirms or confirmation is skipped.
  *
  * @param description - natural-language description of the intended artifact
@@ -523,16 +533,16 @@ async function runDescriptionMode(
 }
 
 /**
- * Score a scaffold that was just written, so the user immediately sees its starting quality.
- * Returns undefined rather than a zero score when discovery cannot find the new artifact, because a missing artifact means the score is unknown
+ * Score a draft that already sits at its expected skill path, so the user sees its current quality.
+ * Returns undefined rather than a zero score when discovery cannot find the artifact, because a missing artifact means the score is unknown
  * rather than bad.
  *
- * @param projectRoot - project the artifact was written into
+ * @param projectRoot - project the draft lives in
  * @param name - skill name used to build the artifact id
- * @param absolutePath - absolute path of the file just written
- * @returns the score, or undefined when the new artifact is not discoverable yet
+ * @param absolutePath - absolute path of the draft being assessed
+ * @returns the score, or undefined when the draft is not discoverable as that skill's main file or one of its mirrors
  */
-function scoreFreshSkill(
+function scoreSkillDraft(
   projectRoot: string,
   name: string,
   absolutePath: string,
@@ -554,7 +564,11 @@ function scoreFreshSkill(
   };
 }
 
-/** Read one path without following its final symlink; missing entries recover to null and other errors throw. */
+/**
+ * Read one path without following its final symlink; missing entries recover to null and other errors throw.
+ *
+ * @throws {SkillNewInputError} when the path cannot be inspected for any reason other than being absent
+ */
 function lstatIfPresent(path: string): Stats | null {
   try {
     return lstatSync(path);
@@ -583,6 +597,7 @@ function lstatIfPresent(path: string): Stats | null {
  * @param proposedPath - absolute destination the caller wants to create
  * @returns nothing; returning means the destination is safe to create. It throws SkillNewInputError for a destination outside the project or a
  *   symlinked or non-directory parent; walking stops at the first component that does not exist yet.
+ * @throws {SkillNewInputError} when the destination is outside the project, or a parent cannot be inspected, is a symlink or is not a directory
  */
 function assertSafeScaffoldDestination(
   projectRoot: string,
@@ -741,7 +756,7 @@ function runDraftMode(
     );
     output.push("(not executed; review before moving.)");
   } else if (!scaffolded.isReference) {
-    postScaffoldScore = scoreFreshSkill(
+    postScaffoldScore = scoreSkillDraft(
       projectRoot,
       suggestedName,
       absolutePath,

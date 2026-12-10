@@ -103,6 +103,7 @@ function classifyEnforcementAssurance(
  * It throws in both cases, so returning normally is the caller's proof that the claim rests on real evidence.
  *
  * @param sources - evidence backing one enforcement capability
+ * @throws {Error} when no evidence source is given, or not-observed evidence is mixed with concrete evidence
  */
 function validateEnforcementSources(
   sources: readonly EnforcementCapabilitySource[],
@@ -125,6 +126,7 @@ function validateEnforcementSources(
  *
  * @param status - the badge about to be shown
  * @param assurance - how strongly that status was proven
+ * @throws {Error} when hard status lacks local static or runtime evidence, or unobserved evidence carries a status other than missing or unknown
  */
 function validateEnforcementStatus(
   status: EnforcementCapabilityStatus,

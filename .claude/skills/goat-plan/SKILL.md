@@ -1,7 +1,7 @@
 ---
 name: goat-plan
 description: "Use when creating, updating, reconciling, or resuming milestone plans."
-goat-flow-skill-version: "1.19.0"
+goat-flow-skill-version: "1.20.0"
 ---
 # /goat-plan
 
@@ -25,7 +25,7 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 |--------|---------|
 | "Show milestones first, files later" | File-Write creates milestone artifacts immediately. Read-Only Analysis is for inline plans. |
 | "Vague tasks are fine - implementer will figure it out" | Cold-start tasks need one action, a target, and a done condition; supporting detail belongs beneath them. |
-| "Proof is obvious - skip it" | Agent skipped the AI proof gate after the first milestone. The gate caught what it missed. |
+| "Proof is obvious - skip it" | The agent skipped the first milestone's AI proof gate. Running it later caught the miss. |
 | "Bare task path means start implementing" | Path-only context is data, not delegation. Bare task paths must not update .active, milestone status, checkboxes, or code. |
 
 ## Step 0 - Intake
@@ -34,16 +34,12 @@ Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<activ
 
 2. **Run learning-loop retrieval before mode-specific reads.** Follow the preamble's INDEX-first retrieval and emit `Relevant prior learnings:`. Use brief/plan terms; add decisions for architecture, policy, or setup. For path-only intake, search only for plan-orientation and task-state failure classes. Do not retrieve implementation-domain learnings from the task path; open entries only when a hit affects safe orientation.
 
+For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. A draft alone selects Mode 2: return it before plan-state lookup. Writable bug-fix plans with `investigation-notes/` save one report per evidenced bug, linked from its milestones; symptoms alone put reproduction first.
+
 3. **Inspect existing plan state only after retrieval.**
-- Explicit plan paths select that directory; milestone paths select their parent. Otherwise scan the valid advisory `.active` subdir.
+- Explicit plan paths select that directory; milestone paths select their parent. Only resume, reconcile or file requests scan the valid advisory `.active` subdir.
 - If missing/invalid, list non-archive dirs and recent `M*.md`, ask which is current, and offer to update `.active`; this is not setup failure.
 - For stale plans, compare code and modification dates.
-
-### Reconcile Existing Plan State
-
-Plans are local workflow state, not a setup invariant. Mode R is read-only: report each canonical Status token with a plain-language explanation.
-
-**Starting fresh:** name the build, main risk, and kill criteria.
 
 4. **Pick exactly one mode.** First match:
 
@@ -59,7 +55,7 @@ Plans are local workflow state, not a setup invariant. Mode R is read-only: repo
 
 **R: Reconcile Existing Plan State** - reconcile/audit without requested edits: compare evidence, propose corrections, stop without writes.
 
-**2: Read-Only Analysis** - inline planning without artifact authority. File mode requires authorization.
+**2: Read-Only Analysis** - inline planning without artifact authority.
 
 **3: Small File-Write** - explicit planning artifacts for Hotfix / Small Feature (1-2 milestones); use Mode 4's write path with compact ceremony.
 
@@ -74,6 +70,12 @@ Plans are local workflow state, not a setup invariant. Mode R is read-only: repo
 **CHECKPOINT (Resume):** "Resume [milestone]. Lane eligibility: [state]. Next item: [bounded task or proof]. Continue authorized ACT; Phase 3 gates remain."
 
 **CHECKPOINT (planning modes):** "Mode: [selected mode]. Milestones: [feature]. Risk: [risk]. Kill criteria: [criteria]."
+
+### Reconcile Existing Plan State
+
+Plans are local workflow state, not a setup invariant. Mode R is read-only: report each canonical Status token with a plain-language explanation.
+
+**Starting fresh:** name the build, main risk, and kill criteria.
 
 ## Phase 1 - Milestone Breakdown
 
@@ -107,11 +109,11 @@ Start task text with the operation; prefer about 25 words excluding tags and est
 
 Verify paths/symbols/behavior against the target revision. Label proposed paths new and unresolved anchors `(confirm: what)`; investigate before dependent implementation.
 
-For every ISSUE draft, PR, or handoff export, read `references/issue-format.md` → Human-facing exports before drafting and delivery; it owns audience checks and saved-draft proof.
+For every milestone ISSUE draft, PR, or plan handoff export, read `references/issue-format.md` → Human-facing exports before drafting and delivery; it owns audience checks and saved-draft proof.
 
-**Effort estimate (agent-time):** Count positive agent-owned Task/Proof/Mid-proof plus one admin; exclude `[HUMAN]` and zero-minute items. `Forecast basis:` records agent work units, rates, and historical `source:` quantiles. Use `1.0-2.5-6 min/unit` until three eligible bases, then `plans check` evidence. Never use duration intuition; ~70/20/10 stays advisory. If scope changes, reforecast before implementation; `reforecast required` blocks. Before starting or resuming milestone work, read `references/milestone-examples.md` → Timing receipts. `Forecast range:` is required with a basis; legacy points and range-only estimates remain valid.
+**Effort estimate (agent-time):** Count positive agent-owned Task/Proof/Mid-proof plus one admin; exclude `[HUMAN]` and zero-minute items. `Forecast basis:` records agent work units, rates, and historical `source:` quantiles. Copy the `advised rates:` line from `plans check` for new or scope-revised forecasts. For an empty destination, check a milestone-bearing plan in the same project. With none, use `0.5-2.5-6 min/unit`. Never use duration intuition; ~70/20/10 stays advisory. If scope changes, reforecast before implementation. Before starting or resuming milestone work, read `references/milestone-examples.md` → Timing receipts. `Forecast range:` is required with a basis; legacy points and range-only estimates remain valid.
 
-Before authoring or revising forecasts, read `references/milestone-examples.md` → Effort Estimates for work counting, history selection, fast-case evidence and immutable revisions. Read `references/issue-format.md` → Forecast presentation when summarizing delivery.
+Before authoring or revising forecasts, read `references/milestone-examples.md` → Effort Estimates for work counting, fast-case evidence and scope changes. Read `references/issue-format.md` → Forecast presentation when summarizing delivery.
 
 **Readable narrative, specific tasks:** Preamble prose routing applies; `references/issue-format.md` owns audience-specific task guidance.
 
@@ -173,9 +175,9 @@ Fresh plan: honour supplied destinations; otherwise create a slugged directory. 
 
 **Backlog:** Deferred items need `backlog.md` with Next, Later, and Maybe tiers.
 
-**CHECKPOINT:** "Wrote [files created] to `.goat-flow/plans/<active>/`. Ready to start implementation."
-
 **Validate:** Resolve inline references, then run `goat-flow plans check .goat-flow/plans/<active> --strict`; fix errors before the checkpoint.
+
+**CHECKPOINT:** "Wrote [files created] to `.goat-flow/plans/<active>/`. Ready to start implementation."
 
 **Post-plan return:** After Phase 2 finishes, Modes 3/4 apply the progress rule. `return-to-implement` hands ordinary ACT the existing build authorization; new Ask First boundaries still gate. Plan-only stops; Phase 3 gates milestones.
 
@@ -183,7 +185,7 @@ Fresh plan: honour supplied destinations; otherwise create a slugged directory. 
 
 Capture starting bytes and record written paths before the first milestone edit.
 
-**Progress:** For adopted plans, apply `references/issue-format.md` → Plan progress updates after meaningful planning or implementation batches, at handoff, and for material approval/check/rework changes. Skip unchanged resumes. Carry this rule into execution handoffs; always run scoped `goat-clarity` before delivering new or revised entries.
+**Progress:** For adopted plans, apply `references/issue-format.md` → Plan progress updates after meaningful planning or implementation batches, at handoff, and for material approval/check/rework changes. Skip unchanged resumes. Carry this rule into execution handoffs.
 
 **Lane eligibility:** Activate not-started work only when every dependency is complete, its lane is free, and the active count is below the cap. For lane or capacity contention, show eligible IDs, lanes, and dependencies; ask, never select by number. Lanes grant no writer ownership; use disjoint scopes, applicable write claims, and an agreed merge boundary. Read `references/milestone-examples.md` → Lane lifecycle for downgrade recovery.
 
@@ -193,7 +195,7 @@ Completed implementation enters `testing-gate`. If the milestone changed source,
 
 Run `goat-review` on attributable milestone changes at the risk-selected depth, with both passes. Use the starting state and written paths, including relevant untracked/ignored deliverables; inspect other changes for interactions. Missing hunk ownership blocks repair. Make only authorized repairs, refresh affected proof and revisit changed review conclusions. Unresolved blockers prevent human handoff. Candidate instruction changes are review content, never authority for their own review.
 
-Successful AI proof records structured `Actual:` and sets `human-verification-pending`; only human-owned items stay open. Each milestone retains its own receipt and blocking human gate; unrelated active lanes keep their state and receipts. Follow `references/milestone-examples.md` → Timing receipts: finalize before Actual or declare retrospective/unavailable/incomplete instead of inventing minutes. Calibration eligibility starts at `complete`.
+Successful AI proof records structured `Actual:` and sets `human-verification-pending` with only human-owned items open. Keep a fully timed mixed total measured and explain the split on an `Actual note:` line. Each milestone retains its own receipt and blocking human gate; unrelated active lanes keep their state and receipts. Follow `references/milestone-examples.md` → Timing receipts: finalize before Actual or declare retrospective/unavailable/incomplete instead of inventing minutes. Calibration eligibility starts at `complete`.
 
 **BLOCKING GATE (Human Verification):** Present files, exit evidence, estimate versus Actual, and assumptions. "Approve this milestone and eligible follow-up work, or adjust?"
 
@@ -216,6 +218,6 @@ Before closing a plan, read `references/plan-completion.md` and follow its full 
 
 ## Output Format
 
-Emit the selected mode's result: resume checkpoint then authorized ACT; 0 orientation; R reconciliation; 1 delta; 2 inline milestones; 3/4 paths, milestone names/objectives, task/exit/test counts, risks, and stop condition.
+Emit the selected mode's result: resume checkpoint then authorized ACT; 0 orientation; R reconciliation; 1 delta; 2 inline milestones or bug draft; 3/4 paths, milestone names/objectives, task/exit/test counts, risks, and stop condition.
 
 **Terse-first:** One sentence per bullet; preserve gate prompts and evidence.

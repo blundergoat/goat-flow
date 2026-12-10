@@ -1,6 +1,6 @@
 ---
 category: redaction
-last_reviewed: 2026-10-29
+last_reviewed: 2026-12-09
 ---
 
 **Scope:** Scrubbing secrets out of durable text - ordered rule interaction, redacting before the first write to a durable path, and metadata fields the body scrubber misses. Fixtures that must not embed real secret shapes are [hook-testing.md](hook-testing.md).
@@ -21,8 +21,8 @@ last_reviewed: 2026-10-29
 **Decision changed:** Version-check the redactor before writing any durable plan, decision, learning, or session text, send it the draft from memory, and let its output create the destination.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 6
-**Latest occurrence:** 2026-10-29
+**Incident count:** 7
+**Latest occurrence:** 2026-12-09
 
 **Prevention:** Send every draft to the version-matched redactor on stdin from memory, never from a raw file on disk, including a temporary or scratch file, and never demonstrate the `< draft.md` redirect in an example. A durable destination may receive only redactor output. Recovery is the only exception: if raw text reaches any path first, stop before indexing, redact that file once to a temporary file, compare bytes, and replace the destination only from the redacted result.
 
@@ -44,6 +44,8 @@ last_reviewed: 2026-10-29
 
 **Recurrence 2026-10-29:** A plan progress-log draft was saved to a session scratch file and piped from it into the redactor. Only redactor output reached the durable file and the redactor changed nothing, but the raw draft stayed on disk until it was deleted; later entries went to the redactor from memory. `.goat-flow/skill-docs/skill-preamble.md` (search: `Plan-summary exception`) governs that write; `.goat-flow/skill-docs/skill-preamble.md` (search: `Redact before disk, not after`) states the general rule.
 
+**Recurrence 2026-12-09:** A review's redacted bundle and ledger were written through the redactor, but the final report was then copied into the review log folder with `cp` so the final validation could read it. The redactor would have changed nothing. The copy was removed, rewritten through `goat-flow redact --output` and validated again. The review workflow keeps its draft in a scratch file because draft validation reads a file, so send the report through the redactor in the same step as the bundle and ledger. `workflow/skills/goat-review/references/examples.md` (search: `Use the compatible redactor to write the bundle and any ledger`).
+
 ## Lesson: Durable exports must redact metadata as well as body fields
 
 **Status:** active | **Created:** 2026-07-13 | **Evidence:** ACTUAL_MEASURED
@@ -56,11 +58,11 @@ last_reviewed: 2026-10-29
 
 **Evidence:** `src/cli/plans-export-output.ts` (search: `sourceFile: scrubDurableText`) now scrubs the filename with every other exported field; `test/unit/plans-export-writes.test.ts` (search: `prints redacted JSON preview`) reproduces the metadata leak and proves the preview removes it without writing files.
 
-**Recurrence 2026-09-16:** Text redaction of a serialized forecast case containing historical Markdown produced invalid JSON. Whole-history registration also recursively embedded the study and exceeded the serializer limit. Freeze only the registration fields consumed by the replay, exclude the target from its inputs, and validate sanitized JSON plus frozen hashes before publishing. Preserve failed output as diagnostics; never publish it as a valid registration. Evidence: src/cli/evidence/redaction.ts (search: DURABLE_TEXT_REDACTION_RULES) performs ordered text replacement, while src/cli/plans-forecast-history.ts (search: registrationEntries) reads schemaVersion and forecasts. Sanitize readable fields before serialization where the contract permits; do not silently change frozen source bytes to force a match.
+**Recurrence 2026-09-16:** Text redaction of a serialized forecast case containing historical Markdown produced invalid JSON. Whole-history registration also recursively embedded the study and exceeded the serializer limit. Freeze only the registration fields consumed by the replay, exclude the target from its inputs, and validate sanitized JSON plus frozen hashes before publishing. Preserve failed output as diagnostics; never publish it as a valid registration. Evidence: src/cli/evidence/redaction.ts (search: DURABLE_TEXT_REDACTION_RULES) performs ordered text replacement; at Git revision 64389d44, registrationEntries in src/cli/plans-forecast-history.ts read schemaVersion and forecasts, before that module was removed with contextual forecasting. Sanitize readable fields before serialization where the contract permits; do not silently change frozen source bytes to force a match.
 
 **Recurrence 2026-09-16:** I redacted and published a whole forecast registry before parsing the result, corrupting quoted text in three previously frozen Markdown sources.
 The original files still matched their saved hashes, allowing exact restoration without changing issued forecasts.
 Validate sanitized additions before merging them; preserve already frozen records byte-for-byte and replay the final candidate before publication.
 The existing evidence owners above apply: the text redactor does not preserve JSON string escaping, while forecast history depends on exact saved records.
 
-**Recurrence 2026-09-18:** The change reused a whole-document redaction helper despite the earlier warning above. The resulting registry failed JSON parsing and altered the same three frozen input bodies. Their original files still matched every saved hash; exact restoration recovered all 3,764 origin/input checks and the pilot replay. Read this entry before registration work, sanitize new narrative fields before serialization, and validate the assembled JSON and frozen hashes before replacing the registry. The code owners above still apply; no forecast value, timestamp or protocol field changed.
+**Recurrence 2026-09-18:** The change reused a whole-document redaction helper despite the earlier warning above. The resulting registry failed JSON parsing and altered the same three frozen input bodies. Their original files still matched every saved hash; exact restoration recovered all 3,764 origin/input checks and the pilot replay. Read this entry before registration work, sanitize new narrative fields before serialization, and validate the assembled JSON and frozen hashes before replacing the registry. The redaction owner above still applies; the registry reader is historical. No forecast value, timestamp or protocol field changed.

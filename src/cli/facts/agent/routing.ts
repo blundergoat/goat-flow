@@ -23,6 +23,7 @@ function hasGlobChars(candidate: string): boolean {
  *
  * @param paths - mutable path accumulator for one instruction file
  * @param path - router path candidate to append when not already present
+ * @returns nothing; the path is appended to `paths` unless it is already there
  */
 export function pushUniquePath(paths: string[], path: string): void {
   if (paths.includes(path) === false) {
@@ -112,8 +113,3 @@ export function extractRouterFacts(
     unresolved: resolution.unresolved,
   };
 }
-
-// settingsLocal extraction removed - personal preference file, not a project quality signal.
-// askFirst extraction removed - ask_first config field removed from CLI (ADR-014).
-
-// ─── Composer ────────────────────────────────────────────────────────

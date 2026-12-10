@@ -4,7 +4,8 @@
  * Unchanged or reduced reviewed debt passes; the checker must fail closed on:
  * - analyzer operational errors, and malformed or drifted JSON
  * - new or duplicated warnings, worsened size and process metadata, and stale accepted debt
- * - shell-enabled process execution, and coverage loss
+ * - coverage loss
+ * - a config that disables a rule, drops a default-off rule, sets a display floor, selects a profile, lowers a rule's severity, or cannot be read
  *
  * The suite also pins the preflight Gruff Policy wiring and the dedicated Node 22 CI ratchet job, so neither gate can silently disappear.
  */
@@ -80,11 +81,11 @@ function runChecker(environment: NodeJS.ProcessEnv, timeout?: number) {
  * Invariant: it stays in exact agreement with {@link scanFixture} so the unchanged-debt case passes.
  * A regression test mutates its own fresh copy rather than editing this shared shape.
  *
- * @returns a new manifest accepting one oversized file and two shell-free spawnSync occurrences, with a coverage floor of 100 files
+ * @returns a new manifest accepting one oversized file and two reviewed RegExp constructions, with a coverage floor of 100 files
  */
 function baselineFixture(): Record<string, unknown> {
   return {
-    schemaVersion: "gruff.analysis.v2",
+    schemaVersion: "gruff.analysis.v3",
     analyzer: "@blundergoat/gruff-ts",
     minimumAnalysedFiles: 100,
     entries: [
@@ -96,20 +97,18 @@ function baselineFixture(): Record<string, unknown> {
         occurrences: [{ lines: 900, threshold: 750 }],
       },
       {
-        stableIdentity: "procfixture0001",
-        ruleId: "security.process-exec",
-        file: "scripts/example-exec.mjs",
-        rationale: "Reviewed argv-only spawn without shell interpretation.",
+        stableIdentity: "regexfixture001",
+        ruleId: "security.dynamic-regexp",
+        file: "src/example-patterns.ts",
+        rationale: "Reviewed patterns built from fixed configuration values.",
         occurrences: [
           {
-            callName: "spawnSync",
+            sink: "RegExp",
             argumentSource: "parameter",
-            shellEnabled: false,
           },
           {
-            callName: "spawnSync",
+            sink: "RegExp",
             argumentSource: "member",
-            shellEnabled: false,
           },
         ],
       },
@@ -146,29 +145,27 @@ function scanWarning(
  */
 function scanFixture(): Record<string, unknown> {
   return {
-    schemaVersion: "gruff.analysis.v2",
+    schemaVersion: "gruff.analysis.v3",
     diagnostics: [],
     paths: { analysedFiles: 120 },
     findings: [
       scanWarning({}),
       scanWarning({
-        ruleId: "security.process-exec",
-        file: "scripts/example-exec.mjs",
-        stableIdentity: "procfixture0001",
+        ruleId: "security.dynamic-regexp",
+        file: "src/example-patterns.ts",
+        stableIdentity: "regexfixture001",
         metadata: {
-          callName: "spawnSync",
+          sink: "RegExp",
           argumentSource: "parameter",
-          shellEnabled: false,
         },
       }),
       scanWarning({
-        ruleId: "security.process-exec",
-        file: "scripts/example-exec.mjs",
-        stableIdentity: "procfixture0001",
+        ruleId: "security.dynamic-regexp",
+        file: "src/example-patterns.ts",
+        stableIdentity: "regexfixture001",
         metadata: {
-          callName: "spawnSync",
+          sink: "RegExp",
           argumentSource: "member",
-          shellEnabled: false,
         },
       }),
       // Advisories stay visible but are never gated by the ratchet.
@@ -182,6 +179,53 @@ function scanFixture(): Record<string, unknown> {
       },
     ],
   };
+}
+
+// The twelve rules gruff-ts 0.6.0 leaves off by default, listed here independently of the checker so a shortened checker list fails.
+const DEFAULT_OFF_RULES = [
+  "complexity.cyclomatic",
+  "docs.missing-invariant-doc",
+  "docs.missing-side-effect-doc",
+  "security.inner-html",
+  "security.open-redirect-candidate",
+  "security.path-traversal-candidate",
+  "security.unsafe-deserialization",
+  "sensitive-data.aws-access-key",
+  "sensitive-data.database-url-password",
+  "sensitive-data.jwt-token",
+  "waste.swallowed-catch",
+  "waste.useless-return",
+];
+
+/**
+ * A config that satisfies the rule policy: every default-off rule switched on and nothing disabled.
+ *
+ * @param settingsByRule - per-rule replacements for the `enabled` value; `null` drops that rule's entry, and `{}` keeps all twelve on
+ * @returns `.gruff-ts.yaml` text a test writes to its own temp file
+ */
+function ruleConfigFixture(
+  settingsByRule: Record<string, boolean | null>,
+): string {
+  const lines = ["schemaVersion: gruff-ts.config.v0.1", "rules:"];
+  // Write one entry per default-off rule, so each test can drop or change exactly one of them.
+  for (const ruleId of DEFAULT_OFF_RULES) {
+    const enabled = ruleId in settingsByRule ? settingsByRule[ruleId] : true;
+    // A dropped entry is how a default-off rule goes quiet without any `enabled: false` line.
+    if (enabled === null) continue;
+    lines.push(`  ${ruleId}:`, `    enabled: ${String(enabled)}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Whether this Node can start the installed gruff-ts, which declares Node 22.12 as its floor.
+ *
+ * @param nodeVersion - `process.versions.node`, such as `22.11.0`
+ * @returns false below 22.12, so the real-analyzer case skips where the analyzer cannot start
+ */
+function canRunInstalledAnalyzer(nodeVersion: string): boolean {
+  const [major = 0, minor = 0] = nodeVersion.split(".").map(Number);
+  return major > 22 || (major === 22 && minor >= 12);
 }
 
 /** What the developer would see from one checker run: the exit code preflight branches on, plus the stdout pass line or stderr failure list. */
@@ -199,10 +243,15 @@ interface RatchetRun {
  * - `baselinePath` wins over `baseline`, for cases whose manifest file is deliberately never written
  * - `rawStdout` wins over `scan`, for cases where the analyzer prints something that is not JSON
  * - unset `analyzerExit` and `analyzerStderr` mean exit 0 with nothing on stderr, like a healthy analyzer
+ * - `configPath` wins over `config`, for the case whose config file is deliberately never written; unset means the passing config
+ * - unset `ruleList` means the analyzer reports no rule defaults, so the severity check has nothing to compare
  */
 interface RatchetRunOptions {
   baseline?: unknown;
   baselinePath?: string;
+  config?: string;
+  configPath?: string;
+  ruleList?: unknown;
   scan?: unknown;
   rawStdout?: string;
   analyzerExit?: number;
@@ -211,15 +260,16 @@ interface RatchetRunOptions {
 
 describe("gruff warning ratchet", () => {
   // End-to-end smoke run: the installed gruff-ts scans this repository through the real checker, as in a developer's preflight run.
-  // The installed gruff-ts requires Node 22 or newer, so older Node skips this case.
+  // The installed gruff-ts requires Node 22.12 or newer, so older Node skips this case.
   it(
     "launches the installed analyzer through the production ratchet",
-    { skip: Number(process.versions.node.split(".")[0]) < 22 },
+    { skip: !canRunInstalledAnalyzer(process.versions.node) },
     () => {
-      // Drop the fixture overrides so the checker resolves the installed analyzer and the default manifest path.
+      // Drop the fixture overrides so the checker resolves the installed analyzer, the default manifest path and the repository's own config.
       const environment = { ...process.env };
       delete environment.GOAT_FLOW_GRUFF_RATCHET_ANALYZER_BIN;
       delete environment.GOAT_FLOW_GRUFF_RATCHET_BASELINE;
+      delete environment.GOAT_FLOW_GRUFF_RATCHET_CONFIG;
       const run = runChecker(environment, 120_000);
       // On failure, show the checker's stderr, or the spawn error when the checker printed nothing.
       assert.equal(run.status, 0, run.stderr || run.error?.message);
@@ -270,15 +320,25 @@ describe("gruff warning ratchet", () => {
         `${JSON.stringify(options.baseline ?? baselineFixture(), null, 2)}\n`,
       );
     }
+    let configPath = options.configPath;
+    // No deliberately missing config was named, so write this run's config (the passing policy unless the test supplied one).
+    if (configPath === undefined) {
+      configPath = join(fixtureRoot, `gruff-config-${runSerial}.yaml`);
+      await writeFile(configPath, options.config ?? ruleConfigFixture({}));
+    }
     // Raw text wins over a JSON scan so malformed-output cases reach the checker unchanged; with neither, the passing report replays.
     const stdout =
       options.rawStdout ??
       `${JSON.stringify(options.scan ?? scanFixture(), null, 2)}\n`;
-    // Route the checker to the fake analyzer and this run's manifest; unset stderr and exit code mean a healthy analyzer run.
+    // Route the checker to the fake analyzer and this run's manifest and config; unset stderr and exit code mean a healthy analyzer run.
     const result = runChecker({
       ...process.env,
       GOAT_FLOW_GRUFF_RATCHET_ANALYZER_BIN: FAKE_ANALYZER,
       GOAT_FLOW_GRUFF_RATCHET_BASELINE: baselinePath,
+      GOAT_FLOW_GRUFF_RATCHET_CONFIG: configPath,
+      FAKE_GRUFF_RULES_STDOUT: JSON.stringify(
+        options.ruleList ?? { rules: [] },
+      ),
       FAKE_GRUFF_STDOUT: stdout,
       FAKE_GRUFF_STDERR: options.analyzerStderr ?? "",
       FAKE_GRUFF_EXIT: String(options.analyzerExit ?? 0),
@@ -315,8 +375,85 @@ describe("gruff warning ratchet", () => {
   });
 
   it("fails when the analyzer schema version drifts", async () => {
-    const scan = { ...scanFixture(), schemaVersion: "gruff.analysis.v3" };
-    assertFailure(await runRatchet({ scan }), /schema drift:.*v3/s);
+    const scan = { ...scanFixture(), schemaVersion: "gruff.analysis.v2" };
+    assertFailure(
+      await runRatchet({ scan }),
+      /schema drift: analyzer reported gruff\.analysis\.v2/u,
+    );
+  });
+
+  // A disabled rule is the quickest way to make a failing check pass, so the gate names it before scanning.
+  it("fails when the config disables a rule", async () => {
+    const config = ruleConfigFixture({ "security.inner-html": false });
+    assertFailure(
+      await runRatchet({ config }),
+      /rule policy: security\.inner-html is disabled/u,
+    );
+  });
+
+  // gruff-ts leaves these rules off unless the config enables them, so a deleted entry silences the rule with no `enabled: false` to spot.
+  it("fails when a default-off rule has no entry in the config", async () => {
+    const config = ruleConfigFixture({ "waste.swallowed-catch": null });
+    const run = await runRatchet({ config });
+    assertFailure(
+      run,
+      /rule policy: waste\.swallowed-catch has no enabled entry/u,
+    );
+    assert.equal(run.status, 1);
+  });
+
+  // gruff-ts 0.6.0 applies a config display floor to the JSON report, so one root line could hide every warning.
+  it("fails when the config sets a display floor above advisory", async () => {
+    const config = `${ruleConfigFixture({})}minimumSeverity: error\n`;
+    assertFailure(
+      await runRatchet({ config }),
+      /rule policy: minimumSeverity error hides findings/u,
+    );
+  });
+
+  // A profile fills rule entries from outside the reviewed file and can switch whole pillars off.
+  it("fails when the config selects a profile", async () => {
+    const config = `${ruleConfigFixture({})}profile: gruff.minimal\n`;
+    assertFailure(await runRatchet({ config }), /rule policy: profile is set/u);
+  });
+
+  // A warning rule lowered to advisory leaves the gate, which counts warnings and errors only.
+  it("fails when the config lowers a rule below its default severity", async () => {
+    const config = `${ruleConfigFixture({})}  size.function-length:\n    enabled: true\n    severity: advisory\n`;
+    const ruleList = {
+      rules: [{ id: "size.function-length", defaultSeverity: "warning" }],
+    };
+    assertFailure(
+      await runRatchet({ config, ruleList }),
+      /rule policy: size\.function-length severity is lowered from warning to advisory/u,
+    );
+  });
+
+  // A raised severity still reaches the gate, so it must not be refused.
+  it("accepts a rule raised above its default severity", async () => {
+    const config = `${ruleConfigFixture({})}  size.file-length:\n    enabled: true\n    severity: error\n`;
+    const ruleList = {
+      rules: [{ id: "size.file-length", defaultSeverity: "warning" }],
+    };
+    const run = await runRatchet({ config, ruleList });
+    assert.equal(run.status, 0, `expected pass, got:\n${run.stderr}`);
+  });
+
+  // The scan must ask for every severity itself, so a display floor slipped past the policy still cannot hide a warning.
+  it("asks the analyzer for findings of every severity", () => {
+    const checker = readFileSync(CHECKER, "utf8");
+    assert.match(
+      checker,
+      /SCAN_ARGUMENTS = \[[^\]]*"--min-severity",\s*"advisory"/u,
+    );
+  });
+
+  it("fails when the config file cannot be read", async () => {
+    const run = await runRatchet({
+      configPath: join(fixtureRoot, "no-such-config.yaml"),
+    });
+    assertFailure(run, /rule policy: .*no-such-config\.yaml/u);
+    assert.equal(run.status, 1);
   });
 
   it("fails when a warning lacks a stable identity", async () => {
@@ -356,27 +493,26 @@ describe("gruff warning ratchet", () => {
     assertFailure(await runRatchet({ scan }), /new warning:.*sizefixture0002/s);
   });
 
-  // The manifest accepts exactly two procfixture0001 occurrences, so a third trips the duplicate-growth bound even though its shape was reviewed.
+  // The manifest accepts exactly two regexfixture001 occurrences, so a third trips the duplicate-growth bound even though its shape was reviewed.
   //
-  // For example, a reviewed spawnSync call is copied and the analyzer reports one more occurrence under the same identity.
+  // For example, a reviewed RegExp construction is copied and the analyzer reports one more occurrence under the same identity.
   // This fixture covers the count-only regression: the extra occurrence's metadata matches an accepted shape.
   it("fails when a duplicated identity grows another occurrence", async () => {
     const scan = scanFixture();
     (scan.findings as Record<string, unknown>[]).push(
       scanWarning({
-        ruleId: "security.process-exec",
-        file: "scripts/example-exec.mjs",
-        stableIdentity: "procfixture0001",
+        ruleId: "security.dynamic-regexp",
+        file: "src/example-patterns.ts",
+        stableIdentity: "regexfixture001",
         metadata: {
-          callName: "spawnSync",
+          sink: "RegExp",
           argumentSource: "member",
-          shellEnabled: false,
         },
       }),
     );
     assertFailure(
       await runRatchet({ scan }),
-      /duplicate growth:.*procfixture0001/s,
+      /duplicate growth:.*regexfixture001/s,
     );
   });
 
@@ -408,43 +544,14 @@ describe("gruff warning ratchet", () => {
 
   it("fails when process metadata changes to an unreviewed shape", async () => {
     const scan = scanFixture();
-    // The reviewed spawnSync call now reports a "template" argument source, a launch shape no reviewer signed off.
+    // The reviewed RegExp construction now reports a "template" argument source, a shape no reviewer signed off.
     (scan.findings as Record<string, unknown>[])[1].metadata = {
-      callName: "spawnSync",
+      sink: "RegExp",
       argumentSource: "template",
-      shellEnabled: false,
     };
     assertFailure(
       await runRatchet({ scan }),
-      /metadata regression:.*procfixture0001/s,
-    );
-  });
-
-  it("fails when a scanned process execution enables a shell", async () => {
-    const scan = scanFixture();
-    // For example, someone adds `shell: true` to a reviewed spawnSync call; the known identity does not excuse it.
-    (scan.findings as Record<string, unknown>[])[1].metadata = {
-      callName: "spawnSync",
-      argumentSource: "parameter",
-      shellEnabled: true,
-    };
-    assertFailure(await runRatchet({ scan }), /shellEnabled/);
-  });
-
-  it("rejects a manifest that accepts shell-enabled process execution", async () => {
-    const baseline = baselineFixture();
-    const entries = baseline.entries as Record<string, unknown>[];
-    // A maintainer tries to accept a shell-enabled launch in the manifest itself, which the checker never allows.
-    entries[1].occurrences = [
-      {
-        callName: "spawnSync",
-        argumentSource: "parameter",
-        shellEnabled: true,
-      },
-    ];
-    assertFailure(
-      await runRatchet({ baseline }),
-      /invalid manifest:.*shellEnabled/s,
+      /metadata regression:.*regexfixture001/s,
     );
   });
 
@@ -502,13 +609,13 @@ describe("gruff warning ratchet", () => {
 
   it("fails on stale accepted debt so the manifest ratchets down", async () => {
     const scan = scanFixture();
-    // For example, a developer fixed both reviewed spawnSync calls but left their manifest entry, which must now be removed.
+    // For example, a developer fixed both reviewed RegExp constructions but left their manifest entry, which must now be removed.
     scan.findings = (scan.findings as Record<string, unknown>[]).filter(
-      (finding) => finding.stableIdentity !== "procfixture0001",
+      (finding) => finding.stableIdentity !== "regexfixture001",
     );
     assertFailure(
       await runRatchet({ scan }),
-      /stale accepted debt:.*procfixture0001/s,
+      /stale accepted debt:.*regexfixture001/s,
     );
   });
 
@@ -531,7 +638,7 @@ describe("gruff warning ratchet", () => {
   it("passes when reviewed debt shrinks without a manifest edit", async () => {
     const scan = scanFixture();
     const findings = scan.findings as Record<string, unknown>[];
-    // For example, a developer trims the oversized file to 820 lines and removes one reviewed spawnSync call, leaving the manifest alone.
+    // For example, a developer trims the oversized file to 820 lines and removes one reviewed RegExp construction, leaving the manifest alone.
     findings[0].metadata = { lines: 820, threshold: 750 };
     scan.findings = findings.filter(
       (finding, index) => !(index === 2), // drop one accepted process occurrence
@@ -577,6 +684,12 @@ describe("gruff warning ratchet", () => {
       ciWorkflow.slice(0, jobStart),
       /run: bash scripts\/preflight-checks\.sh --skip-tests/u,
     );
+    // That preflight launches the installed analyzer, which cannot start below Node 22.12, so the checks job must not drop back to Node 20.
+    const checksJob = ciWorkflow.slice(
+      ciWorkflow.indexOf("\n  checks:"),
+      ciWorkflow.indexOf("\n  test-fast:"),
+    );
+    assert.match(checksJob, /node-version: "22"/u);
     assert.match(
       readFileSync(join(REPO_ROOT, "scripts", "preflight-checks.sh"), "utf8"),
       /node scripts\/check-gruff-warning-ratchet\.mjs/u,

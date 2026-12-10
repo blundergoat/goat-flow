@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Skill TDD Iteration
 
@@ -7,7 +7,7 @@ TDD methodology for skill authoring: RED/GREEN/REFACTOR, pressure trials, ration
 
 Companion files in this pack:
 - `adversarial-framing.md` - review-class specific patterns (neutral-skeptical role, parallel reviewer, finding schema)
-- `deployment.md` - skip-testing rationalisations, deployment checklist, STOP rule
+- `deployment.md` - deployment checklist, verification evidence, STOP rule
 
 Load this file when authoring a new discipline-enforcing skill, or hardening an existing one that was bypassed under pressure.
 
@@ -144,10 +144,10 @@ Format (two columns):
 | Excuse | Reality |
 |--------|---------|
 | "The changes are small enough to skip X" | Small changes have the highest defect density per line. |
-| "I'm following the spirit, not the letter" | Violating the letter IS violating the spirit. |
+| "Subagents would be ceremony here." | When the task requires independent reviewers, dispatch them or report the missing review. |
 | "I already know the answer without doing X" | Overconfidence guarantees issues. Do it anyway. |
 | "Keep the draft visible while establishing RED" | It contaminates the baseline. Freeze it outside evaluator context, then rewrite in place after RED. |
-| "Tests after achieve the same goal" | Tests-after = "what does this do?" Tests-first = "what should this do?" |
+| “I followed Mode 2's more specific "Skip Phase 3".” | Select the mode from the request before applying that mode’s stop rule. |
 
 **Never invent rows.** Each row must come from a rationalisation captured verbatim during RED or REFACTOR. Fabricated rows miss real pressure points and foreclose none.
 

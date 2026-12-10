@@ -10,7 +10,6 @@ import {
   type SpawnSyncOptionsWithStringEncoding,
 } from "node:child_process";
 import {
-  chmodSync,
   closeSync,
   cpSync,
   mkdirSync,
@@ -1030,13 +1029,16 @@ describe("retained policy registrations", () => {
     });
   }
 
+  // It writes each saved policy choice and spawns the registered handler five times per choice, timing enforcement and an opt-out.
+  //
+  // The durations are sorted, so the reported median, minimum and maximum come from stable positions.
   it("reports disabled policy launcher cost", () => {
     const root = createRegisteredHostileProject();
     const saved = registeredHandler(root, "PreToolUse");
     const config = join(root, ".goat-flow/config.yaml");
-    // Measure both saved choices so enabled enforcement and an explicit opt-out remain bounded.
     for (const enabled of [true, false]) {
       writeFileSync(config, `hooks: {deny-dangerous: {enabled: ${enabled}}}`);
+      const label = `enabled=${enabled} `;
       const durations = Array.from({ length: 5 }, () => {
         const started = performance.now();
         const result = runRegisteredHandler(
@@ -1044,9 +1046,9 @@ describe("retained policy registrations", () => {
           saved,
           denyPayload("git status"),
         );
-        assert.equal(result.status, 0, handlerDiagnostics(result));
-        assert.equal(result.stderr, "", `enabled=${enabled}`);
-        assert.equal(result.stdout, "", `enabled=${enabled}`);
+        assert.equal(result.status, 0, label + handlerDiagnostics(result));
+        assert.equal(result.stderr, "", label);
+        assert.equal(result.stdout, "", label);
         return performance.now() - started;
       }).sort((a, b) => a - b);
       console.log(

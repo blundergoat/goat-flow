@@ -29,7 +29,7 @@ interface TerminalSpawnContext {
 }
 
 /** Maximum characters written to the PTY in one go when pasting a prompt. */
-export const INITIAL_PROMPT_CHUNK_SIZE = 2048;
+const INITIAL_PROMPT_CHUNK_SIZE = 2048;
 
 /** Shell, arguments, environment, and deferred input needed to launch one user-visible runner PTY. */
 export interface TerminalSpawnSpec {
@@ -456,6 +456,7 @@ export function clampDim(
  *
  * @param socket - the browser connection for this session
  * @param msg - message to deliver; dropped entirely if the user has already disconnected
+ * @returns nothing; a message for a closed socket is dropped
  */
 export function sendMessage(socket: WebSocket, msg: ServerMessage): void {
   if (socket.readyState === 1) {

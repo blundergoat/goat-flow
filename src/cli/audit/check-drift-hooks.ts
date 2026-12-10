@@ -2,11 +2,15 @@
  * Reports when installed safety hooks differ from the Goat Flow version a user selected.
  *
  * Use during setup or audit before relying on command protection in an agent session.
- * It compares hook scripts, configured launchers, and supported host timeouts.
- * Explicitly disabled hooks remain the user's choice instead of appearing as drift.
+ * It compares hook scripts, configured launchers, supported host timeouts, and goat-flow's rows in the Copilot hook file.
+ *
+ * In the Copilot hook file, saved hook choices shape what is expected: a disabled policy keeps its row, as install and
+ * sync leave it, while another disabled hook is expected to have none. Rows no goat-flow hook claims, and the file's
+ * formatting, belong to the user and are not compared.
  */
 import { createHash } from "node:crypto";
 import { posix as pathPosix } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { load } from "js-yaml";
 import {
   classifyManagedSetupFile,
@@ -18,7 +22,9 @@ import {
   type ManagedInstallStateRow,
 } from "../managed-setup-state.js";
 import type { ReadonlyFS } from "../types.js";
+import { getAgentProfile } from "../agents/registry.js";
 import { loadManifest } from "../manifest/manifest.js";
+import { deriveManagedHookDesiredState } from "../server/agent-hook-writer.js";
 import { listHookSpecs, type HookSpec } from "../server/hooks-registry.js";
 import {
   buildAgentHookDescriptor,
@@ -31,6 +37,7 @@ import type { AgentProfile } from "../manifest/types.js";
 import type { DriftFinding } from "./types.js";
 import { readTemplateText } from "./artifact-templates.js";
 import { isAgentId, isRecord } from "./drift-values.js";
+import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
 
 // Find the shipped script or agent-config template to compare with the user's installed hook.
 function hookTemplatePath(
@@ -223,10 +230,11 @@ function removeHookEntries(
 
 /**
  * Parse settings for drift comparison; empty, malformed, or non-object JSON returns null.
- * It swallows JSON parse errors because setup validation owns reporting malformed settings.
+ * It swallows JSON parse errors so each caller decides whether to report them; the Copilot hook file comparison
+ * reports them itself.
  *
  * @param hookConfigText - template or installed settings; empty text has no hook registry to compare
- * @returns the settings object, or null to leave malformed settings to setup validation
+ * @returns the settings object, or null when the text is not a JSON object
  */
 function parseHookConfigJson(
   hookConfigText: string,
@@ -235,45 +243,46 @@ function parseHookConfigJson(
   try {
     config = JSON.parse(hookConfigText);
   } catch {
-    // A user may stop editing settings mid-object; setup validation owns that malformed JSON.
+    // A user may stop editing settings mid-object; the caller decides whether to report it.
     return null;
   }
 
-  // Non-object JSON cannot hold hook events, so it is ignored for optional toggle comparison.
+  // Non-object JSON cannot hold hook events, so callers get the same null as for unparseable text.
   return isRecord(config) ? config : null;
 }
 
 /**
- * Apply one explicit enable/disable choice to the expected Copilot config.
+ * Apply one explicit enable/disable choice to the expected Copilot config, using the hook writer's registration rule.
  * Unsupported hooks and hooks without a saved choice leave this comparison copy unchanged.
  *
  * @param fs - the audited project's filesystem, read for the explicit toggle
  * @param config - expected Copilot config to adjust in memory
  * @param agent - agent profile supplying the command this entry would run
  * @param spec - hook whose toggle is applied
- * @returns true when a saved choice was applied; false means the hook was unsupported or had no explicit choice
  */
 function applyExplicitHookToggle(
   fs: ReadonlyFS,
   config: Record<string, unknown>,
   agent: AgentProfile,
   spec: HookSpec,
-): boolean {
+): void {
   // A hook Copilot cannot run must not create an expected registration for that user.
-  if (spec.unsupportedAgents?.copilot) return false;
+  if (spec.unsupportedAgents?.copilot) return;
   const enabled = explicitHookEnabled(fs, spec.id);
   // For example, a user who never changed this toggle keeps the template's default registration.
-  if (enabled === null) return false;
+  if (enabled === null) return;
 
   const event = hookEventKey("copilot", spec);
   removeHookEntries(config, event, spec);
-  // An explicit disable removes the managed command while retaining any unrelated event commands.
-  if (!enabled) {
+  // Install and sync keep a disabled policy's row so its launcher can read the off choice; other disabled hooks lose theirs.
+  const isRegistered =
+    deriveManagedHookDesiredState(getAgentProfile("copilot"), spec, enabled)
+      .registrationTargets.length > 0;
+  if (!isRegistered) {
     deleteHookEventIfEmpty(config, event);
-    return true;
+    return;
   }
   ensureHookEntries(config, event).push(copilotHookEntry(agent, spec));
-  return true;
 }
 
 /**
@@ -282,91 +291,160 @@ function applyExplicitHookToggle(
  * @param fs - the audited project's filesystem, read for explicit toggles
  * @param config - expected Copilot config to adjust in memory
  * @param agent - agent profile supplying the commands these entries would run
- * @returns true when at least one explicit choice was applied, even if the expected entries were already identical
  */
 function applyExplicitHookToggles(
   fs: ReadonlyFS,
   config: Record<string, unknown>,
   agent: AgentProfile,
-): boolean {
-  let hasHookToggleChanged = false;
-
+): void {
   // Each registered hook may add or remove a user-visible Copilot toggle entry.
   for (const spec of listHookSpecs()) {
-    hasHookToggleChanged =
-      applyExplicitHookToggle(fs, config, agent, spec) || hasHookToggleChanged;
+    applyExplicitHookToggle(fs, config, agent, spec);
   }
-
-  return hasHookToggleChanged;
 }
 
-/** Find one row for each policy without accepting duplicate or ambiguous ownership. */
-function copilotPolicyRows(config: Record<string, unknown>): {
-  entries: unknown[];
-  dangerous: number;
-  git: number;
-} | null {
-  if (!isRecord(config.hooks)) return null;
-  const entries = config.hooks.preToolUse;
-  if (!Array.isArray(entries)) return null;
-  const specs = listHookSpecs().filter(
-    (spec) => spec.id === "deny-dangerous" || spec.id === "deny-git-mutations",
-  );
-  const [dangerous = -1, git = -1] = specs.map((spec) => {
-    const matches = entries.flatMap((entry, index) =>
-      commandEntryReferencesSpec(entry, spec) ? [index] : [],
-    );
-    return matches.length === 1 ? (matches[0] ?? -1) : -1;
-  });
-  if (dangerous < 0 || git < 0 || dangerous === git) return null;
-  return { entries, dangerous, git };
-}
+/** How one goat-flow hook's installed Copilot rows differ from the rows expected for it. */
+type CopilotRowDifference = "missing" | "left over" | "different";
 
-/** Align only independent policy rows in the comparison copy; preserve all expected payloads and other entries. */
-function alignCopilotPolicyOrder(
-  fs: ReadonlyFS,
+/**
+ * Collect the rows one goat-flow hook owns in a Copilot hook config, keyed by event.
+ * Keying by event makes a row under the wrong event, or a second copy of a row, a difference.
+ *
+ * @param config - parsed Copilot hook config; a hooks value that is not an object holds no rows
+ * @param spec - hook whose rows are collected; rows it does not claim, including the user's own, are left out
+ * @returns the hook's rows for each event that has any; empty means the config has no row for this hook
+ */
+function copilotHookRows(
   config: Record<string, unknown>,
-  agent: AgentProfile,
-): boolean {
-  const installedText = agent.hook_config_file
-    ? fs.readFile(agent.hook_config_file)
-    : null;
-  if (installedText === null) return false;
-  const installedConfig = parseHookConfigJson(installedText);
-  if (installedConfig === null) return false;
-  const expected = copilotPolicyRows(config);
-  const installed = copilotPolicyRows(installedConfig);
-  if (!expected || !installed) return false;
-  if (expected.dangerous < expected.git === installed.dangerous < installed.git)
-    return false;
-  [expected.entries[expected.dangerous], expected.entries[expected.git]] = [
-    expected.entries[expected.git],
-    expected.entries[expected.dangerous],
-  ];
-  return true;
+  spec: HookSpec,
+): Record<string, unknown[]> {
+  const rowsByEvent: Record<string, unknown[]> = {};
+  // Sync replaces a hooks value that is not an object when it adds the expected rows.
+  if (!isRecord(config.hooks)) return rowsByEvent;
+  for (const [event, rows] of Object.entries(config.hooks)) {
+    // Sync reads and writes rows only in event arrays, so any other value holds no rows to compare.
+    if (!Array.isArray(rows)) continue;
+    const ownedRows = rows.filter((row) => entryReferencesSpec(row, spec));
+    // An event with none of this hook's rows is left out, so an empty list never counts as a difference.
+    if (ownedRows.length > 0) rowsByEvent[event] = ownedRows;
+  }
+  return rowsByEvent;
 }
 
-// Adjust the expected Copilot registry for saved toggles so deliberate user choices do not appear as drift.
-function expectedHookConfig(
-  fs: ReadonlyFS,
-  agentId: string,
-  agent: AgentProfile,
-  template: string,
+/**
+ * Compare one goat-flow hook's installed Copilot rows with its expected rows, as hooks sync judges them.
+ *
+ * @param expectedRows - rows the template and saved choices give this hook, keyed by event
+ * @param installedRows - rows the installed file gives this hook, keyed by event
+ * @returns null when they match; otherwise whether the hook's row is missing, left over or different
+ */
+function copilotRowDifference(
+  expectedRows: Record<string, unknown[]>,
+  installedRows: Record<string, unknown[]>,
+): CopilotRowDifference | null {
+  // Saving drops fields an expected row leaves undefined; sync, like this check, ignores key order.
+  const savedExpectedRows: unknown = JSON.parse(JSON.stringify(expectedRows));
+  if (isDeepStrictEqual(savedExpectedRows, installedRows)) return null;
+  if (Object.keys(installedRows).length === 0) return "missing";
+  if (Object.keys(expectedRows).length === 0) return "left over";
+  return "different";
+}
+
+/**
+ * Word a per-hook Copilot finding so the user knows which hook's row to repair and what sync will do.
+ *
+ * @param hookId - goat-flow hook whose row differs
+ * @param difference - whether the row is missing, left over or different
+ * @param templateRel - template the expected rows come from
+ * @returns the finding message, ending with the sync command that repairs the row
+ */
+function copilotRowDifferenceMessage(
+  hookId: string,
+  difference: CopilotRowDifference,
+  templateRel: string,
 ): string {
-  // Non-Copilot agents do not use the JSON hook registry, so users see the plain template comparison.
-  if (agentId !== "copilot" || !isAgentId(agentId)) return template;
+  const sync = `run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\``;
+  switch (difference) {
+    case "missing":
+      return `${hookId}: row is missing; with your saved hook choices, template ${templateRel} expects one; ${sync} to add it`;
+    case "left over":
+      return `${hookId}: row is left over; with your saved hook choices, template ${templateRel} expects none; ${sync} to remove it`;
+    case "different":
+      return `${hookId}: row differs from what template ${templateRel} expects with your saved hook choices; ${sync} to replace it`;
+  }
+}
 
-  const config = parseHookConfigJson(template);
-
-  // If the template cannot be parsed, the safest user-facing result is the unmodified template.
-  if (config === null) return template;
-
-  const hasHookConfigChanged = applyExplicitHookToggles(fs, config, agent);
-
-  const hasPolicyOrderChanged = alignCopilotPolicyOrder(fs, config, agent);
-  // Preserve exact template bytes unless a saved choice or independent policy order requires adjustment.
-  if (!hasHookConfigChanged && !hasPolicyOrderChanged) return template;
-  return `${JSON.stringify(config, null, 2)}\n`;
+/**
+ * Compare goat-flow's rows in the installed Copilot hook file with the rows the template and saved hook choices give,
+ * one hook at a time, as hooks sync repairs them.
+ * Rows no goat-flow hook claims belong to the user, and formatting is not compared, so neither is reported.
+ *
+ * @param fs - the audited project's filesystem
+ * @param templateRoot - package root holding the template goat-flow would install
+ * @param findings - shared list this appends drift to
+ * @param agent - Copilot profile supplying the command for each row a saved hook choice registers
+ * @param installedRel - the installed Copilot hook file
+ */
+function compareCopilotHookConfig(
+  fs: ReadonlyFS,
+  templateRoot: string,
+  findings: DriftFinding[],
+  agent: AgentProfile,
+  installedRel: string,
+): void {
+  const templateRel = "workflow/hooks/agent-config/copilot-hooks.json";
+  const texts = readHookArtifactTexts(
+    fs,
+    templateRoot,
+    findings,
+    templateRel,
+    installedRel,
+  );
+  // A missing template or hook file is already reported, and an unreadable hook file has no rows to compare.
+  if (texts === null) return;
+  const installed = parseHookConfigJson(texts.installed);
+  // Sync refuses a hook file it cannot parse, so only a hand edit repairs it.
+  if (installed === null) {
+    findings.push({
+      kind: "content",
+      path: installedRel,
+      message:
+        "cannot be parsed as a JSON object, so `hooks sync` will not change it; fix the file by hand",
+    });
+    return;
+  }
+  const expected = parseHookConfigJson(texts.template);
+  // A shipped template that is not a JSON object leaves nothing to compare the installed rows with.
+  if (expected === null) {
+    findings.push({
+      kind: "content",
+      path: templateRel,
+      message: `hook template ${templateRel} is not a JSON object, so ${installedRel} cannot be compared with it`,
+    });
+    return;
+  }
+  // Sync sets a missing or non-numeric version to 1 and leaves any other number alone.
+  if (typeof installed.version !== "number") {
+    findings.push({
+      kind: "content",
+      path: installedRel,
+      message: `"version" is missing or not a number; run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` to set it to 1`,
+    });
+  }
+  applyExplicitHookToggles(fs, expected, agent);
+  // Each hook is compared on its own, so the order of rows across hooks does not matter.
+  for (const spec of listHookSpecs()) {
+    const difference = copilotRowDifference(
+      copilotHookRows(expected, spec),
+      copilotHookRows(installed, spec),
+    );
+    if (difference === null) continue;
+    findings.push({
+      kind: "content",
+      path: installedRel,
+      message: copilotRowDifferenceMessage(spec.id, difference, templateRel),
+    });
+  }
 }
 
 // Name the recorded install version in drift guidance so users know which earlier copy was compared.
@@ -456,7 +534,7 @@ function hookContentMismatchMessage(
   const direction = managedSetupChangeDirection(state);
   // The installed bytes still match the recorded copy, so sync can bring this hook up to the selected version.
   if (direction === "behind" && baselineRow !== null) {
-    return `installed hook ${installedRel} is behind template ${templateRel}; its bytes still match the previous-install baseline (${managedBaselineProvenance(baselineRow)}), so run goat-flow hooks sync`;
+    return `installed hook ${installedRel} is behind template ${templateRel}; its bytes still match the previous-install baseline (${managedBaselineProvenance(baselineRow)}), so run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\``;
   }
   // Local content differs from the baseline; users need to preserve it before a replacement.
   if (direction === "diverged") {
@@ -467,23 +545,22 @@ function hookContentMismatchMessage(
         : `; the previous-install baseline (${managedBaselineProvenance(baselineRow)}) confirms the drift direction`;
     return `installed hook ${installedRel} diverged from template ${templateRel}${provenance}; sync would overwrite local content at ${installedRel}, so preserve or port that content before any explicit replacement`;
   }
-  return `hook template (${templateRel}) and installed copy (${installedRel}) differ, but no matching previous-install baseline proves the direction; compare them before you run goat-flow hooks sync, which replaces current managed bytes at ${installedRel}`;
+  return `hook template (${templateRel}) and installed copy (${installedRel}) differ, but no matching previous-install baseline proves the direction; compare them before you run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\`, which replaces current managed bytes at ${installedRel}`;
 }
 
 /**
- * Compare one transformed template with its installed copy and append actionable drift evidence.
+ * Read one shipped template and its installed copy, reporting a missing template, or else a missing installed copy with
+ * its sync repair.
  *
- * @throws when the supplied filesystem or template reader cannot inspect its configured root
+ * @returns both texts; null when a missing file was reported or the installed copy cannot be read
  */
-function compareHookArtifact(
+function readHookArtifactTexts(
   fs: ReadonlyFS,
   templateRoot: string,
   findings: DriftFinding[],
   templateRel: string,
   installedRel: string,
-  expectedFromTemplate: (template: string) => string,
-  baselineRows: Map<string, ManagedInstallStateRow> | null,
-): void {
+): { template: string; installed: string } | null {
   const template = readTemplateText(templateRoot, templateRel);
   // A missing shipped template prevents comparison and is reported as a missing package artifact.
   if (template === null) {
@@ -492,31 +569,54 @@ function compareHookArtifact(
       path: templateRel,
       message: `declared hook artifact ${installedRel} has no template at ${templateRel}`,
     });
-    return;
+    return null;
   }
-  const expected = expectedFromTemplate(template);
   // The selected package provides this hook, but the user's installed copy is missing and needs sync.
   if (!fs.exists(installedRel)) {
     findings.push({
       kind: "missing",
       path: installedRel,
-      message: `hook template ${templateRel} has no installed copy at ${installedRel}; run goat-flow hooks sync`,
+      message: `hook template ${templateRel} has no installed copy at ${installedRel}; run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\``,
     });
-    return;
+    return null;
   }
   const installed = fs.readFile(installedRel);
   // An unreadable copy has no content evidence; setup validation owns the read problem.
-  if (installed === null) return;
+  if (installed === null) return null;
+  return { template, installed };
+}
+
+/**
+ * Compare one shipped template with its installed copy, ignoring whitespace at the end of either file, and append
+ * actionable drift evidence.
+ */
+function compareHookArtifact(
+  fs: ReadonlyFS,
+  templateRoot: string,
+  findings: DriftFinding[],
+  templateRel: string,
+  installedRel: string,
+  baselineRows: Map<string, ManagedInstallStateRow> | null,
+): void {
+  const texts = readHookArtifactTexts(
+    fs,
+    templateRoot,
+    findings,
+    templateRel,
+    installedRel,
+  );
+  // A missing file is already reported, and an unreadable copy has no content to compare.
+  if (texts === null) return;
   // Ignore trailing whitespace so users see drift only when the hook content differs before that whitespace.
-  if (installed.trimEnd() !== expected.trimEnd()) {
+  if (texts.installed.trimEnd() !== texts.template.trimEnd()) {
     findings.push({
       kind: "content",
       path: installedRel,
       message: hookContentMismatchMessage(
         templateRel,
         installedRel,
-        expected,
-        installed,
+        texts.template,
+        texts.installed,
         baselineRows,
       ),
     });
@@ -570,27 +670,19 @@ export function compareHooks(
         findings,
         templateRel,
         installedRel,
-        (template) =>
-          hookFile === agent.hook_config_file
-            ? expectedHookConfig(fs, agentId, agent, template)
-            : template,
         baselineRows,
       );
     }
 
-    // Copilot's shared registry is compared once because it is not always listed with scripts.
+    // Copilot's shared registry is compared once, one goat-flow hook at a time, because no profile lists it with scripts.
     if (agentId === "copilot" && agent.hook_config_file) {
-      const templateRel = "workflow/hooks/agent-config/copilot-hooks.json";
-      const installedRel = agent.hook_config_file;
       checked++;
-      compareHookArtifact(
+      compareCopilotHookConfig(
         fs,
         templateRoot,
         findings,
-        templateRel,
-        installedRel,
-        (template) => expectedHookConfig(fs, agentId, agent, template),
-        baselineRows,
+        agent,
+        agent.hook_config_file,
       );
     }
   }
@@ -700,7 +792,7 @@ function compareManagedHookCommand(
   findings.push({
     kind: "content",
     path: installedConfig.hookConfigPath,
-    message: `${hookSpec.id}: registered launcher command differs from the managed command; run goat-flow hooks sync`,
+    message: `${hookSpec.id}: registered launcher command differs from the managed command; run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\``,
   });
   return 1;
 }
@@ -745,7 +837,7 @@ function compareManagedHookTimeout(
   findings.push({
     kind: "content",
     path: installedConfig.hookConfigPath,
-    message: `${hookSpec.id}: registered runner timeout ${staleTimeoutLabels(staleTimeoutCommands, timeoutField)}; registry requires ${expectedTimeoutSeconds}s; run goat-flow hooks sync`,
+    message: `${hookSpec.id}: registered runner timeout ${staleTimeoutLabels(staleTimeoutCommands, timeoutField)}; registry requires ${expectedTimeoutSeconds}s; run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\``,
   });
   return 1;
 }
@@ -824,7 +916,7 @@ export function compareManagedHookRegistrations(
  * @param fs - ReadonlyFS rooted at the audited project.
  * @param spec - Registry hook spec whose script is a comparison candidate.
  * @param installedRel - Project-relative path of the installed hook script.
- * @returns True when the installed copy is present or the hook is explicitly enabled.
+ * @returns True when the installed copy is present or the hook is enabled by its saved choice, else by its registry default.
  */
 function shouldCompareRegistryHookScript(
   fs: ReadonlyFS,
@@ -878,7 +970,6 @@ export function compareRegistryHookScripts(
         findings,
         `workflow/hooks/${script}`,
         installedRel,
-        (template) => template,
         baselineRows,
       );
     }
@@ -910,7 +1001,7 @@ export function findDeprecatedHookFiles(
     findings.push({
       kind: "deprecated",
       path: installedHookPath,
-      message: `deprecated hook remains installed; run goat-flow hooks sync to remove ${installedHookPath}`,
+      message: `deprecated hook remains installed; run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` to remove ${installedHookPath}`,
     });
   }
   return deprecatedHookNames.length;

@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Gruff Code Quality
 
@@ -25,11 +25,7 @@ Availability discovery only inspects wrappers and existing executable paths. It 
 ```bash
 target=gruff-ts  # gruff-go | gruff-rs | gruff-ts | gruff-php | gruff-py
 wrapper=
-for candidate in \
-  "bin/test/$target.sh" \
-  "bin/$target.sh" \
-  "scripts/$target.sh"
-do
+for candidate in "bin/test/$target.sh" "bin/$target.sh" "scripts/$target.sh"; do
   if [ -x "$candidate" ]; then wrapper="$candidate"; break; fi
 done
 
@@ -49,14 +45,24 @@ do
   if [ -x "$candidate" ]; then found="$candidate"; break; fi
   if command -v "$candidate" >/dev/null 2>&1; then found="$(command -v "$candidate")"; break; fi
 done
-test -n "$found"
-"$found" --version
-"$found" --help
+test -n "$found" || { printf '%s\n' 'Gruff unavailable'; exit 1; }
+analyzer=("$found")
+# Windows gruff-ts shims hit ERR_UNSUPPORTED_ESM_URL_SCHEME; through a junction its CLI exits silently.
+case "$target:$(uname -s)" in gruff-ts:MINGW*|gruff-ts:MSYS*|gruff-ts:CYGWIN*)
+  for pkg in "${found%/*}/../@blundergoat/gruff-ts" "${found%/*}/node_modules/@blundergoat/gruff-ts" "${found%/*}/.."; do
+    grep -q '"name": *"@blundergoat/gruff-ts"' "$pkg/package.json" 2>/dev/null && cli="$(realpath -e "$pkg/src/cli.ts")" &&
+      loader="$(node -p 'require("url").pathToFileURL(require.resolve("tsx",{paths:[process.argv[1]]})).href' "$cli")" &&
+      analyzer=(node --import "$loader" "$cli") && break
+  done;;
+esac
+echo "analyzer: ${analyzer[*]}"
+"${analyzer[@]}" --version
+"${analyzer[@]}" --help
 ```
 
 Run this from the selected project or owning subproject root. Standard package shims precede their
 direct package binaries; the direct Composer and npm paths are fallbacks for installs whose shim is
-missing. Inspect `$wrapper` before using it. Do not recursively execute name-matched binaries from
+missing. Run every later Gruff command through `"${analyzer[@]}"`. Inspect `$wrapper` before using it. Do not recursively execute name-matched binaries from
 arbitrary child directories; configure an exact repo-relative path for a deliberately nested tool.
 
 If no existing executable is found, say gruff is unavailable and use the project's normal lint/typecheck/tests; do not resolve tooling or invent gruff findings.
@@ -88,7 +94,7 @@ If the user says "use X to find Y" and X has a binary, package metadata, or CLI 
 
 ## Command Selection
 
-Use the smallest command that answers the question. Examples use `gruff-ts`; substitute the installed binary.
+Use the smallest command that answers the question. Examples use `gruff-ts`; run each through `"${analyzer[@]}"`.
 
 ```bash
 gruff-ts summary
@@ -116,7 +122,7 @@ For large reports:
 3. Group by `ruleId`, file, pillar, and symbol.
 4. Prefer `stableIdentity` for finding diffs; line numbers and `fingerprint` move with edits.
 
-Current ports are converging on `schemaVersion: "gruff.analysis.v2"` and flat findings with `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Verify the installed version; older releases and ports differ.
+Reports carry a `schemaVersion` and flat findings with `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Read `schemaVersion` from the installed analyzer's own output before relying on a field; releases and ports differ.
 
 If JSON is empty or non-JSON, suspect a real diagnostic or config `schemaVersion` failure before assuming the schema changed.
 
@@ -267,22 +273,22 @@ Before claiming gruff work is done:
 
 ## Edit Hook Feedback
 
-When the project enables goat-flow's `gruff-code-quality` hook, the hook checks each source file you edit and returns a result after the edit. Read the result before continuing. Run gruff yourself only for work the result does not cover.
+With `gruff-code-quality` enabled, read the reply after each source edit. Run Gruff directly for checks the hook missed.
 
 | Result | Meaning | Action |
 |---|---|---|
-| No output | The edit named nothing to analyse (docs, a skipped directory, a file outside the session's project, a project that turned Gruff off), or analysis finished clean | Continue |
-| `ADVISORY` | Analysis finished with findings on the edited lines, the file or the project; or an `analysis-not-applicable` notice for a file that was deleted, renamed without changes, binary or ignored by config | Fix findings your edit caused and report the rest; a notice needs no action |
+| No output | No applicable source, no findings meet the severity floor, or no changed lines to check (Git matches HEAD, deletion, or rename without edits) | Continue |
+| `ADVISORY` | Findings show `path:line` when located and a plain path for file or project findings. Capped replies give the omitted count. Binary changes, empty or unreadable new files, and config-ignored files can produce an `analysis-not-applicable` notice. | Fix findings your edit caused and report the rest. A notice needs no action. |
 | `INCOMPLETE` | Supported source was not fully analysed: a file outside the install that runs the hook (`edited-path-outside-project`), a Git failure, an analyzer timeout, output the hook could not read, or an analyzer that analysed nothing | Do not call the edit checked. Run the analyzer on that file directly, then report the gap |
-| `UNAVAILABLE` | The check could not run: no analyzer config (`analyzer-config-missing`), two configs in one folder, a config the analyzer refused (`analyzer-config-invalid`), no executable, an analyzer failure or protocol mismatch, an unreadable project choice, or a missing `jq` | Fix it when the message names project configuration inside your task; otherwise report it. Do not fetch or install tooling without approval |
+| `UNAVAILABLE` | Missing or ambiguous config, invalid project choice, unusable executable, failed probe or analyzer, or incompatible protocol | Follow the named repair within scope. In the same session and config root, Gruff shortens repeated advice and shows each distinct repair in full. Ask before installing software |
 
 What decides the result for one edited file:
 
 - **Owning install:** the nearest folder above the file that holds `.goat-flow/config.yaml`. If its `hooks.gruff-code-quality.enabled` is `false`, the files beneath it are skipped and no parent project analyses them.
 - **Analyzer config:** the nearest `.gruff-<lang>.yaml` or `.yml` above the file. Give each package its own config when packages need different rules.
-- **Executable:** `GRUFF_<LANG>_BIN`, then the owning install's `binaries.<lang>` path, then `vendor/bin`, `node_modules/.bin`, `bin` and `.venv/bin` in the analyzer config's folder, the owning install and the install that runs the hook, in that order, then `~/.local/bin`, then `PATH` last. An override that is set but unusable never falls back to discovery: the result is `analyzer-binary-missing`, or `analyzer-binary-outside-project` when a `binaries` path leaves its install.
-- **Changed lines:** they come from the Git repository that contains the file. A file in no repository is analysed whole, and the hook log says so. A Git failure inside a repository is `INCOMPLETE`.
-- **Analyzer protocol:** the hook reads `gruff.hook.v2` and `gruff.hook.v1` analyzers through their own `hook` command, and older analyzers through `analyse --format json`. `analyzer-capability-unsupported` means the two do not match: if the message says the analyzer advertises a contract the hook cannot read, update goat-flow; if it says the analyzer has no JSON output, update the analyzer.
+- **Executable:** `GRUFF_<LANG>_BIN` takes precedence over `hooks.gruff-code-quality.binaries.<lang>`. Configured paths must be relative to the owning install and resolve inside it. An invalid path, missing executable, or unsupported wrapper stops discovery. Otherwise Gruff checks `vendor/bin`, `node_modules/.bin`, `bin`, and `.venv/bin` under the config folder, owning install, then entry install, followed by `~/.local/bin` and `PATH`.
+- **Changed lines:** For Claude Edit and Write, capable analyzers attribute findings to the edit's own ranges. Otherwise the hook filters using supplied ranges or the file's Git diff. Without either it logs whole-file analysis outside Git. Git failure is `INCOMPLETE`.
+- **Analyzer protocol:** Gruff must advertise `gruff.hook.v1` or `gruff.hook.v2`. Upgrade an analyzer missing the `hook` command. For a newer protocol, update goat-flow. A failed probe reports its exit and diagnostic. Run the command in the reply to investigate.
 
 One install's hook runs for each edit, and it analyses only files beneath its own folder. In Claude Code that is the install at the folder the session opened, when that folder has one; other agents, and Claude otherwise, use the install found from the shell's working directory (its Git root, then the folders above it). In a workspace that holds several projects, each file still takes its choice and `binaries` entries from its own owning install; files that no nested install owns use the choice and `binaries` entries of the install that runs the hook. A fresh install leaves this hook off: `goat-flow hooks enable gruff-code-quality` turns it on, and `goat-flow hooks verify . --agent <id> --scenario gruff-hook --trusted-target` replays it without a model.
 

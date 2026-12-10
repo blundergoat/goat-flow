@@ -67,7 +67,7 @@ export const CODEX_WORKSPACE_ROOT_ENTRIES = [
 /**
  * Render a Codex workspace-roots table for settings fixtures.
  *
- * @param entries - deny entries to include; the default is the full canonical set a healthy install carries
+ * @param entries - deny entries to include; the default satisfies the secret-coverage audit but is not the shipped template's deny list
  * @returns the inline TOML table as it appears in a Codex config
  */
 export function codexWorkspaceRootsTable(
@@ -272,7 +272,13 @@ export function stubAgentFacts(
       lineCount: 100,
       sections: new Map(),
     },
-    settings: { exists: true, valid: true, parsed: {}, hasDenyPatterns: true },
+    // A healthy Claude agent carries the attribution values setup writes, so commit-guidance has nothing to report.
+    settings: {
+      exists: true,
+      valid: true,
+      parsed: { attribution: { commit: "", pr: "", sessionUrl: false } },
+      hasDenyPatterns: true,
+    },
     skills: {
       installedDirs: [],
       found: [
@@ -398,7 +404,6 @@ export function makeCtx(overrides: Partial<AuditContext> = {}): AuditContext {
           dirMentions: new Map(),
           staleRefs: [],
           invalidLineRefs: [],
-          duplicateSurfacePaths: [],
           buckets: [],
           totalRefs: 0,
           validRefs: 0,
@@ -411,7 +416,6 @@ export function makeCtx(overrides: Partial<AuditContext> = {}): AuditContext {
           entryCount: 0,
           staleRefs: [],
           invalidLineRefs: [],
-          duplicateSurfacePaths: [],
           buckets: [],
           formatDiagnostic: null,
           path: ".goat-flow/learning-loop/lessons/",
@@ -444,7 +448,6 @@ export function makeCtx(overrides: Partial<AuditContext> = {}): AuditContext {
           location: null,
           aiDirExists: false,
           githubDirExists: false,
-          duplicateSurfacePaths: [],
           fileCount: 0,
           hasRouter: false,
           hasValidRouter: false,
@@ -484,6 +487,7 @@ export function makeCtx(overrides: Partial<AuditContext> = {}): AuditContext {
  *
  * @param init - callback that populates the fresh project
  * @returns the project root and the cleanup function the test must call
+ * @throws the setup function's error, after removing the temporary project
  */
 export async function makeTempProject(
   init: (root: string) => Promise<void>,
@@ -577,6 +581,7 @@ export function makeAuditReport(
         requiredSurfaces: 0,
         requiredIneffective: 0,
         effective: 0,
+        verifiedEarlier: 0,
         warning: 0,
         danger: 0,
         disabled: 0,
@@ -608,7 +613,7 @@ export function makeReportWithDetails(
 }
 
 // ---------------------------------------------------------------------------
-// Test 1: audit passes on a well-configured project (this repo)
+// Re-exports: audit-command test files import shared test and source helpers from this module
 // ---------------------------------------------------------------------------
 
 export {

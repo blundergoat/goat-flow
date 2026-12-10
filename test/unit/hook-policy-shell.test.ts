@@ -632,6 +632,30 @@ describe("native destructive segment rules", () => {
       ],
       ['bash <<< "rm -rf /"', "", /Shell stdin/],
       ["Remove-Item build", "powershell", /PowerShell destructive verb/],
+      // Codex and Antigravity send Windows PowerShell text through a generic shell tool with no host named.
+      ["Remove-Item -Recurse -Force build", "", /PowerShell destructive verb/],
+      ["rmdir -Recurse -Force build", "", /PowerShell destructive verb/],
+      // A module-qualified name runs the same cmdlet, and PowerShell also binds a parameter value after a colon.
+      [
+        "Microsoft.PowerShell.Management\\Remove-Item -Recurse -Force build",
+        "",
+        /PowerShell destructive verb/,
+      ],
+      [
+        "Storage\\Format-Volume -DriveLetter D",
+        "",
+        /PowerShell destructive verb/,
+      ],
+      [
+        "Set-ExecutionPolicy -ExecutionPolicy:Bypass -Scope CurrentUser",
+        "",
+        /PowerShell destructive verb/,
+      ],
+      [
+        "Set-ExecutionPolicy -ExecutionPolicy:Unrestricted",
+        "powershell",
+        /PowerShell destructive verb/,
+      ],
       ["format.com c:", "cmd.exe", /cmd\.exe destructive verb/],
       ["terraform apply -auto-approve", "", /infrastructure destructive/],
     ] as const) {
@@ -644,6 +668,9 @@ describe("native destructive segment rules", () => {
     }
     for (const command of [
       "rm -rf build",
+      "rmdir build",
+      "Microsoft.PowerShell.Management\\Get-ChildItem build",
+      "Set-ExecutionPolicy -ExecutionPolicy:RemoteSigned -Scope CurrentUser",
       "cat file",
       "dd if=x of=/dev/null",
       "chmod 755 f",

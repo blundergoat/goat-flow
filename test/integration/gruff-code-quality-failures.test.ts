@@ -1,0 +1,409 @@
+/** Check the failure replies a provider receives after an edit. */
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
+import { after, it } from "node:test";
+import {
+  adaptHookResultForProvider,
+  decodeHookResultOutput,
+} from "../../workflow/hooks/hook-provider-adapters.mjs";
+import {
+  cleanupHookTestDirs,
+  makeEditedGruffContractProject,
+  makeRoot,
+  readMigratedGruffResult,
+  runMigratedHook,
+  sampleGruffEditPayload,
+  v2GruffEnvelope,
+  v2GruffFinding,
+  V2_GRUFF_CAPABILITIES,
+} from "./gruff-code-quality-smoke.helpers.js";
+
+after(cleanupHookTestDirs);
+
+/** Return the hook's result before provider adaptation, for an edit payload and optional analyzer overrides in a disposable project. */
+function evaluate(
+  root: string,
+  payload: unknown = sampleGruffEditPayload(),
+  env: NodeJS.ProcessEnv = {},
+) {
+  return readMigratedGruffResult(
+    runMigratedHook(root, payload, "/usr/bin:/bin", env),
+  ) as {
+    outcome: string;
+    reasonCode: string;
+    coverage: { status: string; completedUnits: number };
+    findings: Array<{ code: string; message: string; target: string }>;
+    summary?: { envelopeOmittedFindings: number };
+  };
+}
+
+/** Creates .goat-flow and writes config.yaml with the TypeScript executable path for this fixture. */
+function configureBinary(root: string, binaryPath: string) {
+  mkdirSync(join(root, ".goat-flow"), { recursive: true });
+  writeFileSync(
+    join(root, ".goat-flow/config.yaml"),
+    JSON.stringify({
+      hooks: { "gruff-code-quality": { binaries: { ts: binaryPath } } },
+    }),
+  );
+}
+
+it("reports the probe exit and first stderr line, even when stdout advertises a valid protocol", () => {
+  const root = makeEditedGruffContractProject(v2GruffEnvelope(), {
+    capabilities: V2_GRUFF_CAPABILITIES,
+    probeStatus: 7,
+    probeError: "Cannot load analyzer settings\ninternal stack frame\n",
+  });
+  const reply = evaluate(root);
+  assert.equal(reply.outcome, "unavailable");
+  const [finding] = reply.findings;
+  assert.match(finding.message, /exit(?:ed)?\s+7/iu);
+  assert.match(finding.message, /Cannot load analyzer settings/u);
+  assert.match(finding.message, /hook --capabilities --format json/u);
+  assert.doesNotMatch(finding.message, /internal stack frame|upgrade/iu);
+
+  const slow = makeEditedGruffContractProject(v2GruffEnvelope(), {
+    capabilities: V2_GRUFF_CAPABILITIES,
+    probeDelaySeconds: 3,
+  });
+  const timeoutEnv = { GRUFF_TS_TIMEOUT_SECONDS: "1" };
+  const timeout = evaluate(slow, sampleGruffEditPayload(), timeoutEnv);
+  assert.equal(timeout.findings[0].code, "analyzer-timeout");
+  assert.equal(timeout.coverage.completedUnits, 0);
+  const again = evaluate(slow, sampleGruffEditPayload(), timeoutEnv);
+  assert.deepEqual(again.findings, timeout.findings);
+});
+
+it("identifies a missing hook command and tells the caller to upgrade Gruff", () => {
+  const root = makeEditedGruffContractProject("", {
+    capabilities: "",
+    probeStatus: 2,
+    probeError: "unknown command: hook\n",
+  });
+  const first = evaluate(root);
+  assert.equal(first.outcome, "unavailable");
+  assert.equal(first.findings[0].code, "analyzer-capability-unsupported");
+  assert.match(first.findings[0].message, /upgrade.*gruff-ts/iu);
+  const repeat = evaluate(root);
+  assert.equal(repeat.outcome, first.outcome);
+  assert.deepEqual(repeat.coverage, first.coverage);
+  assert.ok(
+    repeat.findings[0].message.length < first.findings[0].message.length,
+  );
+});
+
+// The fixture writes 20 findings and two Python config roots, so the capped batch reply cuts the second root's setup failure.
+// A later edit to that root must still explain its setup failure in full.
+it("explains a setup failure in full when an earlier reply omitted it at the finding cap", () => {
+  const finding = v2GruffFinding("quality.rule", "file", 1, 1);
+  const root = makeEditedGruffContractProject(
+    v2GruffEnvelope({ findings: Array(20).fill(finding) }),
+    { capabilities: V2_GRUFF_CAPABILITIES },
+  );
+  for (const folder of ["one", "two"]) {
+    mkdirSync(join(root, folder, ".goat-flow"), { recursive: true });
+    writeFileSync(join(root, folder, ".goat-flow/config.yaml"), "{}");
+    writeFileSync(join(root, folder, "sample.py"), "value = 1\n");
+  }
+  const session = { session_id: "capped", tool_name: "Edit" };
+  const batch = evaluate(root, {
+    ...session,
+    tool_input: { paths: ["src/sample.ts", "one/sample.py", "two/sample.py"] },
+  });
+  assert.equal(batch.findings.length, 20);
+  assert.equal(batch.findings[0].target, "one/sample.py");
+  assert.ok(!batch.findings.some((row) => row.target === "two/sample.py"));
+  const next = evaluate(root, {
+    ...session,
+    tool_input: { file_path: "two/sample.py" },
+  });
+  assert.match(next.findings[0].message, /Add \.gruff-py\.yaml/u);
+});
+
+it("names the explicit binary setting that failed without using a discoverable fallback", () => {
+  for (const source of ["env", "config"]) {
+    const root = makeEditedGruffContractProject(v2GruffEnvelope());
+    const missing = "tools/missing-gruff";
+    if (source === "config") configureBinary(root, missing);
+    const reply = evaluate(root, sampleGruffEditPayload(), {
+      GRUFF_TS_BIN: source === "env" ? join(root, missing) : "",
+    });
+    assert.equal(reply.outcome, "unavailable");
+    assert.equal(reply.findings[0].code, "analyzer-binary-missing");
+    assert.match(
+      reply.findings[0].message,
+      source === "env"
+        ? /GRUFF_TS_BIN/u
+        : /hooks\.gruff-code-quality\.binaries\.ts/u,
+    );
+    assert.match(reply.findings[0].message, /executable/iu);
+  }
+});
+
+it("explains the containment rule for an invalid configured analyzer path", () => {
+  const root = makeEditedGruffContractProject(v2GruffEnvelope());
+  configureBinary(root, "../outside");
+  const reply = evaluate(root, sampleGruffEditPayload(), { GRUFF_TS_BIN: "" });
+  assert.equal(reply.outcome, "unavailable");
+  assert.match(
+    reply.findings[0].code,
+    /invalid-config-path|binary-path-invalid/u,
+  );
+  assert.match(
+    reply.findings[0].message,
+    /hooks\.gruff-code-quality\.binaries\.ts/u,
+  );
+  assert.match(reply.findings[0].message, /relative/iu);
+  assert.match(reply.findings[0].message, /install|project|repository/iu);
+});
+
+it("limits analyzer stderr to three lines and gives the command to rerun it", () => {
+  const root = makeEditedGruffContractProject("", {
+    capabilities: V2_GRUFF_CAPABILITIES,
+    exitStatus: 3,
+    standardError: "could not read input\nframe 1\nframe 2\nframe 3\nframe 4",
+  });
+  const reply = evaluate(root);
+  assert.equal(reply.outcome, "unavailable");
+  const message = reply.findings[0].message;
+  assert.match(message, /could not read input\nframe 1\nframe 2/u);
+  assert.doesNotMatch(message, /frame 3|frame 4/u);
+  assert.match(message, /gruff-ts[^\r\n]* hook --format json src\/sample.ts/u);
+});
+
+it("delivers the retry command to Claude for a long fatal diagnostic", () => {
+  const root = makeEditedGruffContractProject(
+    v2GruffEnvelope({
+      diagnostics: [
+        { type: "execution", severity: "fatal", message: "診".repeat(23_000) },
+      ],
+    }),
+    { capabilities: V2_GRUFF_CAPABILITIES, exitStatus: 2 },
+  );
+  const raw = runMigratedHook(root, sampleGruffEditPayload(), "/usr/bin:/bin");
+  assert.equal(raw.status, 0, raw.stderr);
+  const decoded = decodeHookResultOutput(raw.stdout);
+  assert.equal(decoded.state, "valid");
+  assert.equal(decoded.result.findings[0].code, "analyzer-failed");
+  assert.match(decoded.result.findings[0].message, /診…$/u);
+  const delivery = adaptHookResultForProvider(
+    decoded.result,
+    "claude",
+    "post-tool",
+  );
+  assert.equal(delivery.state, "adapted");
+  assert.match(
+    JSON.parse(delivery.stdout).hookSpecificOutput.additionalContext,
+    /gruff-ts[^\r\n]* hook --format json src\/sample.ts/u,
+  );
+});
+
+// The fixture writes 20 edited files whose failures each fit alone. Their combined JSON must survive the launcher before Claude can show a retry.
+it("delivers a batch of long analyzer failures with its coverage and retry command", () => {
+  const root = makeEditedGruffContractProject(
+    v2GruffEnvelope({
+      diagnostics: [
+        { type: "execution", severity: "fatal", message: "x".repeat(14_000) },
+      ],
+    }),
+    { capabilities: V2_GRUFF_CAPABILITIES, exitStatus: 2 },
+  );
+  const paths = Array.from({ length: 20 }, (_, index) => `src/file${index}.ts`);
+  for (const path of paths)
+    writeFileSync(join(root, path), "export const n = 1;\n");
+  const raw = runMigratedHook(
+    root,
+    { tool_name: "Edit", tool_input: { paths } },
+    "/usr/bin:/bin",
+  );
+  assert.equal(raw.status, 0, raw.stderr);
+  const decoded = decodeHookResultOutput(raw.stdout);
+  assert.equal(decoded.state, "valid", decoded.reason);
+  assert.equal(decoded.result.outcome, "unavailable");
+  assert.equal(decoded.result.coverage.skippedUnits, 20);
+  assert.equal(decoded.result.findings.length, 20);
+  assert.deepEqual(decoded.result.summary, {
+    detectedFindings: 20,
+    envelopeOmittedFindings: 0,
+    presentationOmittedFindings: 0,
+    areDetailsShortened: true,
+  });
+  const delivery = adaptHookResultForProvider(
+    decoded.result,
+    "claude",
+    "post-tool",
+  );
+  assert.equal(delivery.state, "adapted");
+  assert.match(
+    JSON.parse(delivery.stdout).hookSpecificOutput.additionalContext,
+    /gruff-ts[^\r\n]* hook --format json src\/file0.ts/u,
+  );
+});
+
+it("places the reason for partial coverage before twenty findings from an earlier file", () => {
+  const findings = Array.from({ length: 20 }, (_, index) =>
+    v2GruffFinding("quality.rule-" + index, "file", 1, 1),
+  );
+  const root = makeEditedGruffContractProject(v2GruffEnvelope({ findings }), {
+    capabilities: V2_GRUFF_CAPABILITIES,
+  });
+  writeFileSync(join(root, "src/unchecked.py"), "value = 1\n");
+  const reply = evaluate(root, {
+    tool_name: "Edit",
+    tool_input: { paths: ["src/sample.ts", "src/unchecked.py"] },
+  });
+  assert.equal(reply.outcome, "unavailable");
+  assert.equal(reply.coverage.status, "partial");
+  assert.equal(reply.coverage.completedUnits, 1);
+  assert.equal(reply.findings[0].code, "analyzer-config-missing");
+  assert.equal(reply.findings.length, 20);
+  assert.equal(reply.summary?.envelopeOmittedFindings, 1);
+});
+
+// The fixture writes Python and PHP files under one config root and session. Only a repeated repair may be shortened.
+it("explains missing config once per session and keeps incomplete coverage on repeats", () => {
+  const root = makeEditedGruffContractProject(v2GruffEnvelope());
+  writeFileSync(join(root, "src/unchecked.py"), "value = 1\n");
+  const input = {
+    tool_name: "Edit",
+    tool_input: { file_path: "src/unchecked.py" },
+  };
+  // Run the same edit again so a shorter reply can only come from the saved session marker.
+  const editInSession = (sessionId?: string) =>
+    evaluate(root, { ...input, session_id: sessionId });
+  const first = editInSession("one");
+  writeFileSync(join(root, "src/unchecked.php"), "<?php echo 1;\n");
+  const php = evaluate(root, {
+    session_id: "one",
+    tool_name: "Edit",
+    tool_input: { file_path: "src/unchecked.php" },
+  });
+  assert.match(php.findings[0].message, /Add \.gruff-php\.yaml/u);
+  const repeat = editInSession("one");
+  assert.equal(first.outcome, "unavailable");
+  assert.match(first.findings[0].message, /\.gruff-py\.yaml/u);
+  assert.match(
+    first.findings[0].message,
+    /nested.*\.goat-flow\/config\.yaml/isu,
+  );
+  assert.match(
+    first.findings[0].message,
+    /hooks\.gruff-code-quality\.enabled:\s*false/u,
+  );
+  assert.deepEqual(repeat.coverage, first.coverage);
+  assert.equal(repeat.coverage.completedUnits, 0);
+  assert.equal(repeat.outcome, first.outcome);
+  assert.equal(repeat.findings[0].code, first.findings[0].code);
+  assert.ok(
+    repeat.findings[0].message.length < first.findings[0].message.length,
+  );
+  assert.doesNotMatch(repeat.findings[0].message, /\n|hooks\.gruff/u);
+  assert.equal(
+    editInSession("two").findings[0].message,
+    first.findings[0].message,
+  );
+  for (let attempt = 0; attempt < 2; attempt++)
+    assert.equal(
+      editInSession().findings[0].message,
+      first.findings[0].message,
+    );
+});
+
+/** Starts a Node child with GRUFF_TS_BIN cleared and returns its Windows discovery result. */
+function discoverOnWindows(root: string): {
+  command: { path: string } | null;
+  reason: string;
+} {
+  const module = new URL(
+    "../../workflow/hooks/gruff/analyzer.mjs",
+    import.meta.url,
+  );
+  const program = `import {discoverAnalyzer} from ${JSON.stringify(module.href)}; const root=process.argv[1]; console.log(JSON.stringify(discoverAnalyzer(root,root,root,"gruff-ts","win32")));`;
+  const result = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", program, root],
+    { encoding: "utf8", env: { ...process.env, GRUFF_TS_BIN: "" } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+it("resolves a configured Windows executable suffix within its owning install", () => {
+  const root = makeRoot();
+  configureBinary(root, "tools/gruff");
+  mkdirSync(join(root, "tools"));
+  const executable = join(root, "tools/gruff.exe");
+  writeFileSync(executable, "fixture");
+  chmodSync(executable, 0o755);
+  assert.equal(discoverOnWindows(root).command?.path, executable);
+  configureBinary(root, "../outside");
+  assert.equal(discoverOnWindows(root).reason, "invalid-config-path");
+});
+
+it(
+  "checks the physical target after adding the Windows executable suffix",
+  symlinkTestOptions(),
+  () => {
+    const root = makeRoot();
+    const outside = join(makeRoot(), "outside.exe");
+    writeFileSync(outside, "fixture");
+    chmodSync(outside, 0o755);
+    configureBinary(root, "gruff");
+    symlinkSync(outside, join(root, "gruff.exe"));
+    assert.equal(discoverOnWindows(root).reason, "outside");
+  },
+);
+
+// The fixture writes two config roots that share a session.
+// The project events directory also holds an old setup marker, which must be pruned, and an unrelated health marker, which must stay.
+it("scopes setup notices to the config root and failure code, and prunes only old setup markers", () => {
+  const root = makeRoot();
+  const events = join(root, ".goat-flow/logs/events");
+  mkdirSync(events, { recursive: true });
+  const stale = join(events, ".gruff-hook-setup." + "a".repeat(64));
+  const health = join(events, ".gruff-hook-health.123");
+  for (const file of [stale, health]) {
+    writeFileSync(file, "");
+    utimesSync(file, new Date(0), new Date(0));
+  }
+  for (const dir of ["one", "two"]) {
+    mkdirSync(join(root, dir, ".goat-flow"), { recursive: true });
+    writeFileSync(join(root, dir, ".goat-flow/config.yaml"), "{}");
+    writeFileSync(join(root, dir, "source.ts"), "const a = 1;\n");
+    const event = {
+      session_id: "shared",
+      tool_name: "Edit",
+      tool_input: { file_path: dir + "/source.ts" },
+    };
+    assert.match(
+      evaluate(root, event).findings[0].message,
+      /Add \.gruff-ts\.yaml/u,
+      dir,
+    );
+    writeFileSync(join(root, dir, ".gruff-ts.yaml"), "rules: {}\n");
+    assert.match(
+      evaluate(root, event, { GRUFF_TS_BIN: join(root, "absent") }).findings[0]
+        .message,
+      /GRUFF_TS_BIN/u,
+      dir,
+    );
+  }
+  assert.equal(existsSync(stale), false);
+  assert.equal(existsSync(health), true);
+  assert.equal(
+    readdirSync(events).filter((name) => name.startsWith(".gruff-hook-setup."))
+      .length,
+    4,
+  );
+});

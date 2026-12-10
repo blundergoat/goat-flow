@@ -1,4 +1,9 @@
-/** Classify heredoc consumers and hide only confirmed inert quoted bodies before command inspection. */
+/**
+ * Classifies heredoc consumers and hides only confirmed inert quoted bodies before the policy hooks inspect a command.
+ *
+ * For example, an agent saving a long report with `goat-flow quality save . <<'JSON'` keeps that JSON body out of the command checks.
+ * Any construct it cannot confirm stays visible, so a doubtful body is still checked as commands.
+ */
 import { firstPolicyWordBase, splitIfs } from "./policy-words.mjs";
 import {
   countPolicySubstitutionOpeners,
@@ -384,7 +389,8 @@ function skipHeredocBody(scan: HeredocScan, heredoc: ConfirmedHeredoc): void {
       (end < 0 ? scan.input.length : end + 1) - scan.index,
     );
     const candidate = heredoc.stripTabs ? line.replace(/^\t+/u, "") : line;
-    if (candidate === heredoc.delimiter) return;
+    // The delimiter line ends the quoted body, so scanning resumes with the command text after it.
+    if (candidate === heredoc.delimiter) break;
   }
 }
 

@@ -1,6 +1,6 @@
 ---
 category: auditor
-last_reviewed: 2026-10-23
+last_reviewed: 2026-11-29
 ---
 
 ## Footgun: Audit does not prove end-to-end deny enforcement at runtime
@@ -13,7 +13,7 @@ last_reviewed: 2026-10-23
 
 **Why it happens:** Three residual gaps remain after explicit trust started invoking `--self-test` and a runtime-shaped payload. The `deny-hook-registered` cross-check and the guardrail smoke never launch the external agent binary. `goat-flow hooks verify --agent <id> --scenario deny-hook --trusted-target` drives the fixed deny scenarios through the managed hook at `evidenceLevel: managed-hook-classifier`, and its evidence budget forbids a delivery claim, so a real-binary smoke test is still not built. Static fact extraction can also drift from the hook when regexes are generalized: on 2026-04-27 `detectBashDenyCoversSecrets` still expected older `/.ssh/` and `/.aws/` regex text after the hook moved to relative and home-root normalization, causing a false harness failure.
 
-**Evidence:** `src/cli/audit/harness/check-constraints.ts` (search: `deny-hook-registered`); `src/cli/audit/check-agent-deny-mechanism.ts` (search: `checkHookSelfTest`) invokes the hook's `--self-test` under full evidence; `src/cli/audit/check-agent-deny-runtime.ts` (search: `checkHookRuntimeSmoke`) sends a structured Bash payload and expects a deny for `git push origin main`, which is local execution only; `src/cli/facts/agent/hooks.ts` (search: `detectBashDenyCoversSecrets`) must stay aligned with `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-paths.sh` (search: `is_secret_path_touch`), pinned by `test/unit/audit-command/hook-facts.test.ts` (search: `detects current deny hook secret coverage from generalized path matcher`); `src/cli/hooks-command.ts` (search: `handleHookVerification`) requires `--agent`, the `deny-hook` scenario group, and `--trusted-target`; `src/cli/hooks-runtime-evidence.ts` (search: `verifyManagedDenyHook`) runs the scenarios and returned three local passes on 2026-07-26.
+**Evidence:** `src/cli/audit/harness/check-constraints.ts` (search: `deny-hook-registered`); `src/cli/audit/check-agent-deny-mechanism.ts` (search: `checkHookSelfTest`) invokes the hook's `--self-test` under full evidence; `src/cli/audit/check-agent-deny-runtime.ts` (search: `checkHookRuntimeSmoke`) sends a structured Bash payload and expects a deny for `git push origin main`, which is local execution only; `src/cli/facts/agent/hooks.ts` (search: `detectBashDenyCoversSecrets`) must stay aligned with `src/hooks/deny-dangerous/patterns-paths.mts` (search: `isSecretPathTouch`), pinned by `test/unit/audit-command/hook-facts.test.ts` (search: `detects current deny hook secret coverage from generalized path matcher`); `src/cli/hooks-command.ts` (search: `handleHookVerification`) requires `--agent`, the `deny-hook` scenario group, and `--trusted-target`; `src/cli/hooks-runtime-evidence.ts` (search: `verifyManagedDenyHook`) runs the scenarios and returned three local passes on 2026-07-26.
 
 ---
 
@@ -25,9 +25,9 @@ last_reviewed: 2026-10-23
 
 **Symptoms:** Before the 1.16.0 correction, `goat-flow audit --agent <id>` piped a blocked payload into the launcher string taken verbatim from the checkout's `.claude/settings.json`, `.codex/hooks.json`, or `.agents/hooks.json` unless the user passed `--untrusted-target`, so auditing a hostile checkout could run arbitrary shell before the smoke classified anything.
 
-**Why it happens:** Full execution is deliberate because it validates the real `$root` resolution and `cd` glue that a sanitized re-invocation would skip. The current contract makes omission static: only `--trusted-target` enables the configured launcher, managed self-test, and runtime-shaped probes. The deprecated `--untrusted-target` flag remains a static alias, still parsed at 1.17.0, and combining both flags is a usage error.
+**Why it happens:** Full execution is deliberate because it validates the real `$root` resolution and `cd` glue that a sanitized re-invocation would skip. The current contract makes omission static: only `--trusted-target` enables the configured launcher, managed self-test, and runtime-shaped probes. The `--untrusted-target` alias has since been removed, and the parser rejects it as an unknown option.
 
-**Evidence:** `src/cli/audit/check-agent-deny-runtime.ts` (search: `verifyConfiguredHookRuntime`) replays the exact configured command only under `denyMechanismEvidenceLevel: "full"`; `src/cli/cli-handlers.ts` (search: `options.isTargetTrusted`) maps `--trusted-target` to `"full"` and omission or the alias to `"static"`; `src/cli/audit/audit.ts` (search: `denyMechanismEvidenceLevel`) resolves omission to `"static"`. Dashboard: a 2026-08-07 correction recorded `buildDashboardAuditReport` selecting `"full"`, and commit `19046c08` changed that branch to `"static"` the same day; `src/cli/server/dashboard-audit-routes.ts` (search: `agentFilter === null ? "present-only" : "static"`) leaves runtime proof to an explicit CLI audit, and `test/integration/dashboard-audit-api.test.ts` (search: `does not execute selected-project hook launcher in /api/audit`) installs a marker-writing launcher and proves the endpoint does not run it. Reach measured 2026-08-16: `test/unit/audit-deny-runtime-flag.test.ts` (search: `does not run a managed self-test or configured launcher`) records zero runtime calls when the library level is omitted and configured launcher calls under explicit full. Side-effect cousin: [internal-run-isolation.md](internal-run-isolation.md).
+**Evidence:** `src/cli/audit/check-agent-deny-runtime.ts` (search: `verifyConfiguredHookRuntime`) replays the exact configured command only under `denyMechanismEvidenceLevel: "full"`; `src/cli/cli-handlers.ts` (search: `options.isTargetTrusted`) maps `--trusted-target` to `"full"` and omission to `"static"`; `src/cli/audit/audit.ts` (search: `denyMechanismEvidenceLevel`) resolves omission to `"static"`. Dashboard: a 2026-08-07 correction recorded `buildDashboardAuditReport` selecting `"full"`, and commit `19046c08` changed that branch to `"static"` the same day; `src/cli/server/dashboard-audit-routes.ts` (search: `agentFilter === null ? "present-only" : "static"`) leaves runtime proof to an explicit CLI audit, and `test/integration/dashboard-audit-api.test.ts` (search: `does not execute selected-project hook launcher in /api/audit`) installs a marker-writing launcher and proves the endpoint does not run it. Reach measured 2026-08-16: `test/unit/audit-deny-runtime-flag.test.ts` (search: `does not run a managed self-test or configured launcher`) records zero runtime calls when the library level is omitted and configured launcher calls under explicit full. Side-effect cousin: [internal-run-isolation.md](internal-run-isolation.md).
 
 ---
 
@@ -83,7 +83,7 @@ last_reviewed: 2026-10-23
 **Decision changed:** Any version comparison that drives user-facing remediation or a file write must branch on direction, not on `!==`.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-10-08
+**Incident count:** 3 | **Latest occurrence:** 2026-10-09
 **hallucination-risk:** high
 
 **Prevention:** Never drive remediation or a write from version inequality alone. Compare direction first; when the local tool is older, say so and stop rather than proposing to bring the target back to the tool's version. Put skew guards at the write boundary too, not only in the message.
@@ -92,11 +92,11 @@ last_reviewed: 2026-10-23
 
 **Why it happens:** `AUDIT_VERSION` is the running CLI's own version, so an older CLI treats itself as the reference; `version !== AUDIT_VERSION` cannot tell "behind" from "ahead", and the template comparison diffs the target against the older bundle. Following that advice is not advisory: `src/cli/server/hook-registrar.ts` (search: `export function syncHookStates`) rewrites installed hook files from the running CLI's bundle, a silent downgrade of the guardrail layer.
 
-**Evidence:** `src/cli/version-compare.ts` (search: `projectIsAheadOfCli`) is the shared direction test; `src/cli/audit/check-goat-flow.ts` (search: `is newer than this CLI`) branches before prescribing remediation; `src/cli/audit/check-agent-common.ts` (search: `targetUsesNewerGoatFlow`) suppresses older-template skill, guardrail, drift, and content checks; `src/cli/server/hook-managed-installation.ts` (search: `Refusing to overwrite`) makes `copyHookScripts` throw rather than downgrade a newer-stamped hook. Tests: `test/unit/version-compare.test.ts` (search: `flags the CLI as the stale side when the project is newer`), `test/integration/audit-quality.test.ts` (search: `reports version skew without older-template agent or drift findings`), `test/unit/hook-registrar.test.ts` (search: `refuses to overwrite a hook stamped newer than the running CLI`).
+**Evidence:** `src/cli/version-compare.ts` (search: `projectIsAheadOfCli`) is the shared direction test; `src/cli/audit/check-goat-flow.ts` (search: `is newer than this CLI`) branches before prescribing remediation; `src/cli/audit/check-agent-common.ts` (search: `targetUsesNewerGoatFlow`) suppresses older-template skill, guardrail, drift, and content checks; `src/cli/server/hook-managed-installation.ts` (search: `Refusing to overwrite`) makes `copyHookScripts` throw rather than downgrade a newer-stamped hook. Tests: `test/unit/version-compare.test.ts` (search: `flags the CLI as the stale side when the project is newer`), `test/integration/audit-quality.test.ts` (search: `reports only the version finding, with no repair command from the older CLI`), `test/unit/hook-registrar.test.ts` (search: `refuses to overwrite a hook stamped newer than the running CLI`).
 
 **Recurrence 2026-10-08:** Public install admitted a target saved as 1.17.1 when the CLI was 1.17.0, and status presented that target as current. The classifier also truncated 1.17.0-rc.1 to a numeric prefix and treated patch lag as current. Read the complete YAML value and compare direction before admitting any install. `src/cli/classify-state.ts` (search: `installedConfigVersion`) validates the full scalar; `src/cli/install-command.ts` (search: `installAdmissionBlocker`) stops before legacy relocation and rechecks before receipt preparation; the retired Bash installer applied the same refusal before direct copies. `test/integration/setup-install-upgrade-1150.test.ts` (search: `before public or direct target mutations`) proves unchanged target membership, modes and file digests for newer, missing, prerelease and unsafe-numeric versions, including force and explicit refresh; a malformed value fails the same full X.Y.Z check as the prerelease row. The same owner (search: `refreshes an older patch in preview and apply`) proves comment-preserving patch refresh through a real isolated package.
 
-**Follow-up 2026-10-09:** A valid older version serialized as a YAML block scalar passed admission, but the line updater replaced only its header and left the scalar body behind. Direct install exited zero with invalid YAML. Validate the editable entry as well as the parsed value before admitting writes. `src/cli/classify-state.ts` (search: `writableVersion`) rejects unsupported serialization before mutation; `test/integration/setup-install-upgrade-1150.test.ts` (search: `name: "block scalar"`) proves refusal preserves the whole target, including when forced.
+**Recurrence 2026-10-09 (block scalar):** A valid older version serialized as a YAML block scalar passed admission, but the line updater replaced only its header and left the scalar body behind. Direct install exited zero with invalid YAML. Validate the editable entry as well as the parsed value before admitting writes. `src/cli/classify-state.ts` (search: `writableVersion`) rejects unsupported serialization before mutation; `test/integration/setup-install-upgrade-1150.test.ts` (search: `name: "block scalar"`) proves refusal preserves the whole target, including when forced.
 
 ---
 
@@ -107,6 +107,7 @@ last_reviewed: 2026-10-23
 **Decision changed:** Select native Bash for native Windows paths and distinguish shell launch or file-access failure from a Bash parse verdict.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-09-21
 
 **Prevention:** Reuse native Bash discovery for Windows subprocesses instead of assuming the first `bash` on PATH is Git Bash. Keep an actual parse-error control beside any launch-failure regression test; neither a missing executable nor an unreadable script proves invalid shell syntax.
 
@@ -119,25 +120,3 @@ last_reviewed: 2026-10-23
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
-
-## Footgun: Audit howToFix emits commands the deny hook blocks
-
-**Status:** resolved | **Created:** 2026-04-15 | **Resolved:** 2026-04-16 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `src/cli/audit/check-agent-setup.ts` (search: `Remove the deprecated`) emits text guidance ("Delete the SKILL.md inside each, then remove the empty directory") instead of `rm -rf ${path}`, which the deny hook blocked when users followed the audit's own fix suggestions.
-
----
-
-## Footgun: Harness verifies post-turn hooks but not PreToolUse deny registration
-
-**Status:** resolved | **Created:** 2026-04-15 | **Resolved:** 2026-04-16 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** `src/cli/audit/harness/check-constraints.ts` (search: `deny-hook-registered`) verifies PreToolUse deny registration via `af.hooks.denyIsRegistered` (commit 708b1af); the `check-verification.ts` hooks-registered check stays scoped to post-turn hooks. A project could previously pass the harness audit with no deny hook wired to PreToolUse.
-
----
-
-## Footgun: Audit checks existed with no machine-readable justification
-
-**Status:** resolved | **Created:** 2026-04-18 | **Resolved:** 2026-04-18 | **Evidence:** ACTUAL_MEASURED
-
-**Resolution:** The provenance rollout defined the `CheckEvidence` schema and back-filled it onto all 33 then-live checks. `BuildCheck` and `HarnessCheck` require `provenance`, `runAudit()` validates every record via `validateProvenance()`, per-check JSON carries the object, and CONTRIBUTING requires new checks to ship provenance.

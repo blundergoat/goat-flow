@@ -1,6 +1,8 @@
 /**
  * Defines the score-provenance contract shared by current report parsing and every quality prompt.
- * Legacy reports stay readable, while new reports must explain each numeric axis in bounded text.
+ *
+ * Legacy reports stay readable, while new reports must explain each numeric axis in bounded, single-line text.
+ * Run it after changing the quality report schema or a quality prompt's scoring instructions.
  */
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import assert from "node:assert/strict";
@@ -256,6 +258,7 @@ describe("quality rubric identity and integer scores", () => {
       assert.match(
         id,
         new RegExp(`^quality-${qualityMode}-r3-[a-f0-9]{64}$`, "u"),
+        `${qualityMode}`,
       );
       assert.ok(
         id.endsWith(createHash("sha256").update(text).digest("hex")),
@@ -301,20 +304,22 @@ describe("quality rubric identity and integer scores", () => {
   });
 
   it("accepts every integer axis value and rejects fractions, bounds and incorrect totals", () => {
-    for (let value = 0; value <= 25; value++) {
+    // Every whole-number axis score from 0 to 25 is accepted; each total adds the other three setup axes (60) so the sum stays valid.
+    for (let score = 0; score <= 25; score++) {
       const report = currentReport();
-      report.scores.setup.accuracy = value;
-      report.scores.setup.total = 60 + value;
-      assert.equal(parseQualityReport(report).ok, true, `integer ${value}`);
+      report.scores.setup.accuracy = score;
+      report.scores.setup.total = 60 + score;
+      assert.equal(parseQualityReport(report).ok, true, `integer ${score}`);
     }
-    for (const value of [-1, 25.5, 26]) {
+    // Below zero, a fraction, and above the 25-point ceiling are each rejected on the axis itself, since each total still matches its axes.
+    for (const invalidScore of [-1, 25.5, 26]) {
       const report = currentReport();
-      report.scores.setup.accuracy = value;
-      report.scores.setup.total = 60 + value;
+      report.scores.setup.accuracy = invalidScore;
+      report.scores.setup.total = 60 + invalidScore;
       assert.equal(
         parseQualityReport(report).ok,
         false,
-        `invalid axis ${value}`,
+        `invalid axis ${invalidScore}`,
       );
     }
     const wrongSum = currentReport();

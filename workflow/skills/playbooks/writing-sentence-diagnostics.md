@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Writing Sentence Diagnostics
 
@@ -83,6 +83,7 @@ Before: `This important update improves reliability, ensuring teams can confiden
 After: `The exporter retries once after a storage timeout. If the retry fails, it preserves the draft and names the unwritten file.`
 
 The revision assigns actions to the component and replaces unsupported importance and reassurance with observable behaviour.
+
 ## Verification Gate
 
 1. The core correctness and scope gates passed before this playbook loaded.

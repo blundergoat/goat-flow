@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.19.0"
+goat-flow-reference-version: "1.20.0"
 ---
 # Hook Policy Testing
 
@@ -131,7 +131,7 @@ do
 done
 ```
 
-On 2026-07-14, each shape exited `2` through the then-combined `deny-dangerous.sh` with the result below. The current commands above route those same operands to their native Git owner:
+Expect exit `2` and this output for each command shape.
 
 ```text
 BLOCKED: Policy repository: git push is not allowed. Ask the user to push manually.
@@ -152,7 +152,7 @@ Read the native-host rows in `workflow/hooks/deny-dangerous/corpus.json` when av
 | WSL | Default-shell interpretation versus direct-exec options; preserve the distinction between operators and literal arguments |
 | Git Bash on a WSL network path | Missing and existing state directories; create relative paths from the verified root; prove repeated calls reuse stored state |
 
-For native execution claims, use harmless probes on the named host and record its version. Never execute protected payloads: classify them with the hook. An unavailable native host leaves platform execution unverified even when the classifier corpus passes. Gruff health markers have a separate regression in `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`); that fault-injection test does not prove live provider delivery.
+For native execution claims, use harmless probes on the named host and record its version. Never execute protected payloads: classify them with the hook. An unavailable native host leaves platform execution unverified even when the classifier corpus passes.
 
 ### 4. Verify installed policy and available canonical source
 
@@ -176,7 +176,7 @@ node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full || exit
 
 Both dispatchers depend on the installed shared policy modules and corpus. Dispatcher
 parity alone is insufficient. A mismatch fails verification; identical complete runtimes need only
-one full run per policy. Run this gate separately from `scripts/preflight-checks.sh`, which does not run the full policy corpus.
+one full run per policy. Run this gate separately from routine pre-merge checks, which may not run the full policy corpus.
 Keep configured-launcher probes for each provider and working directory: identical policy bytes do
 not prove registrations, payload formats or root discovery. Before live rollout of a parser change,
 create a disposable Git root with the complete `.goat-flow/hooks/` store and run both corpora there.
@@ -241,16 +241,18 @@ goat-flow hooks verify . --agent <id> --scenario git-mutations-hook --trusted-ta
 goat-flow hooks verify . --agent <id> --scenario all --trusted-target
 ```
 
-Both policy groups send fixed provider-shaped inputs through the exact configured handler; command operands are classified, never executed. `deny-hook` checks secret reads, pipe-to-shell and a read-only control. `git-mutations-hook` checks commit, push, destructive Git, GitHub writes, a command-hosting Git environment variable and a read-only control. `all` runs fourteen scenarios: three dangerous, six Git, three Gruff and two post-turn.
-A proven run exits `0`, reports `pass` for every selected scenario, and records one
-local `hook.verify` event per scenario. `fail`, `unsupported`, `not-configured`,
-`error`, a wrong total, or a missing evidence event means the requested proof is incomplete.
+Both policy groups send fixed provider-shaped inputs through the exact configured handler; command operands are classified, never executed. `deny-hook` checks secret reads, pipe-to-shell and a read-only control. `git-mutations-hook` checks commit, push, destructive Git, GitHub writes, a command-hosting Git environment variable and a read-only control.
+
+`all` considers `deny-hook`, `git-mutations-hook`, `post-turn-hook`, `gruff-hook`, and `timing-hook`.
+It requires both policy groups to pass and lists disabled or provider-unsupported optional groups as skipped with their reasons.
+An enabled group with missing setup or failed proof still fails the batch.
+Each passing scenario requires a local `hook.verify` event. The batch exit code is `0` when every required or runnable scenario passes.
+A single-group check requires every scenario in that group to pass.
 
 The selected checkout's hook code runs only with `--trusted-target`. Omit that
 flag until you have inspected and trust the checkout; the CLI then returns
 explicit `unsupported` results without starting the hook, so the safe default
-is not classifier proof. The deprecated `--untrusted-target` flag remains an
-explicit static alias throughout v1.16.x.
+is not classifier proof.
 
 These commands prove only the selected checkout's managed scripts, registration
 state, and fixed scenario decisions. They do not launch the external coding agent
@@ -269,7 +271,7 @@ After any hook-policy or registration change, require all of the following:
 - both entrypoint and shared-runtime mirrors are identical;
 - configured agents register each enabled policy separately;
 - any requested managed-hook proof reports its selected scenario total and recorded events;
-- manifest, drift audit, shell syntax, and ShellCheck pass;
+- the manifest check, drift audit, and the project's lint gates pass;
 - the original bypass or false-positive reproduction now has the intended exit.
 
 Do not claim a fix from the suite alone. Re-run the exact command shape that
@@ -280,7 +282,7 @@ demonstrated the failure and report its literal output.
 | Symptom | User-visible meaning | Action |
 |---|---|---|
 | Availability Check exits `1` before the self-test | The selected project has no executable installed hook | Confirm the project root, then repair installation rather than testing workflow source |
-| Exit `126` or `127` | The hook or required shell cannot start | Check executable state and `bash` availability; do not treat this as a policy verdict |
+| Exit `126` or `127` | `node` cannot start | Check that `node` resolves on the agent's `PATH` and is executable; do not treat this as a policy verdict |
 | `Policy hook unavailable` names a missing module | The dispatcher exists but its central policy store is incomplete | Compare both policy-module directories and repair packaging |
 | Denied case exits `0` | A dangerous grammar shape bypasses the classifier | Preserve the exact shape, add paired RED coverage, and stop release verification |
 | Allowed control exits non-zero | The matcher blocks ordinary user work | Preserve the control, narrow the policy under a separately approved change, and rerun the full corpus |

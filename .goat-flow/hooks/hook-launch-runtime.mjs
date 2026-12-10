@@ -1,4 +1,4 @@
-// goat-flow-hook-version: 1.19.0
+// goat-flow-hook-version: 1.20.0
 /**
  * Owns bounded execution and recovery for a managed hook.
  *
@@ -218,12 +218,12 @@ function stopRecoveryRecordMatchesTurn(record, cycleKey) {
 
 /** Establish private, owned directories before the launcher records the user's allowance.
  *
- * Side effects: creates missing managed directories; existing safe directories stay intact.
- * Error behavior: throws filesystem failures to the caller's unavailable-state fallback.
+ * Creates missing managed directories in the filesystem and leaves existing safe directories intact.
  *
  * @param {object} stopContext - Verified project and cycle; missing context is rejected before calling.
  * @param {number | null} ownerId - Current OS owner; null on native Windows, where workspace ACLs replace the owner and mode checks.
  * @returns {string | null} Owned record path, or null when a substituted directory makes recovery unavailable.
+ * @throws {Error} When directory creation or inspection fails, sending the caller to its unavailable-state fallback.
  */
 function prepareStopRecoveryStatePath(stopContext, ownerId) {
   let stateDirectory = stopContext.projectRoot;
@@ -489,10 +489,12 @@ export function compactHookResultEnvelope(hookResult) {
     presentationOmittedFindings: 0,
   } };
   // Long filenames or messages can consume the envelope even when the finding count is bounded.
-  if (Buffer.byteLength(JSON.stringify(result) + "\n") > HOOK_RESULT_ENVELOPE_LIMIT_BYTES) {
+  // JSON escaping can expand a UTF-8 prefix. Measure the serialized batch after each reduction.
+  for (const detailBudget of [1024, 256, 64]) {
+    if (Buffer.byteLength(JSON.stringify(result) + "\n") <= HOOK_RESULT_ENVELOPE_LIMIT_BYTES) break;
     result = { ...result, findings: result.findings.map((finding) => ({
-      ...finding, code: shortenHookDetail(finding.code, 256), message: shortenHookDetail(finding.message, 1024),
-      ...(finding.target === undefined ? {} : { target: shortenHookDetail(finding.target, 1024) }),
+      ...finding, code: shortenHookDetail(finding.code, Math.min(256, detailBudget)), message: shortenHookDetail(finding.message, detailBudget),
+      ...(finding.target === undefined ? {} : { target: shortenHookDetail(finding.target, detailBudget) }),
     })), summary: { ...result.summary, areDetailsShortened: true } };
   }
   return result;

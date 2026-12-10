@@ -57,13 +57,13 @@ When `--check-drift` or `--check-content` is enabled, drift and content findings
 
 ### Harness mode (`--harness`)
 
-Adds 19 checks across the five harness concerns on top of the default build checks. Harness checks are deterministic but classified as **integrity** (installation drift), **advisory** (acknowledgeable practice), or **metric** (score-only maturity signal). JSON includes the status, impact, assurance, and framework-versus-target provenance needed to distinguish hard failures from limited or score-only evidence.
+Adds 20 checks across the five harness concerns on top of the default build checks. Harness checks are deterministic but classified as **integrity** (installation drift), **advisory** (acknowledgeable practice), or **metric** (score-only maturity signal). JSON includes the status, impact, assurance, and framework-versus-target provenance needed to distinguish hard failures from limited or score-only evidence.
 
 Harness checks are grouped by **concern** - the five surfaces the model in [harness-engineering.md](harness-engineering.md) defines, where that doc also gives the sources behind each one.
 
 | Concern | Checks | Structural question |
 |---|---:|---|
-| Context | 5 | Do instructions, required sections, and referenced paths exist within the configured limits? |
+| Context | 6 | Do instructions, required sections, and referenced paths exist within the configured limits, and are instruction headings free of goat-flow release stamps? |
 | Constraints | 5 | Do installed deny layers cover the registered dangerous and secret-path patterns? |
 | Verification | 4 | Are hook registration, commit guidance, evidence rules, and applicable post-turn signals wired? |
 | Recovery | 3 | Do recovery storage surfaces exist and instructions name milestone commands? |
@@ -74,7 +74,7 @@ Sample harness output:
 ```
 GOAT Flow Setup:          PASS
   Skills:                 8/8 installed
-  Config:                 valid, version 1.19.0
+  Config:                 valid, version 1.20.0
   InstructionFile:        118 lines
 
 Agent Setup:              PASS
@@ -82,7 +82,7 @@ Agent Setup:              PASS
   Hooks:                  claude:deny installed, codex:deny installed, antigravity:deny installed, copilot:deny installed
 
 AI Harness Completeness:  PASS
-  Context:                PASS (5/5)
+  Context:                PASS (6/6)
   Constraints:            FAIL (4/5) - pipe-to-shell not blocked for codex
   Verification:           PASS (4/4)
   Recovery:               PASS (3/3)
@@ -131,9 +131,9 @@ Dashboard-launched enforced Claude sessions use a separate staging contract beca
 
 ```bash
 npx @blundergoat/goat-flow@latest quality . --agent antigravity             # Default: Agent Installation mode
-npx @blundergoat/goat-flow@latest quality . --agent claude --mode process   # GOAT Flow Process mode
+npx @blundergoat/goat-flow@latest quality . --agent claude --mode process   # GOAT Flow Process mode (goat-flow checkout only)
 npx @blundergoat/goat-flow@latest quality . --agent claude --mode harness   # Harness Engineering mode
-npx @blundergoat/goat-flow@latest quality . --agent claude --mode skills    # Skills mode
+npx @blundergoat/goat-flow@latest quality . --agent claude --mode skills    # Skills mode (goat-flow checkout only)
 npx @blundergoat/goat-flow@latest quality history --agent antigravity            # List saved reports + same-agent score deltas
 npx @blundergoat/goat-flow@latest quality history --mode process            # Filter history to one quality mode
 npx @blundergoat/goat-flow@latest quality diff --agent antigravity               # Derive absent / new / persisted / stuck vs prior run
@@ -150,6 +150,8 @@ The `--mode` flag selects a focused quality assessment. Each mode generates a di
 | **GOAT Flow Process** | `process` | Whether the execution loop, learning loop, and skill workflows function as documented |
 | **Harness Engineering** | `harness` | Harness concern coverage (context, constraints, verification, recovery, feedback loop) |
 | **Skills** | `skills` | Skill quality: Step 0 gates, human checkpoints, output formats, cross-skill coherence |
+
+`process` and `skills` assess goat-flow itself, so the CLI runs them only when the path is a goat-flow checkout. For any other folder they exit 2 and point you to `agent-setup` or `harness`.
 
 `history` and `diff` compare within the same mode by default. Cross-mode comparison is not supported since the scoring rubrics differ.
 

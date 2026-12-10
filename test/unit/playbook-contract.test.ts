@@ -1,10 +1,20 @@
 /**
- * Exercises the standalone-playbook contract exposed through `goat-flow audit`.
- * Use these fixtures when authors change playbook shape or registration rules.
- * Negative cases prove users receive a precise failure before malformed guidance
- * reaches an installed project, while the healthy case protects existing packs.
+ * Exercises the standalone-playbook contract exposed through `goat-flow audit`, plus the shipped playbook text and browser-tool installers.
+ *
+ * - Use these fixtures when authors change playbook shape or registration rules.
+ * - Negative cases prove users receive a precise failure before malformed guidance reaches an installed project.
+ * - The healthy case proves the audit check reports nothing when every registered playbook is compliant.
+ * - The last suite runs every bash block in the source playbooks through both policy hooks, so an agent pasting one is not refused.
  */
 import { describe, it } from "node:test";
+import {
+  playbookFiles,
+  standalonePlaybooks,
+} from "../helpers/playbook-inventory.js";
+import {
+  runPolicyHook,
+  type PolicyGuard,
+} from "../../workflow/hooks/policy-evaluation.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -24,24 +34,9 @@ import { assertExists } from "../helpers/assert-exists.js";
 
 const BROWSER_TOOLS_UNSAFE_TARGET_EXIT = 4;
 
-const standalonePlaybookPaths = [
-  ".goat-flow/skill-docs/playbooks/browser-use.md",
-  ".goat-flow/skill-docs/playbooks/changelog.md",
-  ".goat-flow/skill-docs/playbooks/code-comments.md",
-  ".goat-flow/skill-docs/playbooks/gruff-code-quality.md",
-  ".goat-flow/skill-docs/playbooks/hook-policy-testing.md",
-  ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
-  ".goat-flow/skill-docs/playbooks/observability.md",
-  ".goat-flow/skill-docs/playbooks/page-capture.md",
-  ".goat-flow/skill-docs/playbooks/release-notes.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
-  ".goat-flow/skill-docs/playbooks/test-selection.md",
-  ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
-  ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
-] as const;
+const standalonePlaybookPaths = standalonePlaybooks.map(
+  (name) => `.goat-flow/skill-docs/playbooks/${name}`,
+);
 
 const hookPolicyPlaybookPaths = [
   "workflow/skills/playbooks/hook-policy-testing.md",
@@ -117,9 +112,11 @@ Load this documentary reference when its named authoring task begins.
 `;
 }
 
-/** Render the installed README table that lets users discover every registered playbook. */
-function compliantPlaybookReadme(): string {
-  const tableRows = standalonePlaybookPaths.map((playbookPath) => {
+/** Render the installed README, with an optional omission to isolate a missing discovery row. */
+function compliantPlaybookReadme(
+  playbookPaths: readonly string[] = standalonePlaybookPaths,
+): string {
+  const tableRows = playbookPaths.map((playbookPath) => {
     const filename = playbookPath.split("/").at(-1) ?? playbookPath;
     return `| [\`${filename}\`](./${filename}) | Contract fixture | n/a |`;
   });
@@ -246,11 +243,7 @@ function playbookContractContext(
           return compliantPlaybookReadme();
         }
         // Registered playbooks default to valid so each negative test isolates one defect.
-        if (
-          standalonePlaybookPaths.includes(
-            path as (typeof standalonePlaybookPaths)[number],
-          )
-        ) {
+        if (standalonePlaybookPaths.includes(path)) {
           return compliantPlaybookText(path);
         }
         return "# Fixture\n";
@@ -260,6 +253,26 @@ function playbookContractContext(
 }
 
 describe("standalone playbook audit contract", () => {
+  it("routes goat-debug and goat-plan to the installed GitHub bug issue playbook", () => {
+    const playbookPath = ".goat-flow/skill-docs/playbooks/github-bug-issues.md";
+    assert.ok(STANDALONE_PLAYBOOK_FILES.some((path) => path === playbookPath));
+    for (const skill of ["goat-debug", "goat-plan"]) {
+      const skillPath = join("workflow", "skills", skill, "SKILL.md");
+      const guidance = readFileSync(skillPath, "utf8");
+      assert.ok(guidance.includes(playbookPath), skillPath);
+    }
+  });
+
+  it("registers ai-image-creation.md for audit and consumer discovery", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some(
+        (path) =>
+          path === ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
+      ),
+      "ai-image-creation.md must be registered before users can discover it",
+    );
+  });
+
   it("keeps agent-facing instruction scope complete across discovery surfaces", () => {
     for (const scopePath of agentFacingInstructionScopePaths) {
       const scopeText = readFileSync(join(process.cwd(), scopePath), "utf8");
@@ -529,18 +542,14 @@ Observe a page.
   });
 
   it("fails when the README omits a registered playbook row", () => {
+    const discoverablePlaybooks = standalonePlaybookPaths.filter(
+      (playbookPath) => !playbookPath.endsWith("/browser-use.md"),
+    );
     const result = playbookContractCheck.run(
       playbookContractContext({
-        ".goat-flow/skill-docs/playbooks/README.md": `---
-goat-flow-reference-version: "${AUDIT_VERSION}"
----
-# Skill Playbooks
-
-## Available playbooks
-
-| Playbook | When to use | Tool / capability |
-|---|---|---|
-`,
+        ".goat-flow/skill-docs/playbooks/README.md": compliantPlaybookReadme(
+          discoverablePlaybooks,
+        ),
       }),
     );
 
@@ -617,8 +626,8 @@ describe("skill playbook safety and evidence contracts", () => {
       /\bnpx\s+playwright\s+--version\b/u,
       playbookPath,
     );
-    assert.match(content, /Current CLI 3\.0/u, playbookPath);
-    assert.match(content, /Legacy CLI 0\.12/u, playbookPath);
+    assert.match(content, /Python-stdin harness/u, playbookPath);
+    assert.match(content, /Legacy commands/u, playbookPath);
     assert.match(content, /capture_screenshot\(\)/u, playbookPath);
   };
 
@@ -767,11 +776,81 @@ ${selector}`,
     );
   });
 
+  // The manual-test GIF playbook needs a Playwright screencast plus ffmpeg's palette filters and ffprobe.
+  // Both installers must provision and probe them, and report a missing tool without failing the install.
+  it("provisions and probes the GIF recording prerequisites in both installers", () => {
+    for (const installerPath of [
+      "scripts/install-browser-tools.sh",
+      "scripts/install-browser-tools.ps1",
+    ]) {
+      const installer = readFileSync(
+        join(process.cwd(), installerPath),
+        "utf8",
+      );
+
+      assert.match(
+        installer,
+        /page\.screencast\.start\(on_frame=/u,
+        installerPath,
+      );
+      assert.match(installer, /palettegen/u, installerPath);
+      assert.match(installer, /paletteuse/u, installerPath);
+      assert.match(installer, /ffprobe/u, installerPath);
+      // The Bash summary wraps each part in colour codes, so allow text between the label and the status.
+      assert.match(
+        installer,
+        /GIF recording:.*ready \(Playwright screencast, ffmpeg and ffprobe\)/u,
+        installerPath,
+      );
+      assert.match(installer, /GIF recording:.*unavailable - /u, installerPath);
+    }
+    const bashInstaller = readFileSync(
+      join(process.cwd(), "scripts/install-browser-tools.sh"),
+      "utf8",
+    );
+    assert.match(bashInstaller, /apt-get install -y ffmpeg/u);
+    const powershellInstaller = readFileSync(
+      join(process.cwd(), "scripts/install-browser-tools.ps1"),
+      "utf8",
+    );
+    assert.match(powershellInstaller, /'--id', 'Gyan\.FFmpeg', '--exact'/u);
+  });
+
+  it("keeps the PowerShell installer on the Bash installer's browser-use contract", () => {
+    const installerPath = "scripts/install-browser-tools.ps1";
+    const installer = readFileSync(join(process.cwd(), installerPath), "utf8");
+
+    assert.match(installer, /'browser-use~=0\.13\.8'/u, installerPath);
+    assert.match(
+      installer,
+      /'playwright', 'install', 'chromium'/u,
+      installerPath,
+    );
+    assert.match(installer, /BU_CDP_URL/u, installerPath);
+    assert.match(installer, /--remote-debugging-port/u, installerPath);
+    assert.match(installer, /Runtime\.consoleAPICalled/u, installerPath);
+    assert.match(installer, /console_errors=1/u, installerPath);
+    assert.match(installer, /@\('--reload'\)/u, installerPath);
+    assert.match(installer, /goatflow-browser-tools-wrapper/u, installerPath);
+    assert.match(
+      installer,
+      /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
+      installerPath,
+    );
+    assert.match(
+      installer,
+      /browser-use-python exposes Python Playwright and its managed Chromium/u,
+      installerPath,
+    );
+    // Windows PowerShell 5.1 has no UTF-8 default for BOM-less scripts, so non-ASCII text would be misread.
+    assert.doesNotMatch(installer, /[^\x00-\x7F]/u, installerPath);
+  });
+
   /**
    * Fixture purpose: an ordinary sentinel directory must never be mistaken for the managed virtualenv.
    * Filesystem/process side effects: creates and removes one temp root, writes a sentinel, and spawns the installer once.
    */
-  it("refuses to force-remove a directory that is not a Python venv", () => {
+  it("refuses to remove a venv path that is not a Python venv", () => {
     const fixtureRoot = mkdtempSync(join(tmpdir(), "goat-flow-browser-tools-"));
     const victimPath = join(fixtureRoot, "victim");
     const sentinelPath = join(victimPath, "keep.txt");
@@ -781,7 +860,7 @@ ${selector}`,
     try {
       const result = spawnSync(
         "bash",
-        ["scripts/install-browser-tools.sh", "--force", "--no-system-deps"],
+        ["scripts/install-browser-tools.sh", "--no-system-deps"],
         {
           cwd: process.cwd(),
           encoding: "utf8",
@@ -922,4 +1001,71 @@ ${selector}`,
       assert.doesNotMatch(content, /never a gitignored path/u, playbookPath);
     });
   }
+});
+
+describe("playbook shell blocks under the shipped policy hooks", () => {
+  /**
+   * Fixture purpose: an agent pastes each documented bash block as one command, so both policy hooks must accept it.
+   *
+   * A long heredoc can exceed the hooks' 50-segment inspection limit, and the hooks then refuse the whole command.
+   * Filesystem/process side effects: creates and removes a temporary home and Git repository; the hooks classify without running anything.
+   */
+  it("lets both policy hooks accept every bash block in a shipped playbook", async () => {
+    const home = mkdtempSync(join(tmpdir(), "goat-playbook-hooks-home-"));
+    const repository = mkdtempSync(join(tmpdir(), "goat-playbook-hooks-repo-"));
+    const guards: PolicyGuard[] = ["deny-dangerous", "deny-git-mutations"];
+    const refusals: string[] = [];
+    let checkedBlocks = 0;
+
+    try {
+      assert.equal(spawnSync("git", ["init", "--quiet", repository]).status, 0);
+      for (const name of playbookFiles) {
+        const playbookPath = `workflow/skills/playbooks/${name}`;
+        const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+        const blocks = [
+          ...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu),
+        ].map((match) => match[1] ?? "");
+        for (const [index, command] of blocks.entries()) {
+          checkedBlocks += 1;
+          const stdin = Buffer.from(
+            JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+            "utf8",
+          );
+          for (const guard of guards) {
+            const outcome = await runPolicyHook(
+              {
+                guard,
+                directory: repository,
+                deadlineAt: Date.now() + 10_000,
+                homeDirectory: home,
+                environment: {
+                  ...process.env,
+                  HOME: home,
+                  GIT_CONFIG_GLOBAL: "/dev/null",
+                  GIT_CONFIG_NOSYSTEM: "1",
+                },
+              },
+              { argv: [], readStdin: () => stdin, stdinIsTerminal: false },
+            );
+            if (outcome.kind !== "response" || outcome.exitCode !== 0) {
+              const reason =
+                outcome.kind === "response"
+                  ? outcome.stderr.trim()
+                  : outcome.kind;
+              refusals.push(
+                `${playbookPath} bash block ${index + 1} ${guard}: ${reason}`,
+              );
+            }
+          }
+        }
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      rmSync(repository, { recursive: true, force: true });
+    }
+
+    assert.ok(playbookFiles.includes("manual-test-gif.md"));
+    assert.ok(checkedBlocks > 0, "no bash blocks found in shipped playbooks");
+    assert.deepEqual(refusals, []);
+  });
 });

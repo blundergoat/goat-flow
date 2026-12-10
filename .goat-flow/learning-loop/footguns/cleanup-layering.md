@@ -1,6 +1,6 @@
 ---
 category: cleanup-layering
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-06
 ---
 
 ## Footgun: Resource cleanup at one layer leaves the consumer loop running at the next layer
@@ -16,7 +16,7 @@ last_reviewed: 2026-09-05
 
 **Why it happens:** Cleanup is local to one layer, the orchestrator or the kernel reaping a `--rm` container, and does not propagate to the consumer's loop, which assumes the resource lives as long as the loop does.
 
-**Evidence:** External, mini-swe-agent PR #832 (merged 2026-05-20): "When container_timeout expires and Docker removes the container (--rm), the agent keeps issuing commands and burning API calls", fixed by a separate `wall_time_limit_seconds` ceiling that raises `TimeExceeded` before the container dies, tested with a one-second limit against `sleep 2`. Local surface: `src/cli/server/terminal.ts` (search: `interface TerminalSession`) pairs a PTY with its own OS lifecycle against WebSocket clients with theirs, and the loop checks `session.status` defensively per send rather than propagating one eager "session dead" event. `src/cli/audit/audit.ts` (search: `runAuditBatch`) is an in-memory batch with no long-lived resource today, so the rule applies there only if a batch ever gains per-instance sandboxes.
+**Evidence:** External, mini-swe-agent PR #832 (merged 2026-05-20): "When container_timeout expires and Docker removes the container (--rm), the agent keeps issuing commands and burning API calls", fixed by a separate `wall_time_limit_seconds` ceiling that raises `TimeExceeded` before the container dies, tested with a one-second limit against `sleep 2`. Local surface: `src/cli/server/terminal.ts` (search: `interface TerminalSession`) pairs a PTY with its own OS lifecycle against WebSocket clients with theirs, and its `pty.onExit` handler marks the session terminated and notifies clients. The send path also checks session status. `src/cli/audit/audit.ts` (search: `runAuditBatch`) is an in-memory batch with no long-lived resource today, so the rule applies there only if a batch ever gains per-instance sandboxes.
 
 ---
 

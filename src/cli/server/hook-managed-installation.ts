@@ -68,9 +68,11 @@ export function policyDisableIsReady(
 
 /**
  * Refuse off before a toggle can rewrite old or edited launch dependencies to manufacture readiness.
+ *
  * @param change - pending operation; captured files participate in write-claim validation
  *
  * @param spec - selected policy; unrelated hooks are unchanged
+ * @returns nothing; returning normally means the policy may be switched off
  * @throws HookManagedInstallationError for incompatible bytes; unsafe captures also refuse before writes
  */
 export function assertPolicyDisableReady(
@@ -275,6 +277,7 @@ function relativePathLeavesSelectedProject(pathFromProject: string): boolean {
  * @param targetPath - registry-derived destination checked against the selected project
  *
  * @returns nothing; a safe target continues, while an escape throws a 400 registrar error
+ * @throws {HookManagedInstallationError} with status 400 when the target lies outside the project
  */
 function assertWithinProject(projectPath: string, targetPath: string): void {
   const selectedProjectPath = resolve(projectPath);
@@ -307,6 +310,8 @@ function assertWithinProject(projectPath: string, targetPath: string): void {
  *
  * @param hookScriptName - registry filename joined to the provider's managed hook directory
  * @returns absolute or project-relative target path; never empty for a hook-capable agent
+ * @throws {Error} when the agent has no hooks directory
+ * @throws {HookManagedInstallationError} with status 400 when the target lies outside the project
  */
 function installedHookTarget(
   projectPath: string,
@@ -819,6 +824,7 @@ function copyDeclaredHookScripts(
  * @param hookSpec - selected registry hook and its shared dependencies
  * @param shouldOverwriteExisting - false preserves existing disabled-only files
  *
+ * @returns nothing; the copies are recorded on the pending change and written only when it is applied
  * @throws HookManagedInstallationError when an unsafe or newer target prevents replacement
  */
 export function copyHookScripts(
@@ -829,6 +835,7 @@ export function copyHookScripts(
 ): void {
   // A provider with no hook surface cannot receive managed scripts.
   if (!agent.hooksDir) return;
+  // Capturing an old Bash entrypoint lets policy review count it as an existing policy installation.
   if (["deny-dangerous", "deny-git-mutations"].includes(hookSpec.id))
     change.readText(`${agent.hooksDir}/${hookSpec.id}.sh`);
   // Retain the version guard beside copy preparation; replacement confirmation never authorizes a downgrade.
@@ -852,6 +859,7 @@ export function copyHookScripts(
  *
  * @param agent - profile supplying the current hook directory
  * @param hookSpec - registry-owned tombstone; active disabled hooks do not use this removal path
+ * @returns nothing; the removals are recorded on the pending change and happen only when it is applied
  */
 export function removeHookScripts(
   change: PreparedHookChange,

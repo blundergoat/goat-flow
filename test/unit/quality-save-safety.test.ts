@@ -1,6 +1,8 @@
 /**
- * Regression coverage for descriptor-bound quality report persistence.
- * This fixture mutates only a temporary project root and never the assessed checkout.
+ * Regression coverage for descriptor-bound quality report persistence and concern parsing.
+ *
+ * The fixture changes only a temporary project root, never the assessed checkout.
+ * A large valid report must keep every finding, and a moved report folder fails closed.
  */
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
 import { execFileSync } from "node:child_process";
@@ -77,6 +79,7 @@ function currentQualityReport(projectRoot: string) {
 }
 
 describe("quality save safety", () => {
+  // It writes a valid report whose twelve long findings pass 16 KiB into a fresh repository, and saving it must keep every finding.
   it("preserves every finding in a valid report above 16 KiB", () => {
     const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-large-report-"));
     try {
@@ -119,6 +122,8 @@ describe("quality save safety", () => {
    * Filesystem side effects: renames and replaces paths only inside the temporary project root.
    * Error behavior: skips only when the host denies the open-child rename with EPERM;
    * any other setup failure throws.
+   *
+   * @throws the rename error for anything but an EPERM on rename, which skips the test
    */
   it("fails closed when the allocated report parent moves during writing", (t) => {
     const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-relocated-"));
@@ -194,6 +199,51 @@ describe("quality save safety", () => {
       rmSync(projectRoot, { recursive: true, force: true });
     }
   });
+
+  // Fixture purpose: writes partial bytes, throws, and proves cleanup removes only that owned filesystem path.
+  // @throws never; its stub writer throws an Error that the code under test must clean up after
+  it("removes an owned allocation when report writing fails", () => {
+    const projectRoot = mkdtempSync(resolve(tmpdir(), "quality-rejected-"));
+    execFileSync("git", ["-C", projectRoot, "init", "--quiet"], {
+      stdio: "ignore",
+    });
+    writeFileSync(
+      resolve(projectRoot, ".gitignore"),
+      ".goat-flow/logs/quality/*.json\n",
+    );
+
+    try {
+      assert.throws(
+        () =>
+          persistQualityReportText(
+            {
+              projectPath: projectRoot,
+              rawText: JSON.stringify(currentQualityReport(projectRoot)),
+            },
+            {
+              CLIError,
+              /**
+               * Writes partial bytes to the allocated descriptor, then throws the transient failure under test.
+               *
+               * @throws {Error} always, after writing partial bytes, to simulate a failed write
+               */
+              writeReportFile(reportDescriptor: number): void {
+                writeFileSync(reportDescriptor, "partial report bytes");
+                throw new Error("fixture report write failure");
+              },
+            },
+          ),
+        /could not persist the validated report/u,
+      );
+      assert.deepEqual(
+        readdirSync(resolve(projectRoot, ".goat-flow/logs/quality")),
+        [],
+      );
+    } finally {
+      // An assertion failure still removes the test-owned project, including any partial report a broken saver cleanup left behind.
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("quality concerns and fix record parsing", () => {
@@ -255,14 +305,19 @@ describe("quality concerns and fix record parsing", () => {
         ],
       });
       assert.ok(parsed.ok, `target ${target.kind}`);
-      assert.deepEqual(parsed.report.fixes?.[0], {
-        conclusion: "assessor-verified",
-        target,
-        prior_report_id: null,
-        finding_id: null,
-        explanation: null,
-        evidence: null,
-      });
+      // Missing proof fields read as null, and the supplied reference_check is discarded rather than trusted.
+      assert.deepEqual(
+        parsed.report.fixes?.[0],
+        {
+          conclusion: "assessor-verified",
+          target,
+          prior_report_id: null,
+          finding_id: null,
+          explanation: null,
+          evidence: null,
+        },
+        `${target.kind}`,
+      );
     }
     assert.equal(
       parseQualityReport({

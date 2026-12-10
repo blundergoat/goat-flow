@@ -1,6 +1,8 @@
 /**
- * Exercise reviewed permission repair through real install, audit and setup paths.
- * Installer migrations must leave absent stores and saved user choices alone.
+ * Exercises reviewed permission repair through the real install, audit and setup paths.
+ *
+ * Installer migrations leave absent settings stores and saved user choices alone.
+ * Setup names each blocker with its next action instead of recommending another install.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -72,6 +74,8 @@ function cliSetup(root: string, agent: "claude" | null = "claude"): string {
 }
 
 describe("reviewed deny reconciliation", () => {
+  // It writes three saved versions: one newer than the CLI, one unrankable, and one folded across lines as a YAML block.
+  // Each needs its own repair line instead of an install step.
   it("shows version blockers and their next action without recommending installation", () => {
     const root = installedClaude();
     const configPath = join(root, ".goat-flow/config.yaml");
@@ -330,6 +334,7 @@ describe("reviewed deny reconciliation", () => {
       assert.ok(result.stderr.includes(rule), rule);
       assert.ok(
         !JSON.parse(readFileSync(path, "utf8")).permissions.deny.includes(rule),
+        `${rule}`,
       );
     }
     const saved = JSON.parse(readFileSync(path, "utf8"));

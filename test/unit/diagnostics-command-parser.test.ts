@@ -21,81 +21,35 @@ describe("diagnostics command parsing", () => {
     });
   }
 
-  // A maintainer can select the static context readout and a target in one predictable order.
-  it("parses diagnostics context with a project path", () => {
-    const parsed = parseCLIArgs([
-      "diagnostics",
-      "context",
-      ".",
-      "--agent",
-      "codex",
-      "--format",
-      "json",
-    ]);
+  for (const subcommand of [
+    // A maintainer can select the static context readout and a target in one predictable order.
+    "context",
+    // A support user can request one local bundle without entering another top-level command.
+    "bundle",
+    // A project owner can request readiness before asking an agent to start work.
+    "readiness",
+    // A reviewer can request one static agent/tool threat artifact from the shared diagnostics namespace.
+    "threat-model",
+  ] as const) {
+    // Every readout takes the project path, agent and format in the same order, so one case per readout proves its grammar.
+    it(`parses diagnostics ${subcommand} with a project path`, () => {
+      const parsed = parseCLIArgs([
+        "diagnostics",
+        subcommand,
+        ".",
+        "--agent",
+        "codex",
+        "--format",
+        "json",
+      ]);
 
-    assert.equal(parsed.command, "diagnostics");
-    assert.equal(parsed.diagnosticsSubcommand, "context");
-    assert.equal(parsed.projectPath, resolve("."));
-    assert.equal(parsed.agent, "codex");
-    assert.equal(parsed.format, "json");
-  });
-
-  // A support user can request one local bundle without entering another top-level command.
-  it("parses diagnostics bundle with a project path", () => {
-    const parsed = parseCLIArgs([
-      "diagnostics",
-      "bundle",
-      ".",
-      "--agent",
-      "codex",
-      "--format",
-      "json",
-    ]);
-
-    assert.equal(parsed.command, "diagnostics");
-    assert.equal(parsed.diagnosticsSubcommand, "bundle");
-    assert.equal(parsed.projectPath, resolve("."));
-    assert.equal(parsed.agent, "codex");
-    assert.equal(parsed.format, "json");
-  });
-
-  // A project owner can request readiness before asking an agent to start work.
-  it("parses diagnostics readiness with a project path", () => {
-    const parsed = parseCLIArgs([
-      "diagnostics",
-      "readiness",
-      ".",
-      "--agent",
-      "codex",
-      "--format",
-      "json",
-    ]);
-
-    assert.equal(parsed.command, "diagnostics");
-    assert.equal(parsed.diagnosticsSubcommand, "readiness");
-    assert.equal(parsed.projectPath, resolve("."));
-    assert.equal(parsed.agent, "codex");
-    assert.equal(parsed.format, "json");
-  });
-
-  // A reviewer can request one static agent/tool threat artifact from the shared diagnostics namespace.
-  it("parses diagnostics threat-model with a project path", () => {
-    const parsed = parseCLIArgs([
-      "diagnostics",
-      "threat-model",
-      ".",
-      "--agent",
-      "codex",
-      "--format",
-      "json",
-    ]);
-
-    assert.equal(parsed.command, "diagnostics");
-    assert.equal(parsed.diagnosticsSubcommand, "threat-model");
-    assert.equal(parsed.projectPath, resolve("."));
-    assert.equal(parsed.agent, "codex");
-    assert.equal(parsed.format, "json");
-  });
+      assert.equal(parsed.command, "diagnostics");
+      assert.equal(parsed.diagnosticsSubcommand, subcommand);
+      assert.equal(parsed.projectPath, resolve("."));
+      assert.equal(parsed.agent, "codex");
+      assert.equal(parsed.format, "json");
+    });
+  }
 
   // A missing readout name cannot tell users which diagnostics contract they requested.
   it("rejects a missing diagnostics subcommand", () => {

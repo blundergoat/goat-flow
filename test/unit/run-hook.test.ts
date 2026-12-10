@@ -27,7 +27,10 @@ import { restrictedConsumerEnvironment } from "../helpers/restricted-consumer-en
 
 const codexStop = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 
-/** Copy declared hook files into one selected project; teardown owns its complete temporary parent. */
+/**
+ * Copy declared hook files into one selected project; teardown owns its complete temporary parent.
+ * It writes the copied hook files to the filesystem.
+ */
 function fixture(t: TestContext) {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "goat-native-cli-")));
   const root = join(parent, "project '$& 🐐");
@@ -53,7 +56,10 @@ function fixture(t: TestContext) {
   return { root, hooks };
 }
 
-/** Invoke the installed CLI with literal argv, finite stdin and no shell on PATH. */
+/**
+ * Invoke the installed CLI with literal argv, finite stdin and no shell on PATH.
+ * It spawns the installed CLI through Node.
+ */
 function run(
   root: string,
   script = ".goat-flow/hooks/fixture.mjs",
@@ -188,6 +194,7 @@ test("native CLI rejects missing, escaped and non-file scripts before an opt-out
   assert.equal(run(root, ".goat-flow/hooks/deny-dangerous.mjs").status, 2);
 });
 
+// It writes each policy hook's opt-out on its own while the deadline setting is invalid, so the saved opt-out must win over the bad setting.
 test("native CLI honors independent saved opt-outs before invalid deadline settings", (t) => {
   const { root, hooks } = fixture(t);
   for (const name of ["deny-dangerous", "deny-git-mutations"]) {
@@ -206,9 +213,9 @@ test("native CLI honors independent saved opt-outs before invalid deadline setti
       "",
       { GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: "invalid" },
     );
-    assert.equal(disabled.status, 0, disabled.stderr);
-    assert.equal(disabled.stdout, '{"decision":"allow"}\n');
-    assert.equal(disabled.stderr, "");
+    assert.equal(disabled.status, 0, `${name}: ${disabled.stderr}`);
+    assert.equal(disabled.stdout, '{"decision":"allow"}\n', `${name}`);
+    assert.equal(disabled.stderr, "", `${name}`);
     const other =
       name === "deny-dangerous" ? "deny-git-mutations" : "deny-dangerous";
     writeFileSync(
@@ -218,6 +225,7 @@ test("native CLI honors independent saved opt-outs before invalid deadline setti
     assert.equal(
       run(root, `.goat-flow/hooks/${other}.mjs`).stdout,
       "evaluated\n",
+      `${name}`,
     );
   }
   const invalid = run(root, undefined, undefined, "", {
@@ -268,6 +276,8 @@ test("native CLI recovers Codex startup faults even when its provider adapter is
   assert.match(warning.systemMessage, /bounded-reentry-ended.*coverage none/u);
 });
 
+// It writes a Codex Stop input with surrounding whitespace and an emoji session ID, which the scanner must receive byte for byte.
+// Caller values naming another recovery owner or provider are replaced, so the launcher keeps recovery and the Codex identity.
 test("native CLI delegates recovery only after preserving a valid Codex input and provider identity", (t) => {
   const { root, hooks } = fixture(t);
   const input =
