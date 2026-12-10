@@ -295,4 +295,51 @@ describe("path-integrity script: registered hook files", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  /**
+   * Fixture purpose: Node runs these modules, so present files pass without the execute bit; the args mirror the installed launcher's operands.
+   * Filesystem/process side effects: writes one temp project with two hook modules and a settings file, runs the check once, then removes it.
+   */
+  it("passes when every registered Node hook file exists without the execute bit", () => {
+    const dir = makeTempProject();
+    try {
+      const hooksDirectory = join(dir, ".goat-flow", "hooks");
+      mkdirSync(hooksDirectory, { recursive: true });
+      for (const moduleName of ["run-hook.mjs", "deny-dangerous.mjs"]) {
+        writeFileSync(join(hooksDirectory, moduleName), "", { mode: 0o644 });
+      }
+      mkdirSync(join(dir, ".claude"), { recursive: true });
+      writeFileSync(
+        join(dir, ".claude", "settings.json"),
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [
+              {
+                hooks: [
+                  {
+                    command: "node",
+                    args: [
+                      "-e",
+                      "launcher",
+                      ".goat-flow/hooks/deny-dangerous.mjs",
+                      "policy",
+                      "CLAUDE_PROJECT_DIR",
+                      ".claude/settings.json",
+                      ".goat-flow/hooks/run-hook.mjs",
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+
+      const result = runScript(dir);
+      assert.equal(result.passed, true, result.output);
+      assert.doesNotMatch(result.output, /hook file/u);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

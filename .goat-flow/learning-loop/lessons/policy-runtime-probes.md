@@ -1,6 +1,6 @@
 ---
 category: policy-runtime-probes
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-10
 ---
 
 ## Lesson: Policy feature changes must include the frozen expectation owner
@@ -36,7 +36,7 @@ last_reviewed: 2026-12-06
 **Status:** active | **Created:** 2026-10-29
 **Decision changed:** Keep installable source and generated runtime stable for the full duration of integration, touched-file and preflight checks.
 **Trigger phase:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-11-29
+**Incident count:** 3 | **Latest occurrence:** 2026-12-10
 
 **Prevention:** Finish edits to installable source, including Markdown, before starting broad checks. For runtime changes, generate both runtime trees and check their hashes. If source or runtime changes during a run, preserve its output and rerun on stable final bytes.
 
@@ -45,6 +45,8 @@ last_reviewed: 2026-12-06
 **Evidence:** `scripts/generate-hook-runtime.mjs` (`writeOrCheckRuntimeFiles`); `src/cli/server/hook-operation.ts` (search: `Hook files or choices changed during admission`); `test/integration/hook-sync-recovery.test.ts` (search: `migrates only the`).
 
 **Recurrence 2026-11-29:** A built-in playbook edit overlapped preflight. The fresh-install fixture reported changed inputs after admission, then passed on stable files. Evidence in `test/integration/managed-install-status.test.ts` (search: `renders confirmed and orphan evidence`) and `src/cli/install-command.ts` (search: `Managed install inputs changed after claim admission`).
+
+**Recurrence 2026-12-10:** A Windows installer helper moved and a comment changed after the native proof had run, so the recorded installer hash no longer matched the file. Every native case reran on the final bytes, about nine more minutes. Evidence in `scripts/install-browser-tools.ps1` (search: `function Write-Wrapper`).
 
 ## Lesson: Unicode policy probes need valid request encoding
 

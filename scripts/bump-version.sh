@@ -301,6 +301,8 @@ if [[ -d ".goat-flow/skill-docs/playbooks" ]]; then
     fi
     cp "$playbook_src" ".goat-flow/skill-docs/playbooks/${playbook_name}"
   done
+  # The GIF recorder is the one playbook file that is not Markdown; the manual-test GIF playbook runs this installed copy.
+  cp workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py
   echo "  ✓ .goat-flow/skill-docs/playbooks/"
 fi
 # The skill-quality-testing pack: its entry page becomes the folder README and its chapters copy alongside.

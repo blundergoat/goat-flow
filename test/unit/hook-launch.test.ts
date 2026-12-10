@@ -588,6 +588,19 @@ test("native policy choices preserve unsupported-mode and unrelated-hook behavio
       "",
       "post-turn-safety: hook unavailable: unsupported policy response mode.\n",
     ],
+    // Timing modes are advice-only for the timing hook; a policy guard registered with one must still refuse.
+    [
+      "timing-claude",
+      2,
+      "",
+      "BLOCKED: Policy hook unavailable: deny-dangerous: unsupported policy response mode.\n",
+    ],
+    [
+      "timing-codex",
+      2,
+      "",
+      "BLOCKED: Policy hook unavailable: deny-dangerous: unsupported policy response mode.\n",
+    ],
     [
       "codex:policy:goat-flow.hook-result.v1:pre-tool:1:25000",
       2,
@@ -610,6 +623,41 @@ test("native policy choices preserve unsupported-mode and unrelated-hook behavio
   assert.equal(unrelated.status, 0, unrelated.stderr);
   assert.equal(unrelated.stdout, "continue\n");
   assert.equal(unrelated.stderr, "");
+});
+
+// It spawns the launcher once per hook and timing mode in an empty temporary project, where no hook script exists.
+// A missing timing hook stays silent so the tool call proceeds; a policy guard launched in the same mode still refuses.
+test("unavailable hooks in a timing mode stay advisory only for the timing hook", (t) => {
+  const { root } = fixture(t);
+  const launcher = fileURLToPath(
+    new URL("../../workflow/hooks/run-hook.mjs", import.meta.url),
+  );
+  for (const mode of ["timing-claude", "timing-codex"]) {
+    for (const [hook, status, stderr] of [
+      ["milestone-timing", 0, ""],
+      [
+        "deny-dangerous",
+        2,
+        "BLOCKED: Policy hook unavailable: deny-dangerous: hook script was not found.\n",
+      ],
+      [
+        "deny-git-mutations",
+        2,
+        "BLOCKED: Policy hook unavailable: deny-git-mutations: hook script was not found.\n",
+      ],
+    ] as const) {
+      const result = spawnSync(process.execPath, [launcher, hook, mode], {
+        cwd: root,
+        env: environment,
+        input: "{}",
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      assert.equal(result.status, status, `${hook} ${mode}: ${result.stderr}`);
+      assert.equal(result.stdout, "", `${hook} ${mode}`);
+      assert.equal(result.stderr, stderr, `${hook} ${mode}`);
+    }
+  }
 });
 
 // It writes the policy reader missing and then as a module with no API, and protection must stay on with a repair message.

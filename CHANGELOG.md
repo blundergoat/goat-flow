@@ -4,39 +4,17 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
-### Added
-
-- `scripts/install-browser-tools.ps1` sets up browser-use, Playwright's Chromium and ffmpeg on native Windows. It adds its wrapper folder to your user PATH unless you pass `-NoModifyPath`, and its wrappers run from PowerShell, cmd and Git Bash. It stops without writing when a wrapper path holds a folder or a link, resolves relative `BROWSER_TOOLS_*` folders against the folder you run it from, and fails if another `browser-use` or `browser-use-python` command would run instead of its wrappers.
-- Both browser installers prepare GIF recording. They install ffmpeg (apt with system dependencies, winget on Windows), check that Playwright screen recording produces frames, and end with a `GIF recording:` ready or unavailable line. Missing ffmpeg is a warning, not a failure.
-- Ask `/goat-qa` for manual test scenarios and it writes `SCENARIOS_PLAN.md`: a ranked table of scenarios that existing coverage does not prove, with minutes per row. Reply with `all`, `musts` or row IDs. It tests only approved rows, then writes `SCENARIOS_TESTED.md` to paste into the issue.
-
-### Changed
-
-- **BREAKING: `scripts/install-browser-tools.sh` no longer accepts `--force`.** Every run rebuilds the browser venv and replaces existing `browser-use` and `browser-use-python` wrappers, including ones uv or pipx wrote, so rerunning repairs a broken install. Drop `--force` from any script that passes it; it now exits 2.
-- **BREAKING: `quality --mode process` and `--mode skills` run only on a goat-flow checkout.** Both assess goat-flow itself, so for any other folder they now exit 2; before, they saved a framework review as that project's report. Use `--mode agent-setup` or `--mode harness` for your own project.
-- `/goat-qa` pauses on size at a stated number: above 20 files or 3000 changed lines (20 files for an area audit) it ranks a slice and asks before continuing. The trigger used to be "if too large".
-- Setup lists stale goat-flow skills it finds in other agents' folders and leaves them in place; it used to delete them and edit that agent's instruction file. It also stops asking for a skill-authoring Router Table row that no instruction template has.
-
-### Fixed
-
-- The browser installer downloads Playwright's Chromium even when `apt-get update` fails on an unrelated package source. A failed system-library install is a warning, and the launch check reports whether anything is missing.
-- The dashboard's Browser Verification preset no longer tells agents in other projects to run an installer script that exists only in the goat-flow repository.
-- The manual-test GIF playbook records with one command, running a recorder installed at `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py`; goat-flow's hooks refused the playbook's inline recorder. The recorder stops before the journey when a variable is unset, ffmpeg is missing or the GIF path is taken, and it keeps the clip when a journey fails part-way, even if the journey closed its tab. On Windows a result with characters outside the system code page no longer crashes it. Rerun install to add the script to an existing project; until then `audit` lists it as a missing required file.
-- Hook status and install no longer report a Git project as a non-Git workspace when Git fails on it, for example on a broken Git config. They tell you to run `git rev-parse --show-toplevel` in the project, or in the scan root they name, and fix the error it prints.
-- `audit` no longer turns on drift checks by default for a project whose only instruction file is `AGENTS.md`. Codex and Antigravity share that file, so it was counted as two agents.
-- Quality prompts from the CLI give one way to save a report, the `quality save` command; they no longer also tell the assessor to write the file itself. They also pick learning-loop entries that match a required hook `audit` reports as not effective.
-- `/goat-plan` answers an inline "how would you plan this" request without opening the active plan pointer or asking about unrelated plans. Only resume, reconcile and file requests read `.active`.
-- Setup guides use `goat-flow index` and `goat-flow stats --check` where they named commands that exist only in the goat-flow repository, and check hooks with `node --check` where they required execute permission. Instruction file templates gain the pointer to the rationalisations to reject.
-- Preflight's path-integrity check fails when a hook config names a hook file that does not exist. It had matched only `.sh` hooks, so it skipped every current `.mjs` hook.
-- `audit` from an older CLI no longer rates the hook protections of a project on a newer goat-flow release. It cannot judge that install's hooks, so the report leaves out the Agent Enforcement Matrix and keeps only the version mismatch.
-
-## v1.20.0 - 2026-12-05
+## v1.20.0 - 2026-12-10
 
 ### Added
 
 - `goat-flow review snapshot --fingerprint-only` prints one fingerprint. Quality prompts give the command to compare it before and after a review.
 - `/goat-qa` can replay the failure behind a claimed fix. `Tested:` names the checkout and flags a mismatch with the PR head. `Assessed:` means no checks ran. Without a recorded reproduction, the fix stays unverified.
+- Ask `/goat-qa` for manual test scenarios and it writes `SCENARIOS_PLAN.md`: a ranked table of scenarios that existing coverage does not prove, with minutes per row. Reply with `all`, `musts` or row IDs. It tests only approved rows, then writes `SCENARIOS_TESTED.md` to paste into the issue.
 - Browser QA checks the served build, account and route before testing. It starts with higher-risk journeys and records which passed, failed, were blocked or went untested. Ask for a reviewed GIF, or name a plan to save screenshots and `meta.json` under its `evidence/` folder. With approval, QA can start an installed Chrome headlessly.
+- The manual-test GIF playbook records with one command, running a recorder installed at `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py`. The recorder stops before the journey when a variable is unset, ffmpeg is missing or the GIF path is taken. It keeps the clip when a journey fails part-way, even if the journey closed its tab, and on Windows it handles results with characters outside the system code page. Rerun install to add the script to an existing project; until then `audit` lists it as a missing required file.
+- `scripts/install-browser-tools.ps1` sets up browser-use, Playwright's Chromium and ffmpeg on native Windows. It adds its wrapper folder to your user PATH unless you pass `-NoModifyPath`, and its wrappers run from PowerShell, cmd and Git Bash. It stops without writing when a wrapper path holds a folder or a link, resolves relative `BROWSER_TOOLS_*` folders against the folder you run it from, and fails if another `browser-use` or `browser-use-python` command would run instead of its wrappers.
+- Both browser installers prepare GIF recording. They install ffmpeg (apt with system dependencies, winget on Windows), check that Playwright screen recording produces frames, and end with a `GIF recording:` ready or unavailable line. Missing ffmpeg is a warning, not a failure.
 - Ask `/goat-critique` to interview you before planning or to check an existing plan for stale facts. It asks three to five questions at a time. Ask explicitly to save a new plan or change an existing one.
 - Bug-fix plans save one redacted report per bug in `investigation-notes/` and link it from the milestones that fix it. With only a symptom, the plan starts with reproduction. Retrying a save reuses the report. Request revisions explicitly.
 - `/goat-review` can recheck a repair against its earlier report. Open defects keep their IDs. To close one, the reviewer traces its callers and checks the repair or reruns the original test. You can also ask it to handle bot comments locally and leave posting to you.
@@ -55,6 +33,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Long milestone sessions need confirmation.** Stopping an open span over two hours exits 2. Check its duration, then use `--confirm-long-span` or `--discard-open`.
 - **BREAKING: `--force-path <path>` can delete an edited retired hook.** Once its last provider switches, install deletes the file if it still matches the preview. Use `--force-managed` to switch registrations and keep the file.
 - **BREAKING: Standard `/goat-qa` runs existing checks by default.** Ask for analysis only to skip checks, browser journeys and fix replay. Reports include exit status, pass, fail and skip counts, and changes to pre-existing untracked files.
+- **BREAKING: `scripts/install-browser-tools.sh` no longer accepts `--force`.** Every run rebuilds the browser venv and replaces existing `browser-use` and `browser-use-python` wrappers, including ones uv or pipx wrote, so rerunning repairs a broken install. Drop `--force` from any script that passes it; it now exits 2.
+- **BREAKING: `quality --mode process` and `--mode skills` run only on a goat-flow checkout.** Both assess goat-flow itself, so for any other folder they now exit 2; before, they saved a framework review as that project's report. Use `--mode agent-setup` or `--mode harness` for your own project.
+- `/goat-qa` pauses on size at a stated number: above 20 files or 3000 changed lines (20 files for an area audit) it ranks a slice and asks before continuing. The trigger used to be "if too large".
+- Setup lists stale goat-flow skills it finds in other agents' folders and leaves them in place; it used to delete them and edit that agent's instruction file. It also stops asking for a skill-authoring Router Table row that no instruction template has.
 - Milestone totals include recorded minutes when some work went untimed. A retrospective figure survives resume and finalize. Pause for human input, unrelated work or passive waits expected to exceed about five minutes. Handoffs compare budget with actual time.
 - Suggested fix commands pin the running release as `npx @blundergoat/goat-flow@<version>`. A dry-run reports `ready` for pending safe writes and `pass` when only generated files need rebuilding. `feedback-loop-active` lists all failures in one run.
 - Large reviews continue in chunks above 20 files or 3,000 changed lines. Conflicting repairs for a proven blocker keep its severity and require a decision. Reviews use the selected Git sides and redact external replies before writing them. Claude Code skips the refuter when a safe reply channel is unavailable.
@@ -74,11 +56,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
-- Harness audit detects missing enforcement for recursive deletion, Git push, world-writable chmod and piping a download into a shell. Hook status and install point to Git when it fails to start or times out while locating a post-turn scan root.
+- Harness audit detects missing enforcement for recursive deletion, Git push, world-writable chmod and piping a download into a shell. Hook status and install point to Git when it fails to start, times out or errors while locating a post-turn scan root, for example on a broken Git config, instead of calling the project a non-Git workspace. They tell you to run `git rev-parse --show-toplevel` in the project, or in the scan root they name, and fix the error it prints.
 - Quality prompts run Git, audit and stats in the selected project, including paths with spaces. Cache-miss commands name the project and agent. Previous finding IDs preserve numbered filenames and line numbers. Prior scores stay hidden. Reviewers list a passing check only when it rules out a suspected problem.
 - Skills verify the cached `npx --no -- @blundergoat/goat-flow@<release>` version before using it to redact reports. Setup links original project docs, asks before removing them and reports stale paths outside its write scope.
 - By default, install keeps edited or unrecorded retired files and hooks still used by another provider. Retrying a resolved `--force-path` warns and continues. The summary names rewritten registrations, reminds you to restart agents and recommends `hooks verify --scenario all`.
-- Hook verification accepts disabled optional groups and still requires both policy hooks. Locally edited registered hooks report `installed-content-diverged`. The Hooks page explains when goat-flow needs to refresh provider evidence in a release. An older CLI reports the project version mismatch and skips hook repairs.
+- Hook verification accepts disabled optional groups and still requires both policy hooks. Locally edited registered hooks report `installed-content-diverged`. The Hooks page explains when goat-flow needs to refresh provider evidence in a release. An older CLI reports the project version mismatch, skips hook repairs and leaves out the Agent Enforcement Matrix, because it cannot rate a newer install's hooks.
 - Turning off `deny-dangerous` or `deny-git-mutations` no longer makes `audit` report drift in `.github/hooks/hooks.json`, and `install --dry-run` no longer says install will remove that policy's hook registrations. A turned-off policy keeps its registrations so its hook can read the off choice.
 - `audit` no longer counts registrations for your own hooks, or formatting such as Windows line endings, as drift in `.github/hooks/hooks.json`. It names the goat-flow hook whose registration is missing, left over or changed, or says to fix invalid JSON by hand.
 - Claude WebSocket `Monitor` calls work without a shell command. Gruff skips unsupported `.mts` and `.cts` files. Run `goat-flow hooks sync` to pick up these changes.
@@ -86,6 +68,13 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Content audit skips ignored Markdown and nested checkouts. `stats --check`, `recall` and content audit catch deleted citations and check each search term in grouped evidence anchors.
 - `review snapshot` accepts `worktree` and `unstaged` under `* text=auto` when Git would preserve the bytes. Files subject to conversion, Git LFS, filters or enabled `core.autocrlf` still require another selection.
 - Quality prompts use the selected agent’s skill syntax and the project’s preflight command. QA runs in the selected root and explains skipped tests. Page capture records HTTP 4xx and 5xx as failures.
+- The browser installer downloads Playwright's Chromium even when `apt-get update` fails on an unrelated package source. A failed system-library install is a warning, and the launch check reports whether anything is missing.
+- The dashboard's Browser Verification preset no longer tells agents in other projects to run an installer script that exists only in the goat-flow repository.
+- `audit` no longer turns on drift checks by default for a project whose only instruction file is `AGENTS.md`. Codex and Antigravity share that file, so it was counted as two agents.
+- Quality prompts from the CLI give one way to save a report, the `quality save` command; they no longer also tell the assessor to write the file itself. They also pick learning-loop entries that match a required hook `audit` reports as not effective.
+- `/goat-plan` answers an inline "how would you plan this" request without opening the active plan pointer or asking about unrelated plans. Only resume, reconcile and file requests read `.active`.
+- Setup guides use `goat-flow index` and `goat-flow stats --check` where they named commands that exist only in the goat-flow repository, and check hooks with `node --check` where they required execute permission. Instruction file templates gain the pointer to the rationalisations to reject.
+- Preflight's path-integrity check fails when a hook config names a hook file that does not exist. It had matched only `.sh` hooks, so it skipped every current `.mjs` hook.
 
 ## v1.19.0 - 2026-11-22
 

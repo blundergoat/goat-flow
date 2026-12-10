@@ -86,13 +86,17 @@ export function asciiLowerCase(value) {
 export function isPolicyShellTool(tool) {
     return ["bash", "shell", "sh", "run_command", "monitor"].includes(asciiLowerCase(tool));
 }
-/** Claude's Monitor can watch a WebSocket instead of running a command; that request starts no shell for either policy to inspect. */
+/**
+ * Claude's Monitor can watch a WebSocket instead of running a command; that request starts no shell for either policy to inspect.
+ * Command text in any field the policies read still gets inspected, so a watch carrying one is not exempt.
+ */
 export function isPolicyWebSocketMonitor(payload) {
     const toolInput = objectRecord(payload.tool_input);
     return (asciiLowerCase(extractPolicyToolName(payload)) === "monitor" &&
         toolInput !== null &&
         toolInput.command === undefined &&
-        objectRecord(toolInput.ws) !== null);
+        objectRecord(toolInput.ws) !== null &&
+        extractPolicyCommandText(payload) === "");
 }
 /** Identify native PowerShell requests so ownership and grammar selection agree. */
 export function isPolicyPowerShellTool(tool) {

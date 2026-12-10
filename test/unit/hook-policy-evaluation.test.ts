@@ -572,6 +572,26 @@ describe("native policy dispatch and shell state", () => {
         assert.match(outcome.stderr, expectedMessage);
       });
     }
+    // Command text beside a WebSocket watch is still read by the policy, so the watch must not exempt it from inspection.
+    it(`${guard} inspects a command sent beside a Monitor WebSocket watch`, async () => {
+      const command =
+        guard === "deny-dangerous" ? "rm -rf src" : "git push origin main";
+      const outcome = await hook(
+        guard,
+        [],
+        JSON.stringify({
+          tool_name: "Monitor",
+          tool_input: { ws: { url: "wss://example.invalid/events" } },
+          command,
+        }),
+      );
+      assert.ok(
+        outcome.kind === "response",
+        `Missing Monitor response for ${guard}`,
+      );
+      assert.equal(outcome.exitCode, 2, outcome.stderr);
+      assert.match(outcome.stderr, /^BLOCKED: Policy /u);
+    });
   }
 
   it("keeps directory and config-source changes inside the subshell that made them", async () => {

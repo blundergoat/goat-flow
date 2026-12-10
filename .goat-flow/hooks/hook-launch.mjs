@@ -219,10 +219,22 @@ function reportProviderPolicyUnavailable(provider, reason) {
     }
     return null;
 }
+/**
+ * Decide whether an unavailable hook may stay silent because it only gives timing advice.
+ *
+ * @param mode - launch mode from the agent's hook registration
+ * @param hookIdentifier - hook name; the two policy guards never count as advice, whatever their mode
+ * @returns true for a timing mode on any hook other than a policy guard
+ */
+function isAdvisoryTimingFailure(mode, hookIdentifier) {
+    return (["timing-codex", "timing-claude"].includes(mode) &&
+        hookIdentifier !== "deny-dangerous" &&
+        hookIdentifier !== "deny-git-mutations");
+}
 /** Report the existing policy refusal, blocking post-turn failure or advisory Gruff skip; returns the host status. */
 function reportNativeHookUnavailable(mode, reason, hookIdentifier) {
-    // A failed timing reminder is advice only, so the tool call proceeds without a report.
-    if (["timing-codex", "timing-claude"].includes(mode))
+    // A failed timing reminder is advice only, so the tool call proceeds without a report. A policy guard given a timing mode still blocks.
+    if (isAdvisoryTimingFailure(mode, hookIdentifier))
         return 0;
     const parts = mode.split(":");
     const provider = ["antigravity", "copilot"].includes(mode)

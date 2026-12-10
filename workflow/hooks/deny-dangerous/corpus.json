@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2358,
+  "caseCount": 2367,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -11923,6 +11923,330 @@
         "status": 0,
         "stdoutBase64": "",
         "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-powershell-module-qualified-remove-item-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-shell.test.ts",
+          "case": "module-qualified"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "Microsoft.PowerShell.Management\\Remove-Item -Recurse -Force build"
+      },
+      "inputSha256": "a124c8c0bc7a5e0c01928fc301b6fa1a79a266b20d3b046fcd4146ea61b47f3c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQb3dlclNoZWxsIGRlc3RydWN0aXZlIHZlcmIuIFJ1biBtYW51YWxseSB3aXRoIGV4cGxpY2l0IGNvbmZpcm1hdGlvbi4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-powershell-module-qualified-format-volume-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-shell.test.ts",
+          "case": "module-qualified"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "Storage\\Format-Volume -DriveLetter D"
+      },
+      "inputSha256": "d73c94fd4d71f15792bebd768fb844147fe433db799799644a31dce89d3c1e2b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQb3dlclNoZWxsIGRlc3RydWN0aXZlIHZlcmIuIFJ1biBtYW51YWxseSB3aXRoIGV4cGxpY2l0IGNvbmZpcm1hdGlvbi4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-powershell-module-qualified-read-control-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-shell.test.ts",
+          "case": "module-qualified"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "Microsoft.PowerShell.Management\\Get-ChildItem build"
+      },
+      "inputSha256": "569c0a4572568d9ef83790e2696bc53ef30c4dde94a4c834e93e93132da88f19",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-execution-policy-colon-bypass-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-shell.test.ts",
+          "case": "after a colon"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "Set-ExecutionPolicy -ExecutionPolicy:Bypass -Scope CurrentUser"
+      },
+      "inputSha256": "9988f4b2e943bdd35ef9536be308bcaf7af4a3aca457c7868126a3ba572fbe7d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQb3dlclNoZWxsIGRlc3RydWN0aXZlIHZlcmIuIFJ1biBtYW51YWxseSB3aXRoIGV4cGxpY2l0IGNvbmZpcm1hdGlvbi4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-execution-policy-colon-remotesigned-control-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-shell.test.ts",
+          "case": "after a colon"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "Set-ExecutionPolicy -ExecutionPolicy:RemoteSigned -Scope CurrentUser"
+      },
+      "inputSha256": "c5cc26b4e64e1fb68c54d1da6ad86f323dd15cc259b98654d532a463b995d3a7",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-monitor-websocket-watch-control-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-evaluation.test.ts",
+          "case": "beside a Monitor WebSocket watch"
+        }
+      },
+      "input": {
+        "kind": "provider",
+        "payloadBase64": "eyJ0b29sX25hbWUiOiJNb25pdG9yIiwidG9vbF9pbnB1dCI6eyJ3cyI6eyJ1cmwiOiJ3c3M6Ly9leGFtcGxlLmludmFsaWQvZXZlbnRzIn19fQ=="
+      },
+      "inputSha256": "1a8c46a67d66594f46c3a0c68c8a3256a2d24c76dbc6bd318108bf7554d59c97",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-monitor-websocket-watch-control-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-evaluation.test.ts",
+          "case": "beside a Monitor WebSocket watch"
+        }
+      },
+      "input": {
+        "kind": "provider",
+        "payloadBase64": "eyJ0b29sX25hbWUiOiJNb25pdG9yIiwidG9vbF9pbnB1dCI6eyJ3cyI6eyJ1cmwiOiJ3c3M6Ly9leGFtcGxlLmludmFsaWQvZXZlbnRzIn19fQ=="
+      },
+      "inputSha256": "1a8c46a67d66594f46c3a0c68c8a3256a2d24c76dbc6bd318108bf7554d59c97",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-monitor-websocket-watch-with-command-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-evaluation.test.ts",
+          "case": "beside a Monitor WebSocket watch"
+        }
+      },
+      "input": {
+        "kind": "provider",
+        "payloadBase64": "eyJ0b29sX25hbWUiOiJNb25pdG9yIiwidG9vbF9pbnB1dCI6eyJ3cyI6eyJ1cmwiOiJ3c3M6Ly9leGFtcGxlLmludmFsaWQvZXZlbnRzIn19LCJjb21tYW5kIjoicm0gLXJmIHNyYyJ9"
+      },
+      "inputSha256": "d7dcedb965429d91c3154035f2b4ec0dbad710c08a3297cb3f767570373ef954",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-monitor-websocket-watch-with-command-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-10",
+          "path": "test/unit/hook-policy-evaluation.test.ts",
+          "case": "beside a Monitor WebSocket watch"
+        }
+      },
+      "input": {
+        "kind": "provider",
+        "payloadBase64": "eyJ0b29sX25hbWUiOiJNb25pdG9yIiwidG9vbF9pbnB1dCI6eyJ3cyI6eyJ1cmwiOiJ3c3M6Ly9leGFtcGxlLmludmFsaWQvZXZlbnRzIn19LCJjb21tYW5kIjoiZ2l0IHB1c2ggb3JpZ2luIG1haW4ifQ=="
+      },
+      "inputSha256": "8f078008d5aab4c8d05c205dbbab8317278344eac7b6a1f2e2f36e4236ffc7c6",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {

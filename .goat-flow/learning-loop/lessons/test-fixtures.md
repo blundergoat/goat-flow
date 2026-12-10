@@ -1,6 +1,6 @@
 ---
 category: test-fixtures
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-10
 ---
 
 **Scope:** Building and keeping fixtures true - collision branches, semantic operands, in-memory against disk-backed corpora, and fixtures that drift from the code they model. Creating every dependency an isolated fixture's assertion reaches is [test-fixtures-isolation.md](test-fixtures-isolation.md). Parser-specific coverage and producer shapes are [test-fixtures-parsers.md](test-fixtures-parsers.md). Runner behaviour is [test-execution-environment.md](test-execution-environment.md); fixtures for skill-evaluation trials are [test-fixtures-evaluators.md](test-fixtures-evaluators.md).
@@ -220,3 +220,19 @@ last_reviewed: 2026-11-30
 **What happened:** A corpus update appended generated caret rows after the sorted corpus. Classifier comparisons passed, but the coverage-integrity test removed the new final supplemental row instead of an original self-test row and no longer detected missing original coverage. Rebuilding the canonical order restored that control without changing any case value or weakening an assertion.
 
 **Evidence:** ~~`scripts/check-hook-parity.mjs` (search: `buildCorpora`, `localeCompare`)~~ (retired at commit `2cc5b6d2`); `test/integration/hook-parity.test.ts` (search: `rejects`, `incomplete coverage`); [escaped-control incident](cli-contracts.md#lesson-preserve-escaped-controls-when-rewriting-saved-policy-evidence).
+
+---
+
+## Lesson: Check a suite's stand-in modules before adding an import to the code it loads
+
+**Status:** active | **Created:** 2026-12-10 | **Evidence:** OBSERVED
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Decision changed:** Before importing a new name into code that a suite runs against stand-in modules, read what the stand-ins export, and prefer a check that needs no new import.
+
+**Prevention:** Search the owning test for `stand-in`, `PYTHONPATH` or module mocks before adding an import. If a stand-in lacks the name, use a public behaviour check instead, such as `page.is_closed()`, or extend the stand-in in the same change.
+
+**What happened:** A fix to the manual-test GIF recorder imported Playwright's `Error` to catch a failed screencast stop. The recorder suite puts a stand-in `playwright.sync_api` first on the import path, and that stand-in exports only `sync_playwright`, so a startup test failed with `ImportError` before reaching its own check. The handler now relies on the closed-tab check, and the suite passes with the stand-in unchanged.
+
+**Root cause:** I checked the recorder against the real Playwright package only, and did not read how its owning suite loads it.
+
+**Evidence:** `test/unit/manual-test-gif-recorder.test.ts` (search: `PYTHONPATH: join(fixtureRoot, "stand-in")`); `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `def stop_screencast`).
