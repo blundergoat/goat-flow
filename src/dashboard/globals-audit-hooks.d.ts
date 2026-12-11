@@ -252,7 +252,11 @@ interface HookReplacementFile {
   reason: "diverged" | "unclassified";
 }
 
-/** A replacement review belongs to one project visit and request, and disappears when either changes. */
+/**
+ * A Sync or toggle review belongs to one project visit and one request.
+ * The replacement checkbox covers both overwritten files and registration switches that leave retired files on disk.
+ * Policy consent is independent.
+ */
 interface HookReplacementReview {
   projectPath: string;
   visitGeneration: number;
@@ -260,6 +264,7 @@ interface HookReplacementReview {
   action: HookUserAction;
   confirmationIdentity: string;
   conflicts: HookReplacementFile[];
+  retainedRuntimePaths: string[];
   policyReview: HookPolicyReview | null;
   hasAcceptedPolicyChange: boolean;
   hasAcceptedReplacement: boolean;

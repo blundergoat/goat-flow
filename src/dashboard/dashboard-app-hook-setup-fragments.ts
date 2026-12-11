@@ -2,7 +2,7 @@
  * Connect discovery, project browsing, Plans, Hooks and Setup controls to shared dashboard state.
  *
  * Hook actions refresh every affected row and keep refusals or partial-write recovery visible in the Hooks panel.
- * Replacement needs a separate review, and stale responses cannot change a later project visit.
+ * Project upgrades and standalone hook changes use separate reviews. Neither survives leaving the selected project.
  */
 
 /**
@@ -37,6 +37,8 @@ function dashboardResetHookVisit(ctx: DashboardAppContext): void {
   ctx.hooksLoadGeneration = Number(ctx.hooksLoadGeneration) + 1;
   ctx.hookSavingId = null;
   ctx.hooksLoading = false;
+  ctx.upgradeReview = null;
+  ctx.upgradeResult = "";
   ctx.hooksReplacement = null;
   ctx.hooksChangedPaths = [];
   ctx.hooksError = "";
@@ -114,19 +116,24 @@ async function dashboardLoadHookStates(
   }
 }
 
-/** Read the exact replacement list returned by the server; an incomplete list cannot open an approval dialog. */
+/**
+ * Separate files Sync would overwrite from retired scripts it would keep.
+ *
+ * @returns empty lists when only policy consent may be needed, or null when an incomplete replacement list prevents review
+ */
 function dashboardReadHookReplacement(
   payload: Record<string, unknown>,
-): HookReplacementFile[] {
-  // A plain error or malformed response offers no replacement authority to the browser.
+): Pick<HookReplacementReview, "conflicts" | "retainedRuntimePaths"> | null {
+  const conflicts: HookReplacementFile[] = [];
+  const retainedRuntimePaths: string[] = [];
+  if (payload.replacementAvailable !== true)
+    return { conflicts, retainedRuntimePaths };
   if (
-    payload.replacementAvailable !== true ||
     !Array.isArray(payload.conflicts) ||
     typeof payload.confirmationIdentity !== "string" ||
     !/^[a-f0-9]{64}$/u.test(payload.confirmationIdentity)
   )
-    return [];
-  const files: HookReplacementFile[] = [];
+    return null;
   // Every listed file must retain its affected hook names and reason so the user can review the complete change.
   for (const candidate of payload.conflicts) {
     const file = readRecord(candidate, "Hook replacement file");
@@ -138,10 +145,24 @@ function dashboardReadHookReplacement(
       !file.hookIds.every((hookId: unknown) => typeof hookId === "string") ||
       (file.reason !== "diverged" && file.reason !== "unclassified")
     )
-      return [];
-    files.push({ path: file.path, hookIds: file.hookIds, reason: file.reason });
+      return null;
+    conflicts.push({
+      path: file.path,
+      hookIds: file.hookIds,
+      reason: file.reason,
+    });
   }
-  return files;
+  if (payload.retainedRuntimePaths !== undefined) {
+    if (!Array.isArray(payload.retainedRuntimePaths)) return null;
+    for (const path of payload.retainedRuntimePaths) {
+      if (typeof path !== "string" || !path) return null;
+      // A file cannot be promised as both kept and overwritten. Withhold the entire review if those lists disagree.
+      if (conflicts.some((file) => file.path === path)) return null;
+      retainedRuntimePaths.push(path);
+    }
+  }
+  if (!conflicts.length && !retainedRuntimePaths.length) return null;
+  return { conflicts, retainedRuntimePaths };
 }
 
 /**
@@ -212,16 +233,19 @@ async function dashboardShowHookActionFailure(
   if (typeof payload.recovery === "string" && payload.recovery.trim()) {
     ctx.hooksError = `${errorMessage}\n${payload.recovery.trim()}`;
   }
-  const conflicts = dashboardReadHookReplacement(payload);
+  const replacement = dashboardReadHookReplacement(payload);
+  if (!replacement) return;
+  const { conflicts, retainedRuntimePaths } = replacement;
   const policyReview = dashboardReadHookPolicyReview(payload);
   // A partial policy explanation cannot be reduced to a file-only approval, even if replacement evidence is complete.
   if (payload.policyReview && !policyReview) return;
   // Complete server evidence permits a separate decision, with Cancel focused before the destructive action.
-  if (conflicts.length > 0 || policyReview) {
+  if (conflicts.length > 0 || retainedRuntimePaths.length > 0 || policyReview) {
     ctx.hooksReplacement = {
       ...request,
       confirmationIdentity: payload.confirmationIdentity as string,
       conflicts,
+      retainedRuntimePaths,
       policyReview,
       hasAcceptedPolicyChange: false,
       hasAcceptedReplacement: false,
@@ -306,7 +330,12 @@ async function dashboardRunHookAction(
   review?: HookReplacementReview,
 ): Promise<void> {
   // A loading screen or pending review cannot accept overlapping writes to shared hook files.
-  if (ctx.hookSavingId || ctx.hooksLoading || (ctx.hooksReplacement && !review))
+  if (
+    ctx.hookSavingId ||
+    ctx.hooksLoading ||
+    ctx.upgradeReview ||
+    (ctx.hooksReplacement && !review)
+  )
     return;
   const projectPath = ctx.projectPath;
   const visitGeneration = ctx.hooksVisitGeneration;
@@ -658,16 +687,86 @@ function dashboardTaskDisplayFragment(): DashboardAppFragment {
 }
 
 /**
- * Build hook actions plus setup-prompt actions for the dashboard.
- * Use when composing the app so hook tables, filters, and setup buttons share one state object.
+ * Connect the Hooks page and setup prompts to the selected project.
+ * The project upgrade and standalone hook actions share a busy flag so only one request can change the installation at a time.
  *
  * @param supportedAgents - declared runner metadata; row helpers read the live supported-agent list on the merged app
- * @returns hook row, coverage, and presentation helpers merged into the dashboard app
+ * @returns actions for project upgrades, hook reviews and setup, plus the helpers that render hook coverage
+ * @throws never during construction. The returned actions handle request failures when the user invokes them.
  */
 function dashboardHookSetupActionsFragment(
   supportedAgents: SupportedAgent[],
 ): DashboardAppFragment {
   return {
+    /**
+     * Request a preview or apply the review currently shown for this project.
+     *
+     * @param apply - true when the user clicks Apply, false to fetch a new review
+     * @throws never for request failures. The Hooks page shows the error and requires a fresh review.
+     */
+    async projectUpgrade(apply = false): Promise<void> {
+      if (this.hookSavingId || this.hooksLoading || this.hooksReplacement)
+        return;
+      const project = this.projectPath;
+      const visit = this.hooksVisitGeneration;
+      const review = this.upgradeReview;
+      if (
+        apply &&
+        (!review?.reviewId ||
+          review.projectPath !== project ||
+          review.verdict !== "approval-needed")
+      )
+        return;
+      this.hookSavingId = "upgrade";
+      this.hooksError = "";
+      this.upgradeResult = "";
+      // Discard the displayed review before sending the request so a failed submission cannot reuse it.
+      this.upgradeReview = null;
+      try {
+        const response = await dashboardFetch(
+          "/api/upgrade?path=" + encodeURIComponent(project),
+          apply
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ reviewId: review.reviewId }),
+              }
+            : { method: "GET" },
+        );
+        const payload = readRecord(await response.json(), "Project upgrade");
+        if (!dashboardHookVisitIsCurrent(this, project, visit)) return;
+        if (!response.ok || readErrorMessage(payload)) {
+          this.hooksError =
+            readErrorMessage(payload) ||
+            "Review the upgrade again before retrying.";
+        } else if (apply) {
+          if (
+            !Array.isArray(payload.hooks) ||
+            typeof payload.message !== "string"
+          )
+            throw new Error("Missing upgrade result");
+          this.hooksState = payload.hooks;
+          this.upgradeResult = [
+            payload.message,
+            ...(Array.isArray(payload.retained) ? payload.retained : []),
+          ].join(" ");
+        } else if (
+          payload.projectPath === project &&
+          Array.isArray(payload.changes)
+        ) {
+          this.upgradeReview = payload;
+        } else throw new Error("Unexpected upgrade project");
+      } catch {
+        // A dropped connection can hide a successful write. Ask for a fresh review only if the same project visit is still open.
+        if (dashboardHookVisitIsCurrent(this, project, visit))
+          this.hooksError =
+            "Could not confirm the upgrade result. Refresh and review the project again.";
+      } finally {
+        if (dashboardHookVisitIsCurrent(this, project, visit))
+          this.hookSavingId = null;
+      }
+    },
+
     /** Sync bundled official files while keeping the project's configured enabled choices. */
     async syncOfficialHooks(): Promise<void> {
       await dashboardRunHookAction(this, { kind: "sync" });
@@ -680,7 +779,7 @@ function dashboardHookSetupActionsFragment(
       this.hooksReplacement = null;
     },
 
-    /** Apply only the replacement list reviewed during this same project visit and request. */
+    /** Submit the accepted file, registration and policy choices only while this review still belongs to the current visit. */
     async confirmHookReplacement(): Promise<void> {
       const review = this.hooksReplacement as HookReplacementReview | null;
       // Closing the review or switching away removes its authority, even after returning to the same project.
@@ -694,10 +793,12 @@ function dashboardHookSetupActionsFragment(
         review.requestGeneration !== this.hooksActionGeneration
       )
         return;
-      // Clicking Continue cannot submit until every decision shown in this review has its own checked consent box.
+      // Switching registrations and overwriting files share a checkbox. Policy changes require separate consent.
       if (
         (review.policyReview && !review.hasAcceptedPolicyChange) ||
-        (review.conflicts.length > 0 && !review.hasAcceptedReplacement)
+        ((review.conflicts.length > 0 ||
+          review.retainedRuntimePaths.length > 0) &&
+          !review.hasAcceptedReplacement)
       )
         return;
       await dashboardRunHookAction(this, review.action, review);

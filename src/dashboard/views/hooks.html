@@ -1,8 +1,7 @@
 <!--
-  Let users inspect their selected project's hook coverage and sync bundled official files.
-
-  Replacement lists disclose affected files and keep Cancel as the first focused action.
-  Shared loading and saving state keeps row controls consistent while requests finish.
+  The Hooks page offers a project upgrade and a separate Sync of official hooks.
+  An upgrade uses one review for all enrolled agents. Sync lists files it keeps separately from files it will overwrite.
+  Both actions share the busy state so a second request cannot start while the first is saving.
 -->
 <div
   x-show="activeView === 'hooks'"
@@ -24,8 +23,16 @@
       <div class="gf-hooks-filter-group">
         <button
           type="button"
+          @click="projectUpgrade()"
+          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
+          class="gf-btn gf-btn-md gf-btn-secondary"
+        >
+          Review project upgrade
+        </button>
+        <button
+          type="button"
           @click="loadHooks()"
-          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
           class="gf-btn gf-btn-md gf-btn-secondary"
           title="Refresh hook state"
         >
@@ -34,7 +41,7 @@
         <button
           type="button"
           @click="syncOfficialHooks()"
-          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
           :aria-busy="String(hookSavingId === 'sync')"
           class="gf-btn gf-btn-md gf-btn-primary"
           title="Sync files from this Goat Flow version; review differing local files before replacing them"
@@ -66,6 +73,66 @@
         </template>
       </ul>
     </div>
+
+    <p role="status" x-show="upgradeResult" x-text="upgradeResult"></p>
+    <template x-if="upgradeReview">
+      <section class="gf-hooks-panel" aria-labelledby="upgrade-title">
+        <h2 id="upgrade-title">Review project upgrade</h2>
+        <p x-text="upgradeReview.projectPath"></p>
+        <p
+          x-text="(upgradeReview.savedVersion || 'No recorded version') + ' → ' + upgradeReview.targetVersion"
+        ></p>
+        <template x-for="item in upgradeReview.attention">
+          <p>
+            <strong x-show="item.kind === 'blocker'">BLOCKED</strong>
+            <span x-text="item.message"></span>
+          </p>
+        </template>
+        <template x-for="agent in upgradeReview.agents">
+          <p
+            x-text="agent.agent + ' · ' + agent.hooks.map(h => h.hook + ' (' + h.saved + ', ' + h.status + ')').join(', ')"
+          ></p>
+        </template>
+        <template x-for="item in upgradeReview.localState"
+          ><p x-text="item"></p
+        ></template>
+        <details open>
+          <summary
+            x-text="'Changes (' + upgradeReview.changes.length + ')'"
+          ></summary>
+          <template x-for="file in upgradeReview.changes">
+            <p
+              x-text="file.action + ' ' + file.path + ' (' + file.agents.join(', ') + ') · ' + file.reason"
+            ></p>
+          </template>
+        </details>
+        <details>
+          <summary>Kept files</summary>
+          <template x-for="file in upgradeReview.kept">
+            <p x-text="file.path + ' · ' + file.reason"></p>
+          </template>
+        </details>
+        <p
+          x-text="upgradeReview.confirmationQuestion || upgradeReview.nextSteps[0]"
+        ></p>
+        <button
+          type="button"
+          class="gf-btn gf-btn-md gf-btn-secondary"
+          @click="upgradeReview = null"
+        >
+          Close
+        </button>
+        <button
+          type="button"
+          class="gf-btn gf-btn-md gf-btn-primary"
+          x-show="upgradeReview.reviewId"
+          :disabled="!!hookSavingId || !upgradeReview.reviewId"
+          @click="projectUpgrade(true)"
+        >
+          Apply reviewed upgrade
+        </button>
+      </section>
+    </template>
 
     <section
       x-show="hooksReplacement"
@@ -136,6 +203,22 @@
           </label>
         </div>
       </template>
+      <template x-if="hooksReplacement?.retainedRuntimePaths.length">
+        <div>
+          <p>
+            Sync keeps these files on disk. Your agents will stop running the
+            retired hooks, including any local changes.
+          </p>
+          <ul aria-label="Retained hook files">
+            <template
+              x-for="path in hooksReplacement.retainedRuntimePaths"
+              :key="path"
+            >
+              <li><code x-text="path"></code></li>
+            </template>
+          </ul>
+        </div>
+      </template>
       <p x-show="hooksReplacement?.conflicts.length">
         Save any changes you want to keep before continuing. Replacement
         discards the current contents of these files.
@@ -154,16 +237,34 @@
           </li>
         </template>
       </ul>
-      <template x-if="hooksReplacement?.conflicts.length">
+      <template
+        x-if="hooksReplacement?.conflicts.length || hooksReplacement?.retainedRuntimePaths.length"
+      >
         <label>
           <input
             type="checkbox"
             x-model="hooksReplacement.hasAcceptedReplacement"
             :disabled="!!hookSavingId"
           />
-          I accept replacing the listed local files with official copies.
+          <span x-show="hooksReplacement.conflicts.length"
+            >I accept replacing the listed local files with official
+            copies.</span
+          >
+          <span x-show="hooksReplacement.retainedRuntimePaths.length"
+            >I accept switching away from the retired hooks.</span
+          >
         </label>
       </template>
+      <p
+        x-show="hooksReplacement?.policyReview && !hooksReplacement?.hasAcceptedPolicyChange"
+      >
+        Accept the policy changes to apply.
+      </p>
+      <p
+        x-show="(hooksReplacement?.conflicts.length || hooksReplacement?.retainedRuntimePaths.length) && !hooksReplacement?.hasAcceptedReplacement"
+      >
+        Accept the listed hook changes to apply.
+      </p>
       <div class="gf-hooks-filter-group">
         <button
           type="button"
@@ -177,7 +278,7 @@
         <button
           type="button"
           @click="confirmHookReplacement()"
-          :disabled="!!hookSavingId || !hooksReplacement || (!!hooksReplacement.policyReview && !hooksReplacement.hasAcceptedPolicyChange) || (hooksReplacement.conflicts.length > 0 && !hooksReplacement.hasAcceptedReplacement)"
+          :disabled="!!hookSavingId || !hooksReplacement || (!!hooksReplacement.policyReview && !hooksReplacement.hasAcceptedPolicyChange) || ((hooksReplacement.conflicts.length > 0 || hooksReplacement.retainedRuntimePaths.length > 0) && !hooksReplacement.hasAcceptedReplacement)"
           class="gf-btn gf-btn-md gf-btn-primary"
           x-text="hooksReplacement?.action.kind === 'toggle'
             ? (hooksReplacement.action.enabled ? 'Apply reviewed changes and enable' : 'Apply reviewed changes and disable')
@@ -493,7 +594,7 @@
                   class="gf-hook-switch"
                   :class="hook.enabled && 'is-on'"
                   :aria-checked="String(hook.enabled)"
-                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
                   @click="toggleHook(hook, !hook.enabled)"
                 >
                   <span
@@ -508,7 +609,7 @@
                 <button
                   x-show="hook.togglable && hookHasDrift(hook)"
                   @click="resyncHook(hook)"
-                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
                   class="gf-btn gf-btn-sm gf-btn-secondary"
                 >
                   Re-sync

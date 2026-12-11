@@ -1,5 +1,5 @@
 /**
- * Serve the dashboard page, browser assets, project-folder picker, hook controls, and installed-runner detection.
+ * Serve dashboard assets, the project picker, hook controls, project upgrades and runner detection.
  *
  * Static assets use ETags so the browser can reuse unchanged bundles; hook requests read or update the selected project's installation.
  * Runner detection uses bounded local probes and reuses results until a caller explicitly requests a fresh check.
@@ -138,6 +138,72 @@ function handleBrowseRequest(
   return true;
 }
 
+/** Check the request shape only. The upgrade writer verifies that the ID still describes this project's changes. */
+function isUpgradeConfirmation(body: unknown): body is { reviewId: string } {
+  return (
+    !!body &&
+    typeof body === "object" &&
+    "reviewId" in body &&
+    typeof body.reviewId === "string" &&
+    /^[0-9a-f]{64}$/u.test(body.reviewId) &&
+    Object.keys(body).length === 1
+  );
+}
+
+/**
+ * Share the CLI's preview and apply checks with the Hooks page.
+ * GET returns a review. POST submits its ID and returns refreshed hook rows only after the upgrade succeeds.
+ */
+async function handleUpgradeRequest(
+  ctx: DashboardRouteContext,
+  req: IncomingMessage,
+  url: URL,
+  res: ServerResponse,
+): Promise<boolean> {
+  if (req.method !== "GET" && req.method !== "POST") {
+    ctx.jsonResponse(res, 405, { error: "Method not allowed" });
+    return true;
+  }
+  try {
+    const project = ctx.validatedPath(
+      url.searchParams.get("path"),
+      req.method === "POST" ? "write-local-state" : "project-read",
+    );
+    const { parseCLIArgs } = await import("../cli-parser.js");
+    const options = parseCLIArgs(["upgrade", project]);
+    if (req.method === "GET") {
+      const { reviewUpgrade } = await import("../upgrade-review.js");
+      ctx.jsonResponse(res, 200, reviewUpgrade(options).preview);
+    } else {
+      const body: unknown = JSON.parse(await ctx.readBody(req));
+      if (!isUpgradeConfirmation(body)) {
+        ctx.jsonResponse(res, 400, {
+          error: "Review the project upgrade and confirm that exact review.",
+        });
+        return true;
+      }
+      const { applyUpgrade } = await import("../upgrade-apply.js");
+      const result = applyUpgrade(options, body.reviewId);
+      ctx.jsonResponse(res, 200, {
+        ...result,
+        hooks: readAllHookStates(project),
+      });
+    }
+  } catch (error) {
+    // Malformed JSON needs a corrected request. A stale review needs a fresh preview before the user can retry.
+    ctx.jsonResponse(
+      res,
+      error instanceof SyntaxError
+        ? 400
+        : ctx.responseStatusForError(error, 409),
+      {
+        error: error instanceof Error ? error.message : String(error),
+      },
+    );
+  }
+  return true;
+}
+
 // Return the hook named by a toggle URL, or null when the request belongs to another dashboard route.
 function hookIdFromTogglePath(pathname: string): string | null {
   const match = pathname.match(/^\/api\/hooks\/([^/]+)\/toggle$/u);
@@ -203,11 +269,11 @@ async function handleHookCollectionRequest(
 }
 
 /**
- * Serve hook status, bundled Sync and the user's selected toggle from the Hooks page.
- * Reports caught request and operation failures as JSON errors with replacement or recovery details.
+ * Route requests from the Hooks page to hook status, Sync, toggles or project upgrade.
+ * A project upgrade uses its own review ID. Sync and toggles use the separate hook review.
  *
  * @param ctx - dashboard route context supplying path validation and response helpers
- * @param req - incoming request; a POST carries the toggle the user chose
+ * @param req - incoming request whose method distinguishes a read from a requested change
  *
  * @param url - request URL carrying the project path
  * @param res - JSON response target
@@ -220,7 +286,8 @@ async function handleHooksRequest(
   url: URL,
   res: ServerResponse,
 ): Promise<boolean> {
-  // The collection owns read and global Sync; row URLs carry one explicit toggle.
+  if (url.pathname === "/api/upgrade")
+    return handleUpgradeRequest(ctx, req, url, res);
   if (url.pathname === "/api/hooks")
     return handleHookCollectionRequest(ctx, req, url, res);
 

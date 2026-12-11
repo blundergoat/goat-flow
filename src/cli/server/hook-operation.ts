@@ -2,7 +2,7 @@
  * Protects files when a user selects Sync or changes a hook on the Hooks page or CLI.
  *
  * Preparation captures the complete change before asking about replacement or acquiring shared write claims.
- * Apply keeps those claims through file verification and hook-history publication, and reports partial changes honestly.
+ * Apply holds the claims through verification and records which paths changed if the operation fails.
  */
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, readFileSync, realpathSync } from "node:fs";
@@ -179,7 +179,7 @@ export class PreparedHookChange {
   readonly destinations = new Map<string, HookDestination>();
   readonly baseline: ReturnType<typeof readManagedSetupV2Baseline>;
   private policyReview: PolicyUpgradeReview | null = null;
-  private retirementConflicts: HookReplacementConflict[] = [];
+  private retainedRuntimePaths: string[] = [];
   private ownershipEvidence: {
     path: string;
     originalIdentity: string | null;
@@ -344,13 +344,12 @@ export class PreparedHookChange {
   }
 
   /**
-   * Queue an exact owned legacy file for removal after current hooks are ready.
-   * A file is queued only when the v2 baseline records it and its current bytes match that hash; any other file must stay.
+   * Queue a retired file for removal after the new hooks are in place.
+   * Invariant: the file must still match a recorded hash, which can come from a compatible older agent record.
    *
    * @param path - one registry-owned retired file; missing files remain successful no-ops
    */
   removeOwned(path: string): void {
-    if (this.baseline.facade.source !== "v2") return;
     const expected = this.baseline.facade.expectedHashes.get(path);
     if (!expected) return;
     const destination = this.capture(path);
@@ -371,31 +370,24 @@ export class PreparedHookChange {
   }
 
   /**
-   * Capture ownership inputs before review identity and claims, including files kept by disabled hooks.
-   *
-   * On Sync, a retired file matching the v2 baseline's hash is queued for removal; a registered one that does not match is held for review.
-   * That hash is the only removal contract: without a v2 baseline, no retired file is removed.
+   * Collect the policy choices, file hashes and retired dependencies that the user will review.
+   * Invariant: disabled policy hooks still contribute their files to the review ID because Sync keeps those files installed.
    */
   preparePolicyReview(): void {
     if (this.intent.kind === "sync") {
       const retirement = inspectRuntimeRetirement(
         this.projectPath,
-        this.baseline.facade.source === "v2"
-          ? this.baseline.facade.expectedHashes
-          : new Map(),
+        this.baseline.facade.expectedHashes,
         new Set(Object.keys(loadManifest().file_ownership)),
       );
+      // Sync replaces the registrations, but leaves edited or unrecorded runtime files on disk.
+      this.retainedRuntimePaths = retirement
+        .filter((file) => file.needsMigrationReview)
+        .map((file) => file.path);
       for (const file of retirement) {
         this.capture(file.path);
         if (file.canRemove) this.removeOwned(file.path);
       }
-      this.retirementConflicts = retirement
-        .filter((file) => file.needsMigrationReview)
-        .map((file) => ({
-          path: file.path,
-          hookIds: [],
-          reason: file.expectedSha256 === null ? "unclassified" : "diverged",
-        }));
     }
     const policyDestinations = this.sortedDestinations().filter(
       (file) =>
@@ -453,6 +445,7 @@ export class PreparedHookChange {
         version: AUDIT_VERSION,
         intent: this.intent,
         policyReview: this.policyReview,
+        retainedRuntimePaths: this.retainedRuntimePaths,
         ownershipEvidence: this.ownershipEvidence,
         destinations: this.sortedDestinations().map((destination) => ({
           path: destination.path,
@@ -479,7 +472,6 @@ export class PreparedHookChange {
    */
   replacementConflicts(): HookReplacementConflict[] {
     return [
-      ...this.retirementConflicts,
       ...this.sortedDestinations().flatMap((destination) => {
         // Missing and byte-identical files can be safely installed or adopted without a replacement prompt.
         if (
@@ -508,7 +500,7 @@ export class PreparedHookChange {
   }
 
   /**
-   * Require separate, current consent before changing policy ownership or replacing the user's differing hook files.
+   * Review registration switches and file replacements together. A policy change needs its own consent.
    * A supplied stale identity must also refuse when the current conflict list is empty, so old approval cannot authorize a new action.
    *
    * @param confirmation - reviewed identity and separate consent choices; empty means an ordinary safe request
@@ -517,19 +509,20 @@ export class PreparedHookChange {
   assertReplacementApproved(confirmation: HookReplacementConfirmation): void {
     const identity = this.confirmationIdentity();
     const conflicts = this.replacementConflicts();
+    // The CLI lists both kinds of changes. The dashboard uses conflicts alone to label files whose contents will be lost.
+    const paths = [
+      ...this.retainedRuntimePaths,
+      ...conflicts.map((conflict) => conflict.path),
+    ];
     const hasConfirmation =
       confirmation.replace !== undefined ||
       confirmation.acceptPolicyChange !== undefined ||
       confirmation.confirmationIdentity !== undefined;
     const doesReviewMatch = confirmation.confirmationIdentity === identity;
-    // Confirmation is valid only for the same files and action; a now-empty conflict list cannot revive an old review.
+    // Reject a stale ID even if a local edit has since been reverted and there is nothing left to replace.
     if (
       (hasConfirmation && !doesReviewMatch) ||
-      !this.hasRequiredConsent(
-        confirmation,
-        conflicts.length > 0,
-        doesReviewMatch,
-      )
+      !this.hasRequiredConsent(confirmation, paths.length > 0, doesReviewMatch)
     ) {
       const isStale = hasConfirmation && !doesReviewMatch;
       throw new HookManagedInstallationError(
@@ -539,13 +532,16 @@ export class PreparedHookChange {
         409,
         {
           code: this.reviewFailureCode(isStale),
-          paths: conflicts.map((conflict) => conflict.path),
+          paths,
           hookIds: [
             ...new Set(conflicts.flatMap((conflict) => conflict.hookIds)),
           ].sort(),
-          replacementAvailable: conflicts.length > 0,
+          replacementAvailable: paths.length > 0,
           confirmationIdentity: identity,
           conflicts,
+          ...(this.retainedRuntimePaths.length
+            ? { retainedRuntimePaths: this.retainedRuntimePaths }
+            : {}),
           ...(this.policyReview ? { policyReview: this.policyReview } : {}),
         },
       );
@@ -564,11 +560,14 @@ export class PreparedHookChange {
   /** Matching identity and independent consent are required for each kind of review. */
   private hasRequiredConsent(
     confirmation: HookReplacementConfirmation,
-    hasConflicts: boolean,
+    needsReplacementReview: boolean,
     doesReviewMatch: boolean,
   ): boolean {
-    // Replacing a local edit needs its own checkbox even when the user has accepted the policy change.
-    if (hasConflicts && (!doesReviewMatch || confirmation.replace !== true))
+    // A policy decision alone cannot replace a registration that still uses a local runtime.
+    if (
+      needsReplacementReview &&
+      (!doesReviewMatch || confirmation.replace !== true)
+    )
       return false;
     // Accepting file replacement alone cannot approve a change in which switch controls GitHub writes.
     if (
@@ -579,8 +578,10 @@ export class PreparedHookChange {
     return true;
   }
 
-  /** Keep ordinary replacement diagnostics intact; policy migration has its own explicit decision. */
+  /** Tell the user which files stay on disk and which changes require separate approval on the Hooks page. */
   private reviewMessage(conflicts: HookReplacementConflict[]): string {
+    if (this.retainedRuntimePaths.length)
+      return `Sync keeps these files but stops running the retired hooks: ${this.retainedRuntimePaths.join(", ")}. Use the dashboard Hooks page to review and explicitly replace the old registrations${conflicts.length ? " and the listed conflicting files" : ""}.${this.policyReview ? " Review the GitHub policy change separately." : ""}`;
     // A policy change needs the dashboard comparison even when every installed file is pristine.
     if (this.policyReview)
       return "Review the GitHub policy change and any file replacements separately on the newer dashboard Hooks page before retrying. CLI and installer force options cannot approve this review.";
@@ -681,7 +682,7 @@ export class PreparedHookChange {
   /**
    * Publish one queued file while its original identity still matches the selected project.
    * An intervening edit or filesystem failure throws so the caller reports a partial operation instead of success.
-   * A retired file is removed only through the hash the v2 baseline records for it, the same removal contract the review checked.
+   * A retired file is removed only through the hash the resolved baseline records for it, the same removal contract the review checked.
    *
    * @throws {Error} when the destination changed since it was captured, or a retired runtime file is still referenced or cannot be kept
    * @throws {SafeFileWriteRejection} when the write path is outside the project; write errors are rethrown

@@ -21,6 +21,7 @@ import {
 import type { Command, ParsedCLI } from "./cli-types.js";
 import { handleHooksCommand } from "./hooks-command.js";
 import { handleInstallCommand } from "./install-command.js";
+import { handleUpgradeCommand } from "./upgrade-command.js";
 import { handleReviewCommand } from "./review-command.js";
 import { getPackageVersion } from "./paths.js";
 import { handleIndexCommand } from "./learning-loop-index/command.js";
@@ -579,6 +580,7 @@ const COMMAND_HANDLERS: Partial<
 > = {
   menu: handleMenuCommand,
   install: handleInstallCommand,
+  upgrade: handleUpgradeCommand,
   audit: handleAuditCommand,
   quality: handleQualityCommand,
   events: handleEventsCommand,

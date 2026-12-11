@@ -1,10 +1,30 @@
 /**
- * Repairs only the deny entries in a Claude settings file; allow and ask choices, and unchanged bytes, survive.
- *
- * Install runs it on each Claude settings file it refreshes; a file changes only when a saved deny rule needs repair.
- * Repairs cover retired rules, broad `.env*` denies, legacy or unpaired credential-store rules, and retired tool spellings such as MultiEdit.
- * A user sees each repaired rule named in the install preview before anything is written.
+ * Preview and repair Claude deny rules in shared and local settings. Leave allow and ask entries alone.
+ * The install receipt distinguishes a first migration from a later install where the user may have restored a retired rule.
+ * Only a reviewed upgrade can add the exact credentials.json replacements when it retires the broad rule.
  */
+import { readManagedInstallStateFacade } from "../managed-setup-state.js";
+import { compareVersions } from "../version-compare.js";
+
+/**
+ * A Claude receipt from 1.17.0 or later means the one-time retirement has already run.
+ *
+ * @param project - root holding Claude's install receipt
+ * @returns true when there is no Claude receipt or the recorded install predates the retirement
+ */
+export function retiresLegacyClaudeRules(project: string): boolean {
+  const receipt = readManagedInstallStateFacade(project).state?.receipts.find(
+    (row) => row.agent === "claude",
+  );
+  return !receipt || compareVersions(receipt.goatFlowVersion, "1.17.0") < 0;
+}
+
+/** Only an approved upgrade can supply the exact replacement pair. */
+interface ClaudeMigration {
+  retireLegacy?: boolean;
+  reviewedUpgrade?: boolean;
+}
+
 // Claude removed MultiEdit in favor of Edit; keep all three migration lists aligned with agent-config-template-parity.test.ts.
 const REMOVED_CLAUDE_TOOLS = new Set(["MultiEdit"]);
 // File checks use Edit(path) for editing and Read(path) for reading; these unmatched forms warn at launch and enforce nothing.
@@ -43,17 +63,29 @@ const ENV_DENY_EXPANSIONS = new Map([
     ],
   ],
 ]);
+/** ADR-065 maps each retired deny rule to a policy hook, an exact rule requiring review or no replacement. */
+export type RetiredDenyReplacement =
+  | { kind: "hook"; hookId: "deny-dangerous" | "deny-git-mutations" }
+  | { kind: "reviewed-rule"; rule: string }
+  | { kind: "none" };
+
 // Retire earlier generated denies that blocked read-only quoted commands or application names such as secrets routes and credentials.ts.
 // Identical user-added rules cannot be distinguished, so each removal is reported for the user to inspect.
-const RETIRED_DENY_RULES = new Set([
-  "Bash(*sudo *)",
-  "Bash(*mkfs*)",
-  "Bash(*dd if=*)",
-  "Bash(*git reset --hard*)",
-  "Read(**/secrets/**)",
-  "Edit(**/secrets/**)",
-  "Read(**/credentials*)",
-  "Edit(**/credentials*)",
+const RETIRED_DENY_RULES = new Map<string, RetiredDenyReplacement>([
+  ["Bash(*sudo *)", { kind: "hook", hookId: "deny-dangerous" }],
+  ["Bash(*mkfs*)", { kind: "hook", hookId: "deny-dangerous" }],
+  ["Bash(*dd if=*)", { kind: "hook", hookId: "deny-dangerous" }],
+  ["Bash(*git reset --hard*)", { kind: "hook", hookId: "deny-git-mutations" }],
+  ["Read(**/secrets/**)", { kind: "none" }],
+  ["Edit(**/secrets/**)", { kind: "none" }],
+  [
+    "Read(**/credentials*)",
+    { kind: "reviewed-rule", rule: "Read(**/credentials.json)" },
+  ],
+  [
+    "Edit(**/credentials*)",
+    { kind: "reviewed-rule", rule: "Edit(**/credentials.json)" },
+  ],
 ]);
 // Each credential-store rule protects both the developer's home and copies inside the project.
 // Pair only a store the user already denies; absent pairs remain a deliberate project choice.
@@ -110,11 +142,32 @@ const normalizeRule = (entry: unknown) => {
     : entry;
 };
 
+const exactCredentialRules = [
+  "Read(**/credentials.json)",
+  "Edit(**/credentials.json)",
+];
+
+/** Return null to preserve a restored rule, an empty list to remove it or the exact pair approved for this upgrade. */
+function retiredReplacements(
+  retired: RetiredDenyReplacement,
+  migration: ClaudeMigration,
+) {
+  if (migration.retireLegacy === false) return null;
+  return migration.reviewedUpgrade && retired.kind === "reviewed-rule"
+    ? exactCredentialRules
+    : [];
+}
+
 // Replace a stale permission rule; an empty list retires it, while null keeps the user's existing rule.
 // Only normalized denies enter this function; allow and ask arrays are never transformed.
-const replacementsFor = (entry: unknown, savedRules: Set<unknown>) => {
+const replacementsFor = (
+  entry: unknown,
+  savedRules: Set<unknown>,
+  migration: ClaudeMigration,
+) => {
   if (typeof entry !== "string") return null;
-  if (RETIRED_DENY_RULES.has(entry)) return [];
+  const retired = RETIRED_DENY_RULES.get(entry);
+  if (retired) return retiredReplacements(retired, migration);
   const credentialPair = credentialStoreRulePairs.get(entry);
   // Complete pairs already protect both locations; preserve their positions so reinstalling stays byte-stable.
   if (credentialPair && credentialPair.every((rule) => savedRules.has(rule)))
@@ -135,7 +188,7 @@ const replacementsFor = (entry: unknown, savedRules: Set<unknown>) => {
 
 // Repair stale permission rules and avoid duplicate replacements while retaining untouched user rules in order.
 // Return the repaired array, or null when the saved list needs no change.
-const repairRules = (rules: unknown) => {
+const repairRules = (rules: unknown, migration: ClaudeMigration) => {
   // A missing or malformed rule list returns null so setup leaves that setting untouched.
   if (!Array.isArray(rules)) return null;
   const survivors = rules.filter((entry) => {
@@ -146,7 +199,7 @@ const repairRules = (rules: unknown) => {
   const savedRules = new Set(normalized);
   const replacements = normalized.map(
     (entry, index) =>
-      replacementsFor(entry, savedRules) ??
+      replacementsFor(entry, savedRules, migration) ??
       (entry === survivors[index] ? null : [entry]),
   );
   const present = new Set(
@@ -180,11 +233,13 @@ const repairRules = (rules: unknown) => {
  *
  * @param content - Claude settings JSON text.
  * @param report - Receives one message per repaired rule.
+ * @param migration - receipt eligibility and whether the owner reviewed the upgrade
  * @returns the original text when nothing needs repair, otherwise the repaired settings text
  */
 export function migrateClaudePermissions(
   content: string,
   report: (message: string) => void = () => {},
+  migration: ClaudeMigration = {},
 ): string {
   const raw = content;
   let settings: { permissions?: { deny?: unknown } } | null;
@@ -204,7 +259,7 @@ export function migrateClaudePermissions(
   const previousRules = Array.isArray(perms.deny)
     ? (perms.deny as unknown[])
     : [];
-  const repaired = repairRules(previousRules);
+  const repaired = repairRules(previousRules, migration);
   // A current deny list leaves the entire settings file byte-identical, including inert allow/ask spellings.
   if (!repaired) {
     return content;
@@ -213,6 +268,46 @@ export function migrateClaudePermissions(
   const result = renderClaudeSettings(settings, raw);
   reportClaudeChanges(previousRules, repaired, report);
   return result;
+}
+
+/**
+ * Explain each saved retired rule and identify any replacement rules the reviewed upgrade would add.
+ *
+ * @param content - Claude settings JSON text; invalid JSON or a missing deny list yields no rules
+ * @returns saved spellings in file order and any exact rules the reviewed migration would add
+ */
+export function retiredClaudeDenyRules(content: string): {
+  rule: string;
+  replacement: RetiredDenyReplacement;
+  missingRules: string[];
+}[] {
+  let deny: unknown;
+  try {
+    // Valid JSON can still be null, so the settings object is optional too.
+    deny = (JSON.parse(content) as { permissions?: { deny?: unknown } } | null)
+      ?.permissions?.deny;
+  } catch {
+    // Install leaves unparseable settings untouched, so it retires nothing there.
+    return [];
+  }
+  // Without a deny list there is no saved rule for install to retire.
+  if (!Array.isArray(deny)) return [];
+  const saved = new Set(deny.map(normalizeRule));
+  return deny.flatMap((entry) => {
+    const replacement = RETIRED_DENY_RULES.get(String(normalizeRule(entry)));
+    // Current and user-only rules stay as saved, so they need no explanation.
+    if (typeof entry !== "string" || replacement === undefined) return [];
+    return [
+      {
+        rule: entry,
+        replacement,
+        missingRules:
+          retiredReplacements(replacement, { reviewedUpgrade: true })?.filter(
+            (rule) => !saved.has(rule),
+          ) ?? [],
+      },
+    ];
+  });
 }
 
 /** Preserve the settings file's newline style while serializing the repaired rule list. */
@@ -253,10 +348,6 @@ function reportClaudeChanges(
     report(`  + ${label} deny rule added: ${JSON.stringify(entry)}`);
   }
   // Retiring the broad filename rule calls for reviewed exact replacements, never automatic additions.
-  const exactCredentialRules = [
-    "Read(**/credentials.json)",
-    "Edit(**/credentials.json)",
-  ];
   if (
     [...previousSet].some((entry) =>
       ["Read(**/credentials*)", "Edit(**/credentials*)"].includes(

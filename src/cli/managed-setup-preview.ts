@@ -1,8 +1,7 @@
 /**
- * Build the file preview users inspect before installing Goat Flow into a selected project.
- *
- * Compare prior, installed and bundled hashes for managed files; describe seeding or preservation for other destinations.
- * Install and guarded hook operations reuse this owner to verify files and publish their permitted history.
+ * Compare installed files with the previous install records and the bundled templates.
+ * The preview shows which files an install or upgrade can create, replace or leave alone.
+ * After writing, installation and hook Sync use the same checks to record only verified files.
  */
 import { createHash } from "node:crypto";
 import {
@@ -44,6 +43,7 @@ import {
 } from "./managed-setup-write-set.js";
 import {
   NO_MANAGED_SETUP_AUTHORITY,
+  isGrantedAuthority,
   loadedBaselineProtectsExistingDifferentTarget,
   resolveAuthorityDecision,
   type ManagedSetupAuthority,
@@ -524,10 +524,8 @@ export function classifyManagedSetupFile(
   // Matching current and new bytes require no write, even when old state is unavailable.
   if (input.currentSha256 === input.newExpectedSha256) return "unchanged";
 
-  // Without an old baseline, a missing destination is created and an existing differing regular file is adopted.
-  // Targets older than install state legitimately hold older-package bytes, which the installer always refreshed before baselines existed.
-  //
-  // The verdict stays "warning" so users see every adopted path before Bash runs.
+  // Projects installed before receipts existed may already contain older package files.
+  // Classify a differing copy as adopted so the preview warns the user before replacing it.
   if (input.oldExpectedSha256 === null) {
     return input.currentSha256 === null ? "added" : "adopted";
   }
@@ -807,6 +805,19 @@ export function isBlockingManagedFile(file: ManagedSetupPreviewFile): boolean {
 }
 
 /**
+ * Use the same replacement decision for the dry run and the actual install.
+ *
+ * @param file - one previewed destination with its classified state and resolved authority
+ * @returns true for a conflict or unverified destination no supplied authority admits; a granted replacement returns false
+ */
+export function blocksManagedSetup(file: ManagedSetupPreviewFile): boolean {
+  return (
+    (isBlockingManagedFile(file) || file.state === "unmanaged") &&
+    !isGrantedAuthority(file.authority)
+  );
+}
+
+/**
  * Derive the overall verdict from every managed path and baseline health.
  * Use after classification so users receive one ready, warning, or blocked decision.
  */
@@ -822,19 +833,16 @@ function previewVerdict(
   ) {
     return "blocked";
   }
-  // Every destination belongs to the install write set, so an unsafe path blocks before Bash starts.
-  if (
-    files.some(
-      (file) => isBlockingManagedFile(file) || file.state === "unmanaged",
-    )
-  )
-    return "blocked";
-  // Retired paths still on disk and pre-baseline adoptions deserve attention; a retired file already gone (action none) only drops its record.
+  // Every destination belongs to the install write set, so an unsafe path or a conflict nobody authorized blocks before install writes anything.
+  if (files.some(blocksManagedSetup)) return "blocked";
+  // Retired files on disk, adoptions and authorized replacements deserve attention; a retired file already gone (action none) only drops its record.
   if (
     files.some(
       (file) =>
         (file.state === "removed" && file.action !== "none") ||
-        file.state === "adopted",
+        file.state === "adopted" ||
+        isBlockingManagedFile(file) ||
+        file.state === "unmanaged",
     )
   ) {
     return "warning";
@@ -1034,6 +1042,7 @@ function appendManagedInstallPreviewLimits(
  *
  * @param authority - overwrite permissions the user granted by flag; the default grants none, so conflicts stay blocked
  * @param pendingMigrations - path-to-summary rows naming in-place edits install will make; empty means none
+ * @param includeCommitGuidance - false when the caller skips the optional install guide
  *
  * @returns deterministic path-sorted preview; files is empty only when no managed templates exist
  */
@@ -1042,6 +1051,7 @@ export function buildManagedSetupPreview(
   agent: AgentId,
   authority: ManagedSetupAuthority = NO_MANAGED_SETUP_AUTHORITY,
   pendingMigrations: ReadonlyMap<string, string> = new Map(),
+  includeCommitGuidance?: boolean,
 ): ManagedSetupPreview {
   const baseline = readManagedSetupV2Baseline(projectPath);
   const goatFlowVersion = getPackageVersion();
@@ -1098,7 +1108,11 @@ export function buildManagedSetupPreview(
   );
 
   // User-owned and generated destinations complete the write set an approved install may touch.
-  for (const definition of collectProjectWriteDefinitions(projectPath, agent)) {
+  for (const definition of collectProjectWriteDefinitions(
+    projectPath,
+    agent,
+    includeCommitGuidance,
+  )) {
     // An exact-copy template already classified this path, so the seed rule must not restate it.
     if (currentTemplatePaths.has(definition.path)) continue;
     files.push(

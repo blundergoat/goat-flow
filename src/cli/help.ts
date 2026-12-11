@@ -160,6 +160,26 @@ const COMMAND_HELP_CATALOG = {
       "goat-flow setup . --agent claude --apply",
     ],
   },
+  upgrade: {
+    command: "upgrade",
+    visibility: "primary",
+    summary:
+      "Review every enrolled agent and type Y to apply the project upgrade.",
+    usage: [
+      "goat-flow upgrade [path] [--format <type>] [--confirm-upgrade <review-id>]",
+    ],
+    flags: [
+      [
+        "--format <type>",
+        "Use text to confirm interactively or json for a read-only preview.",
+      ],
+      [
+        "--confirm-upgrade <review-id>",
+        "Apply this exact preview only after the user explicitly agrees.",
+      ],
+    ],
+    examples: ["goat-flow upgrade .", "goat-flow upgrade . --format json"],
+  },
   status: {
     command: "status",
     visibility: "primary",

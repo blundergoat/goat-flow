@@ -126,6 +126,7 @@ interface DashboardServer {
  */
 const SIDE_EFFECTFUL_EXACT_API_ROUTES = new Set([
   "POST /api/hooks",
+  "POST /api/upgrade",
   "POST /api/projects/list",
   "POST /api/projects/archive",
   "POST /api/projects/restore",

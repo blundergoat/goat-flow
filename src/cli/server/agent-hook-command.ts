@@ -703,6 +703,24 @@ function entryCommandSearchText(entry: AgentHookJsonObject): string {
 }
 
 /**
+ * Check command fields and argument lists, including commands inside nested matcher groups.
+ * Only a runnable field can establish that a provider still uses a retired script.
+ *
+ * @param entry - an event row from the provider's hook configuration
+ * @param script - script filename whose registration the caller needs to distinguish from its replacement
+ * @returns true when a runnable field names this script
+ */
+export function entryReferencesScript(entry: unknown, script: string): boolean {
+  if (!isAgentHookJsonObject(entry)) return false;
+  if (commandsReferenceScriptToken(entryCommandSearchText(entry), script))
+    return true;
+  return (
+    Array.isArray(entry.hooks) &&
+    entry.hooks.some((hook) => entryReferencesScript(hook, script))
+  );
+}
+
+/**
  * Detect a direct command that launches one current or retired managed script.
  * Use before setup claims ownership of a user's config row.
  *

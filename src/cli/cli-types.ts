@@ -1,10 +1,6 @@
 /**
- * Command and option type vocabulary shared between the CLI parser and the command handlers.
- *
- * Centralising subcommand unions, parsed options, and removed commands keeps the parser and dispatch on one source of truth.
- * Adding a command then changes the union once instead of scattering string literals across files.
- *
- * Pure type/const declarations only; no runtime behaviour lives here.
+ * Share command names and parsed options between the CLI parser and command handlers.
+ * The Command union checks callers at compile time. The parser uses COMMANDS at runtime, so a new command must appear in both.
  */
 
 import type { CLIOptions } from "./types.js";
@@ -15,6 +11,7 @@ import type { ForecastBandQuantiles } from "./config/types.js";
 export type Command =
   | "setup"
   | "install"
+  | "upgrade"
   | "audit"
   | "quality"
   | "status"
@@ -154,6 +151,7 @@ export type ParsedArgValues = Partial<
 export const COMMANDS: Command[] = [
   "setup",
   "install",
+  "upgrade",
   "audit",
   "quality",
   "status",
@@ -201,6 +199,8 @@ export interface ParsedCLI extends CLIOptions {
   shouldCheck: boolean;
   shouldApply: boolean;
   shouldDryRun: boolean;
+  /** Review ID supplied with --confirm-upgrade. The upgrade handler must still check that the preview is current. */
+  confirmedUpgrade?: string;
   /** Move legacy bookkeeping only; false leaves the normal preview/install workflow selected. */
   shouldMigrateStateOnly: boolean;
   shouldForce: boolean;

@@ -21,7 +21,12 @@ import { pathWriteClaimInspectCommand } from "./claims-command.js";
 import type { ParsedCLI } from "./cli-types.js";
 import { pinnedGoatFlowCommand } from "./advised-command.js";
 import { createFS } from "./facts/fs.js";
+import {
+  migrateClaudePermissions,
+  retiresLegacyClaudeRules,
+} from "./installer/claude-permissions.js";
 import { applyInstaller, installerVersionBlocker } from "./installer/apply.js";
+import { missingHookToggles } from "./installer/config.js";
 import {
   claudePermissionsNeedMigration,
   codexPermissionProfileNeedsMigration,
@@ -37,8 +42,8 @@ import {
   renderInstallSummary,
 } from "./install-summary.js";
 import {
+  blocksManagedSetup,
   buildManagedSetupPreview,
-  isBlockingManagedFile,
   ManagedInstallStateRecordError,
   prepareManagedInstallStateForApply,
   recordManagedInstallAfterVerification,
@@ -106,8 +111,14 @@ function deriveInstallFlags(
   }
 }
 
-/** Read version and policy blockers before migrations, claims or receipts can be written. */
-function installAdmissionBlocker(
+/**
+ * Check whether the saved version can be upgraded directly, needs an intermediate release or requires a newer CLI.
+ *
+ * @param projectPath - selected project root
+ * @param agent - agent whose adoption state is classified
+ * @returns refusal text, or null when this release may install over the saved version
+ */
+export function versionAdmissionBlocker(
   projectPath: string,
   agent: AgentId,
 ): string | null {
@@ -116,8 +127,18 @@ function installAdmissionBlocker(
     return "Installation refused: pre-1.0 skill layout needs an intermediate upgrade. Install goat-flow 1.18.0 first, then retry this version.";
   return state.action === "none"
     ? `Installation refused: ${state.details}`
-    : (installerVersionBlocker(projectPath) ??
-        policyUpgradeBlocker(projectPath));
+    : installerVersionBlocker(projectPath);
+}
+
+/** Read version and policy blockers before migrations, claims or receipts can be written. */
+function installAdmissionBlocker(
+  projectPath: string,
+  agent: AgentId,
+): string | null {
+  return (
+    versionAdmissionBlocker(projectPath, agent) ??
+    policyUpgradeBlocker(projectPath)
+  );
 }
 
 /**
@@ -135,14 +156,6 @@ function readManagedSetupAuthority(options: ParsedCLI): ManagedSetupAuthority {
     shouldReplaceNamedUserOwned: options.shouldForceUserOwned,
   };
 }
-
-/** Hook toggles install adds when the user's config predates them. */
-const SHIPPED_HOOK_TOGGLES = [
-  "deny-dangerous",
-  "deny-git-mutations",
-  "post-turn-safety",
-  "gruff-code-quality",
-] as const;
 
 /**
  * Read one safe regular target file without following an already-observed unsafe destination.
@@ -204,8 +217,14 @@ const HOOK_REGISTRATION_EDIT_PREFIX: Record<HookRegistrationEdit, string> = {
   remove: "remove inactive managed hook registrations",
 };
 
-/** Keep another provider outside the upgrade preview unless its saved hooks show that the developer enrolled it. */
-function hasManagedProviderRegistration(
+/**
+ * Recognize an enrolled provider from its hook registrations even when its install receipt is missing.
+ *
+ * @param projectPath - selected project whose provider hook config is read
+ * @param agent - provider to check; one without a hook config file is never enrolled this way
+ * @returns true when any supported managed hook is registered for the provider, including a stale registration install would repair
+ */
+export function hasManagedProviderRegistration(
   projectPath: string,
   agent: AgentId,
 ): boolean {
@@ -246,18 +265,20 @@ function pendingHookRegistrationEdit(
 }
 
 /**
- * Name managed registration edits the standalone installer will make to an existing agent config.
+ * List the registration changes for an existing provider config using the choices that will apply at install time.
  * Missing configs are covered by the preview's create action, while invalid JSON stays preserved.
  *
  * @param projectPath - selected target whose current config and root contract are inspected
  * @param agent - selected provider whose one hook-config row receives the summary
  * @param selectedHookId - one hook to preview, only for a provider already enrolled; omitted previews every registry hook
+ * @param reviewedHooks - final choices for a project upgrade, otherwise use the saved project settings
  * @returns concise edit phrases; empty means hook reconciliation leaves the config unchanged
  */
 function pendingHookConfigEdits(
   projectPath: string,
   agent: AgentId,
   selectedHookId?: string,
+  reviewedHooks?: readonly HookState[],
 ): string[] {
   const profile = getAgentProfile(agent);
   // Without an existing hook-config file, the preview's create action covers setup instead of a migration edit.
@@ -268,15 +289,8 @@ function pendingHookConfigEdits(
     return [];
   }
 
-  // A targeted sibling repair must match the installer's enrollment check; unrelated settings do not authorize hook restoration.
-  if (
-    selectedHookId !== undefined &&
-    !hasManagedProviderRegistration(projectPath, agent)
-  )
-    return [];
-
   const hookStates = new Map(
-    readAllHookStates(projectPath).map((hookState) => [
+    (reviewedHooks ?? readAllHookStates(projectPath)).map((hookState) => [
       hookState.id,
       hookState,
     ]),
@@ -289,7 +303,6 @@ function pendingHookConfigEdits(
 
   const removalReasons: string[] = [];
 
-  // Inspect registry hooks to name the registration changes the user will see before install.
   for (const spec of listHookSpecs()) {
     // A targeted repair previews only the requested hook's registration changes.
     if (selectedHookId !== undefined && spec.id !== selectedHookId) continue;
@@ -300,11 +313,10 @@ function pendingHookConfigEdits(
       hookStates,
       spec,
     );
-    // A hook needing no registration edit contributes no migration sentence.
     if (edit === null) continue;
     edits[edit].push(spec.id);
 
-    // Losing a hook is the one edit a user cannot infer, so it carries the registrar's own reason and fix.
+    // An enabled hook can still lose its registration when the project lacks a scan root. Show the registrar's repair advice.
     if (edit === "remove") {
       removalReasons.push(
         ...hookRemovalExplanation(hookStates.get(spec.id), agent, spec.id),
@@ -365,6 +377,7 @@ function agentSettingsPaths(settingsFile: string, agent: AgentId): string[] {
 
 /** Describe every recognized in-place migration for one existing settings file. */
 function pendingAgentSettingsEdits(
+  options: ParsedCLI,
   settingsText: string,
   agent: AgentId,
 ): string[] {
@@ -387,12 +400,22 @@ function pendingAgentSettingsEdits(
   }
   // Claude's stale permission rules add their repair notice, naming each rule the repair changes.
   if (agent === "claude" && claudePermissionsNeedMigration(settingsText)) {
-    edits.push(
-      withRuleNames(
-        "repair stale, unmatched, or retired Claude permission rules",
-        permissionChangeLines(settingsText, agent),
-      ),
+    const changes: string[] = [];
+    const repaired = migrateClaudePermissions(
+      settingsText,
+      (message) => changes.push(message.trim()),
+      {
+        retireLegacy: retiresLegacyClaudeRules(options.projectPath),
+        reviewedUpgrade: options.command === "upgrade",
+      },
     );
+    if (repaired !== settingsText)
+      edits.push(
+        withRuleNames(
+          "repair stale, unmatched, or retired Claude permission rules",
+          changes,
+        ),
+      );
   }
   return edits;
 }
@@ -415,15 +438,21 @@ function pendingPermissionChanges(
     const settingsText = readExistingTargetText(projectPath, settingsPath);
     // A missing or unsafe settings file is left alone, so it has no changes to report.
     if (settingsText === null) return [];
-    return permissionChangeLines(settingsText, agent).map(
-      (change) => `${settingsPath}: ${change}`,
-    );
+    const changes: string[] = [];
+    if (agent === "claude")
+      migrateClaudePermissions(
+        settingsText,
+        (line) => changes.push(line.trim()),
+        { retireLegacy: retiresLegacyClaudeRules(projectPath) },
+      );
+    else changes.push(...permissionChangeLines(settingsText, agent));
+    return changes.map((change) => `${settingsPath}: ${change}`);
   });
 }
 
 /** Name in-place settings migrations for the selected provider and optional local override. */
 function pendingAgentSettingsMigrations(
-  projectPath: string,
+  options: ParsedCLI,
   agent: AgentId,
 ): Map<string, string[]> {
   const profile = getAgentProfile(agent);
@@ -433,10 +462,13 @@ function pendingAgentSettingsMigrations(
 
   // Inspect the provider's shared and applicable local settings before listing migration edits.
   for (const settingsPath of agentSettingsPaths(profile.settingsFile, agent)) {
-    const settingsText = readExistingTargetText(projectPath, settingsPath);
+    const settingsText = readExistingTargetText(
+      options.projectPath,
+      settingsPath,
+    );
     // Missing or unsafe settings cannot supply an existing migration target.
     if (settingsText === null) continue;
-    const edits = pendingAgentSettingsEdits(settingsText, agent);
+    const edits = pendingAgentSettingsEdits(options, settingsText, agent);
     // Only files needing edits appear in the user's settings migration summary.
     if (edits.length > 0) settingsMigrations.set(settingsPath, edits);
   }
@@ -478,9 +510,7 @@ function pendingConfigMigrationEdits(
     );
   // A requested version change appears as a config edit in the install preview.
   if (migratesConfigVersion) edits.push("update the version field");
-  const absentToggles = SHIPPED_HOOK_TOGGLES.filter(
-    (hookId) => !new RegExp(`^\\s{2}${hookId}\\s*:`, "mu").test(configText),
-  );
+  const absentToggles = missingHookToggles(configText);
   // Missing hook choices are listed so the user can see which defaults setup will add.
   if (absentToggles.length > 0) {
     edits.push(`add hook toggles: ${absentToggles.join(", ")}`);
@@ -489,19 +519,18 @@ function pendingConfigMigrationEdits(
 }
 
 /**
- * Name every in-place edit this run will make to the user's config, keyed by path.
- *
- * Users cannot verify "this file may change" after the fact, so the row names each edit install will perform: the requested version bump plus any
- * retired block or missing toggle.
+ * Group in-place edits by destination so a shared settings file shows both hook registration and permission changes.
  *
  * @param options - parsed user choices carrying the target and any explicit migration flag
  *
  * @param agent - selected agent whose adoption state can derive a version migration
+ * @param reviewedHooks - effective hook choices when reviewing all enrolled agents together
  * @returns path-to-summary entries; empty when this run edits no user-owned file in place
  */
 function pendingMigrations(
   options: ParsedCLI,
   agent: AgentId,
+  reviewedHooks?: readonly HookState[],
 ): ReadonlyMap<string, string> {
   const migrations = new Map<string, string>();
   const configEdits = pendingConfigMigrationEdits(options, agent);
@@ -515,7 +544,12 @@ function pendingMigrations(
   }
 
   const profile = getAgentProfile(agent);
-  const hookConfigEdits = pendingHookConfigEdits(options.projectPath, agent);
+  const hookConfigEdits = pendingHookConfigEdits(
+    options.projectPath,
+    agent,
+    undefined,
+    reviewedHooks,
+  );
   // An existing provider hook file receives a migration row when its registrations need reconciliation.
   if (profile.hookConfigFile !== null && hookConfigEdits.length > 0) {
     addPendingMigration(
@@ -526,7 +560,7 @@ function pendingMigrations(
   }
   // Add each existing settings file with its own concrete migration summary.
   for (const [settingsPath, edits] of pendingAgentSettingsMigrations(
-    options.projectPath,
+    options,
     agent,
   )) {
     const preservationClaim = settingsPath.endsWith(".json")
@@ -546,6 +580,8 @@ function pendingMigrations(
       "Install appends the node_modules/ dependency ignore and preserves every existing line.",
     );
   }
+  // Only ordinary install runs the optional commit guide step after installation.
+  if (options.command === "upgrade") return migrations;
   const commitGuidanceBridgePath =
     pendingCommitGuidanceMigrationInstructionPath(options.projectPath, agent);
   // An existing commit-guidance bridge receives a notice when its installed guidance needs refresh.
@@ -653,22 +689,31 @@ function releaseManagedInstallClaims(
 }
 
 /**
- * Include existing sibling-provider Git registrations in the install write set.
+ * Preview one agent's installation. A standalone install can also repair other agents' Git hooks because they share policy files.
+ * A project upgrade previews every enrolled agent separately and skips optional commit guidance.
+ * Keep file order deterministic so identical inputs produce the same review ID.
  *
- * Shared policy bytes affect those providers too, so their exact config rows receive
- * the same existing preview/admission contract before the standalone upgrade writes them.
+ * @param options - parsed choices supplying the project path and any explicit config-version request
+ * @param agent - agent whose managed files and settings are previewed
+ * @param authority - replacement authority each conflicting row is resolved against
+ * @param reviewedHooks - final choices for all enrolled agents during a project upgrade
+ * @returns the agent's install preview, including sibling repairs for standalone installs
  */
-function buildInstallPreview(
+export function buildInstallPreview(
   options: ParsedCLI,
   agent: AgentId,
   authority: ManagedSetupAuthority,
+  reviewedHooks?: readonly HookState[],
 ): ManagedSetupPreview {
   const preview = buildManagedSetupPreview(
     options.projectPath,
     agent,
     authority,
-    pendingMigrations(options, agent),
+    pendingMigrations(options, agent, reviewedHooks),
+    options.command !== "upgrade",
   );
+  // Project upgrades already include each enrolled provider's full review. A Git-only sibling row can hide its other edits.
+  if (options.command === "upgrade") return preview;
   const siblingWrites: ManagedSetupAgentPath[] = [];
   // Sibling rows can only add work, so the combined preview may pass only when the selected agent's preview already did.
   const mayPass = preview.verdict === "pass";
@@ -676,6 +721,9 @@ function buildInstallPreview(
   for (const sibling of getAgentProfiles()) {
     // The selected provider is already covered, and a provider without a hook file has no sibling migration row.
     if (sibling.id === agent || sibling.hookConfigFile === null) continue;
+    // Only providers with managed registrations qualify for standalone Git hook repairs.
+    if (!hasManagedProviderRegistration(options.projectPath, sibling.id))
+      continue;
     const edits = pendingHookConfigEdits(
       options.projectPath,
       sibling.id,
@@ -698,14 +746,14 @@ function buildInstallPreview(
     const row = siblingPreview.files.find(
       (file) => file.path === sibling.hookConfigFile,
     );
+    if (!row) continue;
     // Add a sibling destination only once so the user sees one row per affected file.
-    if (row && !preview.files.some((file) => file.path === row.path)) {
+    if (!preview.files.some((file) => file.path === row.path)) {
       preview.files.push(row);
       siblingWrites.push({ agent: sibling.id, path: row.path });
     }
-    // A blocked or unmanaged sibling file makes the shared install require review before replacement.
-    if (row && (isBlockingManagedFile(row) || row.state === "unmanaged"))
-      preview.verdict = "blocked";
+    // One unauthorized sibling edit blocks the entire install because the policy files are shared.
+    if (blocksManagedSetup(row)) preview.verdict = "blocked";
   }
   preview.files.sort((left, right) => left.path.localeCompare(right.path));
   // Sibling rows change the counts and can make a finished-looking install still need writes.
@@ -772,7 +820,7 @@ function policyUpgradeBlocker(projectPath: string): string | null {
     );
     // Fresh installs, identical ownership files and matching switch choices need no migration consent.
     if (!review) return null;
-    return `GitHub policy review is required before installation. Use the newer dashboard Hooks page to review the original and requested choices and affected files, then retry. If legacy local state blocks review, stop and upgrade all writers, then run install with --agent <id> --migrate-state-only first. Force options cannot approve this policy change. Files: ${review.paths.join(", ")}`;
+    return `GitHub policy review is required before installation. Use the newer dashboard Hooks page to review the original and requested choices and affected files, then retry. If legacy local state blocks review, stop and upgrade all writers, then run install with --agent <id> --migrate-state-only first. Force options cannot approve this policy change. To review all agents, run ${pinnedGoatFlowCommand(`upgrade ${quoteManagedInstallProjectArgument(projectPath)}`)}. Files: ${review.paths.join(", ")}`;
   } catch (error) {
     // A malformed config or linked ownership file prevents the installer from identifying the protection the user would change.
     // The reader's first line names the key or path to repair, such as conflicting choices for one policy.
@@ -786,17 +834,31 @@ function policyUpgradeBlocker(projectPath: string): string | null {
   }
 }
 
-/** Add version or policy admission failures to dry-run diagnostics without changing project files. */
-function blockedInstallPreview(
+/**
+ * Give a dry run the verdict apply reaches for the same authority, so `blocked` appears exactly when install's admission checks would refuse.
+ *
+ * @param preview - install preview already resolved against the user's authority
+ * @param admissionBlocker - version or policy refusal; null when neither applies
+ * @param authority - every authority the user supplied; a named path that matches nothing refuses apply
+ * @returns the preview unchanged, or blocked with the refusal added to its limits
+ */
+function dryRunInstallPreview(
   preview: ManagedSetupPreview,
   admissionBlocker: string | null,
+  authority: ManagedSetupAuthority,
 ): ManagedSetupPreview {
-  // No version or policy blocker exists, so the user sees the original managed-file verdict.
-  if (!admissionBlocker) return preview;
+  // A row-level block already lists its conflicts; otherwise only a version, policy or unmatched-authority refusal blocks.
+  const refusal =
+    admissionBlocker ??
+    (preview.verdict === "blocked"
+      ? null
+      : managedSetupAdmissionFailure(preview, authority));
+  // Nothing refuses this install, so the user sees the managed-file verdict.
+  if (!refusal) return preview;
   return {
     ...preview,
     verdict: "blocked",
-    limits: [...preview.limits, admissionBlocker],
+    limits: [...preview.limits, refusal],
   };
 }
 
@@ -1037,7 +1099,7 @@ async function installManagedFiles(
   if (options.shouldDryRun) {
     emitManagedSetupDryRun(
       options,
-      blockedInstallPreview(installPreview, admissionBlocker),
+      dryRunInstallPreview(installPreview, admissionBlocker, authority),
     );
     return;
   }

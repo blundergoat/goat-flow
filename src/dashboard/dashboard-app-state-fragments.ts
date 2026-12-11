@@ -413,7 +413,7 @@ function dashboardWorkspaceCollectionsStateFragment(): DashboardAppFragment {
 
     hooksError: "",
 
-    // Null leaves hook controls available; a hook id or "sync" owns the shared saving state.
+    // A hook ID, "sync" or "upgrade" identifies the request holding the shared controls busy. Null means no save is in progress.
     hookSavingId: null as string | null,
 
     // Returning to the same project is a new visit, so an earlier response cannot revive its dialog or spinner.
@@ -421,8 +421,10 @@ function dashboardWorkspaceCollectionsStateFragment(): DashboardAppFragment {
     hooksActionGeneration: 0,
     hooksLoadGeneration: 0,
 
-    // No pending review means a normal safe request; listed replacements require a separate explicit click.
+    // A standalone hook review and a project upgrade have different approval rules. Navigation clears both.
     hooksReplacement: null as HookReplacementReview | null,
+    upgradeReview: null as Record<string, unknown> | null,
+    upgradeResult: "",
     hooksChangedPaths: [] as string[],
 
     hooksFilter: "all",
