@@ -197,6 +197,7 @@ Describe the current contract. Follow `code-comments.md`: keep history only for 
 Never cite gitignored paths, local state, or removed symbols. Keep other provenance only when it supplies the durable contract, removal trigger, or
 verification path.
 A comment that restates code, compensates for a name, invents UI, or rewrites a compliant incumbent is not a clarity improvement.
+Exception: every em dash in writable comments, docstrings, and documentation prose becomes a spaced hyphen, touched or not, unless the routed owner preserves it.
 
 With documentation write authority, apply the routed human-prose and surface owners only to eligible
 human documentation inside the frozen writable set. Preserve exact facts, code, quotations, control
@@ -240,13 +241,12 @@ stash, branch creation, or deletion. GitHub stays read-only: do not edit, commen
 close, reopen, or mark ready a pull request or invoke mutating REST/GraphQL operations.
 
 Without documentation write authority, documentation and READMEs are read-only; with it, only eligible
-selected human prose changes. Keep summary in memory; never post or edit a remote
-description.
+selected human prose changes.
 
 ## Verification
 
-Before each edit batch, revalidate the reference drift tuple. Inspect scoped final diff for unauthorized
-paths/semantics, protected bytes, secrets, and churn; search old names after renames.
+Inspect scoped final diff for unauthorized paths/semantics, protected bytes, secrets, and churn; search
+old names after renames.
 
 Rerun the frozen formatter check before typecheck, tests, or Gruff on modified formatter-owned paths.
 If needed, run only its frozen scoped write command, inspect the diff, and recheck. Another passing
@@ -270,11 +270,9 @@ Build the receipt on every run; the final reply's reader decides where it goes:
 
 Use plain Markdown; never wrap the summary or receipt in HTML such as `<details>`, which terminals print raw.
 
-Lowercase agent ID/selector kind.
-
 ```text
 Agent: <claude | codex | antigravity | copilot>
-Selector: <github-pr | uncommitted | paths> — <accepted target>
+Selector: <github-pr | uncommitted | paths> - <accepted target>
 Snapshot: <frozen identity/authority>
 Documentation writes: <granted | withheld>
 Write paths: <paths>

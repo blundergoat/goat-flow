@@ -24,7 +24,7 @@ Assessed: [revision identity]
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Prior fix evidence: [file, command output, or human-approved record]
@@ -56,7 +56,7 @@ Assessed: [revision identity]
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Reproduction source: [path or link, or `none recorded`]
@@ -100,7 +100,7 @@ Assessed: [revision identity]
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Intent spec: [PR/issue/test plan URL or `no-intent-spec`]
@@ -140,7 +140,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 
@@ -186,7 +186,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Intent spec: [audit scope rationale or `no-intent-spec`]
@@ -221,7 +221,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 <!-- Preserve A4 evidence limits; name test executors. -->

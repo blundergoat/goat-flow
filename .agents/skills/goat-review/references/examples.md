@@ -135,7 +135,7 @@ Keep every report and any refutation ledger in memory through this ordered gate:
 
 ```markdown
 Scope: <canonical source>; <n> files and <m> changed lines; chunking=<no|accepted>.
-Ship Verdict: **YES** — no blocking finding survived Pass 2.
+Ship Verdict: **YES** - no blocking finding survived Pass 2.
 Zero findings: checked boundary conditions, error paths, and integration seams; named guards or tests disproved every suspicion.
 Review Integrity: confident; <n>/<n> files opened; no degradation flags; validator=validated | validator-unavailable.
 Scope snapshot: <same fields as full output>

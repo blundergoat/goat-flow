@@ -36,10 +36,10 @@ Trace the failing path far enough to explain how it produces the symptom or iden
 
 Start with `## Investigation notes`. Use these fields in order and leave out personal introductions and agent attribution.
 
-- **Summary** — Give the cause or leading hypothesis and estimated fix size in one sentence. Use **small**, **medium** or **large** when the evidence supports it. Use **unknown** when it is too early to size the fix.
-- **Related GitHub issue** — Link the issue and commit that introduced the behaviour when known. Omit the field if neither is known.
-- `### Root cause` — Explain why the observed conditions produce the failure. Use `### Likely cause` while any essential link is unconfirmed. If two causes still fit, name both briefly and give the next check that would distinguish them. Use a before-and-after flow when it makes the explanation clearer. Give each change a descriptive name.
-- **Evidence** — Cite the few results and code references that support the explanation. Pair each relevant file with a function, unique string or other searchable anchor.
+- **Summary** - Give the cause or leading hypothesis and estimated fix size in one sentence. Use **small**, **medium** or **large** when the evidence supports it. Use **unknown** when it is too early to size the fix.
+- **Related GitHub issue** - Link the issue and commit that introduced the behaviour when known. Omit the field if neither is known.
+- `### Root cause` - Explain why the observed conditions produce the failure. Use `### Likely cause` while any essential link is unconfirmed. If two causes still fit, name both briefly and give the next check that would distinguish them. Use a before-and-after flow when it makes the explanation clearer. Give each change a descriptive name.
+- **Evidence** - Cite the few results and code references that support the explanation. Pair each relevant file with a function, unique string or other searchable anchor.
 
 For the initial investigation handoff, add a fix suggestion only when the change is small and clear. Limit it to one sentence naming the likely change and where it belongs. Once the developer requests implementation planning, use `goat-plan` to write concrete tasks with targets and observable outcomes. Include verification steps that replay the original failure and state the expected result.
 
@@ -94,26 +94,26 @@ These excerpts put a reported goat-flow 1.16.0 bug into the handoff format. The 
 
 ### Issue description example
 
-**Problem** — The content audit reports dashboard-view drift in projects without a dashboard.
+**Problem** - The content audit reports dashboard-view drift in projects without a dashboard.
 
-**How is it a problem for users?** — Maintainers get a warning about views their project does not ship.
+**How is it a problem for users?** - Maintainers get a warning about views their project does not ship.
 
-**Expected behaviour** — A project with neither dashboard views nor a documented view inventory gets no dashboard-view warning.
+**Expected behaviour** - A project with neither dashboard views nor a documented view inventory gets no dashboard-view warning.
 
-**How to reproduce** — With goat-flow 1.16.0, run the content audit against a project without a dashboard directory or view inventory. The output includes `code-map-dashboard-view-drift`.
+**How to reproduce** - With goat-flow 1.16.0, run the content audit against a project without a dashboard directory or view inventory. The output includes `code-map-dashboard-view-drift`.
 
 ### Investigation comment example
 
 ```markdown
 ## Investigation notes
 
-**Summary** — The audit substitutes goat-flow's own dashboard views when it finds none in the target project, and the fix size is unknown.
+**Summary** - The audit substitutes goat-flow's own dashboard views when it finds none in the target project, and the fix size is unknown.
 
 ### Root cause
 
 An empty target view list triggers a fallback to the framework's inventory. The comparison then flags the target's code map for omitting views that belong to goat-flow.
 
-**Evidence** — In the 1.16.0 build, `dist/cli/audit/check-factual-semantic-drift.js` contains the fallback in `readDashboardViewFiles` and the inventory comparison in `driftCodeMapDashboardViews`.
+**Evidence** - In the 1.16.0 build, `dist/cli/audit/check-factual-semantic-drift.js` contains the fallback in `readDashboardViewFiles` and the inventory comparison in `driftCodeMapDashboardViews`.
 
 <details>
 <summary>Full diagnostic evidence</summary>

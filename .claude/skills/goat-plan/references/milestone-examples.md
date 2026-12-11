@@ -61,7 +61,7 @@ Use Standard for multi-milestone or cold-start work: at most 900 words and ten H
 <One sentence, 70-120 characters: what you can now do.>
 
 ## Context
-- Read first: `<file>` (search: `<semantic anchor>`) — <non-obvious convention or reference>.
+- Read first: `<file>` (search: `<semantic anchor>`) - <non-obvious convention or reference>.
 - Investigation: link relevant topic notes and semantic anchors; keep tasks/proof here. Read other notes only when needed.
 - Drift: `git diff --stat <sha> -- <paths>` and `git status --short -- <paths>`.
 
@@ -285,8 +285,8 @@ Assumptions are beliefs, not tasks. Tick each with evidence; an invalidated assu
 
 ```markdown
 ## Assumptions
-- [x] Provider rotates refresh tokens — observed during the spike.
-- [ ] Session storage replaces tokens atomically — unverified; blocks concurrent refresh work.
+- [x] Provider rotates refresh tokens - observed during the spike.
+- [ ] Session storage replaces tokens atomically - unverified; blocks concurrent refresh work.
 ```
 
 ## Path-only intake
@@ -306,7 +306,7 @@ Expected outcome: no writes to `.active`, milestone status, checkboxes, or code.
 Successful AI proof records structured Actual and sets `human-verification-pending` before this output:
 
 ```markdown
-M01 evidence ready — HUMAN VERIFICATION GATE (BLOCKING)
+M01 evidence ready - HUMAN VERIFICATION GATE (BLOCKING)
 
 Files changed: `src/auth/refresh.ts`, `src/auth/session-store.ts`, `test/auth/refresh.test.ts`.
 Effort: budget 25 min (range 10-60); took about 35, 10 over. The spike needed another proof cycle.
@@ -322,7 +322,7 @@ The agent stops. After the human approves, it applies the M02 amendment before c
 ## Kill-criteria stop
 
 ```markdown
-KILL CRITERION TRIGGERED — M01 (BLOCKING)
+KILL CRITERION TRIGGERED - M01 (BLOCKING)
 
 Evidence: the provider returned the same token after refresh, invalidating the rotation premise.
 Impact: dependent rotation work remains blocked; the requirement is not silently weakened.

@@ -33,7 +33,7 @@ Package audits are lead generators. Before running one, apply SKILL's Shared Pre
 
 ## Infrastructure, IaC, cloud, container, and orchestrator review
 
-For every applicable layer—IaC tool, provider/cloud, container runtime/image, and orchestrator/platform—record a separate named/versioned baseline and currency evidence/status. An omitted applicable layer is `not-assessed` and `coverage-degraded`; MUST NOT recommend clearance. Check public exposure and network boundaries, IAM and workload identity, secrets and state-file handling, encryption, privileged/root workloads, host mounts and capabilities, metadata-service access and network policy, and destructive drift between declared and deployed state. An infrastructure-only project with a posture-relevant unassessed category is coverage-degraded, not cleared.
+For every applicable layer - IaC tool, provider/cloud, container runtime/image, and orchestrator/platform - record a separate named/versioned baseline and currency evidence/status. An omitted applicable layer is `not-assessed` and `coverage-degraded`; MUST NOT recommend clearance. Check public exposure and network boundaries, IAM and workload identity, secrets and state-file handling, encryption, privileged/root workloads, host mounts and capabilities, metadata-service access and network policy, and destructive drift between declared and deployed state. An infrastructure-only project with a posture-relevant unassessed category is coverage-degraded, not cleared.
 
 ## Local server, PTY, and shell surfaces
 
