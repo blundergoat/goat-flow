@@ -1,13 +1,13 @@
 ---
 category: hook-probe-sandbox
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-11
 ---
 
 **Scope:** Reproducing a hook probe through the exact sandbox and process boundary - direct Bash versus a Node child process, the child environment and stdin transport, and hosted-only timeouts. Payload shapes, registered-path smokes and grammar probes are [hook-probe-testing.md](hook-probe-testing.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
 
 ## Lesson: Codex sandbox hook probes must distinguish direct Bash from Node child-process
 
-**Status:** active | **Created:** 2026-06-05 | **Incident count:** 6 | **Latest occurrence:** 2026-10-23
+**Status:** active | **Created:** 2026-06-05 | **Incident count:** 7 | **Latest occurrence:** 2026-12-11
 **Severity:** INTEGRATION
 
 **Decision changed:** Reproduce hook failures through the exact parent/child process boundary. For hosted-only timeouts, vary the child environment and stdin transport independently before changing launcher policy or deadlines.
@@ -39,3 +39,5 @@ The approved server follow-up restored all 17 managed-divergence cases with priv
 **Recurrence 2026-09-29:** Review reproduced a false clean-tree result in `scripts/check-touched.mjs` (search: `gitOutput`): after real Git queries found 50 changed paths, injecting the recorded completed-EPERM/empty-pipe fault made `collectChangedPaths` return zero. Git now uses the same private raw-byte capture as other checks, and malformed untracked records fail selection. The identical reproduction retained all 50 paths after repair. `test/unit/check-touched.test.ts` (search: `collects real Git inventory without synchronous pipe captures`) covers a changed tracked file and an untracked file; its owning suite reported 19 passes and zero failures. Empty output cannot establish a clean tree unless its transport is trustworthy.
 
 **Recurrence 2026-10-23:** During the Node cutover, a Stop fixture injected `readSync` failure, which exercises file classification and cannot prove bounded recovery from a failed content scan. The existing recovery cases now inject `readFileSync` failure. Keep the failed boundary aligned with the asserted recovery outcome. Evidence: `test/integration/hook-provider-contracts.test.ts` (search: `withUnreadableScannerFile`) and `src/hooks/post-turn/scanner.mts` (search: `content candidate grep failed`).
+
+**Recurrence 2026-12-11:** An approval demonstration built its review by starting the CLI as a Node `spawnSync` child, and its Codex check ran under `codex exec -s workspace-write`. The child failed with `EPERM` and two empty streams, but the demonstration reported only that the preview printed nothing. The first Codex run therefore proved nothing, and a second cross-harness run needed the owner's approval. Search this entry before handing Codex any tool that starts Node child processes, and report the child's `error`, `status` and `signal` from the first run. Evidence: `.goat-flow/learning-loop/decisions/ADR-077-approve-a-project-upgrade-with-windows-hello.md` (search: `the demonstration's own child process was refused`).

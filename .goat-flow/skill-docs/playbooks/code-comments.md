@@ -77,8 +77,9 @@ qualifiers (`case-insensitive`) plus a short why, and the code's noun (`seed`, `
 misreads as an ordinary verb. Leave a compliant comment verbatim: rewriting requires a diagnosed
 defect, and a tie goes to the incumbent.
 
-New or edited comments do not use em dashes as sentence punctuation. Preserve them only in exact
-quoted or code material; do not rewrite untouched legacy comments solely for punctuation.
+New or edited comments do not use em dashes as sentence punctuation; write a spaced hyphen (` - `)
+instead. Preserve em dashes only in exact quoted or code material. A clarity pass replaces them in every
+comment it may edit; other edits do not rewrite untouched legacy comments solely for punctuation.
 
 A rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
 `HISTORY`, `REMOTE`, `VERBOSE`, or `MISSING-CONSEQUENCE`.

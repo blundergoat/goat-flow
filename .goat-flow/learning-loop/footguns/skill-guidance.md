@@ -1,6 +1,6 @@
 ---
 category: skill-guidance
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Editing shipped skill and playbook guidance: behavioural wording, authority alignment, contract caps, and load-budget signals. Skill candidacy and runtime authoring traps live in [skill-authoring.md](skill-authoring.md); mirror sync lives in [skills.md](skills.md).
@@ -29,7 +29,7 @@ last_reviewed: 2026-12-07
 **Decision changed:** Measure the body budget and inventory phrase-pinning contracts, vocabulary consumers, and reconciliation owners before adding or compressing shipped skill guidance.
 **Trigger phase:** READ
 **Caught at:** ACT
-**Incident count:** 13 | **Latest occurrence:** 2026-12-07
+**Incident count:** 14 | **Latest occurrence:** 2026-12-11
 
 **Prevention:** Before editing a playbook or skill, measure its body word count, read its actual cap from `test/contract/skill-hardening-contracts.test.ts` rather than assuming the ADR-023 tier, and grep the contract tests for its filename to list the pinned phrases:
 
@@ -59,6 +59,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 - **Recurrence 2026-10-08:** five additions measured only against the 3000 cap took `workflow/skills/playbooks/writing-human-facing-prose.md` to 2041, `workflow/skills/playbooks/writing-sentence-diagnostics.md` to 1263 and `workflow/skills/playbooks/writing-structure-diagnostics.md` to 962 against routed ranges of 1700-2000, 900-1150 and 650-900; the budget assertion stops at the first failing file, so three runs each revealed one. Read every range in `test/contract/skill-hardening-contracts.test.ts` (search: `routedWritingBudgets`) before drafting, and fund additions from third restatements of rules the Quick Tests and Verification Gate already carry. Final bodies 1993, 1147 and 890 with 524 of 524 guidance contracts passing.
 - **Recurrence 2026-10-09:** Adding plan progress rules to the 2499-word goat-plan body required compression. Rewording `Archetypes are optional lenses` and the post-plan ACT handoff broke two pinned contracts; the first full guidance run reported 522 passing and two failing. A plan-only diagnostic still missed the shared handoff reader. Restoring the exact phrases and trimming unasserted repetition left 2494 words below the 2500 cap, with 524 of 524 guidance contracts passing. Anchors: `test/contract/skill-hardening-plan-2.test.ts` (search: `defines proportional goat-plan renderings and a mixed-audience ISSUE contract`), `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`), and `workflow/skills/goat-plan/SKILL.md` (search: `Post-plan return`).
 - **Recurrence 2026-12-07:** `workflow/skills/playbooks/gruff-code-quality.md` has no routed range, which was read as no budget, but the progressive cap still binds it. A Windows branch added to its availability script took the body from 2941 to 3059 words; `test/contract/skill-hardening-contracts.test.ts` (search: `progressive reference packs stay within the 3000-word cap per file`) reported `3059 words meets or exceeds progressive cap 3000`. Tokens inside a fenced script count too, including line continuations and `if`/`then`/`fi`. Cutting one explanatory sentence and compacting the script left 2998, with 107 of 107 tests passing in the four owning contract suites. Anchor: `workflow/skills/playbooks/gruff-code-quality.md` (search: `## Availability Check`).
+- **Recurrence 2026-12-11:** A punctuation rule was measured against the goat-clarity cap and the `code-comments.md` rollout cap, but not against the routed range for `workflow/skills/playbooks/writing-sentence-diagnostics.md`. The body went from 1145 to 1174 words against a 1150 maximum, and `test/contract/skill-hardening-contracts.test.ts` (search: `writing playbooks stay within their routed context budgets`) failed until the paragraph was rewritten at 1148 words with its pinned phrases kept.
 
 ## Footgun: Adjective-shaped style rules in shipped guidance do not constrain another agent's output
 
@@ -147,7 +148,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Decision changed:** Score a produced review report only after `goat-flow review validate-draft` has read it; author the template so its literal grammar cannot be mistaken for prose.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 4 | **Latest occurrence:** 2026-12-07
+**Incident count:** 5 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** Emit every JSON-bearing row bare, with no code span. Keep the words `exactly once` in the Size row. Take `Gate authority` from the `goat-review-gates/v1` record with `gates: []` when nothing ran, never `{}`. Give `Degradation evidence` exactly one key per emitted flag. Take the Scope snapshot labels from the authority's source kind: a `paths` authority reads `source=explicit path list, base=n/a, head=per-path, uncommitted=n/a`. Before claiming a report conforms, run the version-matched `review validate-draft` and score from its violation list; a report that reads correctly has proven nothing.
 
@@ -162,6 +163,8 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Recurrence 2026-10-17:** A review of live uncommitted files used `uncommitted=yes` with explicit-path authority. Draft validation rejected the mismatch; guessing `source=paths` then broke the readable-row grammar. Reading `src/cli/review-validate-authority.ts` (search: `reviewScopeLabels`) showed the required labels: `source=explicit path list`, `base=n/a`, `head=per-path`, `uncommitted=n/a`. The corrected draft reported `review validate-draft: PASS (persistence unverified)`. Derive scope labels from the authority's source kind; describe the selected files' dirty state separately.
 
 **Recurrence 2026-12-07:** The 2026-10-17 labels failed again. A full-depth review of milestone files under `paths` authority wrote `source=paths` and `uncommitted=yes`. `review validate-draft` answered only `Scope snapshot must declare source, base, head, authority, drift, uncommitted, signals, bundle, and chunking in canonical order`. The fields were already in that order, and the message names no wrong value. `src/cli/review-validate-authority.ts` (search: `function reviewScopeLabels`) gave the right labels, and the corrected draft returned `review validate-draft: PASS (persistence unverified)`. The reviewer's learning retrieval had searched only the reviewed surface, hooks and setup, so it never reached this entry. Search the review-report surface as well before writing Review Integrity rows.
+
+**Recurrence 2026-12-12:** The QA setup review omitted `leads-verified=0` from the skipped refuter row. Draft validation reported `Refuter pass has an invalid value`. Restoring the count produced `review validate: PASS`. When reporting a skipped pass, keep all four zero counts in the order required by `src/cli/review-validate-common.ts` (search: `REFUTER_VALUE`).
 
 ## Footgun: The review degradation vocabulary has no honest token for an unavailable authority producer
 
