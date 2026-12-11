@@ -167,6 +167,12 @@ describe("comment playbook verification doctrine", () => {
         /exact\s+quoted or code material[\s\S]+untouched legacy comments/u,
         playbookPath,
       );
+      // A clarity pass replaces em dashes in every comment it may edit, so the playbook names the replacement and that scope.
+      assert.match(
+        content,
+        /write a spaced hyphen \(` - `\)\s+instead[\s\S]+A clarity pass replaces them in every\s+comment it may edit/u,
+        playbookPath,
+      );
     });
   });
 

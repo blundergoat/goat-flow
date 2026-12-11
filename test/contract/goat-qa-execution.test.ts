@@ -1,12 +1,7 @@
 /**
  * Pin goat-qa's authority to run a target project's existing checks without writing tests or fixing code.
- * Live behaviour is proven by registered skill trials, not by these checks.
- *
- * Users rely on QA reports that carry real results, so these contracts cover:
- * - the skill, its output reference and shared authority
- * - dispatcher routing and public descriptions
- * - the skill-set decision record
- * - the scenario-file reference: its two file layouts and the rules for approval and reporting
+ * Check that the skill, dispatcher, public descriptions and decision record agree on that authority.
+ * Check the scenario templates and approval rules in each installed copy. Registered skill trials exercise live behavior.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -597,7 +592,40 @@ describe("goat-qa scenario files", () => {
           /\| ID \| Scenario \| Test type \| Existing coverage \| Why important \| Outcome \| Observed \|/u,
           /`✅ Pass`.*`❌ Fail`.*`🚫 Blocked`.*`➖ Not run`.*`🟡 Partial`/su,
           /Every table cell holds 15 words or fewer/u,
+          // Only re-tests get a number. The first report must remain available at the name the tester already shared.
+          /Never overwrite a results file: the first test run writes `SCENARIOS_TESTED\.md`, and each later run writes the next free name, `SCENARIOS_TESTED_v2\.md`, then `SCENARIOS_TESTED_v3\.md`/u,
+          // A tester approves rows only after reading how each one will run, so the setup note and steps sit between the two tables.
+          /^\| S1 \|[^\n]*\n\n### Setup\n\n(?:- [^:\n]+: \[[^\n]+\]\n)+\n### S1: \[short title\]\n\n1\. \[Action\]\. Expected: \[result\]\.\n[\s\S]*?\n## Skipped: covered or low value$/mu,
         ],
+        referencePath,
+      );
+    });
+  });
+
+  it("states what the setup note and steps hold, and keeps questions and a key out of the plan file", () => {
+    // Testers paste the plan directly into an issue. Setup belongs with the steps, while unresolved questions stay in chat.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const referencePath = `${qaRoot}/references/scenario-files.md`;
+      const content = readProjectFile(referencePath);
+      assertMatchesAll(
+        content,
+        [
+          /^- Build: \[build or revision to confirm\]$/mu,
+          /^- Browser: \[starting state\]$/mu,
+          /^- Account: \[account or role\]$/mu,
+          /^- Start: \[where to open\]$/mu,
+          /^- Data: \[what to use\]$/mu,
+          /^- Record: \[what to capture\]$/mu,
+          /Under `### Setup`, write one labelled bullet per item\. Use 15 words or fewer per bullet, including the label\. Leave out an item no row needs\./u,
+          /Each step gives the action, then the expected result/u,
+          /Two rows on one feature share one section, headed with both IDs/u,
+          /no key, and no questions or doubts, which go in the chat reply/u,
+        ],
+        referencePath,
+      );
+      assert.doesNotMatch(
+        content,
+        /The plan file takes no notes under a table/u,
         referencePath,
       );
     });

@@ -870,7 +870,7 @@ npx @blundergoat/goat-flow@1.20.0 install . --agent <id> --dry-run
 npx @blundergoat/goat-flow@1.20.0 install . --agent <id>
 ```
 
-These package commands apply after 1.20.0 is published. Before publication, use a reviewed local package or the contributor checkout command in the README.
+To upgrade every enrolled agent together, use [`goat-flow upgrade .`](#goat-flow-upgrade-path---format-textjson) with the selected package.
 For a project older than 1.16.0, use `npx @blundergoat/goat-flow@1.18.0 install . --agent <id>` first.
 
 Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
@@ -883,6 +883,8 @@ The preview shows each old file as `remove` (install deletes it), `preserve` (in
 Sync refreshes hooks from the running CLI's bundle; it does not upgrade that CLI.
 After upgrading, restart the agent and replace old Bash self-test lines in project instructions with the Node commands in the
 [guardrails guide](guardrails.md#verification). The Copilot Unix registration still requires the provider's Bash launch field.
+Since 1.17.0, `goat-flow stats --check` fails on each active footgun without an evidence anchor, so a project upgrading from an earlier release may fail it straight away.
+Give each one a backticked repository-relative path followed by `(search: ...)` text from that file, or resolve the entry.
 
 With several agents installed, run the pinned install once per agent, in any order. Each install moves its own agent off the retired Bash hooks; it also updates every installed agent's Git-mutation hook registration.
 While another agent's config still runs them, the hook files stay, the install still finishes, and its closing summary names each remaining config with its install command.
@@ -914,6 +916,23 @@ Adjacent staging keeps the final rename on the destination filesystem. If that r
 For a failed staged replacement, no content rollback is needed because the old destination remains visible. For a successful replacement that you later reject, inspect the listed path with `git diff -- <path>` and restore a tracked file with `git restore -- <path>`, or restore an untracked file from the backup taken before apply. Fix the reported path or filesystem problem before rerunning install.
 
 The installer does not create project-specific content such as the instruction file, architecture, code map, glossary, patterns, footguns, or lessons. Run `goat-flow setup . --agent <id>` afterward for the guided prompt that creates or refreshes those surfaces.
+
+### `goat-flow upgrade [path] [--format text|json]`
+
+Run `goat-flow upgrade .` in a terminal. Check the project, versions, enrolled agents, protections and proposed file replacements. Type **Y** to apply the review once for all agents. Press Enter to cancel. Save any local edits you need before replacing official files.
+
+An agent is enrolled when goat-flow finds its install record or managed hook registration. The command uses the running package. Choose that package separately.
+
+**When a coding agent runs the upgrade**, it reads the preview, briefly tells you what will change and asks once. After you say yes, it runs `goat-flow upgrade [path] --confirm-upgrade <review-id>` with the exact `reviewId` from that preview. On a refusal or no answer it stops. The CLI checks the project and files again. It relies on the agent to relay your decision honestly. Anyone who can run the command can also supply an answer.
+
+**On the dashboard**, open Hooks, choose **Review project upgrade** and inspect the same changes. **Apply reviewed upgrade** confirms the listed policy changes and official replacements together. An outdated review requires a fresh decision. **Sync official hooks** keeps its separate controls.
+
+- **Official files** include managed templates and skills. Approval replaces the listed copies, including local edits. Project-owned settings keep unrelated entries.
+- **Protections** that a retired Bash guard still enforces stay on for every enrolled agent. The review lists retired Claude rules. When retiring a broad credentials rule, the upgrade adds the exact Read and Edit rules for `credentials.json`. Rules restored after the migration stay in place.
+- **Retired files** are removed only after registrations move and their contents match the install record. Edited or unknown copies stay. The result reports retained files and distinguishes installation from provider verification.
+- **Recovery** starts with the retry command. Stop old writers before moving legacy state. The backup under `.goat-flow/state/install-before-upgrade/` covers install records only. Review the remaining work and confirm it again.
+
+For a read-only preview use `goat-flow upgrade . --format json`. Without an explicit confirmation, redirected input and output also leave the project alone. The `goat-flow.upgrade-preview.v1` result includes `attention`, `agents`, `changes`, `kept`, `localState`, `nextSteps`, `limits`, `confirmationQuestion` and `reviewId`. A `current` preview or successful apply exits 0. An unconfirmed `approval-needed` preview, cancellation, stale review or `blocked` project exits 1.
 
 ### `goat-flow status [path]`
 
@@ -972,7 +991,7 @@ Live delivery through the current native hooks remains unverified on Linux and m
 
 The dashboard Hooks page provides **Sync official hooks** for the same operation. Missing files and copies identical to the bundle can be installed or adopted safely without previous install history. A pristine file from a recorded earlier install can advance to the current bundle. Differing local files with missing history or proven local edits require a separate replacement review: save wanted edits, inspect the listed files and affected hooks, then explicitly confirm. Cancel sends no replacement request. A changed file, choice, project, or incoming bundle invalidates the review. CLI sync refuses those replacements and directs you to the Hooks page.
 
-GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If either the current or requested switch pair has one policy on and the other off, changing an existing installation’s ownership files requires review on the newer dashboard Hooks page. Review the selected project, both sets of choices, affected files and GitHub protection before accepting. Policy consent and replacement of local edits have separate checkboxes; Cancel changes nothing. CLI Sync, install and force options cannot provide policy consent. Once the ownership files match the bundle, ordinary Sync needs no repeated policy review.
+GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
 Sync and toggles check the complete destination set before applying changes and share cooperative write claims with public install. Newer installed hooks, unsafe destinations, invalid configuration or history, and another active writer remain refusals even with replacement approval. Disabled-only existing files stay intact; repairing a shared dependency can change the installation and proof state of another enabled hook, so the page refreshes every affected row.
 
@@ -983,7 +1002,7 @@ Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error
 
 A batch requires both policy groups to pass. Disabled or provider-unsupported optional groups are skipped. The batch exits `1` when an enabled, supported group has missing setup or failed proof. The batch keeps every group's original result in `goat-flow.hook-runtime-batch.v1`, even after one fails. Its `skippedGroups` array names each skipped group and reason. The `summary.skipped` total counts their scenarios separately from `unsupported` and `notConfigured`. Reports and `hook.verify` events carry hook and scenario ids, verdict metadata, evidence level, duration, and reason codes - never input payloads, command operands, findings, stdout, or stderr.
 
-Both policy hooks default on. On upgrade, an explicit new Git-hook choice wins; otherwise its initial choice inherits the previous effective dangerous-hook setting, including disabled state. The choices and registrations are independent after migration. Disabling a policy keeps shared runtime files; repairing them refreshes all affected Hooks rows and invalidates retained policy proof. Old single-hook proof and settings-layer Git denials cannot satisfy the new Git group's proof contract. Agents never commit or push, even when the Git hook is disabled.
+Both policy hooks default on. Project upgrade keeps any guard still running through a retired Bash registration. During ordinary installation, an explicit new Git-hook choice wins. Otherwise its initial choice inherits the previous effective dangerous-hook setting, including disabled state. The choices and registrations are independent after migration. Disabling a policy keeps shared runtime files; repairing them refreshes all affected Hooks rows and invalidates retained policy proof. Old single-hook proof and settings-layer Git denials cannot satisfy the new Git group's proof contract. Agents never commit or push, even when the Git hook is disabled.
 
 Hook self-tests remain the broad internal regression corpus. `hooks verify` proves fixed outcomes at this checkout's exact configured-command boundary. It does not launch the external coding agent, prove provider-side hook delivery or model visibility, promote a live-support state, or change the cost or semantics of `audit --harness`.
 

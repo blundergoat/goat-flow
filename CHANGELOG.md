@@ -4,6 +4,23 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+### Added
+
+- `goat-flow upgrade .` reviews all enrolled agents together. Type Y, answer your coding agent or apply from the dashboard. Save local edits before replacing official files. [Guide](docs/cli.md#goat-flow-upgrade-path---format-textjson)
+
+### Changed
+
+- `/goat-qa` keeps earlier manual test results: a re-test writes `SCENARIOS_TESTED_v2.md`, then `SCENARIOS_TESTED_v3.md`, instead of overwriting `SCENARIOS_TESTED.md`.
+- `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
+- `/goat-clarity` now replaces every em dash with a spaced hyphen in the comments, docstrings and documentation it may edit, including text it would otherwise leave alone, and keeps quotations and code unchanged.
+
+### Fixed
+
+- `install` keeps Claude deny rules you restored after migrating to 1.17.0 or later.
+- **Sync official hooks** recognizes unchanged hooks from older install records. It tells you when a retired hook with local edits will stop running and keeps the file on disk.
+- `install --dry-run` with `--force`, `--force-managed` or `--force-path` now reports conflicts that apply would replace as a warning, not `blocked`.
+- The dashboard Projects view no longer logs a console error for a project without saved aliases.
+
 ## v1.20.0 - 2026-12-10
 
 ### Added

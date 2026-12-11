@@ -240,8 +240,24 @@ describe("path-integrity script: docs cross-references", () => {
     }
   });
 
-  // Covers files goat-flow documents but never ships: writes docs refs to ISSUE.md, the two goat-qa scenario files and the commit guidance path.
-  // Example: a guide says /goat-qa writes `SCENARIOS_PLAN.md`; no checkout holds that file, so only the exemption lets the doc pass.
+  it("reports misspelled re-test filenames and version one as missing", () => {
+    const dir = makeTempProject();
+    try {
+      mkdirSync(join(dir, "docs"), { recursive: true });
+      writeFileSync(
+        join(dir, "docs", "guide.md"),
+        "See `SCENARIOS_TESTED_v2typo.md` and `SCENARIOS_TESTED_v1.md`.\n",
+      );
+      const result = runScript(dir);
+      assert.equal(result.passed, false);
+      assert.match(result.output, /SCENARIOS_TESTED_v2typo\.md/u);
+      assert.match(result.output, /SCENARIOS_TESTED_v1\.md/u);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The fixture writes a guide without creating QA results. The v10 reference catches checks limited to single-digit re-tests.
   it("allows docs refs to artifacts that live outside this repo by design", () => {
     const dir = makeTempProject();
     try {
@@ -251,6 +267,7 @@ describe("path-integrity script: docs cross-references", () => {
         [
           "Standard File-Write creates a one-screen `ISSUE.md` overview.",
           "QA writes `SCENARIOS_PLAN.md`, then `SCENARIOS_TESTED.md` for the approved rows.",
+          "A re-test writes `SCENARIOS_TESTED_v2.md`, then `SCENARIOS_TESTED_v3.md` and eventually `SCENARIOS_TESTED_v10.md`.",
           "Commit guidance may live at `docs/coding-standards/git-commit.md`.",
           "",
         ].join("\n"),
@@ -269,7 +286,7 @@ describe("path-integrity script: docs cross-references", () => {
 });
 
 describe("path-integrity script: registered hook files", () => {
-  // Each agent's hook config names Node hook files under .goat-flow/hooks/; a missing one leaves that agent unprotected.
+  // The fixture writes the registration and launcher but omits the guard. The diagnostic must identify only the missing file.
   it("fails when a hook config names a missing Node hook file", () => {
     const dir = makeTempProject();
     try {

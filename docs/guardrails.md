@@ -11,7 +11,7 @@ Guardrails are goat-flow's runtime command-safety hooks. Each agent registers `d
 | Policy store | `.goat-flow/hooks/deny-dangerous/` | Policy rule modules, Git and GitHub command classifiers, and the shared `corpus.json` |
 | Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the smoke or full corpus cases for the policy whose entrypoint received `--self-test` |
 
-GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If either the current or requested switch pair has one policy on and the other off, changing an existing installation’s ownership files requires review on the newer dashboard Hooks page. Review the selected project, both sets of choices, affected files and GitHub protection before accepting. Policy consent and replacement of local edits have separate checkboxes; Cancel changes nothing. CLI Sync, install and force options cannot provide policy consent. Once the ownership files match the bundle, ordinary Sync needs no repeated policy review.
+GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
 ## Agent Mapping
 
@@ -36,6 +36,10 @@ Enabled Claude Code deny hooks inspect literal native PowerShell commands with b
 To ask one policy whether it would block a command without running it, pass the command to `--check`, for example
 `node .goat-flow/hooks/deny-dangerous.mjs --check 'rm -rf /'`.
 
+To replay an agent's saved hook registrations, use `goat-flow hooks verify` rather than handing a saved `command` to `bash -c` from your own test.
+On Windows, a program that passes that command to Git Bash as a `-c` argument loses its nested quotes when Windows joins the arguments into one command line.
+The hook then fails with `SyntaxError: missing ) after argument list`, although Git Bash runs the same command correctly when it arrives intact.
+
 ### Replacing retired Bash hook commands
 
 Releases before 1.19.0 ran Bash hooks. Install removes their files once they are proven unedited, and lists each line in your
@@ -53,7 +57,7 @@ same calls in shell scripts, CI workflows and `package.json`. Neither changes yo
 | `.goat-flow/hooks/deny-dangerous/guard-runtime.sh` or `patterns-*.sh` | Nothing: these were internal parts of the Bash runtime, so remove the call |
 | A `.goat-flow/hooks/` glob ending in `.sh`, such as a `shellcheck` step | Nothing matches it now: target `.goat-flow/hooks/**/*.mjs` or remove it |
 
-Both policies default on. Explicit upgrade migration preserves a saved Git-hook choice or inherits the previous dangerous-hook choice once. Ordinary toggles and `hooks sync` preserve saved choices and keep a missing Git choice on. Shared-file repairs can stale both proof records. `hooks sync` repairs installation, and each policy's verification group supplies fresh proof. Agents still never commit or push, regardless of toggle state.
+Both policies default on. A reviewed project upgrade keeps a running legacy guard on across all enrolled agents. Ordinary install migration preserves a saved Git-hook choice or inherits the previous dangerous-hook choice once. Ordinary toggles and `hooks sync` preserve saved choices and keep a missing Git choice on. Shared-file repairs can stale both proof records. `hooks sync` repairs installation, and each policy's verification group supplies fresh proof. Agents still never commit or push, regardless of toggle state.
 
 ## Troubleshooting a blocked check
 
@@ -80,7 +84,9 @@ Cmd caret escapes in command and path words must reach the same policy as their 
 
 ## Recovering an older installation
 
-On the newer dashboard's Hooks page, select the affected project and use **Sync official hooks** before changing an incompatible policy installation.
+Use `goat-flow upgrade .` to review all enrolled agents together. Type Y in a terminal, answer your coding agent's short question or choose **Review project upgrade** on the dashboard Hooks page. The command checks the confirmed review again before writing. It trusts the coding agent to ask you first.
+
+For hook-only recovery on the newer dashboard's Hooks page, select the affected project and use **Sync official hooks** before changing an incompatible policy installation.
 Approve policy ownership and local-file replacement separately.
 Before approving a replacement, compare each local policy file with the official one; `goat-flow install <project-path> --agent <id> --dry-run` lists locally edited files as `both-changed`.
 Replacement discards local edits, including a protection the official policy does not have.

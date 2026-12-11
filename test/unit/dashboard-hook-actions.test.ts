@@ -1,7 +1,7 @@
 /**
  * Exercise the actual Hooks browser actions and navigation watchers with controlled HTTP responses.
  *
- * Use these checks when Sync, replacement review, or project navigation changes.
+ * Exercise project upgrade and standalone Sync separately because they send different confirmation fields.
  * Delayed replies must never alter a later visit, and cancellation must never submit a write.
  */
 import assert from "node:assert/strict";
@@ -39,6 +39,10 @@ interface HookPage {
   hooksError: string;
   hookSavingId: string | null;
   hooksReplacement: Record<string, unknown> | null;
+  upgradeReview: Record<string, unknown> | null;
+  upgradeResult: string;
+  /** Request the review, or submit its ID when the user confirms. */
+  projectUpgrade(apply?: boolean): Promise<void>;
   hooksChangedPaths: string[];
   /** Click the global Sync action through the actual dashboard method. */
   syncOfficialHooks(): Promise<void>;
@@ -206,6 +210,73 @@ function plain(observedState: unknown): unknown {
 }
 
 describe("dashboard hook actions", () => {
+  it("asks once for the selected project and discards a stale or refused upgrade", async () => {
+    const page = hookPageFixture();
+    const preview = {
+      projectPath: page.ctx.projectPath,
+      reviewId: "a".repeat(64),
+      verdict: "approval-needed",
+      changes: [],
+    };
+    const first = page.ctx.projectUpgrade();
+    respond(page.requests[0], preview);
+    await first;
+    assert.deepEqual(plain(page.ctx.upgradeReview), preview);
+    // Keep the first request pending while a second click tries to apply the same review.
+    const submit = page.ctx.projectUpgrade(true);
+    await page.ctx.projectUpgrade(true);
+    assert.equal(page.requests.length, 2);
+    assert.deepEqual(JSON.parse(String(page.requests[1]?.init?.body)), {
+      reviewId: preview.reviewId,
+    });
+    respond(page.requests[1], { error: "Review the upgrade again." }, 409);
+    await submit;
+    assert.equal(page.ctx.hooksError, "Review the upgrade again.");
+    assert.equal(page.ctx.upgradeReview, null);
+    const fresh = page.ctx.projectUpgrade();
+    respond(page.requests[2], preview);
+    await fresh;
+    const apply = page.ctx.projectUpgrade(true);
+    respond(page.requests[3], {
+      message: "Verified files for claude, codex.",
+      hooks: [HOOK],
+    });
+    await apply;
+    assert.match(page.ctx.upgradeResult, /claude, codex/u);
+    const pending = page.ctx.projectUpgrade();
+    page.navigate("activeView", "home");
+    respond(page.requests[4], preview);
+    await pending;
+    assert.equal(page.ctx.upgradeReview, null);
+  });
+  it("reviews switching a retained hook without listing it as an overwritten file", async () => {
+    const page = hookPageFixture();
+    const saving = page.ctx.syncOfficialHooks();
+    const paths = [".goat-flow/hooks/run-with-bash.mjs"];
+    respond(
+      page.requests[0],
+      { ...REVIEW, paths, retainedRuntimePaths: paths, conflicts: [] },
+      409,
+    );
+    await saving;
+    const review = page.ctx.hooksReplacement;
+    assert.ok(review);
+    // The local file survives. Consent covers switching the registration that still runs it.
+    assert.deepEqual(plain(review.retainedRuntimePaths), paths);
+    assert.deepEqual(plain(review.conflicts), []);
+    await page.ctx.confirmHookReplacement();
+    assert.equal(page.requests.length, 1);
+    review.hasAcceptedReplacement = true;
+    const retry = page.ctx.confirmHookReplacement();
+    assert.deepEqual(JSON.parse(String(page.requests[1]?.init?.body)), {
+      replace: true,
+      confirmationIdentity: REVIEW.confirmationIdentity,
+    });
+    respond(page.requests[1], { hooks: [HOOK] });
+    await retry;
+    assert.equal(page.ctx.hooksReplacement, null);
+  });
+
   it("locks duplicate actions and focuses Cancel without granting replacement permission", async () => {
     const page = hookPageFixture();
     const saving = page.ctx.syncOfficialHooks();

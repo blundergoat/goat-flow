@@ -121,7 +121,8 @@
   ],
   "dependencies": {
     "js-yaml": "^4.1.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "yaml": "^2.9.1"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"

@@ -576,7 +576,17 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         playbookPath,
       );
       // Edits that only ban the dash reroute it to a semicolon; the guard must name the replacement instead.
-      assert.match(guards, /never a semicolon/u, playbookPath);
+      assert.match(
+        guards,
+        /replace an em dash with a spaced hyphen \(` - `\), never a semicolon/u,
+        playbookPath,
+      );
+      // A clarity pass fixes every em dash it may edit, while other edits stay limited to the sentences they change.
+      assert.match(
+        guards,
+        /A clarity pass replaces the rest in prose it may edit; other edits fix only sentences they change/u,
+        playbookPath,
+      );
       assert.doesNotMatch(
         readProjectFile(playbookPath),
         /\u2014/u,

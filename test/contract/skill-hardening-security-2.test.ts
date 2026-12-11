@@ -614,7 +614,7 @@ describe("skill hardening contracts: security (2/2)", () => {
       const reconciledInventoryKinds =
         intake
           .match(
-            /Reconcile every finite assessment-driving inventory—([^—]+)—against observed scope/iu,
+            /Reconcile every finite assessment-driving inventory - (.+?) - against observed scope/iu,
           )?.[1]
           ?.split("|")
           .map((kind) => kind.trim())
