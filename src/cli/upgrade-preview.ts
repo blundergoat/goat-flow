@@ -3,6 +3,7 @@
  * Show the current hook registrations alongside the protection choices the upgrade would keep.
  * Merge shared destinations so the owner reviews each file once before any records move or files change.
  */
+import { DECISIONS_README_PATH } from "./decisions-readme-transfer.js";
 import { loadConfig } from "./config/reader.js";
 import { formatIndex } from "./learning-loop-index/format-index.js";
 import {
@@ -68,6 +69,7 @@ type UpgradeAttentionKind =
   | "guard-loss"
   | "deny-rule"
   | "policy-review"
+  | "unverified-replacement"
   | "edited-official-file"
   | "edited-retired-hook";
 
@@ -368,6 +370,15 @@ function readProject(projectPath: string): ProjectReadings {
   };
 }
 
+/** ADR-060 reserves an unknown inherited decisions guide for explicit adoption by path. */
+function needsNamedAdoption(row: MergedRow): boolean {
+  return (
+    row.path === DECISIONS_README_PATH &&
+    row.state === "local-preserved" &&
+    row.file.oldExpectedSha256 === null
+  );
+}
+
 /**
  * Explain which local edits the upgrade replaces and which retired hooks it keeps on disk.
  *
@@ -375,6 +386,7 @@ function readProject(projectPath: string): ProjectReadings {
  * @returns the row as the reviewed upgrade will act on it
  */
 function asReviewedUpgrade(row: MergedRow): MergedRow {
+  if (needsNamedAdoption(row)) return row;
   if (
     row.file.authority !== "granted-managed" &&
     row.state !== "local-preserved"
@@ -729,11 +741,31 @@ function rowAttention(row: MergedRow): UpgradeAttention[] {
         message: `${row.path} cannot be written safely (${row.state}): ${row.reason} Repair it before upgrading.`,
       },
     ];
-  // Only conflicts with local bytes need the owner's attention; clean refreshes stay in the change list.
+  // A full upgrade needs a verified receipt. Ordinary install can keep this guide without one.
+  if (needsNamedAdoption(row))
+    return [
+      blocker(
+        `${row.path} is an inherited guide. Use install to keep it. To adopt the package copy, save your edits first, then run install with --force-path ${row.path} and review the upgrade again.`,
+        row.path,
+      ),
+    ];
+  // The decisions guide transfer recognises exact released templates before marking them adopted.
+  if (
+    row.state === "adopted" &&
+    row.action === "replace" &&
+    row.path !== DECISIONS_README_PATH
+  )
+    return [
+      {
+        kind: "unverified-replacement",
+        agents: row.agents,
+        path: row.path,
+        message: `${row.path} differs from the release copy. No verified baseline exists to identify local edits. Save any changes you need before replacing it.`,
+      },
+    ];
   if (
     !isBlockingManagedFile(row.file) &&
-    row.state !== "unmanaged" &&
-    row.state !== "local-preserved"
+    !["unmanaged", "local-preserved"].includes(row.state)
   )
     return [];
   const isRetiredHook = RETIRED_RUNTIME_PATHS.includes(row.path);

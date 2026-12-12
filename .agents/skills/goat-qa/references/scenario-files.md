@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # goat-qa Scenario Files
 
@@ -9,7 +9,7 @@ Read this reference when the request asks for manual test scenarios to approve, 
 
 ## Rules for Both Files
 
-- **Location:** when the request names a plan, that plan's folder; otherwise `.goat-flow/scratchpad/<issue-or-branch>-<short-name>/`. Update an existing `SCENARIOS_PLAN.md` in place. Never overwrite a results file: the first test run writes `SCENARIOS_TESTED.md`, and each later run writes the next free name, `SCENARIOS_TESTED_v2.md`, then `SCENARIOS_TESTED_v3.md`.
+- **Location:** when the request names a plan, that plan's folder; otherwise `.goat-flow/scratchpad/<issue-or-branch>-<short-name>/`. Update an existing `SCENARIOS_PLAN.md` in place. Never overwrite a results file: the first test run writes `SCENARIOS_TESTED.md`, and each later run writes the next free name, `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`. The suffix records the testing round. Create each result exclusively. If that name is taken, advance to the next round.
 - **Kind:** gitignored working files, not narrative records, so the redactor does not apply. Follow `references/manual-testing.md` → Sensitive Data.
 - **Wording:** read `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` before writing either file. Run no other skill. The playbook governs the text that fills a template; the template's own words stay as written: its headings, lead line, `Approved` line and column names.
 - **Cells:** Every table cell holds 15 words or fewer. What a row needs or changes goes in its `Setup` cell, how it will run goes in the plan file's setup note and steps, and other detail goes in the chat reply.
@@ -101,12 +101,16 @@ When the Standard Scope-Size Gate applies, rank the slice and continue: the appr
 
 ## `SCENARIOS_TESTED.md`
 
-Order: result line, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
+Copy the exact `Approved:` line used for this round from the plan. Keep that record even when a later round changes the plan.
+
+Order: result line, approval, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
 
 ```markdown
 # Manual test results: [change title or issue]
 
 [N] of [N] approved scenarios tested on [branch or build], YYYY-MM-DD: [n] passed, [n] failed, [n] blocked, [n] not run, [n] partial.
+
+Approved: [exact approval for this round]
 
 ## Failures and findings
 

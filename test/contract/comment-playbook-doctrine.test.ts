@@ -302,6 +302,7 @@ describe("comment playbook verification doctrine", () => {
         "REMOTE",
         "VERBOSE",
         "MISSING-CONSEQUENCE",
+        "PUNCTUATION",
       ]) {
         assert.match(
           content,

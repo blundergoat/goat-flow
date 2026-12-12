@@ -13,8 +13,12 @@ If `.goat-flow/config.yaml` exists and its version matches the current goat-flow
 
 A current config does not prove required credential denies are present. If `deny-covers-secrets` fails, run `goat-flow setup . --agent {agent}`: it names missing required Claude home Read rules and includes reviewed settings reconciliation without requiring an upgrade. Show the proposed settings diff and obtain approval before adding missing denies; preserve allow/ask and unrelated settings.
 
-If the version is older, there is no maintained in-place upgrade guide. Refresh the current agent files, then continue through the current numbered setup flow:
-- **Always run the installer first** - on any version mismatch, before touching anything else:
+For a project older than 1.16.0, first run `npx @blundergoat/goat-flow@1.18.0 install . --agent {agent}` before moving to the current release.
+
+If the user requests a project-wide upgrade, preview `goat-flow upgrade . --format json` with the selected package. This covers all enrolled agents. Summarize the changes, name local edits and files without a verified baseline that will be replaced, and explain protection changes. Follow the preview's next steps. Stop on blockers, refusal or silence. Only an explicit yes authorizes that exact review.
+
+For setup or repair of one agent, keep the scope to that agent. On a version mismatch, refresh its files and continue through the numbered setup flow:
+- **Run the installer first** for this agent:
   ```bash
   npx @blundergoat/goat-flow@latest install . --agent {agent}
   ```

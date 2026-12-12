@@ -1,7 +1,7 @@
 ---
 name: goat-plan
 description: "Use when creating, updating, reconciling, or resuming milestone plans."
-goat-flow-skill-version: "1.20.0"
+goat-flow-skill-version: "1.21.0"
 ---
 # /goat-plan
 

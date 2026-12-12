@@ -831,6 +831,46 @@ describe("upgrade approval", () => {
 });
 
 describe("goat-flow upgrade preview", () => {
+  it("calls out replacements without a baseline on a registration-only project", () => {
+    const project = makeTempProject();
+    const guide = ".goat-flow/learning-loop/lessons/README.md";
+    write(project, ".goat-flow/config.yaml", 'version: "1.17.0"\n');
+    write(
+      project,
+      ".codex/hooks.json",
+      readFileSync(join(incidentProject(), ".codex/hooks.json")),
+    );
+    write(
+      project,
+      guide,
+      releasedV116("workflow/setup/reference/lessons-readme.md"),
+    );
+    const before = snapshot(project);
+    const { preview } = upgradeJson(project);
+    assert.equal(preview.verdict, "approval-needed");
+    assert.deepEqual(
+      preview.agents.map((entry) => entry.agent),
+      ["codex"],
+    );
+    assert.equal(
+      preview.changes.find((file) => file.path === guide)?.action,
+      "replace",
+    );
+    const warning = preview.attention.find((item) => item.path === guide);
+    assert.equal(warning?.kind, "unverified-replacement");
+    assert.ok(warning.message.includes(guide));
+    assert.match(
+      preview.confirmationQuestion ?? "",
+      /replaces 1 file without a verified baseline/u,
+    );
+    assert.ok(
+      preview.nextSteps.some((step) =>
+        step.includes("name the affected paths"),
+      ),
+    );
+    assert.deepEqual(snapshot(project), before);
+  });
+
   it("reads Antigravity's top-level hook definitions and skips disabled commands", () => {
     const project = makeTempProject();
     const install = runCliInstaller(project, "--agent", "antigravity");

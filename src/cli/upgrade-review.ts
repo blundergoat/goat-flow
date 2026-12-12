@@ -36,6 +36,9 @@ function buildConfirmationQuestion(preview: UpgradePreview): string {
   const edits = preview.attention.filter(
     (item) => item.kind === "edited-official-file",
   );
+  const unverified = preview.attention.filter(
+    (item) => item.kind === "unverified-replacement",
+  ).length;
   const protections = preview.attention.some((item) =>
     ["policy-review", "guard-loss", "deny-rule"].includes(item.kind),
   );
@@ -46,6 +49,9 @@ function buildConfirmationQuestion(preview: UpgradePreview): string {
       : "",
     edits.length
       ? `replaces ${edits.length} locally edited official file${edits.length === 1 ? "" : "s"}`
+      : "",
+    unverified
+      ? `replaces ${unverified} file${unverified === 1 ? "" : "s"} without a verified baseline`
       : "",
   ].filter(Boolean);
   const summary = warnings.length
@@ -126,7 +132,7 @@ export function reviewUpgrade(options: ParsedCLI) {
   preview.confirmationQuestion = buildConfirmationQuestion(preview);
   preview.nextSteps = [
     "In a terminal, review the changes and type Y to apply. Any other answer cancels.",
-    `Coding agent: ask the user once: ${preview.confirmationQuestion} Wait for an explicit yes, then rerun upgrade for this project with --confirm-upgrade ${preview.reviewId}. If the review changes, ask again.`,
+    `Coding agent: summarize the changes, explain protection changes and name the affected paths for local edits and replacements without a verified baseline. Ask the user once: ${preview.confirmationQuestion} Wait for an explicit yes, then rerun upgrade for this project with --confirm-upgrade ${preview.reviewId}. If the review changes, ask again.`,
     "You can also review and apply the project upgrade on the dashboard Hooks page.",
   ];
   return { ...plan, paths, contentId };

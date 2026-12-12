@@ -163,7 +163,7 @@ done
 # A reference is looked up in this order:
 #   - the doc's own directory
 #   - the repo root
-#   - by file name anywhere under the repo except gitignored local state, which finds `skill-preamble.md` under `.goat-flow/skill-docs/`
+#   - for bare names only, by file name elsewhere in the project, excluding local state
 #
 # Local state is left out so a developer's local-only copy of a renamed file cannot hide drift that a clean CI checkout would report.
 docs_dir="${root}/docs"
@@ -184,7 +184,7 @@ if [[ -d "$docs_dir" ]]; then
             # - Consumer projects may still use the older commit guide path accepted by ADR-051.
             #
             # The first QA run has no suffix. Only whole numbers from 2 onward name re-tests, so a typo still triggers a missing-file report.
-            [[ "$ref" =~ ^SCENARIOS_TESTED_v([2-9]|[1-9][0-9]+)\.md$ ]] && continue
+            [[ "$ref" =~ ^SCENARIOS_TESTED_r([2-9]|[1-9][0-9]+)\.md$ ]] && continue
             case "$ref" in
                 ISSUE.md | SCENARIOS_PLAN.md | SCENARIOS_TESTED.md | docs/coding-standards/git-commit.md) continue ;;
             esac
@@ -193,12 +193,15 @@ if [[ -d "$docs_dir" ]]; then
             if [[ -e "${root}/${ref}" ]]; then continue; fi
             # A guide may mention a filename without its directory. Look for that name elsewhere in the project.
             # Skip dependencies, build output and local work folders. Stale copies there can hide a broken reference until CI.
-            base=$(basename "$ref")
+            if [[ "$ref" == */* ]]; then
+                err "${docfile#"${root}/"}: references missing file \`${ref}\`"
+                continue
+            fi
             if find "$root" \
                 \( -path '*/node_modules' -o -path '*/.git' -o -path '*/dist' \
                 -o -path '*/.claude/worktrees' -o -path '*/.goat-flow/plans' \
                 -o -path '*/.goat-flow/scratchpad' -o -path '*/.goat-flow/logs' \) -prune -o \
-                -type f -name "$base" -print 2>/dev/null | grep -q .; then
+                -type f -name "$ref" -print 2>/dev/null | grep -q .; then
                 continue
             fi
             err "${docfile#"${root}/"}: references missing file \`${ref}\`"
@@ -213,11 +216,11 @@ if [[ -d "$docs_dir" ]]; then
 fi
 
 # ── 9. No maintainer-local absolute paths in publishable files ─────
-# Anything under src/ or docs/, and package.json, ships to npm, so a `/home/<user>/...` string there leaks the
+# Source, documentation, setup guides, skills and package.json ship to npm. A `/home/<user>/...` string there leaks the
 # maintainer's private directory layout to every consumer.
 #
 # Comments count too: a provenance note must cite projects, not local filesystem locations.
-for leak_target in src docs package.json; do
+for leak_target in src docs workflow/setup workflow/skills package.json; do
     leak_target_path="${root}/${leak_target}"
     # Skip surfaces that don't exist in this project (consumers may lack src/).
     [[ -e "$leak_target_path" ]] || continue

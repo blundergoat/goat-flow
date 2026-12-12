@@ -1,6 +1,6 @@
 ---
 category: browser-evidence
-last_reviewed: 2026-09-12
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Proving browser-visible behaviour - live runner runs rather than timer units, serving local HTML over localhost, version-matched wrapper smokes, and reusing a route's real inputs instead of its composer. Dashboard-specific test mechanics are [dashboard-testing.md](dashboard-testing.md); process readiness and timeout bounds under a test are [verification-testing.md](verification-testing.md).

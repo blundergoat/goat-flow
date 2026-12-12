@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Code Comments
 
@@ -82,7 +82,8 @@ instead. Preserve em dashes only in exact quoted or code material. A clarity pas
 comment it may edit; other edits do not rewrite untouched legacy comments solely for punctuation.
 
 A rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
-`HISTORY`, `REMOTE`, `VERBOSE`, or `MISSING-CONSEQUENCE`.
+`HISTORY`, `REMOTE`, `VERBOSE`, `MISSING-CONSEQUENCE`, or `PUNCTUATION`.
+Use `PUNCTUATION` as the primary code when replacing an em dash is the only change.
 Record one primary code and optional secondary codes in the ledger or report, never in source comments. Secondary codes describe
 overlapping defects; they do not inflate totals.
 

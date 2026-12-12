@@ -240,24 +240,45 @@ describe("path-integrity script: docs cross-references", () => {
     }
   });
 
-  it("reports misspelled re-test filenames and version one as missing", () => {
+  it("resolves bare names but rejects a wrong directory containing the same basename", () => {
     const dir = makeTempProject();
     try {
-      mkdirSync(join(dir, "docs"), { recursive: true });
-      writeFileSync(
-        join(dir, "docs", "guide.md"),
-        "See `SCENARIOS_TESTED_v2typo.md` and `SCENARIOS_TESTED_v1.md`.\n",
-      );
+      mkdirSync(join(dir, "docs"));
+      mkdirSync(join(dir, "guides"));
+      writeFileSync(join(dir, "guides", "guide.md"), "# Guide\n");
+      const doc = join(dir, "docs", "index.md");
+      writeFileSync(doc, "See `guide.md` and `guides/guide.md`.\n");
+      assert.equal(runScript(dir).passed, true);
+      writeFileSync(doc, "See `missing/guide.md`.\n");
       const result = runScript(dir);
       assert.equal(result.passed, false);
-      assert.match(result.output, /SCENARIOS_TESTED_v2typo\.md/u);
-      assert.match(result.output, /SCENARIOS_TESTED_v1\.md/u);
+      assert.match(
+        result.output,
+        /references missing file `missing\/guide\.md`/u,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  // The fixture writes a guide without creating QA results. The v10 reference catches checks limited to single-digit re-tests.
+  it("reports misspelled re-test filenames and round one as missing", () => {
+    const dir = makeTempProject();
+    try {
+      mkdirSync(join(dir, "docs"), { recursive: true });
+      writeFileSync(
+        join(dir, "docs", "guide.md"),
+        "See `SCENARIOS_TESTED_r2typo.md` and `SCENARIOS_TESTED_r1.md`.\n",
+      );
+      const result = runScript(dir);
+      assert.equal(result.passed, false);
+      assert.match(result.output, /SCENARIOS_TESTED_r2typo\.md/u);
+      assert.match(result.output, /SCENARIOS_TESTED_r1\.md/u);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The fixture writes a guide without creating QA results. The r10 reference catches checks limited to single-digit re-tests.
   it("allows docs refs to artifacts that live outside this repo by design", () => {
     const dir = makeTempProject();
     try {
@@ -267,7 +288,7 @@ describe("path-integrity script: docs cross-references", () => {
         [
           "Standard File-Write creates a one-screen `ISSUE.md` overview.",
           "QA writes `SCENARIOS_PLAN.md`, then `SCENARIOS_TESTED.md` for the approved rows.",
-          "A re-test writes `SCENARIOS_TESTED_v2.md`, then `SCENARIOS_TESTED_v3.md` and eventually `SCENARIOS_TESTED_v10.md`.",
+          "A re-test writes `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md` and eventually `SCENARIOS_TESTED_r10.md`.",
           "Commit guidance may live at `docs/coding-standards/git-commit.md`.",
           "",
         ].join("\n"),

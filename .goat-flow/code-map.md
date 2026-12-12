@@ -36,6 +36,10 @@ src/cli/                         = Node CLI, audit engine, dashboard server, pro
 ├── managed-setup-authority.ts   = per-path replace authority from --force-path/--force-managed/--force-user-owned
 ├── managed-setup-admission.ts   = pre-write admission gate; names the narrowest authority that clears each conflict
 ├── install-command.ts           = claimed install flow: preview, Node apply, verification and receipt publication
+├── upgrade-command.ts           = terminal confirmation, text and JSON output
+├── upgrade-preview.ts           = enrolled agents, proposed changes and replacement warnings
+├── upgrade-review.ts            = review identity, confirmation question and change checks
+├── upgrade-apply.ts             = application of the confirmed review and verification of install receipts
 ├── installer/                   = native installer with per-path authority and recoverable writes
 │   ├── apply.ts                 = manifest copies, registration convergence and public writer orchestration
 │   ├── atomic-files.ts          = checked adjacent staging, atomic replacement and create-only publication
@@ -364,6 +368,8 @@ scripts/                         = development, release, test, and maintenance s
 ```
 
 ## test/ -- Hook migration fixtures and controls
+
+Contract tests can pin guidance verbatim. For example, `test/contract/skill-hardening-plan-2.test.ts` (search: `Current objective parsing accepts a bold field`) pins milestone accounting guidance.
 
 ```text
 test/

@@ -1,7 +1,7 @@
 ---
 name: goat-qa
 description: "Use when evaluating test coverage gaps, planning test strategy, assessing testing risk for code changes, checking a change against the project's existing tests, or verifying that an applied fix works."
-goat-flow-skill-version: "1.20.0"
+goat-flow-skill-version: "1.21.0"
 ---
 # /goat-qa
 
@@ -94,7 +94,7 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 Retain the selected PR number, URL, target branch and head SHA at intake. Record the checkout branch, commit and working-tree state before the first project check, or at intake for assessment only. Metadata reads do not count as checks.
 
-**No existing tests:** mark coverage `NONE`: "No automated tests; verification falls to human and AI reviewers."
+**No automated tests:** check manual plans before assigning `NONE`. Report planned coverage separately from executed checks.
 
 **CHECKPOINT:** Regression Guard: "Mapping [N] invariants against [prior fix evidence / unavailable evidence]." Standard: "Analysing [N] changed files against [existing test plan / no test plan]." Audit: "Auditing [scope] against [existing tests / no tests]." Proceed unless scope, audience, or test plan is ambiguous.
 

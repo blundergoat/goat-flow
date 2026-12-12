@@ -74,7 +74,7 @@ Sample harness output:
 ```
 GOAT Flow Setup:          PASS
   Skills:                 8/8 installed
-  Config:                 valid, version 1.20.0
+  Config:                 valid, version 1.21.0
   InstructionFile:        118 lines
 
 Agent Setup:              PASS

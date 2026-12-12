@@ -4,13 +4,15 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+## v1.21.0 - 2026-12-12
+
 ### Added
 
-- `goat-flow upgrade .` reviews all enrolled agents together. Type Y, answer your coding agent or apply from the dashboard. Save local edits before replacing official files. [Guide](docs/cli.md#goat-flow-upgrade-path---format-textjson)
+- `goat-flow upgrade .` reviews all enrolled agents together. Type Y, answer your coding agent or apply from the dashboard. The review warns about local edits and replacements without an install baseline. Inherited decisions guides with unknown content require separate adoption. [Guide](docs/cli.md#goat-flow-upgrade-path---format-textjson)
 
 ### Changed
 
-- `/goat-qa` keeps earlier manual test results: a re-test writes `SCENARIOS_TESTED_v2.md`, then `SCENARIOS_TESTED_v3.md`, instead of overwriting `SCENARIOS_TESTED.md`.
+- `/goat-qa` keeps earlier manual test results: a re-test writes `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`, instead of overwriting `SCENARIOS_TESTED.md`. Each round records its approved scenarios.
 - `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
 - `/goat-clarity` now replaces every em dash with a spaced hyphen in the comments, docstrings and documentation it may edit, including text it would otherwise leave alone, and keeps quotations and code unchanged.
 
