@@ -780,8 +780,12 @@ function dashboardHookSetupActionsFragment(
           this.hooksError =
             "Could not confirm the upgrade result. Refresh and review the project again.";
       } finally {
-        if (dashboardHookVisitIsCurrent(this, project, visit))
+        if (dashboardHookVisitIsCurrent(this, project, visit)) {
           this.hookSavingId = null;
+          // An earlier agent may already have upgraded. Keep the error visible and block further actions while the rows reload.
+          if (apply && this.hooksError)
+            await dashboardLoadHookStates(this, true);
+        }
       }
     },
 

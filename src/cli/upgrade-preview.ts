@@ -38,6 +38,7 @@ import type { ManagedSetupAuthority } from "./managed-setup-authority.js";
 import {
   blocksManagedSetup,
   isBlockingManagedFile,
+  selectedManagedReceiptProblems,
   type ManagedSetupAction,
   type ManagedSetupPreview,
   type ManagedSetupPreviewFile,
@@ -71,6 +72,7 @@ type UpgradeAttentionKind =
   | "policy-review"
   | "unverified-replacement"
   | "edited-official-file"
+  | "missing-official-file"
   | "edited-retired-hook";
 
 /** One item the owner reads before the change list; `agents` is empty for a project-wide item. */
@@ -398,6 +400,12 @@ function asReviewedUpgrade(row: MergedRow): MergedRow {
       action: "preserve",
       reason:
         "Kept: it differs from goat-flow's copy. Its registrations move to the Node hooks, so it stops running.",
+    };
+  if (row.state === "missing")
+    return {
+      ...row,
+      action: "create",
+      reason: "Restores the missing file from the release copy on approval.",
     };
   return {
     ...row,
@@ -731,6 +739,17 @@ function unreadableHookConfigs(
  * @returns zero or one attention item
  */
 function rowAttention(row: MergedRow): UpgradeAttention[] {
+  // The project upgrade claims even preserved paths before writing. A retired hook can be safe to leave alone but impossible to claim.
+  if (
+    row.file.currentStatus === "non-regular" ||
+    row.file.currentStatus === "unreadable"
+  )
+    return [
+      blocker(
+        `${row.path} is ${row.file.currentStatus}. The upgrade cannot verify this path. Repair it before upgrading.`,
+        row.path,
+      ),
+    ];
   // A destination no authority can admit, such as a link or unreadable path, must be repaired first.
   if (blocksManagedSetup(row.file))
     return [
@@ -748,6 +767,20 @@ function rowAttention(row: MergedRow): UpgradeAttention[] {
         `${row.path} is an inherited guide. Use install to keep it. To adopt the package copy, save your edits first, then run install with --force-path ${row.path} and review the upgrade again.`,
         row.path,
       ),
+    ];
+  return localFileAttention(row);
+}
+
+/** Explain whether approval restores a missing file, replaces local edits or leaves a retired hook on disk. */
+function localFileAttention(row: MergedRow): UpgradeAttention[] {
+  if (row.state === "missing")
+    return [
+      {
+        kind: "missing-official-file",
+        agents: row.agents,
+        path: row.path,
+        message: `${row.path} is missing. The upgrade restores the release copy even if you deleted it deliberately.`,
+      },
     ];
   // The decisions guide transfer recognises exact released templates before marking them adopted.
   if (
@@ -1010,43 +1043,64 @@ function describeReviewedGuards(rows: MergedRow[], enable: string[]): void {
 /** A retry still needs to publish any missing or outdated agent receipt. */
 function needsInstallReceipt(
   history: ReturnType<typeof readManagedInstallStateFacade>,
-  agents: AgentId[],
+  previews: readonly ManagedSetupPreview[],
 ): boolean {
-  return agents.some(
-    (agent) =>
+  const { state } = history;
+  if (!state) return previews.length > 0;
+  return previews.some(({ agent, files }) => {
+    const receipt = state.receipts.find((entry) => entry.agent === agent);
+    return (
+      receipt?.goatFlowVersion !== getPackageVersion() ||
       history.staleReceiptAgents.includes(agent) ||
-      !history.state?.receipts.some(
-        (receipt) =>
-          receipt.agent === agent &&
-          receipt.goatFlowVersion === getPackageVersion(),
-      ),
-  );
+      selectedManagedReceiptProblems(state, files, agent).length > 0
+    );
+  });
 }
 
-/** Report a missing project config or an unsafe switch edit before any agent receives new files. */
-function checkUpgradeConfig(
-  projectPath: string,
-  readings: ProjectReadings,
-  enable: string[],
-): void {
-  if (!readings.enrolled.size) return;
+/** Compare running guards with the switches install will save, including choices inherited during migration. */
+function prepareUpgradeHooks(projectPath: string, readings: ProjectReadings) {
   const configPath = ".goat-flow/config.yaml";
   const config = readRegularText(projectPath, configPath);
-  if (config === null)
+  if (config === null && readings.enrolled.size)
     readings.blockers.push(
       blocker(
         "Restore .goat-flow/config.yaml with its saved version before upgrading.",
         configPath,
       ),
     );
-  else
+  /** Tie each failed switch migration to the file the owner can repair. */
+  const explain = (reason: string) =>
+    blocker(`Cannot update hook choices safely. ${reason}`, configPath);
+  // The Git switch can inherit Off even when the policy files already match and there is no separate policy review.
+  const migrated =
+    config &&
+    readOrBlock(
+      readings.blockers,
+      () => reviewedHookConfig(config, []),
+      null,
+      explain,
+    );
+  const choices = readConfiguredHookChoices(migrated ?? "");
+  const hookStates = readings.hookStates.map((hook) => ({
+    ...hook,
+    enabled: choices[hook.id]?.enabled ?? hook.enabled,
+  }));
+  const guardsToPreserve = guardsToKeepEnabled(projectPath, {
+    ...readings,
+    hookStates,
+  });
+  const enable = [...new Set(guardsToPreserve.map(({ hookId }) => hookId))];
+  if (config && migrated && enable.length)
     readOrBlock(
       readings.blockers,
       () => reviewedHookConfig(config, enable),
       null,
-      (reason) =>
-        blocker(`Cannot update hook choices safely. ${reason}`, configPath),
+      explain,
     );
+  const reviewedHooks = hookStates.map((hook) =>
+    enable.includes(hook.id) ? { ...hook, enabled: true } : hook,
+  );
+  return { guardsToPreserve, enable, reviewedHooks };
 }
 
 /**
@@ -1060,12 +1114,10 @@ export function buildUpgradePreview(options: ParsedCLI) {
   const projectPath = options.projectPath;
   const readings = readProject(projectPath);
   const agents = [...readings.enrolled.keys()];
-  const guardsToPreserve = guardsToKeepEnabled(projectPath, readings);
-  const enable = [...new Set(guardsToPreserve.map(({ hookId }) => hookId))];
-  checkUpgradeConfig(projectPath, readings, enable);
   // Report saved choices separately from the choices that will determine provider registrations.
-  const reviewedHooks = readings.hookStates.map((hook) =>
-    enable.includes(hook.id) ? { ...hook, enabled: true } : hook,
+  const { guardsToPreserve, enable, reviewedHooks } = prepareUpgradeHooks(
+    projectPath,
+    readings,
   );
   const previews = agents.map((agent) =>
     buildInstallPreview(
@@ -1093,7 +1145,11 @@ export function buildUpgradePreview(options: ParsedCLI) {
       ...policy,
       requested: {
         ...policy.requested,
-        ...Object.fromEntries(enable.map((id) => [id, true])),
+        ...Object.fromEntries(
+          enable
+            .filter((id) => Object.hasOwn(policy.requested, id))
+            .map((id) => [id, true]),
+        ),
       },
     };
   }
@@ -1108,7 +1164,7 @@ export function buildUpgradePreview(options: ParsedCLI) {
     ? legacyStateMoves(projectPath)
     : [];
   const history = readManagedInstallStateFacade(projectPath);
-  const needsReceipt = needsInstallReceipt(history, agents);
+  const needsReceipt = needsInstallReceipt(history, previews);
   const verdict = decideVerdict(attention, stateMoves, previews, needsReceipt);
   // A current project runs no install, so install's routine index regeneration is not an upgrade change.
   if (verdict === "approval-needed") classifyGeneratedFiles(projectPath, rows);

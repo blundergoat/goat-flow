@@ -328,10 +328,10 @@ describe("effective hook state", () => {
       claudeProviderEvidence?.effectiveSupportGate,
       "provider-capture-earlier-build",
     );
-    // A local scenario still needs to run after live delivery is captured.
+    // The Windows and WSL Gruff captures both predate the edit queue change.
     assert.equal(
       antigravityProviderEvidence?.effectiveSupportGate,
-      "scenario-unverified",
+      "provider-capture-earlier-build",
     );
   });
 

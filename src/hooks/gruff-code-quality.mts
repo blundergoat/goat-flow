@@ -432,21 +432,45 @@ async function evaluate(): Promise<void> {
   let missedEdits = 0;
   try {
     request = parseEditRequest(readFileSync(0));
-    if (deferAntigravityEdits) {
-      if (request.payload.hookEventName === "PreInvocation")
-        process.env.GOAT_FLOW_HOOK_PROVIDER_MODE = "pre-invocation";
-      const edit = antigravityEdit(entryRoot(), request);
-      if (!edit) {
-        await emit(result(0, "pass", "completed-clean"));
-        return;
-      }
-      request = edit;
-      missedEdits = edit.missedEdits;
-    }
   } catch {
     // For example, a manual replay with truncated JSON cannot identify which edit to check.
     return emitInvalid();
   }
+  if (deferAntigravityEdits) {
+    const isInvocation = request.payload.hookEventName === "PreInvocation";
+    if (isInvocation)
+      process.env.GOAT_FLOW_HOOK_PROVIDER_MODE = "pre-invocation";
+    // PostToolUse queues successful edits. PreInvocation collects this conversation's paths for one scan.
+    // A null result means no scan is due, including when an edit was just queued.
+    let scanRequest;
+    try {
+      scanRequest = antigravityEdit(entryRoot(), request);
+    } catch {
+      // A read-only state directory can prevent queuing. PostToolUse cannot deliver model feedback, so report the lost edit on stderr.
+      const message = isInvocation
+        ? "Gruff could not access the edit queue. Run the project checks to cover pending edits."
+        : "Gruff could not queue this edit. Run the project checks to cover it.";
+      if (!isInvocation) process.stderr.write(message + "\n");
+      const value = result(60, "incomplete", "coverage-incomplete", {
+        code: "incomplete-edit-queue",
+        message,
+        target: "project",
+      });
+      return emit(value, 0, 0, value.findings, true);
+    }
+    if (scanRequest === "invalid-event") return emitInvalid();
+    if (!scanRequest) return emit(result(0, "pass", "completed-clean"));
+    request = scanRequest;
+    missedEdits = scanRequest.missedEdits;
+  }
+  return inspectEdit(request, missedEdits);
+}
+
+/** Check the files identified by one tool event or by a batch of queued Antigravity edits. */
+async function inspectEdit(
+  request: EditRequest,
+  missedEdits: number,
+): Promise<void> {
   // An event without a tool name cannot tell Gruff whether the agent made an edit.
   if (!request.tool) {
     return emitInvalid();

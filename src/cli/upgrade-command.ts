@@ -100,7 +100,7 @@ function renderUpgradePreviewText(preview: UpgradePreview): string {
  *
  * @param input - the terminal answering the review
  * @param output - where the question appears
- * @returns true only when the first line contains Y or y after trimming whitespace
+ * @returns true only when the trimmed first line is Y or y. Any other answer, including yes, cancels the upgrade.
  */
 export async function confirmInTerminal(
   input: Readable = process.stdin,

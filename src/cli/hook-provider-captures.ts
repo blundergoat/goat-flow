@@ -320,7 +320,7 @@ function antigravityCapture(
   } satisfies HookProviderHostEvidence;
   if (canonicalEvent !== "post-tool") return row;
 
-  // Only Gruff ran again after the launcher and queue changed. Preserve the earlier observations with their original bytes.
+  // Both Gruff sessions predate the queue failure diagnostics. Keep the latest delivery for the dashboard and the original for comparison.
   const renewed =
     host === "windows"
       ? {
@@ -337,11 +337,17 @@ function antigravityCapture(
           approvalPacketSha256:
             "31bc4f19ff32119f7c8a64632c9a8730e125a109745ff0b1ca32adf0f04a6516",
         };
+  const { capture, ...observation } = row;
   return {
-    ...row,
-    historicalCapture: row.capture,
-    capture: {
-      ...row.capture,
+    ...observation,
+    verification: "incomplete",
+    limitations: [
+      ...row.limitations,
+      "The edit queue changed after both Gruff captures.",
+    ],
+    originalCapture: capture,
+    historicalCapture: {
+      ...capture,
       ...renewed,
       runtimeSha256: RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER,
     },

@@ -1,22 +1,26 @@
 /**
  * Preview and repair Claude deny rules in shared and local settings. Leave allow and ask entries alone.
- * The install receipt distinguishes a first migration from a later install where the user may have restored a retired rule.
+ * The Claude receipt or the project's saved version distinguishes a first migration from a later install where the user may have restored a rule.
  * Only a reviewed upgrade can add the exact credentials.json replacements when it retires the broad rule.
  */
+import { loadConfig } from "../config/reader.js";
 import { readManagedInstallStateFacade } from "../managed-setup-state.js";
 import { compareVersions } from "../version-compare.js";
 
 /**
- * A Claude receipt from 1.17.0 or later means the one-time retirement has already run.
+ * A fresh clone can have the team's current settings without the local Claude receipt.
+ * Read the saved version before install creates or upgrades the config so restored rules survive reinstalls.
  *
- * @param project - root holding Claude's install receipt
- * @returns true when there is no Claude receipt or the recorded install predates the retirement
+ * @param project - root containing the project config and any local install records
+ * @returns true for first installs or a recorded release before the 1.17.0 retirement
  */
 export function retiresLegacyClaudeRules(project: string): boolean {
   const receipt = readManagedInstallStateFacade(project).state?.receipts.find(
     (row) => row.agent === "claude",
   );
-  return !receipt || compareVersions(receipt.goatFlowVersion, "1.17.0") < 0;
+  if (receipt) return compareVersions(receipt.goatFlowVersion, "1.17.0") < 0;
+  const saved = loadConfig(project);
+  return !saved.exists || compareVersions(saved.config.version, "1.17.0") < 0;
 }
 
 /** Only an approved upgrade can supply the exact replacement pair. */

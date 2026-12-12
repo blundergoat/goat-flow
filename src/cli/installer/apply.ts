@@ -238,6 +238,9 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   if (!profile?.skills_dir)
     throw new Error(`manifest profile for '${options.agent}' is incomplete`);
   assertProjectAdmission(options, profile);
+  // Both Claude settings files need the same decision from before configureProject advances the saved version.
+  const retireLegacy =
+    options.agent === "claude" && retiresLegacyClaudeRules(project);
   const retirement = prepareRuntimeRetirement(options);
 
   let copied = 0;
@@ -296,7 +299,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
 
   installHookFiles(options, profile, manifest, copy, preserved);
 
-  installSettings(options, profile.settings, copy, preserved);
+  installSettings(options, profile.settings, copy, preserved, retireLegacy);
 
   // An existing hook config keeps its other content but can still have its registrations rewritten; say so after its "exists" line.
   if (
@@ -715,6 +718,7 @@ function installSettings(
   settingsPath: string | undefined,
   copy: (source: string, destination: string, isUserOwned?: boolean) => void,
   preserved: ReadonlySet<string>,
+  retireLegacy: boolean,
 ): void {
   const project = options.projectPath;
   if (settingsPath) {
@@ -725,7 +729,7 @@ function installSettings(
       true,
     );
     if (!preserved.has(settingsPath))
-      migrateProviderSettings(options, settingsPath);
+      migrateProviderSettings(options, settingsPath, retireLegacy);
     if (options.agent === "codex") {
       const problem = validateCodexPermissions(
         readFileSync(join(project, settingsPath), "utf8"),
@@ -735,7 +739,8 @@ function installSettings(
           `${settingsPath} still has invalid Codex permission entries: ${problem}. Repair the active permission profile before retrying.`,
         );
     }
-    if (options.agent === "claude") repairLocalSettings(options, preserved);
+    if (options.agent === "claude")
+      repairLocalSettings(options, preserved, retireLegacy);
   }
 }
 
@@ -743,6 +748,7 @@ function installSettings(
 function migrateProviderSettings(
   options: InstallerApplyOptions,
   settingsPath: string,
+  retireLegacy: boolean,
 ): void {
   const project = options.projectPath;
   const output = options.output ?? console.log;
@@ -761,7 +767,7 @@ function migrateProviderSettings(
     options.agent === "claude" &&
     transformInstallerFile(project, settingsPath, (content) =>
       migrateClaudePermissions(content, diagnostic, {
-        retireLegacy: retiresLegacyClaudeRules(project),
+        retireLegacy,
         reviewedUpgrade: options.upgrade !== undefined,
       }),
     )
@@ -982,6 +988,7 @@ function installSkillFiles(
 function repairLocalSettings(
   options: InstallerApplyOptions,
   preserved: ReadonlySet<string>,
+  retireLegacy: boolean,
 ): void {
   const project = options.projectPath;
   const output = options.output ?? console.log;
@@ -996,7 +1003,7 @@ function repairLocalSettings(
     if (
       transformInstallerFile(project, localSettings, (content) =>
         migrateClaudePermissions(content, diagnostic, {
-          retireLegacy: retiresLegacyClaudeRules(project),
+          retireLegacy,
           reviewedUpgrade: options.upgrade !== undefined,
         }),
       )

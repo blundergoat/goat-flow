@@ -168,6 +168,20 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   assert.deepEqual(gruff("test-one"), {});
   assert.deepEqual(readdirSync(queue), []);
 
+  // A file in place of the queue blocks both writing and reading. Neither failure means the tool event was malformed.
+  rmSync(queue, { recursive: true });
+  writeFileSync(queue, "unrelated file");
+  const missed = invoke("gruff-code-quality", "PostToolUse", {
+    toolCall: { name: "edit_file", args: { Path: join(root, "edit_file.ts") } },
+  });
+  assert.match(missed.stderr, /could not queue this edit/u);
+  const unavailable =
+    gruff("test-one").injectSteps[0].systemMessage.systemMessage;
+  assert.match(unavailable, /incomplete-edit-queue/u);
+  assert.doesNotMatch(unavailable, /input-invalid/u);
+  assert.equal(readFileSync(queue, "utf8"), "unrelated file");
+  rmSync(queue);
+
   const path = join(root, "conflict.txt");
   writeFileSync(path, "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> trial\n");
   /** Return the Stop decision and diagnostics for the initial call or a retry. */
@@ -217,12 +231,15 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
         scenarioGroup,
       );
   }
+  // A local replay verifies the handlers. The last live Gruff delivery on both hosts predates the queue change.
   for (const state of readAllHookStates(root).filter((h) =>
     hooks.includes(h.id),
   ))
     assert.equal(
       state.agents.antigravity.effectiveState.status,
-      "effective",
+      state.id === "gruff-code-quality"
+        ? "provider-capture-earlier-build"
+        : "effective",
       state.id,
     );
 });

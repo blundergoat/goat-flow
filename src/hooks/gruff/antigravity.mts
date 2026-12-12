@@ -1,6 +1,8 @@
 /** Antigravity accepts only {} after an edit. Defer the scan to its next model invocation. */
 import { createHash, randomUUID } from "node:crypto";
 import {
+  accessSync,
+  constants,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -17,14 +19,13 @@ const expiryMs = 10 * 60_000;
 const maxMarkerBytes = 16_384;
 const marker = /^[a-f0-9]{64}-[a-f0-9-]{36}\.json$/u;
 
-/** Keep the queue in this checkout, refusing redirected parents. */
-function queueDirectory(root: string, create: boolean): string | null {
+/** Create the queue inside this checkout, refusing redirected parents before descending into them. */
+function queueDirectory(root: string): string {
   let path = realpathSync(root);
   for (const part of [".goat-flow", "state", "gruff-antigravity"]) {
     path = join(path, part);
-    if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
-    const entry = lstatSync(path, { throwIfNoEntry: false });
-    if (!entry) return null;
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    const entry = lstatSync(path);
     if (!entry.isDirectory()) throw new Error("Invalid Gruff queue directory");
   }
   return path;
@@ -98,8 +99,7 @@ function takePaths(directory: string, prefix: string) {
 function recordEdit(root: string, key: string, paths: string[]): void {
   // PostToolUse can only acknowledge the edit. Queue an empty list when the paths are missing or too large to retain.
   const data = JSON.stringify(paths);
-  const directory = queueDirectory(root, true);
-  if (!directory) throw new Error("Missing Gruff queue");
+  const directory = queueDirectory(root);
   const temp = join(directory, randomUUID() + ".tmp");
   writeFileSync(temp, Buffer.byteLength(data) > maxMarkerBytes ? "[]" : data, {
     mode: 0o600,
@@ -111,17 +111,20 @@ function recordEdit(root: string, key: string, paths: string[]): void {
 /**
  * Save successful edits for this conversation or collect them for a single scan.
  * No prompt, file contents, analyzer output or raw conversation ID is persisted.
+ *
+ * @returns the queued paths, null when no scan is due, or invalid-event for a missing identity or unsupported event
+ * @throws Error if the local edit queue cannot be accessed safely
  */
 export function antigravityEdit(
   root: string,
   request: EditRequest,
-): (EditRequest & { missedEdits: number }) | null {
+): (EditRequest & { missedEdits: number }) | "invalid-event" | null {
   const { hookEventName, conversationId, error } = request.payload;
   if (
     typeof conversationId !== "string" ||
     !/^[a-zA-Z0-9_-]{1,128}$/u.test(conversationId)
   )
-    throw new Error("Missing Antigravity conversation");
+    return "invalid-event";
   const key = createHash("sha256").update(conversationId).digest("hex") + "-";
   if (hookEventName === "PostToolUse") {
     if (error) return null;
@@ -129,10 +132,10 @@ export function antigravityEdit(
     else if (isEdit(request)) recordEdit(root, key, request.paths);
     return null;
   }
-  if (hookEventName !== "PreInvocation")
-    throw new Error("Unexpected Gruff event");
-  const directory = queueDirectory(root, false);
-  if (!directory) return null;
+  if (hookEventName !== "PreInvocation") return "invalid-event";
+  // A read-only checkout can lose the edit before any marker exists. Verify the queue is usable before reporting an empty batch.
+  const directory = queueDirectory(root);
+  accessSync(directory, constants.W_OK);
   const { paths, missedEdits } = takePaths(directory, key);
   if (paths.length + missedEdits === 0) return null;
   return {

@@ -16,6 +16,7 @@ import {
   entryMatchesSpecCommand,
   entryMatchesSpecRegistration,
   entryMatchesSpecTimeout,
+  entryReferencesScript,
   entryReferencesSpec,
   isAgentHookJsonObject,
   managedAgentHookCommand,
@@ -444,6 +445,22 @@ function appendHookEntries(
   );
 }
 
+/** Collect event rows across provider definitions. Shared settings can also contain unrelated commands outside the hooks map. */
+function registrationRows(
+  config: AgentHookJsonObject,
+  agent: AgentProfile,
+): unknown[] {
+  const maps =
+    agent.id === "antigravity" ? Object.values(config) : [config.hooks];
+  const rows: unknown[] = [];
+  for (const events of maps) {
+    if (!isAgentHookJsonObject(events)) continue;
+    for (const entries of Object.values(events))
+      if (Array.isArray(entries)) rows.push(...entries);
+  }
+  return rows;
+}
+
 /**
  * Count direct managed commands across every provider config shape.
  * Use so duplicate or misplaced rows cannot look installed merely because one exact row exists.
@@ -533,7 +550,7 @@ function hasAllExpectedEntries(
   const desiredState = deriveManagedHookDesiredState(agent, spec, true);
   // Extra or missing managed commands mean at least one user action lacks exactly one row.
   if (
-    managedRegistrationCommandCount(config, spec) !==
+    managedRegistrationCommandCount(registrationRows(config, agent), spec) !==
     desiredState.registrationTargets.length
   ) {
     return false;
@@ -587,25 +604,33 @@ function expectedEventEntries(
 }
 
 /**
- * Detect retired split-deny ids or commands in the user's config.
- * Use so upgrade guidance says migration instead of missing registration.
+ * Only event commands and named Antigravity definitions establish an old registration.
+ * A permission mentioning a retired script must never enroll the provider in a project upgrade.
  *
  * @param config - parsed provider config; empty contains no retired registration
- *
+ * @param agent - provider whose hook event maps to inspect
  * @param spec - current hook; any non-deny hook has no split-deny history
  * @returns true when exact retired identifiers remain; false means another repair owns the state
  */
 function hasRetiredDenyRegistration(
   config: AgentHookJsonObject,
+  agent: AgentProfile,
   spec: HookSpec,
 ): boolean {
   // Other hooks have no retired split identifiers in this migration.
   if (spec.id !== "deny-dangerous") return false;
-  const serializedConfig = JSON.stringify(config);
-  return [
-    ...LEGACY_DENY_DANGEROUS_HOOK_IDS,
-    ...LEGACY_DENY_DANGEROUS_SCRIPT_NAMES,
-  ].some((retiredIdentifier) => serializedConfig.includes(retiredIdentifier));
+  if (
+    agent.id === "antigravity" &&
+    LEGACY_DENY_DANGEROUS_HOOK_IDS.some((id) =>
+      isAgentHookJsonObject(config[id]),
+    )
+  )
+    return true;
+  return registrationRows(config, agent).some((entry) =>
+    LEGACY_DENY_DANGEROUS_SCRIPT_NAMES.some((script) =>
+      entryReferencesScript(entry, script),
+    ),
+  );
 }
 
 /**
@@ -624,11 +649,15 @@ function registrationIssue(
   spec: HookSpec,
 ): AgentHookRegistrationIssue | undefined {
   const desiredState = deriveManagedHookDesiredState(agent, spec, true);
-  const managedCommandCount = managedRegistrationCommandCount(config, spec);
+  const managedCommandCount = managedRegistrationCommandCount(
+    registrationRows(config, agent),
+    spec,
+  );
   // A complete exact registration has no repair issue.
   if (hasAllExpectedEntries(config, agent, spec)) return undefined;
   // Retired split policy entries need migration rather than a generic missing message.
-  if (hasRetiredDenyRegistration(config, spec)) return "retired-registration";
+  if (hasRetiredDenyRegistration(config, agent, spec))
+    return "retired-registration";
   // No managed command anywhere means this hook was never registered or was removed.
   if (managedCommandCount === 0) return "registration-missing";
   // More physical commands than desired can run the same managed hook twice for one user action.
@@ -761,7 +790,7 @@ function canPreserveExistingRegistrations(
   if (
     text === null ||
     !firstRegistrationTarget ||
-    hasRetiredDenyRegistration(config, spec)
+    hasRetiredDenyRegistration(config, agent, spec)
   )
     return false;
   // A stale or duplicate command must remain repairable when the user chooses Sync.

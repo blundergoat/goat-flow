@@ -68,8 +68,11 @@ const codexGitHubReads = new Set([
  * @returns false for other tools and known GitHub reads
  */
 export function isBlockedGitHubConnectorTool(tool) {
-    return (tool.startsWith(codexGitHubPrefix) &&
-        !codexGitHubReads.has(tool.slice(codexGitHubPrefix.length)));
+    if (!tool.startsWith(codexGitHubPrefix))
+        return false;
+    // Codex uses both github_operation and github__operation. Accept exactly those separators for reviewed reads.
+    const operation = tool.slice(codexGitHubPrefix.length).replace(/^_/u, "");
+    return !codexGitHubReads.has(operation);
 }
 const valueOptions = new Set("--repo --hostname --cwd --config-dir --jq --template --cache --codespace --branch -R -H -q -c -b".split(" "));
 /** Find a command level without mistaking a preceding option's value for its name. */

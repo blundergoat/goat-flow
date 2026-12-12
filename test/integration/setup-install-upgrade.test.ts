@@ -565,6 +565,25 @@ describe("reviewed project upgrade", () => {
       },
     );
 
+  it("keeps both protections from the combined guard when the policy files already match", async () => {
+    const project = incidentProject();
+    for (const path of POLICY_OWNERSHIP_FILES)
+      write(project, path, readFileSync(join(PROJECT_ROOT, path)));
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview, policy } = reviewUpgrade(options);
+    assert.equal(policy, null);
+    assert.ok(preview.reviewId);
+    const applied = await dashboardUpgrade(project, preview.reviewId);
+    assert.equal(applied.status, 200, applied.body.error);
+    for (const agent of reviewUpgrade(options).preview.agents)
+      for (const id of ["deny-dangerous", "deny-git-mutations"])
+        assert.equal(
+          agent.hooks.find((hook) => hook.hook === id)?.saved,
+          "on",
+          agent.agent,
+        );
+  });
+
   it("keeps a restored Claude rule in ordinary installs and subsequent upgrades", () => {
     const project = currentClaudeProject();
     editText(project, ".claude/settings.json", (text) => {

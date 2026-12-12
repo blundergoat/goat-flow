@@ -229,17 +229,23 @@ describe("dashboard hook actions", () => {
     assert.deepEqual(JSON.parse(String(page.requests[1]?.init?.body)), {
       reviewId: preview.reviewId,
     });
-    respond(page.requests[1], { error: "Review the upgrade again." }, 409);
+    const error = "Verified files for claude. Upgrade stopped for codex.";
+    respond(page.requests[1], { error }, 409);
+    await settleNavigation();
+    assert.equal(page.ctx.hooksLoading, true);
+    const refreshed = { ...HOOK, enabled: false };
+    respond(page.requests[2], { hooks: [refreshed] });
     await submit;
-    assert.equal(page.ctx.hooksError, "Review the upgrade again.");
+    assert.deepEqual(plain(page.ctx.hooksState), [refreshed]);
+    assert.equal(page.ctx.hooksError, error);
     assert.equal(page.ctx.upgradeReview, null);
     const fresh = page.ctx.projectUpgrade();
-    respond(page.requests[2], preview);
+    respond(page.requests[3], preview);
     await fresh;
     const apply = page.ctx.projectUpgrade(true);
     const retained =
       "· .goat-flow/hooks/run-with-bash.mjs (kept: changed after the retirement preview)";
-    respond(page.requests[3], {
+    respond(page.requests[4], {
       message: "Verified files for claude, codex.",
       retained: [retained],
       hooks: [HOOK],
@@ -251,13 +257,13 @@ describe("dashboard hook actions", () => {
     );
     assert.deepEqual(plain(page.ctx.hooksState), [HOOK]);
     const sync = page.ctx.syncOfficialHooks();
-    respond(page.requests[4], { error: "Hook change failed." }, 500);
+    respond(page.requests[5], { error: "Hook change failed." }, 500);
     await sync;
     assert.equal(page.ctx.hooksError, "Hook change failed.");
     assert.equal(page.ctx.upgradeResult, "");
     const pending = page.ctx.projectUpgrade();
     page.navigate("activeView", "home");
-    respond(page.requests[5], preview);
+    respond(page.requests[6], preview);
     await pending;
     assert.equal(page.ctx.upgradeReview, null);
   });

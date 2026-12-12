@@ -30,6 +30,11 @@ function digest(inputs: unknown): string {
   return createHash("sha256").update(JSON.stringify(inputs)).digest("hex");
 }
 
+/** Format a count for the confirmation question, keeping the type of file next to the count. */
+function fileCount(count: number, label = "file"): string {
+  return `${count} ${label}${count === 1 ? "" : "s"}`;
+}
+
 /** Keep the question short even when hundreds of official files change. */
 function buildConfirmationQuestion(preview: UpgradePreview): string {
   const agents = preview.agents.map(({ agent }) => agent).join(", ");
@@ -38,6 +43,9 @@ function buildConfirmationQuestion(preview: UpgradePreview): string {
   );
   const unverified = preview.attention.filter(
     (item) => item.kind === "unverified-replacement",
+  ).length;
+  const missing = preview.attention.filter(
+    (item) => item.kind === "missing-official-file",
   ).length;
   const protections = preview.attention.some((item) =>
     ["policy-review", "guard-loss", "deny-rule"].includes(item.kind),
@@ -48,10 +56,11 @@ function buildConfirmationQuestion(preview: UpgradePreview): string {
       ? "keeps local copies of retired hooks that will stop running"
       : "",
     edits.length
-      ? `replaces ${edits.length} locally edited official file${edits.length === 1 ? "" : "s"}`
+      ? `replaces ${fileCount(edits.length, "locally edited official file")}`
       : "",
+    missing ? `restores ${fileCount(missing, "missing official file")}` : "",
     unverified
-      ? `replaces ${unverified} file${unverified === 1 ? "" : "s"} without a verified baseline`
+      ? `replaces ${fileCount(unverified)} without a verified baseline`
       : "",
   ].filter(Boolean);
   const summary = warnings.length

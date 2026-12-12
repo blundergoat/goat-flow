@@ -146,8 +146,12 @@ describe("host-specific hook provider captures", () => {
         row.verification === "verified",
         row.caseId + ": only verified rows carry current receipts",
       );
-      // Renewed rows can retain both receipts. Each records the runtime inventory of its own release.
-      for (const key of ["capture", "historicalCapture"] as const) {
+      // Every retained receipt records the runtime inventory of its own release.
+      for (const key of [
+        "capture",
+        "historicalCapture",
+        "originalCapture",
+      ] as const) {
         const receipt = row[key];
         if (!receipt) continue;
         const label = `${row.caseId} ${key}`;
@@ -316,6 +320,8 @@ describe("host-specific hook provider captures", () => {
       ["antigravity", "deny-git-mutations", "C9", EARLIER_BUILD],
       ["antigravity", "deny-dangerous", "C18", EARLIER_BUILD],
       ["antigravity", "deny-git-mutations", "C18", EARLIER_BUILD],
+      ["antigravity", "gruff-code-quality", "C20", EARLIER_BUILD],
+      ["antigravity", "gruff-code-quality", "C23", EARLIER_BUILD],
     ] as const;
     // Check which host observation belongs to each hook so a capture for one registration cannot advance the status of another.
     for (const [
@@ -476,6 +482,33 @@ describe("host-specific hook provider captures", () => {
     }
   });
 
+  it("retains both Gruff captures for each Antigravity host and reports the most recent delivery", () => {
+    const evidence =
+      getHookSpec("gruff-code-quality")?.providerEvidence?.antigravity;
+    assert.ok(evidence);
+    const deliveries = earlierBuildDelivery(evidence);
+    assert.equal(deliveries?.length, 2);
+    for (const row of evidence.hostCaptures ?? []) {
+      const { originalCapture, historicalCapture } = row;
+      assert.ok(originalCapture && historicalCapture, row.caseId);
+      assert.notEqual(
+        originalCapture.artifactSha256,
+        historicalCapture.artifactSha256,
+        row.caseId,
+      );
+      assert.notEqual(
+        originalCapture.runtimeSha256["gruff/antigravity.mjs"],
+        historicalCapture.runtimeSha256["gruff/antigravity.mjs"],
+        row.caseId,
+      );
+      assert.equal(
+        deliveries?.find((entry) => entry.host === row.host)?.capturedAt,
+        historicalCapture.capturedAt,
+        row.caseId,
+      );
+    }
+  });
+
   it("counts earlier captures as proof only when every recorded host delivered", () => {
     // The Hooks page says "verified on an earlier build" only for these agent and hook pairs.
     const proven: string[] = [];
@@ -498,6 +531,7 @@ describe("host-specific hook provider captures", () => {
     assert.deepEqual(proven.sort(), [
       "antigravity/deny-dangerous: windows+wsl",
       "antigravity/deny-git-mutations: windows+wsl",
+      "antigravity/gruff-code-quality: windows+wsl",
       "claude/deny-dangerous: windows+wsl",
       "claude/deny-git-mutations: windows+wsl",
       "claude/gruff-code-quality: windows+wsl",

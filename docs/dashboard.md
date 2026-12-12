@@ -44,7 +44,7 @@ Each switch saves one choice for the selected project in `.goat-flow/config.yaml
 
 **Feedback unavailable** means the agent cannot see the hook’s result automatically. **Unsupported** means Goat Flow skips registration for that agent.
 
-Antigravity receives Gruff findings before the next model call in the same conversation. Its Stop hook can resume the turn once to address a safety finding.
+Antigravity queues Gruff feedback for the next model call in the same conversation. The Hooks page shows **verified on an earlier build** because the last Windows and WSL delivery checks predate the queue changes. Its Stop hook can resume the turn once to address a safety finding.
 
 For release checks, expand **Maintainer diagnostics** inside **Agent details**. It shows the recorded delivery status for each agent, including evidence from earlier builds. Only `effective` confirms delivery for the current build.
 

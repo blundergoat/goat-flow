@@ -328,7 +328,7 @@ const HOOKS: HookSpec[] = [
       },
       antigravity: {
         identity: "hook-provider-adapter.v2:antigravity:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&

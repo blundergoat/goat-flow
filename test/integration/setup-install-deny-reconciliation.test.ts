@@ -326,8 +326,17 @@ describe("reviewed deny reconciliation", () => {
     }
   }
 
+  // This test writes pre-retirement settings without a receipt so the installer can name the missing exact pair when it removes broad rules.
   it("prints reviewed exact replacements for retired broad credentials without adding them", () => {
     const root = installedClaude();
+    const config = join(root, ".goat-flow/config.yaml");
+    writeFileSync(
+      config,
+      readFileSync(config, "utf8").replace(
+        /^version: .*$/mu,
+        'version: "1.16.0"',
+      ),
+    );
     const path = join(root, ".claude/settings.json");
     const settings = JSON.parse(readFileSync(path, "utf8"));
     settings.permissions.deny = settings.permissions.deny.filter(
