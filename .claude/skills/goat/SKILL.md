@@ -15,17 +15,14 @@ Read `.goat-flow/skill-docs/skill-preamble.md` for shared conventions.
 - **ALWAYS:** Honor explicit invocations; answer simple facts directly; split other intents and route each.
 - **DEFER TO:** Routed skills, direct execution for simple changes, or direct answers.
 
-**If a symptom tempts code reading, STOP:** the routed skill investigates.
-
 | Excuse | Reality |
 |--------|---------|
-| "I can see it - routing is overhead" | Route before investigation. |
 | "The user said 'just fix it'" | Route to /goat-debug. |
 
 ## How It Works
 
-0. **EXPLICIT PASS-THROUGH** - named goat-* invocation: dispatch immediately with the remaining text as its brief; skip UNDERSTAND, GATHER, and reclassification. The target skill owns Step 0.
-1. **UNDERSTAND (inferred only)** - classify intent; split multiple intents; ask only if order matters.
+0. **EXPLICIT PASS-THROUGH** - send a named goat-* skill the remaining brief immediately. Skip UNDERSTAND and GATHER. Its Step 0 owns intake.
+1. **UNDERSTAND (inferred only)** - classify intent. Clarify order if needed.
    - **Simple-fact fast path:** for one factual question, answer directly after UNDERSTAND; skip GATHER and the Route Snapshot.
 2. **GATHER (inferred skill or direct-execution routing only)** - before routing, check:
    - Ask-first boundaries: compare request-named files with active instruction boundaries; no matching request file -> `target-files=unknown`
@@ -46,6 +43,8 @@ Relevant prior learnings: <direct route: matches | none | retrieval miss; routed
 Only user-requested depth is forwarded; otherwise destination Step 0 selects. Markers are not depth arguments. Direct: not applicable; quality: no Route Snapshot.
 
 ## Route Map
+
+For verification of a fix implemented from an approved D3 plan, resume `/goat-debug` D4 even in a later session. Otherwise use the table.
 
 | Intent | Route |
 |--------|-------|

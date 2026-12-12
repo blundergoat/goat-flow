@@ -7,12 +7,13 @@ Small preserves execution, proof and recovery; Standard adds cold-start context;
 
 ## Compact Small rendering
 
-Use one file: at most 500 words and 40 nonblank lines; omit untriggered sections.
+Use one file per milestone (≤500 words, ≤40 nonblank lines). Match title IDs to filenames.
 
 ```markdown
-# <Outcome>
+# M01: <Outcome>
 
 **Status:** not-started
+**Depends on:** <local milestone IDs or none>
 **Effort estimate:** ~<total> min agent-time (<product> product / <proof> proof / <other> other)
 **Forecast basis:** <units/rates/source; use Effort Estimates grammar>
 **Forecast range:** <derived low/likely/high; use Effort Estimates grammar>
@@ -32,11 +33,11 @@ Use one file: at most 500 words and 40 nonblank lines; omit untriggered sections
 - Stop/rescope if <failed premise or boundary>.
 ```
 
-Add only material assumptions, dependencies, drift context, manual proof, or rollback.
+For two milestones, put `none` on the first and its ID on the second. Add only material assumptions, drift context, manual proof or rollback.
 
 ## Handoff-grade milestone template
 
-Use Standard for multi-milestone or cold-start work: at most 900 words and ten H2 headings unless a named risk requires more.
+Mode 4 uses Standard (≤900 words, ≤10 H2 headings unless a named risk requires more).
 
 ```markdown
 # M01: <outcome>
@@ -193,8 +194,8 @@ Before using an older checker, stop every extra open receipt. Keep one milestone
 
 ## Effort Estimates
 
-- Count positive ordinary Task/Proof/Mid-proof/admin entries; `[HUMAN]`/zero-minute items are excluded from agent work units.
-- For a new forecast or an approved scope change, copy the three rates and source from the `plans check` line labelled `advised rates:`. Before the first milestone exists, check any milestone-bearing plan in the same project, including archives. If none exists, use the cold-start prior `0.5-2.5-6 min/unit`. Keep issued bases until scope changes.
+- Count positive Task/Proof/Mid-proof/admin entries. `[HUMAN]` and `[FIXED]` are excluded from agent work units.
+- For new forecasts or approved scope changes, copy rates and source from `plans check` → `advised rates:`. For an empty destination, check another milestone-bearing plan in this project, including archives. With none, use the cold-start prior `0.5-2.5-6 min/unit`. Keep issued bases until scope changes.
 - Units × rates: floor low (minimum one), round likely/headline, ceil high.
 - Agent-time excludes human waits; exact minutes inform calibration, never promises.
 - Tasks/Proof/Mid-implementation proof plus `Plan/admin overhead: n min other` must reproduce product/proof/other categories and headline.
@@ -209,7 +210,7 @@ Before using an older checker, stop every extra open receipt. Keep one milestone
 **Forecast range:** <low>-<high> agent-time minutes on one recorded-unpaused milestone timeline; likely <n>
 ```
 
-A basis requires its derived range/headline in both modes, excluding `[HUMAN]`/zero-minute units. Legacy points and range-only estimates remain valid.
+A basis requires its derived range/headline in both modes. Legacy points and range-only estimates remain valid.
 
 ### Count work before allocating minutes
 

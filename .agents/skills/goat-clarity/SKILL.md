@@ -197,7 +197,8 @@ Describe the current contract. Follow `code-comments.md`: keep history only for 
 Never cite gitignored paths, local state, or removed symbols. Keep other provenance only when it supplies the durable contract, removal trigger, or
 verification path.
 A comment that restates code, compensates for a name, invents UI, or rewrites a compliant incumbent is not a clarity improvement.
-Exception: every em dash in writable comments, docstrings, and documentation prose becomes a spaced hyphen, touched or not, unless the routed owner preserves it.
+Replace em dashes with spaced hyphens only in writable sentences already being edited or explicitly targeted for punctuation cleanup.
+Preserve owner exemptions and untouched history.
 
 With documentation write authority, apply the routed human-prose and surface owners only to eligible
 human documentation inside the frozen writable set. Preserve exact facts, code, quotations, control

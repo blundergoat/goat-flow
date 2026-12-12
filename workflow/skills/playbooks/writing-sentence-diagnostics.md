@@ -64,7 +64,7 @@ These patterns diagnose reader cost, not authorship. A found phrase is only a ca
 
 **Counts do not decide.** AI-density, banned-word, and rhythm counts are suspicion signals only. They never diagnose a defect, authorize an edit, or produce a pass/fail result. Use a count to locate a passage, then read it and apply the same evidence gate as any other candidate.
 
-**Punctuation carries meaning.** Unless project policy differs, replace an em dash with a spaced hyphen (` - `), never a semicolon. Preserve quotations, code, approved titles, and untouched history. A clarity pass replaces the rest in prose it may edit; other edits fix only sentences they change. Do not run a broad punctuation sweep. A semicolon, fragment, or repeated sentence length is not independently a defect.
+**Punctuation carries meaning.** Unless project policy differs, replace an em dash with a spaced hyphen (` - `), never a semicolon. Limit this to writable sentences already being edited or explicitly targeted for punctuation cleanup. Preserve quotations, code, approved titles, protected text and untouched history. A semicolon, fragment, or repeated sentence length is not independently a defect.
 
 ## Quick Tests
 

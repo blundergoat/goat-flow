@@ -1,6 +1,6 @@
 ---
 name: goat-qa
-description: "Use when evaluating test coverage gaps, planning test strategy, assessing testing risk for code changes, checking a change against the project's existing tests, or verifying that an applied fix works."
+description: "Use when running existing tests, evaluating coverage gaps, planning test strategy, assessing testing risk for code changes, or verifying that an applied fix works."
 goat-flow-skill-version: "1.21.0"
 ---
 # /goat-qa
@@ -12,18 +12,18 @@ On full-depth, also read `.goat-flow/skill-docs/skill-conventions.md`.
 
 ## When to Use
 
-goat-qa maps changed code or a codebase area to coverage and prioritized must/should/skip guidance. In Standard mode it also runs the target project's existing checks and reports their real results. It never writes tests.
+goat-qa maps risk to coverage. In Standard mode it also runs the target project's existing checks and reports their real results. It never writes tests.
 
 ## Boundary Commands
 
 - **NEVER:** Write or edit tests or application code, generate test code, review code, or certify merges.
-- **ALWAYS:** Map code risk to tests read; report each check run with its actual result; return tiers with Verification Integrity.
+- **ALWAYS:** In every mode, report each check run with its actual result and include Verification Integrity. For coverage, map risks to the tests you read and assign tiers.
 - **DEFER TO:** `/goat-debug` for new failures and their root cause, `/goat-review`, `/goat-plan`, or the dispatcher.
 
 | Excuse | Reality |
 |--------|---------|
-| "CI is green so coverage is fine" | Scanner scored 100% while preflight failed with 8 errors. CI tests what was thought of; gap analysis looks for what wasn't. |
-| "Unit tests cover it" | Structural tests that import and snapshot pass at high coverage but miss every behavioural edge. STRUCTURAL is not BEHAVIOURAL. |
+| "CI is green so coverage is fine" | Passing checks leave untested risks open. |
+| "Unit tests cover it" | Inspect assertions. STRUCTURAL is not BEHAVIOURAL. |
 
 ## Coverage Depth
 
@@ -36,7 +36,7 @@ goat-qa maps changed code or a codebase area to coverage and prioritized must/sh
 
 ### Exhaustive priority matrix
 
-Use this matrix in Standard and Audit modes so every risk/coverage pair lands in exactly one tier:
+Assign one tier per risk/coverage pair in Standard and Audit.
 
 | Risk | NONE | STRUCTURAL | PARTIAL-BEHAVIOURAL | BEHAVIOURAL |
 |------|------|------------|---------------------|-------------|
@@ -73,16 +73,18 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 ## Step 0 - Intake
 
-**Mode detection - scope wins over vocabulary:**
+**Mode detection** follows scope. The no-run rule applies across handoffs.
 
+- To verify a fix implemented from an approved D3 plan, resume `/goat-debug` D4 even in a later session.
 - Explicit request to verify a claimed fix → Fix Replay mode: apply the analysis-only rule above, then follow `references/execution.md` when execution is authorized
+- Named checks only, without a change or coverage request → after intake follow Existing Checks in `references/execution.md`, skip Phases 1-3 and report results without gap analysis.
 - Explicit request to preserve a verified fix, prevent regression, or add regression guards → Regression Guard mode
 - Explicit request for manual test scenarios to approve, or to manually test a change → Standard mode; read `references/scenario-files.md` before Phase 1; its files replace Phase 3
 - Explicit diff, PR, branch, changed-file, or recent-change scope → Standard mode (quick depth), even when the request also says "audit", "coverage", or "gaps"
 - Explicit codebase area, directory, module, or risk-class coverage audit with no recent-change scope → Audit mode (full depth)
 - Bare "audit", "coverage", or "gaps" with no change or area scope → ask whether the user means recent-change Standard or no-diff area Audit
 
-**Depth mapping:** Regression Guard reads cited evidence plus code/tests; Standard reads changes; Audit reads a no-diff area. Scope semantics outrank dispatcher depth.
+**Depth mapping:** Regression Guard reads cited evidence plus code/tests. Scope semantics outrank dispatcher depth.
 
 **Gather:** scope, existing test plan, audience.
 
@@ -100,11 +102,7 @@ Retain the selected PR number, URL, target branch and head SHA at intake. Record
 
 ## Phase 1 - Change Risk Analysis
 
-Read every changed file: WHAT changed and WHY it's risky.
-
-**Diff analysis:** read the actual diff, not just `--stat`; one auth line can outrank 200 CSS lines.
-
-Classify each change:
+Read the diff and every changed file. Classify each change by impact.
 
 | Risk | What it means | Examples |
 |------|-------------|---------|
@@ -224,8 +222,7 @@ After a verified fix, cite its source; define the human-readable invariants; com
 
 ## Constraints
 
-- MUST compare in-scope code against existing testing coverage (manual plan, automated tests, or neither)
-- MUST assess gaps in BOTH directions: undertested risks AND misaligned test effort; report `none found` rather than inventing either
+- Coverage analysis MUST assess gaps in BOTH directions against manual plans and tests. Report undertested risks and misaligned effort, or `none found`.
 - MUST use the declared mode's priority tiers: Standard uses "must test / should test / safe to skip"; Audit uses "Blocking / High-value / Defer"
 - MUST include Verification Integrity section
 - MUST run the Candidate Disproval Pass before every gated or final output and preserve killed candidates under Refuted Candidates

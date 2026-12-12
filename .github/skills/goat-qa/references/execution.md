@@ -7,6 +7,8 @@ Read this reference before goat-qa runs a command, drives a browser, replays a f
 
 ## Existing Checks
 
+For named checks only, select the requested checks and any required by project policy. Keep the same approval, mutation and failure rules below. Do not infer a change to analyse.
+
 1. **Select** from the target project's instruction Essential Commands, `package.json` scripts, or documented runner: focused tests for the changed behaviour plus checks the project marks required. Skip optional suites unless requested; ask before a required check that is slow, networked, or credentialed. Name each check skipped.
 2. **Run** each check from the selected target's root. Use the harness root when the user selects the harness repository. Never edit, add, skip, or delete tests or application code, or change configuration to pass. Before the first check, record fingerprints for existing untracked files. Before and after each check, compare tracked status and diff. After each check, also compare the original untracked fingerprints. Stop and report any tracked change or any file from the original untracked baseline that changed or disappeared.
 3. **Record** command, directory, exit status, and unverified scope. For tests, include runner pass/fail/skip counts. A test run with zero tests or no counts is unverified. For other checks, use exit status and output.
@@ -29,7 +31,7 @@ Use this for an explicit request to verify a claimed fix. It replaces Phases 1-3
 1. **Find** the fix's recorded reproduction: a bug report, issue, failing test, or earlier report with steps, input, and the expected and observed results.
 2. **Replay** those steps on the current code, following Browser Checks when the original failure was browser-visible, and record what you observe against the recorded original failure.
 3. **Regressions:** run the existing checks that own the behaviour, following Existing Checks.
-4. **Verdict:** `verified` only when the replay shows the expected result and those checks pass; otherwise `failed`, or `unverified` with the missing evidence named.
+4. **Verdict:** Mark the tested checkout `verified` only when the replay shows the expected result and those checks pass. Report a demonstrated failure as `failed` and missing evidence as `unverified`. If the tested code differs from the requested revision or its identity is unknown, keep that revision `unverified` unless you demonstrate equivalence for the replay and regression checks. Account for local changes even at the same commit. Report local results separately.
 5. **No recorded reproduction:** report the claim `unverified` and ask for the steps. Never write a reproduction and present it as the original.
 
 ## Screenshot Evidence

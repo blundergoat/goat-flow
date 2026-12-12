@@ -12,7 +12,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md`; on full-depth read `.goat-flow/s
 ## Boundary Commands
 
 - **NEVER:** Auto-edit, security-review, run an unapproved refuter, or mutate setup with `git stash`, `git checkout <branch>`, `git clean`, `gh pr checkout`, or relocation of untracked work.
-- **ALWAYS:** Reconstruct intent; run both passes; disprove suspicions; emit Review Integrity and verdict.
+- **ALWAYS:** Reconstruct intent; run both passes; disprove suspicions; record Review Integrity and verdict.
 - **DEFER TO:** Named security, debug, QA, planning, or dispatcher tasks.
 
 Address your PR's bot comments (`.goat-flow/skill-docs/playbooks/answering-review-comments.md`).
@@ -21,17 +21,17 @@ Address your PR's bot comments (`.goat-flow/skill-docs/playbooks/answering-revie
 
 Select diff (Quick), PR (Quick default), or area audit (Full).
 
-- If user already says "quick", "PR", or "full", or the dispatcher set depth, follow unless material risk forces Full; clarify vague scope.
-- Use explicit input, then combined dirty worktree, then measure the diff. Request PR/base/head, commit/range, worktree, or area if the scope is ambiguous, and never guess commit windows.
+- If user already says "quick", "PR", or "full", or the dispatcher set depth, follow unless material risk forces Full.
+- Measure the requested scope, defaulting to the combined dirty worktree. Request PR/base/head, commit/range, worktree, or area if the scope is ambiguous, and never guess commit windows.
 - Above 20 files or 3000 changed lines, split the selected scope per `references/examples.md` → Frozen Bundle. Announce the chunks and continue without waiting for approval. Record `chunking=accepted` for the adopted plan. Ask when a time limit forces a choice about scope. If the user declines chunking before Pass 1, emit the scope snapshot and `Review stopped: chunking-declined`, then stop without findings.
 
 **PR/base, clean worktree:** without checkout, resolve explicit → configured (`.goat-flow/config.yaml` → `skills.goat-review.local_pr_base`) → remote HEAD → prompt → `main`; fetch only with network approval. Record URL/baseRefName/source/SHA/failures. Automated-review conclusions stay unread until both local passes finish.
 
 **Scope sizing:** Apply `references/examples.md` (search: `Depth Signals`) and its Material-Risk Override. Refused Full: `risk-depth-declined`, Conclusion `partial`, verdict max `PARTIAL`.
 
-**Pass 0 gates:** with explicit current-session consent, run non-fixing instruction/CI gates once; never fix/rerun. Use `references/examples.md` → `Pass 0 Automated Gates`; only host-proven changed-code is a defect. Emit `Gates: run | skipped (<reason>) | unavailable`; non-run adds `gates-not-run`; tracked mutation stops.
+**Pass 0 gates:** with explicit current-session consent, run non-fixing instruction/CI gates once; never fix/rerun. Use `references/examples.md` → `Pass 0 Automated Gates`; only host-proven changed-code is a defect. Non-run adds `gates-not-run`. Any tracked mutation stops review.
 
-**State authority:** `goat-flow review snapshot` binds the diff and Pass 2 files to one declared authority. Controlling CLI uses `--project <reviewed-root> --expected-version <installed-skill-version>`; ledger rejects --project. With no version-matched producer, use the controlling package source; else stop and report authority unavailable. Never invent a schema. Follow `references/examples.md` → `State Authority Matrix`; drift stops. On a content-conversion refusal of `worktree`/`unstaged`, re-select per that matrix; never ask for a waiver. Raw bytes stay transient; the redacted bundle is a durable receipt, not the byte authority. Unavailable: `persist-skipped: redactor-unavailable`.
+**State authority:** `goat-flow review snapshot` binds the diff and Pass 2 files to one declared authority. Controlling CLI uses `--project <reviewed-root> --expected-version <installed-skill-version>`; ledger rejects --project. Fall back to matching controlling package source. Otherwise stop and report unavailable authority. Never invent a schema. Follow `references/examples.md` → `State Authority Matrix`; drift stops. Re-select per matrix on content-conversion refusal. Never seek waivers. Raw bytes stay transient; the redacted bundle is a durable receipt, not the byte authority. Unavailable: `persist-skipped: redactor-unavailable`.
 
 **Artifacts:** random-suffixed `.txt`/`.json`/`.diff`/`.md` in `.goat-flow/logs/review/`.
 
@@ -39,14 +39,14 @@ Select diff (Quick), PR (Quick default), or area audit (Full).
 
 ### Review Scope Snapshot (mandatory)
 
-- **Source:** worktree | staged | unstaged | PR | branch diff | range .. | range ... | commit | area | explicit path list
+- **Source:** worktree, staged, unstaged, PR, branch diff, range .., range ..., commit, area, explicit path list
 - **Base/Head:** `<comparison-base>` / `<commit-oid|index|worktree|per-path>`
 - **Authority:** `<review-v1:sha256:digest>`
 - **Uncommitted included:** yes | no | n/a
 - **Size/signals:** diff `<files>`/`<changed-lines>`; area `<files>`/`<clusters>`; signals `<n>`
 - **Bundle:** `<path | persist-skipped: redactor-unavailable>` (redacted receipt); chunking no | accepted | declined; coverage `<k>/<n>`
 - **State drift:** verified | stopped (`<changed authority>`)
-- **Gates:** run | skipped (<reason>) | unavailable
+- Gates: run | skipped (<reason>) | unavailable
 - **Gate evidence:** pass/changed-code/pre-existing/infrastructure/unresolved counts
 - **Scope degradation:** `<flags or "none">`
 
@@ -95,7 +95,7 @@ Open declared-authority full files, never unqualified checkout paths. Per suspic
 
 ### Pass 2.5 - Inline Re-framings
 
-Re-frame only gathered Pass 0 lines and Pass 2 reads; no new tool, file, command, or model calls. A test passes only from its literal current-session Pass 0 result. **Additive:** sweep silent failures, trust boundaries, and integration seams when diff >200 lines, a MUST survives, or the change is a verification mechanism. **Subtractive:** for a surviving MUST/correctness-SHOULD, try to kill it with a named guard, pinned-version framework behaviour, or passing test. Subagent promotion requires Orchestration Admission.
+Re-frame only gathered Pass 0 lines and Pass 2 reads; no new tool, file, command, or model calls. A test passes only from its literal current-session Pass 0 result. **Additive:** sweep silent failures, trust boundaries, and integration seams when diff >200 lines, a MUST survives, or the change is a verification mechanism. **Subtractive:** challenge each surviving MUST/correctness-SHOULD with a named guard, pinned-version framework behaviour, or passing test. Subagent promotion requires Orchestration Admission.
 
 ### Automated-Review Overlap (PR mode, after local findings)
 
@@ -126,9 +126,9 @@ Group 3+ findings with one root under `## Systemic Patterns` at highest severity
 
 Use preamble retrieval for footguns; read `references/review-traps.md`.
 
-**BLOCKING GATE:** Present Findings, risks, and Review Integrity; pause. Pending Pass 3 may use `PENDING REFUTER/HUMAN` only without an active MUST/intent-mismatch; final output requires a terminal verdict.
+**BLOCKING GATE:** Follow Output Format and pause. Pending Pass 3 may use `PENDING REFUTER/HUMAN` only without an active MUST/intent-mismatch; final output requires a terminal verdict.
 
-**Review DoD gate:** In a reporting-only review, verify findings, references, scope and any needed tests. "Implement" invokes the repository's Definition of Done.
+**Review DoD gate:** For reporting-only review, verify findings, references, scope and applicable tests. Implementation requires repository DoD.
 
 **Convergence:** recheck a repair per `references/review-traps.md` → Repair rechecks. After two review→fix cycles without fewer findings, stop, re-test the original defect, and re-scope with the human.
 
@@ -144,7 +144,7 @@ Open implementation, tests, and consumers. Apply Blast Radius; disprove via guar
 
 Without release/merge question: `N/A - AREA AUDIT ONLY`.
 
-**BLOCKING GATE:** Present findings; pause.
+**BLOCKING GATE:** Follow Output Format and pause.
 
 ### Direction / Opportunity Audit
 
@@ -152,11 +152,10 @@ On request, emit advisory opportunity output with repo-grounded evidence; it doe
 
 ## Spec Drift (opt-in)
 
-On opt-in, emit `Spec drift: checked M[NN]` for a live milestone or `unavailable`; render only then. Split **Exit Criteria** and **Assumptions**:
+For live milestones emit `Spec drift: checked M[NN]`, otherwise `unavailable`.
 
-- **Exit-criteria drift** `[advisory]` under `## Spec Drift` -- done criterion unsupported by diff; no severity tag.
-- **Assumption invalidation** `[MUST:needs-decision]` under `## Findings` -- diff falsifies an assumption.
-- **Open criterion satisfied** `[ready-to-tick]` under `## Spec Drift` -- advisory; human ticks milestone.
+- `## Spec Drift` lists unsupported completed criteria `[advisory]` and satisfied open criteria `[ready-to-tick]` without severity. Humans tick milestones.
+- `## Findings` labels falsified assumptions `[MUST:needs-decision]`.
 
 If none, emit "No drift detected against M[NN]".
 
@@ -176,7 +175,7 @@ Offer Pass 3 for opt-in, `coverage-degraded`/`high-inference`, or MUST-needs-dec
 
 ## Review Integrity (confidence signal)
 
-**Always emit:** Scope snapshot; Authority snapshot; Gate authority; Files opened in Pass 2; Source coverage; Final dispositions; Evidence; Verdicts: confirmed/adjusted/refuted/unresolved; Gates; Size; Degradation evidence. Follow packaged `docs/cli.md` (search: `Review integrity contract`).
+**Always emit:** In the report include Scope snapshot; Authority snapshot; Gate authority; Files opened in Pass 2; Source coverage; Final dispositions; Evidence; Verdicts: confirmed/adjusted/refuted/unresolved; Gates; Size; Degradation evidence. Follow packaged `docs/cli.md` (search: `Review integrity contract`).
 
 - **Final dispositions:** every final `R-NNN` to exactly one lowercase `confirmed`/`adjusted`/`refuted`/`unresolved`; `{}` when empty. Pass 2 refutations keep a distinct R-ID, one ledger record and one `refuted` map entry, but no finding body. `Verdicts` refuted equals `Refutations logged`.
 - **JSON rows:** bare canonical JSON, never code spans; `Degradation evidence` has exactly one entry per emitted flag.
@@ -202,21 +201,26 @@ Never emit a whole field for `n/a` except failed PR ingestion; subvalues may.
 
 **Both modes:**
 - MUST apply Footgun Cross-Check and Systemic Patterns.
-- MUST chunk per Step 0; oversized scopes never enter Pass 1 unchunked, and a decline ends at the terminal Step 0 receipt
+- MUST chunk per Step 0; oversized scopes never enter Pass 1 unchunked. Decline ends at Step 0.
 - After each accepted chunk, apply `references/examples.md` → Frozen Bundle for the redacted receipt and resumption. Re-bind authority before continuing; drift stops.
 - If skipped, record `Spec drift: skipped` without a degradation flag
 - MUST NOT edit files unless user separately says to apply, edit, update, fix, or implement; MUST NOT frame Pass 1/Pass 2 as doer/verifier
-- **Consequence Gate:** every MUST/SHOULD finding MUST state concrete harm. Without named harm, downgrade to MAY.
+- **Consequence Gate:** Downgrade MUST/SHOULD without concrete harm to MAY.
 - **Ship Verdict (diff/PR or release/merge question):** any active MUST or INTENT-MISMATCH -> NO; SHOULD-only -> YES WITH CONDITIONS; MAY-only -> YES. Ladder: YES -> YES WITH CONDITIONS -> PARTIAL -> NO. PENDING REFUTER/HUMAN is a pending state, not a ladder rung. Review Integrity `coverage-degraded`, `high-inference`, or `partial` lowers one rung.
 - **Zero-findings HALT:** Name checked surfaces and why none surfaced.
 
 ## Return to a milestone
 
-Standalone review remains report-only. An invoking milestone may resume already-authorized implementation after this review. Findings grant no new write or boundary authority; the milestone owns authorized repairs, affected rechecks and revisiting changed conclusions.
+Standalone review remains report-only. Invoking milestones may resume already-authorized implementation afterward. Findings grant no new write or boundary authority; the milestone owns authorized repairs, affected rechecks and revisiting changed conclusions.
 
 ## Output Format
 
-Emit `## Top 5 Risks` only above five surfaced findings. Render only populated `Systemic Patterns`, `Spec Drift`, `Pre-existing Nearby`, `Pre-existing Issues`, and `Breaking Changes`. `What's Good` needs substantive evidence, never generic praise. Clean PR: `references/examples.md` (search: `Clean review compact surface`).
+Validate the complete report even with zero findings. Apply the Proof Gate before final delivery.
+
+- For parent agents, headless runs or explicit report requests, return the complete report.
+- Otherwise give interactive readers a plain-language summary. Lead with the verdict and conditions. Include every finding with severity, anchors and harm, risks, checked scope, literal check results, skipped checks, validator status and limitations. Keep integrity JSON in the report.
+
+Emit `## Top 5 Risks` only above five surfaced findings. Render only populated `Systemic Patterns`, `Spec Drift`, `Pre-existing Nearby`, `Pre-existing Issues`, and `Breaking Changes`. `What's Good` needs substantive evidence, never generic praise. Clean PR or local diff: `references/examples.md` (search: `Clean review compact surface`).
 
 Machine-valid anchors use repo-relative paths such as `<repo-relative-path>` (search: `literal`) in Findings, Systemic Patterns, and Top 5 Risks; resolve against the reviewed project.
 

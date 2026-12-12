@@ -465,7 +465,8 @@ describe("skill hardening contracts: goat-clarity", () => {
       "compliant incumbent",
       "Never cite gitignored paths, local state, or removed symbols",
       "durable contract, removal trigger, or verification path",
-      "every em dash in writable comments, docstrings, and documentation prose becomes a spaced hyphen, touched or not, unless the routed owner preserves it",
+      "replace em dashes with spaced hyphens only in writable sentences already being edited or explicitly targeted for punctuation cleanup",
+      "preserve owner exemptions and untouched history",
     ]);
     const historyException =
       /current compatibility obligation or a checkable removal trigger/u;

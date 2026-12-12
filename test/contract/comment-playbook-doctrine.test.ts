@@ -159,18 +159,17 @@ describe("comment playbook verification doctrine", () => {
       );
       assert.match(
         content,
-        /New or edited comments do not use em dashes as sentence punctuation/u,
+        /In new or edited sentences, use a spaced hyphen \(` - `\) instead of an em dash/u,
         playbookPath,
       );
       assert.match(
         content,
-        /exact\s+quoted or code material[\s\S]+untouched legacy comments/u,
+        /Preserve quotations, code,\s+protected text and untouched history/u,
         playbookPath,
       );
-      // A clarity pass replaces em dashes in every comment it may edit, so the playbook names the replacement and that scope.
       assert.match(
         content,
-        /write a spaced hyphen \(` - `\)\s+instead[\s\S]+A clarity pass replaces them in every\s+comment it may edit/u,
+        /Leave other sentences unchanged unless the user explicitly requests\s+punctuation cleanup within the writable scope/u,
         playbookPath,
       );
     });

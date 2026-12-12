@@ -1,8 +1,6 @@
 # Skills
 
-Eight focused capabilities (seven plus dispatcher) loaded on demand. Each skill has a distinct artifact, a hard quality gate, and a repeatable output. Skills don't load unless invoked - they stay out of the instruction budget.
-
-All skills use the `goat-` prefix to avoid conflicts with built-in agent commands.
+Use `/goat` to choose a workflow or invoke one of the seven `goat-` skills directly. The agent loads each skill's instructions on demand.
 
 ## Skill Quality Surfaces
 
@@ -55,11 +53,11 @@ flowchart LR
 | "Are these changes safe to merge?" | /goat-review | Reviewing changes, not finding new issues |
 | "How do we verify coverage for this work?" | /goat-qa | Risk-based testing gap analysis, plus a run of the project's existing checks |
 | "The UI is broken / rendering wrong" | /goat-debug | Browser evidence capture via browser-use CLI |
-| "Is this bug fix verified?" | /goat-qa | Replays the recorded failure, then runs the regression checks |
+| "Is this bug fix verified?" | /goat-qa | Replays the recorded failure and runs regression checks. For an approved D3 fix, resume `/goat-debug` at D4. |
 | "What should I manually test for this change?" | /goat-qa | Writes a ranked scenario list to approve, tests the approved rows, then writes a results file |
 | "Is this diff/PR verified?" | /goat-review | Two-pass review with Review Integrity |
 | "Is this plan/assessment sound?" | /goat-critique | Multi-perspective critique before shipping |
-| "Interview me before we plan this" | /goat-critique | Planning intake: short batches of questions, then `/goat-plan` writes the plan |
+| "Interview me before we plan this" | /goat-critique | Asks about open choices, then hands the answers to `/goat-plan`. Writing files requires authorization. |
 | "Bring these comments and names up to standard" | /goat-clarity | Applies a bounded remediation pass instead of returning review findings |
 
 ---
@@ -106,6 +104,8 @@ The dispatcher forwards the complete brief and any user-requested depth. Destina
 | Plan/design or non-trivial build/change | `/goat-plan`; build/change carries `return-to-implement`, while plan/design stops after planning |
 | Hotfix or simple implementation (1-2 files, obvious change) | Direct execution loop with a Route Snapshot; no skill |
 | Simple question | Direct answer; no GATHER or Route Snapshot |
+
+If the fix came from an approved `/goat-debug` D3 plan, verification resumes at D4, even in a later session. Other applied fixes use QA’s Fix Replay.
 
 **Planning Route:** Hotfixes use direct execution. A plan/design verb routes to planning-only `/goat-plan`; a non-trivial build/change verb routes through `/goat-plan` with `return-to-implement`, which writes any needed plan files without a separate request. After Phase 2, that handoff starts ordinary ACT implementation without repeating the build authorization; new Ask First boundaries still gate. Bare or ambiguous task paths remain read-only context. `/goat-plan` owns `.goat-flow/plans/.active` lookup, existing-plan discovery, complexity classification, and milestone-mode selection; analysis signals ("break this down for me", "how would you approach") select Read-Only Analysis.
 
@@ -157,7 +157,7 @@ flowchart TD
 
 No fixes until human reviews diagnosis, and approval to write D3 authorizes planning only - implementation needs its own approval. Symptom reproduction is not root-cause proof: HIGH requires a traced mechanism plus a distinguishing counterfactual or intervention, or deterministic proof that entails the symptom; MEDIUM means the mechanism is traced but distinguishing proof is unavailable or unsafe, and LOW rests on a load-bearing inferred link. For UI bugs, Step 0 detects browser-visible symptoms and loads `.goat-flow/skill-docs/playbooks/browser-use.md` on-demand. D1 uses browser evidence (screenshots, DOM state) to confirm or eliminate hypotheses after initial code reading. D4 reruns the browser reproduction post-fix as proof. Browser evidence is OBSERVED data; interpretations remain INFERRED until mapped to `file + semantic anchor`. When `browser-use` is unavailable, [the browser-use playbook](../.goat-flow/skill-docs/playbooks/browser-use.md) owns the manual fallback using OS screenshot tools and browser DevTools. Learning-loop updates are conditional: write them when verification catches a failure, the agent corrects course, or the user requests one.
 
-A request only to verify a fix that is already applied goes to `/goat-qa`, which replays the fix's recorded failure (Fix Replay); `/goat-debug` hands it over with the change, the original failing steps and the expected result. After its own approved implementation, D4 completes approved cleanup first, confirms the intended state, and reruns the original reproduction plus adjacent checks, marking unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner.
+For a fix implemented from an approved D3 plan, verification resumes at D4 even in a later session. D4 completes approved cleanup first, confirms the intended state and reruns the original reproduction plus adjacent checks. It marks unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner. Otherwise, a request to verify a fix that is already applied goes to `/goat-qa` for Fix Replay. The handoff includes the change, the original failing steps and the expected result.
 
 **Investigate mode:**
 
@@ -203,15 +203,15 @@ flowchart TD
     P4 -->|"BLOCKING GATE"| Close["Complete"]
 ```
 
-**Modes:** Path-Only Intake, Read-Only Analysis and reconciliation without an edit request never write. Named-File Update changes only the named plan file, including reconcile-and-fix requests with implementation prohibited. Actual no-file or reporting-only constraints forbid plan edits; contradictory write/no-write requests require clarification. Small File-Write creates one or two compact milestone files, adding `ISSUE.md` only for a requested GitHub brief, multiple milestones, or shared requirements; Standard File-Write creates a one-screen `ISSUE.md` overview plus executable milestones. High-risk work adds only the assumptions, rollback, compatibility, security, or layered proof its named risks require.
+**Modes:** Path-Only Intake, Read-Only Analysis and reconciliation without an edit request never write. Named-File Update changes only the named plan file, including reconcile-and-fix requests with implementation prohibited. Actual no-file or reporting-only constraints forbid plan edits; contradictory write/no-write requests require clarification. Small File-Write creates one or two compact milestone files, adding `ISSUE.md` only for a requested GitHub brief, multiple milestones, or shared requirements and budget. Standard File-Write creates a one-screen `ISSUE.md` overview plus executable milestones. High-risk work adds only the assumptions, rollback, compatibility, security, or layered proof its named risks require.
 
 **Planning lenses:** Prove It Works, Make It Real, Make It Solid, and Make It Shine are optional planning lenses, not required phases. A spike exists only for a named uncertainty. Lenses merge or disappear when they do not reduce uncertainty, deliver independent value, or create a real decision gate.
 
-**Artifacts and proof:** Small plans target one screen. Standard overviews put outcome, budget, must-deliver scope, exclusions, risk, proof, and next action first. Milestones keep tasks executable for a fresh agent, organise proof as claim → evidence, give each command one home, and omit empty sections. Task minutes in `ISSUE.md` are the likely figures from milestone forecasts, never inputs used to size those milestones; each task also gets a bullet on what it gives the user and a before-and-after row.
+**Artifacts and proof:** Small plans target one screen. When a plan has two milestones, start each title with its file’s milestone ID. Set `Depends on` to `none` for the first and to the first milestone’s ID for the second. Standard overviews put outcome, budget, must-deliver scope, exclusions, risk, proof, and next action first. Milestones keep tasks executable for a fresh agent, organise proof as claim → evidence, give each command one home, and omit empty sections. Task minutes in `ISSUE.md` are the likely figures from milestone forecasts, never inputs used to size those milestones; each task also gets a bullet on what it gives the user and a before-and-after row.
 
 **Bug-fix plans:** A writable bug-fix plan saves one redacted report per bug in the plan's `investigation-notes/` folder, lists it in that folder's index, and links it from each milestone that fixes the bug. Findings qualify when they say what was checked and what it showed, or which evidence is still missing. With only a symptom, the first task is reproduction and the report waits for findings. Reviews, GitHub drafts and edits limited to one named milestone never create a report, and an older plan without the notes folder gets one only when you ask.
 
-**Agent-time forecasts:** Count positive agent-owned Task, Proof, Mid-proof, and admin entries; exclude `[HUMAN]` and zero-minute items. Separate independently verifiable changes and foreground proof executions, including repeats; reusing completed evidence adds no run. For a new or scope-revised forecast, copy `advised rates:` from `plans check`. It uses up to 40 recent measured project milestones and gives a `0.5-2.5-6 min/unit` fallback when usable history is insufficient. A fast case needs measured feasibility evidence or an explicit provisional label, bounded investigation, stop condition and reforecast checkpoint. When scope changes, reforecast before resuming implementation and reconcile the overview.
+**Agent-time forecasts:** Count positive Task, Proof, Mid-proof and admin entries as work units, excluding `[HUMAN]` and `[FIXED]`. Add fixed proof minutes once to each rounded forecast bound and include them in the proof allocation. Separate independently verifiable changes and foreground proof executions, including repeats; reusing completed evidence adds no run. For a new or scope-revised forecast, copy `advised rates:` from `plans check`. It uses up to 40 recent measured project milestones and gives a `0.5-2.5-6 min/unit` fallback when usable history is insufficient. A fast case needs measured feasibility evidence or an explicit provisional label, bounded investigation, stop condition and reforecast checkpoint. When scope changes, reforecast before resuming implementation and reconcile the overview.
 
 **Execution and recovery:** Authorized build/change requests may return to ordinary ACT without another implementation-approval pause. Every milestone still stops on invalidated assumptions, kill criteria, changed scope, or conflicting evidence. Fresh proof records actual effort before the blocking human gate. Reconciliation without requested edits remains read-only, and plan state remains local workflow context. Naming a creation destination or editing another plan leaves a valid active marker unchanged; explicitly selecting a fresh active plan permits the switch.
 
@@ -224,6 +224,8 @@ flowchart TD
 ## /goat-review
 
 Structured code review and quality audit with negative verification.
+
+In chat, you get the verdict, conditions, findings, risks, checks and limitations in plain language. Ask for the complete report to see the underlying Review Integrity records. Parent agents and headless runs receive that report by default. The same validation rules apply in either case.
 
 Once the scope is clear, reviews above 20 files or 3,000 changed lines announce their chunks and proceed automatically. The final report records coverage and consolidates the results.
 
@@ -243,19 +245,22 @@ flowchart TD
         R1["Pass 1: Blind Suspicion\nDiff only\nCapture raw suspicions"]
         R1 -->|"CHECKPOINT"| R2["Pass 2: Grounded Verification\nOpen full files\nConfirm / Adjust / Refute / Unresolve"]
         R2 --> AR["Post-local reconciliation\nAutomated review after both passes"]
-        AR --> R3["Present Findings\nR-NNN [SEVERITY:ACTION]\nReview Integrity"]
+        AR --> R3["Prepare report\nFindings and Review Integrity"]
     end
 
-    R3 -->|"BLOCKING GATE"| DoD["DoD Gate Check"]
-    DoD --> V["Version-matched CLI\nledger → draft → final validation"]
-    V -->|"CHECKPOINT"| Close["Closing"]
+    R3 --> DoD["Check findings, references, scope and tests"]
+    DoD --> V["Version-matched CLI\nLedger if needed → draft → final validation"]
+    V --> Deliver["Chat summary or complete report\nInclude validator status"]
+    Deliver -->|"BLOCKING GATE"| Close["Pause for feedback"]
 ```
 
 Pass 1 never surfaces findings. Pass 2 opens full files and assigns each suspicion one final disposition: confirmed, adjusted, refuted, or unresolved. Refuted IDs stay in the ledger or optional history; unresolved findings remain visible as Unconfirmed items with missing proof and a next check. Active evidence and provenance totals exclude refuted history. Automated-review conclusions stay unread until both local passes finish, then locally verified bot-only findings may enter the same evidence pipeline. MUST NOT flag pre-existing issues as part of this change.
 
 When you ask for a recheck after a repair, the review matches earlier findings by harm and location. A defect that persists keeps its ID. A finding closes only when the repaired code or a re-run of the original check shows the harm is gone and the repair's callers have been traced. An earlier blocker the repair did not touch stays listed as open, and the verdict covers only the repair.
 
-Findings use `R-NNN [SEVERITY:ACTION]`, semantic anchors, Evidence/Proof, and `Harm:` for MUST/SHOULD; every result includes Review Integrity. SEVERITY is exactly MUST, SHOULD, or MAY - a reviewed project's own severity ordering ranks findings but never fills that slot. Use the controlling installation's version-matched CLI: run `goat-flow review validate-ledger` for nonzero refutations, then `goat-flow review validate-draft` on every pending report before redaction and receipt writes, and final `goat-flow review validate` after removing the transient appendix. Validator unavailability does not block reporting; disclose it without claiming PASS.
+Every complete report includes Review Integrity, even when there are no findings. Findings use `R-NNN [SEVERITY:ACTION]`, semantic anchors, Evidence/Proof, and `Harm:` for MUST/SHOULD. SEVERITY is exactly MUST, SHOULD, or MAY. The reviewed project's severity ordering determines how to rank findings.
+
+Validate the report before sharing it or summarizing it in chat. Use the controlling installation's version-matched CLI. Run `goat-flow review validate-ledger` for nonzero refutations, then `goat-flow review validate-draft` on every pending report before redaction and receipt writes. Remove the transient appendix before the final `goat-flow review validate` check. Validator unavailability does not block reporting. Disclose it without claiming PASS.
 
 Draft and final report commands use `--project <reviewed-root> --expected-version <installed-skill-version>`; ledger validation takes only the version flag. Nonzero refutations require the exact transient ledger appendix in the draft. Final validation checks the available persisted receipts. The [Review integrity contract](cli.md#review-integrity-contract) defines shared full/compact metadata, exclusive IDs, gate outcomes, flags, and verdict consequences.
 
@@ -275,7 +280,7 @@ Pass 3 is optional and requires explicit informed approval. An uncited or unreso
 
 Multi-perspective critique for a concrete artifact (plan, security assessment, debug hypothesis set, review findings, architecture proposal). goat-critique runs in one mode: full delegated, with Phases 1-5 plus mandatory meta-audit (5.5) and outcome capture (5.6). The host/root owns the lifecycle and human gates; spawned agents perform bounded critique, cross-exam, or meta-audit roles. Rationale: `.goat-flow/learning-loop/decisions/ADR-021-goat-critique-full-mode-only.md`.
 
-**Planning intake** is a separate entry that runs no critique. Ask to be interviewed for a plan and it asks only the open choices that would change the plan, three to five at a time, each with three short options and a recommendation; then it hands your answers, and any choice still open, to `/goat-plan`. Point it at an existing plan and it first checks the plan's cited paths and search anchors against the current code, recomputes its totals from their parts and compares its dates and dependencies with today and the plan folder, then asks about what is out of date. Intake spawns no critics and gives no critique verdict. A plan-only request ends with the plan, and an existing plan changes only when you ask for the update or approve it in your reply.
+**Planning intake** is a separate entry that runs no critique. Ask to be interviewed for a plan and it asks only the open choices that would change the plan, three to five at a time, each with three short options and a recommendation; then it hands your answers, and any choice still open, to `/goat-plan`. Point it at an existing plan and it first checks the plan's cited paths and search anchors against the current code, recomputes its totals from their parts and compares its dates and dependencies with today and the plan folder, then asks about what is out of date. Intake spawns no critics and gives no critique verdict. For read-only work, `/goat-plan` reconciles an existing plan in Mode R or presents a new plan inline in Mode 2. A plan-only request ends with the plan, and an existing plan changes only when you ask for the update or approve it in your reply.
 
 | Delegation | Phases |
 |------------|--------|
@@ -393,7 +398,9 @@ The supported environment is an explicitly trusted checkout with trusted tools. 
 
 Testing gap analyser. Compares code changes against testing coverage to find undertested risks and misaligned test effort. In Standard mode it also runs the target project's existing checks before its Phase 2 gate and reports each command's real result. It never writes or edits tests or application code, and it hands a new failure to `/goat-debug`. An explicit analysis-only request runs nothing.
 
-When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. It saves screenshots only when a claim needs visible proof, under the named plan's `evidence/` folder. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
+When you ask only to run named checks, QA reports the requested and required checks without inventing a change or assessing coverage.
+
+When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. A fix from an approved debug plan stays with `/goat-debug` for D4. If the tested checkout differs from the requested revision, including local edits, QA reports the local result separately and leaves the requested revision unverified unless it can show equivalence for those checks. It saves screenshots only when a claim needs visible proof, under the named plan's `evidence/` folder. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
 
 | Mode | Trigger | What it does |
 |------|---------|-------------|
@@ -401,6 +408,8 @@ When the change alters a page, QA tests must-test journeys first, then should-te
 | **Audit** | test audit, coverage | Audit existing test coverage for a codebase area; runs checks only when asked |
 | **Fix Replay** | verify my fix | Replay the fix's recorded failure, then run its regression checks; no recorded reproduction means unverified |
 | **Regression Guard** | after bug fix | Define invariants and assess coverage for a specific fix |
+
+**Standard mode** follows the diagram below. Named checks alone skip Phases 1-3.
 
 ```mermaid
 flowchart TD
@@ -449,7 +458,7 @@ Current compatibility obligations and checkable removal triggers remain useful c
 provenance stay prohibited.
 Other references remain only when they supply the durable contract, removal trigger or verification path.
 
-Naming and placement diagnosis runs before comment work so prose does not compensate for a weak name. A request to inspect every method or branch remains exhaustive, but prose is added only for verified hidden reader information. A false comment caused by defective behaviour stays byte-stable as `BLOCKED-ON-BEHAVIOUR` and routes to debugging. Every em dash in the comments, docstrings and documentation the skill may edit becomes a spaced hyphen, even in text it would otherwise leave alone, while quotations and code keep theirs. Safe apply permits diagnosed clarity changes inside frozen paths. An explicit current user instruction naming a private symbol and its destination can authorize its move wholly inside one frozen writable file, with behavior and compatibility preserved. A general clarity request or diagnosis alone needs a Scope v2 proposal; cross-file or uncertain placement still needs second approval. Public parameters in languages with named arguments and serialized or returned keys remain compatibility surfaces routed to planning. Scope v2 allows enumerated public/exported identifier renames plus mechanical references only after a second approval; the initial request does not satisfy it. The gate names every identifier, exact affected writable paths, and per-identifier compatibility impact. One approval covers only the disclosed set; an added identifier needs another gate. Require explicit user acceptance for each compatibility break. Scope v2 cannot approve behaviour, signature-shape, serialization, persisted-data, migration, or test-meaning changes.
+Naming and placement diagnosis runs before comment work so prose does not compensate for a weak name. A request to inspect every method or branch remains exhaustive, but prose is added only for verified hidden reader information. A false comment caused by defective behaviour stays byte-stable as `BLOCKED-ON-BEHAVIOUR` and routes to debugging. Clarity replaces em dashes with spaced hyphens only in sentences it already edits or that you explicitly target for punctuation cleanup. Quotations, code, approved titles, protected text and untouched history keep their punctuation. Safe apply permits diagnosed clarity changes inside frozen paths. An explicit current user instruction naming a private symbol and its destination can authorize its move wholly inside one frozen writable file, with behavior and compatibility preserved. A general clarity request or diagnosis alone needs a Scope v2 proposal; cross-file or uncertain placement still needs second approval. Public parameters in languages with named arguments and serialized or returned keys remain compatibility surfaces routed to planning. Scope v2 allows enumerated public/exported identifier renames plus mechanical references only after a second approval; the initial request does not satisfy it. The gate names every identifier, exact affected writable paths, and per-identifier compatibility impact. One approval covers only the disclosed set; an added identifier needs another gate. Require explicit user acceptance for each compatibility break. Scope v2 cannot approve behaviour, signature-shape, serialization, persisted-data, migration, or test-meaning changes.
 
 The skill reads `workflow/skills/goat-clarity/references/target-scope-and-evidence.md` for selector and snapshot rules and `workflow/skills/goat-clarity/references/receipt-evidence.md` for status and receipt evidence on every run. Substantive recomposition or derivation with distinct claims, or unresolved fidelity, loads the fidelity audit with the source visible. The existing `Meaning audit:` field maps each qualifying modified human-prose unit once to source-linked dropped, changed or added claims; otherwise it records `none`. Routine corrections and unchanged prose require no detailed audit.
 
@@ -472,7 +481,7 @@ Git state and GitHub state remain read-only throughout the workflow.
 
 ## Shared Conventions
 
-Every skill shares:
+The seven specialist skills use the following conventions. The dispatcher leaves intake to the selected skill.
 
 - **Step 0** - context gathering before any work begins
 - **BLOCKING GATEs** - agent stops and waits for human decision
@@ -486,6 +495,8 @@ See `.goat-flow/skill-docs/skill-preamble.md` (installed) or `workflow/skills/re
 For code naming or placement work, load `.goat-flow/skill-docs/playbooks/naming-and-placement.md` before the narrower comment-writing guidance. It routes from responsibility and ownership to placement, names, guard classification, and observable verification without prescribing repository-specific layers or vocabulary.
 
 ## Where Skills Live
+
+The dispatcher's source is [workflow/skills/goat/SKILL.md](../workflow/skills/goat/SKILL.md). To find the installed dispatcher, replace `goat-{name}` with `goat` in the paths below.
 
 | Agent | Path |
 |-------|------|

@@ -91,7 +91,7 @@ Never drop a spike, intake, or kill criteria for milestone count, deadline, or r
 
 ### For each milestone, produce:
 
-Choose a Small, Standard, or high-risk rendering from `references/milestone-examples.md`. Include outcome, Status, agent-time estimate, scope, executable Tasks, binary Exit, claim-based Proof, and Stop/rescope. Standard+ adds `## What problem are we solving` and `## Who benefits and how` between Objective and Context, one plain line each. Actual, dependencies, context, assumptions, Mid-implementation proof, boundaries, rollback, deferred work, and maintenance are conditional.
+Choose a Small, Standard, or high-risk rendering from `references/milestone-examples.md`. Include outcome, Status, agent-time estimate, scope, executable Tasks, binary Exit, claim-based Proof, and Stop/rescope. Standard+ adds `## What problem are we solving` and `## Who benefits and how` between Objective and Context, one plain line each. Multiple milestones require title IDs and dependencies. Actual, context, assumptions, Mid-implementation proof, boundaries, rollback, deferred work, and maintenance are conditional.
 
 ### Risk-weighted task ordering
 
@@ -111,9 +111,9 @@ Verify paths/symbols/behavior against the target revision. Label proposed paths 
 
 For every milestone ISSUE draft, PR, or plan handoff export, read `references/issue-format.md` → Human-facing exports before drafting and delivery; it owns audience checks and saved-draft proof.
 
-**Effort estimate (agent-time):** Count positive agent-owned Task/Proof/Mid-proof plus one admin; exclude `[HUMAN]` and zero-minute items. `Forecast basis:` records agent work units, rates, and historical `source:` quantiles. Copy the `advised rates:` line from `plans check` for new or scope-revised forecasts. For an empty destination, check a milestone-bearing plan in the same project. With none, use `0.5-2.5-6 min/unit`. Never use duration intuition; ~70/20/10 stays advisory. If scope changes, reforecast before implementation. Before starting or resuming milestone work, read `references/milestone-examples.md` → Timing receipts. `Forecast range:` is required with a basis; legacy points and range-only estimates remain valid.
+**Effort estimate (agent-time):** Count positive Task/Proof/Mid-proof/admin entries. Exclude `[HUMAN]` and `[FIXED]`. Add fixed minutes once per rounded bound. `Forecast basis:` records agent work units, rates, and historical `source:` quantiles. Copy `advised rates:` from `plans check` for new/scope-revised forecasts. For empty destinations, check a milestone-bearing plan in this project. With none, use `0.5-2.5-6 min/unit`. Never use duration intuition. ~70/20/10 stays advisory. If scope changes, reforecast before implementation. Before starting or resuming milestone work, read `references/milestone-examples.md` → Timing receipts. `Forecast range:` is required with a basis; legacy points and range-only estimates remain valid.
 
-Before authoring or revising forecasts, read `references/milestone-examples.md` → Effort Estimates for work counting, fast-case evidence and scope changes. Read `references/issue-format.md` → Forecast presentation when summarizing delivery.
+Before drafting or revising forecasts, read `references/milestone-examples.md` → Effort Estimates (counting, fast-case evidence, scope changes). Read `references/issue-format.md` → Forecast presentation when summarizing delivery.
 
 **Readable narrative, specific tasks:** Preamble prose routing applies; `references/issue-format.md` owns audience-specific task guidance.
 
@@ -171,7 +171,7 @@ Fresh plan: honour supplied destinations; otherwise create a slugged directory. 
 
 **Rendering:** Mode 3 uses compact Small; Mode 4 uses Standard plus triggered high-risk fields. Omit empty sections; retain Phase 1 core and claim-based Proof.
 
-**ISSUE.md:** Standard+ writes `ISSUE.md` using `references/issue-format.md` as read-only guidance; Small only for a requested GitHub brief, multiple milestones, or shared requirements/budget.
+**ISSUE.md:** Standard+ writes `ISSUE.md` using `references/issue-format.md` (read-only). Small only for a requested GitHub brief, multiple milestones, or shared requirements and budget.
 
 **Backlog:** Deferred items need `backlog.md` with Next, Later, and Maybe tiers.
 

@@ -86,6 +86,31 @@ describe("goat-qa existing-test execution", () => {
     });
   });
 
+  it("runs a named check alone without inventing a diff or claiming coverage", () => {
+    assertForEachTarget(QA_ROOTS, (root) => {
+      const intake = readMarkdownSection(`${root}/SKILL.md`, "Step 0 - Intake");
+      assert.match(
+        intake,
+        /named checks only[^\n]+Existing Checks[^\n]+skip Phases 1-3/iu,
+        root,
+      );
+      const checks = readMarkdownSection(
+        `${root}/references/execution.md`,
+        "Existing Checks",
+      );
+      assert.match(
+        checks,
+        /named checks only[^\n]+requested checks[^\n]+required/iu,
+        root,
+      );
+      assert.match(
+        readProjectFile(`${root}/references/output-templates.md`),
+        /named checks only[^\n]+Existing-Test Results[^\n]+Verification Integrity[^\n]+no coverage/iu,
+        root,
+      );
+    });
+  });
+
   it("opens each report with one tested or assessed revision", () => {
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
       const path = `${qaRoot}/references/output-templates.md`;
@@ -284,17 +309,26 @@ describe("goat-qa execution authority outside the skill", () => {
     });
   });
 
-  it("routes existing-test runs and fix verification to QA and failures to goat-debug", () => {
-    // QA's row owns running existing tests and verifying a claimed fix; goat-debug keeps bugs and failures.
+  it("keeps an approved debug implementation on D4 before ordinary fix replay", () => {
+    const continuation = /approved D3 plan[^\n]+`\/goat-debug` D4/u;
     assertForEachTarget(DISPATCHER_PATHS, (dispatcherPath) => {
       const routeMap = readMarkdownSection(dispatcherPath, "Route Map");
       assertMatchesAll(
         routeMap,
         [
+          continuation,
           /\| Testing gaps, coverage, verification planning, existing-test runs, verify a fix \| `\/goat-qa` \|/u,
           /\| Bug, failure, unexpected behaviour \| `\/goat-debug` \|/u,
         ],
         dispatcherPath,
+      );
+    });
+    assertForEachTarget(QA_ROOTS, (root) => {
+      const intake = readMarkdownSection(`${root}/SKILL.md`, "Step 0 - Intake");
+      assert.match(intake, continuation, root);
+      assert.ok(
+        intake.search(continuation) < intake.indexOf("Fix Replay mode"),
+        root,
       );
     });
   });
@@ -385,6 +419,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /Replay\*\* those steps on the current code, following Browser Checks when the original failure was browser-visible/u,
           /record what you observe against the recorded original failure/u,
           /`verified` only when the replay shows the expected result and those checks pass/u,
+          /requested revision[^\n]+`unverified`[^\n]+equivalence/u,
           /No recorded reproduction:\*\* report the claim `unverified` and ask for the steps/u,
           /Never write a reproduction and present it as the original/u,
         ],
@@ -498,6 +533,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /- Recorded reproduction: \[source and steps, or `none recorded`\]/u,
           /\| Step \| Expected \| Recorded original \| Observed now \| Evidence \|/u,
           /\[verified \| failed \| unverified\]/u,
+          /requested revision[^\n]+tested checkout/u,
           /## Refuted Candidates/u,
         ],
         templatesPath,
