@@ -731,6 +731,36 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
     );
   });
 
+  it("routes artifacts during milestone execution even when resuming an existing plan", () => {
+    const execution = readMarkdownSection(
+      "workflow/skills/goat-plan/SKILL.md",
+      "Phase 3 - Between Milestones",
+    );
+    for (const direction of [
+      "Save outputs in `<plan>/evidence/`",
+      "findings in `<plan>/investigation-notes/`",
+      "helpers in `<plan>/scripts/`",
+      "disposable fixtures in `.goat-flow/scratchpad/`",
+      "Follow `.goat-flow/plans/README.md`",
+    ]) {
+      assert.ok(execution.includes(direction), direction);
+    }
+  });
+
+  it("directs scratchpad users to the selected plan for saved work", () => {
+    const scratchpad = readProjectFile(
+      "workflow/setup/reference/scratchpad-readme.md",
+    );
+    for (const direction of [
+      "verification output in `<plan>/evidence/`",
+      "investigation notes in `<plan>/investigation-notes/`",
+      "helper scripts in `<plan>/scripts/`",
+      "`.goat-flow/plans/README.md`",
+    ]) {
+      assert.ok(scratchpad.includes(direction), direction);
+    }
+  });
+
   it("defines one new-plan layout with metadata only for cited runs", () => {
     const skill = readProjectFile("workflow/skills/goat-plan/SKILL.md");
     const readme = readProjectFile("workflow/setup/reference/plans-readme.md");

@@ -6,9 +6,9 @@ Documentation framework for AI coding agent workflows. Four parts:
 - **TypeScript CLI and server** (`src/cli/`): auditor, setup prompt generator, and dashboard backend
 - **TypeScript dashboard** (`src/dashboard/`): browser-side Alpine.js UI compiled as classic scripts
 - **Markdown docs** (`docs/`, `workflow/`, `workflow/setup/`): framework documentation and agent templates
-- **Shell scripts** (`scripts/`, `workflow/hooks/`, `.goat-flow/hooks/`): maintenance, preflight checks, and guardrail hooks
+- **Scripts and hooks** cover maintenance and preflight checks in `scripts/` and native Node.js guardrails in `src/hooks/`. The hook generator emits `.mjs` files into `workflow/hooks/` and mirrors them in `.goat-flow/hooks/`.
 
-Package: `@blundergoat/goat-flow`. Node >= 20.12.0. Runtime dependencies: `js-yaml`, `ws`; optional runtime dependency: `node-pty`.
+`@blundergoat/goat-flow` requires Node.js >= 20.12.0 and depends on `js-yaml`, `ws` and `yaml`. The installer uses `js-yaml` to read configuration values and `yaml` to locate individual hook settings for edits. The optional runtime dependency `node-pty` supports dashboard terminals.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ src/cli/
   cli-types.ts        # Parsed command and option types
   index.ts            # Library re-exports
   types.ts            # Cross-cutting shared types only
-  constants.ts        # Shared constants (AUDIT_VERSION, SKILL_NAMES, etc.)
+  constants.ts        # AUDIT_VERSION from package.json, getSkillNames() reads the workflow manifest
   paths.ts            # Path resolution utilities
   classify-state.ts   # Classify project setup state for prompt generation
   config/             # Configuration (index.ts, reader.ts, types.ts)
@@ -37,6 +37,7 @@ src/cli/
                       #   dashboard-assets.ts (HTML shell + asset loading)
                       #   setup-detect.ts, terminal.ts, types.ts
 src/dashboard/        # Dashboard UI (views/, static assets)
+src/hooks/            # TypeScript source for the Node.js hook runtime
 workflow/
   setup/                      # Agent setup docs and shared setup references
   hooks/                      # Runtime guardrails and hook config templates
@@ -73,20 +74,19 @@ node --import tsx src/cli/cli.ts setup --agent claude           # Generate setup
 node --import tsx src/cli/cli.ts quality . --agent claude       # Generate quality-assessment prompt
 ```
 
-See [Testing and verification](testing.md) for focused runs, suite selection, and verification evidence.
+See [Testing and verification](https://github.com/blundergoat/goat-flow/blob/d4da28d16025e1c617421a068fd98e1fb3402127/docs/coding-standards/testing.md) for focused runs, suite selection, and verification evidence.
 
 ## Conventions
 
 - ESM throughout for CLI and server: `"type": "module"` in package.json, `NodeNext` module resolution. The dashboard is compiled separately by `tsconfig.dashboard.json`, which sets no module or moduleResolution, and its files are classic browser scripts sharing one script scope - see `frontend.md` (search: `classic browser scripts`)
-- Use `.js` extensions in all TypeScript import paths (NodeNext requires it)
+- Use the emitted extension in relative imports, `.js` for `.ts` modules and `.mjs` for `.mts` hook modules.
 - `node:test` + `node:assert/strict` for testing (not Jest, not Vitest)
 - Strict TypeScript: `"strict": true` in tsconfig.json
 - Avoid explicit `any`; use `unknown` and narrow. A load-bearing interop exception requires an inline ESLint suppression with a same-line rationale. Minimize `as` casts.
 - Types are distributed by domain: CLI command types in `cli-types.ts`; audit types in `audit/types.ts`; and config, manifest, quality, and server types in `config/types.ts`, `manifest/types.ts`, `quality/*types.ts`, and `server/*types.ts`. Keep only genuinely cross-cutting types in `src/cli/types.ts`.
 - AUDIT_VERSION lives in `src/cli/constants.ts`, derived from `package.json` at runtime (single source of truth)
-- Skill frontmatter must embed AUDIT_VERSION - CI enforces this in the "Skill template versions" step
+- Set `goat-flow-skill-version` in skill frontmatter to the package version. The `Version consistency (shared script)` step in CI runs `npm run check-versions` to verify skills, references, hook runtimes and the manifest.
 - `ReadonlyFS` interface for filesystem access - the auditor never writes to disk
-- Minimal runtime dependencies (js-yaml, ws), with optional node-pty support. Dev-only: typescript, tsx, @types/node
 
 ## DO
 

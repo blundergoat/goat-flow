@@ -572,11 +572,20 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         guards,
-        /Do not run a broad punctuation sweep/u,
+        /Preserve quotations, code, approved titles, protected text and untouched history/u,
         playbookPath,
       );
       // Edits that only ban the dash reroute it to a semicolon; the guard must name the replacement instead.
-      assert.match(guards, /never a semicolon/u, playbookPath);
+      assert.match(
+        guards,
+        /replace an em dash with a spaced hyphen \(` - `\), never a semicolon/u,
+        playbookPath,
+      );
+      assert.match(
+        guards,
+        /Limit this to writable sentences already being edited or explicitly targeted for punctuation cleanup/u,
+        playbookPath,
+      );
       assert.doesNotMatch(
         readProjectFile(playbookPath),
         /\u2014/u,

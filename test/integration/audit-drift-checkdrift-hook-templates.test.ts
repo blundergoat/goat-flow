@@ -559,20 +559,20 @@ describe("checkDrift: hook templates", () => {
     try {
       writeHookFixtures(root);
       writeFileSync(
-        join(root, ".goat-flow", "hooks", "gruff-code-quality.mjs"),
+        join(root, ".goat-flow", "hooks", "post-turn-safety.mjs"),
         `${HOOK_LAUNCHER_STUB}\n# stale unsupported copy\n`,
       );
 
-      const antigravityReport = checkDrift({
+      const copilotReport = checkDrift({
         fs: createFS(root),
         projectPath: root,
         templateRoot: root,
-        agentFilter: "antigravity",
+        agentFilter: "copilot",
       });
       assert.equal(
-        antigravityReport.status,
+        copilotReport.status,
         "pass",
-        `Antigravity drift included an unsupported hook: ${JSON.stringify(antigravityReport.findings)}`,
+        `Copilot drift included an unsupported hook: ${JSON.stringify(copilotReport.findings)}`,
       );
 
       const aggregateReport = checkDrift({
@@ -584,7 +584,7 @@ describe("checkDrift: hook templates", () => {
       assert.ok(
         aggregateReport.findings.some(
           (finding) =>
-            finding.path === ".goat-flow/hooks/gruff-code-quality.mjs" &&
+            finding.path === ".goat-flow/hooks/post-turn-safety.mjs" &&
             finding.kind === "content",
         ),
         `aggregate drift lost the stale hook: ${JSON.stringify(aggregateReport.findings)}`,

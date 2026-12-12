@@ -16,6 +16,7 @@ import {
   entryMatchesSpecCommand,
   entryMatchesSpecRegistration,
   entryMatchesSpecTimeout,
+  entryReferencesScript,
   entryReferencesSpec,
   isAgentHookJsonObject,
   managedAgentHookCommand,
@@ -187,36 +188,36 @@ export function deriveManagedHookDesiredState(
   )
     return { managedScriptFiles, registrationTargets: [] };
 
-  const event = hookEventKey(agent, spec);
-  // Stop and Copilot use one matcherless registration for the user's lifecycle event.
-  if (spec.event === "Stop" || agent.id === "copilot") {
-    return {
-      managedScriptFiles,
-      registrationTargets: [{ event, matcher: null }],
-    };
-  }
-
-  const providerMatcher = matcherForAgent(agent, spec);
-  // Timing, Antigravity, and Claude policy hooks keep one handler per event whose matcher alternation covers every tool.
-  if (
-    spec.id === "milestone-timing" ||
-    agent.id === "antigravity" ||
-    (agent.id === "claude" &&
-      ["deny-dangerous", "deny-git-mutations"].includes(spec.id))
-  ) {
-    return {
-      managedScriptFiles,
-      registrationTargets: [{ event, matcher: providerMatcher }],
-    };
-  }
-
   return {
     managedScriptFiles,
-    registrationTargets: matcherParts(providerMatcher).map((matcher) => ({
-      event,
-      matcher,
-    })),
+    registrationTargets: registrationTargets(agent, spec),
   };
+}
+
+/** Map a managed hook to its provider events, including policy hooks that stay registered while disabled. */
+function registrationTargets(
+  agent: AgentProfile,
+  spec: HookSpec,
+): ManagedHookRegistrationTarget[] {
+  if (agent.id === "antigravity") {
+    const beforeModel = { event: "PreInvocation", matcher: null };
+    if (spec.id === "milestone-timing") return [beforeModel];
+    if (spec.event === "Stop") return [{ event: "Stop", matcher: null }];
+    const tool = { event: spec.event, matcher: matcherForAgent(agent, spec) };
+    // Gruff records edited paths on PostToolUse. Only PreInvocation can deliver the findings to the model.
+    return spec.id === "gruff-code-quality" ? [tool, beforeModel] : [tool];
+  }
+  const event = hookEventKey(agent, spec);
+  if (spec.event === "Stop" || agent.id === "copilot")
+    return [{ event, matcher: null }];
+  const matcher = matcherForAgent(agent, spec);
+  if (
+    ["milestone-timing", "deny-dangerous", "deny-git-mutations"].includes(
+      spec.id,
+    )
+  )
+    return [{ event, matcher }];
+  return matcherParts(matcher).map((part) => ({ event, matcher: part }));
 }
 
 /**
@@ -377,43 +378,30 @@ function copilotEntry(
 
 /**
  * Build Antigravity's top-level definition for one managed hook.
- * Use when setup enables protection in the provider's project policy file.
+ * Keep all events for the hook under one enabled flag so Sync can repair them together.
  *
  * @param agent - selected Antigravity profile; a null hook directory makes command creation throw
- *
- * @param spec - managed hook; an absent timeout uses the provider's 30-second default
+ * @param spec - managed hook whose timeout defaults to 30 seconds
+ * @param targets - events to register, with a null matcher for direct lifecycle commands
  * @returns enabled provider definition; never empty for a valid registry hook
  */
 function antigravityHookDefinition(
   agent: AgentProfile,
   spec: HookSpec,
-  registrationTarget: ManagedHookRegistrationTarget,
+  targets: ManagedHookRegistrationTarget[],
 ): AgentHookJsonObject {
   const command = {
     type: "command",
     command: managedAgentHookCommand(agent, spec),
     timeout: spec.timeoutSec ?? 30,
   };
-  // Matcherless definitions run after the user's complete lifecycle rather than one tool.
-  if (registrationTarget.matcher === null) {
-    return {
-      enabled: true,
-      [registrationTarget.event]: [
-        {
-          hooks: [command],
-        },
-      ],
-    };
+  const definition: AgentHookJsonObject = { enabled: true };
+  for (const { event, matcher } of targets) {
+    // AGY lists nested lifecycle rows in /hooks but rejects the entire file when it loads them.
+    definition[event] =
+      matcher === null ? [command] : [{ matcher, hooks: [command] }];
   }
-  return {
-    enabled: true,
-    [registrationTarget.event]: [
-      {
-        matcher: registrationTarget.matcher,
-        hooks: [command],
-      },
-    ],
-  };
+  return definition;
 }
 
 /**
@@ -440,7 +428,7 @@ function appendHookEntries(
     config[spec.id] = antigravityHookDefinition(
       agent,
       spec,
-      firstRegistrationTarget,
+      desiredState.registrationTargets,
     );
     return;
   }
@@ -455,6 +443,22 @@ function appendHookEntries(
   entries.push(
     ...claudeCodexEntries(agent, spec, desiredState.registrationTargets),
   );
+}
+
+/** Collect event rows across provider definitions. Shared settings can also contain unrelated commands outside the hooks map. */
+function registrationRows(
+  config: AgentHookJsonObject,
+  agent: AgentProfile,
+): unknown[] {
+  const maps =
+    agent.id === "antigravity" ? Object.values(config) : [config.hooks];
+  const rows: unknown[] = [];
+  for (const events of maps) {
+    if (!isAgentHookJsonObject(events)) continue;
+    for (const entries of Object.values(events))
+      if (Array.isArray(entries)) rows.push(...entries);
+  }
+  return rows;
 }
 
 /**
@@ -504,17 +508,25 @@ function managedRegistrationCommandCount(
  * @param target - desired provider slot; a null matcher requires a matcherless row
  *
  * @param spec - managed hook contract; empty script metadata matches no owned row
+ * @param agent - provider whose registration format determines whether the entry must be a direct command
  * @returns true when the row contains this hook under the exact matcher shape
  */
 function entryMatchesRegistrationTarget(
   entry: unknown,
   target: ManagedHookRegistrationTarget,
   spec: HookSpec,
+  agent: AgentProfile,
 ): boolean {
   // A non-object or unrelated row belongs to the user, not this managed target.
   if (!isAgentHookJsonObject(entry) || !entryReferencesSpec(entry, spec)) {
     return false;
   }
+  if (
+    agent.id === "antigravity" &&
+    target.matcher === null &&
+    (entry.type !== "command" || typeof entry.command !== "string")
+  )
+    return false;
   // A null matcher means the provider contract requires the matcher field to be absent.
   if (target.matcher === null) return entry.matcher === undefined;
   return entry.matcher === target.matcher;
@@ -538,15 +550,20 @@ function hasAllExpectedEntries(
   const desiredState = deriveManagedHookDesiredState(agent, spec, true);
   // Extra or missing managed commands mean at least one user action lacks exactly one row.
   if (
-    managedRegistrationCommandCount(config, spec) !==
+    managedRegistrationCommandCount(registrationRows(config, agent), spec) !==
     desiredState.registrationTargets.length
   ) {
     return false;
   }
-  const entries = expectedEventEntries(config, agent, spec);
   return desiredState.registrationTargets.every((registrationTarget) => {
+    const entries = expectedEventEntries(
+      config,
+      agent,
+      spec,
+      registrationTarget.event,
+    );
     const exactTargetEntries = entries.filter((entry) =>
-      entryMatchesRegistrationTarget(entry, registrationTarget, spec),
+      entryMatchesRegistrationTarget(entry, registrationTarget, spec, agent),
     );
     return (
       exactTargetEntries.length === 1 &&
@@ -562,13 +579,15 @@ function hasAllExpectedEntries(
  * @param config - parsed provider config; empty means there are no event rows
  * @param agent - selected provider profile
  *
- * @param spec - registry hook supplying the expected lifecycle event
+ * @param spec - registry hook identifying the named Antigravity definition
+ * @param event - provider event to inspect, which can differ from the registry event
  * @returns event rows; empty means missing, disabled, malformed, or absent state
  */
 function expectedEventEntries(
   config: AgentHookJsonObject,
   agent: AgentProfile,
   spec: HookSpec,
+  event: string,
 ): unknown[] {
   // Antigravity stores each managed hook in its own top-level definition.
   if (agent.id === "antigravity") {
@@ -576,72 +595,42 @@ function expectedEventEntries(
     // A missing or disabled definition has no active event rows for the user.
     if (!isAgentHookJsonObject(definition) || definition.enabled === false)
       return [];
-    const entries = definition[hookEventKey(agent, spec)];
+    const entries = definition[event];
     return Array.isArray(entries) ? entries : [];
   }
   const hooks = isAgentHookJsonObject(config.hooks) ? config.hooks : {};
-  const entries = hooks[hookEventKey(agent, spec)];
+  const entries = hooks[event];
   return Array.isArray(entries) ? entries : [];
 }
 
 /**
- * Check provider matchers separately from command and timeout bytes.
- * Use so the Hooks screen can name matcher drift as the user's first repair.
- *
- * @param entries - expected lifecycle rows; empty cannot cover a tool matcher
- * @param registrationTargets - provider slots; empty means the user requested no registrations
- *
- * @param spec - expected hook; empty script metadata matches no owned row
- * @returns true when all required matchers are present; false means some user actions are uncovered
- */
-function expectedMatchersArePresent(
-  entries: unknown[],
-  registrationTargets: ManagedHookRegistrationTarget[],
-  spec: HookSpec,
-): boolean {
-  return registrationTargets.every((registrationTarget) =>
-    entries.some((entry) =>
-      entryMatchesRegistrationTarget(entry, registrationTarget, spec),
-    ),
-  );
-}
-
-/** Check every desired matcher slot for a current command or timeout link. */
-function everyRegistrationTargetMatches(
-  entries: unknown[],
-  registrationTargets: ManagedHookRegistrationTarget[],
-  spec: HookSpec,
-  matchesEntry: (entry: unknown) => boolean,
-): boolean {
-  return registrationTargets.every((registrationTarget) =>
-    entries.some(
-      (entry) =>
-        entryMatchesRegistrationTarget(entry, registrationTarget, spec) &&
-        matchesEntry(entry),
-    ),
-  );
-}
-
-/**
- * Detect retired split-deny ids or commands in the user's config.
- * Use so upgrade guidance says migration instead of missing registration.
+ * Only event commands and named Antigravity definitions establish an old registration.
+ * A permission mentioning a retired script must never enroll the provider in a project upgrade.
  *
  * @param config - parsed provider config; empty contains no retired registration
- *
+ * @param agent - provider whose hook event maps to inspect
  * @param spec - current hook; any non-deny hook has no split-deny history
  * @returns true when exact retired identifiers remain; false means another repair owns the state
  */
 function hasRetiredDenyRegistration(
   config: AgentHookJsonObject,
+  agent: AgentProfile,
   spec: HookSpec,
 ): boolean {
   // Other hooks have no retired split identifiers in this migration.
   if (spec.id !== "deny-dangerous") return false;
-  const serializedConfig = JSON.stringify(config);
-  return [
-    ...LEGACY_DENY_DANGEROUS_HOOK_IDS,
-    ...LEGACY_DENY_DANGEROUS_SCRIPT_NAMES,
-  ].some((retiredIdentifier) => serializedConfig.includes(retiredIdentifier));
+  if (
+    agent.id === "antigravity" &&
+    LEGACY_DENY_DANGEROUS_HOOK_IDS.some((id) =>
+      isAgentHookJsonObject(config[id]),
+    )
+  )
+    return true;
+  return registrationRows(config, agent).some((entry) =>
+    LEGACY_DENY_DANGEROUS_SCRIPT_NAMES.some((script) =>
+      entryReferencesScript(entry, script),
+    ),
+  );
 }
 
 /**
@@ -660,53 +649,33 @@ function registrationIssue(
   spec: HookSpec,
 ): AgentHookRegistrationIssue | undefined {
   const desiredState = deriveManagedHookDesiredState(agent, spec, true);
-  const managedCommandCount = managedRegistrationCommandCount(config, spec);
+  const managedCommandCount = managedRegistrationCommandCount(
+    registrationRows(config, agent),
+    spec,
+  );
   // A complete exact registration has no repair issue.
   if (hasAllExpectedEntries(config, agent, spec)) return undefined;
   // Retired split policy entries need migration rather than a generic missing message.
-  if (hasRetiredDenyRegistration(config, spec)) return "retired-registration";
+  if (hasRetiredDenyRegistration(config, agent, spec))
+    return "retired-registration";
   // No managed command anywhere means this hook was never registered or was removed.
   if (managedCommandCount === 0) return "registration-missing";
   // More physical commands than desired can run the same managed hook twice for one user action.
   if (managedCommandCount > desiredState.registrationTargets.length) {
     return "duplicate-registration";
   }
-  const eventEntries = expectedEventEntries(config, agent, spec);
-  // A command under another lifecycle event cannot protect the intended user action.
-  if (!eventEntries.some((entry) => entryReferencesSpec(entry, spec))) {
-    return "event-mismatch";
-  }
-  // Wrong or incomplete tool matchers leave some user actions outside the hook.
-  if (
-    !expectedMatchersArePresent(
-      eventEntries,
-      desiredState.registrationTargets,
-      spec,
-    )
-  ) {
-    return "matcher-mismatch";
-  }
-  // A stale generated command can carry the wrong response adapter or launcher contract.
-  if (
-    !everyRegistrationTargetMatches(
-      eventEntries,
-      desiredState.registrationTargets,
-      spec,
-      (entry) => entryMatchesSpecCommand(entry, agent, spec),
-    )
-  ) {
-    return "command-or-response-mismatch";
-  }
-  // A stale host deadline can kill the hook before its own result reaches the user.
-  if (
-    !everyRegistrationTargetMatches(
-      eventEntries,
-      desiredState.registrationTargets,
-      spec,
-      (entry) => entryMatchesSpecTimeout(entry, agent, spec),
-    )
-  ) {
-    return "timeout-mismatch";
+  for (const target of desiredState.registrationTargets) {
+    const rows = expectedEventEntries(config, agent, spec, target.event);
+    if (!rows.some((row) => entryReferencesSpec(row, spec)))
+      return "event-mismatch";
+    const matches = rows.filter((row) =>
+      entryMatchesRegistrationTarget(row, target, spec, agent),
+    );
+    if (!matches.length) return "matcher-mismatch";
+    if (!matches.some((row) => entryMatchesSpecCommand(row, agent, spec)))
+      return "command-or-response-mismatch";
+    if (!matches.some((row) => entryMatchesSpecTimeout(row, agent, spec)))
+      return "timeout-mismatch";
   }
   return "command-or-response-mismatch";
 }
@@ -821,21 +790,25 @@ function canPreserveExistingRegistrations(
   if (
     text === null ||
     !firstRegistrationTarget ||
-    hasRetiredDenyRegistration(config, spec)
+    hasRetiredDenyRegistration(config, agent, spec)
   )
     return false;
   // A stale or duplicate command must remain repairable when the user chooses Sync.
   if (!hasAllExpectedEntries(config, agent, spec)) return false;
-  // Antigravity keeps each managed hook as one named definition rather than event rows.
+  // Compare the entire Antigravity definition so a missing Gruff event triggers repair.
   if (agent.id === "antigravity") {
     return isDeepStrictEqual(
       config[spec.id],
-      antigravityHookDefinition(agent, spec, firstRegistrationTarget),
+      antigravityHookDefinition(agent, spec, desiredState.registrationTargets),
     );
   }
-  const currentRegistrations = expectedEventEntries(config, agent, spec).filter(
-    (entry) => entryReferencesSpec(entry, spec),
-  );
+  // The remaining providers put all registrations for a hook under one event, even when matchers differ.
+  const currentRegistrations = expectedEventEntries(
+    config,
+    agent,
+    spec,
+    firstRegistrationTarget.event,
+  ).filter((entry) => entryReferencesSpec(entry, spec));
   // Copilot needs a numeric schema version beside its one dual-shell row; a missing version still takes the repair path.
   if (agent.id === "copilot") {
     return (

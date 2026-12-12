@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Observability
 
@@ -89,7 +89,7 @@ When a log is emitted inside an active span through an OTel-aware logger, the SD
 
 ### Enough context to act on the log alone
 
-The reader is often an on-call engineer at 3am with no project context. Include identifiers for every relevant entity, the operation attempted, and the outcome. If reading the log requires opening another system to be useful, it is missing fields.
+State the operation, outcome and next action. Include only the approved identifiers needed to locate the affected work.
 
 ## Severity Contract
 
@@ -118,9 +118,9 @@ Expected validation normally needs no log or `INFO` only when it is a useful lif
 | Need | Signal | Why |
 |---|---|---|
 | Alert on a rate, drive autoscaling, build a dashboard panel | Metric | Aggregable across instances without scanning raw data |
-| Investigate one specific failed request, job, or transaction | Log | Carries high-cardinality identifiers and a full attribute set |
+| Investigate one failed request, job or transaction | Log | Correlate the outcome with an approved identifier |
 | Mark a point of interest inside an active trace (`retry`, `cache_miss`, `fallback_used`) | Span event | Stays attached to the parent span; doesn't pollute the log stream |
-| Capture a high-cardinality dimension (request ID, user ID, query hash) | Log or span attribute | Metric labels would explode the time-series count |
+| Capture a high-cardinality dimension (request ID, user ID, query hash) | Log or span attribute if permitted | Metric labels would multiply the time-series count |
 | Report a count, duration, size, or in-flight gauge | Metric | Metrics aggregate observations per stream. Storage depends on label combinations, resolution, retention, and histogram buckets |
 
 ### The canonical pattern: emit both
@@ -163,7 +163,7 @@ Rules:
 | Instrument | Suffix convention | Example |
 |---|---|---|
 | Counter (monotonic) | End with a plural noun for discrete counts. For other counters, name the measured quantity | `svc.payment.failures`, `svc.sms.sent.messages` |
-| Gauge (sampled value, callback-driven) | `.current` or descriptive noun | `svc.worker.thread.current`, `svc.queue.depth` |
+| Gauge (recorded value or observable callback) | `.current` or descriptive noun | `svc.worker.thread.current`, `svc.queue.depth` |
 | Histogram (distribution) | `.duration`, `.size`, `.latency` | `svc.api.request.duration`, `svc.upload.size` |
 | UpDownCounter (signed delta) | Singular subject with `.count` or a state word | `svc.session.count`, `svc.session.active` |
 
@@ -187,10 +187,10 @@ Every unique combination of metric label values creates a new time series. Cost 
 
 Rules of thumb, in order:
 
-1. **Hand-enumeration test.** If you cannot list the possible values for a label on a napkin, it is too high-cardinality for a metric label. Move it to a log or span attribute.
+1. **Hand-enumeration test.** If you cannot list the possible values, look for a bounded category. Check Sensitive Data before recording the original value anywhere.
 2. **Bounded enumerations only.** Acceptable labels look like `gateway` (3–10 values), `outcome` (`ok` / `failed` / `degraded`), `reason` (a known list), `http.request.method`, or status class.
-3. **Identifiers, free text, timestamps.** Request ID, user ID, full error message, query string, IP address - **never** as a metric label. These belong on the log record.
-4. **When you need both granularities,** keep the metric label bounded (`error_code=gateway_timeout`) and put the specific identifier on the log (`error.message`, `request.id`). Connect them via `trace_id`.
+3. **Identifiers, free text, timestamps.** Never label metrics with request or user IDs, IP addresses, full error messages or query strings. Prefer route templates and classified error codes. Omit the raw values unless policy permits the specific use in logs or traces.
+4. **When you need both granularities,** keep the metric label bounded (`error_code=gateway_timeout`). Use an approved request ID on the log and `trace_id` for trace correlation.
 
 Anti-pattern:
 
@@ -216,16 +216,18 @@ logger.error("Payment processing failed", {
 
 Logs, traces, and metrics routinely become evidence in incidents, audits, and security reviews. Treat them as if they will be read by people outside the engineering team.
 
-| Category | In logs / traces / metric labels? | Acceptable proxy |
+| Category | In logs or traces? | Safer alternative within policy |
 |---|---|---|
 | Secrets (passwords, tokens, API keys, signed cookies) | Never | `has_token: true`, `auth_method: "bearer"` |
 | Government IDs (national ID, tax, health identifiers) | Never | Internal opaque ID |
 | Payment instruments (PAN, CVV, full card) | Never | Last 4 digits, tokenised reference |
 | PII fields without an approved storage path | No | Internal opaque ID |
-| Free-text user input | No (likely to embed PII) | Length, hash, or a classified type field |
+| Free-text user input | No (may contain personal data) | Length or classified type |
 | Raw exception or vendor message | Only on an approved sanitized path | Stable error type or code |
-| Internal IDs (account, tenant, user, request) | Yes, within policy | - |
+| Internal IDs (account, tenant, user, request) | Only when needed and permitted | Omit when unnecessary |
 | Operation names, route shapes, status codes, durations | Yes | - |
+
+Metric labels must also meet the Cardinality Budget. Even an approved opaque ID is unsuitable as a label.
 
 Redact at the boundary where the value is first introduced. Trusting every downstream caller to redact is how leaks happen. Where you can, shape the field so only a sanitised value fits - `auth_method` accepting an enum, not a credential - so the type system enforces what discipline cannot.
 
@@ -247,7 +249,7 @@ Redact at the boundary where the value is first introduced. Trusting every downs
 Before claiming new instrumentation is done, demonstrate it does what the reader expects.
 
 1. **Logs:** find the new log in the backend by message and one expected attribute. If no backend is available, use a local OTel collector, test exporter, or captured structured-log output and label the proof as local-only. Confirm `trace_id` is present, or note explicitly that the call site has no active span and why.
-2. **Metrics:** confirm the metric appears with the expected label set and unit in the backend or a local test exporter. Increment it in a test run and watch the value move. For histograms, verify bucket boundaries cover the expected range.
+2. **Metrics:** confirm the metric appears with the expected label set and unit in the backend or a local test exporter. Exercise the instrument and check the result in a test run. For histograms, verify bucket boundaries cover the expected range.
 3. **Cardinality:** for each new label, list the possible values. If the list is open-ended, the design is wrong - fix before merging.
 4. **Consumer named:** state the dashboard panel, alert rule, or runbook step this signal exists to serve. If you cannot name one, reconsider whether it should exist.
 5. **Sensitive-data grep:** before merging, grep the diff for any field name in the sensitive-data table. Catching this in review beats catching it in a compliance audit.

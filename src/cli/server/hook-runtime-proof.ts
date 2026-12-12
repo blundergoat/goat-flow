@@ -19,6 +19,7 @@ import {
 import type { HookEffectiveState } from "../hook-contracts.js";
 import {
   HOOK_VERIFICATION_CONTRACTS,
+  hookScenarioIdForAgent,
   type HookVerificationContract,
 } from "../hook-verification-contracts.js";
 import type { AgentId } from "../types.js";
@@ -129,9 +130,10 @@ function hasCurrentHookRuntimeProof(
   );
   // An unknown hook has no declared scenarios, so the UI cannot call it verified.
   if (!verificationContract) return false;
-  const requiredScenarioIds = new Set<string>(
-    verificationContract.requiredScenarioIds,
+  const scenarios = verificationContract.requiredScenarioIds.map((id) =>
+    hookScenarioIdForAgent(id, agentId),
   );
+  const requiredScenarioIds = new Set(scenarios);
   const latestScenarioVerdicts = new Map<string, string>();
   const isPolicy = isPolicyHook(hookId);
   const runtimeIdentity = isPolicy
@@ -164,7 +166,7 @@ function hasCurrentHookRuntimeProof(
     );
   }
 
-  return verificationContract.requiredScenarioIds.every(
+  return scenarios.every(
     (scenarioId) => latestScenarioVerdicts.get(scenarioId) === "pass",
   );
 }

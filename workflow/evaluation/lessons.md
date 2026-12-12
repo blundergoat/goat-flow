@@ -18,11 +18,13 @@ Use category bucket files, not one giant log and not one file per incident.
 Examples: `.goat-flow/learning-loop/lessons/verification.md`, `.goat-flow/learning-loop/lessons/workflow.md`,
 `.goat-flow/learning-loop/lessons/coordination.md`.
 
-If a matching bucket does not exist, create one like this:
+If a matching bucket does not exist, use this template. Replace the sample
+`last_reviewed` value with the date you reviewed the bucket.
 
 ```markdown
 ---
 category: verification
+last_reviewed: 2026-12-12
 ---
 
 ## Lesson: [Short title]
@@ -63,7 +65,7 @@ RULES:
 
 VERIFICATION:
 - Verify .goat-flow/learning-loop/lessons/ exists
-- Verify the bucket file has `category:` frontmatter
+- Verify the bucket frontmatter has `category:` and a valid `last_reviewed: YYYY-MM-DD` on or after the newest entry date
 - Verify every new entry has `## Lesson:` or `## Pattern:` plus Created/What happened/Prevention
 - Verify no fabricated entries were added
 ````

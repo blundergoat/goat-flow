@@ -1,6 +1,6 @@
 /**
  * Loads and schema-validates the shipped detector tables in workflow/project-stack-data.json, then re-exports each table as a typed constant for the
- * project-stack detector and setup signals.
+ * stack detector and its project signals.
  *
  * Loaded eagerly at module import: a malformed shipped table throws during startup rather than producing silently wrong detection.
  * The exported PROJECT_STACK_* constants are the only supported way to read these rows; consumers must not re-parse the JSON.
@@ -30,13 +30,6 @@ export interface ToolPathGlobSignal extends NamedPathGlobSignal {
   tool: string;
 }
 
-/** Setup dashboard framework marker that scans selected files for package/config tokens. */
-interface SetupFrameworkMarkerSignal {
-  name: string;
-  files: string[];
-  markers: string[];
-}
-
 /** Node test-framework row used to choose the most specific npm test command. */
 interface NodeTestFrameworkSignal {
   name: string;
@@ -50,7 +43,6 @@ interface ProjectStackData {
   extraLanguageSignals: LanguagePathGlobSignal[];
   codeGenSignals: ToolPathGlobSignal[];
   deploySignals: ToolPathGlobSignal[];
-  setupFrameworkMarkers: SetupFrameworkMarkerSignal[];
   rootPythonFiles: string[];
   subdirPythonGlobs: string[];
   javaManifestPaths: string[];
@@ -135,32 +127,6 @@ function readToolSignals(
       tool: entry.tool,
       paths: readStringArray(entry.paths, `${label}[${index}].paths`),
       globs: readStringArray(entry.globs, `${label}[${index}].globs`),
-    };
-  });
-}
-
-/**
- * Read setup-framework marker rows from the project-stack data JSON; it throws on a malformed row so detection never runs on half a table.
- *
- * @throws {Error} when the table is not a list, a row lacks a name, or a row's files or markers are not string arrays
- */
-function readSetupFrameworkMarkers(
-  rawRows: unknown,
-  label: string,
-): SetupFrameworkMarkerSignal[] {
-  if (!Array.isArray(rawRows)) {
-    throw new Error(`${PROJECT_STACK_DATA_PATH} has an invalid ${label} list`);
-  }
-  return rawRows.map((entry, index) => {
-    if (!isRecord(entry) || typeof entry.name !== "string") {
-      throw new Error(
-        `${PROJECT_STACK_DATA_PATH} has an invalid ${label}[${index}] entry`,
-      );
-    }
-    return {
-      name: entry.name,
-      files: readStringArray(entry.files, `${label}[${index}].files`),
-      markers: readStringArray(entry.markers, `${label}[${index}].markers`),
     };
   });
 }
@@ -259,10 +225,6 @@ function loadProjectStackData(): ProjectStackData {
     ),
     codeGenSignals: readToolSignals(raw.codeGenSignals, "codeGenSignals"),
     deploySignals: readToolSignals(raw.deploySignals, "deploySignals"),
-    setupFrameworkMarkers: readSetupFrameworkMarkers(
-      raw.setupFrameworkMarkers,
-      "setupFrameworkMarkers",
-    ),
     rootPythonFiles: readStringArray(raw.rootPythonFiles, "rootPythonFiles"),
     subdirPythonGlobs: readStringArray(
       raw.subdirPythonGlobs,
@@ -292,9 +254,6 @@ export const PROJECT_STACK_CODE_GENERATION_SIGNALS =
 /** Deployment platform indicators detected from config files. */
 export const PROJECT_STACK_DEPLOYMENT_SIGNALS =
   PROJECT_STACK_DATA.deploySignals;
-/** Extra framework markers used only for setup-view framework display names. */
-export const PROJECT_STACK_SETUP_FRAMEWORK_MARKERS =
-  PROJECT_STACK_DATA.setupFrameworkMarkers;
 /** Root-level files that indicate a Python project. */
 export const PROJECT_STACK_ROOT_PYTHON_FILES =
   PROJECT_STACK_DATA.rootPythonFiles;

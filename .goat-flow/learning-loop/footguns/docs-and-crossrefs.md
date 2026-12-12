@@ -1,13 +1,13 @@
 ---
 category: docs-and-crossrefs
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-12
 ---
 
 ## Footgun: Path validators can treat gitignored local-state markers as missing docs
 
 **Status:** active | **Created:** 2026-06-07 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 4 | **Latest occurrence:** 2026-12-08
+**Incident count:** 6 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** When adding or tightening path validation, classify paths before checking existence: committed setup and doc files must resolve, while gitignored local-state paths are valid navigation vocabulary. Classify exceptional policy paths before generic skip predicates. Keep `scripts/check-path-integrity.sh` and `doc-paths-resolve` on the same local-state exemption policy, and never let a basename fallback search untracked trees, because a fallback is only as trustworthy as the tree it searches.
 
@@ -15,7 +15,9 @@ last_reviewed: 2026-12-08
 
 **Why it happens:** Path validators equate "backticked repo path" with "committed file that must exist", but goat-flow also has checkout-local coordination paths (plan markers, scratchpad notes, local logs, dashboard state, project identity) that are deliberately gitignored yet must be named in docs and prompts.
 
-**Evidence:** `src/cli/audit/harness/check-context.ts` (search: `isGitignoredLocalStatePath`) exempts local-state paths before existence checks; `test/unit/audit-command/scoring-model.test.ts` (search: `absent gitignored local-state paths`) reproduces the clean checkout with `.goat-flow/plans/.active`, `.goat-flow/logs/quality/example.json`, `.goat-flow/scratchpad/notes.md`, `.goat-flow/project-id`, and `.goat-flow/dashboard-state.json` missing. **Recurrence 2026-08-01, opposite direction:** `scripts/check-path-integrity.sh` section 8 resolved a `docs/*.md` ref by finding its basename anywhere under the repo, so worktree and scratchpad copies satisfied `docs/coding-standards/git-commit.md` and a plan README satisfied `ISSUE.md`; the check passed on every developer machine and failed only on CI's tracked-only checkout in PR #57. Section 8 now prunes `.claude/worktrees`, `.goat-flow/plans`, `.goat-flow/scratchpad`, and `.goat-flow/logs` and exempts the two refs absent by design, covered by `test/integration/path-integrity.test.ts` (search: `docs cross-references`). **Recurrence 2026-08-04:** `evaluateSearchAnchors` called `isCheckableForStaleness` before classifying gitignored evidence, making that violation branch unreachable until `test/unit/learning-loop.test.ts` (search: `flags a gitignored plans path used as a search anchor even when the file exists`) caught it. **Recurrence 2026-12-08:** A skills document named two files a skill writes under gitignored plan or scratchpad folders by bare name: `docs/skills.md` (search: `SCENARIOS_PLAN.md`). Section 8 reported both as missing, because its exemption is a fixed list of names: `scripts/check-path-integrity.sh` (search: `Names docs must be able to state`). A doc that names a new skill-written file needs that name added there in the same change.
+**Evidence:** `src/cli/audit/harness/check-context.ts` (search: `isGitignoredLocalStatePath`) exempts local-state paths before existence checks; `test/unit/audit-command/scoring-model.test.ts` (search: `absent gitignored local-state paths`) reproduces the clean checkout with `.goat-flow/plans/.active`, `.goat-flow/logs/quality/example.json`, `.goat-flow/scratchpad/notes.md`, `.goat-flow/project-id`, and `.goat-flow/dashboard-state.json` missing. **Recurrence 2026-08-01, opposite direction:** `scripts/check-path-integrity.sh` section 8 resolved a `docs/*.md` ref by finding its basename anywhere under the repo, so worktree and scratchpad copies satisfied `docs/coding-standards/git-commit.md` and a plan README satisfied `ISSUE.md`; the check passed on every developer machine and failed only on CI's tracked-only checkout in PR #57. Section 8 now prunes `.claude/worktrees`, `.goat-flow/plans`, `.goat-flow/scratchpad`, and `.goat-flow/logs` and exempts the two refs absent by design, covered by `test/integration/path-integrity.test.ts` (search: `docs cross-references`). **Recurrence 2026-08-04:** `evaluateSearchAnchors` called `isCheckableForStaleness` before classifying gitignored evidence, making that violation branch unreachable until `test/unit/learning-loop.test.ts` (search: `flags a gitignored plans path used as a search anchor even when the file exists`) caught it. **Recurrence 2026-12-08:** A skills document named two files a skill writes under gitignored plan or scratchpad folders by bare name: `docs/skills.md` (search: `SCENARIOS_PLAN.md`). Section 8 reported both as missing, because its exemption is a fixed list of names: `scripts/check-path-integrity.sh` (search: `Names docs must be able to state`). A doc that names a new skill-written file needs that name added there in the same change. **Recurrence 2026-12-11:** the same document gained the numbered re-test names `SCENARIOS_TESTED_v2.md` and `SCENARIOS_TESTED_v3.md` without a list update, and preflight failed on path integrity alone. The exemption then covered numbered re-tests, checked by `test/integration/path-integrity.test.ts` (search: `A re-test writes`).
+
+**Recurrence 2026-12-12:** The shell glob also accepted `SCENARIOS_TESTED_v2typo.md` and `SCENARIOS_TESTED_v1.md`. The first run of `test/integration/path-integrity.test.ts` (search: `reports misspelled re-test filenames`) missed both errors. `scripts/check-path-integrity.sh` (search: `^SCENARIOS_TESTED_r`) now exempts only numeric testing rounds starting at 2. The round suffix avoids the instruction conflict with versioned file variants.
 
 ---
 
@@ -39,7 +41,7 @@ last_reviewed: 2026-12-08
 **Severity:** INTEGRATION
 **Decision changed:** Re-check each provider, event, and result channel instead of carrying agent-level support forward.
 **Trigger phase:** READ
-**Incident count:** 4 | **Latest occurrence:** 2026-08-23
+**Incident count:** 5 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** Check current primary docs and the local binary, then prove the exact event, payload, command, response, continuation, and model visibility separately. Treat config, matchers, and fallbacks as feasibility evidence only. After a correction, grep every product, prose, template, and test consumer for the superseded claim.
 
@@ -49,9 +51,11 @@ last_reviewed: 2026-12-08
 
 **Recurrence 2026-08-10:** Those input paths were still cited as full Gruff support after provider evidence showed their output could not reach the active model.
 
+**Recurrence 2026-12-12:** AGY 1.5.29 still accepts only an empty result for PostToolUse. The supported route adds a separate PreInvocation handler that delivers the findings. Historical references to the old exclusion broke when the registry and tests changed.
+
 **Why it happens:** Capability tables freeze one observation and reuse it across events, and setup docs, dashboard state, audit logic, tests, and learning entries then reinforce a claim structural checks cannot validate.
 
-**Evidence:** `workflow/manifest.json` (search: `"hook_config_file": ".agents/hooks.json"`) records the project hook surface without claiming every event returns a result; `src/cli/server/agent-hook-command.ts` (search: `spec.id === "gruff-code-quality"`) proves Antigravity input routing only; `src/cli/server/hooks-registry.ts` (search: `cannot deliver Gruff feedback to the active model`) records the delivery limit; `test/unit/hook-registrar-surfaces.test.ts` (search: `keeps gruff-code-quality unregistered for Antigravity without result delivery`) proves the toggle does not create unusable registration. **Recurrence 2026-08-23:** the first compatibility matrix said Claude subagents could not spawn subagents, while the current [Claude Code subagent reference](https://code.claude.com/docs/en/sub-agents) says they delegate up to three layers by default and the installed CLI was 2.1.240; rechecking removed that false blocker before the ADR draft.
+**Evidence:** `workflow/manifest.json` (search: `"hook_config_file": ".agents/hooks.json"`) records the project hook surface without claiming every event returns a result; `src/cli/server/agent-hook-command.ts` (search: `spec.id === "gruff-code-quality"`) proves Antigravity input routing only; `src/cli/server/hooks-registry.ts` (search: `hook-provider-adapter.v2:antigravity:post-tool`) records the two-event adapter; `test/unit/hook-registrar-surfaces.test.ts` (search: `requires both AGY Gruff events`) checks both handlers and rejects a nested lifecycle row. **Recurrence 2026-08-23:** the first compatibility matrix said Claude subagents could not spawn subagents, while the current [Claude Code subagent reference](https://code.claude.com/docs/en/sub-agents) says they delegate up to three layers by default and the installed CLI was 2.1.240; rechecking removed that false blocker before the ADR draft.
 
 ## Footgun: Active footgun Symptoms paragraph drifts after the underlying bug is fixed
 

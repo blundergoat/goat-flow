@@ -53,6 +53,8 @@ const MILESTONE_TIMING_RULE =
   "For milestone work, load `goat-plan`; run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first source edit, `goat-flow plans time stop <milestone-file>` at human gates, and add `--finalize` at exit. Resume with start after release. The CLI writes measured `Actual`; never invent it.";
 const MILESTONE_CLARITY_RULE =
   "If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths written by that milestone; never widen the selector to all uncommitted files when unrelated changes exist.";
+const PLAN_ARTIFACT_RULE =
+  "Save plan-specific verification output in `<plan>/evidence/`, investigation notes in `<plan>/investigation-notes/` and helper scripts in `<plan>/scripts/`. Follow `.goat-flow/plans/README.md` for naming, indexing and metadata. Existing plans adopt these three folders only on explicit request. Preserve each skill's report location and redaction rules. Reserve `.goat-flow/scratchpad/` for disposable working state and unrelated notes.";
 const WRITE_SCOPE_CAPTURE_RULE =
   "Before writing, record the write allowlist and starting dirty paths; keep an in-session list of every path this session writes.";
 const SCOPE_EXPANSION_RULE =
@@ -95,7 +97,7 @@ const USER_FACING_CLI_COMMAND_SURFACE_PATHS = [
   "src/dashboard/views/home.html",
 ] as const;
 
-// Require timing and clarity reminders inside ACT so wording in an unrelated section cannot satisfy the instruction contract.
+// Agents need these reminders when they start work, so only the ACT section counts.
 function assertMilestoneReminder(
   instructionText: string,
   sourceLabel: string,
@@ -104,15 +106,14 @@ function assertMilestoneReminder(
     /(?:^|\n)[ \t]*### ACT[^\n]*\n([\s\S]*?)(?=\n[ \t]*### [^\n]+|\n[ \t]*## [^\n]+|$)/u,
   );
   assert.ok(actMatch, `${sourceLabel} must contain an ACT section`);
-  const actSection = actMatch[1];
-  assert.ok(
-    actSection.includes(MILESTONE_TIMING_RULE),
-    `${sourceLabel} must keep the complete timing reminder inside ACT`,
-  );
-  assert.ok(
-    actSection.includes(MILESTONE_CLARITY_RULE),
-    `${sourceLabel} must keep the source-changing clarity reminder inside ACT`,
-  );
+  for (const [rule, name] of [
+    [MILESTONE_TIMING_RULE, "complete timing"],
+    [MILESTONE_CLARITY_RULE, "source-changing clarity"],
+    [PLAN_ARTIFACT_RULE, "plan artifact"],
+  ]) {
+    const message = `${sourceLabel} must keep the ${name} reminder inside ACT`;
+    assert.ok(actMatch[1].includes(rule), message);
+  }
 }
 
 /**
@@ -969,7 +970,7 @@ describe("milestone reminder", () => {
     assert.throws(
       () =>
         assertMilestoneReminder(
-          `### ACT\nKeep working.\n### VERIFY\n${MILESTONE_TIMING_RULE}\n${MILESTONE_CLARITY_RULE}`,
+          `### ACT\nKeep working.\n### VERIFY\n${MILESTONE_TIMING_RULE}\n${MILESTONE_CLARITY_RULE}\n${PLAN_ARTIFACT_RULE}`,
           "misplaced fixture",
         ),
       /complete timing reminder inside ACT/u,

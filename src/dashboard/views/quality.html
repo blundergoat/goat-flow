@@ -53,12 +53,12 @@
           >
             <span
               style="color: var(--accent); font-size: 18px; font-weight: 600"
-              x-text="(() => { const s = report?.agentScores?.find(a => a.id === agent.id); if (!s?.harness) return '-'; const scored = s.harness.checks.filter(c => c.status !== 'skipped'); const pct = scored.length ? Math.round((scored.filter(c => c.status === 'pass').length / scored.length) * 100) : 0; return pct >= 90 ? 'A' : pct >= 80 ? 'B' : pct >= 70 ? 'C' : 'F'; })()"
+              x-text="auditGrade(qualityHarnessScore(agent.id))"
             ></span>
             <span
               class="gf-text-muted"
               style="font-size: 13px"
-              x-text="(() => { const s = report?.agentScores?.find(a => a.id === agent.id); if (!s?.harness) return 'Not audited'; const scored = s.harness.checks.filter(c => c.status !== 'skipped'); const pct = scored.length ? Math.round((scored.filter(c => c.status === 'pass').length / scored.length) * 100) : 0; return pct + '%'; })()"
+              x-text="auditPercentLabel(qualityHarnessScore(agent.id))"
             ></span>
           </div>
         </button>
@@ -127,38 +127,6 @@
              */
             scoreColor(score) { return score >= 80 ? 'var(--status-pass)' : score >= 70 ? 'var(--status-waiting)' : score >= 60 ? 'var(--orange-400)' : 'var(--status-danger)' },
             /**
-             * Calculate an agent harness score from visible audit checks.
-             * Use when the Quality view needs one percentage for the selected agent card.
-             *
-             * @param agent - audit row for one agent; missing harness means the user sees no score yet
-             * @returns score percentage, or `null` when no scored checks are available
-             */
-            agentScore(agent) {
-              // Agents without harness data are not audited enough for a score.
-              if (!agent?.harness) return null;
-              // Skipped checks are support context, not part of the score the user sees.
-              const scored = agent.harness.checks.filter(check => check.status !== 'skipped');
-              return scored.length ? Math.round(scored.filter(check => check.status === 'pass').length / scored.length * 100) : null;
-            },
-            /**
-             * Convert a numeric score into the visible report-card grade.
-             * Use when dashboard users compare agents quickly.
-             *
-             * @param score - score percentage; empty or below passing bands falls through to F
-             * @returns letter grade shown in the Quality card
-             */
-            toGrade(score) {
-              // A-grade scores show the agent is in the strongest visible band.
-              if (score >= 90) return 'A';
-              // B-grade scores are strong enough for normal use with minor follow-up.
-              if (score >= 80) return 'B';
-              // C-grade scores warn the user that quality needs attention.
-              if (score >= 70) return 'C';
-              // D-grade scores show the agent is barely usable and needs repair.
-              if (score >= 60) return 'D';
-              return 'F';
-            },
-            /**
              * Return the audit row for the currently selected quality agent.
              * Use when the user switches the agent filter on the Quality view.
              *
@@ -225,18 +193,18 @@
                     x-text="`${selectedAgent.name} harness completeness`"
                   ></span>
                   <div
-                    x-show="agentScore(selectedAgent) !== null"
+                    x-show="auditScopePercent(selectedAgent.harness) !== null"
                     style="display: flex; align-items: baseline; gap: 4px"
                   >
                     <span
                       style="font-size: 18px; font-weight: 700"
-                      :style="{ color: scoreColor(agentScore(selectedAgent)) }"
-                      x-text="toGrade(agentScore(selectedAgent))"
+                      :style="{ color: scoreColor(auditScopePercent(selectedAgent.harness)) }"
+                      x-text="auditGrade(auditScopePercent(selectedAgent.harness))"
                     ></span>
                     <span
                       style="font-size: 12px; font-weight: 600"
-                      :style="{ color: scoreColor(agentScore(selectedAgent)) }"
-                      x-text="agentScore(selectedAgent) + '%'"
+                      :style="{ color: scoreColor(auditScopePercent(selectedAgent.harness)) }"
+                      x-text="auditPercentLabel(auditScopePercent(selectedAgent.harness))"
                     ></span>
                   </div>
                 </div>
@@ -640,34 +608,22 @@
               class="gf-text-muted"
               style="font-size: 12px; line-height: 1.4"
             >
-              <template x-if="!(terminalSessionId && !terminalEnded)">
-                <span>
-                  Runs with
-                  <span
-                    x-text="agentName(activeRunner)"
-                    class="gf-text-secondary"
-                    style="font-weight: 500"
-                  ></span>
-                  against the
-                  <span
-                    x-text="agentName(qualityAgent)"
-                    class="gf-text-secondary"
-                    style="font-weight: 500"
-                  ></span>
-                  quality prompt for the selected mode.
-                </span>
-              </template>
-              <template x-if="terminalSessionId && !terminalEnded">
-                <span>
-                  Pastes this prompt into the active
-                  <span
-                    x-text="lastRunAgent || activeRunner"
-                    class="gf-text-secondary"
-                    style="font-weight: 500"
-                  ></span>
-                  Runner session and switches to Workspace.
-                </span>
-              </template>
+              Opens a new
+              <span
+                x-text="agentName(activeRunner)"
+                class="gf-text-secondary"
+                style="font-weight: 500"
+              ></span>
+              Runner session in Workspace with the
+              <span
+                x-text="agentName(qualityAgent)"
+                class="gf-text-secondary"
+                style="font-weight: 500"
+              ></span>
+              quality prompt for the selected mode.
+              <span x-show="terminalSessionId && !terminalEnded">
+                Your current session stays open.
+              </span>
             </div>
           </div>
         </template>

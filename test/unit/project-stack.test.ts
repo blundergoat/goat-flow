@@ -1,7 +1,6 @@
 /**
  * Unit tests for project stack detection.
- * Use these fixtures to verify the setup UI reports frameworks and languages
- * from observable files without depending on a developer's real workspace.
+ * Check languages, frameworks, commands and project signals against controlled project files.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -9,10 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
-import {
-  detectSetupStack,
-  detectStack,
-} from "../../src/cli/detect/project-stack.js";
+import { detectStack } from "../../src/cli/detect/project-stack.js";
 import { createFS } from "../../src/cli/facts/fs.js";
 import type { ReadonlyFS } from "../../src/cli/types.js";
 
@@ -221,49 +217,5 @@ describe("detectStack", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  });
-});
-
-describe("detectSetupStack", () => {
-  it("derives setup languages, frameworks, and commands from the canonical stack", () => {
-    const fs = stubFS({
-      exists: (path) => path === "tsconfig.json" || path === "sqlc.yaml",
-      readJson: (path) =>
-        path === "package.json"
-          ? {
-              dependencies: {
-                react: "^18.0.0",
-                "react-dom": "^18.0.0",
-                next: "^14.0.0",
-              },
-              devDependencies: { typescript: "^5.0.0" },
-              scripts: {
-                build: "next build",
-                lint: "next lint",
-                test: "vitest run",
-                format: "prettier --check .",
-              },
-            }
-          : null,
-      readFile: (path) => {
-        if (path === "README.md") return "HIPAA workflow";
-        return null;
-      },
-      glob: (pattern) => {
-        if (pattern === "src/**/*.ts") return ["src/app.ts"];
-        if (pattern === "src/**/*.*") return ["src/app.ts"];
-        return [];
-      },
-    });
-
-    const setup = detectSetupStack(fs);
-    assert.deepEqual(setup.languages, ["JavaScript", "TypeScript"]);
-    assert.deepEqual(setup.frameworks, ["React", "Next.js"]);
-    assert.deepEqual(setup.commands, {
-      build: "next build",
-      test: "vitest run",
-      lint: "next lint",
-      format: "prettier --check .",
-    });
   });
 });

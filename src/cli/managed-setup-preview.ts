@@ -1,8 +1,7 @@
 /**
- * Build the file preview users inspect before installing Goat Flow into a selected project.
- *
- * Compare prior, installed and bundled hashes for managed files; describe seeding or preservation for other destinations.
- * Install and guarded hook operations reuse this owner to verify files and publish their permitted history.
+ * Compare installed files with the previous install records and the bundled templates.
+ * The preview shows which files an install or upgrade can create, replace or leave alone.
+ * After writing, installation and hook Sync use the same checks to record only verified files.
  */
 import { createHash } from "node:crypto";
 import {
@@ -44,6 +43,7 @@ import {
 } from "./managed-setup-write-set.js";
 import {
   NO_MANAGED_SETUP_AUTHORITY,
+  isGrantedAuthority,
   loadedBaselineProtectsExistingDifferentTarget,
   resolveAuthorityDecision,
   type ManagedSetupAuthority,
@@ -324,6 +324,76 @@ function managedInstallMigratedAgents(
 }
 
 /**
+ * Start a project with no install history from an empty shared state.
+ * Invariant: apply and the upgrade preview derive marker choices from this same state, so they cannot disagree on a first install.
+ *
+ * @param facade - install history read before apply publishes anything
+ * @returns the recorded shared state, or a fresh empty one
+ */
+function managedInstallStateToPublish(
+  facade: ManagedInstallStateFacade,
+): ManagedInstallStateV2 {
+  return (
+    facade.state ?? {
+      schemaVersion: "goat-flow.install-state.v2",
+      files: [],
+      receipts: [],
+    }
+  );
+}
+
+/**
+ * Choose each known provider's marker the way apply writes it, so the upgrade preview and apply agree.
+ *
+ * @param projectPath - selected target root
+ * @param facade - install history read before apply publishes anything
+ * @param state - shared state apply publishes or already holds
+ * @returns one marker choice per known agent, in known-agent order
+ */
+function plannedCutoverEvidence(
+  projectPath: string,
+  facade: ManagedInstallStateFacade,
+  state: ManagedInstallStateV2,
+): Map<AgentId, ManagedInstallCutoverMarker["legacyEvidence"]> {
+  const migratedAgents = managedInstallMigratedAgents(
+    projectPath,
+    facade,
+    state,
+  );
+  return new Map(
+    KNOWN_AGENT_IDS.map((agent) => [
+      agent,
+      migratedAgents.has(agent) ? "migrated" : "absent",
+    ]),
+  );
+}
+
+/**
+ * Predict the exact marker bytes the next apply writes, so a preview can leave an already matching marker out of its changes.
+ *
+ * @param projectPath - selected target root
+ * @returns marker bytes per known agent, or null when malformed or conflicting history makes apply refuse before writing markers
+ */
+export function plannedManagedInstallCutoverMarkers(
+  projectPath: string,
+): ReadonlyMap<AgentId, string> | null {
+  const facade = readManagedInstallStateFacade(projectPath);
+  if (facade.status === "malformed-blocking" || facade.status === "conflicting")
+    return null;
+  const evidence = plannedCutoverEvidence(
+    projectPath,
+    facade,
+    managedInstallStateToPublish(facade),
+  );
+  return new Map(
+    [...evidence].map(([agent, legacyEvidence]) => [
+      agent,
+      managedInstallCutoverMarkerBytes(agent, legacyEvidence),
+    ]),
+  );
+}
+
+/**
  * Publish shared install history under the caller's complete state claims, then replace provider markers.
  *
  * The shared baseline must be durable before markers change; this receipt-free order lets install recover after a later write fails.
@@ -342,28 +412,19 @@ export function prepareManagedInstallStateForApply(projectPath: string): void {
   ) {
     throw new Error(facade.error ?? "Managed install state blocks cutover.");
   }
-  const state: ManagedInstallStateV2 = facade.state ?? {
-    schemaVersion: "goat-flow.install-state.v2",
-    files: [],
-    receipts: [],
-  };
+  const state = managedInstallStateToPublish(facade);
   // Publish shared history before disabling old readers so an interrupted first cutover retains one baseline.
   if (facade.source !== "v2") {
     writeManagedInstallStateV2(projectPath, state);
   }
 
-  const migratedAgents = managedInstallMigratedAgents(
+  // Mark every known provider after shared history is durable, including providers the user has not installed.
+  for (const [agent, legacyEvidence] of plannedCutoverEvidence(
     projectPath,
     facade,
     state,
-  );
-  // Mark every known provider after shared history is durable, including providers the user has not installed.
-  for (const agent of KNOWN_AGENT_IDS) {
-    writeManagedInstallCutoverMarker(
-      projectPath,
-      agent,
-      migratedAgents.has(agent) ? "migrated" : "absent",
-    );
+  )) {
+    writeManagedInstallCutoverMarker(projectPath, agent, legacyEvidence);
   }
 }
 
@@ -524,10 +585,8 @@ export function classifyManagedSetupFile(
   // Matching current and new bytes require no write, even when old state is unavailable.
   if (input.currentSha256 === input.newExpectedSha256) return "unchanged";
 
-  // Without an old baseline, a missing destination is created and an existing differing regular file is adopted.
-  // Targets older than install state legitimately hold older-package bytes, which the installer always refreshed before baselines existed.
-  //
-  // The verdict stays "warning" so users see every adopted path before Bash runs.
+  // Projects installed before receipts existed may already contain older package files.
+  // Classify a differing copy as adopted so the preview warns the user before replacing it.
   if (input.oldExpectedSha256 === null) {
     return input.currentSha256 === null ? "added" : "adopted";
   }
@@ -807,6 +866,19 @@ export function isBlockingManagedFile(file: ManagedSetupPreviewFile): boolean {
 }
 
 /**
+ * Use the same replacement decision for the dry run and the actual install.
+ *
+ * @param file - one previewed destination with its classified state and resolved authority
+ * @returns true for a conflict or unverified destination no supplied authority admits; a granted replacement returns false
+ */
+export function blocksManagedSetup(file: ManagedSetupPreviewFile): boolean {
+  return (
+    (isBlockingManagedFile(file) || file.state === "unmanaged") &&
+    !isGrantedAuthority(file.authority)
+  );
+}
+
+/**
  * Derive the overall verdict from every managed path and baseline health.
  * Use after classification so users receive one ready, warning, or blocked decision.
  */
@@ -822,19 +894,16 @@ function previewVerdict(
   ) {
     return "blocked";
   }
-  // Every destination belongs to the install write set, so an unsafe path blocks before Bash starts.
-  if (
-    files.some(
-      (file) => isBlockingManagedFile(file) || file.state === "unmanaged",
-    )
-  )
-    return "blocked";
-  // Retired paths still on disk and pre-baseline adoptions deserve attention; a retired file already gone (action none) only drops its record.
+  // Every destination belongs to the install write set, so an unsafe path or a conflict nobody authorized blocks before install writes anything.
+  if (files.some(blocksManagedSetup)) return "blocked";
+  // Retired files on disk, adoptions and authorized replacements deserve attention; a retired file already gone (action none) only drops its record.
   if (
     files.some(
       (file) =>
         (file.state === "removed" && file.action !== "none") ||
-        file.state === "adopted",
+        file.state === "adopted" ||
+        isBlockingManagedFile(file) ||
+        file.state === "unmanaged",
     )
   ) {
     return "warning";
@@ -885,6 +954,13 @@ interface ManagedReceiptProblem {
   reason: string;
 }
 
+/** Only system-owned paths with a current package hash belong in an install receipt. */
+function isCurrentManagedTemplate(
+  file: ManagedSetupPreviewFile,
+): file is ManagedSetupPreviewFile & { newExpectedSha256: string } {
+  return file.ownership === "system-owned" && file.newExpectedSha256 !== null;
+}
+
 /**
  * Check the selected receipt against its exact current path, row, generation, and target-byte set.
  * Invariant: an absent receipt has no problems, while every mismatch in a present receipt stays available for user-facing status evidence.
@@ -906,10 +982,7 @@ export function selectedManagedReceiptProblems(
   // No receipt means no completed install is claimed, so there is no receipt to mark stale.
   if (selectedReceipt === undefined) return [];
 
-  const selectedFiles = files.filter(
-    (file) =>
-      file.ownership === "system-owned" && file.newExpectedSha256 !== null,
-  );
+  const selectedFiles = files.filter(isCurrentManagedTemplate);
   const rows = new Map(state.files.map((row) => [row.path, row]));
   const references = new Map(
     selectedReceipt.files.map((reference) => [reference.path, reference]),
@@ -1034,6 +1107,7 @@ function appendManagedInstallPreviewLimits(
  *
  * @param authority - overwrite permissions the user granted by flag; the default grants none, so conflicts stay blocked
  * @param pendingMigrations - path-to-summary rows naming in-place edits install will make; empty means none
+ * @param standaloneInstall - only ordinary installs seed commit guidance and select an initial plan
  *
  * @returns deterministic path-sorted preview; files is empty only when no managed templates exist
  */
@@ -1042,6 +1116,7 @@ export function buildManagedSetupPreview(
   agent: AgentId,
   authority: ManagedSetupAuthority = NO_MANAGED_SETUP_AUTHORITY,
   pendingMigrations: ReadonlyMap<string, string> = new Map(),
+  standaloneInstall?: boolean,
 ): ManagedSetupPreview {
   const baseline = readManagedSetupV2Baseline(projectPath);
   const goatFlowVersion = getPackageVersion();
@@ -1098,7 +1173,11 @@ export function buildManagedSetupPreview(
   );
 
   // User-owned and generated destinations complete the write set an approved install may touch.
-  for (const definition of collectProjectWriteDefinitions(projectPath, agent)) {
+  for (const definition of collectProjectWriteDefinitions(
+    projectPath,
+    agent,
+    standaloneInstall,
+  )) {
     // An exact-copy template already classified this path, so the seed rule must not restate it.
     if (currentTemplatePaths.has(definition.path)) continue;
     files.push(
@@ -1144,25 +1223,20 @@ export function buildManagedSetupPreview(
 /**
  * Build verified baseline rows and a full-install receipt after checking the user's installed files.
  *
- * Every selected exact-copy file must verify before its receipt changes; throws if a required row is missing.
+ * Every selected template must match a regular file on disk before the install can replace the agent's receipt.
  * Unrelated history is kept, except rows and receipt references for retired files already gone from disk.
  *
- * @throws {Error} when a verified managed path has no state row or a row cannot be built from its fields
+ * @throws {Error} when a verified row cannot be built from its fields
  */
 function buildManagedInstallReceiptCandidate(
   projectPath: string,
   state: ManagedInstallStateV2,
   preview: ManagedSetupPreview,
 ): ManagedInstallStateV2 {
-  const selectedFiles = preview.files.filter(
-    (file) =>
-      file.ownership === "system-owned" && file.newExpectedSha256 !== null,
-  );
+  const selectedFiles = preview.files.filter(isCurrentManagedTemplate);
   const rows = new Map(state.files.map((row) => [row.path, row]));
-  // Verify each selected exact-copy file before allowing its row to become current install evidence.
+  const verifiedFiles = [];
   for (const file of selectedFiles) {
-    // Without a bundled hash, this path cannot receive a verified package baseline.
-    if (file.newExpectedSha256 === null) continue;
     // Preserved edits or unsafe targets must not be recorded as the official files the user installed.
     if (
       file.currentStatus !== "regular" ||
@@ -1170,40 +1244,25 @@ function buildManagedInstallReceiptCandidate(
     ) {
       continue;
     }
-    rows.set(
-      file.path,
-      createManagedInstallStateRow({
-        path: file.path,
-        expectedSha256: file.newExpectedSha256,
-        provenance: {
-          kind: "verified-install",
-          goatFlowVersion: preview.goatFlowVersion,
-        },
-      }),
-    );
+    const row = createManagedInstallStateRow({
+      path: file.path,
+      expectedSha256: file.newExpectedSha256,
+      provenance: {
+        kind: "verified-install",
+        goatFlowVersion: preview.goatFlowVersion,
+      },
+    });
+    rows.set(file.path, row);
+    verifiedFiles.push({ path: row.path, generation: row.generation });
   }
 
-  const allSelectedPathsVerified = selectedFiles.every(
-    (file) =>
-      file.currentStatus === "regular" &&
-      file.currentSha256 === file.newExpectedSha256,
-  );
   const receipts = [...state.receipts];
   // Refresh a full-install receipt only after every required selected file is verified.
-  if (allSelectedPathsVerified) {
+  if (verifiedFiles.length === selectedFiles.length) {
     const selectedReceipt = {
       agent: preview.agent,
       goatFlowVersion: preview.goatFlowVersion,
-      files: selectedFiles.map((file) => {
-        const row = rows.get(file.path);
-        // Missing row evidence is an internal inconsistency; refuse to publish a receipt that claims completion.
-        if (row === undefined) {
-          throw new Error(
-            `Verified managed path ${file.path} has no state row.`,
-          );
-        }
-        return { path: row.path, generation: row.generation };
-      }),
+      files: verifiedFiles,
     };
     const previousReceiptIndex = receipts.findIndex(
       (receipt) => receipt.agent === preview.agent,
@@ -1311,9 +1370,8 @@ export function recordManagedInstallAfterVerification(
   // that behaved correctly.
   const installationMismatches = installedPreview.files.filter(
     (file) =>
-      file.ownership === "system-owned" &&
+      isCurrentManagedTemplate(file) &&
       file.state !== "local-preserved" &&
-      file.newExpectedSha256 !== null &&
       file.currentSha256 !== file.newExpectedSha256,
   );
   // A mismatched byte means users cannot trust a newly recorded baseline yet.

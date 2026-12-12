@@ -1,11 +1,23 @@
 ---
 category: deny-github
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-12
 ---
 
-GitHub CLI and API write-policy traps, including allowed conversation comments and proven GraphQL reads.
+GitHub CLI, connector and API write-policy traps, including allowed CLI conversation comments and proven GraphQL reads.
 
 Sibling buckets: `deny-writes.md`, `deny-shell.md`, `deny-secrets.md`.
+
+## Footgun: Shell-only registration misses Codex GitHub connector writes
+
+**Status:** active | **Created:** 2026-12-12 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** verify the registered matcher and the structured tool decision together for Codex GitHub calls.
+**Trigger phase:** VERIFY
+
+**Prevention:** Replay the PR update and PR metadata read as inert `PreToolUse` events through the matching Codex handler. Require one registration for each, exit 2 for the update and exit 0 for the read. Keep unfamiliar operations blocked until their read semantics have been reviewed. A shell-only self-test cannot establish this coverage.
+
+DevGoat's GitHub connector closed nine superseded Dependabot PRs while the Git policy was enabled. Local replay in goat-flow found no matching handler for `mcp__codex_apps__github_update_pull_request`, and direct evaluation returned exit 0 because the request had no shell tool. After the fix, the configured WSL handler denied the update and allowed `mcp__codex_apps__github_get_pr_info`. This was a local replay without a live GitHub mutation.
+
+**Evidence:** `src/cli/server/agent-hook-command.ts` (search: `toolMatcherOverride`), `src/hooks/deny-dangerous/github-command.mts` (search: `isBlockedGitHubConnectorTool`) and `test/unit/hook-policy-evaluation.test.ts` (search: `allows only known Codex GitHub reads`).
 
 ## Footgun: Windows GitHub executable names miss write classification
 

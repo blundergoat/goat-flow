@@ -1,8 +1,7 @@
 /**
- * Retired-file cleanup for runtime files the package no longer ships.
- *
- * Each path in the shared retired table is classified and previewed, deleted only when its bytes match the saved hash, then forgotten.
- * A user sees each outcome in the install preview as removed, kept or needing review.
+ * Plan cleanup of retired hook files and renamed playbooks.
+ * An ordinary install keeps edited copies unless the user names the exact path for removal.
+ * Shared runtime files must stay until every provider has stopped using them.
  */
 import { readFileSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -72,13 +71,11 @@ export interface RetiredRuntimeReference {
 }
 
 /**
- * List provider configs that still name a retired runtime file. Unsafe or unparsable configs are listed too,
- * because unreadable JSON is not evidence that the dependency is gone.
- *
- * Error behavior: never throws; a JSON parse error is caught and reports that config as still dependent.
+ * Keep shared runtime files while a provider still references them.
+ * If a provider config cannot be inspected safely, cleanup must wait until its registrations can be checked.
  *
  * @param project - selected project root whose provider configs are read
- * @param retired - retired runtime paths; only their file names are matched against decoded command strings
+ * @param retired - paths whose filenames are checked against strings in the provider's hook definitions
  * @returns each config that still depends on a retired file, in registry order; empty means none does
  */
 function retiredRegistrationConfigs(
@@ -108,7 +105,14 @@ function retiredRegistrationConfigs(
       const content: unknown = JSON.parse(
         readFileSync(join(project, path), "utf8"),
       );
-      return containsRetiredRuntime(content, pattern) ? reference : [];
+      // Antigravity stores definitions at the top level. In shared settings, a permission naming a script is not a hook.
+      const hooks =
+        agent.id === "antigravity"
+          ? content
+          : content && typeof content === "object" && "hooks" in content
+            ? content.hooks
+            : null;
+      return containsRetiredRuntime(hooks, pattern) ? reference : [];
     } catch {
       // Malformed JSON may still run the retired file, so it keeps its dependency.
       return reference;
@@ -167,6 +171,7 @@ export function inspectRuntimeRetirement(
   packagePaths: ReadonlySet<string>,
 ): RuntimeRetirementFile[] {
   const retired = retiredRuntimePaths(packagePaths);
+  // One registration can still load shared helpers, so review all unverified runtime files even if the command names only the launcher.
   const isRegistered = retiredRegistrationConfigs(project, retired).length > 0;
   return retired.flatMap((path) => {
     const target = readManagedTargetEvidence(project, path);

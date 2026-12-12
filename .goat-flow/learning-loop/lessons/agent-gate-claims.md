@@ -1,6 +1,6 @@
 ---
 category: agent-gate-claims
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Final verification claims - run repository-owned gates with supported scopes, baseline and scope bespoke checks, capture their logs, and do not read a structural audit pass as proof the project is correct. Other evidence claims are [agent-evidence-claims.md](agent-evidence-claims.md); what a repo-wide gate's PASS line covers is [verification-preflight.md](verification-preflight.md); running gates during a change is [verification-gate-runs.md](verification-gate-runs.md).
@@ -21,7 +21,7 @@ last_reviewed: 2026-11-30
 **Severity:** CORRECTNESS
 **Decision changed:** Use repository-owned package scripts for supported gates; baseline bespoke checks and scope them to the claim they prove.
 **Trigger phase:** VERIFY
-**Incident count:** 37 | **Latest occurrence:** 2026-11-15
+**Incident count:** 38 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** Run `npm run check:touched` for its supported format, lint, typecheck, Gruff and guidance scopes, then run Knip and owning tests separately. Capture each literal result and invoke mandatory gates alone so later diagnostics cannot replace their exit status. A predecessor may exempt one named RED fixture only when a blocked dependent owns it; retain the failure, run every other test and stop on any extra failure. Copy invocations from their owners: `package.json` (search: `test:fast`, `"format:check"`), `scripts/preflight-checks.sh` (search: `lint_targets[@]`) and `knip.json` (search: `ignoreDependencies`). Registration evidence: `test/unit/hook-registrar.test.ts` (search: `the reported duplicate Stop state must converge to one row`).
 
@@ -64,3 +64,4 @@ last_reviewed: 2026-11-30
 - **Recurrence 2026-10-18 (notes gate):** A bespoke check rejected valid progress text containing "earlier"; check facts and unchanged history against literal source anchors. Evidence: `.goat-flow/skill-docs/skill-preamble.md` (search: `not an adjacent one`).
 - **Recurrence 2026-10-18 (CLI repair baseline):** Fresh CLI receipts made four repair cases refuse a fixture-deleted skill; authorize only that skill with `--force-path`, keep the refusal and rerun. Evidence: `test/integration/setup-install-agent-matrix.test.ts` (search: `The CLI baseline records this removal`).
 - **Recurrence 2026-11-15 (masked exit):** A batch ran `check:touched` before Git diagnostics and ended with status zero although Prettier failed; run each mandatory gate alone or keep its status first. Evidence: `scripts/check-touched.mjs` (search: `process.exitCode = await main()`).
+- **Recurrence 2026-12-12:** I checked the last registration after Sync and mistook a change in row order for a lost user hook. Match the user’s script and compare the complete row, including the matcher. The packaged upgrade test in `test/integration/packaged-hook-install.test.ts` (search: `custom-hook.mjs`) now requires exactly one unchanged user registration.

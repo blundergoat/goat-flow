@@ -1,6 +1,6 @@
 ---
 category: verification-preflight
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Adding, tuning, and trusting a repo-wide gate - dependency-audit baselines, count locks and provenance dates, what a PASS line does and does not prove, and the shell mechanics of the commands a gate runs. Formatter and lint debt is [verification-formatting.md](verification-formatting.md); an ad-hoc search that corrupts a file is [verification-scanners.md](verification-scanners.md); ordering edits and gate runs during a change, including a transient failure inside preflight, is [verification-gate-runs.md](verification-gate-runs.md).
@@ -230,9 +230,12 @@ last_reviewed: 2026-12-05
 **Status:** active | **Created:** 2026-09-19
 **Decision changed:** Run `goat-flow index` and `stats --check` as the final step after any edit to an ADR, lesson, footgun or pattern, immediately before preflight.
 **Trigger phase:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** The generated index carries text from each entry, so a later wording change makes it stale even when no entry was added or removed. Treat every edit to an entry as invalidating the index, and rerun both commands before the release gate.
 
 **What happened:** A milestone created ADR-066, regenerated the decisions index and saw `stats --check` pass. It later narrowed the ADR's text without regenerating. Preflight then failed its Learning-loop schema row with `index-stale` for `.goat-flow/learning-loop/decisions/INDEX.md`, 185 seconds into the run. Regenerating the index fixed it, and the second preflight passed.
 
 **Root cause:** The index was treated as tied to entry creation. It is tied to entry content.
+
+**Recurrence 2026-12-12:** Changing the testing-round anchor in `.goat-flow/learning-loop/footguns/docs-and-crossrefs.md` (search: `^SCENARIOS_TESTED_r`) left the footgun index stale. The Stats step of `npm run check:touched` reported `index-stale`. Regenerate indexes before touched checks too.

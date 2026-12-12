@@ -1,10 +1,11 @@
 /**
- * Narrow text migrations for `.gitignore` and `.goat-flow/config.yaml` that keep the user's choices, comments and newline style.
- *
- * Install uses them to add a missing ignore entry, refresh the saved version, and fill in hook toggles the user has not set.
- * Each one returns the original text when nothing needs adding, so a repeat install writes nothing.
+ * Prepare edits to .gitignore and .goat-flow/config.yaml without writing either file.
+ * Ordinary installs fill in missing hook choices. A reviewed upgrade can also turn on a guard still enforced by a retired script.
+ * Version updates are separate so the upgrade can wait until every agent has a verified receipt.
  */
+import { isDeepStrictEqual } from "node:util";
 import { load } from "js-yaml";
+import { isScalar, parseDocument } from "yaml";
 
 /**
  * Add one absent ignore entry; equivalent spellings keep the original bytes.
@@ -73,6 +74,54 @@ function hookDefaults(enabled: string) {
     ["gruff-code-quality", "false"],
     ["milestone-timing", "false"],
   ] as const;
+}
+
+/**
+ * List absent switches using the same parsed keys that control default insertion.
+ *
+ * @param content - existing project YAML, including quoted or inline hook keys
+ * @returns the switches the installer will add, empty when every key is already present
+ */
+export function missingHookToggles(content: string): string[] {
+  const hooks = readHookMap(content);
+  return hookDefaults("true")
+    .map(([id]) => id)
+    .filter((id) => !Object.hasOwn(hooks ?? {}, id));
+}
+
+/**
+ * Keep active guards enabled without reprinting the user's hooks section.
+ * The YAML document supplies source ranges. The same parser that reads project settings checks the result.
+ *
+ * @param content - project config before the upgrade
+ * @param enable - guards still running through retired registrations
+ * @returns config with defaults filled and only the reviewed switches turned on
+ * @throws Error if an indirect or shared value cannot be changed independently
+ */
+export function reviewedHookConfig(
+  content: string,
+  enable: readonly string[],
+): string {
+  let next = ensureConfigHooks(content);
+  if (!enable.length) return next;
+  const original = load(next) as { hooks: HookMap };
+  const expected = { ...original, hooks: { ...original.hooks } };
+  // Reparse after each edit because replacing false with true shifts the source range of later settings.
+  for (const id of enable) {
+    if (original.hooks[id]?.enabled === true) continue;
+    const setting = parseDocument(next).getIn(["hooks", id, "enabled"], true);
+    if (!isScalar(setting) || !setting.range || setting.value !== false)
+      throw new Error(
+        `Give ${id} its own explicit enabled setting before upgrading.`,
+      );
+    const [start, end] = setting.range;
+    next = next.slice(0, start) + "true" + next.slice(end);
+    expected.hooks[id] = { ...original.hooks[id], enabled: true };
+  }
+  // An alias elsewhere might inherit a change to an anchored switch. Refuse that extra edit before any file is written.
+  if (!isDeepStrictEqual(load(next), expected))
+    throw new Error("Separate shared YAML hook choices before upgrading.");
+  return next;
 }
 
 /** Quoted YAML punctuation cannot open or close a flow mapping. */

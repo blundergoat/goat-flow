@@ -1,5 +1,5 @@
 /**
- * Entry point for the PreToolUse milestone timing hook.
+ * Entry point for the session-bound milestone timing hook.
  *
  * Reads one agent event from stdin and prints a clock reminder, or nothing, which the launcher passes to the agent as context.
  * It never blocks or allows a tool call.
@@ -11,7 +11,13 @@ async function main(): Promise<void> {
   const provider = process.env.GOAT_FLOW_HOOK_PROVIDER;
   const root = process.argv[2] === "--root" ? process.argv[3] : undefined;
   // Without a project root or a supported agent there is no session to remind, so nothing is printed.
-  if (!root || (provider !== "claude" && provider !== "codex")) return;
+  if (
+    !root ||
+    (provider !== "claude" &&
+      provider !== "codex" &&
+      provider !== "antigravity")
+  )
+    return;
   let bytes = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {

@@ -9,7 +9,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,9 +17,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize } from "node:path";
+import { join, normalize } from "node:path";
 import { test } from "node:test";
-import { discoverWindowsBashCandidates } from "../../src/cli/install-invocation.js";
+import { findGitForWindowsBash } from "../helpers/windows-bash.js";
 import {
   cleanupHookTestDirs,
   fixtureAnalyzerInvocation,
@@ -159,11 +158,7 @@ test("the cleared Git profile reads only validated linked-worktree settings", ()
   try {
     const windows = process.platform === "win32";
     // On Windows, `/usr/bin/env` and `/cmd/git.exe` resolve only inside Git for Windows Bash, so every Git call below runs through that Bash.
-    const bash = windows
-      ? discoverWindowsBashCandidates().find((candidate) =>
-          existsSync(join(dirname(candidate), "..", "cmd", "git.exe")),
-        )
-      : undefined;
+    const bash = windows ? findGitForWindowsBash() : undefined;
     if (windows) assert.ok(bash, "Git for Windows Bash must be installed");
     const git = windows ? "/cmd/git.exe" : "/usr/bin/git";
     const home = join(fixture, "home");

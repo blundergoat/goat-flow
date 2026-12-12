@@ -1,8 +1,8 @@
 /**
- * Keeps the milestone clock reminder tied to the selected checkout and agent session.
+ * Remind the session owner to start or resume the selected milestone's clock. The hook never changes the clock.
  *
- * After `goat-flow plans time select` saves a session's milestone, the hook reminds that session to start or resume its clock before local work.
- * It records which reminder was sent so repeated tool calls stay quiet.
+ * Claude and Codex check for local work before a tool runs. Antigravity checks before the model runs, even if it never calls a tool.
+ * A saved marker suppresses repeat reminders for the same selection and receipt state.
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -35,12 +35,12 @@ import {
 } from "../cli/rendered-markdown.js";
 
 /** Agents whose sessions can select a milestone and receive clock reminders. */
-type TimingProvider = "claude" | "codex";
+type TimingProvider = "claude" | "codex" | "antigravity";
 
 /** Private per-checkout folder holding each session's selection file and its sent-reminder markers. */
 const STATE_DIRECTORY = ".goat-flow/state/milestone-timing";
 
-/** Tool calls that count as work on the selected milestone; anything else never triggers a reminder. */
+/** Claude and Codex check these tools for local work before sending a reminder. */
 const WORK_TOOLS = new Set([
   "Read",
   "Edit",
@@ -60,7 +60,7 @@ const SHELL_TOOLS = new Set(["Bash", "exec_command", "exec"]);
 /** Session IDs the hosts send; anything else is rejected before it can name a state file. */
 const SESSION_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
 
-/** Largest milestone the hook will read, so an oversized file cannot stall every tool call. */
+/** Limit how much milestone text the hook reads on each eligible event. */
 const MAX_MILESTONE_BYTES = 2 * 1024 * 1024;
 
 /** Hashes a session or receipt identifier for use in a checkout-local filename. */
@@ -78,7 +78,10 @@ function hash(text: string): string {
  */
 function sessionKey(provider: TimingProvider, session: string): string {
   // An empty or unrecognized session cannot own a saved milestone selection.
-  if (!["claude", "codex"].includes(provider) || !SESSION_PATTERN.test(session))
+  if (
+    !["claude", "codex", "antigravity"].includes(provider) ||
+    !SESSION_PATTERN.test(session)
+  )
     throw new Error("Invalid timing session.");
   return hash(provider + "/" + session);
 }
@@ -184,7 +187,7 @@ function checkedMilestone(root: string, path: string): string {
 }
 
 /**
- * Writes the milestone selected for this session so the next eligible tool call can inspect its clock.
+ * Writes the milestone selected for this session so the next eligible hook event can inspect its clock.
  *
  * @param root - Physical root of the selected checkout.
  * @param provider - Agent that owns the session.
@@ -279,8 +282,10 @@ export function clearTimingSelections(root: string): void {
   }
 }
 
-/** Host event fields used to identify the active session and where its next tool call will work. */
+/** Claude and Codex supply tool details and a session ID. Antigravity supplies a conversation ID before tool selection. */
 interface PreToolInput {
+  conversationId?: string;
+  hookEventName?: string;
   cwd?: string;
   session_id?: string;
   hook_event_name?: string;
@@ -322,7 +327,7 @@ function receiptBody(content: string): string | null {
  * Identifies a missing or paused receipt for reminders on a milestone that is still in progress.
  *
  * @param content - full milestone Markdown
- * @returns A key shared by tool calls observing the same receipt state, or null when no reminder applies.
+ * @returns A key shared by events that see the same receipt state, or null when no reminder applies.
  * @throws When the milestone has two visible Timing Receipt headings; `preToolTimingAdvice` then stays silent.
  */
 function receiptEpisode(content: string): string | null {
@@ -450,12 +455,25 @@ function isLocalWorkCall(
   );
 }
 
+/** Check the native project conversation before inference, when no tool has been selected. */
+function invocationAdvice(root: string, input: PreToolInput): string | null {
+  if (
+    input.hookEventName !== "PreInvocation" ||
+    typeof input.conversationId !== "string" ||
+    !input.cwd ||
+    escapesCheckout(relative(root, realpathSync(input.cwd)))
+  )
+    return null;
+  return claimTimingAdvice(root, "antigravity", input.conversationId);
+}
+
 /**
- * Checks a host event and records a reminder only when this session is about to work on its selected milestone.
+ * Check whether the selected milestone needs a reminder and claim it for this session.
+ * Antigravity's PreInvocation event arrives before tool selection, so only the other providers can filter by tool and target.
  *
  * @param root - Physical root of the project where the hook is installed.
- * @param provider - Agent sending the tool event.
- * @param input - Host event. Missing session, working directory, or tool details can leave the hook silent.
+ * @param provider - Agent sending the event.
+ * @param input - Host event with the working directory and session or conversation ID. Missing identity or directory leaves the hook silent.
  * @returns Clock advice for the host, or null when the event has no applicable reminder.
  */
 export function preToolTimingAdvice(
@@ -464,6 +482,7 @@ export function preToolTimingAdvice(
   input: PreToolInput,
 ): string | null {
   try {
+    if (provider === "antigravity") return invocationAdvice(root, input);
     // Only supported pre-tool events with a working directory and session can produce advice.
     if (
       input.hook_event_name !== "PreToolUse" ||
@@ -476,8 +495,8 @@ export function preToolTimingAdvice(
     if (!isLocalWorkCall(root, input.cwd, input)) return null;
     return claimTimingAdvice(root, provider, input.session_id);
   } catch {
-    // For example, an earlier tool call already sent this reminder (EEXIST), or this session never selected a milestone (ENOENT).
-    // The hook stays quiet instead of blocking the tool.
+    // A session may have no saved selection (ENOENT), or another event may have claimed the reminder (EEXIST).
+    // Timing advice is optional. The agent can continue even when the hook cannot read or save state.
     return null;
   }
 }
@@ -486,7 +505,7 @@ export function preToolTimingAdvice(
  * Writes a marker file for the current selection so later calls do not repeat the same clock reminder.
  *
  * @param root - physical checkout root
- * @param provider - agent sending the tool event
+ * @param provider - agent that owns the selection
  * @param session - host session ID that selected the milestone
  * @returns A command for the selected milestone, or null if its receipt or selection no longer needs a reminder.
  * @throws When the selection or milestone cannot be read or checked, or this reminder's marker already exists (EEXIST).
@@ -511,7 +530,7 @@ function claimTimingAdvice(
     state,
     key + "-" + hash(binding.generation + "/" + episode) + ".sent",
   );
-  // `wx` fails when the marker exists, so only the first tool call in this receipt state gets the reminder.
+  // Opening with `wx` lets only the first eligible event claim this reminder, even if two events arrive together.
   writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
   // If the user selected another milestone meanwhile, this reminder is dropped; the new selection gets its own marker.
   if (readRegularFile(selection, 8192) !== selectedBytes) return null;

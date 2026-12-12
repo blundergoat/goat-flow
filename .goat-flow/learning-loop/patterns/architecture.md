@@ -1,6 +1,6 @@
 ---
 category: architecture
-last_reviewed: 2026-10-23
+last_reviewed: 2026-12-12
 ---
 
 ## Pattern: UNSET sentinel + recursive merge for layered CLI overlays
@@ -25,7 +25,9 @@ last_reviewed: 2026-10-23
 
 **Context:** A `path.*` result is embedded in CLI output, prompts, audit findings, JSON payloads, dashboard rendering, log messages, or shell snippets the user or agent will run. Filesystem calls accept either separator; displayed strings must not vary by host.
 
-**Approach:** Convert at the emission boundary with one small helper per surface, each doing `.replace(/\\/g, "/")`: `src/cli/audit/check-agent-deny-runtime.ts` (search: `export function evidencePath`), `src/cli/prompt/compose-setup.ts` (search: `function displayTemplatePath`), `src/cli/quality/skill-quality-content.ts` (search: `function relPosix`), `src/cli/install-invocation.ts` (search: `export function toBashPath`). Compose with `posix.join` when the sub-path is already a known POSIX string (`src/cli/managed-setup-preview.ts`, search: `posix.join`), because `resolve()` drive-prefixes POSIX input on Windows. Keep native `join`, `resolve`, and `relative` on the filesystem side. A grep for `\\\\` in test output assertions, or for `path.relative` and `path.resolve` next to a `lines.push(...)`, lists candidate sites.
+**Approach:** Convert the path where each surface renders it. For example, `src/cli/paths.ts` (search: `function getCliCommand`) applies `.replace(/\\/g, "/")` to the CLI path. The same rule applies to audit findings in `src/cli/audit/check-agent-deny-runtime.ts` (search: `export function evidencePath`), prompts in `src/cli/prompt/compose-setup.ts` (search: `function displayTemplatePath`) and skill records in `src/cli/quality/skill-quality-content.ts` (search: `function relPosix`).
+
+Use `posix.join` for POSIX sub-paths because `resolve()` can prepend a drive letter on Windows. See `src/cli/managed-setup-preview.ts` (search: `path: posix.join(agentProfile.skills_dir`). Keep native `join`, `resolve`, and `relative` on the filesystem side. A grep for `\\\\` in test output assertions, or for `path.relative` and `path.resolve` next to a `lines.push(...)`, lists candidate sites.
 
 ## Pattern: Model cross-platform PTY launches as pure spawn specs
 

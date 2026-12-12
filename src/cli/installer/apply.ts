@@ -1,8 +1,7 @@
 /**
- * Applies the install decisions the public preview admitted: templates, migrations, settings transforms and retired-file cleanup.
- *
- * The public install command owns the write claims and the verified state; nothing here widens a per-path decision.
- * A user reaches it by running `goat-flow install` on a project whose preview has no blockers.
+ * Install one agent's templates, settings and hook registrations, then clean up eligible retired files.
+ * The install or upgrade command holds the write claims and verifies the resulting files.
+ * During a project upgrade, template copies must also match the destinations in the confirmed review.
  */
 import {
   lstatSync,
@@ -14,6 +13,9 @@ import {
 import { basename, extname, join, posix } from "node:path";
 import { load } from "js-yaml";
 import { inspectPolicyUpgrade } from "../../../workflow/hooks/hook-policy-state.cjs";
+import { isDeepStrictEqual } from "node:util";
+import type { UpgradeReview } from "../upgrade-review.js";
+import { quoteManagedInstallProjectArgument } from "../managed-install-evidence.js";
 import { pinnedGoatFlowCommand } from "../advised-command.js";
 import { getAgentProfile, getAgentProfiles } from "../agents/registry.js";
 import { loadConfig } from "../config/reader.js";
@@ -30,7 +32,13 @@ import { entryReferencesSpec } from "../server/agent-hook-command.js";
 import { readAllHookStates, type HookState } from "../server/hook-registrar.js";
 import { listHookSpecs, type HookSpec } from "../server/hooks-registry.js";
 import type { AgentId, AgentProfile } from "../types.js";
-import { compareVersions, isReleaseVersion } from "../version-compare.js";
+import {
+  compareVersions,
+  INTERMEDIATE_UPGRADE_VERSION,
+  isReleaseVersion,
+  MIN_DIRECT_UPGRADE_VERSION,
+  needsIntermediateUpgrade,
+} from "../version-compare.js";
 import {
   copyInstallerFile,
   installerDestination,
@@ -38,7 +46,10 @@ import {
   transformInstallerFile,
   writeInstallerFile,
 } from "./atomic-files.js";
-import { migrateClaudePermissions } from "./claude-permissions.js";
+import {
+  migrateClaudePermissions,
+  retiresLegacyClaudeRules,
+} from "./claude-permissions.js";
 import { migrateCodexFeatures } from "./codex-features.js";
 import {
   migrateCodexPermissions,
@@ -46,6 +57,7 @@ import {
 } from "./codex-permissions.js";
 import {
   ensureConfigHooks,
+  reviewedHookConfig,
   ensureIgnoreEntry,
   updateConfigVersion,
 } from "./config.js";
@@ -76,6 +88,8 @@ export interface InstallerApplyOptions {
   cleanDeprecated?: boolean;
   /** The public caller sets this only after it owns and revalidates the complete claim batch. */
   hasManagedAdmission?: boolean;
+  /** Present only for an exact project review rebuilt under every destination claim. */
+  upgrade?: UpgradeReview;
   retirementPaths?: readonly string[];
   /** Edited retired files `--force-path` named, each with the bytes the preview showed; a later change keeps the file. */
   forcedRetirements?: readonly { path: string; sha256: string }[];
@@ -112,8 +126,8 @@ export function installerVersionBlocker(project: string): string | null {
   ) {
     return `Config version ${version} cannot be safely refreshed. Review the saved version in .goat-flow/config.yaml and put it on a single top-level line before installing.`;
   }
-  if (compareVersions(version, "1.16.0") < 0) {
-    return `Project version ${version} needs an intermediate upgrade. Install goat-flow 1.18.0 first, then retry this release; one-step upgrades start at 1.16.0.`;
+  if (needsIntermediateUpgrade(version)) {
+    return `Project version ${version} needs an intermediate upgrade. Install goat-flow ${INTERMEDIATE_UPGRADE_VERSION} first, then retry this release; one-step upgrades start at ${MIN_DIRECT_UPGRADE_VERSION}.`;
   }
   return null;
 }
@@ -224,6 +238,9 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   if (!profile?.skills_dir)
     throw new Error(`manifest profile for '${options.agent}' is incomplete`);
   assertProjectAdmission(options, profile);
+  // Both Claude settings files need the same decision from before configureProject advances the saved version.
+  const retireLegacy =
+    options.agent === "claude" && retiresLegacyClaudeRules(project);
   const retirement = prepareRuntimeRetirement(options);
 
   let copied = 0;
@@ -243,6 +260,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
       );
       return;
     }
+    assertReviewedDestination(options, destination);
     const target = installerDestination(project, destination);
     if (
       isUserOwned &&
@@ -268,7 +286,8 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   };
 
   output(`goat-flow install: ${basename(project)} (agent: ${options.agent})`);
-  migrateInstallerDirectories(project, output);
+  // Old workspace trees can contain unlisted project files. A reviewed upgrade owns only named destinations.
+  if (!options.upgrade) migrateInstallerDirectories(project, output);
   for (const directory of manifest.required_dirs)
     installerDirectory(project, directory.replace(/\/$/u, ""));
 
@@ -280,7 +299,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
 
   installHookFiles(options, profile, manifest, copy, preserved);
 
-  installSettings(options, profile.settings, copy, preserved);
+  installSettings(options, profile.settings, copy, preserved, retireLegacy);
 
   // An existing hook config keeps its other content but can still have its registrations rewritten; say so after its "exists" line.
   if (
@@ -289,7 +308,8 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   )
     output(`  ✓ ${agent.hookConfigFile} (hook registrations updated in place)`);
   removed += finishRuntimeRetirement(options, retirement.files, output);
-  writeInitialPlanMarker(project);
+  // Only ordinary installs merge legacy tasks and choose an initial plan.
+  if (!options.upgrade) writeInitialPlanMarker(project);
   removed += retireRenamedPlaybooks(options, retirement.expected, output);
   reportRetiredPathReferences(project, output);
   output(
@@ -646,7 +666,14 @@ function reportRetiredPathReferences(
   for (const line of lines) output(line);
 }
 
-/** Seed missing config or apply only current-version and hook-toggle convergence. */
+/**
+ * A first install can create the config. An upgrade needs the saved version until every agent has a verified receipt.
+ * Apply the reviewed hook choices now so registration uses them before the project version changes.
+ *
+ * @param options - selected project and any confirmed project upgrade
+ * @param preserved - paths a standalone install must leave untouched
+ * @throws Error if the upgrade config is missing or the requested changes cannot be written safely
+ */
 function configureProject(
   options: InstallerApplyOptions,
   preserved: ReadonlySet<string>,
@@ -655,11 +682,18 @@ function configureProject(
   const configPath = ".goat-flow/config.yaml";
   const configFile = installerDestination(project, configPath);
   if (!lstatSync(configFile, { throwIfNoEntry: false })) {
+    if (options.upgrade)
+      throw new Error("Restore .goat-flow/config.yaml before upgrading.");
     writeInstallerFile(
       project,
       configPath,
       `version: "${getPackageVersion()}"\n\nskills:\n  install: all\n${ensureConfigHooks("")}`,
       { createOnly: true },
+    );
+  } else if (options.upgrade) {
+    const { enable } = options.upgrade;
+    transformInstallerFile(project, configPath, (content) =>
+      reviewedHookConfig(content, enable),
     );
   } else if (!preserved.has(configPath)) {
     transformInstallerFile(project, configPath, (content) =>
@@ -685,6 +719,7 @@ function installSettings(
   settingsPath: string | undefined,
   copy: (source: string, destination: string, isUserOwned?: boolean) => void,
   preserved: ReadonlySet<string>,
+  retireLegacy: boolean,
 ): void {
   const project = options.projectPath;
   if (settingsPath) {
@@ -695,7 +730,7 @@ function installSettings(
       true,
     );
     if (!preserved.has(settingsPath))
-      migrateProviderSettings(options, settingsPath);
+      migrateProviderSettings(options, settingsPath, retireLegacy);
     if (options.agent === "codex") {
       const problem = validateCodexPermissions(
         readFileSync(join(project, settingsPath), "utf8"),
@@ -705,7 +740,8 @@ function installSettings(
           `${settingsPath} still has invalid Codex permission entries: ${problem}. Repair the active permission profile before retrying.`,
         );
     }
-    if (options.agent === "claude") repairLocalSettings(options, preserved);
+    if (options.agent === "claude")
+      repairLocalSettings(options, preserved, retireLegacy);
   }
 }
 
@@ -713,6 +749,7 @@ function installSettings(
 function migrateProviderSettings(
   options: InstallerApplyOptions,
   settingsPath: string,
+  retireLegacy: boolean,
 ): void {
   const project = options.projectPath;
   const output = options.output ?? console.log;
@@ -730,7 +767,10 @@ function migrateProviderSettings(
   if (
     options.agent === "claude" &&
     transformInstallerFile(project, settingsPath, (content) =>
-      migrateClaudePermissions(content, diagnostic),
+      migrateClaudePermissions(content, diagnostic, {
+        retireLegacy,
+        reviewedUpgrade: options.upgrade !== undefined,
+      }),
     )
   )
     output(
@@ -768,8 +808,7 @@ type CopyTemplate = (
 /**
  * Refuse unsafe projects, incomplete profiles and unresolved version or policy decisions before writes.
  *
- * @throws {Error} when the project is not a directory, the hook profile is incomplete, a version or policy decision blocks install, a policy review
- *   is pending, or config or ownership files cannot be inspected safely
+ * @throws {Error} for an invalid root or profile, a blocked version, an unapproved policy change or unreadable config or ownership files
  */
 function assertProjectAdmission(
   options: InstallerApplyOptions,
@@ -788,9 +827,42 @@ function assertProjectAdmission(
   }
   const blocker = installerVersionBlocker(project);
   if (blocker) throw new Error(blocker);
-  if (inspectPolicyUpgrade(project, getTemplatePath("workflow/hooks"))) {
+  assertReviewedPolicy(options);
+}
+
+/**
+ * Refuse an unlisted template before copying any bytes to that path.
+ *
+ * @throws Error if this package destination was absent from the confirmed project review
+ */
+function assertReviewedDestination(
+  options: InstallerApplyOptions,
+  path: string,
+): void {
+  if (options.upgrade && !options.upgrade.paths.includes(path))
     throw new Error(
-      "GitHub policy review is required before installation. Review the choices and affected files on the newer dashboard Hooks page, then retry. Force cannot approve this change.",
+      `Unreviewed destination ${path}. Review the upgrade again.`,
+    );
+}
+
+/**
+ * A pending policy change must still match the proposal the user reviewed. An ordinary install cannot approve it with a force flag.
+ *
+ * @throws Error when the policy still requires approval or changed after review
+ */
+function assertReviewedPolicy(options: InstallerApplyOptions): void {
+  const project = options.projectPath;
+  const policy = inspectPolicyUpgrade(
+    project,
+    getTemplatePath("workflow/hooks"),
+  );
+  if (
+    policy &&
+    (!options.hasManagedAdmission ||
+      !isDeepStrictEqual(policy, options.upgrade?.policy))
+  ) {
+    throw new Error(
+      `GitHub policy review is required before installation. Review the choices and affected files on the newer dashboard Hooks page, then retry. Force cannot approve this change. To review all agents, run ${pinnedGoatFlowCommand(`upgrade ${quoteManagedInstallProjectArgument(project)}`)}.`,
     );
   }
 }
@@ -890,12 +962,14 @@ function installSkillFiles(
         `workflow/skills/${skill}/${file}`,
         posix.join(skillsDirectory, skill, file),
       );
-    removed += pruneSkillReferences(
-      project,
-      posix.join(skillsDirectory, skill),
-      new Set(files),
-      output,
-    );
+    // An unlisted local reference has no approved deletion in a project upgrade.
+    if (!options.upgrade)
+      removed += pruneSkillReferences(
+        project,
+        posix.join(skillsDirectory, skill),
+        new Set(files),
+        output,
+      );
   }
   if (options.cleanDeprecated) {
     for (const skill of manifest.skills.stale_names) {
@@ -915,6 +989,7 @@ function installSkillFiles(
 function repairLocalSettings(
   options: InstallerApplyOptions,
   preserved: ReadonlySet<string>,
+  retireLegacy: boolean,
 ): void {
   const project = options.projectPath;
   const output = options.output ?? console.log;
@@ -928,7 +1003,10 @@ function repairLocalSettings(
   ) {
     if (
       transformInstallerFile(project, localSettings, (content) =>
-        migrateClaudePermissions(content, diagnostic),
+        migrateClaudePermissions(content, diagnostic, {
+          retireLegacy,
+          reviewedUpgrade: options.upgrade !== undefined,
+        }),
       )
     )
       output(

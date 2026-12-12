@@ -5,6 +5,7 @@
  * Scenario payloads stay in their runners; this contract keeps only safe stable identifiers.
  */
 import type { HookScenario } from "./cli-types.js";
+import type { AgentId } from "./types.js";
 
 /** Evidence level stored for one bounded verification family. */
 type HookVerificationEvidenceLevel =
@@ -71,6 +72,22 @@ export const HOOK_VERIFICATION_CONTRACTS = {
     evidenceLevel: "configured-hook-command",
   },
 } as const satisfies Record<HookScenario, HookVerificationContract>;
+
+/** Antigravity delivers Gruff feedback before inference. The conversation identifies the pending edits at that point. */
+export const ANTIGRAVITY_GRUFF_IDENTITY = "missing-conversation-identity";
+
+/**
+ * Keep historical tool-input verdicts from satisfying a conversation check the agent never ran.
+ *
+ * @param id - default scenario ID from the hook verification contract
+ * @param agent - provider whose configured command receives the probe
+ * @returns the same evidence key for both the command replay and the local proof reader
+ */
+export function hookScenarioIdForAgent(id: string, agent: AgentId): string {
+  return agent === "antigravity" && id === "missing-tool-identity"
+    ? ANTIGRAVITY_GRUFF_IDENTITY
+    : id;
+}
 
 /**
  * Return the CLI scenario users run for one registry hook.

@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Page Capture Reference
 
@@ -9,7 +9,7 @@ Page Capture is the durable batch workflow: scripted, repeatable, evidence-grade
 
 ## Availability Check
 
-Batch page capture requires Playwright. Playwright is a browser automation library, not a protocol - MCP is one way to use it, but running a Python or Node script is equally valid. Check these tiers in order and use the first that works:
+Prefer Playwright for batches. Check these tiers in order and use the first that works. The browser-use downgrade needs explicit approval.
 
 **Tier 1 - Playwright MCP** (best: native tool calls, no script needed)
 
@@ -53,7 +53,8 @@ Only use browser-use for batch capture if no Playwright path (MCP, Node, or Pyth
 
 Choose the branch shown by `browser-use --help`:
 
-- **Python-stdin harness:** use stdin Python with `new_tab(url)`, `wait_for_load()`, `page_info()`, and `capture_screenshot()`. Clear `drain_events()` before navigation, then count `Runtime.exceptionThrown` plus `Runtime.consoleAPICalled` events whose `params.type` is `error`; record the count without copying message bodies.
+- **Python-stdin harness:** follow the task-tab rules in `browser-use.md`. Check `wait_for_load()` and the content anchor. Use `capture_screenshot(path, full=True)` with a fresh temporary path per page when supported. Verify full-page coverage. The default call reuses a viewport screenshot path.
+  For an isolated run, clear `drain_events()` before navigation. Count only `Runtime.consoleAPICalled` errors for the task's CDP session ID. Report uncaught exceptions separately. If the shared buffer overflowed, another helper drained it or attribution is uncertain, mark the count incomplete.
 - **Legacy commands:** use `browser-use open`, `browser-use state`, and `browser-use screenshot` only when help lists those subcommands. This branch cannot capture console errors; record `Console errors: not captured (legacy commands)` and the reduced evidence quality.
 - **Unknown shape:** do not guess. Use manual fallback or ask how to proceed.
 
@@ -80,35 +81,31 @@ If the task fits row 1 or row 4, stop and load `browser-use.md` instead. If the 
 
 ## Writing a Capture Script (Tier 2/3)
 
-When using Python or Node Playwright, the agent writes and executes a capture script. Minimal pattern (Python):
+Illustrative Python example for one page. Supply the approved URL and expected selector. Use a fresh page for each URL so error counts stay separate.
 
 ```python
-from playwright.sync_api import sync_playwright
+from pathlib import Path
+from tempfile import mkdtemp
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True)
-    ctx = browser.new_context(
-        viewport={"width": 1280, "height": 800},
-        storage_state="path/to/state.json"  # omit if no auth
-    )
-    page = ctx.new_page()
-    errors = []
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+def capture(page, url, selector):
+    error_count = 0
 
+    def count_error(message):
+        nonlocal error_count
+        if message.type == "error":
+            error_count += 1
+
+    page.on("console", count_error)
     response = page.goto(url)
     if response is not None and 400 <= response.status < 600:
         raise RuntimeError(f"HTTP {response.status}")
-    page.wait_for_selector(".expected-element", timeout=10000)
-    page.screenshot(path="screenshots/slug.png", full_page=True)
-    title = page.title()
-    # write MD record with title, url, viewport, timestamp, len(errors)
-
-    browser.close()
+    page.wait_for_selector(selector, timeout=10000)
+    path = Path(mkdtemp(prefix="page-capture-")) / "page.png"
+    page.screenshot(path=path, full_page=True)
+    return path, page.title(), error_count
 ```
 
-In the per-page loop, catch the HTTP error, record the status in the failed page record, and continue to the next URL. Follow Step 2 for the failure capture.
-
-Adapt to the project's needs (SPA navigation, framework wait conditions, auth flows). The evidence requirements are the same regardless of implementation: consistent viewport, navigate each page, wait for a content anchor, screenshot, collect console error count, write one MD record per page, write an index, verify screenshots exist on disk.
+In the loop, create the page with `ctx.new_page()`. Record a failure and try the Step 2 failure capture before closing that page. Close it in `finally` and continue. Review each temporary image before moving it to its final destination.
 
 **Storage state by tier:**
 - Tier 1 (MCP): context-level configuration, tool-dependent
@@ -172,8 +169,8 @@ For each URL:
   - Network idle polling (fallback)
   - Fixed time delay (last resort; mark capture's load as INFERRED)
 3. **Apply project reference fixes** - hide debug toolbars, dismiss banners, wait for app-specific JS init, anything documented in the project reference
-4. **Screenshot** - full page, save to `<screenshot_dir>/<slug>.png`. For a plan capture, use the filename and directory from the goat-qa Screenshot Evidence rules. Slug is derived from the URL path (strip query params and fragments; use param values only if two URLs share the same path). Collisions get a numeric suffix. On a failed load, make one best-effort capture after recording the failure reason; if capture is impossible, record `screenshot: not captured (<reason>)`
-5. **Capture metadata** - URL, page title, viewport, UTC ISO 8601 timestamp, console error count (count only, do not paste contents). If the integration tier cannot capture console errors, note `not captured (<tier>)` instead of omitting the field
+4. **Screenshot** - capture the full page to a fresh private temporary path. Review the pixels before saving to `<screenshot_dir>/<slug>.png` or the goat-qa plan destination. Derive a safe slug from the route shape, omitting identifiers, query values and fragments. Use numeric suffixes for collisions. After recording a load failure, try one capture. If capture or safe retention is impossible, record `screenshot: not captured (<reason>)`.
+5. **Capture metadata** - sanitised URL and title, viewport, UTC ISO 8601 timestamp and console error count. Record `not captured (<tier>)` or `incomplete (<reason>)` for missing or partial counts.
 6. **Write MD record** to `<output_dir>/<slug>.md` using the output format below
 
 Timeouts and HTTP 4xx/5xx fail the page. Console errors remain counted evidence unless the project reference defines a project-defined failure predicate for a specific class or source. Record every failure and continue; successful records require a screenshot, while failed records may explicitly say `screenshot: not captured`.
@@ -218,7 +215,7 @@ State the count: "Captured N/M pages successfully. Index at `<path>`." If any ve
 When the task is "capture pages affected by these changes," map diff to pages via a manifest:
 
 - Project ships a manifest mapping routes to source files (e.g. `<project>-playwright.config` listing `{ route, source_paths }`)
-- Read `git diff` (or PR-derived diff via `gh pr diff`)
+- Match the comparison to the request. Use `git diff --name-status` for unstaged changes, `git diff --cached --name-status` for staged changes, or the selected PR diff. For the whole working tree, combine `git diff --name-status HEAD` with `git ls-files --others --exclude-standard`. Check both paths of a rename.
 - Intersect changed source paths with manifest entries
 - Capture matching routes; report unmatched changed paths so the manifest can be updated
 
@@ -236,7 +233,7 @@ One MD file per page:
 **Viewport:** <W>x<H>
 **Status:** ok / failed
 **Load verification:** text / selector / network-idle / time (INFERRED)
-**Console errors:** <count>
+**Console errors:** <count / not captured (tier) / incomplete (reason)>
 
 **Screenshot:** [<page title>](<relative-path-from-output-dir-to-screenshot>) / not captured (<reason>)
 
@@ -268,14 +265,7 @@ One MD file per page:
 
 ## Fallback When No Playwright Path Is Available
 
-If tiers 1–3 are unavailable, check tier 4 (`browser-use`) and ask for approval to use it. If tier 4 is unavailable or declined, capture equivalent evidence manually:
-
-- Manual screenshot via OS or browser DevTools
-- Page title and headings via DevTools Console copy
-- Console errors via DevTools Console export
-- Network requests via DevTools Network tab -> HAR export
-
-Ask the user to provide this evidence. Manual evidence follows the same classification: raw captures are OBSERVED, interpretations are INFERRED. Note in the index that the run was manual; reproducibility drops and that should be visible.
+If Playwright is unavailable and tier 4 is unavailable or declined, ask for a reviewed screenshot, sanitised title and headings, and a console error count. For network symptoms request only the method, route shape and status. Keep console logs and HAR files local. Mark the run manual in the index and distinguish observed evidence from interpretation.
 
 ## Troubleshooting
 

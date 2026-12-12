@@ -163,7 +163,7 @@ done
 # A reference is looked up in this order:
 #   - the doc's own directory
 #   - the repo root
-#   - by file name anywhere under the repo except gitignored local state, which finds `skill-preamble.md` under `.goat-flow/skill-docs/`
+#   - for bare names only, by file name elsewhere in the project, excluding local state
 #
 # Local state is left out so a developer's local-only copy of a renamed file cannot hide drift that a clean CI checkout would report.
 docs_dir="${root}/docs"
@@ -178,30 +178,30 @@ if [[ -d "$docs_dir" ]]; then
             [[ "$ref" == *'{'* || "$ref" == *'}'* ]] && continue
             [[ "$ref" == http* ]] && continue
             # Names docs must be able to state even though the file is absent here by design.
-            # Example: a guide says /goat-qa writes `SCENARIOS_PLAN.md`; no checkout holds that file, so the lookups below would report it.
             #
-            # Each name is skipped for its own reason:
-            #   - `ISSUE.md`: the /goat-plan overview, written under the gitignored `.goat-flow/plans/<name>/` like the paths section 2 skips
-            #   - `SCENARIOS_PLAN.md` and `SCENARIOS_TESTED.md`: the /goat-qa files, written under a gitignored plan or scratchpad folder
-            #   - `docs/coding-standards/git-commit.md`: the older commit-guide path, still accepted in consumer projects, no longer shipped (ADR-051)
+            # - /goat-plan writes ISSUE.md in a local plan folder.
+            # - /goat-qa writes SCENARIOS_PLAN.md and SCENARIOS_TESTED.md in a local plan or scratchpad folder.
+            # - Consumer projects may still use the older commit guide path accepted by ADR-051.
+            #
+            # The first QA run has no suffix. Only whole numbers from 2 onward name re-tests, so a typo still triggers a missing-file report.
+            [[ "$ref" =~ ^SCENARIOS_TESTED_r([2-9]|[1-9][0-9]+)\.md$ ]] && continue
             case "$ref" in
                 ISSUE.md | SCENARIOS_PLAN.md | SCENARIOS_TESTED.md | docs/coding-standards/git-commit.md) continue ;;
             esac
             # Resolve relative to doc dir, then repo root.
             if [[ -e "${docdir}/${ref}" ]]; then continue; fi
             if [[ -e "${root}/${ref}" ]]; then continue; fi
-            # Fall back to basename lookup anywhere in the repo, excluding node_modules and .git for speed.
-            # A file with this basename existing anywhere means the ref is a conceptual cross-ref, not drift.
-            #
-            # Gitignored local state is pruned too: agent worktrees, scratchpad archives, plans, and logs hold stale
-            # copies of renamed files that exist only on a developer's machine, so counting them made this check
-            # pass locally and fail on a clean CI checkout.
-            base=$(basename "$ref")
+            # A guide may mention a filename without its directory. Look for that name elsewhere in the project.
+            # Skip dependencies, build output and local work folders. Stale copies there can hide a broken reference until CI.
+            if [[ "$ref" == */* ]]; then
+                err "${docfile#"${root}/"}: references missing file \`${ref}\`"
+                continue
+            fi
             if find "$root" \
                 \( -path '*/node_modules' -o -path '*/.git' -o -path '*/dist' \
                 -o -path '*/.claude/worktrees' -o -path '*/.goat-flow/plans' \
                 -o -path '*/.goat-flow/scratchpad' -o -path '*/.goat-flow/logs' \) -prune -o \
-                -type f -name "$base" -print 2>/dev/null | grep -q .; then
+                -type f -name "$ref" -print 2>/dev/null | grep -q .; then
                 continue
             fi
             err "${docfile#"${root}/"}: references missing file \`${ref}\`"
@@ -216,11 +216,11 @@ if [[ -d "$docs_dir" ]]; then
 fi
 
 # ── 9. No maintainer-local absolute paths in publishable files ─────
-# Anything under src/ or docs/, and package.json, ships to npm, so a `/home/<user>/...` string there leaks the
+# Source, documentation, setup guides, skills and package.json ship to npm. A `/home/<user>/...` string there leaks the
 # maintainer's private directory layout to every consumer.
 #
 # Comments count too: a provenance note must cite projects, not local filesystem locations.
-for leak_target in src docs package.json; do
+for leak_target in src docs workflow/setup workflow/skills package.json; do
     leak_target_path="${root}/${leak_target}"
     # Skip surfaces that don't exist in this project (consumers may lack src/).
     [[ -e "$leak_target_path" ]] || continue

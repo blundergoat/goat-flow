@@ -268,21 +268,26 @@ function hookLaunchBootstrap(hookResponseMode: string): string {
 }
 
 /**
- * Generate the managed bootstrap Antigravity runs after a user enables hooks.
- * Use when setup writes the entry point in the agent's .agents hook directory.
+ * Generate the bootstrap installed in .goat-flow/hooks/ and referenced by Antigravity's .agents/hooks.json.
+ * If the shared launcher cannot start, the bootstrap must answer the host itself.
  *
  * @returns Node source ending in a newline; setup writes this non-empty source as the runnable bootstrap
  */
 export function antigravityHookBootstrapSource(): string {
-  // Only this file copy carries comments; the same launcher text inlined into other agents' hook commands stays unchanged.
+  // Customize startup failures here so the inline commands installed for other agents keep their original text.
   const launcher = hookLaunchBootstrap("antigravity").replace(
-    "const reportUnavailable=",
-    "\n// Deny the tool call with the reason, in the decision shape Antigravity reads, when the hook cannot start.\nconst reportUnavailable=",
+    "const reportUnavailable=(reason)=>{",
+    [
+      "const reportUnavailable=(reason)=>{",
+      "if(responseMode==='timing-antigravity'||responseMode.startsWith('antigravity:gruff:')){process.stderr.write(reason+lineBreak);process.stdout.write('{}'+lineBreak);process.exit(0);}",
+      "if(responseMode.startsWith('antigravity:post-turn:')){process.stderr.write('post-turn-safety: hook unavailable: '+reason+'. No clean scan was recorded.'+lineBreak);process.exit(2);}",
+    ].join(""),
   );
   return (
     "// Antigravity hook bootstrap, written by scripts/generate-managed-hook-desired-state.mjs: checks the hook registration and\n" +
     "// project root named in its arguments, then starts the managed hook launcher.\n" +
     "process.argv.splice(1,1);" +
+    "if(process.argv[2]?.startsWith('antigravity:post-turn:'))process.env.GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES??='4194304';" +
     launcher +
     "\n"
   );
@@ -360,7 +365,7 @@ function legacyHookLaunchMode(
   agentId: AgentId,
   responseKind: HookResponseKind,
 ): string {
-  // Timing advice names its provider; the launcher and unavailable response recognize only timing-claude and timing-codex.
+  // Timing advice names its provider; the launcher and unavailable response recognize the registered timing modes.
   if (responseKind === "timing") return "timing-" + agentId;
   // Feedback and Stop hooks keep their category-specific unavailable message on every host.
   if (responseKind !== "policy") return responseKind;
@@ -703,6 +708,24 @@ function entryCommandSearchText(entry: AgentHookJsonObject): string {
 }
 
 /**
+ * Check command fields and argument lists, including commands inside nested matcher groups.
+ * Only a runnable field can establish that a provider still uses a retired script.
+ *
+ * @param entry - an event row from the provider's hook configuration
+ * @param script - script filename whose registration the caller needs to distinguish from its replacement
+ * @returns true when a runnable field names this script
+ */
+export function entryReferencesScript(entry: unknown, script: string): boolean {
+  if (!isAgentHookJsonObject(entry)) return false;
+  if (commandsReferenceScriptToken(entryCommandSearchText(entry), script))
+    return true;
+  return (
+    Array.isArray(entry.hooks) &&
+    entry.hooks.some((hook) => entryReferencesScript(hook, script))
+  );
+}
+
+/**
  * Detect a direct command that launches one current or retired managed script.
  * Use before setup claims ownership of a user's config row.
  *
@@ -937,6 +960,8 @@ export function matcherForAgent(agent: AgentProfile, spec: HookSpec): string {
   // Antigravity uses its file-edit tool names for the same user action.
   if (spec.id === "gruff-code-quality") {
     return [
+      "edit_file",
+      "write_file",
       "write_to_file",
       "replace_file_content",
       "multi_replace_file_content",
@@ -971,6 +996,9 @@ export function matcherForAgent(agent: AgentProfile, spec: HookSpec): string {
  * @returns provider tool matcher, or null to continue with the registry's normal matcher
  */
 function toolMatcherOverride(agentId: AgentId, hookId: string): string | null {
+  // Match the individual GitHub tool name when Codex delivers it, including calls from code mode.
+  if (agentId === "codex" && hookId === "deny-git-mutations")
+    return "^Bash$|^mcp__codex_apps__github_.*$";
   // Codex timing advice uses the shell and apply_patch tool names Codex reports, in place of the registry's Claude tool names.
   if (agentId === "codex" && hookId === "milestone-timing")
     return "Bash|^apply_patch$";

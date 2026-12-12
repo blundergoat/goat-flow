@@ -31,6 +31,25 @@ export type ManagedSetupAuthorityDecision =
   | "refused-replaceability"
   | "refused-path-safety";
 
+/** Decisions under which admission lets install replace a conflicting destination. */
+const GRANTED_DECISIONS: ReadonlySet<ManagedSetupAuthorityDecision> = new Set([
+  "granted-managed",
+  "granted-path",
+  "granted-user-owned",
+]);
+
+/**
+ * Report whether one row's decision lets install replace a conflicting destination.
+ *
+ * @param decision - the authority resolved for one previewed destination
+ * @returns true for a granted replacement; false when it is not required, withheld or refused
+ */
+export function isGrantedAuthority(
+  decision: ManagedSetupAuthorityDecision,
+): boolean {
+  return GRANTED_DECISIONS.has(decision);
+}
+
 /** The row fields authority resolution reads; the full preview row satisfies this shape. */
 interface AuthorityInput {
   path: string;

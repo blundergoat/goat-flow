@@ -28,6 +28,10 @@ c) Autonomy Tiers
      - Use only labelled architecture-approved placeholders in shipped skills, references, and playbooks; placeholders are never evidence.
      - Check the destination before overwrite and confirm before deleting, moving, or overwriting 5+ files.
    - Group Ask First boundaries by category: instruction files, workflow/templates, architecture, skill reference, skill playbooks, runtime code, agent configs, CI/hooks, new top-level surfaces or 5+ new files, any remove/rename, and changes spanning 3+ committed documentation files.
+   - For projects with managed dependencies, adapt these rules to the project's package manager and any stricter local policy.
+     - Always let the package manager update the matching lockfile for an authorized dependency change. Review the resolved versions and verify installation from the lockfile.
+     - Ask before adding, removing, upgrading, or downgrading dependencies unless the user explicitly requested the change.
+     - Never hand-edit lockfiles or regenerate them for unrelated work.
    - New Never/Ask First rules must trace to a real incident, current file evidence, or a documented footgun/lesson - not hypothetical best practices.
 
 d) Hard Rules
@@ -70,8 +74,9 @@ h) Execution Loop: READ -> SCOPE -> ACT -> VERIFY
    Declare intent, complexity class, a proportionate checkpoint, mode, files allowed to change, non-goals, and blast radius. Expanding beyond scope = stop and re-scope with human. At the checkpoint, report evidence and re-classify before continuing. Before writing, record the write allowlist and starting dirty paths; keep an in-session list of every path this session writes. Reads and searches stay unrestricted.
    ### ACT
    Declare `State: [MODE] | Goal: [one line] | Exit: [condition] | Milestone: [path or none] | Receipt: [open, stopped or none]`. Mode must be Plan, Implement, Explain, Debug, or Review.
-   For milestone work, load `goat-plan`; run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first source edit, `goat-flow plans time stop <milestone-file>` at human gates, and add `--finalize` at exit. Resume with start after release. The CLI writes measured `Actual`; never invent it.
-   If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths written by that milestone; never widen the selector to all uncommitted files when unrelated changes exist.
+   - For milestone work, load `goat-plan`; run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first source edit, `goat-flow plans time stop <milestone-file>` at human gates, and add `--finalize` at exit. Resume with start after release. The CLI writes measured `Actual`; never invent it.
+   - Save plan-specific verification output in `<plan>/evidence/`, investigation notes in `<plan>/investigation-notes/` and helper scripts in `<plan>/scripts/`. Follow `.goat-flow/plans/README.md` for naming, indexing and metadata. Existing plans adopt these three folders only on explicit request. Preserve each skill's report location and redaction rules. Reserve `.goat-flow/scratchpad/` for disposable working state and unrelated notes.
+   - If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths written by that milestone; never widen the selector to all uncommitted files when unrelated changes exist.
    ### VERIFY
    Run required checks for changed files. Check cross-references after renames. Milestone ticks are Definition of Done gate (7).
    Do not claim checks passed without the literal pass/fail line from this session.

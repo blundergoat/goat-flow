@@ -77,7 +77,7 @@ function milestone(kind: "Small" | "Standard", hasMidProof = false): string {
   const total = product + proof + 1;
   const units = (isSmall ? 3 : 5) + (hasMidProof ? 1 : 0);
   const replacements: Record<string, string> = {
-    "<Outcome>": "M01: Preserve every planned verification item",
+    "<Outcome>": "Preserve every planned verification item",
     "<outcome>": "Preserve every planned verification item",
     "<sha>": "42d6082b635b1597ec787d1eb9556be723c0aa1f",
     "YYYY-MM-DD": "2026-09-09",
@@ -339,6 +339,14 @@ describe("shipped goat-plan templates", () => {
       expectAccepted(body);
     });
   }
+
+  it("accepts two compact Small milestones with the second depending on the first", () => {
+    const first = milestone("Small");
+    const second = first
+      .replace("# M01:", "# M02:")
+      .replace("**Depends on:** none", "**Depends on:** M01");
+    expectAccepted(first, true, { "M02-followup.md": second });
+  });
 
   it("T2: the recommended high-risk Proof heading retains final proof", () => {
     const reference = readFileSync(join(PROJECT_ROOT, EXAMPLES), "utf8");

@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseCLIArgs } from "../../src/cli/cli.js";
 
-/** Assert one commandless invocation fails before parser dispatch. */
+/** Confirm the parser reports the unexpected token instead of treating it as a project to audit. */
 function assertUnknownCommand(args: string[], token: string): void {
   assert.throws(
     () => parseCLIArgs(args),
@@ -16,9 +16,6 @@ function assertUnknownCommand(args: string[], token: string): void {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Test 1: `goat-flow scan` is no longer a command - should throw
-// ---------------------------------------------------------------------------
 describe("scan command removed", () => {
   it("throws when scan is used as a command", () => {
     assert.throws(
@@ -29,16 +26,13 @@ describe("scan command removed", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Test 2: no-arg opens menu; every project action names its command
-// ---------------------------------------------------------------------------
 describe("default command is menu", () => {
   it("rejects a project path without a command", () => {
     assertUnknownCommand(["."], ".");
   });
 
   it("rejects an unknown command instead of auditing it as a path", () => {
-    assertUnknownCommand(["upgrade"], "upgrade");
+    assertUnknownCommand(["not-a-command"], "not-a-command");
   });
 
   it("rejects an action flag without a command", () => {

@@ -72,12 +72,20 @@ const settingsPaths = [
 
 let installedFixturePath: string | undefined;
 
-/** Reuse one real installation while keeping each test's permission changes isolated. */
+/** Writes a pre-1.17.0 version to the seed config and copies that install into a separate temporary project for each test. */
 function installedProject(): string {
   if (!installedFixturePath) {
     installedFixturePath = makeTempProject();
     const result = runInstaller(installedFixturePath, "--agent", "claude");
     assert.equal(result.status, 0, result.stderr || result.stdout);
+    const config = join(installedFixturePath, ".goat-flow/config.yaml");
+    writeFileSync(
+      config,
+      readFileSync(config, "utf8").replace(
+        /^version: .*$/mu,
+        'version: "1.16.0"',
+      ),
+    );
   }
   const root = makeTempProject();
   cpSync(installedFixturePath, root, {

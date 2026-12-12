@@ -633,7 +633,9 @@ function discoveryFailure(
       path,
       target.root,
       "analyzer-wrapper-unsupported",
-      `${setting || binary} selects an unsupported wrapper. Use a standard npm shim or a directly launchable analyzer.`,
+      setting === "hooks.gruff-code-quality.binaries.ts"
+        ? `${setting} selects an unsupported wrapper. Set it to node_modules/.bin/gruff-ts or remove the override to use discovery.`
+        : `${setting || binary} selects an unsupported wrapper. Use a standard npm shim or a directly launchable analyzer.`,
     );
   const lang = binary.slice(6);
   const message = setting
@@ -651,6 +653,7 @@ function prepareFile(
       binary: string;
       target: { root: string; path: string; config: string };
       command: AnalyzerCommand;
+      setting: string | undefined;
     } {
   const binary = variant(path);
   const owner = ownerRoot(root, path);
@@ -679,7 +682,7 @@ function prepareFile(
   const found = discoverAnalyzer(root, owner, target.root, binary);
   if (!found.command)
     return discoveryFailure(root, path, binary, target, found);
-  return { binary, target, command: found.command };
+  return { binary, target, command: found.command, setting: found.setting };
 }
 
 /** Count a proven no-change as complete without recording a verified analyzer exchange. */
@@ -709,6 +712,32 @@ function unscannedResult(ranges: EditRanges, path: string): FileResult | null {
       60,
     );
   return null;
+}
+
+/** Validate the cached probe for each edit. Two languages can select the same command in one project. */
+function checkCapabilities(
+  ctx: FileContext,
+  caps: Capabilities,
+  setting: string | undefined,
+): FileResult | Extract<Capabilities, { version: string }> {
+  if ("error" in caps) {
+    if (caps.error === "analyzer-timeout")
+      return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
+    if (caps.error === "analyzer-capability-unsupported")
+      return setupFailure(ctx.path, ctx.target, caps.error, caps.message);
+    return failure(ctx, caps.error, caps.message);
+  }
+  if (!caps.analyzerName || caps.analyzerName === ctx.binary) return caps;
+  const version = caps.analyzerVersion ? " " + caps.analyzerVersion : "";
+  const selection = setting
+    ? `${setting} selects ${ctx.command.path}, which`
+    : ctx.command.path;
+  return setupFailure(
+    ctx.path,
+    ctx.target,
+    "analyzer-language-mismatch",
+    `${selection} reports ${caps.analyzerName}${version}. Select ${ctx.binary} for ${ctx.path}.`,
+  );
 }
 
 /** A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures. */
@@ -743,14 +772,9 @@ export async function inspectFile(
     ranges: ranges.text,
     managed,
   };
-  const caps = await capabilities(command, target.root, binary, cache);
-  if ("error" in caps) {
-    if (caps.error === "analyzer-timeout")
-      return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
-    if (caps.error === "analyzer-capability-unsupported")
-      return setupFailure(path, target.root, caps.error, caps.message);
-    return failure(ctx, caps.error, caps.message);
-  }
+  const probe = await capabilities(command, target.root, binary, cache);
+  const caps = checkCapabilities(ctx, probe, selected.setting);
+  if ("outcome" in caps) return caps;
   return contractResult(
     ctx,
     caps.version,

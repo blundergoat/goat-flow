@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -62,6 +63,80 @@ describe("native Gruff analyzer launch", () => {
     assert.ok(Buffer.byteLength(runaway.stdout) <= 16_777_216);
   });
 
+  // Keep the private CLI and a resolvable loader in both layouts so a fallback cannot pass by accident.
+  for (const declared of ["bin/gruff-ts.mjs", "bin/gruff-ts"]) {
+    it(`uses the package declaration ${declared} for direct and npm launches`, () => {
+      const root = join(makeRoot(), "project #1");
+      const modules = join(root, "node_modules");
+      const pkg = join(modules, "@blundergoat", "gruff-ts");
+      const bin = join(pkg, "bin");
+      const shim = join(modules, ".bin", "gruff-ts.cmd");
+      const cli = join(pkg, "src", "cli.ts");
+      mkdirSync(bin, { recursive: true });
+      mkdirSync(join(pkg, "src"));
+      mkdirSync(join(modules, "tsx"));
+      mkdirSync(join(modules, ".bin"));
+      writeFileSync(
+        join(modules, "tsx", "package.json"),
+        '{"main":"index.mjs"}',
+      );
+      writeFileSync(
+        join(modules, "tsx", "index.mjs"),
+        `import ${JSON.stringify(import.meta.resolve("tsx"))};`,
+      );
+      writeFileSync(
+        join(pkg, "package.json"),
+        JSON.stringify({
+          name: "@blundergoat/gruff-ts",
+          bin: { "gruff-ts": declared },
+        }),
+      );
+      writeFileSync(
+        cli,
+        'console.log(JSON.stringify(["private", ...process.argv.slice(2)]))',
+      );
+      writeFileSync(
+        join(bin, "gruff-ts.mjs"),
+        'console.log(JSON.stringify(["public", ...process.argv.slice(2)]))',
+      );
+      writeFileSync(join(bin, "gruff-ts"), "#!/bin/sh\nexit 2\n");
+      writeFileSync(
+        shim,
+        `@SET _prog=node.exe\r\n"%_prog%" "%dp0%\\..\\@blundergoat\\gruff-ts\\${declared}" %*\r\n`,
+      );
+      const entry = realpathSync(join(pkg, declared));
+      const legacy = declared === "bin/gruff-ts";
+      const expected = legacy
+        ? [
+            "--import",
+            pathToFileURL(realpathSync(join(modules, "tsx", "index.mjs"))).href,
+            realpathSync(cli),
+          ]
+        : [entry];
+      const operand = "src/literal # & (value).ts";
+      for (const path of [entry, realpathSync(shim)]) {
+        const command = analyzerCommand(path, "win32");
+        assert.ok(command, path);
+        assert.equal(command.executable, process.execPath, path);
+        assert.deepEqual(command.args, expected, path);
+        const reply = spawnSync(
+          command.executable,
+          [...command.args, operand],
+          {
+            cwd: PROJECT_ROOT,
+            encoding: "utf8",
+          },
+        );
+        assert.equal(reply.status, 0, path + reply.stderr);
+        assert.deepEqual(
+          JSON.parse(reply.stdout),
+          [legacy ? "private" : "public", operand],
+          path,
+        );
+      }
+    });
+  }
+
   it("launches the installed Gruff npm package through Node without its shell wrapper", () => {
     const shim = join(
       PROJECT_ROOT,
@@ -72,7 +147,11 @@ describe("native Gruff analyzer launch", () => {
     const command = analyzerCommand(shim);
     assert.ok(command);
     assert.equal(command.executable, process.execPath);
-    assert.equal(command.args[0], "--import");
+    const pkg = join(PROJECT_ROOT, "node_modules", "@blundergoat", "gruff-ts");
+    const declared = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"))
+      .bin["gruff-ts"];
+    if (declared === "bin/gruff-ts") assert.equal(command.args[0], "--import");
+    else assert.deepEqual(command.args, [realpathSync(join(pkg, declared))]);
     const reply = spawnSync(
       command.executable,
       [...command.args, "--version"],

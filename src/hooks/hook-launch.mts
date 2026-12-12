@@ -200,6 +200,7 @@ const LEGACY_HOOK_DEADLINES_MS = new Map([
   ["antigravity", 25_000],
   ["copilot", 25_000],
   ["timing-codex", 5_000],
+  ["timing-antigravity", 5_000],
   ["timing-claude", 5_000],
   ["gruff", 75_000],
   ["post-turn", 75_000],
@@ -343,7 +344,7 @@ function isAdvisoryTimingFailure(
   hookIdentifier: string,
 ): boolean {
   return (
-    ["timing-codex", "timing-claude"].includes(mode) &&
+    ["timing-codex", "timing-claude", "timing-antigravity"].includes(mode) &&
     hookIdentifier !== "deny-dangerous" &&
     hookIdentifier !== "deny-git-mutations"
   );
@@ -437,8 +438,9 @@ export async function policyChoiceBeforeNativeLaunch(
 /** Context validated by the shared Stop owner; fields differ between Claude, Codex and invalid input. */
 export interface ManagedStopContext {
   state: "valid" | "invalid";
-  provider?: "claude";
+  provider?: "claude" | "antigravity";
   isContinuation?: boolean;
+  suppressContinuation?: boolean;
   acceptedInput?: Buffer;
   projectRoot?: string;
   cycleKey?: string;
@@ -511,11 +513,41 @@ function isRepeatedClaudeStop(
   );
 }
 
+/** Request a retry only after a valid initial Stop, never after a cancellation or another continuation. */
+function antigravityStopFailure(failure: NativeLauncherFailure): number {
+  const reason =
+    "post-turn-safety: [" +
+    failure.unavailableReasonCode +
+    "] " +
+    failure.userFacingReason +
+    ". No clean scan was recorded.";
+  const context = failure.stopContext;
+  if (context?.state !== "valid" || context.suppressContinuation)
+    return endAntigravityStop(reason);
+  process.stdout.write(JSON.stringify({ decision: "continue", reason }) + "\n");
+  return 0;
+}
+
+/** Preserve the unresolved warning even when another continuation would repeat the same work. */
+function endAntigravityStop(reason: string): number {
+  process.stderr.write(reason + "\n");
+  process.stdout.write('{"decision":"allow"}\n');
+  return 0;
+}
+
 /** Write one translated provider reply and return its host status. */
 function writeDeliveredHookOutput(
   delivery: Extract<NativeHookDelivery, { state: "delivered" }>,
+  context: ManagedStopContext | null = null,
 ): number {
   if (delivery.stderr.length > 0) process.stderr.write(delivery.stderr);
+  if (context?.provider === "antigravity" && context.suppressContinuation) {
+    const reply = JSON.parse(delivery.stdout) as {
+      decision: string;
+      reason: string;
+    };
+    if (reply.decision === "continue") return endAntigravityStop(reply.reason);
+  }
   if (delivery.stdout.length > 0) process.stdout.write(delivery.stdout);
   return delivery.exitCode;
 }
@@ -532,6 +564,8 @@ export async function reportNativeLauncherUnavailable(
   failure: NativeLauncherFailure,
 ): Promise<number> {
   const stopContext = failure.stopContext ?? null;
+  if (mode.startsWith("antigravity:post-turn:"))
+    return antigravityStopFailure(failure);
   if (isRepeatedClaudeStop(mode, stopContext)) {
     process.stderr.write(
       "post-turn-safety: hook unavailable: " +
@@ -605,7 +639,10 @@ function renderNativeLegacyPolicyExecution(
 }
 
 /** Emit only bounded context from a successful timing evaluator, preserving every permission decision. */
-function renderTimingContext(execution: CapturedHookProcessResult): number {
+function renderTimingContext(
+  execution: CapturedHookProcessResult,
+  mode: string,
+): number {
   const text = execution.stdout;
   if (
     !execution.timedOut &&
@@ -618,12 +655,16 @@ function renderTimingContext(execution: CapturedHookProcessResult): number {
     !/[\x00-\x1f\x7f]/u.test(text)
   ) {
     process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          additionalContext: text,
-        },
-      }) + "\n",
+      JSON.stringify(
+        mode === "timing-antigravity"
+          ? { injectSteps: [{ systemMessage: { systemMessage: text } }] }
+          : {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                additionalContext: text,
+              },
+            },
+      ) + "\n",
     );
   }
   return 0;
@@ -643,8 +684,8 @@ export async function renderNativeHookExecutionResult(
   hookIdentifier: string,
   stopContext: ManagedStopContext | null = null,
 ): Promise<number> {
-  if (["timing-codex", "timing-claude"].includes(mode))
-    return renderTimingContext(execution);
+  if (["timing-codex", "timing-claude", "timing-antigravity"].includes(mode))
+    return renderTimingContext(execution, mode);
   if (execution.timedOut) {
     return reportNativeLauncherUnavailable(
       mode,
@@ -684,7 +725,7 @@ export async function renderNativeHookExecutionResult(
       stopContext,
     );
     if (delivery.state === "delivered")
-      return writeDeliveredHookOutput(delivery);
+      return writeDeliveredHookOutput(delivery, stopContext);
     return reportNativeLauncherUnavailable(
       mode,
       adapter,

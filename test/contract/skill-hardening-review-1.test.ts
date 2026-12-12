@@ -782,7 +782,7 @@ describe("skill hardening contracts: goat-review (1/3)", () => {
         );
         assert.match(
           reference,
-          /Placeholder trap shape — input\/output contract only; never evidence/u,
+          /Placeholder trap shape - input\/output contract only; never evidence/u,
           referencePath,
         );
         assert.doesNotMatch(

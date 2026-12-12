@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Naming and Placement
 
@@ -45,7 +45,8 @@ report defects without silently expanding a naming review into a redesign.
 
 ## Safe Route
 
-Follow all seven steps in order. A useful plan must choose its proof before implementation.
+Follow the steps in order for the affected names and responsibilities. A useful plan must choose its proof before implementation.
+For an isolated edit, one short note can cover the name, visibility, callers, reason and check. Use the full accounting below for inventory reviews or when the invoking workflow requires it. Reuse its ledger.
 Unless the approved task says otherwise, this route does not authorize moves, guard removal, extraction, public renames, or behaviour changes.
 
 ### 1. Resolve authority and baseline
@@ -63,7 +64,7 @@ inspected; do not turn missing evidence into approval.
 ### 2. Trace the current system
 
 Trace producers, transformations, outputs or effects, and consumers before
-proposing a home or name. Reconcile work using one unit per equation:
+proposing a home or name. Reconcile work using one unit per equation when reporting an inventory.
 
 in_scope = reviewed + explicitly_excluded + inaccessible
 
@@ -132,7 +133,7 @@ local/private rename.
 
 ### 5. Resolve or defer findings
 
-Classify every guard before recommending any change:
+Classify each guard you propose to change or whose meaning affects the name.
 
 - user-controlled absence;
 - legacy nullable input;
@@ -163,9 +164,8 @@ constraint or decision; it must not compensate for an untruthful name or home.
 
 Run the proof selected in step 1 at the observable layer affected by each
 authorized change. Search for old names after renames and inspect consumers at
-compatibility boundaries. Report the reconciled file, identifier, defect, and
-comment units separately, including exclusions, inaccessible evidence, deferred
-findings, and literal verification results.
+compatibility boundaries. Report literal verification results and any deferred or inaccessible evidence.
+For inventories, reconcile files, identifiers, defects and comments separately, including exclusions.
 
 ## Antipatterns
 
@@ -179,7 +179,7 @@ findings, and literal verification results.
 ## Verification Gate
 
 1. Confirm authority, scope, exclusions, and proof were recorded before implementation.
-2. Reconcile in-scope files, reviewed outcomes, and existing comment blocks with like units.
+2. For inventory reviews, reconcile in-scope files, reviewed outcomes and existing comment blocks with like units.
 3. Support every placement claim with responsibility, output or effect, and consumer evidence.
 4. Verify role, term, cardinality, and time claims against inspected representations and project canon.
 5. Check private and public rename boundaries at the required compatibility depth.

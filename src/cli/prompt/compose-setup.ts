@@ -31,6 +31,10 @@ import { createFS } from "../facts/fs.js";
 import { RETIRED_PATHS } from "../retired-paths.js";
 import { resolve } from "node:path";
 import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
+import {
+  INTERMEDIATE_UPGRADE_VERSION,
+  needsIntermediateUpgrade,
+} from "../version-compare.js";
 
 /**
  * Choose how the target project appears in commands the prompt tells the user to run.
@@ -523,10 +527,12 @@ function pushOldFileReview(lines: string[], projectRoot: string): void {
  *
  * @param lines - prompt buffer, extended in place
  * @param auditReport - completed audit report supplying the failing install checks
+ * @param includeRepairs - show current-release commands only when the installer accepts the project
  */
 function pushDetectedInstallIssues(
   lines: string[],
   auditReport: AuditReport,
+  includeRepairs: boolean,
 ): void {
   const failures = failedInstallChecks(auditReport).filter(
     (check) => check.failure !== undefined,
@@ -544,7 +550,8 @@ function pushDetectedInstallIssues(
     lines.push(`- **${failure.check}:** ${failure.message}`);
     // Evidence and repair text are both optional; each is printed only when the check captured it.
     if (failure.evidence) lines.push(`  Evidence: ${failure.evidence}`);
-    if (failure.howToFix) lines.push(`  Fix: ${failure.howToFix}`);
+    if (includeRepairs && failure.howToFix)
+      lines.push(`  Fix: ${failure.howToFix}`);
   }
   lines.push("");
 }
@@ -622,8 +629,6 @@ function renderUpgradeRedirect(
   const profile = PROFILES[agentId];
   const lines: string[] = [];
 
-  // Older installs start with a refresh; only the legacy layout needs a cleanup step.
-  let verifyStep: number;
   if (state === "outdated") {
     lines.push(`# GOAT Flow Upgrade - ${profile.name}`);
     lines.push("");
@@ -634,9 +639,25 @@ function renderUpgradeRedirect(
         : "This project has an older goat-flow version.",
     );
     lines.push("");
+  } else {
+    lines.push(`# GOAT Flow Migration - ${profile.name}`);
+    lines.push("");
+    lines.push("This project has old goat-flow skills (v0.9 era).");
+    lines.push("");
+  }
 
-    pushDetectedInstallIssues(lines, auditReport);
+  const needsIntermediate =
+    state === "v0.9" || needsIntermediateUpgrade(detectedVersion);
+  if (needsIntermediate) {
+    lines.push(
+      `Before Step 1, run \`npx @blundergoat/goat-flow@${INTERMEDIATE_UPGRADE_VERSION} install . --agent ${agentId}\` from the project root. Continue only after it succeeds.`,
+    );
+    lines.push("");
+  }
+  pushDetectedInstallIssues(lines, auditReport, !needsIntermediate);
 
+  let verifyStep: number;
+  if (state === "outdated") {
     lines.push("## Step 1 - Install files");
     lines.push("");
     lines.push(`Run: \`${installCommand(facts.root, agentId)}\``);
@@ -656,14 +677,6 @@ function renderUpgradeRedirect(
       `Continue with \`${displayTemplatePath("workflow/setup/02-instruction-file.md")}\` and then the remaining numbered setup docs to refresh the instruction file and local goat-flow content in place.`,
     );
   } else {
-    // A v0.9-era layout needs the extra removal step, so this route is a migration rather than a straight upgrade.
-    lines.push(`# GOAT Flow Migration - ${profile.name}`);
-    lines.push("");
-    lines.push("This project has old goat-flow skills (v0.9 era).");
-    lines.push("");
-
-    pushDetectedInstallIssues(lines, auditReport);
-
     lines.push("## Step 1 - Install current files");
     lines.push("");
     lines.push(`Run: \`${installCommand(facts.root, agentId)}\``);

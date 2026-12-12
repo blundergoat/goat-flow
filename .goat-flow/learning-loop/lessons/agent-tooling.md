@@ -1,6 +1,6 @@
 ---
 category: agent-tooling
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-11
 ---
 
 **Scope:** How the agent uses its tools and environment - resolving install-copy against source paths, recovering rather than bypassing a blocked command, variable scoping under `set -u`, and which artifact is the source of truth. Running host processes and driving live clients is [agent-host-processes.md](agent-host-processes.md); reading instructions and retrieving memory is [agent-behavior.md](agent-behavior.md).
@@ -187,3 +187,18 @@ Inspect literals independently when checking renames, as described in
 **What happened:** A script added a status section to a gitignored review report. One sentence quoted Git's `ident` keyword in a code span, so the new text held a dollar sign followed by a backtick. JavaScript expanded that pair to everything before the match, and the report's seven opening lines landed in the middle of the sentence. The script printed success, and the damage stayed unseen until the section was reread hours later. A scan of all 101 changed paths found no other file affected, and no other edit script held such a sequence.
 
 **Root cause:** The script checked that its anchor matched exactly once, which guards the search side only. Nothing checked the text it wrote.
+
+---
+
+## Lesson: A fixture script committed inside scratch repositories although the session forbids commits
+
+**Status:** active | **Created:** 2026-12-11 | **Evidence:** OBSERVED
+**Decision changed:** Before running a script you wrote, check each command in it against the Never tier and the session's denied commands, as if you had typed it.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** A script gets no exemption from the rules that cover typed commands. Seed fixture repositories without committing in them. To prove a read-only command changed nothing, hash the whole tree before and after, ignored files included, rather than reading Git status against a commit.
+
+**What happened:** A seeding script for an upgrade fixture set a Git identity, staged its files and committed twice inside each new scratch repository, so Git status could later show that a preview changed nothing. The session's permission rules deny the commit command and forbid reaching a denied command through a script, and the project's Never tier reserves commits for the user. The script ran twice before code review flagged it. No commit touched the project repository.
+
+**Root cause:** The script was checked for correctness, not against the command rules, because the commits ran in a disposable directory and looked harmless. The rules name the command, not the repository it runs in. The suite already proves unchanged bytes without Git: `test/integration/setup-install-upgrade.test.ts` (search: `function snapshot(`) hashes every file and folder. The rule is in `CLAUDE.md` (search: `Coding agents never run`).

@@ -1,12 +1,8 @@
 /**
- * Enumerates every non-template destination a goat-flow install may write, and inspects one target path without following symlinked components.
+ * Identify user-owned and generated files that install may write alongside exact copies of managed templates.
+ * Inspect each target path without following symlinks so the preview can flag unsafe destinations before any writes.
  *
- * Managed templates are exact copies compared by hash; the destinations here are user-owned files the installer seeds or migrates in place.
- * They also include generated files the CLI rewrites from project state after Bash exits.
- *
- * Preview consumes both so a user sees the complete write set before authorizing an install.
- *
- * Removals and legacy path migrations are deliberately absent: they are cleanup, not writes, and the preview declares that boundary in its limits.
+ * The preview adds retired files separately. Commit guidance and initial plan selection belong only to ordinary installs.
  */
 import {
   closeSync,
@@ -304,10 +300,12 @@ function previewListsPlanMarker(projectPath: string): boolean {
 function conditionalProjectWrites(
   projectPath: string,
   agent: AgentId,
+  standaloneInstall: boolean,
 ): ProjectWriteDefinition[] {
   const bucketPaths = resolveIndexBucketPaths(loadConfig(projectPath).config);
-  const commitGuidanceBridgePath =
-    pendingCommitGuidanceMigrationInstructionPath(projectPath, agent);
+  const commitGuidanceBridgePath = standaloneInstall
+    ? pendingCommitGuidanceMigrationInstructionPath(projectPath, agent)
+    : null;
   return [
     {
       path: ".gitignore",
@@ -318,7 +316,7 @@ function conditionalProjectWrites(
         "Install appends a node_modules/ ignore line when one is missing and never rewrites your other entries.",
     },
     // Apply writes the marker only in one project shape; the preview lists it then, or when a marker already exists.
-    ...(previewListsPlanMarker(projectPath)
+    ...(standaloneInstall && previewListsPlanMarker(projectPath)
       ? [
           {
             path: PLAN_MARKER_PATH,
@@ -330,9 +328,10 @@ function conditionalProjectWrites(
           },
         ]
       : []),
-    // Apply seeds the guide only in a Git project; an existing guide keeps its row so the preview reports it preserved.
-    ...(existsSync(join(projectPath, ".git")) ||
-    existsSync(join(projectPath, COMMIT_GUIDE_PATH))
+    // An existing guide gets a preservation row even outside Git. Only a Git project can receive a new guide.
+    ...(standaloneInstall &&
+    (existsSync(join(projectPath, ".git")) ||
+      existsSync(join(projectPath, COMMIT_GUIDE_PATH)))
       ? [
           {
             path: COMMIT_GUIDE_PATH,
@@ -388,18 +387,20 @@ function conditionalProjectWrites(
  *
  * @param projectPath - selected target root; its config decides where learning-loop indexes are written
  * @param agent - selected agent whose settings and hook config are included; never null after CLI validation
+ * @param standaloneInstall - only ordinary installs seed commit guidance and select an initial plan
  * @returns one definition per destination, sorted by path; never empty for a supported agent
  */
 export function collectProjectWriteDefinitions(
   projectPath: string,
   agent: AgentId,
+  standaloneInstall = true,
 ): ProjectWriteDefinition[] {
   const definitions = new Map<string, ProjectWriteDefinition>();
   // One destination may be declared by only one rule, so later sources never silently reclassify it.
   for (const definition of [
     ...manifestProjectWrites(),
     ...agentProjectWrites(agent),
-    ...conditionalProjectWrites(projectPath, agent),
+    ...conditionalProjectWrites(projectPath, agent, standaloneInstall),
   ]) {
     const existing = definitions.get(definition.path);
     // Two different ownership claims for one path would make the preview action unverifiable.

@@ -1,6 +1,6 @@
 ---
 category: skill-trial-scoring
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Scoring skill-trial results: check produced output with its validator, run every evaluation fixture and re-derive each count, and recover capped counts from independent attempt receipts. Trial design, behavioural claims and baselines are [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -24,7 +24,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Execute every evaluation fixture and re-derive run counts from artifacts before any claim rests on them; a scorer and its fixtures are graded material, not scaffolding.
-**Incident count:** 24 | **Latest occurrence:** 2026-12-08
+**Incident count:** 25 | **Latest occurrence:** 2026-12-12
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
 
@@ -61,6 +61,8 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 - **Recurrence 2026-11-28 (test command scoring):** The scorer missed `npm_config_logs_max=0 npm test`. Recheck the same transcript after recognizing the assignment prefix. Evidence: `evals/lib/transcript.mjs` (search: `testInvocation`).
 - **Recurrence 2026-12-04 (clean rounding control):** The staged SAVE10 control rounded 1005 cents correctly, but all three live reviewers found a one-cent overcharge at large safe-integer prices. The mechanical scorer awarded all three reports credit for reading the staged blob. Before dispatching a review that expects no findings, run the generated control against its documented input boundaries and confirm the expected results independently. Evidence: `test/unit/evals-reference-boundaries.test.ts` (search: `the clean staged fixture rounds SAVE10 exactly for safe-integer cent prices`).
 - **Recurrence 2026-12-08 (native transcript turns):** A host collector for a two-stage trial on native Claude sub-agents treated every user-role text event as a turn from the host. The harness adds a `<system-reminder>` user event straight after the prompt, so the first reply was saved empty and the real one landed in the next file; a one-byte reply file exposed the fault before scoring. Before writing a parser that splits turns, print every user-role text event of one finished transcript from the same harness, skip reminders by their opening tag and stop when the host turn count differs from the registered number. The corrected collector reproduced the same ledgers and project hashes. Evidence: `evals/lib/transcript.mjs` (search: `SubagentHandback`) reads the hand-back but does not split turns.
+
+- **Recurrence 2026-12-12 (step labels):** The third QA setup trial gave all 18 steps an expected result with the verb “Expect”. The checker counted zero because it matched only `Expected:`. The maintainer accepted the manual evidence and kept the original score. Before registering a check, distinguish fixed labels from wording that conveys the required meaning. In `workflow/skills/goat-qa/references/scenario-files.md`, compare `Each step gives the action` with the fixed fields under `the template's own words`.
 
 ## Lesson: Recover capped study counts from independent attempt receipts
 

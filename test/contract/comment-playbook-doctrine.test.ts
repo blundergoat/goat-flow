@@ -159,12 +159,17 @@ describe("comment playbook verification doctrine", () => {
       );
       assert.match(
         content,
-        /New or edited comments do not use em dashes as sentence punctuation/u,
+        /In new or edited sentences, use a spaced hyphen \(` - `\) instead of an em dash/u,
         playbookPath,
       );
       assert.match(
         content,
-        /exact\s+quoted or code material[\s\S]+untouched legacy comments/u,
+        /Preserve quotations, code,\s+protected text and untouched history/u,
+        playbookPath,
+      );
+      assert.match(
+        content,
+        /Leave other sentences unchanged unless the user explicitly requests\s+punctuation cleanup within the writable scope/u,
         playbookPath,
       );
     });
@@ -296,6 +301,7 @@ describe("comment playbook verification doctrine", () => {
         "REMOTE",
         "VERBOSE",
         "MISSING-CONSEQUENCE",
+        "PUNCTUATION",
       ]) {
         assert.match(
           content,

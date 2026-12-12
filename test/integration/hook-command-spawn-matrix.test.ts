@@ -5,16 +5,11 @@
  * Windows CI runs this file at the package-minimum Node to lock ADR-053.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
-  spawnSync,
-  type SpawnSyncOptionsWithStringEncoding,
-} from "node:child_process";
-import {
-  closeSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -45,7 +40,10 @@ import {
   writeContractGruffBinary,
 } from "./gruff-code-quality-smoke.helpers.js";
 import {
+  assertCodexGitHubDecision,
   assertPowerShellParses,
+  runRegisteredCodexHandler,
+  runWithFileStreams,
   registerAntigravityWindowsArgvTests,
   availablePowerShellHosts,
   recordWindowsReplayStage,
@@ -62,44 +60,6 @@ const SHARED_HOOK_FILES = [
 const ENV_CANARY = "goat-flow-canary";
 
 const disposableParents: string[] = [];
-
-/** Spawns the handler and captures its exact bytes through private files, retaining the child's process metadata. */
-function runWithFileStreams(
-  command: string,
-  args: string[],
-  options: SpawnSyncOptionsWithStringEncoding,
-  payload?: string,
-) {
-  const directory = mkdtempSync(join(tmpdir(), "goat-spawn-matrix-streams-"));
-  const stdoutPath = join(directory, "stdout");
-  const stderrPath = join(directory, "stderr");
-  const descriptors: number[] = [];
-  try {
-    let stdin: number | "ignore" = "ignore";
-    if (payload !== undefined) {
-      const inputPath = join(directory, "stdin");
-      writeFileSync(inputPath, payload, { flag: "wx", mode: 0o600 });
-      stdin = openSync(inputPath, "r");
-      descriptors.push(stdin);
-    }
-    const stdout = openSync(stdoutPath, "wx", 0o600);
-    descriptors.push(stdout);
-    const stderr = openSync(stderrPath, "wx", 0o600);
-    descriptors.push(stderr);
-    const result = spawnSync(command, args, {
-      ...options,
-      stdio: [stdin, stdout, stderr],
-    });
-    return {
-      ...result,
-      stdout: readFileSync(stdoutPath, "utf8"),
-      stderr: readFileSync(stderrPath, "utf8"),
-    };
-  } finally {
-    for (const descriptor of descriptors) closeSync(descriptor);
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
 
 /** Require successful Git setup even when completed children carry sandbox EPERM metadata. */
 function initializeGit(projectRoot: string): void {
@@ -325,43 +285,6 @@ function runRegisteredHandler(
       env: environment,
       timeout: 60_000,
     },
-    payload,
-  );
-}
-
-/**
- * Spawn Codex's exact current-platform command field with a provider payload on stdin.
- * Writes and removes a temporary payload file when file-backed stdin is selected.
- */
-function runRegisteredCodexHandler(
-  projectRoot: string,
-  handler: { command: string; commandWindows: string },
-  payload: string,
-  options: {
-    environment?: NodeJS.ProcessEnv;
-    stdin?: "file" | "pipe";
-  } = {},
-): ReturnType<typeof spawnSync> {
-  const selected = agentHookSpawnDescriptor({ form: "shell", ...handler });
-  const spawnOptions = {
-    cwd: projectRoot,
-    encoding: "utf8" as const,
-    env: { ...(options.environment ?? process.env), ...selected.env },
-    timeout: 60_000,
-  };
-  // Explicit pipe variants retain the Windows transport regression; ordinary replays need finite EOF.
-  if (options.stdin === "pipe") {
-    return spawnSync(selected.command, selected.args, {
-      ...spawnOptions,
-      input: payload,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-  }
-
-  return runWithFileStreams(
-    selected.command,
-    selected.args,
-    spawnOptions,
     payload,
   );
 }
@@ -860,6 +783,21 @@ describe("retained policy registrations", () => {
           "args" in saved
             ? runRegisteredHandler(root, saved, denyPayload(command))
             : runRegisteredCodexHandler(root, saved, denyPayload(command));
+        // Replay the original registration even after Sync rewrites the configuration.
+        function checkConnector(status: 0 | 2): void {
+          if (
+            provider === "codex" &&
+            hookId === "deny-git-mutations" &&
+            !("args" in saved)
+          ) {
+            assertCodexGitHubDecision(
+              root,
+              saved,
+              "mcp__codex_apps__github_update_pull_request",
+              status,
+            );
+          }
+        }
         const configPath = join(
           root,
           provider === "claude" ? ".claude/settings.json" : ".codex/hooks.json",
@@ -893,6 +831,7 @@ describe("retained policy registrations", () => {
             assert.equal(result.stderr, "");
             assert.equal(result.stdout, "");
           }
+          checkConnector(0);
           const synced = syncHookStates(root);
           assert.equal(
             synced.find((state) => state.id === sibling)?.enabled,
@@ -910,7 +849,9 @@ describe("retained policy registrations", () => {
           );
           assert.ok(readFileSync(configPath, "utf8").includes(`${hookId}.mjs`));
           assert.equal(replaySavedHandler(blockedCommand).status, 0);
+          checkConnector(0);
           applyHookState(hookId, true, root);
+          checkConnector(2);
           assert.equal(replaySavedHandler(blockedCommand).status, 2);
           assert.equal(replaySavedHandler("git status").status, 0);
         }

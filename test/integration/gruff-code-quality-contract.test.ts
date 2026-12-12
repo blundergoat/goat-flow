@@ -10,7 +10,6 @@ import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -26,12 +25,14 @@ import {
   git,
   initGit,
   makeEditedGruffContractProject,
+  makeNestedAnalyzerRun,
   makeRoot,
   readMigratedGruffResult,
   runHook,
   runMigratedHook,
   runProviderLauncher,
   sampleGruffEditPayload,
+  v2GruffEnvelope,
   writeAnalysablePackage,
   writeContractGruffBinary,
   writeOwnerGruffConfig,
@@ -40,6 +41,31 @@ import { withCommandShim } from "./post-turn-safety-hook.helpers.js";
 
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
 after(cleanupHookTestDirs);
+
+for (const contractVersion of ["gruff.hook.v1", "gruff.hook.v2"]) {
+  for (const analyzer of [undefined, { name: 27 }]) {
+    const identity = analyzer ? "a non-string name" : "no identity";
+    it(`still analyses files when ${contractVersion} advertises ${identity}`, () => {
+      const envelope =
+        contractVersion === "gruff.hook.v1"
+          ? CLEAN_GRUFF_CONTRACT_ENVELOPE
+          : v2GruffEnvelope();
+      const root = makeEditedGruffContractProject(envelope, {
+        capabilities: JSON.stringify({ contractVersion, analyzer, flags: {} }),
+      });
+      const result = readMigratedGruffResult(
+        runMigratedHook(root, sampleGruffEditPayload(), "/usr/bin:/bin", {
+          GRUFF_TS_BIN: "",
+        }),
+      );
+      assert.equal(result.outcome, "pass", JSON.stringify(result));
+      assert.match(
+        readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+        /src\/sample\.ts/u,
+      );
+    });
+  }
+}
 
 describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   it("routes naming guidance to the naming and placement owner", () => {
@@ -854,58 +880,41 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   // again so health markers retain one stable record per analyzer instead of overwriting one.
   it("announces health once per analyzer across an A to B to A sequence", () => {
     const projectRoot = makeRoot();
-    const binDirectory = writeContractGruffBinary(
-      projectRoot,
-      CLEAN_GRUFF_CONTRACT_ENVELOPE,
-    );
-    copyFileSync(
-      join(binDirectory, "gruff-ts"),
-      join(binDirectory, "gruff-py"),
-    );
-    chmodSync(join(binDirectory, "gruff-py"), 0o755);
-    writeFileSync(join(projectRoot, ".gruff-ts.yaml"), "rules: {}\n");
+    writeAnalysablePackage(projectRoot);
+    writeContractGruffBinary(projectRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE, {
+      binaryName: "gruff-py",
+    });
     writeFileSync(join(projectRoot, ".gruff-py.yaml"), "rules: {}\n");
-    mkdirSync(join(projectRoot, "src"), { recursive: true });
-    writeFileSync(join(projectRoot, "src", "sample.ts"), "a\nb\nc\n");
     writeFileSync(join(projectRoot, "src", "sample.py"), "a\nb\nc\n");
     const healthEnvironment = {
       GRUFF_CODE_QUALITY_HEALTH_DAY: "2026-08-11",
     };
-    /** Build one same-session edit payload for the analyzer selected by its file extension. */
-    const payloadFor = (path: string) => ({
-      session_id: "alternating-analyzers",
-      tool_name: "Edit",
-      tool_input: {
-        file_path: path,
-        changed_ranges: [{ startLine: 3, endLine: 3 }],
-      },
-    });
+    /** Run an edit at path in the same session and return the health notice written to stderr. */
+    const healthNotice = (path: string) => {
+      const edit = sampleGruffEditPayload("alternating-analyzers");
+      edit.tool_input.file_path = path;
+      const run = runMigratedHook(
+        projectRoot,
+        edit,
+        "/usr/bin:/bin",
+        healthEnvironment,
+      );
+      readMigratedGruffResult(run);
+      return run.stderr;
+    };
 
-    const firstA = runMigratedHook(
-      projectRoot,
-      payloadFor("src/sample.ts"),
-      "/usr/bin:/bin",
-      healthEnvironment,
+    assert.match(
+      healthNotice("src/sample.ts"),
+      /verified analyzer exchange \(gruff-ts\)/u,
     );
-    const firstB = runMigratedHook(
-      projectRoot,
-      payloadFor("src/sample.py"),
-      "/usr/bin:/bin",
-      healthEnvironment,
+    assert.match(
+      healthNotice("src/sample.py"),
+      /verified analyzer exchange \(gruff-py\)/u,
     );
-    const repeatedA = runMigratedHook(
-      projectRoot,
-      payloadFor("src/sample.ts"),
-      "/usr/bin:/bin",
-      healthEnvironment,
+    assert.doesNotMatch(
+      healthNotice("src/sample.ts"),
+      /verified analyzer exchange/u,
     );
-    readMigratedGruffResult(firstA);
-    readMigratedGruffResult(firstB);
-    readMigratedGruffResult(repeatedA);
-
-    assert.match(firstA.stderr, /verified analyzer exchange \(gruff-ts\)/u);
-    assert.match(firstB.stderr, /verified analyzer exchange \(gruff-py\)/u);
-    assert.doesNotMatch(repeatedA.stderr, /verified analyzer exchange/u);
     assert.equal(
       readdirSync(join(projectRoot, ".goat-flow", "logs", "events")).filter(
         (entryName) => entryName.startsWith(".gruff-hook-health."),
@@ -1083,33 +1092,34 @@ describe("gruff-code-quality hook resolves ownership from the edited file", () =
     );
   });
 
+  it("prefers each nested owner's configured or local analyzer over PATH", () => {
+    const run = makeNestedAnalyzerRun();
+    assert.deepEqual(run(true), {
+      outcome: "advisory",
+      codes: ["first.configured", "second.configured"],
+      probes: [1, 1],
+    });
+    assert.deepEqual(run(false), {
+      outcome: "advisory",
+      codes: ["first.configured", "second.local"],
+      probes: [2, 2],
+    });
+  });
+
   it("reads the analyzer override from the nested install that owns the edited file", () => {
     const workspaceRoot = makeRoot();
     const portRoot = join(workspaceRoot, "port");
-    writeAnalysablePackage(portRoot);
-    // Move the analyzer out of every standard location so only the owner's saved override can find it.
-    mkdirSync(join(portRoot, "tools"));
-    copyFileSync(
-      join(portRoot, "node_modules", ".bin", "gruff-ts"),
-      join(portRoot, "tools", "gruff-ts"),
-    );
-    chmodSync(join(portRoot, "tools", "gruff-ts"), 0o755);
-    rmSync(join(portRoot, "node_modules"), { recursive: true });
+    // Only this nested owner's override can find the analyzer outside the standard directories.
+    writeAnalysablePackage(portRoot, "tools");
     writeOwnerGruffConfig(portRoot, [
       "    binaries:",
       "      ts: tools/gruff-ts",
     ]);
-    const hookRun = runMigratedHook(
-      workspaceRoot,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "port/src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const edit = sampleGruffEditPayload();
+    edit.tool_input.file_path = "port/src/sample.ts";
+    const hookRun = runMigratedHook(workspaceRoot, edit, "/usr/bin:/bin", {
+      GRUFF_TS_BIN: "",
+    });
     assert.equal(
       readMigratedGruffResult(hookRun).outcome,
       "pass",

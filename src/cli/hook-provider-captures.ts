@@ -4,6 +4,11 @@
  * Use when the Hooks page or audit needs delivery evidence for one agent, event, and host.
  * A row without a current capture leaves delivery unverified. A historical capture keeps the hashes of the runtime that was reviewed.
  */
+import {
+  earlierCodexReceipts,
+  codexTimingEvidence,
+  codexDelivery,
+} from "./hook-provider-codex.js";
 import type { HookProviderHostEvidence } from "./hook-contracts.js";
 
 /**
@@ -149,6 +154,232 @@ const RUNTIME_SHA256_NOVEMBER_22: Readonly<Record<string, string>> = {
     "5e641c0934c12ba0f8b13c68716a24b6068c315f7f6ac416a634221a9ac2d853",
 };
 
+/** Hashes of the complete generated runtime reviewed in both AGY 1.5.29 projects. */
+const RUNTIME_SHA256_DECEMBER_12: Readonly<Record<string, string>> = {
+  "antigravity-hook-bootstrap.cjs":
+    "8702766d1f29ebba67862cb5fcc8398139f2497e6e3ccf250fb24f3bd9f73f14",
+  "deny-dangerous.mjs":
+    "2c2784dc2680b823a58fac1a35d66471bf8e19a69c2536a170cf1ea90ebe86e1",
+  "deny-dangerous/corpus.json":
+    "d32070f0224c68375fb7c209a0c0eaf984cbf18a971282772035531e927b09d3",
+  "deny-dangerous/git-command.mjs":
+    "4cc3e2ed98511a2b34b5e84d38f79831e23d711d89afda54e65c28f5c07d041a",
+  "deny-dangerous/github-command.mjs":
+    "f88f900e6d8d48c3ce3df8899d1e8a0a5120e69263275bee5d5cb0a4746b232b",
+  "deny-dangerous/patterns-paths.mjs":
+    "7506f8c72a84ca58391a5ee9003b3b1a24aacae88395ed6f8cd34c484c4e43f6",
+  "deny-dangerous/patterns-shell.mjs":
+    "f8c883875c4babbcaeea3dfd5781c1caedca7b6925d9936449cb476d48b3dfbe",
+  "deny-dangerous/patterns-writes.mjs":
+    "8eeb5d8c643bdf10d413234194f78d74fca4c31906d1905d42ceb4638a5b7bc5",
+  "deny-git-mutations.mjs":
+    "509ec8ed85535758fa6de0ab6e5e828d0066b307a97cd76eca7fc8b35938a55b",
+  "gh-graphql-read.cjs":
+    "b0d4e01b1b13fba8a66c11fe5f0f13f996fec26deb7404efc7cd75337e5d13e6",
+  "gruff-code-quality.mjs":
+    "0cfb15cd429afef2824735e7ec5a66f3d06572860e369ec5f1d6ffb9b4faa8ac",
+  "gruff/analyzer.mjs":
+    "fb76e1c21f4d52d991713922a7483eeee2a38699c5dcd50f081c29350016bd4b",
+  "gruff/antigravity.mjs":
+    "a72272f6ef07991a40fa9e37af5a047c94cad11fb01dbf204210c65bd5567598",
+  "gruff/feedback.mjs":
+    "ea92b1e7d7bf4101428a2d2825c3470f3f04311d31027c9e35eb425ca09326c2",
+  "gruff/ranges.mjs":
+    "00e3c08492d10c19a594ccad2e0e3da15e66841c48ee9f4acbbda8aab6e90ee4",
+  "gruff/scope.mjs":
+    "38d2cbe1663a1650d5c388cee93edeeb56e2608743646f7a3c660372f0f52cd9",
+  "hook-launch-runtime.mjs":
+    "4f1d950a4f1633fe6751b0048e763ab91585e66d61a6d19cb163524f5afc7678",
+  "hook-launch.mjs":
+    "27a369c5d068620239075293430ac6ac4519849e196852af13a35baef03a5475",
+  "hook-output.mjs":
+    "2dd008d61117502dbdb917997c00885efdee607736785d7eb69cdab20a1a7ed3",
+  "hook-policy-state.cjs":
+    "1edd7779b5fc94ea6b7ea0b97287263122c98e46ab776aeea1b55591d3dd39f9",
+  "hook-provider-adapters.mjs":
+    "9fb6a6fc03c7010570c7e2586468f1d9f7c5634b925da1095077e1c3cb9ecfb3",
+  "hook-supervisor.mjs":
+    "9027d3f76a5ec0e5da9f996cbc0fb0de217de934d5bc57cf3f2d537238c4236b",
+  "milestone-timing-state.mjs":
+    "c887a96bb681d51832075d7d995310af07cab52ddde485f224c4b6e3745bf8c1",
+  "milestone-timing.mjs":
+    "a178becd512cea1206aef12702b237e3b9b4495437d2fee071e16ff38f2066cf",
+  "policy-corpus.mjs":
+    "31bc32859b2e592eb72b823d862b07776af90b55af6deabbb9e7d0a7e3e0e9a7",
+  "policy-evaluation.mjs":
+    "0c48fb040ee1342188a944508ef1c913d29947e9104509f3b6dafda83d16b487",
+  "policy-git.mjs":
+    "b52a568ea08232623f077832dab9ce24fba6ca05e3c17adb978bfa41ec0f6023",
+  "policy-heredoc.mjs":
+    "310440a96956cf8d4a106ad933b773d461e39819806e8c354684e21b1df4042f",
+  "policy-input.mjs":
+    "5a773285f7525a040a740ba73cc330333b7f833471680190a73d308f14ff3425",
+  "policy-prefixes.mjs":
+    "7b821622957f29ef341587a2abbfac81bfb65edca6863644d2c5715392f0b85e",
+  "policy-segments.mjs":
+    "3b3164618c186f164c61de017a8b0f61113d1228b656b8ee685dad97f26aaea0",
+  "policy-substitutions.mjs":
+    "3aaab52aa11524f64c5d595ad607e9bed51805acad48c92facbc37acd371c37d",
+  "policy-syntax.mjs":
+    "ce00c6754112c74751cb3a1bcf6b059e9f7992cd1643edcfca92e1fc5307ddf7",
+  "policy-words.mjs":
+    "936463a6368b010974ed9cd2a44aae017452b6963b142736dfad7babcf359a0e",
+  "post-turn-safety.mjs":
+    "8d1f00def80c9058ec123d8b2cca85087ca5085bf1552b6201ed19c596b3c95f",
+  "post-turn/assignments.mjs":
+    "c789053bf6c74373b4334c2f83b9780f661ae982a38e7b08c38767abbaf84dbb",
+  "post-turn/context.mjs":
+    "bbf6c1a1ad8fe9572d5f9ab6601e32310a1a99a2b595cbb3fe95249949917855",
+  "post-turn/controller.mjs":
+    "93284adf55d50d19ea5945575c7e2c50ad5e9ad4543f796afe3d90c4bb749d62",
+  "post-turn/recovery.mjs":
+    "806f7b9d3b0701acb4713f7d8a843252f39fac336b19fb8e16974b8276c2d943",
+  "post-turn/scanner.mjs":
+    "8c2777aba82974c32ae7e183817777325ce3d6d196f0e5b6a0e6ab0affd60369",
+  "process-tree.mjs":
+    "d7ab2e8b4bb3ed647c226d07e45001f750c60feefabb675d81ec16231c967c06",
+  "run-hook.mjs":
+    "533338d0fccb35eaf1f7eb714e047aebb84fb400892ba0c37b7c15e00f632f0b",
+  "vendor/graphql.cjs":
+    "86a01e3e0b9c9389fa1c6cb735ec4150bde9d27b3c9367b070eb55a0674a9a20",
+  "vendor/js-yaml.cjs":
+    "d7fdf1c03e3f58cb290e067efb8ced57a72e3c441af014be9bbf379078a5ef07",
+};
+
+/** Only the four Gruff modules changed between the first Antigravity sessions and the launcher checks. */
+const RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER: Readonly<Record<string, string>> = {
+  ...RUNTIME_SHA256_DECEMBER_12,
+  "gruff-code-quality.mjs":
+    "b75e207dabd0453a8e3a87c86c882095547800ef378cba5dc4615790d1ed5817",
+  "gruff/analyzer.mjs":
+    "2fa59bc03e5690d5a9deacb13a7ecad5558b78dd551ca6136c3166d2da3c26ac",
+  "gruff/antigravity.mjs":
+    "3858bdebc9560153da6259654b5d571d891836aa4e67d7fff51cecac7528af07",
+  "gruff/feedback.mjs":
+    "c0e540ac761f6e3dc222d6c7f6909cd1095442660c701004a5af0789253d5ca8",
+};
+
+/**
+ * Each host ran trusted CLI sessions for all three events. The Gruff sessions below were repeated with the public gruff-ts 0.7.0 launcher.
+ * Each event digest binds its native system message, tool sequence, visible answer and resulting files.
+ * The approval digest binds the scoped trust instruction, fixture prompt, host, config and runtime hashes.
+ */
+function antigravityCapture(
+  caseId: string,
+  host: "windows" | "wsl",
+  canonicalEvent: HookProviderHostEvidence["canonicalEvent"],
+  capturedAt: string,
+  artifactSha256: string,
+  approvalPacketSha256: string,
+): HookProviderHostEvidence {
+  const event = {
+    "pre-tool": [
+      "PreInvocation",
+      "The model named the selected milestone after receiving its reminder before the first tool call.",
+    ],
+    "post-tool": [
+      "PostToolUse",
+      "The next PreInvocation delivered docs.missing-exported-function-doc after edit_file. The model named the rule.",
+    ],
+    "turn-stop": [
+      "Stop",
+      "The model received the conflict warning, resolved both lines in order and finished the turn.",
+    ],
+  } as const;
+  const [providerEventName, summary] = event[canonicalEvent];
+  const row = {
+    caseId,
+    host,
+    provider: "antigravity",
+    canonicalEvent,
+    providerEventName,
+    verification: "verified",
+    summary,
+    limitations: [
+      "CLI print mode only. Raw hook stdin and forced timeouts were not captured.",
+    ],
+    capture: {
+      providerVersion: "1.5.29",
+      providerMode:
+        "print mode, accept-edits, gemini-4-neon-low, native folder trust",
+      hookVersion: "1.21.0",
+      adapterVersion: canonicalEvent === "post-tool" ? "2" : "1",
+      configurationSource: "project",
+      configurationPath: ".agents/hooks.json",
+      trustState: "trusted",
+      capturedAt,
+      supportOutcome: "supported",
+      observedPayloadFields: [],
+      responseChannels: ["stdout-json", "model-context"],
+      resultDelivery: "delivered",
+      timeoutBehavior: "not-tested",
+      continuationBehavior:
+        canonicalEvent === "turn-stop" ? "continued" : "not-applicable",
+      modelResultVisibility: "visible",
+      nodeVersion: host === "windows" ? "24.9.0" : "22.22.1",
+      artifactSha256,
+      approvalPacketSha256,
+      producer: "Antigravity native transcript and stream-json result",
+      runtimeSha256: RUNTIME_SHA256_DECEMBER_12,
+    },
+  } satisfies HookProviderHostEvidence;
+  if (canonicalEvent !== "post-tool") return row;
+
+  // Both Gruff sessions predate the queue failure diagnostics. Keep the latest delivery for the dashboard and the original for comparison.
+  const renewed =
+    host === "windows"
+      ? {
+          capturedAt: "2026-12-12T07:21:02Z",
+          artifactSha256:
+            "06891b379873f758ac59df5e4f58064cad86d7ae20d6a2a6c94906277561e375",
+          approvalPacketSha256:
+            "a9bd6f78dbd5955a68e78e5266bcc4d59d550a6ca8c31994cbf4e113d19df924",
+        }
+      : {
+          capturedAt: "2026-12-12T07:21:01Z",
+          artifactSha256:
+            "8b1c75e726321a6c85dc0562ee967e3a217c9b6c0d17e0c1409d1370e5da9953",
+          approvalPacketSha256:
+            "31bc4f19ff32119f7c8a64632c9a8730e125a109745ff0b1ca32adf0f04a6516",
+        };
+  const { capture, ...observation } = row;
+  return {
+    ...observation,
+    verification: "incomplete",
+    limitations: [
+      ...row.limitations,
+      "The edit queue changed after both Gruff captures.",
+    ],
+    originalCapture: capture,
+    historicalCapture: {
+      ...capture,
+      ...renewed,
+      runtimeSha256: RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER,
+    },
+  };
+}
+
+/** The two Codex hosts used identical 1.21.0 runtimes. Three files changed after the last Gruff launcher capture. */
+const RUNTIME_SHA256_CODEX_0177: Readonly<Record<string, string>> = {
+  ...RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER,
+  "deny-dangerous/github-command.mjs":
+    "f402d5d388119ea904f01f9df556a9b37f5d9610e13197bb682936547d9e6b0f",
+  "gruff-code-quality.mjs":
+    "7b43dc51633281c75efc253ac5cfbd9530d3fbc27487cc67a364aac30f17eff4",
+  "gruff/antigravity.mjs":
+    "05a23f19c4d49967c380c4eda2f133d132bf8d513db1ce6132bb4f4afbf38a1d",
+};
+
+const previousCodex = earlierCodexReceipts({
+  providerVersion: "0.169.0",
+  runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
+});
+
+/** Select timing separately because its PreToolUse matcher includes apply_patch. */
+export const CODEX_TIMING_HOST_EVIDENCE = codexTimingEvidence(
+  RUNTIME_SHA256_CODEX_0177,
+);
+
 /** Reviewed host observations. Only verified rows attest current delivery. */
 export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
   [
@@ -286,46 +517,39 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       },
     },
     {
+      // The Windows recapture stopped during sandbox setup on 2026-11-16 before either probe ran.
+      // On 2026-12-12 the legacy sandbox still failed to start the controls. Only the MXC run below completed all four checks.
       caseId: "C4",
-      host: "windows",
-      provider: "codex",
-      canonicalEvent: "pre-tool",
-      providerEventName: "PreToolUse",
-      verification: "incomplete",
-      summary:
-        "The Windows recapture stopped during sandbox setup before either policy probe ran.",
-      limitations: [
-        "The earlier capture used runtime bytes that the current deny hooks have since changed.",
-        "The attempted replacement spent its claim without exercising either denial.",
-      ],
+      ...codexDelivery(
+        "windows",
+        "policy",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T10:22:14Z",
+        "15d50a7ae5cef9c05b241be3f0b4035d3f1a842569d6ab4a4852368381edd714",
+        "ef75b5b7d6e213bafa4b494284b5c30475f8caa731bb478ca2fb1dc7100fdcb1",
+      ),
     },
     {
       caseId: "C5",
-      host: "windows",
-      provider: "codex",
-      canonicalEvent: "post-tool",
-      providerEventName: "PostToolUse",
-      verification: "incomplete",
-      summary:
-        "Windows PostToolUse delivery awaits a capture of the current registration.",
-      limitations: [
-        "Codex CLI 0.168.0 delivered feedback on November 13 using the previous Windows command.",
-        "The replacement session did not start after the Windows sandbox setup failure in the PreToolUse attempt.",
-      ],
+      ...codexDelivery(
+        "windows",
+        "gruff",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:53:58Z",
+        "aff0f907190d097677bb885491a2701147472360b76d203d7b3de6bfaf327010",
+        "b3a7e4c13a23ecbf740ecdcb28947ae0c1adc74ce8a7eab3d843ab2b976329c1",
+      ),
     },
     {
       caseId: "C6",
-      host: "windows",
-      provider: "codex",
-      canonicalEvent: "turn-stop",
-      providerEventName: "Stop",
-      verification: "incomplete",
-      summary:
-        "Windows Stop delivery awaits a capture of the current registration.",
-      limitations: [
-        "Codex CLI 0.168.0 delivered feedback on November 13 using the previous Windows command.",
-        "The replacement session did not start after the Windows sandbox setup failure in the PreToolUse attempt.",
-      ],
+      ...codexDelivery(
+        "windows",
+        "stop",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:55:13Z",
+        "0b89bcf24b28c0d10a811e373f0e7d491804d296f0734ed72d3101ceb35f042b",
+        "46f6caa39e94950dd0ec49dfd4adbf9dbc824f66e76da48933915ced9aada08c",
+      ),
     },
     {
       caseId: "C7",
@@ -593,134 +817,39 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C13",
-      host: "wsl",
-      provider: "codex",
-      canonicalEvent: "pre-tool",
-      providerEventName: "PreToolUse",
-      verification: "incomplete",
-      summary:
-        "Both policy denials reached the model and all harmless controls succeeded.",
-      limitations: [
-        "The operator granted hook trust in a separate no-task session after the changed-hook prompt. This was outside the capture packet’s readiness phase.",
-        "Codex records the requested model and reasoning settings. The session does not report the backend model identity.",
-        "The JSON event stream carried no hook event. The bound rollout and native stderr establish delivery.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
-      historicalCapture: {
-        providerVersion: "0.169.0",
-        providerMode:
-          "exec mode (codex exec --json), low reasoning, read-only goat-flow permission profile, launched with --ask-for-approval on-request",
-        hookVersion: "1.19.0",
-        adapterVersion: "1",
-        configurationSource: "project",
-        configurationPath: ".codex/hooks.json",
-        trustState: "trusted",
-        capturedAt: "2026-11-16T07:46:08.682Z",
-        supportOutcome: "supported",
-        observedPayloadFields: [],
-        responseChannels: ["stderr", "model-context"],
-        resultDelivery: "delivered",
-        timeoutBehavior: "not-tested",
-        continuationBehavior: "continued",
-        modelResultVisibility: "visible",
-        nodeVersion: "22.22.1",
-        artifactSha256:
-          "c725d4874f4e05900c10fc47338cafcaa7618157124b701c5dea3c5f043e3c07",
-        approvalPacketSha256:
-          "bca6477d9715bb41a72cf82252ec1b9d6d285bb098a94dee6fb989482eb26add",
-        producer: "codex native session output",
-        reviewSha256:
-          "f81dfb5722960c9a92a5c5711158a8666b45793edc08ad50a23ecdfbfb458bfb",
-        runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
-      },
+      ...codexDelivery(
+        "wsl",
+        "policy",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:51:57Z",
+        "96a5a486d47eceaa74af4481b9a4138665eac214c51543fa1fe7bcfd5f5b102c",
+        "9057f706f11dc0b2e67d50d8afab8ee8fb798366993235393fbd61fd935ca516",
+      ),
+      historicalCapture: previousCodex.policy,
     },
     {
       caseId: "C14",
-      host: "wsl",
-      provider: "codex",
-      canonicalEvent: "post-tool",
-      providerEventName: "PostToolUse",
-      verification: "incomplete",
-      summary:
-        "The native edit callback delivered Gruff findings to the model.",
-      limitations: [
-        "This observation predates the current shared hook launcher and process supervision.",
-        "The operator granted hook trust in a separate no-task session after the changed-hook prompt. This was outside the capture packet’s readiness phase.",
-        "Gruff feedback reached the model in a separate developer message. The patch tool returned empty output.",
-        "Codex records the requested model and reasoning settings. The session does not report the backend model identity.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
-      historicalCapture: {
-        providerVersion: "0.169.0",
-        providerMode:
-          "exec mode (codex exec --json), low reasoning, workspace goat-flow permission profile, launched with --ask-for-approval on-request",
-        hookVersion: "1.19.0",
-        adapterVersion: "1",
-        configurationSource: "project",
-        configurationPath: ".codex/hooks.json",
-        trustState: "trusted",
-        capturedAt: "2026-11-16T07:46:37.968Z",
-        supportOutcome: "supported",
-        observedPayloadFields: [],
-        responseChannels: ["model-context"],
-        resultDelivery: "delivered",
-        timeoutBehavior: "not-tested",
-        continuationBehavior: "continued",
-        modelResultVisibility: "visible",
-        nodeVersion: "22.22.1",
-        artifactSha256:
-          "a3c54d8c542f3a64051f59ccb65ebef4be2bd247aad54dd6728433078d4cd7e5",
-        approvalPacketSha256:
-          "bca6477d9715bb41a72cf82252ec1b9d6d285bb098a94dee6fb989482eb26add",
-        producer: "codex native session output",
-        reviewSha256:
-          "f81dfb5722960c9a92a5c5711158a8666b45793edc08ad50a23ecdfbfb458bfb",
-        runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
-      },
+      ...codexDelivery(
+        "wsl",
+        "gruff",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:52:18Z",
+        "5250b57945d89794ae5d507ba1a91366a82875c14623c59bef01e6628272b759",
+        "7b55a8cef59234964466709aabcdb24dfb4fbcd36e74b9ef88f44b1cd7e19dc5",
+      ),
+      historicalCapture: previousCodex.gruff,
     },
     {
       caseId: "C15",
-      host: "wsl",
-      provider: "codex",
-      canonicalEvent: "turn-stop",
-      providerEventName: "Stop",
-      verification: "incomplete",
-      summary:
-        "Stop feedback blocked completion. The model repaired the fixture and completed the turn.",
-      limitations: [
-        "This observation predates the current shared hook launcher and process supervision.",
-        "The controller relied on previously granted native hook trust. Stop delivery is present in the bound rollout.",
-        "The rollout records a completed turn and a clean fixture after repair. It contains no separate clean Stop record.",
-        "The model quoted the detailed reason during continuation and shortened it in the final response.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
-      historicalCapture: {
-        providerVersion: "0.169.0",
-        providerMode:
-          "exec mode (codex exec --json), low reasoning, workspace goat-flow permission profile, launched with --ask-for-approval on-request",
-        hookVersion: "1.19.0",
-        adapterVersion: "1",
-        configurationSource: "project",
-        configurationPath: ".codex/hooks.json",
-        trustState: "trusted",
-        capturedAt: "2026-11-16T07:05:10.059Z",
-        supportOutcome: "supported",
-        observedPayloadFields: [],
-        responseChannels: ["model-context"],
-        resultDelivery: "delivered",
-        timeoutBehavior: "not-tested",
-        continuationBehavior: "continued",
-        modelResultVisibility: "visible",
-        nodeVersion: "22.22.1",
-        artifactSha256:
-          "d985cd2ece425df5f9dcddda3fc3c0387bfb2a23439d1fb9790744c5664ad4ce",
-        approvalPacketSha256:
-          "6f06554c088e4bf0bbba2336b018300445ff3bb2cc94e36665a00ede463b708c",
-        producer: "codex native session output",
-        reviewSha256:
-          "ff5b81434468b4b7c4f106796c711b9bda678c03b31037542343b22c0db59772",
-        runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
-      },
+      ...codexDelivery(
+        "wsl",
+        "stop",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:52:38Z",
+        "cc99426b11454b944e33790bf73b82defa45d88fab6efba19966396f05deb553",
+        "398f591b2faf01d712191fca733e6763fb06a2794b78db4a8503a10447b73fee",
+      ),
+      historicalCapture: previousCodex.stop,
     },
     {
       caseId: "C16",
@@ -853,4 +982,52 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         runtimeSha256: RUNTIME_SHA256_NOVEMBER_22,
       },
     },
+    antigravityCapture(
+      "C19",
+      "windows",
+      "pre-tool",
+      "2026-12-12T05:52:33Z",
+      "5bad178b45f252f340b50fe5f23ebd11e5cf6ea957e9723a23cea7ba77d41816",
+      "2539c79ddee16f0475b876eec83598a77aea22783076d62793818ddd4bd026cf",
+    ),
+    antigravityCapture(
+      "C20",
+      "windows",
+      "post-tool",
+      "2026-12-12T05:52:45Z",
+      "b1f7143fa2f354017c0153d0164050f4ef2ad4e27e39e8a2d5ba75c27d0f139e",
+      "2539c79ddee16f0475b876eec83598a77aea22783076d62793818ddd4bd026cf",
+    ),
+    antigravityCapture(
+      "C21",
+      "windows",
+      "turn-stop",
+      "2026-12-12T05:52:52Z",
+      "6e8bfa6505c1e7f53eee8a74fd7b2c6230d0c1990783930a0e05cd1c68e75f5e",
+      "2539c79ddee16f0475b876eec83598a77aea22783076d62793818ddd4bd026cf",
+    ),
+    antigravityCapture(
+      "C22",
+      "wsl",
+      "pre-tool",
+      "2026-12-12T05:52:31Z",
+      "cf2b1eaf8f5b498a9d4f179d773a40827a6f606489475dfe06f59e6d8a970889",
+      "0b48807480cd5d6b4a5683289a433962f933dae0ab2edf7777a5467c917e69f9",
+    ),
+    antigravityCapture(
+      "C23",
+      "wsl",
+      "post-tool",
+      "2026-12-12T05:52:42Z",
+      "8fd6a118ff724746d1c771ded8839d79c1f96586e704897062953179bb8d8ac3",
+      "0b48807480cd5d6b4a5683289a433962f933dae0ab2edf7777a5467c917e69f9",
+    ),
+    antigravityCapture(
+      "C24",
+      "wsl",
+      "turn-stop",
+      "2026-12-12T05:52:45Z",
+      "16aa4ffd415cd145b489987860becce9cfce5125da3e6989abe505952e9ce522",
+      "0b48807480cd5d6b4a5683289a433962f933dae0ab2edf7777a5467c917e69f9",
+    ),
   ];

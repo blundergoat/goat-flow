@@ -1,6 +1,6 @@
 ---
 category: deny-shell
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-11
 ---
 
 Command-grammar and parser traps in the deny hook: how a command string is split into segments, stages, substitutions, and heredoc bodies before any policy runs. A miss here silently un-guards every policy layered on top.
@@ -115,7 +115,7 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 **Decision changed:** Reports must use sibling-aware hook facts; a split hook's dispatcher can hide shipped denies.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 16 | **Latest occurrence:** 2026-09-26
+**Incident count:** 17 | **Latest occurrence:** 2026-12-11
 
 **Prevention:**
 1. Treat a guardrail split as a parser migration: port the old normalization and false-positive corpus before deleting the monolith, and read a large drop in line or self-test count as a review smell until removed coverage maps to new tests.
@@ -159,6 +159,7 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 - **Recurrence 2026-09-25 visible Git config environment:** `GIT_CONFIG_COUNT` alias and `core.fsmonitor` prefixes passed both hooks while the matching `git -c` forms denied. `src/hooks/policy-git.mts` (search: `isGitConfigEnvironmentUnresolved`) now refuses unresolved visible config prefixes, exports, and shell wrappers; (search: `gitConfigKeyMayHostCommand`) refuses command-bearing `--config-env` values. The corpus `workflow/hooks/deny-dangerous/corpus.json` (search: `visible Git config alias publication`) includes zero-count and quoted-literal controls.
 - **Recurrence 2026-09-26 exported declarations:** Both installed hooks allowed `declare -x` and `typeset -x` to export a Git publication alias, and the destructive hook allowed the same syntax for `core.fsmonitor`. The scanner stopped at either builtin before reading its assignments. `src/hooks/policy-git.mts` (search: `doesDeclarationExport`) now checks those exported assignments; the corpus `workflow/hooks/deny-dangerous/corpus.json` (search: `declared Git config alias publication`, `unexported declared Git config is local data`) keeps an unexported control.
 - **Recurrence 2026-09-25 Git grep pager:** `git grep -O'rm -rf docs' needle` and its long-option form passed the destructive hook. `src/hooks/deny-dangerous/git-command.mts` (search: `Git passes each matching path to them`) now scans the pager value with a matched-file operand. The corpus `workflow/hooks/deny-dangerous/corpus.json` (search: `Git grep pager hosts destructive shell`) retains a harmless `-Ocat` control.
+- **Recurrence 2026-12-11 upgrade preview:** The preview warned when an agent still ran a retired Bash hook named after a hook the upgrade turns off, but the 1.16.0 `deny-dangerous.sh` also blocked Git writes that `deny-git-mutations` owns after the split. A Codex config running it lost push, commit and hard-reset blocking with only the `deny-dangerous` loss reported. `src/cli/upgrade-preview.ts` (search: `function retiredEntrypoint(`) now maps the combined guard to both hooks; `test/integration/setup-install-upgrade.test.ts` (search: `also blocks Git writes`) failed before the repair.
 
 ---
 

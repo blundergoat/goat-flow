@@ -260,14 +260,22 @@ describe("hook provider contracts", () => {
       join(process.cwd(), "docs", "cli.md"),
       "utf8",
     );
-    assert.equal(stopEvidence?.effectiveSupportGate, "provider-capture-stale");
-    // The historical Linux session stays attributable while Windows delivery on the current runtime is pending.
+    assert.equal(stopEvidence?.effectiveSupportGate, "scenario-unverified");
+    for (const guide of [hookReadme, cliGuide]) {
+      assert.match(guide, /Codex CLI 0\.177\.1/u);
+      assert.match(guide, /windows\.sandbox=mxc/u);
+      assert.doesNotMatch(
+        guide,
+        /current registry reports `provider-capture-stale`/iu,
+      );
+    }
+    // Both hosts delivered the policy results. Each installed hook still needs local verification.
     for (const hookId of ["deny-dangerous", "deny-git-mutations"]) {
       const denyEvidence = getHookSpec(hookId)?.providerEvidence.codex;
       assert.ok(denyEvidence, hookId);
       assert.equal(
         currentHookProviderSupportGate(denyEvidence),
-        "provider-capture-stale",
+        "scenario-unverified",
         hookId,
       );
     }
@@ -620,7 +628,7 @@ describe("hook provider contracts", () => {
     }
 
     // This case creates an edited project and proves runnable input cannot imply feedback.
-    it("keeps Antigravity Gruff feedback unsupported", () => {
+    it("rejects direct Antigravity Gruff feedback without PreInvocation", () => {
       const antigravityProjectRoot = makeEditedGruffContractProject(
         FINDING_GRUFF_CONTRACT_ENVELOPE,
       );

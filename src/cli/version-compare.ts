@@ -8,6 +8,11 @@
 
 const RELEASE_VERSION = /^\d+\.\d+\.\d+$/u;
 
+/** Oldest saved release that the current installer can upgrade directly. */
+export const MIN_DIRECT_UPGRADE_VERSION = "1.16.0";
+/** Install this release first on older projects and configless pre-1.0 layouts. */
+export const INTERMEDIATE_UPGRADE_VERSION = "1.18.0";
+
 /**
  * Check that a version reads as a plain `X.Y.Z` release we can safely rank.
  * Use before any version comparison, so a hand-edited or pre-release value in the user's project is screened out up front instead of producing a
@@ -20,6 +25,20 @@ const RELEASE_VERSION = /^\d+\.\d+\.\d+$/u;
  */
 export function isReleaseVersion(version: string): boolean {
   return RELEASE_VERSION.test(version);
+}
+
+/**
+ * Keep setup and audit advice aligned with the installer's upgrade floor.
+ *
+ * @param version - saved project version, when known
+ * @returns true only for releases too old to upgrade directly
+ */
+export function needsIntermediateUpgrade(version: string | undefined): boolean {
+  return (
+    version !== undefined &&
+    isReleaseVersion(version) &&
+    compareVersions(version, MIN_DIRECT_UPGRADE_VERSION) < 0
+  );
 }
 
 /**

@@ -74,7 +74,7 @@ Sample harness output:
 ```
 GOAT Flow Setup:          PASS
   Skills:                 8/8 installed
-  Config:                 valid, version 1.20.0
+  Config:                 valid, version 1.21.0
   InstructionFile:        118 lines
 
 Agent Setup:              PASS
@@ -137,7 +137,7 @@ npx @blundergoat/goat-flow@latest quality . --agent claude --mode skills    # Sk
 npx @blundergoat/goat-flow@latest quality history --agent antigravity            # List saved reports + same-agent score deltas
 npx @blundergoat/goat-flow@latest quality history --mode process            # Filter history to one quality mode
 npx @blundergoat/goat-flow@latest quality diff --agent antigravity               # Derive absent / new / persisted / stuck vs prior run
-npx @blundergoat/goat-flow@latest quality diff --mode skills                # Compare within one mode only
+npx @blundergoat/goat-flow@latest quality diff --agent claude --mode skills # Compare Claude's latest two Skills reports
 ```
 
 ### Quality modes
@@ -151,9 +151,11 @@ The `--mode` flag selects a focused quality assessment. Each mode generates a di
 | **Harness Engineering** | `harness` | Harness concern coverage (context, constraints, verification, recovery, feedback loop) |
 | **Skills** | `skills` | Skill quality: Step 0 gates, human checkpoints, output formats, cross-skill coherence |
 
-`process` and `skills` assess goat-flow itself, so the CLI runs them only when the path is a goat-flow checkout. For any other folder they exit 2 and point you to `agent-setup` or `harness`.
+Generating a `process` or `skills` prompt requires a goat-flow checkout. For any other folder, prompt generation exits 2 and points you to `agent-setup` or `harness`.
 
-`history` and `diff` compare within the same mode by default. Cross-mode comparison is not supported since the scoring rubrics differ.
+### Comparing saved quality reports
+
+Without explicit report IDs, `quality diff` requires `--agent` and selects that agent's two latest reports. If they use different modes, the comparison fails. Pass `--mode` to both `history` and `diff` to filter the reports before comparing them.
 
 - `quality` composes a structured prompt with a bounded persistence contract. Finding IDs derived from locations and sometimes summary text are computed at load time by `history` / `diff`; they do not establish defect identity across runs.
 - `quality history` lists saved reports and same-agent setup/system score deltas. New reports also retain revision, worktree, grounding, unverified-probe, and score-confidence context so readers can identify non-comparable runs without changing the scores. Each of the eight score axes carries a compact `evidence` and `deduction` rationale; text output shows it beside the original `/25` value, while older reports are labeled `rationale unavailable (legacy report)`.

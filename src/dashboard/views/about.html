@@ -267,8 +267,8 @@
                 class="gf-text-muted"
                 style="font-size: 13px; margin: 0; line-height: 1.55"
               >
-                Pre- and post-action guards. Block destructive commands, git
-                push, and secret exposure before the agent gets the chance.
+                Hooks can block risky commands, check edited files and flag
+                problems after a turn. Support varies by agent.
               </p>
               <span
                 style="
@@ -602,56 +602,47 @@
               letter-spacing: -0.01em;
             "
           >
-            Safety nets that can't be skipped
+            Which hooks run for your agent?
           </h2>
           <p
             class="gf-text-muted"
             style="font-size: 15px; max-width: 640px; margin: 0 0 18px"
           >
-            Hooks fire before or after agent actions. One ships by default:
-            <span class="mono gf-text-primary">guardrails</span>. Projects can
-            add their own where their runner supports it; the audit checks that
-            hook files and registrations stay in sync.
+            Open <span class="gf-text-primary">Hooks</span> to compare your
+            project's settings with the evidence for each agent. Check the
+            effective state to see whether a hook ran and delivered its result.
           </p>
 
           <div class="gf-card" style="padding: 16px 18px">
-            <div style="display: flex; gap: 14px; align-items: baseline">
-              <span
-                class="mono"
-                style="
-                  color: var(--accent);
-                  font-weight: 500;
-                  font-size: 13px;
-                  min-width: 140px;
-                "
-                >guardrails</span
-              >
-              <span class="gf-text-muted" style="font-size: 13px; flex: 1">
-                Blocks destructive filesystem commands, all git push,
-                <span class="mono gf-text-primary">.env</span> file reads,
-                direct literal secret-path access,
-                <span class="mono gf-text-primary">eval</span> and dangerous
-                commands hidden inside
-                <span class="mono gf-text-primary">bash -c</span>, database
-                <span class="mono gf-text-primary">DROP</span>/<span
-                  class="mono gf-text-primary"
-                  >TRUNCATE</span
-                >, file truncation, and recursive command substitution.
-              </span>
-            </div>
-            <div
-              style="
-                height: 1px;
-                background: var(--border-subtle);
-                margin: 14px 0;
-              "
-            ></div>
-            <p class="gf-text-muted" style="font-size: 13px; margin: 0">
-              <span class="gf-text-primary">Add your own.</span> Linters, custom
-              validators, format-on-save, project-specific rules. Register them
-              in the agent's hook config alongside
-              <span class="mono gf-text-primary">guardrails</span> so the audit
-              can verify the wiring.
+            <p class="gf-text-primary" style="margin: 0 0 8px">
+              Enabled by default where supported
+            </p>
+            <ul class="gf-text-muted" style="font-size: 13px; line-height: 1.6">
+              <li>
+                <code>deny-dangerous</code> blocks risky shell operations and
+                direct access to secret paths.
+              </li>
+              <li>
+                <code>deny-git-mutations</code> blocks commits, pushes,
+                destructive Git operations and GitHub writes. The GitHub CLI
+                allows issue and pull request comments. The Codex GitHub
+                connector allows approved reads only.
+              </li>
+              <li>
+                <code>post-turn-safety</code> checks changed content for exposed
+                secrets and merge conflict markers after a turn in Claude Code,
+                Codex or Antigravity CLI.
+              </li>
+            </ul>
+            <p class="gf-text-primary" style="margin: 14px 0 8px">Optional</p>
+            <p
+              class="gf-text-muted"
+              style="font-size: 13px; line-height: 1.6; margin: 0"
+            >
+              <code>milestone-timing</code> reminds a session bound to a
+              milestone to start or resume the clock.
+              <code>gruff-code-quality</code>
+              checks edited source files and reports findings to the agent.
             </p>
           </div>
         </section>

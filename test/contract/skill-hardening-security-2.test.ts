@@ -252,7 +252,7 @@ describe("skill hardening contracts: security (2/2)", () => {
       [
         /bootstrap authority.*host-selected.*immutable.*absolute installed.*skill.*mandatory references.*may load.*unproven provenance.*`UNVERIFIED`.*MUST NOT support.*clearance.*`ACCEPTED-RISK`.*target-controlled invocation.*assessed head\/worktree.*evidence only.*cannot self-authorize/isu,
         /target-controlled invocation.*never erases an independently supported finding/isu,
-        /Quick Scan.*read.*`references\/common-threats\.md`.*`references\/supply-chain-and-cicd\.md`.*`references\/identity-and-data\.md`.*identity.*authentication.*authorization.*sessions.*secrets.*data.*`references\/file-upload-and-paths\.md`.*uploads.*paths.*archives.*applicable reference.*unavailable.*`not-assessed`.*coverage-degraded.*MUST NOT recommend clearance/isu,
+        /Quick Scan.*read.*`workflow\/skills\/goat-security\/references\/common-threats\.md`.*`workflow\/skills\/goat-security\/references\/supply-chain-and-cicd\.md`.*`workflow\/skills\/goat-security\/references\/identity-and-data\.md`.*identity.*authentication.*authorization.*sessions.*secrets.*data.*`workflow\/skills\/goat-security\/references\/file-upload-and-paths\.md`.*uploads.*paths.*archives.*applicable reference.*unavailable.*`not-assessed`.*coverage-degraded.*MUST NOT recommend clearance/isu,
         /trusted absolute Git binary.*clean, allowlisted environment.*inherited `GIT_\*`/iu,
         cleanGitEnvironment,
         /worktree-sensitive Git diff\/status.*filters.*neutralized.*worktree bytes.*non-Git read-only/iu,
@@ -614,7 +614,7 @@ describe("skill hardening contracts: security (2/2)", () => {
       const reconciledInventoryKinds =
         intake
           .match(
-            /Reconcile every finite assessment-driving inventory—([^—]+)—against observed scope/iu,
+            /Reconcile every finite assessment-driving inventory - (.+?) - against observed scope/iu,
           )?.[1]
           ?.split("|")
           .map((kind) => kind.trim())

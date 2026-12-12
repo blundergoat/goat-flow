@@ -35,7 +35,7 @@
           left: 14px;
           top: 50%;
           transform: translateY(-50%);
-          color: var(--text-dim);
+          color: var(--text-muted);
         "
         width="14"
         height="14"
@@ -127,6 +127,7 @@
         <template x-for="p in filteredPresets" :key="'mock-preset-' + p.id">
           <div
             @click="selectPreset(p)"
+            :id="'preset-row-' + p.id"
             class="gf-card gf-prompt-list-card"
             :style="{
 	              ...(selectedPreset?.id === p.id ? { borderColor: 'var(--accent-border)', background: 'var(--accent-bg)' } : {}),
@@ -747,13 +748,13 @@
                     style="
                       text-transform: none;
                       letter-spacing: 0;
-                      color: var(--text-dim);
+                      color: var(--text-muted);
                       font-weight: 400;
                     "
                     >(optional)</span
                   >
                 </div>
-                <span style="font-size: 11px; color: var(--text-dim)"
+                <span style="font-size: 11px; color: var(--text-muted)"
                   >Appended before launch</span
                 >
               </div>

@@ -205,7 +205,9 @@ type HookRegistrationIssue =
   | "timeout-mismatch";
 type HookInstallationIssue =
   | "managed-files-missing"
-  | "installed-version-mismatch"
+  | "installed-version-behind"
+  | "installed-content-diverged"
+  | "installed-version-unclassified"
   | "managed-path-untrusted";
 
 /** Per-agent desired-to-effective hook chain delivered to the browser. */
@@ -237,6 +239,7 @@ interface HookState extends Record<"togglable" | "enabled", boolean> {
   description: string;
   defaultEnabled: boolean;
   requiresConfirmDialog: boolean;
+  projectAgentIds: RunnerId[];
   agents: Partial<Record<RunnerId, HookAgentState>>;
 }
 
@@ -252,7 +255,11 @@ interface HookReplacementFile {
   reason: "diverged" | "unclassified";
 }
 
-/** A replacement review belongs to one project visit and request, and disappears when either changes. */
+/**
+ * A Sync or toggle review belongs to one project visit and one request.
+ * The replacement checkbox covers both overwritten files and registration switches that leave retired files on disk.
+ * Policy consent is independent.
+ */
 interface HookReplacementReview {
   projectPath: string;
   visitGeneration: number;
@@ -260,6 +267,7 @@ interface HookReplacementReview {
   action: HookUserAction;
   confirmationIdentity: string;
   conflicts: HookReplacementFile[];
+  retainedRuntimePaths: string[];
   policyReview: HookPolicyReview | null;
   hasAcceptedPolicyChange: boolean;
   hasAcceptedReplacement: boolean;

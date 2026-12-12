@@ -1,6 +1,6 @@
 {
   "name": "@blundergoat/goat-flow",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "description": "AI coding agent harness and local dashboard for Claude Code, OpenAI Codex, Google Antigravity, and GitHub Copilot - setup audits, guardrails, structured skills, deny hooks, and persistent learning loops.",
   "author": "Matthew Hansen (https://www.blundergoat.com)",
   "license": "MIT",
@@ -22,6 +22,10 @@
   "files": [
     "dist",
     "!dist/**/*.map",
+    "!dist/**/*.d.ts",
+    "dist/cli/index.d.ts",
+    "dist/cli/types.d.ts",
+    "dist/cli/facts/fs.d.ts",
     "CHANGELOG.md",
     "docs/cli.md",
     "docs/dashboard.md",
@@ -36,9 +40,6 @@
     "docs/harness-engineering.md",
     "docs/harness-quality.md",
     "docs/assets/dashboard-preview.png",
-    "scripts/profile-dashboard-audit.mjs",
-    "scripts/check-package-readme-links.mjs",
-    "scripts/warn-node-pty.mjs",
     "workflow"
   ],
   "engines": {
@@ -121,7 +122,8 @@
   ],
   "dependencies": {
     "js-yaml": "^4.1.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "yaml": "^2.9.1"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"

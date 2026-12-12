@@ -1,14 +1,15 @@
 /**
  * Collect documentation findings when the user requests audit --check-content.
  *
- * Quality, factual-claim, and snapshot-claim scanners share the same project facts and configuration.
- * Their findings become one optional report; warning findings fail this section, while information stays advisory.
+ * Every target gets the quality and factual claim checks. Only the goat-flow checkout also gets release snapshot checks.
+ * Warnings fail this section. Informational findings stay advisory.
  */
 import { realpathSync } from "node:fs";
 import { readGit } from "../review-validate-anchors.js";
 import { runContentQualityChecks } from "./check-content-quality.js";
 import { runFactualClaimChecks } from "./check-factual-claims.js";
 import { runSnapshotClaimChecks } from "./check-snapshot-claims.js";
+import { isFrameworkCheckout } from "./harness/check-release-stamp.js";
 import type { AuditContext, ContentReport } from "./types.js";
 
 /**
@@ -22,7 +23,7 @@ export function computeContent(ctx: AuditContext): ContentReport {
   let visibleMarkdown: Set<string> | undefined;
   let ignoreCase = false;
   let limitation =
-    "Does not verify arbitrary project or domain facts. Coverage depends on the documents and snapshots available.";
+    "Does not verify arbitrary project or domain facts. Coverage depends on the documents available.";
   // A work tree has a .git file or directory at its root; there, the additional Markdown sweep skips files Git ignores.
   // A selected subfolder has no .git entry, so it keeps the folder walk.
   if (ctx.fs.exists(".git")) {
@@ -68,12 +69,23 @@ export function computeContent(ctx: AuditContext): ContentReport {
     ignoreCase,
   );
   const factualClaimReport = runFactualClaimChecks(ctx);
-  const snapshotClaimReport = runSnapshotClaimChecks(ctx);
-  const findings = [
-    ...qualityReport.findings,
-    ...factualClaimReport.findings,
-    ...snapshotClaimReport.findings,
+  const findings = [...qualityReport.findings, ...factualClaimReport.findings];
+  let filesScanned =
+    qualityReport.filesScanned + factualClaimReport.filesScanned;
+  const scanners = [
+    "Prose, readiness and semantic anchors in selected Markdown.",
+    "Supported framework claims in current guidance against live goat-flow registries and source.",
   ];
+  // Other projects can share a release number with goat-flow without sharing its release facts.
+  if (isFrameworkCheckout(ctx)) {
+    const snapshots = runSnapshotClaimChecks(ctx);
+    for (const finding of snapshots.findings) findings.push(finding);
+    filesScanned += snapshots.filesScanned;
+    limitation += " Release counts require a matching manifest snapshot.";
+    scanners.push(
+      "Release count claims in CHANGELOG.md and .goat-flow/scratchpad/release.md against available manifest snapshots.",
+    );
+  }
   // Only warnings affect audit status; information remains available for the user's review.
   const warnings = findings.filter(
     (finding) => finding.severity === "warning",
@@ -86,17 +98,7 @@ export function computeContent(ctx: AuditContext): ContentReport {
     findings,
     warnings,
     infos,
-    filesScanned:
-      qualityReport.filesScanned +
-      factualClaimReport.filesScanned +
-      snapshotClaimReport.filesScanned,
-    coverage: {
-      scanners: [
-        "Prose, readiness and semantic anchors in selected Markdown.",
-        "Supported framework claims in current guidance against live goat-flow registries and source.",
-        "Release count claims in CHANGELOG.md and .goat-flow/scratchpad/release.md against available manifest snapshots.",
-      ],
-      limitation,
-    },
+    filesScanned,
+    coverage: { scanners, limitation },
   };
 }

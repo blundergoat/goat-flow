@@ -62,11 +62,10 @@ const DEFAULT_VERIFICATION = {
     ],
   },
   antigravity: {
-    pass: 9,
+    pass: 11,
     skippedGroups: [
-      { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
-      { scenarioGroup: "gruff-hook", reasonCode: "agent-hook-unsupported" },
-      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
     ],
   },
   copilot: {
