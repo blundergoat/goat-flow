@@ -237,18 +237,31 @@ describe("dashboard hook actions", () => {
     respond(page.requests[2], preview);
     await fresh;
     const apply = page.ctx.projectUpgrade(true);
+    const retained =
+      "· .goat-flow/hooks/run-with-bash.mjs (kept: changed after the retirement preview)";
     respond(page.requests[3], {
       message: "Verified files for claude, codex.",
+      retained: [retained],
       hooks: [HOOK],
     });
     await apply;
-    assert.match(page.ctx.upgradeResult, /claude, codex/u);
+    assert.equal(
+      page.ctx.upgradeResult,
+      `Verified files for claude, codex. ${retained}`,
+    );
+    assert.deepEqual(plain(page.ctx.hooksState), [HOOK]);
+    const sync = page.ctx.syncOfficialHooks();
+    respond(page.requests[4], { error: "Hook change failed." }, 500);
+    await sync;
+    assert.equal(page.ctx.hooksError, "Hook change failed.");
+    assert.equal(page.ctx.upgradeResult, "");
     const pending = page.ctx.projectUpgrade();
     page.navigate("activeView", "home");
-    respond(page.requests[4], preview);
+    respond(page.requests[5], preview);
     await pending;
     assert.equal(page.ctx.upgradeReview, null);
   });
+
   it("reviews switching a retained hook without listing it as an overwritten file", async () => {
     const page = hookPageFixture();
     const saving = page.ctx.syncOfficialHooks();
@@ -377,6 +390,23 @@ describe("dashboard hook actions", () => {
       await retry;
     });
   }
+
+  it("keeps the refusal and recovery when a later conflict is malformed", async () => {
+    const page = hookPageFixture();
+    const saving = page.ctx.syncOfficialHooks();
+    const recovery = "Inspect changed paths.";
+    respond(
+      page.requests[0],
+      { ...REVIEW, recovery, conflicts: [...REVIEW.conflicts, null] },
+      409,
+    );
+    await saving;
+    assert.equal(page.ctx.hooksError, `${REVIEW.error}\n${recovery}`);
+    assert.equal(page.ctx.hooksReplacement, null);
+    await page.ctx.confirmHookReplacement();
+    assert.equal(page.requests.length, 1);
+    assert.deepEqual(page.toasts, []);
+  });
 
   // Incomplete before/after choices must retain the server's refusal and never offer the user an approval retry.
   for (const policyReview of [
@@ -542,6 +572,13 @@ describe("dashboard hook actions", () => {
       assert.deepEqual(plain(page.ctx.hooksState), [HOOK]);
       assert.equal(page.ctx.hookSavingId, null);
       assert.deepEqual(page.toasts, []);
+
+      // A later read-only preview cannot have changed the files from this failed Sync.
+      const preview = page.ctx.projectUpgrade();
+      respond(page.requests[2], { error: "Review the upgrade again." }, 409);
+      await preview;
+      assert.equal(page.ctx.hooksError, "Review the upgrade again.");
+      assert.deepEqual(plain(page.ctx.hooksChangedPaths), []);
     });
   }
 

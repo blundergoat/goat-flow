@@ -165,7 +165,7 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
     });
   });
 
-  // A Git error inside a real repository is not proof of a non-Git folder, so it must not ask for scan roots.
+  // The fixture writes a malformed Git config so the registrar must report a Git error instead of asking for scan roots.
   it("reports a failed Git check when a Git project's config is unreadable", () => {
     withTempProject((root) => {
       runGit(root, ["init", "-q"]);
@@ -793,13 +793,21 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
     });
   });
 
+  const retiredScript = ".goat-flow/hooks/plan-checkbox-guard.sh";
+  const retiredCommand = `bash ${retiredScript}`;
+  const retiredStop = [
+    { hooks: [{ type: "command", command: retiredCommand }] },
+  ];
+  const retiredSettings =
+    JSON.stringify({ hooks: { Stop: retiredStop } }, null, 2) + "\n";
+
   // Covers sync pruning removed plan-checkbox-guard entries: writes stale config, because sync must clear it.
   it("sync prunes stale removed plan-checkbox-guard entries and config", () => {
     withTempProject((root) => {
       runGit(root, ["init", "-q"]);
       writePostTurnCapableSurfaces(root);
       mkdirSync(join(root, ".goat-flow", "hooks"), { recursive: true });
-      writeFileSync(join(root, ".goat-flow/hooks/plan-checkbox-guard.sh"), "");
+      writeFileSync(join(root, retiredScript), "");
       writeFileSync(
         join(root, ".goat-flow", ".gitignore"),
         "*\n!.gitignore\nlogs/plan-guard-state.json\n",
@@ -819,88 +827,22 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
           "",
         ].join("\n"),
       );
-      writeFileSync(
-        join(root, ".claude", "settings.json"),
-        `${JSON.stringify(
-          {
-            hooks: {
-              Stop: [
-                {
-                  hooks: [
-                    {
-                      type: "command",
-                      command: "bash .goat-flow/hooks/plan-checkbox-guard.sh",
-                    },
-                  ],
-                },
-              ],
-            },
-          },
-          null,
-          2,
-        )}\n`,
-      );
-      writeFileSync(
-        join(root, ".codex", "hooks.json"),
-        `${JSON.stringify(
-          {
-            hooks: {
-              Stop: [
-                {
-                  hooks: [
-                    {
-                      type: "command",
-                      command: "bash .goat-flow/hooks/plan-checkbox-guard.sh",
-                    },
-                  ],
-                },
-              ],
-            },
-          },
-          null,
-          2,
-        )}\n`,
-      );
+      writeFileSync(join(root, ".claude", "settings.json"), retiredSettings);
+      writeFileSync(join(root, ".codex", "hooks.json"), retiredSettings);
       writeFileSync(
         join(root, ".agents", "hooks.json"),
-        `${JSON.stringify(
-          {
-            "plan-checkbox-guard": {
-              enabled: true,
-              Stop: [
-                {
-                  hooks: [
-                    {
-                      type: "command",
-                      command: "bash .goat-flow/hooks/plan-checkbox-guard.sh",
-                    },
-                  ],
-                },
-              ],
-            },
-          },
+        JSON.stringify(
+          { "plan-checkbox-guard": { enabled: true, Stop: retiredStop } },
           null,
           2,
-        )}\n`,
+        ) + "\n",
       );
+      const postToolUse = [
+        { type: "command", bash: retiredScript, powershell: retiredCommand },
+      ];
       writeFileSync(
         join(root, ".github", "hooks", "hooks.json"),
-        `${JSON.stringify(
-          {
-            version: 1,
-            hooks: {
-              postToolUse: [
-                {
-                  type: "command",
-                  bash: ".goat-flow/hooks/plan-checkbox-guard.sh",
-                  powershell: "bash .goat-flow/hooks/plan-checkbox-guard.sh",
-                },
-              ],
-            },
-          },
-          null,
-          2,
-        )}\n`,
+        JSON.stringify({ version: 1, hooks: { postToolUse } }, null, 2) + "\n",
       );
 
       const states = syncHookStates(root);
@@ -957,7 +899,7 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
       runGit(root, ["init", "-q"]);
       writePostTurnCapableSurfaces(root);
       mkdirSync(join(root, ".goat-flow", "hooks"), { recursive: true });
-      writeFileSync(join(root, ".goat-flow/hooks/plan-checkbox-guard.sh"), "");
+      writeFileSync(join(root, retiredScript), "");
       writeFileSync(
         join(root, ".goat-flow", "config.yaml"),
         [
@@ -969,27 +911,7 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
           "",
         ].join("\n"),
       );
-      writeFileSync(
-        join(root, ".claude", "settings.json"),
-        `${JSON.stringify(
-          {
-            hooks: {
-              Stop: [
-                {
-                  hooks: [
-                    {
-                      type: "command",
-                      command: "bash .goat-flow/hooks/plan-checkbox-guard.sh",
-                    },
-                  ],
-                },
-              ],
-            },
-          },
-          null,
-          2,
-        )}\n`,
-      );
+      writeFileSync(join(root, ".claude", "settings.json"), retiredSettings);
 
       const safetyState = applyHookState("post-turn-safety", true, root);
 

@@ -60,11 +60,11 @@ const POLICY_OWNERSHIP_FILES = [
  * Read a file's bytes as the 1.16.0 release shipped them, so the fixture's older records vouch for real release content.
  * Side effects: spawns `git show` in the repository.
  *
- * @param path - repository path at the `v1.16.0` tag
+ * @param path - path relative to the tagged `workflow/` directory
  * @returns the tagged bytes
  */
 function releasedV116(path: string): Buffer {
-  const result = spawnSync("git", ["show", `v1.16.0:${path}`], {
+  const result = spawnSync("git", ["show", `v1.16.0:workflow/${path}`], {
     cwd: PROJECT_ROOT,
   });
   assert.equal(result.status, 0, result.stderr.toString());
@@ -99,6 +99,14 @@ function editText(
 ): void {
   const absolute = join(project, path);
   writeFileSync(absolute, edit(readFileSync(absolute, "utf8")));
+}
+
+/** Shift the whole hooks block together so the fixture changes indentation without changing any saved choice. */
+function indentHookSettings(text: string): string {
+  return text.replace(
+    /^hooks:\r?\n((?: {2}.*\r?\n|\r?\n)+)/mu,
+    (_block, body: string) => `hooks:\n${body.replace(/^(?= )/gmu, "  ")}`,
+  );
 }
 
 /**
@@ -193,18 +201,23 @@ function copyOf(seed: string): string {
   return project;
 }
 
+/** Run the CLI for each agent in the same disposable project before a test copies or edits it. */
+function installedProject(...agents: string[]): string {
+  const project = makeTempProject();
+  for (const agent of agents) {
+    const install = runCliInstaller(project, "--agent", agent);
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+  }
+  return project;
+}
+
 /**
  * Build one current Claude install once and give each case its own copy.
  *
  * @returns a project installed by this release for Claude only
  */
 function currentClaudeProject(): string {
-  if (claudeSeedPath === undefined) {
-    const seed = makeTempProject();
-    const install = runCliInstaller(seed, "--agent", "claude");
-    assert.equal(install.status, 0, install.stderr || install.stdout);
-    claudeSeedPath = seed;
-  }
+  claudeSeedPath ??= installedProject("claude");
   return copyOf(claudeSeedPath);
 }
 
@@ -215,28 +228,13 @@ function currentClaudeProject(): string {
  * @returns the incident project
  */
 function incidentProject(): string {
-  if (twoAgentSeedPath === undefined) {
-    const seed = makeTempProject();
-    for (const agent of ["claude", "codex"]) {
-      const install = runCliInstaller(seed, "--agent", agent);
-      assert.equal(install.status, 0, install.stderr || install.stdout);
-    }
-    twoAgentSeedPath = seed;
-  }
+  twoAgentSeedPath ??= installedProject("claude", "codex");
   const project = copyOf(twoAgentSeedPath);
   const state = readManagedInstallStateFacade(project).state;
   assert.ok(state);
   // The retired guard and the plans guide arrive as 1.16.0 wrote them; the records keep those hashes.
-  write(
-    project,
-    RETIRED_GUARD,
-    releasedV116("workflow/hooks/deny-dangerous.sh"),
-  );
-  write(
-    project,
-    PLANS_README,
-    releasedV116("workflow/setup/reference/plans-readme.md"),
-  );
+  write(project, RETIRED_GUARD, releasedV116("hooks/deny-dangerous.sh"));
+  write(project, PLANS_README, releasedV116("setup/reference/plans-readme.md"));
   const files = [
     ...state.files
       .filter(
@@ -309,7 +307,7 @@ function completeIncident() {
   ];
   for (const name of [...edited, ...pristine]) {
     const path = ".goat-flow/hooks/" + name;
-    write(project, path, releasedV116("workflow/hooks/" + name));
+    write(project, path, releasedV116("hooks/" + name));
     const expectedSha256 = hashFile(join(project, path));
     for (const agent of ["claude", "codex"])
       editText(
@@ -370,18 +368,9 @@ describe("reviewed project upgrade", () => {
 
   it("accepts four-space YAML and ignores a retired script named only in a permission", () => {
     const project = currentClaudeProject();
-    write(
-      project,
-      RETIRED_GUARD,
-      releasedV116("workflow/hooks/deny-dangerous.sh"),
-    );
+    write(project, RETIRED_GUARD, releasedV116("hooks/deny-dangerous.sh"));
     const options = parseCLIArgs(["upgrade", project]);
-    editText(project, ".goat-flow/config.yaml", (text) =>
-      text.replace(
-        /^hooks:\r?\n((?: {2}.*\r?\n|\r?\n)+)/mu,
-        (_block, body: string) => `hooks:\n${body.replace(/^(?= )/gmu, "  ")}`,
-      ),
-    );
+    editText(project, ".goat-flow/config.yaml", indentHookSettings);
     assert.equal(reviewUpgrade(options).preview.verdict, "current");
     editText(project, ".claude/settings.json", (text) => {
       const settings = JSON.parse(text);
@@ -398,7 +387,7 @@ describe("reviewed project upgrade", () => {
     const install = runCliInstaller(project, "--agent", "codex");
     assert.equal(install.status, 0, install.stderr);
     const old = JSON.parse(
-      releasedV116("workflow/hooks/agent-config/claude.json").toString(),
+      releasedV116("hooks/agent-config/claude.json").toString(),
     );
     editText(project, ".claude/settings.json", (text) => {
       const config = JSON.parse(text);
@@ -840,11 +829,7 @@ describe("goat-flow upgrade preview", () => {
       ".codex/hooks.json",
       readFileSync(join(incidentProject(), ".codex/hooks.json")),
     );
-    write(
-      project,
-      guide,
-      releasedV116("workflow/setup/reference/lessons-readme.md"),
-    );
+    write(project, guide, releasedV116("setup/reference/lessons-readme.md"));
     const before = snapshot(project);
     const { preview } = upgradeJson(project);
     assert.equal(preview.verdict, "approval-needed");
@@ -872,14 +857,10 @@ describe("goat-flow upgrade preview", () => {
   });
 
   it("reads Antigravity's top-level hook definitions and skips disabled commands", () => {
-    const project = makeTempProject();
-    const install = runCliInstaller(project, "--agent", "antigravity");
-    assert.equal(install.status, 0, install.stderr);
+    const project = installedProject("antigravity");
     const path = ".agents/hooks.json";
     const config = JSON.parse(
-      releasedV116(
-        "workflow/hooks/agent-config/antigravity-hooks.json",
-      ).toString(),
+      releasedV116("hooks/agent-config/antigravity-hooks.json").toString(),
     );
     const options = parseCLIArgs(["upgrade", project]);
     for (const enabled of [true, false]) {
@@ -928,15 +909,9 @@ describe("goat-flow upgrade preview", () => {
   });
 
   it("warns about Codex permission changes in an otherwise current project", () => {
-    const project = makeTempProject();
-    const install = runCliInstaller(project, "--agent", "codex");
-    assert.equal(install.status, 0, install.stderr);
+    const project = installedProject("codex");
     const path = ".codex/config.toml";
-    write(
-      project,
-      path,
-      releasedV116("workflow/hooks/agent-config/codex.toml"),
-    );
+    write(project, path, releasedV116("hooks/agent-config/codex.toml"));
     const { preview } = reviewUpgrade(parseCLIArgs(["upgrade", project]));
     assert.match(preview.confirmationQuestion ?? "", /updates protections/u);
     const change = preview.attention.find((item) => item.path === path);
@@ -1063,12 +1038,7 @@ describe("goat-flow upgrade preview", () => {
   it("reads a saved Off choice from a hooks block indented four spaces", () => {
     const project = incidentProject();
     // Valid YAML with deeper indentation saves the same choices, so the preview must still see the Off guard.
-    editText(project, ".goat-flow/config.yaml", (text) =>
-      text.replace(
-        /^hooks:\r?\n((?: {2}.*\r?\n|\r?\n)+)/mu,
-        (_block, body: string) => `hooks:\n${body.replace(/^(?= )/gmu, "  ")}`,
-      ),
-    );
+    editText(project, ".goat-flow/config.yaml", indentHookSettings);
     assert.match(
       readFileSync(join(project, ".goat-flow/config.yaml"), "utf8"),
       /^ {4}deny-dangerous:$/mu,

@@ -25,6 +25,13 @@ function dashboardConfirmHookToggle(
   );
 }
 
+/** Clear the previous action's message and file list together so a new error cannot inherit unrelated paths. */
+function dashboardClearHookFeedback(ctx: DashboardAppContext): void {
+  ctx.hooksError = "";
+  ctx.hooksChangedPaths = [];
+  ctx.upgradeResult = "";
+}
+
 /**
  * Clear hook state when navigation changes which project visit owns the screen.
  * Outstanding server work may finish, but its response cannot change this new visit.
@@ -38,10 +45,8 @@ function dashboardResetHookVisit(ctx: DashboardAppContext): void {
   ctx.hookSavingId = null;
   ctx.hooksLoading = false;
   ctx.upgradeReview = null;
-  ctx.upgradeResult = "";
   ctx.hooksReplacement = null;
-  ctx.hooksChangedPaths = [];
-  ctx.hooksError = "";
+  dashboardClearHookFeedback(ctx);
   ctx.hooksState = [];
 }
 
@@ -82,10 +87,7 @@ async function dashboardLoadHookStates(
   const loadGeneration = ++ctx.hooksLoadGeneration;
   ctx.hooksLoading = true;
   // A partial apply needs fresh rows without erasing the explanation of what failed.
-  if (!shouldPreserveError) {
-    ctx.hooksError = "";
-    ctx.hooksChangedPaths = [];
-  }
+  if (!shouldPreserveError) dashboardClearHookFeedback(ctx);
   /** Only the latest read in this visit may replace visible rows or end its loading state. */
   const isCurrent = (): boolean =>
     dashboardHookVisitIsCurrent(ctx, projectPath, visitGeneration) &&
@@ -116,6 +118,27 @@ async function dashboardLoadHookStates(
   }
 }
 
+/** Reject the whole list if any file lacks the path, affected hooks or reason the user needs to review an overwrite. */
+function dashboardReadHookConflicts(
+  candidates: unknown[],
+): HookReplacementFile[] | null {
+  const conflicts: HookReplacementFile[] = [];
+  for (const candidate of candidates) {
+    if (!isRecord(candidate)) return null;
+    const { path, hookIds, reason } = candidate;
+    if (
+      typeof path !== "string" ||
+      !path ||
+      !Array.isArray(hookIds) ||
+      !hookIds.every((hookId: unknown) => typeof hookId === "string") ||
+      (reason !== "diverged" && reason !== "unclassified")
+    )
+      return null;
+    conflicts.push({ path, hookIds, reason });
+  }
+  return conflicts;
+}
+
 /**
  * Separate files Sync would overwrite from retired scripts it would keep.
  *
@@ -124,34 +147,17 @@ async function dashboardLoadHookStates(
 function dashboardReadHookReplacement(
   payload: Record<string, unknown>,
 ): Pick<HookReplacementReview, "conflicts" | "retainedRuntimePaths"> | null {
-  const conflicts: HookReplacementFile[] = [];
   const retainedRuntimePaths: string[] = [];
   if (payload.replacementAvailable !== true)
-    return { conflicts, retainedRuntimePaths };
+    return { conflicts: [], retainedRuntimePaths };
   if (
     !Array.isArray(payload.conflicts) ||
     typeof payload.confirmationIdentity !== "string" ||
     !/^[a-f0-9]{64}$/u.test(payload.confirmationIdentity)
   )
     return null;
-  // Every listed file must retain its affected hook names and reason so the user can review the complete change.
-  for (const candidate of payload.conflicts) {
-    const file = readRecord(candidate, "Hook replacement file");
-    // Partial evidence would hide what replacement discards, so reject the entire review.
-    if (
-      typeof file.path !== "string" ||
-      !file.path ||
-      !Array.isArray(file.hookIds) ||
-      !file.hookIds.every((hookId: unknown) => typeof hookId === "string") ||
-      (file.reason !== "diverged" && file.reason !== "unclassified")
-    )
-      return null;
-    conflicts.push({
-      path: file.path,
-      hookIds: file.hookIds,
-      reason: file.reason,
-    });
-  }
+  const conflicts = dashboardReadHookConflicts(payload.conflicts);
+  if (!conflicts) return null;
   if (payload.retainedRuntimePaths !== undefined) {
     if (!Array.isArray(payload.retainedRuntimePaths)) return null;
     for (const path of payload.retainedRuntimePaths) {
@@ -343,8 +349,7 @@ async function dashboardRunHookAction(
   ctx.hooksLoadGeneration = Number(ctx.hooksLoadGeneration) + 1;
   ctx.hookSavingId = action.kind === "sync" ? "sync" : action.hookId;
   ctx.hooksReplacement = null;
-  ctx.hooksChangedPaths = [];
-  ctx.hooksError = "";
+  dashboardClearHookFeedback(ctx);
   /** Only this action in this visit may show a result or release the shared busy flag. */
   const isCurrent = (): boolean =>
     dashboardHookVisitIsCurrent(ctx, projectPath, visitGeneration) &&
@@ -687,6 +692,40 @@ function dashboardTaskDisplayFragment(): DashboardAppFragment {
 }
 
 /**
+ * Show the current visit's upgrade preview, completed changes or server refusal.
+ *
+ * @throws when a successful response lacks the result or review for this project, so the caller requests a fresh review
+ */
+function dashboardShowUpgradeResponse(
+  ctx: DashboardAppContext,
+  response: Response,
+  payload: JsonRecord,
+  apply: boolean,
+): void {
+  const error = readErrorMessage(payload);
+  if (!response.ok || error) {
+    ctx.hooksError = error || "Review the upgrade again before retrying.";
+    return;
+  }
+  if (!apply) {
+    if (
+      payload.projectPath !== ctx.projectPath ||
+      !Array.isArray(payload.changes)
+    )
+      throw new Error("Unexpected upgrade project");
+    ctx.upgradeReview = payload;
+    return;
+  }
+  if (!Array.isArray(payload.hooks) || typeof payload.message !== "string")
+    throw new Error("Missing upgrade result");
+  ctx.hooksState = payload.hooks;
+  ctx.upgradeResult = [
+    payload.message,
+    ...(Array.isArray(payload.retained) ? payload.retained : []),
+  ].join(" ");
+}
+
+/**
  * Connect the Hooks page and setup prompts to the selected project.
  * The project upgrade and standalone hook actions share a busy flag so only one request can change the installation at a time.
  *
@@ -718,8 +757,7 @@ function dashboardHookSetupActionsFragment(
       )
         return;
       this.hookSavingId = "upgrade";
-      this.hooksError = "";
-      this.upgradeResult = "";
+      dashboardClearHookFeedback(this);
       // Discard the displayed review before sending the request so a failed submission cannot reuse it.
       this.upgradeReview = null;
       try {
@@ -735,27 +773,7 @@ function dashboardHookSetupActionsFragment(
         );
         const payload = readRecord(await response.json(), "Project upgrade");
         if (!dashboardHookVisitIsCurrent(this, project, visit)) return;
-        if (!response.ok || readErrorMessage(payload)) {
-          this.hooksError =
-            readErrorMessage(payload) ||
-            "Review the upgrade again before retrying.";
-        } else if (apply) {
-          if (
-            !Array.isArray(payload.hooks) ||
-            typeof payload.message !== "string"
-          )
-            throw new Error("Missing upgrade result");
-          this.hooksState = payload.hooks;
-          this.upgradeResult = [
-            payload.message,
-            ...(Array.isArray(payload.retained) ? payload.retained : []),
-          ].join(" ");
-        } else if (
-          payload.projectPath === project &&
-          Array.isArray(payload.changes)
-        ) {
-          this.upgradeReview = payload;
-        } else throw new Error("Unexpected upgrade project");
+        dashboardShowUpgradeResponse(this, response, payload, apply);
       } catch {
         // A dropped connection can hide a successful write. Ask for a fresh review only if the same project visit is still open.
         if (dashboardHookVisitIsCurrent(this, project, visit))

@@ -113,7 +113,7 @@ export function gitTopLevel(directoryPath: string): GitTopLevel {
 }
 
 /**
- * Capture Git's output and error text in private files inside a temporary directory outside the project.
+ * Spawns Git and writes stdout and stderr to private temporary files outside the project.
  *
  * @param directoryPath - existing directory Git should classify
  * @param captureDirectory - private temporary directory for the two capture files; the caller removes it

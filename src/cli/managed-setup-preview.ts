@@ -893,6 +893,13 @@ interface ManagedReceiptProblem {
   reason: string;
 }
 
+/** Only system-owned paths with a current package hash belong in an install receipt. */
+function isCurrentManagedTemplate(
+  file: ManagedSetupPreviewFile,
+): file is ManagedSetupPreviewFile & { newExpectedSha256: string } {
+  return file.ownership === "system-owned" && file.newExpectedSha256 !== null;
+}
+
 /**
  * Check the selected receipt against its exact current path, row, generation, and target-byte set.
  * Invariant: an absent receipt has no problems, while every mismatch in a present receipt stays available for user-facing status evidence.
@@ -914,10 +921,7 @@ export function selectedManagedReceiptProblems(
   // No receipt means no completed install is claimed, so there is no receipt to mark stale.
   if (selectedReceipt === undefined) return [];
 
-  const selectedFiles = files.filter(
-    (file) =>
-      file.ownership === "system-owned" && file.newExpectedSha256 !== null,
-  );
+  const selectedFiles = files.filter(isCurrentManagedTemplate);
   const rows = new Map(state.files.map((row) => [row.path, row]));
   const references = new Map(
     selectedReceipt.files.map((reference) => [reference.path, reference]),
@@ -1158,25 +1162,20 @@ export function buildManagedSetupPreview(
 /**
  * Build verified baseline rows and a full-install receipt after checking the user's installed files.
  *
- * Every selected exact-copy file must verify before its receipt changes; throws if a required row is missing.
+ * Every selected template must match a regular file on disk before the install can replace the agent's receipt.
  * Unrelated history is kept, except rows and receipt references for retired files already gone from disk.
  *
- * @throws {Error} when a verified managed path has no state row or a row cannot be built from its fields
+ * @throws {Error} when a verified row cannot be built from its fields
  */
 function buildManagedInstallReceiptCandidate(
   projectPath: string,
   state: ManagedInstallStateV2,
   preview: ManagedSetupPreview,
 ): ManagedInstallStateV2 {
-  const selectedFiles = preview.files.filter(
-    (file) =>
-      file.ownership === "system-owned" && file.newExpectedSha256 !== null,
-  );
+  const selectedFiles = preview.files.filter(isCurrentManagedTemplate);
   const rows = new Map(state.files.map((row) => [row.path, row]));
-  // Verify each selected exact-copy file before allowing its row to become current install evidence.
+  const verifiedFiles = [];
   for (const file of selectedFiles) {
-    // Without a bundled hash, this path cannot receive a verified package baseline.
-    if (file.newExpectedSha256 === null) continue;
     // Preserved edits or unsafe targets must not be recorded as the official files the user installed.
     if (
       file.currentStatus !== "regular" ||
@@ -1184,40 +1183,25 @@ function buildManagedInstallReceiptCandidate(
     ) {
       continue;
     }
-    rows.set(
-      file.path,
-      createManagedInstallStateRow({
-        path: file.path,
-        expectedSha256: file.newExpectedSha256,
-        provenance: {
-          kind: "verified-install",
-          goatFlowVersion: preview.goatFlowVersion,
-        },
-      }),
-    );
+    const row = createManagedInstallStateRow({
+      path: file.path,
+      expectedSha256: file.newExpectedSha256,
+      provenance: {
+        kind: "verified-install",
+        goatFlowVersion: preview.goatFlowVersion,
+      },
+    });
+    rows.set(file.path, row);
+    verifiedFiles.push({ path: row.path, generation: row.generation });
   }
 
-  const allSelectedPathsVerified = selectedFiles.every(
-    (file) =>
-      file.currentStatus === "regular" &&
-      file.currentSha256 === file.newExpectedSha256,
-  );
   const receipts = [...state.receipts];
   // Refresh a full-install receipt only after every required selected file is verified.
-  if (allSelectedPathsVerified) {
+  if (verifiedFiles.length === selectedFiles.length) {
     const selectedReceipt = {
       agent: preview.agent,
       goatFlowVersion: preview.goatFlowVersion,
-      files: selectedFiles.map((file) => {
-        const row = rows.get(file.path);
-        // Missing row evidence is an internal inconsistency; refuse to publish a receipt that claims completion.
-        if (row === undefined) {
-          throw new Error(
-            `Verified managed path ${file.path} has no state row.`,
-          );
-        }
-        return { path: row.path, generation: row.generation };
-      }),
+      files: verifiedFiles,
     };
     const previousReceiptIndex = receipts.findIndex(
       (receipt) => receipt.agent === preview.agent,
@@ -1325,9 +1309,8 @@ export function recordManagedInstallAfterVerification(
   // that behaved correctly.
   const installationMismatches = installedPreview.files.filter(
     (file) =>
-      file.ownership === "system-owned" &&
+      isCurrentManagedTemplate(file) &&
       file.state !== "local-preserved" &&
-      file.newExpectedSha256 !== null &&
       file.currentSha256 !== file.newExpectedSha256,
   );
   // A mismatched byte means users cannot trust a newly recorded baseline yet.
