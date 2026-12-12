@@ -38,6 +38,7 @@ import type { ManagedSetupAuthority } from "./managed-setup-authority.js";
 import {
   blocksManagedSetup,
   isBlockingManagedFile,
+  plannedManagedInstallCutoverMarkers,
   selectedManagedReceiptProblems,
   type ManagedSetupAction,
   type ManagedSetupPreview,
@@ -1035,21 +1036,29 @@ function localStateChanges(
   return changes;
 }
 
-/** Keep already-present anchors and byte-identical generated indexes out of the change count. */
+/** Keep already-present anchors, byte-identical generated indexes and matching cutover markers out of the change count. */
 function classifyGeneratedFiles(project: string, rows: MergedRow[]): void {
   const fs = createFS(project);
   const buckets = resolveIndexBucketPaths(loadConfig(project, fs).config);
+  // Apply skips a marker whose bytes already match, so listing it would overstate the changes.
+  const markers = new Map(
+    [...(plannedManagedInstallCutoverMarkers(project) ?? [])].map(
+      ([agent, bytes]) => [`.goat-flow/state/install/${agent}.json`, bytes],
+    ),
+  );
   for (const row of rows) {
     if (row.action !== "regenerate" || row.file.currentStatus !== "regular")
       continue;
     const bucket = INDEX_BUCKETS.find(
       (key) => row.path === buckets[key].replace(/\/$/u, "") + "/INDEX.md",
     );
+    const expected = bucket
+      ? formatIndex(bucket, parseBucket(fs, buckets[bucket], bucket))
+      : markers.get(row.path);
     if (
       row.path.endsWith("/.gitkeep") ||
-      (bucket &&
-        readRegularText(project, row.path) ===
-          formatIndex(bucket, parseBucket(fs, buckets[bucket], bucket)))
+      (expected !== undefined &&
+        readRegularText(project, row.path) === expected)
     ) {
       row.action = "preserve";
       row.reason = "Current generated file.";

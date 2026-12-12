@@ -163,13 +163,13 @@ Direct Hotfix invocation uses Mode 3. Write compact artifacts immediately; prese
 
 ### Mode 4: File-Write (Standard+)
 
-Write Standard or triggered high-risk artifacts immediately. Do NOT invoke/ask about `/goat-critique`; run it only on request.
+Write Standard artifacts immediately with triggered high-risk fields. Never propose `/goat-critique` or run it unasked.
 
 ### File Artifact Rules (Modes 3 and 4)
 
-Fresh plan: honour supplied destinations; otherwise create a slugged directory. Write zero-padded `M*.md`, `investigation-notes`, `evidence`, `scripts` (empty allowed; no filler), and `_PROGRESS.md` containing only `# Plan and implementation progress`; follow the plans README. Existing plans adopt these only explicitly. Only explicit active-plan selection updates `.active`. Existing plan: identify its prior final join covering every participating lane; amend a missing join first. Append: new `Depends on` prior join. Insert before prior: preserve its existing dependencies and add new. Re-derive `ISSUE.md` minutes and totals.
+Fresh plan: honour supplied destinations; otherwise create a slugged directory. Write zero-padded `M*.md`, `investigation-notes`, `evidence`, `scripts` (empty allowed; no filler), and `_PROGRESS.md` containing only `# Plan and implementation progress`. Follow `.goat-flow/plans/README.md`. Existing plans adopt these only explicitly. Only explicit active-plan selection updates `.active`. Existing plan: identify its prior final join covering every participating lane; amend a missing join first. Append: new `Depends on` prior join. Insert before prior: preserve its existing dependencies and add new. Re-derive `ISSUE.md` minutes and totals.
 
-**Rendering:** Mode 3 uses compact Small; Mode 4 uses Standard plus triggered high-risk fields. Omit empty sections; retain Phase 1 core and claim-based Proof.
+**Rendering:** Skip empty sections. Keep Phase 1 core and claim-based Proof.
 
 **ISSUE.md:** Standard+ writes `ISSUE.md` using `references/issue-format.md` (read-only). Small only for a requested GitHub brief, multiple milestones, or shared requirements and budget.
 
@@ -184,6 +184,8 @@ Fresh plan: honour supplied destinations; otherwise create a slugged directory. 
 ## Phase 3 - Between Milestones
 
 Capture starting bytes and record written paths before the first milestone edit.
+
+Save outputs in `<plan>/evidence/`, findings in `<plan>/investigation-notes/`, helpers in `<plan>/scripts/` and disposable fixtures in `.goat-flow/scratchpad/`. Follow `.goat-flow/plans/README.md`.
 
 **Progress:** For adopted plans, apply `references/issue-format.md` → Plan progress updates after meaningful planning or implementation batches, at handoff, and for material approval/check/rework changes. Skip unchanged resumes. Carry this rule into execution handoffs.
 

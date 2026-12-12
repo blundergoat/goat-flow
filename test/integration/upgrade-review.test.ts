@@ -17,6 +17,7 @@ import {
   readManagedInstallStateFacade,
   writeManagedInstallStateV2,
 } from "../../src/cli/managed-setup-state.js";
+import { KNOWN_AGENT_IDS } from "../../src/cli/types.js";
 import { applyUpgrade } from "../../src/cli/upgrade-apply.js";
 import { reviewUpgrade } from "../../src/cli/upgrade-review.js";
 import {
@@ -80,6 +81,55 @@ describe("project upgrade review", () => {
       ),
     );
     assert.equal(reviewUpgrade(options).preview.verdict, "current");
+  });
+
+  // A 1.20.0 project already holds current cutover markers, so the review must not count them as changes.
+  // Writes temporary projects and applies one upgrade to check that apply leaves those markers byte-identical.
+  it("lists a cutover marker as a change only when apply would rewrite its bytes", () => {
+    /** Copy the installed project and save an older version so the upgrade has work to review. Writes a temporary project and its config. */
+    const olderProject = () => {
+      const project = currentClaudeProject();
+      const config = join(project, ".goat-flow/config.yaml");
+      writeFileSync(
+        config,
+        readFileSync(config, "utf8").replace(
+          /^version: "[^"]+"/mu,
+          'version: "1.20.0"',
+        ),
+      );
+      return project;
+    };
+    const markers = KNOWN_AGENT_IDS.map(
+      (agent) => `${STATE_DIRECTORY}/${agent}.json`,
+    );
+    const project = olderProject();
+    const before = markers.map((path) => readFileSync(join(project, path)));
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.ok(preview.reviewId);
+    assert.deepEqual(
+      preview.changes.filter((file) => markers.includes(file.path)),
+      [],
+    );
+    assert.deepEqual(
+      preview.kept
+        .filter((file) => markers.includes(file.path))
+        .map((file) => file.path)
+        .sort(),
+      [...markers].sort(),
+    );
+    applyUpgrade(options, preview.reviewId);
+    assert.deepEqual(
+      markers.map((path) => readFileSync(join(project, path))),
+      before,
+    );
+    assert.equal(reviewUpgrade(options).preview.verdict, "current");
+    // A marker apply must rewrite stays in the change list.
+    const damaged = olderProject();
+    const marker = join(damaged, markers[0] ?? "");
+    writeFileSync(marker, readFileSync(marker, "utf8").trimEnd());
+    const review = reviewUpgrade(parseCLIArgs(["upgrade", damaged])).preview;
+    assert.ok(review.changes.some((file) => file.path === markers[0]));
   });
 
   it("distinguishes a missing official file from a local edit and restores it on approval", () => {

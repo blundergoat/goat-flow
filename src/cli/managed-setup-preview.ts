@@ -324,6 +324,76 @@ function managedInstallMigratedAgents(
 }
 
 /**
+ * Start a project with no install history from an empty shared state.
+ * Invariant: apply and the upgrade preview derive marker choices from this same state, so they cannot disagree on a first install.
+ *
+ * @param facade - install history read before apply publishes anything
+ * @returns the recorded shared state, or a fresh empty one
+ */
+function managedInstallStateToPublish(
+  facade: ManagedInstallStateFacade,
+): ManagedInstallStateV2 {
+  return (
+    facade.state ?? {
+      schemaVersion: "goat-flow.install-state.v2",
+      files: [],
+      receipts: [],
+    }
+  );
+}
+
+/**
+ * Choose each known provider's marker the way apply writes it, so the upgrade preview and apply agree.
+ *
+ * @param projectPath - selected target root
+ * @param facade - install history read before apply publishes anything
+ * @param state - shared state apply publishes or already holds
+ * @returns one marker choice per known agent, in known-agent order
+ */
+function plannedCutoverEvidence(
+  projectPath: string,
+  facade: ManagedInstallStateFacade,
+  state: ManagedInstallStateV2,
+): Map<AgentId, ManagedInstallCutoverMarker["legacyEvidence"]> {
+  const migratedAgents = managedInstallMigratedAgents(
+    projectPath,
+    facade,
+    state,
+  );
+  return new Map(
+    KNOWN_AGENT_IDS.map((agent) => [
+      agent,
+      migratedAgents.has(agent) ? "migrated" : "absent",
+    ]),
+  );
+}
+
+/**
+ * Predict the exact marker bytes the next apply writes, so a preview can leave an already matching marker out of its changes.
+ *
+ * @param projectPath - selected target root
+ * @returns marker bytes per known agent, or null when malformed or conflicting history makes apply refuse before writing markers
+ */
+export function plannedManagedInstallCutoverMarkers(
+  projectPath: string,
+): ReadonlyMap<AgentId, string> | null {
+  const facade = readManagedInstallStateFacade(projectPath);
+  if (facade.status === "malformed-blocking" || facade.status === "conflicting")
+    return null;
+  const evidence = plannedCutoverEvidence(
+    projectPath,
+    facade,
+    managedInstallStateToPublish(facade),
+  );
+  return new Map(
+    [...evidence].map(([agent, legacyEvidence]) => [
+      agent,
+      managedInstallCutoverMarkerBytes(agent, legacyEvidence),
+    ]),
+  );
+}
+
+/**
  * Publish shared install history under the caller's complete state claims, then replace provider markers.
  *
  * The shared baseline must be durable before markers change; this receipt-free order lets install recover after a later write fails.
@@ -342,28 +412,19 @@ export function prepareManagedInstallStateForApply(projectPath: string): void {
   ) {
     throw new Error(facade.error ?? "Managed install state blocks cutover.");
   }
-  const state: ManagedInstallStateV2 = facade.state ?? {
-    schemaVersion: "goat-flow.install-state.v2",
-    files: [],
-    receipts: [],
-  };
+  const state = managedInstallStateToPublish(facade);
   // Publish shared history before disabling old readers so an interrupted first cutover retains one baseline.
   if (facade.source !== "v2") {
     writeManagedInstallStateV2(projectPath, state);
   }
 
-  const migratedAgents = managedInstallMigratedAgents(
+  // Mark every known provider after shared history is durable, including providers the user has not installed.
+  for (const [agent, legacyEvidence] of plannedCutoverEvidence(
     projectPath,
     facade,
     state,
-  );
-  // Mark every known provider after shared history is durable, including providers the user has not installed.
-  for (const agent of KNOWN_AGENT_IDS) {
-    writeManagedInstallCutoverMarker(
-      projectPath,
-      agent,
-      migratedAgents.has(agent) ? "migrated" : "absent",
-    );
+  )) {
+    writeManagedInstallCutoverMarker(projectPath, agent, legacyEvidence);
   }
 }
 
