@@ -620,7 +620,7 @@ describe("hook provider contracts", () => {
     }
 
     // This case creates an edited project and proves runnable input cannot imply feedback.
-    it("keeps Antigravity Gruff feedback unsupported", () => {
+    it("rejects direct Antigravity Gruff feedback without PreInvocation", () => {
       const antigravityProjectRoot = makeEditedGruffContractProject(
         FINDING_GRUFF_CONTRACT_ENVELOPE,
       );

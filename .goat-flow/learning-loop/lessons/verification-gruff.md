@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -151,7 +151,7 @@ last_reviewed: 2026-12-08
 **Decision changed:** Before rewording a comment, or moving, renaming or deleting a symbol, grep the learning loop for that exact string or name; a cited comment or symbol is a durable artifact, not free text.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 9 | **Latest occurrence:** 2026-12-08
+**Incident count:** 10 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** Before rewording a comment or moving, renaming or deleting a symbol, search the learning loop for the file's path to list every anchor it cites; matching is case-sensitive. Keep a cited substring intact and add analyzer vocabulary in a second sentence, or repoint the citing entry in the same change. Run `stats --check` or the harness audit after any batch that rewrites comments or moves code, not only the targeted Gruff rerun. Evidence anchors: `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`), `.goat-flow/learning-loop/lessons/verification-gruff.md` (search: `Gruff side-effect comments must name the side effect`).
 
@@ -169,6 +169,7 @@ last_reviewed: 2026-12-08
 - **Recurrence 2026-10-14 (removed test title):** Folding the retired plan-guard upgrade case into one Claude upgrade test removed a test title that `lessons/verification-preflight.md` cited. The edited installer suites passed on Node 20.11.0 and 24.21.0, then preflight failed the same two rows. The anchor now cites `test/integration/setup-install-migrations.test.ts` (search: `upgrades a legacy Claude project`). Before removing tests, search the learning loop for every title the removal list names.
 - **Recurrence 2026-10-14 (removed assertion message):** Deleting the round-trip test's embedded preflight was checked against its helper name and test title, but two lessons cited one of its assertion messages, and `stats --check` failed on both. Their anchors now cite `scripts/preflight-checks.sh` (search: `lint_output=$(npx eslint`) and (search: `code-map.md scripts list matches filesystem`). Search the learning loop for every string literal a deleted block contains, not only its names and titles.
 - **Recurrence 2026-12-08 (replaced playbook command):** Rewriting a shipped playbook's run command removed a line that a lesson recurrence written earlier the same day cited. The owning suites passed, then `stats --check` failed with `stale-ref`. The anchor now cites `workflow/skills/playbooks/manual-test-gif.md` (search: `manual-test-gif-capture.py`). A shipped playbook's commands are cited text too: search the learning loop for the playbook's path before replacing one.
+- **Recurrence 2026-12-12:** The isolated npm install test ran successfully, but shortening the archive variable name broke the Windows archive lesson’s reference. `stats --check` reported `stale-ref`. Restoring `packedArchivePath` kept the evidence in `test/integration/packaged-hook-install.test.ts` (search: `basename(packedArchivePath)`). Search for references to the test file before renaming local variables in its helpers.
 
 ---
 

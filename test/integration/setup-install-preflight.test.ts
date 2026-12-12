@@ -71,14 +71,35 @@ function installerTargetSnapshot(projectPath: string): Record<string, string> {
   );
 }
 
+/** Creates the retired skill directory and writes its SKILL.md in the disposable project. */
+function addRetiredSkill(project: string): void {
+  const staleName = loadManifest().skills.stale_names[0];
+  assert.ok(staleName);
+  const skill = join(project, ".claude/skills", staleName);
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "# Legacy skill\n");
+}
+
+/** Spawns the hooks CLI, which can write config and hook registrations in the disposable project. */
+function runHookCommand(project: string, ...args: string[]) {
+  return spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      join(PROJECT_ROOT, "src/cli/cli.ts"),
+      "hooks",
+      ...args,
+      project,
+    ],
+    { cwd: PROJECT_ROOT, encoding: "utf8", timeout: 60_000 },
+  );
+}
+
 describe("installer policy-review preflight", () => {
   it("refuses a pre-1.0 skill layout before writes and names the intermediate upgrade", () => {
     const project = makeTempProject();
-    const staleName = loadManifest().skills.stale_names[0];
-    assert.ok(staleName);
-    const skill = join(project, ".claude/skills", staleName);
-    mkdirSync(skill, { recursive: true });
-    writeFileSync(join(skill, "SKILL.md"), "# Legacy skill\n");
+    addRetiredSkill(project);
     const before = installerTargetSnapshot(project);
     for (const flags of [
       [],
@@ -89,10 +110,39 @@ describe("installer policy-review preflight", () => {
       assert.notEqual(result.status, 0);
       assert.match(
         result.stdout + result.stderr,
-        /pre-1.0.*intermediate upgrade.*1.18.0/u,
+        /pre-1\.0.*intermediate upgrade.*1\.18\.0/u,
       );
       assert.deepEqual(installerTargetSnapshot(project), before);
     }
+  });
+
+  // Creating a config would hide the retired skill from the next install's migration check.
+  for (const args of [["sync"], ["enable", "deny-dangerous"]]) {
+    it(`refuses hooks ${args.join(" ")} before writing to a pre-1.0 project`, () => {
+      const project = makeTempProject();
+      addRetiredSkill(project);
+      const before = installerTargetSnapshot(project);
+      const result = runHookCommand(project, ...args);
+      const after = installerTargetSnapshot(project);
+      assert.equal(
+        result.status,
+        1,
+        `Created config: ${".goat-flow/config.yaml" in after}. ${result.stderr}`,
+      );
+      assert.match(result.stderr, /pre-1\.0.*intermediate upgrade.*1\.18\.0/u);
+      assert.deepEqual(after, before);
+    });
+  }
+
+  it("allows hook sync and install when a current project retains a retired skill", () => {
+    const project = makeTempProject();
+    const initial = runCliInstaller(project, "--agent", "claude");
+    assert.equal(initial.status, 0, initial.stderr);
+    addRetiredSkill(project);
+    const sync = runHookCommand(project, "sync");
+    assert.equal(sync.status, 0, sync.stderr);
+    const install = runCliInstaller(project, "--agent", "claude");
+    assert.equal(install.status, 0, install.stderr);
   });
 
   // Writes a disposable mixed-policy project to verify storage migration preserves record bytes and policy choices.

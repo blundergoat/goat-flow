@@ -1,4 +1,4 @@
-/** Classify GitHub CLI writes without executing gh, aliases, extensions or GraphQL subprocesses. */
+/** Classify GitHub CLI and Codex connector requests without executing them. */
 import { createRequire } from "node:module";
 import { asciiLowerCase } from "../policy-input.mjs";
 import {
@@ -17,6 +17,73 @@ import { cobraBooleanFlagEnabled } from "./patterns-writes.mjs";
 const graphql = createRequire(import.meta.url)("../gh-graphql-read.cjs") as {
   classify(rawStage: string, args: readonly string[]): number;
 }; // -- The existing CommonJS classifier exports this synchronous contract.
+
+const codexGitHubPrefix = "mcp__codex_apps__github_";
+
+// Only reviewed operations are reads. ADR-028's comment exception applies to the two named CLI commands.
+const codexGitHubReads = new Set([
+  "compare_commits",
+  "download_user_content",
+  "download_workflow_artifact",
+  "fetch",
+  "fetch_blob",
+  "fetch_commit",
+  "fetch_commit_workflow_runs",
+  "fetch_file",
+  "fetch_issue",
+  "fetch_issue_comments",
+  "fetch_pr",
+  "fetch_pr_comments",
+  "fetch_pr_file_patch",
+  "fetch_pr_patch",
+  "fetch_workflow_job_logs",
+  "fetch_workflow_job_steps",
+  "fetch_workflow_run_artifacts",
+  "fetch_workflow_run_jobs",
+  "get_commit_combined_status",
+  "get_issue_comment_reactions",
+  "get_pr_diff",
+  "get_pr_info",
+  "get_pr_reactions",
+  "get_pr_review_comment_reactions",
+  "get_profile",
+  "get_repo",
+  "get_repo_collaborator_permission",
+  "get_user_login",
+  "get_users_recent_prs_in_repo",
+  "list_installations",
+  "list_installed_accounts",
+  "list_pr_changed_filenames",
+  "list_pull_request_review_threads",
+  "list_pull_request_reviews",
+  "list_recent_issues",
+  "list_repositories",
+  "list_repositories_by_affiliation",
+  "list_repositories_by_installation",
+  "list_user_org_memberships",
+  "list_user_orgs",
+  "search",
+  "search_branches",
+  "search_commits",
+  "search_installed_repositories_streaming",
+  "search_installed_repositories_v2",
+  "search_issues",
+  "search_prs",
+  "search_repositories",
+]);
+
+/**
+ * Block GitHub connector writes and unfamiliar operations before shell parsing.
+ *
+ * @param tool - canonical MCP tool name from the provider envelope
+ * @returns false for other tools and known GitHub reads
+ */
+export function isBlockedGitHubConnectorTool(tool: string): boolean {
+  return (
+    tool.startsWith(codexGitHubPrefix) &&
+    !codexGitHubReads.has(tool.slice(codexGitHubPrefix.length))
+  );
+}
 
 const valueOptions = new Set(
   "--repo --hostname --cwd --config-dir --jq --template --cache --codespace --branch -R -H -q -c -b".split(

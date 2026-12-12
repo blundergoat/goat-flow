@@ -823,49 +823,14 @@ function dashboardHookSetupActionsFragment(
     },
 
     /**
-     * Return hook state rows for every supported agent.
-     * Use in the hook table so missing agent payloads still show as unavailable rows.
-     *
-     * @param hook - hook row from the server; empty agent map shows every supported agent as unavailable
-     * @returns per-agent hook rows; empty array means there are no supported agents to display
-     */
-    hookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
-      // Missing per-runner evidence still produces an unavailable row, keeping unsupported coverage visible to the user.
-      return this.supportedAgents.map((agent) => [
-        agent.id,
-        hook.agents[agent.id] ?? {
-          supported: false,
-          installed: false,
-          isRegistered: false,
-          isCurrentVersionInstalled: false,
-          isTrusted: false,
-          registrationIssue: null,
-          installationIssue: null,
-          effectiveState: {
-            status: "provider-undocumented",
-            severity: "warning",
-          },
-          effectiveStateLabel: "state unavailable",
-          evidenceIdentity: null,
-          repairCommand: null,
-          repairSummary:
-            "Refresh hook state before relying on this agent surface.",
-          scriptPath: null,
-          configPath: null,
-          reason: "Agent state unavailable.",
-        },
-      ]);
-    },
-
-    /**
-     * Group a hook into the dashboard section that owns its risk surface.
-     * Use so users can scan safety hooks separately from quality hooks.
+     * Group clock reminders under Workflow and Gruff under Quality.
+     * Safety includes the Git and GitHub guard.
      *
      * @param hook - hook row to classify; unknown ids fall back to the safety section
      * @returns hook section used for grouping and counts
      */
     hookSectionFor(hook: HookState): HookSection {
-      // Gruff owns quality feedback, so it appears with quality tooling instead of safety guards.
+      if (hook.id === "milestone-timing") return "workflow";
       if (hook.id === "gruff-code-quality") return "quality";
       return "safety";
     },
@@ -889,163 +854,144 @@ function dashboardHookSetupActionsFragment(
     },
 
     /**
-     * Detect whether any agent surface differs from the desired hook state.
-     * Use to show drift badges and the resync action.
+     * Limit the Drift filter and Re-sync action to agents shown on the project's hook card.
      *
-     * @param hook - hook row to inspect; empty agent map means no drift is visible
-     * @returns whether at least one agent surface needs resync
+     * @param hook - hook row with the project's agent IDs and their registration state
+     * @returns false when the project has no agents or none reports drift
      */
     hookHasDrift(hook: HookState): boolean {
-      return Object.values(hook.agents).some((state) => Boolean(state.drift));
-    },
-
-    /**
-     * Count agent surfaces whose complete effective-state chain is proven.
-     * Use for Hooks overview counts so installed files never imply user coverage.
-     *
-     * @param hook - hook row to count; empty agent map returns zero effective surfaces
-     * @returns effective surface count shown in the Hooks view
-     */
-    hookEffectiveSurfaceCount(hook: HookState): number {
-      return this.hookAgents(hook).filter(
-        ([, state]: [RunnerId, HookAgentState]) =>
-          state.effectiveState.status === "effective",
-      ).length;
-    },
-
-    /**
-     * Detect an enabled hook with any warning or danger surface.
-     * Use for the Ineffective filter so missing evidence stays visible.
-     *
-     * @param hook - hook row to inspect; disabled hooks are not requested coverage
-     * @returns true when an enabled hook has at least one non-green agent surface
-     */
-    hookHasIneffectiveCoverage(hook: HookState): boolean {
-      // Disabled hooks are neutral user choices rather than broken requested coverage.
-      if (!hook.enabled) return false;
-      return this.hookAgents(hook).some(
-        ([, state]: [RunnerId, HookAgentState]) =>
-          state.effectiveState.severity === "warning" ||
-          state.effectiveState.severity === "danger",
-      );
-    },
-
-    /**
-     * List supported agent surfaces whose requested hook chain is not effective.
-     * Use under each row to show the exact broken link and operator-controlled repair.
-     *
-     * @param hook - hook row to inspect; empty agent state returns no repair rows
-     * @returns ineffective supported rows; unsupported reasons and earlier-build proof use their own disclosures
-     */
-    ineffectiveHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
-      return this.hookAgents(hook).filter(
-        ([, state]: [RunnerId, HookAgentState]) =>
-          state.supported &&
-          state.effectiveState.status !== "effective" &&
-          // Proof from an earlier build has nothing to repair, so it is listed apart from the repair rows.
-          state.effectiveState.status !== "provider-capture-earlier-build",
-      );
-    },
-
-    /**
-     * List agent surfaces whose delivery was proven by live capture before the hook files last changed.
-     * Use under each row to say where and when that proof was recorded.
-     *
-     * @param hook - hook row to inspect; empty agent state returns no rows
-     * @returns earlier-build rows, each carrying the hosts, agent version and capture date in its summary
-     */
-    earlierBuildHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
-      return this.hookAgents(hook).filter(
-        ([, state]: [RunnerId, HookAgentState]) =>
-          state.effectiveState.status === "provider-capture-earlier-build",
-      );
+      return hook.projectAgentIds.some((id) => Boolean(hook.agents[id]?.drift));
     },
   };
 }
 
+/** Project agents with the same status share a line on the hook card. */
+interface HookCoverageGroup {
+  label: string;
+  severity: HookEffectiveSeverity;
+  agents: string[];
+}
+
 /**
- * Build the Hooks view's roll-up counters and the agent lists behind each hook row's disclosure.
- *
- * Summaries count the effective-state evidence already loaded for each agent before the user opens individual hook rows.
- *
- * @returns dashboard fragment merged into the app alongside the hook actions
+ * Choose the status shown beside each project agent on the hook card.
+ * A configured agent can still have delivery evidence from an earlier build. The details show that history separately.
  */
+function dashboardHookCoverage(
+  hook: HookState,
+  state: HookAgentState | undefined,
+): Pick<HookCoverageGroup, "label" | "severity"> {
+  if (!state) return { label: "Refresh to check status", severity: "warning" };
+  if (state.drift === "desired-off-actual-on") {
+    return { label: "Still registered", severity: "warning" };
+  }
+  const { status, severity } = state.effectiveState;
+  // Report a known delivery failure even when the registry also excludes that agent.
+  const alerts: Partial<Record<HookEffectiveStatus, string>> = {
+    "result-undelivered": "Feedback unavailable",
+    "runtime-untrusted": "Inspect untrusted files",
+    "provider-capture-untrusted": "Untrusted provider capture",
+    "not-observed": "Verification needed",
+    "scenario-unverified": "Verification needed",
+  };
+  const alert = alerts[status];
+  if (alert) return { label: alert, severity };
+  if (
+    !state.supported ||
+    status === "provider-live-unsupported" ||
+    status === "provider-documented-unsupported"
+  ) {
+    return { label: "Unsupported", severity: "neutral" };
+  }
+  if (!hook.enabled) return { label: "Available", severity: "neutral" };
+  if (status === "not-registered") {
+    return {
+      label: state.repairCommand ? "Not registered" : state.repairSummary,
+      severity,
+    };
+  }
+  if (status === "installation-stale") {
+    return {
+      label: state.repairCommand
+        ? "Sync required"
+        : "Review files before syncing",
+      severity,
+    };
+  }
+  return { label: "Configured", severity: "neutral" };
+}
+
+/** Group agents that share a local state, keeping detailed delivery evidence in the disclosure. */
 function dashboardHookSummaryFragment(): DashboardAppFragment {
   return {
-    /**
-     * List unsupported agent surfaces that explain why a hook is unavailable.
-     * Use so the hook row can disclose unsupported runners instead of looking broken.
-     *
-     * @param hook - hook row to inspect; empty agent map returns unavailable rows from supported agents
-     * @returns unsupported rows with reasons; empty array means no disclosure is needed
-     */
-    unsupportedHookAgents(hook: HookState): Array<[RunnerId, HookAgentState]> {
-      return this.hookAgents(hook).filter(
-        ([, state]: [RunnerId, HookAgentState]) =>
-          !state.supported && Boolean(state.reason),
-      );
+    /** Group by the label on the card so a shared problem is shown once. */
+    hookCoverage(hook: HookState): HookCoverageGroup[] {
+      const groups = new Map<string, HookCoverageGroup>();
+      for (const id of hook.projectAgentIds) {
+        const coverage = dashboardHookCoverage(hook, hook.agents[id]);
+        const group = groups.get(coverage.label) ?? { ...coverage, agents: [] };
+        group.agents.push(this.agentName(id));
+        groups.set(coverage.label, group);
+      }
+      return [...groups.values()];
     },
 
-    /**
-     * Count hooks whose desired dashboard state is enabled.
-     * Use for the enabled filter chip and Hooks overview summary.
-     *
-     * @returns enabled count among loaded hooks; zero also covers an empty hook list
-     */
-    hooksEnabledCount(): number {
-      return this.hooksState.filter((hook: HookState) => hook.enabled).length;
+    /** Show project setup and local repairs without turning past releases into user tasks. */
+    hookDiagnostics(hook: HookState) {
+      return hook.projectAgentIds.map((id) => {
+        const state = hook.agents[id];
+        const coverage = dashboardHookCoverage(hook, state);
+        const row = { id, ...coverage, command: null, detail: "" };
+        if (!state)
+          return { ...row, detail: "Refresh hook state for this project." };
+        if (!state.supported) return { ...row, detail: state.reason };
+        if (
+          id === "antigravity" &&
+          hook.enabled &&
+          coverage.label === "Configured"
+        ) {
+          if (hook.id === "gruff-code-quality")
+            return {
+              ...row,
+              detail:
+                "Gruff checks edited files before the next model call in this conversation.",
+            };
+          if (hook.id === "post-turn-safety")
+            return {
+              ...row,
+              detail:
+                "Antigravity can resume once to address findings. It scans again before stopping.",
+            };
+        }
+        if (state.drift === "desired-off-actual-on") {
+          return { ...row, detail: "Re-sync to apply the disabled setting." };
+        }
+        if (coverage.severity === "neutral") return row;
+        return {
+          ...row,
+          detail: [state.reason, state.repairSummary]
+            .filter((text) => text && text !== row.label)
+            .join(" "),
+          command: state.repairCommand,
+        };
+      });
     },
 
-    /**
-     * Count hooks with at least one agent surface in drift.
-     * Use for the drift filter chip and overview warning.
-     *
-     * @returns loaded hooks with reported drift; zero does not prove unavailable agent state is current
-     */
-    hooksDriftCount(): number {
-      return this.hooksState.filter((hook: HookState) =>
-        this.hookHasDrift(hook),
-      ).length;
-    },
-
-    /**
-     * Count effective hook surfaces across all hooks and agents.
-     * Use for the Hooks overview so users see proven coverage rather than file presence.
-     *
-     * @returns effective surface count; zero means no visible agent has the full evidence chain
-     */
-    hooksEffectiveSurfaceCount(): number {
-      return this.hooksState.reduce(
-        (total: number, hook: HookState) =>
-          total + Number(this.hookEffectiveSurfaceCount(hook)),
-        0,
-      );
-    },
-
-    /**
-     * Count agent surfaces resting on earlier-build proof across all hooks.
-     * Use for the Hooks overview so a low effective count is read beside the surfaces that were proven before the last hook change.
-     *
-     * @returns earlier-build surface count; zero when every proven surface is current or nothing was proven
-     */
-    hooksEarlierBuildSurfaceCount(): number {
-      return this.hooksState.reduce(
-        (total: number, hook: HookState) =>
-          total + Number(this.earlierBuildHookAgents(hook).length),
-        0,
-      );
-    },
-
-    /**
-     * Count enabled hooks with at least one warning or danger agent surface.
-     * Use for the Hooks summary and Ineffective filter badge.
-     *
-     * @returns enabled hooks with warning or danger surfaces; zero also covers no loaded or enabled hooks
-     */
-    hooksIneffectiveCount(): number {
-      return this.hooksState.filter((hook: HookState) =>
-        this.hookHasIneffectiveCoverage(hook),
-      ).length;
+    /** Preserve registry labels and delivery history for maintainers checking a release. */
+    hookDeliveryEvidence(hook: HookState) {
+      if (!hook.enabled) return [];
+      return hook.projectAgentIds.flatMap((id) => {
+        const state = hook.agents[id];
+        if (!state) return [];
+        const { status, severity } = state.effectiveState;
+        return [
+          {
+            id,
+            label: state.effectiveStateLabel || status,
+            severity,
+            detail: state.supported ? state.repairSummary : state.reason,
+          },
+        ];
+      });
     },
   };
 }
@@ -1055,15 +1001,15 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
  *
  * A user reaches these by clicking a filter chip, expanding a section, or toggling or resyncing one hook.
  *
- * @returns dashboard fragment merged into the app alongside the hook summary counters
+ * @returns dashboard fragment merged into the app alongside the hook summaries
  */
 function dashboardHookFilterActionsFragment(): DashboardAppFragment {
   return {
     /**
-     * Test one hook against a selected filter chip.
-     * Use before search so the Hooks list reflects enabled/disabled/drift tabs.
+     * Apply the selected filter before searching the hook list.
+     * Needs attention uses the warning and danger statuses on the card. Drift checks registration differences.
      *
-     * @param hook - loaded hook row; enabled state, effective coverage, and drift determine its filter membership
+     * @param hook - hook row with the user's enabled choice and per-agent status
      *
      * @param filter - selected filter chip; unknown values show the hook
      * @returns whether the hook should stay visible for that filter
@@ -1073,9 +1019,11 @@ function dashboardHookFilterActionsFragment(): DashboardAppFragment {
       if (filter === "enabled") return hook.enabled;
       // Disabled filter shows hooks the user has turned off.
       if (filter === "disabled") return !hook.enabled;
-      // Ineffective filter shows requested hooks with a broken evidence or runtime link.
-      if (filter === "ineffective") {
-        return this.hookHasIneffectiveCoverage(hook);
+      if (filter === "attention") {
+        return this.hookCoverage(hook).some(
+          (group: HookCoverageGroup) =>
+            group.severity === "warning" || group.severity === "danger",
+        );
       }
       // Drift filter shows hooks whose installed state needs repair.
       if (filter === "drift") return this.hookHasDrift(hook);
@@ -1136,41 +1084,6 @@ function dashboardHookFilterActionsFragment(): DashboardAppFragment {
      */
     hookSectionCount(section: HookSection): number {
       return this.hooksForSection(section).length;
-    },
-
-    /**
-     * Format one agent hook state for the hook table.
-     * Use so users see the registry-owned effective link instead of raw file presence.
-     *
-     * @param state - hook state for one agent; empty labels fall back to the machine status
-     * @returns exact state label shared with CLI audit and hook-list JSON
-     */
-    hookAgentStatusLabel(state: HookAgentState): string {
-      // An empty display label falls back to the exact status so the user's coverage gap stays visible.
-      return state.effectiveStateLabel || state.effectiveState.status;
-    },
-
-    /**
-     * Choose the CSS status class for one effective hook state.
-     * Use so only complete evidence renders green while warnings and danger stay visible.
-     *
-     * @param state - hook state for one agent; disabled states render muted
-     * @returns CSS class for the hook status pill; earlier-build proof has its own class so it reads as neither disabled nor a warning
-     */
-    hookAgentStatusClass(state: HookAgentState): string {
-      // Complete provider, install, trust, delivery, and scenario evidence is green.
-      if (state.effectiveState.severity === "success") {
-        return "gf-hook-status-ok";
-      }
-      // Delivery proven on an earlier build shares the neutral severity with disabled, so it is told apart by status.
-      if (state.effectiveState.status === "provider-capture-earlier-build") {
-        return "gf-hook-status-earlier";
-      }
-      // Disabled coverage is a neutral user choice.
-      if (state.effectiveState.severity === "neutral") {
-        return "gf-hook-status-muted";
-      }
-      return "gf-hook-status-warn";
     },
 
     /**

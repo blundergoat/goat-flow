@@ -32,7 +32,13 @@ import { entryReferencesSpec } from "../server/agent-hook-command.js";
 import { readAllHookStates, type HookState } from "../server/hook-registrar.js";
 import { listHookSpecs, type HookSpec } from "../server/hooks-registry.js";
 import type { AgentId, AgentProfile } from "../types.js";
-import { compareVersions, isReleaseVersion } from "../version-compare.js";
+import {
+  compareVersions,
+  INTERMEDIATE_UPGRADE_VERSION,
+  isReleaseVersion,
+  MIN_DIRECT_UPGRADE_VERSION,
+  needsIntermediateUpgrade,
+} from "../version-compare.js";
 import {
   copyInstallerFile,
   installerDestination,
@@ -120,8 +126,8 @@ export function installerVersionBlocker(project: string): string | null {
   ) {
     return `Config version ${version} cannot be safely refreshed. Review the saved version in .goat-flow/config.yaml and put it on a single top-level line before installing.`;
   }
-  if (compareVersions(version, "1.16.0") < 0) {
-    return `Project version ${version} needs an intermediate upgrade. Install goat-flow 1.18.0 first, then retry this release; one-step upgrades start at 1.16.0.`;
+  if (needsIntermediateUpgrade(version)) {
+    return `Project version ${version} needs an intermediate upgrade. Install goat-flow ${INTERMEDIATE_UPGRADE_VERSION} first, then retry this release; one-step upgrades start at ${MIN_DIRECT_UPGRADE_VERSION}.`;
   }
   return null;
 }

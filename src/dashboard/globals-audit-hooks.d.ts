@@ -205,7 +205,9 @@ type HookRegistrationIssue =
   | "timeout-mismatch";
 type HookInstallationIssue =
   | "managed-files-missing"
-  | "installed-version-mismatch"
+  | "installed-version-behind"
+  | "installed-content-diverged"
+  | "installed-version-unclassified"
   | "managed-path-untrusted";
 
 /** Per-agent desired-to-effective hook chain delivered to the browser. */
@@ -237,6 +239,7 @@ interface HookState extends Record<"togglable" | "enabled", boolean> {
   description: string;
   defaultEnabled: boolean;
   requiresConfirmDialog: boolean;
+  projectAgentIds: RunnerId[];
   agents: Partial<Record<RunnerId, HookAgentState>>;
 }
 

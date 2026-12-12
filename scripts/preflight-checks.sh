@@ -1921,7 +1921,7 @@ removed_patterns=(
 adr_clean=true
 # Check retired patterns so removed contracts do not remain in shipped guidance or code.
 for pattern in "${removed_patterns[@]}"; do
-    hits=$(grep -rn "$pattern" setup/ workflow/ src/ test/ docs/ ai/ .github/ --include='*.md' --include='*.ts' --include='*.yml' 2>/dev/null \
+    hits=$(grep -rn -e "$pattern" workflow/ src/ test/ docs/ .github/ --include='*.md' --include='*.ts' --include='*.yml' 2>/dev/null \
         | grep -v 'CHANGELOG\|TODO_\|ADR-\|design-rationale\|footguns.*RESOLVED\|decisions/\|preflight-checks' || true)
     # A surviving retired pattern gives the maintainer concrete locations to repair.
     if [[ -n "$hits" ]]; then
@@ -2228,21 +2228,40 @@ fi
 # B.8f: Server rows and top-level TypeScript files must cover each other.
 check_server_code_map
 
-# Check template-refs.ts doesn't reference missing workflow docs
-if [[ -f src/cli/prompt/template-refs.ts ]]; then
-    stale_refs=0
-    # Inspect template paths used by setup guidance before reporting their references intact.
-    while IFS= read -r template_path; do
-        # A missing template path would break the setup workflow that consumes it.
-        if [[ ! -f "$template_path" ]]; then
-            fail "template-refs.ts references missing: $template_path"
-            stale_refs=1
-        fi
-    done < <(grep -v '^\s*//' src/cli/prompt/template-refs.ts | grep -oE "workflow/[^'\"]*\.md" | sort -u)
-    # Report intact template references only when every inspected path exists.
-    if [[ "$stale_refs" -eq 0 ]]; then
-        pass "template-refs.ts: all referenced workflow docs exist"
-    fi
+# Check the full setup prompt independently of upgrade instructions that mention some of the same files.
+if setup_doc_check=$(node --input-type=module 2>&1 <<'NODE'
+import { readFileSync, statSync } from "node:fs";
+
+const source = readFileSync("src/cli/prompt/compose-setup.ts", "utf8");
+const agents = Object.keys(JSON.parse(readFileSync("workflow/manifest.json", "utf8")).agents);
+const guideBlock = source.match(/^const SETUP_FILES\b[^{]*\{([^}]*)\}/mu)?.[1] ?? "";
+const guides = new Map(
+  [...guideBlock.matchAll(/^\s*(\w+):\s*["'](workflow\/setup\/agents\/[\w.-]+\.md)["']/gmu)]
+    .map(([, agent, path]) => [agent, path]),
+);
+const renderer = source.match(/^function renderFullSetup\b[\s\S]*?^\}/mu)?.[0] ?? "";
+const steps = [...renderer.matchAll(/\b(\d{2})-[\w-]+\.md\b/gu)];
+const problems = [];
+if (!agents.length || agents.length !== guides.size || agents.some(agent => !guides.has(agent))) {
+  problems.push("SETUP_FILES must name a guide for every agent in workflow/manifest.json");
+}
+// Step 03 is handled by the install command before the prompt sends users to the numbered guides.
+for (const number of ["01", "02", "04", "05", "06"]) {
+  if (!steps.some(match => match[1] === number)) problems.push("renderFullSetup is missing step " + number);
+}
+for (const path of [...guides.values(), ...steps.map(match => "workflow/setup/" + match[0])]) {
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) problems.push("Missing: " + path);
+}
+if (problems.length) {
+  console.log(problems.join("\n"));
+  process.exitCode = 1;
+}
+NODE
+); then
+    pass "compose-setup.ts agent guides and numbered setup steps exist"
+else
+    fail "compose-setup.ts has missing or unreadable setup references"
+    printf '%s\n' "$setup_doc_check" | details_pipe
 fi
 
 # B.8d: Dashboard concern key sync

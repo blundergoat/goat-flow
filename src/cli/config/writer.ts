@@ -12,6 +12,7 @@ import {
   parsePolicyChoices,
   readPolicyChoices,
 } from "../../../workflow/hooks/hook-policy-state.cjs";
+import { getPackageVersion } from "../paths.js";
 import { writeFileAtomic } from "../server/safe-exec.js";
 import { readHookBinaries, readHookScanRootList } from "./reader.js";
 
@@ -55,18 +56,15 @@ function configPath(projectPath: string): string {
   return join(projectPath, ".goat-flow", "config.yaml");
 }
 
+/** A first hook write must leave the project eligible for installation by this release. */
+function initialHookConfig(): string {
+  return `# .goat-flow/config.yaml - project configuration\nversion: "${getPackageVersion()}"\n`;
+}
+
 /** Read existing config text or synthesize the minimal config needed before the first toggle write. */
 function readConfigText(projectPath: string): string {
   const path = configPath(projectPath);
-  // A first toggle needs a config file before its choice can be saved.
-  if (!existsSync(path)) {
-    return [
-      "# .goat-flow/config.yaml - project configuration",
-      'version: "1.8.0"',
-      "",
-    ].join("\n");
-  }
-  return readFileSync(path, "utf-8");
+  return existsSync(path) ? readFileSync(path, "utf-8") : initialHookConfig();
 }
 
 /** Map legacy hook ids to canonical ids so old config entries keep their state. */
@@ -635,9 +633,7 @@ export function prepareHookConfig(
   removedHookIds: readonly string[] = [],
 ): string {
   // Sync on a project without config prepares its first document; an existing empty document keeps its own identity.
-  const original =
-    text ??
-    '# .goat-flow/config.yaml - project configuration\nversion: "1.8.0"\n';
+  const original = text ?? initialHookConfig();
   parsePolicyChoices(original);
   // An empty YAML document has no saved sections and can receive the user's first hook choices.
   const parsed = load(original) ?? {};

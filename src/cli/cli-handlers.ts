@@ -162,18 +162,19 @@ function findMenuAction(input: string): MenuAction | null {
   );
 }
 
+/** The menu only asks questions. The caller owns the terminal and closes it. */
+type MenuReader = Pick<ReturnType<typeof createInterface>, "question">;
+
 /** Ask for a project path, defaulting to the current working directory. */
 async function promptProjectPath(
-  readlineInterface: ReturnType<typeof createInterface>,
+  readlineInterface: MenuReader,
 ): Promise<string> {
   const answer = await readlineInterface.question("Project path [.] ");
   return resolve(answer.trim() || ".");
 }
 
 /** Ask for one supported agent id. */
-async function promptAgent(
-  readlineInterface: ReturnType<typeof createInterface>,
-): Promise<AgentId> {
+async function promptAgent(readlineInterface: MenuReader): Promise<AgentId> {
   const agents = validAgents();
   for (;;) {
     const answer = await readlineInterface.question(
@@ -185,12 +186,10 @@ async function promptAgent(
   }
 }
 
-/** Ask whether install should overwrite settings/config. */
-async function promptForce(
-  readlineInterface: ReturnType<typeof createInterface>,
-): Promise<boolean> {
+/** Ask for the same managed replacement authority as --force-managed. */
+async function promptForce(readlineInterface: MenuReader): Promise<boolean> {
   const answer = await readlineInterface.question(
-    "Overwrite existing settings/config? [y/N] ",
+    "Replace all conflicting managed files and discard their local edits? [y/N] ",
   );
   return /^y(?:es)?$/iu.test(answer.trim());
 }
@@ -206,9 +205,9 @@ async function promptForce(
  * @returns the options to dispatch, with command, project path, agent, and force filled in
  * @throws {CLIError} when the chosen menu entry is not a known action
  */
-async function promptMenuCommand(
+export async function promptMenuCommand(
   options: ParsedCLI,
-  readlineInterface: ReturnType<typeof createInterface>,
+  readlineInterface: MenuReader,
 ): Promise<ParsedCLI> {
   console.log(renderMenuText());
   const menuChoice = await readlineInterface.question("\nChoice [1] ");

@@ -14,6 +14,7 @@ const yaml = createRequire(import.meta.url)("../vendor/js-yaml.cjs");
 const pathKeys = [
     "file_path",
     "filePath",
+    "Path",
     "path",
     "AbsolutePath",
     "absolutePath",
@@ -108,6 +109,8 @@ export function isEdit(request) {
         "write",
         "multiedit",
         "apply_patch",
+        "write_file",
+        "edit_file",
         "write_to_file",
         "replace_file_content",
         "multi_replace_file_content",

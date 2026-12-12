@@ -12,6 +12,8 @@ npx @blundergoat/goat-flow@latest
 
 The menu can start the dashboard, copy/update goat-flow system files, generate a setup prompt, audit the current project, or show project status.
 
+For option 2, Return or No leaves conflicting files untouched and blocks installation until the conflicts are resolved. Yes grants the same authority as `--force-managed`. It can discard local edits in every eligible managed conflict. It grants no permission to replace user-owned files.
+
 ### `goat-flow audit [path] [flags]`
 
 Validate setup correctness. The base audit runs two deterministic scopes (all pass/fail): GOAT Flow Setup and Agent Setup. Pass `--harness` to add the AI Harness Completeness scope (20 checks across 5 concerns - verifies structural installation of each concern). Harness results contribute to the overall audit status. Audit JSON/text also includes an advisory per-agent enforcement matrix; it explains hard, limited, soft, missing, and unknown enforcement evidence without changing pass/fail status.
@@ -21,7 +23,7 @@ Validate setup correctness. The base audit runs two deterministic scopes (all pa
 | `--agent <id>` | Filter to one manifest-backed agent id. Run `npx @blundergoat/goat-flow@latest manifest` to inspect the current registry. |
 | `--harness` | Add AI Harness Completeness scope (20 checks, classified by concern and impact) |
 | `--check-drift` | Add managed-artifact and peer-instruction drift detection |
-| `--check-content` | Add selected Markdown, instruction-rule, retired-command, framework-claim and release-snapshot checks |
+| `--check-content` | Check selected Markdown, instruction rules, retired commands and framework claims. Check release counts only in the goat-flow checkout. |
 | `--trusted-target` | Execute the selected checkout's configured deny-hook handler and managed script for runtime proof. Omit this flag for static inspection. |
 | `--format <type>` | Output: json, text, markdown, sarif (default: auto) |
 | `--verbose` | Show per-check details |
@@ -45,12 +47,13 @@ Audit, setup-prompt generation, and quality-prompt generation inspect target hoo
 
 When drift checking is active, the audit compares managed workflow artifacts with their installed copies and checks manifest-declared shared phrases across every distinct sibling instruction file present in the target. The sibling comparison still runs with `--agent <id>` because parity is a relationship between instruction files, not a property of one selected agent. A mismatch names the affected file, section, and phrase without choosing a canonical winner or proposing a rewrite. Multi-agent targets enable drift checking automatically; single-agent targets require `--check-drift`.
 
-`--check-content` describes three scanners in text, Markdown and JSON:
+`--check-content` lists the scanners it ran in text, Markdown and JSON. Two apply to every target that receives a content scan.
 
 - Prose, readiness and semantic anchors in selected Markdown, including installed guidance and learning-loop records; local working artifacts are excluded.
   At a Git work-tree root, the extra Markdown sweep uses tracked and non-ignored untracked files outside nested checkouts, and reports a fallback to the folder walk if Git is unavailable.
 - Supported framework claims in current guidance against live goat-flow registries and source, including counts, paths and removed-command examples.
-- Release count claims in `CHANGELOG.md` and the optional .goat-flow/scratchpad/release.md draft against available matching manifest snapshots.
+
+A third scanner runs only when the selected project’s `package.json` names `@blundergoat/goat-flow`. It compares release counts in `CHANGELOG.md` and the optional .goat-flow/scratchpad/release.md draft with matching manifest snapshots. Missing, unreadable or malformed package metadata skips this comparison.
 
 A pass does not verify arbitrary project or domain facts. Missing documents, unsupported claims and unavailable snapshots can leave claims unchecked. Warnings fail the content section; information remains advisory. JSON exposes `content.coverage.scanners` and `content.coverage.limitation`; `content` remains null when disabled or skipped for a newer target version. The existing `filesScanned` count sums scanner counts, so one document can contribute more than once.
 
@@ -728,16 +731,22 @@ Each timing transition saves a budget comparison inside the milestone's `## Timi
 
 If the agent discovers that work began before the clock, it can record `Actual: unavailable: <what the clock missed>` immediately, or a `retrospective:` figure in minutes once the receipt holds attributable work. Finalizing or reopening the clock preserves either line as written. Refresh a preserved figure from the receipt's allocated minutes before handoff. The closed spans still show how much time was recorded toward the budget.
 
-To receive timing reminders, enable the hook in the checkout and bind the milestone to the native session ID for Codex or Claude. From the checkout, run:
+#### Milestone clock reminders
+
+Enable the hook in the checkout, then select the milestone using the native session ID for Codex or Claude. For Antigravity, use the conversation ID from the resume command shown when you exit AGY. Resume that conversation to receive the reminder.
 
 ```bash
 goat-flow hooks enable milestone-timing
-goat-flow plans time select <milestone-file> --agent <codex|claude> --session-id <id>
+goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>
 ```
 
-Review project hooks when the host prompts. The first eligible work tool receives a reminder if the selected milestone has a missing or paused clock. The ordinary `plans check` report also flags a missing or paused clock on active work when its checks find no errors. On an authorized start or resume, the agent starts the clock before reading source or investigating the task and pauses it before yielding for approval.
+Enabling the hook alone selects no milestone. Review project hooks when the host prompts. A missing or paused clock prompts Claude and Codex before the first eligible tool. Antigravity checks before the next model call, even if that call uses no tools. Each selected session gets one reminder per missing or paused episode. The ordinary `plans check` report also flags a missing or paused clock on active work when its checks find no errors. On an authorized start or resume, the agent starts the clock before reading source or investigating the task and pauses it before yielding for approval.
 
-Use `goat-flow plans time release --agent <codex|claude> --session-id <id>` to release one selection. Use `goat-flow hooks disable milestone-timing` to remove the managed reminder registrations and saved selections for the checkout.
+`goat-flow hooks verify . --agent codex --scenario timing-hook --trusted-target` checks that an unselected session stays silent. Run it only in a checkout you trust. To check a reminder, select an active milestone with a missing or paused clock and use an eligible tool in that same session. The reminder leaves the clock unchanged.
+
+Use `goat-flow plans time release --agent <codex|claude|antigravity> --session-id <id>` to release one selection. Use `goat-flow hooks disable milestone-timing` to remove the managed reminder registrations and saved selections for the checkout.
+
+#### Start and stop the clock
 
 `plans time start` requires exactly one rendered `Status:` field set to `in-progress` or `testing-gate`; fenced and commented examples do not count. Status, stop, finalize, and discard recovery remain available after lifecycle drift. Stop or finalize the clock before changing status to `human-verification-pending`, `blocked`, `abandoned`, `deferred`, `superseded`, or `complete`; strict validation rejects active human-wait and terminal snapshots so those waits cannot inflate measured Actual time.
 
@@ -793,7 +802,7 @@ Use `--dry-run` to inspect managed template drift without composing a prompt or 
 
 Copy or update goat-flow system files without an agent: skills, shared skill references, hook scripts, agent settings templates, `.goat-flow/` README/gitignore anchors, and `.goat-flow/config.yaml` when it is missing. Manifest ownership controls every write: system-owned files refresh from canonical sources, user-owned files seed once, generated files name their regeneration command, deprecated files produce cleanup guidance, and external files are never overwritten. Existing user-owned content is preserved; a source-backed replaceable file needs `--force-user-owned` plus a matching `--force-path`. Existing config choices and comments are preserved, but legacy `agents:` allowlists are removed so the dashboard and aggregate CLI audit do not hide supported agent installs. The installer also appends `node_modules/` to the project root `.gitignore` when missing. Supported older installations receive the executing CLI's config version. One-step upgrades start at 1.16.0; older projects must install 1.18.0 first, then retry 1.21.0.
 
-An existing config must record a complete numeric `X.Y.Z` release on a single top-level `version:` line; quoted keys, quoted values, anchors and inline comments are supported. Block scalars, aliases and flow mappings need owner review before installation because the line-based migration cannot preserve them safely. If the project is newer, upgrade the CLI before installing. If the saved version is missing, malformed, a prerelease or otherwise cannot be safely compared, review that value first. Public install and `setup --apply` refuse these targets before writing config, managed files, registrations or receipts. Force and `--update-config-version` cannot override the refusal. A fresh target without a config remains installable.
+An existing config must record a complete numeric `X.Y.Z` release on a single top-level `version:` line; quoted keys, quoted values, anchors and inline comments are supported. Block scalars, aliases and flow mappings need owner review before installation because the line-based migration cannot preserve them safely. If the project is newer, upgrade the CLI before installing. If the saved version is missing, malformed, a prerelease or otherwise cannot be safely compared, review that value first. Public install and `setup --apply` refuse these targets before writing config, managed files, registrations or receipts. Force and `--update-config-version` cannot override the refusal. A fresh target without a config remains installable. Retired skill names without a config identify a pre-1.0 layout that requires the intermediate upgrade.
 
 Agent settings receive narrow in-place migrations. In both `.claude/settings.json` and `.claude/settings.local.json`, install preserves allow and ask arrays verbatim. It removes `MultiEdit` denies and normalizes deny tool names (`Write` and `NotebookEdit` to `Edit`, `Glob` to `Read`) before applying the remaining migrations: retiring old shell and folder-name rules, expanding broad environment denies, and pairing existing credential-store denies at home and in the project. These changes settle in one install; repeat installation preserves the resulting bytes. Inert allow/ask rules remain visible to audit for deliberate review rather than being activated automatically.
 
@@ -960,7 +969,7 @@ npx @blundergoat/goat-flow@latest dashboard --dev         # Live reload mode
 
 ### `goat-flow hooks <list|enable|disable|sync|verify> [hook-id] [path]`
 
-Manage the project's registered hooks (`deny-dangerous`, `deny-git-mutations`, `gruff-code-quality`, `post-turn-safety` and the opt-in `milestone-timing`) in `.goat-flow/config.yaml`, then reconcile the per-agent hook config files so every agent stays in sync.
+The project saves each hook's enabled setting in `.goat-flow/config.yaml`. Enabling, disabling or syncing reconciles registrations for supported agents set up in that project. In `hooks list --json`, each hook's `projectAgentIds` lists the agents detected from project files. The `agents` object includes diagnostic records for every known agent.
 
 ```bash
 npx @blundergoat/goat-flow@latest hooks list                        # Show desired and per-agent effective state
@@ -974,11 +983,15 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The registry reports `provider-capture-earlier-build`, shown as "verified on an earlier build", for nine entries: the Claude Code policy, PostToolUse and Stop hooks, the Copilot CLI policy and PostToolUse hooks, and the Antigravity policy hooks. Live captures on both Windows and WSL recorded each result reaching the agent before goat-flow's hook files last changed. The state lists each host, agent version and capture date, asks for no action in your project, and is counted apart from ineffective surfaces in `audit`. All Codex CLI entries report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. Reporting any of these hooks as effective still needs fresh captures of the current runtime. Earlier observations are recorded in the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+The registry reports `provider-capture-earlier-build`, shown as "verified on an earlier build", for nine entries: the Claude Code policy, PostToolUse and Stop hooks, the Copilot CLI policy and PostToolUse hooks, and the Antigravity policy hooks. Live captures on both Windows and WSL recorded each result reaching the agent before goat-flow's hook files last changed. The state lists each host, agent version and capture date, asks for no action in your project, and is counted apart from ineffective surfaces in `audit`. The two Codex policy hooks, Gruff and post-turn safety report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. Reporting any of these hooks as effective still needs fresh captures of the current runtime. Earlier observations are recorded in the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+
+Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL. A local installation still needs its own verification. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
 
 The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 
-Goat Flow registers Codex project hooks for the `PreToolUse` deny policy, opt-in `PostToolUse` Gruff analysis on `apply_patch`, and default `Stop` safety. The Windows registration adds Codex's documented `commandWindows` override, which invalidated the earlier Codex CLI 0.147.0 `PostToolUse` and `Stop` delivery capture.
+Codex supports the optional `milestone-timing` reminder on `PreToolUse`. Its registry entry has no provider evidence, so an enabled, current installation can report `provider-undocumented`. A [recorded WSL2 session](../workflow/hooks/README.md#agent-event-name-mapping) received a reminder after explicit milestone selection.
+
+Goat Flow also registers Codex project hooks for the `PreToolUse` deny policy, opt-in `PostToolUse` Gruff analysis on `apply_patch`, and default `Stop` safety. The Windows registration adds Codex's documented `commandWindows` override, which invalidated the earlier Codex CLI 0.147.0 `PostToolUse` and `Stop` delivery capture.
 
 On 2026-09-21, interactive Linux Codex CLI 0.155.1 delivered registered PreToolUse denials from both deny hooks after native project and handler review. Both probes were blocked, harmless controls succeeded, and the model received the reasons. This superseded the 0.149.0 evidence and set both gates to `scenario-unverified` at the time. The current registry reports `provider-capture-stale` while delivery on the current runtime is pending. This historical capture covers PreToolUse.
 
@@ -997,6 +1010,8 @@ Live delivery through the current native hooks remains unverified on Linux and m
 The dashboard Hooks page provides **Sync official hooks** for the same operation. Missing files and copies identical to the bundle can be installed or adopted safely without previous install history. A pristine file from a recorded earlier install can advance to the current bundle. Differing local files with missing history or proven local edits require a separate replacement review: save wanted edits, inspect the listed files and affected hooks, then explicitly confirm. Cancel sends no replacement request. A changed file, choice, project, or incoming bundle invalidates the review. CLI sync refuses those replacements and directs you to the Hooks page.
 
 GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
+
+On a new project, the first sync or toggle that creates `.goat-flow/config.yaml` records the running CLI version. This leaves installation incomplete. Run `install` to finish setup. Sync and toggles preserve existing versions. If retired skills identify a pre-1.0 layout without a config, both actions stop before writing and direct you to install 1.18.0 first.
 
 Sync and toggles check the complete destination set before applying changes and share cooperative write claims with public install. Newer installed hooks, unsafe destinations, invalid configuration or history, and another active writer remain refusals even with replacement approval. Disabled-only existing files stay intact; repairing a shared dependency can change the installation and proof state of another enabled hook, so the page refreshes every affected row.
 
@@ -1047,7 +1062,13 @@ hooks:
       ts: gruff-ts/bin/gruff-ts
 ```
 
-Upgrade with `install --dry-run` first. `install` and `hooks sync` keep a saved `enabled: false` and saved `binaries` entries, and `hooks enable` keeps the `binaries` entries. The agent-facing detail, including what each hook result means, is in the installed playbook `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` under "Edit Hook Feedback".
+Before upgrading Goat Flow, run `install --dry-run`. `install` and `hooks sync` keep a saved `enabled: false` and saved `binaries` entries, and `hooks enable` keeps the `binaries` entries. The agent-facing detail, including what each hook result means, is in the installed playbook `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` under "Edit Hook Feedback".
+
+#### Upgrading Gruff analyzers
+
+After upgrading a Gruff analyzer, we recommend running its `init --force` command in a **fresh temporary directory** to see the new defaults. Running it in your project can overwrite your config. For TypeScript, run `gruff-ts init --force`. For Go, PHP, Python or Rust, use `gruff-go`, `gruff-php`, `gruff-py` or `gruff-rs` with the same arguments.
+
+Compare the generated `.gruff-<lang>.yaml` with your project config. Merge required schema changes, remove retired rules and keep your supported rule settings, allowlists and ignored paths. Then rerun `analyse` from the project root.
 
 #### Recovering an older policy installation
 

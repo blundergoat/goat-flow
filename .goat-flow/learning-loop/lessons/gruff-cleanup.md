@@ -1,6 +1,6 @@
 ---
 category: gruff-cleanup
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Using the Gruff analyzer - reading its findings before acting on them, capturing clean JSON, working around masker blind spots, and not converting a fix request into threshold tuning. What breaks downstream when code is split or renamed is [refactor-fallout.md](refactor-fallout.md); proving comment fixes satisfy the analyzer is [verification-gruff.md](verification-gruff.md).
@@ -183,7 +183,7 @@ Evidence anchor: `src/hooks/policy-input.mts` (search: `16384`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 17 | **Latest occurrence:** 2026-12-06
+**Incident count:** 18 | **Latest occurrence:** 2026-12-12
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -229,6 +229,8 @@ The same batch put the controller YAML bundle in every temporary project, which 
 **Recurrence 2026-12-06:** Adding both Git failure cases to `test/unit/hook-registrar-surfaces.test.ts` took it to 1,019 substantive lines. The missing-Git case stayed there (search: `reports a failed Git check`). The interrupted-child case moved to `test/integration/setup-install-nongit-hooks.test.ts` (search: `reports an interrupted Git check`), where it also checks the installer’s repair message and the absence of a Stop registration. Gruff then reported zero findings on both suites.
 
 **Recurrence 2026-12-06 (source):** `src/cli/server/hook-registrar.ts` hit 1,042 lines; only whole-repository `gruff-ts analyse` showed it.
+
+**Recurrence 2026-12-12:** Adding the Codex connector checks took `test/integration/packaged-hook-install.test.ts` (search: `assertInstalledCodexPolicy`) to 1,005 substantive lines. I moved the shell replay beside the saved command runner in `test/integration/hook-command-spawn-matrix.helpers.ts` (search: `assertInstalledCodexShellPolicy`). Gruff then reported zero findings on the two suites and their helper.
 
 ## Lesson: Check each Gruff-driven comment against the code it describes
 

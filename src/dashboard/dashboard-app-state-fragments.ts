@@ -75,8 +75,6 @@ function dashboardCoreStateFragment(
 
     sessionsCollapsed: localStorage.getItem("gf-sessions-collapsed") === "true",
 
-    otherCollapsed: false,
-
     confirmEndSessionId: null as string | null,
 
     _workspacePoll: null as ReturnType<typeof setInterval> | null,
@@ -110,17 +108,6 @@ function dashboardCoreStateFragment(
       return this.displayNameFor(this.projectPath);
     },
 
-    // Keep the project accent tied to its path so changing the displayed title preserves its familiar color.
-    get projectColor(): string {
-      const key = this.projectPath;
-      let hash = 0;
-      // Every path character contributes to the stable accent used when returning to this project.
-      for (let i = 0; i < key.length; i++)
-        hash = key.charCodeAt(i) + ((hash << 5) - hash);
-      const hue = Math.abs(hash) % 360;
-      return `hsl(${hue}, 60%, 50%)`;
-    },
-
     showBrowser: false,
 
     browserCurrent: "",
@@ -132,11 +119,6 @@ function dashboardCoreStateFragment(
     lastAuditTime: null as Date | null,
 
     auditCached: false,
-
-    // --- Audit detail state ---
-    selectedFixes: [] as string[],
-
-    fixCopyLabel: "Copy fixes",
 
     // --- Terminal state ---
     terminalAvailable: false,
@@ -368,13 +350,6 @@ function dashboardWorkspaceCollectionsStateFragment(): DashboardAppFragment {
         });
     },
 
-    // Active sessions for the current project; valid targets for `Send to active`.
-    get sendTargetsInCurrentProject(): ServerSessionInfo[] {
-      return this.serverSessions.filter(
-        (s) => s.projectPath === this.projectPath && s.status === "active",
-      );
-    },
-
     // Whether a backend session is currently bound to a local xterm instance.
     isSessionBoundLocally(id: string): boolean {
       return this.sessions.some(
@@ -525,27 +500,7 @@ function dashboardQualitySetupStateFragment(
       );
     },
 
-    // Return the audit-based status shown on each Setup page agent card.
-    setupAgentStatus(agentId: RunnerId): { label: string; color: string } {
-      // No audit report means the Setup card has no result to classify.
-      if (!this.report) return { label: "Not audited", color: "#52525b" };
-      const score = this.report.agentScores.find(
-        (score: AgentScore) => score.id === agentId,
-      );
-      // An audit without this runner cannot establish whether its setup is passing.
-      if (!score) return { label: "Not audited", color: "#52525b" };
-      const agentPass = score.agent.status === "pass";
-      // An omitted harness scope adds no harness failure to the runner card.
-      const harnessPass = !score.harness || score.harness.status === "pass";
-      // The card is passing only when neither the agent setup nor its available harness scope fails.
-      if (agentPass && harnessPass)
-        return { label: "Passing", color: "var(--status-pass)" };
-      // Agent setup failure takes priority over a harness failure in the card label.
-      if (!agentPass) return { label: "Setup failing", color: "#f87171" };
-      return { label: "Harness failing", color: "#fbbf24" };
-    },
-
-    // Score applicable checks for the Setup card; null means the scope has no scored checks, not a zero-percent result.
+    // Setup and Quality both exclude skipped checks. An unscored scope has no percentage.
     auditScopePercent(scope: AuditScope | null | undefined): number | null {
       // An absent scope contributes no checks to setup readiness.
       const checks = scope?.checks ?? [];
@@ -554,6 +509,14 @@ function dashboardQualitySetupStateFragment(
       if (scored.length === 0) return null;
       const passed = scored.filter((check) => check.status === "pass").length;
       return Math.round((passed / scored.length) * 100);
+    },
+
+    // Quality measures only harness completeness, independent of Setup readiness.
+    qualityHarnessScore(agentId: RunnerId): number | null {
+      const row = this.report?.agentScores.find(
+        (agent: AgentScore) => agent.id === agentId,
+      );
+      return this.auditScopePercent(row?.harness);
     },
 
     // Average available setup, runner, and harness percentages for the target card; null means no readiness score is available.
@@ -581,24 +544,27 @@ function dashboardQualitySetupStateFragment(
 
     // Convert the selected setup target's readiness score into a letter grade.
     setupTargetGrade(agentId: RunnerId): string {
-      const score = this.setupTargetScore(agentId);
-      // A missing readiness score gets a placeholder, keeping an unaudited target distinct from a failing grade.
+      return this.auditGrade(this.setupTargetScore(agentId));
+    },
+
+    // Use the same grade bands for Setup readiness and Quality harness scores.
+    auditGrade(score: number | null): string {
+      // Show a dash when no checks count toward the score. A zero score still earns an F.
       if (score === null) return "-";
-      // Scores in the highest ten-point band receive the target card's top grade.
       if (score >= 90) return "A";
-      // The next ten-point band is the card's B grade.
       if (score >= 80) return "B";
-      // A score in the seventies maps to the card's C grade.
       if (score >= 70) return "C";
-      // Scores in the sixties receive D; lower scores fall through to the card's F grade.
       if (score >= 60) return "D";
       return "F";
     },
 
     // Format the selected setup target's readiness score for the target card.
     setupTargetPercent(agentId: RunnerId): string {
-      const score = this.setupTargetScore(agentId);
-      // Preserve the unaudited label until an actual readiness percentage is available.
+      return this.auditPercentLabel(this.setupTargetScore(agentId));
+    },
+
+    // Show the unaudited label wherever the score has no applicable checks.
+    auditPercentLabel(score: number | null): string {
       return score === null ? "Not audited" : `${score}%`;
     },
 

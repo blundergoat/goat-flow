@@ -6,7 +6,9 @@ A documentation framework that provides structured AI coding agent workflows. Pr
 
 ## Policy Hook Ownership
 
-`deny-dangerous` owns destructive shell and secret-path protection. `deny-git-mutations` owns Git commit, publication, remote lock changes, destructive history/cleanup and GitHub CLI write policy; its display name is **Deny Git and GitHub writes**. LFS `push` and `pre-push` upload objects; `lock` and `unlock` change shared server locks. Those writes require manual user action; LFS upload dry runs, help and lock listings remain available. ADR-028 preserves GitHub reads and issue/PR comments. Two thin, fixed-policy entrypoints share one parser and response implementation; payloads and environment variables cannot select their policy. Commit and push remain developer-only actions under ADR-025.
+`deny-dangerous` owns destructive shell and secret-path protection. `deny-git-mutations` (**Deny Git and GitHub writes**) owns Git commit, publication, remote lock changes, destructive history/cleanup and GitHub writes. LFS `push` and `pre-push` upload objects. LFS `lock` and `unlock` change shared server locks. Those writes require manual user action. LFS upload dry runs, help and lock listings remain available. Two fixed-policy entrypoints share one parser and response implementation. Payloads and environment variables cannot select their policy. Commit and push remain developer-only actions under ADR-025.
+
+ADR-028 allows GitHub CLI reads and the two conversation commands `gh issue comment` and `gh pr comment`. For Codex `PreToolUse` events with the `mcp__codex_apps__github_` prefix, the repository guard allows only explicitly reviewed reads. The CLI comment exception does not extend to connector operations. The guard requires the host to deliver the event to a trusted handler.
 
 Both policies default on at invocation. Explicit config migration during upgrade records a missing Git-hook choice from the legacy dangerous-hook choice once; explicit choices survive. Ordinary Sync and toggles preserve saved choices and registry defaults, including a missing/default-on Git choice. Registrations are owned by exact primary entrypoints, while each registry entry declares its full shared dependency set. Installation and inspection deduplicate that set by managed path. Enabled Git registrations are established before narrowing an enabled legacy policy, and interrupted partial stores fail closed.
 
@@ -48,7 +50,8 @@ Consumer runs `npx @blundergoat/goat-flow@latest setup . --agent <id>` or reads 
   -> Chooses agent (workflow/setup/agents/claude.md, workflow/setup/agents/codex.md, workflow/setup/agents/antigravity.md, workflow/setup/agents/copilot.md)
   -> Follows numbered setup steps (01-06) via their agent config
   -> Agent reads workflow/setup/ (01-system-overview.md, 02-instruction-file.md, reference/execution-loop.md)
-  -> Agent generates project-specific files (CLAUDE.md, hooks, skills, etc.)
+  -> Agent generates project-specific files, including the selected agent's instruction file
+  -> The installer copies skill templates and their listed references verbatim from workflow/skills/ and installs the managed hooks
 
 Consumer runs `npx @blundergoat/goat-flow@latest install . --agent <id> --dry-run` or `npx @blundergoat/goat-flow@latest setup . --agent <id> --dry-run`
   -> Framework contributors substitute `node --import tsx src/cli/cli.ts` for the scoped package command; a freshly built checkout may use `npm run goat-flow:cli --`
@@ -200,7 +203,7 @@ M01 timing adds `plan.time`; route/checkpoint/promotion event families and all o
 
 ### Hook Provider and Result Contracts
 
-[ADR-073](learning-loop/decisions/ADR-073-opt-in-pre-tool-timing-advice.md) assigns milestone selection and receipt transitions to the owner. The optional Codex and Claude pre-tool hook reads one checkout-local session binding and emits context once per missing or paused episode. The host and its policy hooks own permission decisions. Disabling timing reminders removes the registrations and local selection state.
+[ADR-073](learning-loop/decisions/ADR-073-opt-in-pre-tool-timing-advice.md) assigns milestone selection and receipt transitions to the owner. The optional reminder reads one checkout-local session binding and emits context once per missing or paused episode. Codex and Claude check before eligible tools. Antigravity checks the selected conversation before model invocation. The host and its policy hooks own permission decisions. Disabling timing reminders removes the registrations and local selection state.
 
 `src/cli/hook-contracts.ts` is the provider-neutral contract boundary. Provider records keep official documentation separate from an exact live capture. A capture names provider version and mode, hook and adapter versions, configuration source, trust state, event and canonical tool, observed payload fields, response channels, timeout and continuation behavior, result delivery, and model visibility. Raw payload values are not part of this committed contract.
 

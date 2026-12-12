@@ -12,7 +12,7 @@ import { describe, it } from "node:test";
 import { runAudit } from "../../src/cli/audit/audit.js";
 import { classifyProjectState } from "../../src/cli/classify-state.js";
 import { loadConfig } from "../../src/cli/config/reader.js";
-import { getStaleSkillNames } from "../../src/cli/constants.js";
+import { AUDIT_VERSION, getStaleSkillNames } from "../../src/cli/constants.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { createFS } from "../../src/cli/facts/fs.js";
 import { extractProjectFacts } from "../../src/cli/facts/orchestrator.js";
@@ -258,8 +258,9 @@ describe("reviewed deny reconciliation", () => {
   });
 
   for (const agent of ["claude", "codex", "copilot"] as const) {
-    for (const state of ["outdated", "v0.9"] as const) {
-      it(`keeps ${state} ${agent} steps sequential`, () => {
+    for (const version of ["1.16.0", "1.15.1", "v0.9"] as const) {
+      const state = version === "v0.9" ? "v0.9" : "outdated";
+      it(`orders ${version} ${agent} installs and setup steps`, () => {
         const root = makeTempProject();
         const profile = PROFILES[agent];
         mkdirSync(join(root, profile.instructionFile, ".."), {
@@ -273,7 +274,7 @@ describe("reviewed deny reconciliation", () => {
           mkdirSync(join(root, ".goat-flow"), { recursive: true });
           writeFileSync(
             join(root, ".goat-flow/config.yaml"),
-            'version: "1.16.0"\n',
+            `version: "${version}"\n`,
           );
         } else {
           const legacySkill = getStaleSkillNames()[0];
@@ -297,6 +298,16 @@ describe("reviewed deny reconciliation", () => {
           harness: false,
         });
         const output = composeSetup(report, facts, agent)!;
+        const firstInstall = output.match(
+          /npx @blundergoat\/goat-flow@([\d.]+) install /u,
+        );
+        assert.equal(
+          firstInstall?.[1],
+          version === "1.16.0" ? AUDIT_VERSION : "1.18.0",
+        );
+        assert.ok(output.includes(`goat-flow@${AUDIT_VERSION} install`));
+        const intermediate = `goat-flow@1.18.0 install . --agent ${agent}`;
+        assert.equal(output.includes(intermediate), version !== "1.16.0");
         const steps = [...output.matchAll(/^## Step (\d+) - /gmu)].map(
           (match) => Number(match[1]),
         );

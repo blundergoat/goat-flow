@@ -77,7 +77,9 @@ export const SUPPORTED_PROVIDER_HOOK_CASES = [
   {
     agent: PROFILES.codex,
     hookId: "deny-git-mutations",
-    registrationTargets: [{ event: "PreToolUse", matcher: "Bash" }],
+    registrationTargets: [
+      { event: "PreToolUse", matcher: "^Bash$|^mcp__codex_apps__github_.*$" },
+    ],
   },
   {
     agent: PROFILES.antigravity,
@@ -122,6 +124,28 @@ export const SUPPORTED_PROVIDER_HOOK_CASES = [
   },
   {
     agent: PROFILES.codex,
+    hookId: "post-turn-safety",
+    registrationTargets: [{ event: "Stop", matcher: null }],
+  },
+  {
+    agent: PROFILES.antigravity,
+    hookId: "milestone-timing",
+    registrationTargets: [{ event: "PreInvocation", matcher: null }],
+  },
+  {
+    agent: PROFILES.antigravity,
+    hookId: "gruff-code-quality",
+    registrationTargets: [
+      {
+        event: "PostToolUse",
+        matcher:
+          "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+      },
+      { event: "PreInvocation", matcher: null },
+    ],
+  },
+  {
+    agent: PROFILES.antigravity,
     hookId: "post-turn-safety",
     registrationTargets: [{ event: "Stop", matcher: null }],
   },
@@ -335,7 +359,12 @@ function assertManagedHookRegistration(
     );
     return;
   }
-  assert.equal(commandEntry.timeout, hookSpec.timeoutSec);
+  assert.equal(
+    commandEntry.timeout,
+    agentProfile.id === "antigravity"
+      ? (hookSpec.timeoutSec ?? 30)
+      : hookSpec.timeoutSec,
+  );
 }
 
 /** Assert launcher failure uses the response format this agent's user sees. */
@@ -344,6 +373,27 @@ function assertHookUnavailableResponse(
   hookSpec: HookSpec,
   installedCommand: string,
 ): void {
+  // Every Antigravity entry launches the same file, which selects the failure channel from the mode.
+  if (agentProfile.id === "antigravity") {
+    assert.match(
+      installedCommand,
+      /^node \.\.\/\.goat-flow\/hooks\/antigravity-hook-bootstrap\.cjs /u,
+    );
+    const bootstrap = readFileSync(
+      join(
+        import.meta.dirname,
+        "../../workflow/hooks/antigravity-hook-bootstrap.cjs",
+      ),
+      "utf8",
+    );
+    const markers: Record<string, RegExp> = {
+      "milestone-timing": /timing-antigravity/u,
+      "gruff-code-quality": /antigravity:gruff:/u,
+      "post-turn-safety": /post-turn-safety: hook unavailable/u,
+    };
+    assert.match(bootstrap, markers[hookSpec.id] ?? /decision:'deny'/u);
+    return;
+  }
   // Timing advice never blocks a tool call, so a launcher that cannot start exits 0.
   if (hookSpec.id === "milestone-timing") {
     assert.match(
@@ -360,24 +410,6 @@ function assertHookUnavailableResponse(
   // Stop-hook startup failures block completion with their own visible category.
   if (hookSpec.id === "post-turn-safety") {
     assert.match(installedCommand, /post-turn-safety: hook unavailable/u);
-    return;
-  }
-  // Antigravity users receive a deny decision object on standard output.
-  if (agentProfile.id === "antigravity") {
-    assert.match(
-      installedCommand,
-      /^node \.\.\/\.goat-flow\/hooks\/antigravity-hook-bootstrap\.cjs /u,
-    );
-    assert.match(
-      readFileSync(
-        join(
-          import.meta.dirname,
-          "../../workflow/hooks/antigravity-hook-bootstrap.cjs",
-        ),
-        "utf8",
-      ),
-      /decision:'deny'/u,
-    );
     return;
   }
   // Copilot users receive its permission-decision response object.
@@ -1071,7 +1103,8 @@ export function readStopHookCommands(settingsJson: string): string[] {
  *
  * @param hooksJson - raw hooks.json text as the registrar wrote it
  * @param hookId - hook identifier the entry is registered under
- * @returns the Stop command registered under the hook id; absence fails loudly
+ * @returns the first Stop command for this hook, or an empty string if the command is missing
+ * @throws SyntaxError if the fixture contains invalid JSON
  */
 export function readAntigravityStopCommand(
   hooksJson: string,
@@ -1079,15 +1112,16 @@ export function readAntigravityStopCommand(
 ): string {
   const config = JSON.parse(hooksJson) as Record<
     string,
-    { Stop?: GeneratedHookEntry[] } | undefined
+    { Stop?: Array<{ command: string }> } | undefined
   >;
-  return generatedHookCommands(config[hookId]?.Stop)[0] ?? "";
+  return config[hookId]?.Stop?.[0]?.command ?? "";
 }
 
 /** Read the generated Antigravity post-turn safety command.
  *
  * @param hooksJson - raw hooks.json text as the registrar wrote it
- * @returns the post-turn safety command; absence fails loudly
+ * @returns the first post-turn safety command, or an empty string if the command is missing
+ * @throws SyntaxError if the fixture contains invalid JSON
  */
 export function readAntigravitySafetyCommand(hooksJson: string): string {
   return readAntigravityStopCommand(hooksJson, "post-turn-safety");

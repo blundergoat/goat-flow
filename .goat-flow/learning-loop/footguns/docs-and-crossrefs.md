@@ -41,7 +41,7 @@ last_reviewed: 2026-12-12
 **Severity:** INTEGRATION
 **Decision changed:** Re-check each provider, event, and result channel instead of carrying agent-level support forward.
 **Trigger phase:** READ
-**Incident count:** 4 | **Latest occurrence:** 2026-08-23
+**Incident count:** 5 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** Check current primary docs and the local binary, then prove the exact event, payload, command, response, continuation, and model visibility separately. Treat config, matchers, and fallbacks as feasibility evidence only. After a correction, grep every product, prose, template, and test consumer for the superseded claim.
 
@@ -51,9 +51,11 @@ last_reviewed: 2026-12-12
 
 **Recurrence 2026-08-10:** Those input paths were still cited as full Gruff support after provider evidence showed their output could not reach the active model.
 
+**Recurrence 2026-12-12:** AGY 1.5.29 still accepts only an empty result for PostToolUse. The supported route adds a separate PreInvocation handler that delivers the findings. Historical references to the old exclusion broke when the registry and tests changed.
+
 **Why it happens:** Capability tables freeze one observation and reuse it across events, and setup docs, dashboard state, audit logic, tests, and learning entries then reinforce a claim structural checks cannot validate.
 
-**Evidence:** `workflow/manifest.json` (search: `"hook_config_file": ".agents/hooks.json"`) records the project hook surface without claiming every event returns a result; `src/cli/server/agent-hook-command.ts` (search: `spec.id === "gruff-code-quality"`) proves Antigravity input routing only; `src/cli/server/hooks-registry.ts` (search: `cannot deliver Gruff feedback to the active model`) records the delivery limit; `test/unit/hook-registrar-surfaces.test.ts` (search: `keeps gruff-code-quality unregistered for Antigravity without result delivery`) proves the toggle does not create unusable registration. **Recurrence 2026-08-23:** the first compatibility matrix said Claude subagents could not spawn subagents, while the current [Claude Code subagent reference](https://code.claude.com/docs/en/sub-agents) says they delegate up to three layers by default and the installed CLI was 2.1.240; rechecking removed that false blocker before the ADR draft.
+**Evidence:** `workflow/manifest.json` (search: `"hook_config_file": ".agents/hooks.json"`) records the project hook surface without claiming every event returns a result; `src/cli/server/agent-hook-command.ts` (search: `spec.id === "gruff-code-quality"`) proves Antigravity input routing only; `src/cli/server/hooks-registry.ts` (search: `hook-provider-adapter.v2:antigravity:post-tool`) records the two-event adapter; `test/unit/hook-registrar-surfaces.test.ts` (search: `requires both AGY Gruff events`) checks both handlers and rejects a nested lifecycle row. **Recurrence 2026-08-23:** the first compatibility matrix said Claude subagents could not spawn subagents, while the current [Claude Code subagent reference](https://code.claude.com/docs/en/sub-agents) says they delegate up to three layers by default and the installed CLI was 2.1.240; rechecking removed that false blocker before the ADR draft.
 
 ## Footgun: Active footgun Symptoms paragraph drifts after the underlying bug is fixed
 

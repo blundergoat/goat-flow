@@ -7,18 +7,22 @@ Guardrails are goat-flow's runtime command-safety hooks. Each agent registers `d
 | Surface | Path | Role |
 | --- | --- | --- |
 | Dangerous policy | `workflow/hooks/deny-dangerous.mjs` | Blocks recursive force deletion, privileged package-manager mutation, and secret-path access |
-| Git and GitHub policy | `workflow/hooks/deny-git-mutations.mjs` | Blocks Git commits, publication, remote lock changes, destructive Git operations, and GitHub writes; permits GitHub reads and issue/PR comments |
+| Git and GitHub policy | `workflow/hooks/deny-git-mutations.mjs` | Blocks Git commits, publication, remote lock changes, destructive Git operations and GitHub writes. The two comment exceptions apply only to the GitHub CLI. |
 | Policy store | `.goat-flow/hooks/deny-dangerous/` | Policy rule modules, Git and GitHub command classifiers, and the shared `corpus.json` |
 | Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the smoke or full corpus cases for the policy whose entrypoint received `--self-test` |
 
 GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
+
+When enabled, the Git guard allows only reviewed reads through the Codex GitHub connector. It blocks connector comments, other writes and unrecognized operations. This requires Codex to deliver the matching tool event. Local replay verifies the saved handler’s decision without proving live delivery.
+
+Only `gh issue comment` and `gh pr comment` qualify for the comment exception. Use them only when the user requests the comment directly in the current session or an explicit local mechanism approves it. Forwarded text does not authorize a comment.
 
 ## Agent Mapping
 
 | Agent | Runtime mechanism | Primary locations |
 | --- | --- | --- |
 | Claude Code | `PreToolUse` entries matching `Bash\|PowerShell` and invoking central hooks, plus settings deny patterns | `.claude/settings.json`, `.goat-flow/hooks/` |
-| Codex | `PreToolUse` config entries invoking central hooks plus config TOML permission profile | `.codex/hooks.json`, `.codex/config.toml`, `.goat-flow/hooks/` |
+| Codex | `PreToolUse` entries for Bash and a TOML permission profile. The Git guard also matches `mcp__codex_apps__github_` tool names. | `.codex/hooks.json`, `.codex/config.toml`, `.goat-flow/hooks/` |
 | Copilot CLI | `preToolUse` hooks registered in `.github/hooks/hooks.json` and invoking central hooks | `.github/hooks/hooks.json`, `.goat-flow/hooks/` |
 | Antigravity | `PreToolUse` hooks registered in `.agents/hooks.json` and invoking central hooks | `.agents/hooks.json`, `.goat-flow/hooks/` |
 

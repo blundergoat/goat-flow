@@ -1,23 +1,189 @@
 /**
- * Helpers for the spawn-matrix suite: Windows provider-launch regressions, replay diagnostics and PowerShell parse checks.
+ * Replay saved hook commands for the provider matrix and archived package tests.
  *
- * They reproduce how Antigravity and Windows PowerShell hosts launch a registered hook command.
- * A quoting regression then fails here, before a user's hook breaks on Windows.
+ * The Windows cases exercise Antigravity's argument quoting through cmd.exe and Codex's command and input through PowerShell.
+ * Diagnostic controls isolate failures in the shell, working directory or Node startup.
  */
 import assert from "node:assert/strict";
 import {
   spawnSync,
   type SpawnSyncOptionsWithStringEncoding,
 } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { it } from "node:test";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { agentHookSpawnDescriptor } from "../../src/cli/hook-spawn-descriptor.js";
+import { entryReferencesScript } from "../../src/cli/server/agent-hook-command.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+
+/**
+ * Run the handler with file-backed streams so it can read the entire payload and reach the end of input.
+ * Return stdout and stderr as UTF-8 text alongside the child's exit status and other process metadata.
+ *
+ * Side effects: starts a child process and removes its temporary stream files after reading the results.
+ */
+export function runWithFileStreams(
+  command: string,
+  args: string[],
+  options: SpawnSyncOptionsWithStringEncoding,
+  payload?: string,
+) {
+  const directory = mkdtempSync(join(tmpdir(), "goat-spawn-matrix-streams-"));
+  const stdoutPath = join(directory, "stdout");
+  const stderrPath = join(directory, "stderr");
+  const descriptors: number[] = [];
+  try {
+    let stdin: number | "ignore" = "ignore";
+    if (payload !== undefined) {
+      const inputPath = join(directory, "stdin");
+      writeFileSync(inputPath, payload, { flag: "wx", mode: 0o600 });
+      stdin = openSync(inputPath, "r");
+      descriptors.push(stdin);
+    }
+    const stdout = openSync(stdoutPath, "wx", 0o600);
+    descriptors.push(stdout);
+    const stderr = openSync(stderrPath, "wx", 0o600);
+    descriptors.push(stderr);
+    const result = spawnSync(command, args, {
+      ...options,
+      stdio: [stdin, stdout, stderr],
+    });
+    return {
+      ...result,
+      stdout: readFileSync(stdoutPath, "utf8"),
+      stderr: readFileSync(stderrPath, "utf8"),
+    };
+  } finally {
+    for (const descriptor of descriptors) closeSync(descriptor);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Spawn Codex's exact current-platform command field with a provider payload on stdin.
+ * By default the helper writes the payload to a temporary file and removes it after the child exits.
+ */
+export function runRegisteredCodexHandler(
+  projectRoot: string,
+  handler: { command: string; commandWindows: string },
+  payload: string,
+  options: {
+    environment?: NodeJS.ProcessEnv;
+    stdin?: "file" | "pipe";
+  } = {},
+): ReturnType<typeof spawnSync> {
+  const selected = agentHookSpawnDescriptor({ form: "shell", ...handler });
+  const spawnOptions = {
+    cwd: projectRoot,
+    encoding: "utf8" as const,
+    env: { ...(options.environment ?? process.env), ...selected.env },
+    timeout: 60_000,
+  };
+  // Explicit pipe variants retain the Windows transport regression; ordinary replays need finite EOF.
+  if (options.stdin === "pipe") {
+    return spawnSync(selected.command, selected.args, {
+      ...spawnOptions,
+      input: payload,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  }
+
+  return runWithFileStreams(
+    selected.command,
+    selected.args,
+    spawnOptions,
+    payload,
+  );
+}
+
+/** Match the delivered tool before choosing the managed command. Row order can change during Sync. */
+export function readInstalledCodexDenyHandler(
+  projectRoot: string,
+  toolName = "Bash",
+  script = "deny-dangerous.mjs",
+): { command: string; commandWindows: string } {
+  const config = JSON.parse(
+    readFileSync(join(projectRoot, ".codex", "hooks.json"), "utf8"),
+  );
+  const groups: Array<{
+    matcher: string;
+    hooks: Array<{ command: string; commandWindows: string }>;
+  }> = config.hooks.PreToolUse;
+  const matching = groups
+    .filter(
+      (group) => group.matcher && new RegExp(group.matcher, "u").test(toolName),
+    )
+    .flatMap((group) => group.hooks)
+    .filter((handler) => entryReferencesScript(handler, script));
+  assert.equal(
+    matching.length,
+    1,
+    `Expected one ${script} handler for ${toolName}`,
+  );
+  const { command, commandWindows } = matching[0]!;
+  assert.ok(
+    command && commandWindows,
+    "Both platform commands must be installed",
+  );
+  return { command, commandWindows };
+}
+
+/** Run the installed Bash registrations with inert command text and check which policy blocks it. */
+export function assertInstalledCodexShellPolicy(target: string): void {
+  for (const [script, command, status] of [
+    ["deny-dangerous.mjs", "echo safe", 0],
+    ["deny-dangerous.mjs", "rm -rf /", 2],
+    ["deny-git-mutations.mjs", "gh pr create --fill", 2],
+  ] as const) {
+    const handler = readInstalledCodexDenyHandler(target, "Bash", script);
+    const result = runRegisteredCodexHandler(
+      target,
+      handler,
+      JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+    );
+    assert.equal(result.status, status, String(result.stderr));
+    if (status === 2) assert.match(String(result.stderr), /^BLOCKED:/u);
+  }
+}
+
+/**
+ * Spawn the saved Git handler with an inert connector event. No GitHub request is sent.
+ * An exit of 2 must identify the connector policy so a launcher failure cannot satisfy the check.
+ */
+export function assertCodexGitHubDecision(
+  projectRoot: string,
+  handler: { command: string; commandWindows: string },
+  toolName: string,
+  expectedStatus: 0 | 2,
+): void {
+  const payload = JSON.stringify({
+    tool_name: toolName,
+    tool_input: toolName.endsWith("_update_pull_request")
+      ? { state: "closed" }
+      : {},
+  });
+  const result = runRegisteredCodexHandler(projectRoot, handler, payload);
+  assert.equal(result.status, expectedStatus, `${toolName}: ${result.stderr}`);
+  assert.equal(result.stdout, "");
+  if (expectedStatus === 0) assert.equal(result.stderr, "");
+  else
+    assert.match(
+      String(result.stderr),
+      /^BLOCKED: Policy repository: GitHub connector/u,
+    );
+}
 
 type ReplayVariant = {
   environment: "full" | "managed";

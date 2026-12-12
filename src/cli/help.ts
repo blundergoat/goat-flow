@@ -459,8 +459,8 @@ const COMMAND_HELP_CATALOG = {
       "goat-flow plans export <plan-path> [flags]",
       "goat-flow plans check <plan-path> [--strict] [--max-active <n>] [--band-quantiles <low,high>]",
       "goat-flow plans time <start|stop|status> <milestone-file> [flags]",
-      "goat-flow plans time select <milestone-file> --agent <codex|claude> --session-id <id>",
-      "goat-flow plans time release [checkout] --agent <codex|claude> --session-id <id>",
+      "goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>",
+      "goat-flow plans time release [checkout] --agent <codex|claude|antigravity> --session-id <id>",
     ],
     subcommands: [
       ["export", "Create a redacted portable preview or artifact."],

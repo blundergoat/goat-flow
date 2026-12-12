@@ -28,6 +28,10 @@ c) Autonomy Tiers
      - Use only labelled architecture-approved placeholders in shipped skills, references, and playbooks; placeholders are never evidence.
      - Check the destination before overwrite and confirm before deleting, moving, or overwriting 5+ files.
    - Group Ask First boundaries by category: instruction files, workflow/templates, architecture, skill reference, skill playbooks, runtime code, agent configs, CI/hooks, new top-level surfaces or 5+ new files, any remove/rename, and changes spanning 3+ committed documentation files.
+   - For projects with managed dependencies, adapt these rules to the project's package manager and any stricter local policy.
+     - Always let the package manager update the matching lockfile for an authorized dependency change. Review the resolved versions and verify installation from the lockfile.
+     - Ask before adding, removing, upgrading, or downgrading dependencies unless the user explicitly requested the change.
+     - Never hand-edit lockfiles or regenerate them for unrelated work.
    - New Never/Ask First rules must trace to a real incident, current file evidence, or a documented footgun/lesson - not hypothetical best practices.
 
 d) Hard Rules

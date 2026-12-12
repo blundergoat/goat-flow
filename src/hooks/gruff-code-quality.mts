@@ -38,6 +38,7 @@ import {
   type FileResult,
   type Finding,
 } from "./gruff/feedback.mjs";
+import { antigravityEdit } from "./gruff/antigravity.mjs";
 import type { Capabilities } from "./gruff/analyzer.mjs";
 
 const version =
@@ -416,6 +417,20 @@ async function evaluate(): Promise<void> {
   let request: EditRequest;
   try {
     request = parseEditRequest(readFileSync(0));
+    if (
+      managed &&
+      process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
+      process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2"
+    ) {
+      if (request.payload.hookEventName === "PreInvocation")
+        process.env.GOAT_FLOW_HOOK_PROVIDER_MODE = "pre-invocation";
+      const edit = antigravityEdit(entryRoot(), request);
+      if (!edit) {
+        await emit(result(0, "pass", "completed-clean"));
+        return;
+      }
+      request = edit;
+    }
   } catch {
     // For example, a manual replay with truncated JSON cannot identify which edit to check.
     return emitInvalid();

@@ -7,7 +7,10 @@ import {
   usesAssignedGitExecutable,
   type GitCommandOptions,
 } from "./deny-dangerous/git-command.mjs";
-import { checkRepositorySegment } from "./deny-dangerous/github-command.mjs";
+import {
+  checkRepositorySegment,
+  isBlockedGitHubConnectorTool,
+} from "./deny-dangerous/github-command.mjs";
 import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
 import {
   checkCommandChainPolicy,
@@ -1181,12 +1184,25 @@ export async function runPolicyHook(
     kind: "response",
     ...renderPolicyResponse(request.mode, denial),
   });
-  if (request.structured && request.tool !== "") {
-    if (!ownsPolicyRequest(run, request)) return respond(null);
+  if (!ownsPolicyRequest(run, request)) {
+    // The connector has no shell command. Its arguments cannot select the denial protocol.
+    if (
+      run.guard === "deny-git-mutations" &&
+      isBlockedGitHubConnectorTool(request.tool)
+    )
+      return {
+        kind: "response",
+        ...renderPolicyResponse("stderr-exit", {
+          scope: "repository",
+          reason:
+            "GitHub connector operation blocked. Only reviewed reads are allowed. Draft the change for the user to perform.",
+        }),
+      };
+    return respond(null);
   }
   if (request.command === "")
     return respond(
-      request.structured && ownsPolicyRequest(run, request)
+      request.structured
         ? {
             scope: run.guard,
             reason: "Hook payload did not expose a bash command to evaluate",

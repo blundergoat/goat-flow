@@ -22,6 +22,10 @@
   "files": [
     "dist",
     "!dist/**/*.map",
+    "!dist/**/*.d.ts",
+    "dist/cli/index.d.ts",
+    "dist/cli/types.d.ts",
+    "dist/cli/facts/fs.d.ts",
     "CHANGELOG.md",
     "docs/cli.md",
     "docs/dashboard.md",
@@ -36,9 +40,6 @@
     "docs/harness-engineering.md",
     "docs/harness-quality.md",
     "docs/assets/dashboard-preview.png",
-    "scripts/profile-dashboard-audit.mjs",
-    "scripts/check-package-readme-links.mjs",
-    "scripts/warn-node-pty.mjs",
     "workflow"
   ],
   "engines": {

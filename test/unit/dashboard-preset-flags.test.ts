@@ -1,4 +1,4 @@
-/** Check preset visibility and badges through the real dashboard readers and helpers. */
+/** Check preset visibility, badges and keyboard navigation against the shipped prompt catalog. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
@@ -16,18 +16,36 @@ type PresetRuntime = ReturnType<typeof createContext> & {
   }): PresetRow[];
   /** Return the visible compatibility badges for one card. */
   dashboardPresetBadges(preset: PresetRow): Array<{ label: string }>;
+  /** Return the same selection methods and filtered list that the Prompts view binds. */
+  dashboardPromptBrowserStateFragment(): {
+    presetFilter: string;
+    presetSearch: string;
+    selectedPreset: PresetRow | null;
+    filteredPresets: PresetRow[];
+    /** Move one row in the requested direction and reveal the selection. */
+    selectPresetByOffset(delta: number): void;
+  };
 };
 
-it("keeps quality workflows out of browsing while retaining their Quality badges", () => {
+/** Load the browser's own getters so a second navigation order cannot hide behind a test fixture. */
+function loadPresets() {
+  const scrolled: string[] = [];
   const runtime = createContext({
     URL,
     window: { location: { href: "http://localhost/" } },
+    requestAnimationFrame: (callback: () => void) => callback(),
+    document: {
+      getElementById: (id: string) => ({
+        scrollIntoView: () => scrolled.push(id),
+      }),
+    },
   }) as PresetRuntime;
   const source = [
     "dashboard-readers.ts",
     "dashboard-model-readers.ts",
     "dashboard-custom-prompts.ts",
     "dashboard-prompts.ts",
+    "dashboard-app-prompts-audit-fragments.ts",
   ]
     .map((file) =>
       readFileSync(
@@ -53,6 +71,86 @@ it("keeps quality workflows out of browsing while retaining their Quality badges
     assert.ok(preset, "every shipped preset must decode");
     return preset;
   });
+  const browser = Object.assign(runtime.dashboardPromptBrowserStateFragment(), {
+    presets,
+    customPrompts: [],
+    presetFavorites: ["error"],
+  });
+  return { runtime, presets, browser, scrolled };
+}
+
+it("lets Alpine initialize prompt keyboard navigation once", () => {
+  const shell = readFileSync(
+    new URL("../../src/dashboard/index.html", import.meta.url),
+    "utf8",
+  );
+  const root = shell.match(/<html\b[^>]*>/u)?.[0];
+  assert.ok(root?.includes('x-data="app()"'));
+  // Alpine calls the data object's init method automatically.
+  assert.doesNotMatch(root, /x-init="[^"]*\binit\(/u);
+});
+
+it("follows the pinned first prompt and wraps in visible order", () => {
+  const { browser } = loadPresets();
+  const visible = browser.filteredPresets;
+  assert.equal(visible[0]?.id, "error");
+  browser.selectPresetByOffset(1);
+  assert.equal(browser.selectedPreset?.id, visible[0]!.id);
+  browser.selectPresetByOffset(-1);
+  assert.equal(browser.selectedPreset?.id, visible.at(-1)?.id);
+  browser.selectPresetByOffset(1);
+  assert.equal(browser.selectedPreset?.id, visible[0]!.id);
+});
+
+it("starts at a visible edge when filtering hides the selection and stays put on empty results", () => {
+  const { browser, scrolled } = loadPresets();
+  const hidden = browser.filteredPresets[0]!;
+  browser.presetFilter = "qa";
+  const visible = browser.filteredPresets;
+  assert.ok(visible.length > 1 && !visible.includes(hidden));
+  for (const delta of [-1, 1]) {
+    browser.selectedPreset = hidden;
+    browser.selectPresetByOffset(delta);
+    assert.equal(
+      browser.selectedPreset?.id,
+      visible.at(delta < 0 ? -1 : 0)?.id,
+      `hidden selection, offset ${delta}`,
+    );
+  }
+  browser.presetSearch = "no such prompt in the catalog";
+  assert.equal(browser.filteredPresets.length, 0);
+  const before = scrolled.length;
+  browser.selectPresetByOffset(1);
+  assert.equal(browser.selectedPreset?.id, visible[0]!.id);
+  assert.equal(scrolled.length, before);
+});
+
+it("scrolls to the ID rendered on the selected prompt row", () => {
+  const { browser, scrolled } = loadPresets();
+  const view = readFileSync(
+    new URL("../../src/dashboard/views/prompts.html", import.meta.url),
+    "utf8",
+  );
+  const row = view.match(
+    /<template\b[^>]*x-for="p in filteredPresets"[^>]*>\s*<div\b([^>]*)>/u,
+  )?.[1];
+  const binding = row?.match(/:id="([^"]+)"/u)?.[1];
+  assert.ok(
+    binding,
+    "the rendered prompt row needs an ID for keyboard scrolling",
+  );
+  for (const delta of [1, -1]) {
+    browser.selectPresetByOffset(delta);
+    const selected = browser.selectedPreset;
+    assert.ok(selected);
+    const id = runInContext(binding, createContext({ p: selected }));
+    assert.equal(id, `preset-row-${selected.id}`);
+    assert.equal(scrolled.at(-1), id);
+  }
+});
+
+it("keeps quality workflows out of browsing while retaining their Quality badges", () => {
+  const { runtime, presets } = loadPresets();
   const visibleIds = new Set(
     runtime
       .dashboardBrowsablePresets({ presets, customPrompts: [] })

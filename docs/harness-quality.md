@@ -26,17 +26,13 @@ The CLI prompt keeps the completed JSON in memory and sends it to the exact-vers
 
 ```bash
 npx @blundergoat/goat-flow@latest quality . --agent claude --mode harness
-npx @blundergoat/goat-flow@latest quality history --agent claude
-npx @blundergoat/goat-flow@latest quality diff --agent claude
+npx @blundergoat/goat-flow@latest quality history --agent claude --mode harness
+npx @blundergoat/goat-flow@latest quality diff --agent claude --mode harness
 ```
 
 Saved reports live locally under `.goat-flow/logs/quality/` as validated JSON. New reports record run provenance under `assessment_context`, require a `refuted_candidates` array that may be empty, and include `score_rationale` for all eight setup and system axes. Each rationale row has non-empty, single-line `evidence` and `deduction` text capped at 240 characters per field. Each refuted row explains what claim was excluded and the source or command evidence that disproved it, keeping it separate from actionable findings.
 
-Assessments may report zero findings or fewer than five improvements. Recommendations should address supported root causes and explain user benefit, tradeoffs, and verification. Static inspection establishes documented behavior; it does not establish live enforcement or measured productivity. The report must retain that distinction and any unverified work. Older reports remain readable, with history score deltas withheld across rubric boundaries and diff warnings identifying the mismatch.
-
-Rubric revision 3 adds one primary concern per finding and optional assessor-verified fix records. History and diff show per-report concern counts, with missing legacy concerns unclassified; these counts do not inventory all open defects. A fix binds an exact prior report/finding pair to its assessor, explanation, and committed or captured workspace evidence. The CLI checks references without certifying corrections or executing saved commands. If evidence disappears, the original conclusion remains with `evidence unavailable; not reverified`. Saved reports are never rewritten, and a disappearing finding alone is not a verified fix.
-
-New prompts also retain up to five categorized `improvements` and before/after `workspace_snapshot` fingerprints. Runtime findings require the actual command, exit code, and result summary. History shows saved recommendations; diff exposes `comparisonWarnings` for missing or differing provenance without changing scores. Missing legacy recommendations mean they were not recorded, not that none existed. See the [quality save contract](cli.md#goat-flow-quality-save-project) for fields, bounds, and capture limits.
+The diff compares Claude's two latest harness assessments. See [Comparing saved quality reports](audit-and-quality.md#comparing-saved-quality-reports) for comparison limits, recommendations and evidence of fixes.
 
 `history` and `diff` keep older reports loadable when these fields predate their schema. A missing legacy refutation ledger is read as `[]`; missing score rationale remains absent and text output labels it `rationale unavailable (legacy report)`. Current rationale is shown beside the saved `/25` value without recalculating or averaging it. It explains one assessor's judgment but does not make reports from different agents or modes comparable.
 

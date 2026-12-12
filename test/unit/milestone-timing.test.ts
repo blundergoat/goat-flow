@@ -23,13 +23,12 @@ import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import { runPlansCommand } from "./plans-check.helpers.js";
 
-it("offers timing as a default-off pre-tool hook for Codex and Claude", () => {
+it("offers opt-in timing for Claude, Codex and Antigravity", () => {
   const hook = getHookSpec("milestone-timing");
   assert.ok(hook, "the opt-in timing hook must be available to the installer");
   assert.equal(hook.event, "PreToolUse");
   assert.equal(hook.defaultEnabled, false);
   assert.deepEqual(Object.keys(hook.unsupportedAgents ?? {}).sort(), [
-    "antigravity",
     "copilot",
   ]);
 });
@@ -56,6 +55,26 @@ it("reminds a bound session once per missing or paused receipt episode", async (
     milestone,
     "# M01: Clock\n\n**Status:** in-progress\n**Effort estimate:** ~1 min agent-time (1 product / 0 proof / 0 other)\n**Actual:** _\n\n## Objective\n\nUse one clock.\n",
   );
+  const invocation = {
+    hookEventName: "PreInvocation",
+    cwd: root,
+    conversationId: "session-a",
+  };
+  selectTimingMilestone(
+    root,
+    "antigravity",
+    invocation.conversationId,
+    milestone,
+  );
+  const remind = (event = invocation) =>
+    preToolTimingAdvice(root, "antigravity", event);
+  assert.equal(remind({ ...invocation, cwd: other }), null);
+  assert.equal(remind({ ...invocation, conversationId: "session-b" }), null);
+  assert.equal(remind({ ...invocation, hookEventName: "PreToolUse" }), null);
+  assert.match(remind() ?? "", /M01-clock/u);
+  assert.equal(remind(), null);
+  releaseTimingMilestone(root, "antigravity", invocation.conversationId);
+  assert.equal(remind(), null);
   const payload = {
     cwd: root,
     session_id: "session-a",

@@ -22,7 +22,6 @@ import { createFS } from "../../src/cli/facts/fs.js";
 import {
   findLatestQualityReport,
   loadQualityHistory,
-  loadQualityHistoryWindow,
 } from "../../src/cli/quality/history.js";
 import { makeCurrentQualityReport } from "../fixtures/quality-report.js";
 
@@ -73,13 +72,9 @@ it("all quality history readers skip unsafe and oversized entries with visible w
     );
     rejected += 2;
   }
-  for (const result of [
-    loadQualityHistory(root),
-    loadQualityHistoryWindow(root, { agent: "codex", limit: 10 }),
-  ]) {
-    assert.equal(result.entries.length, 1, result.warnings.join("\n"));
-    assert.equal(result.warnings.length, rejected);
-  }
+  const result = loadQualityHistory(root);
+  assert.equal(result.entries.length, 1, result.warnings.join("\n"));
+  assert.equal(result.warnings.length, rejected);
   const latest = findLatestQualityReport(root, "codex");
   assert.equal(latest.entry?.path, valid, latest.warnings.join("\n"));
   assert.equal(latest.warnings.length, rejected);

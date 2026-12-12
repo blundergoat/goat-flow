@@ -13,6 +13,7 @@ import {
   relativePathEscapesRoot,
 } from "./hook-scan-paths.js";
 import { getAgentProfiles } from "../agents/registry.js";
+import { classifyProjectState } from "../classify-state.js";
 import {
   hookScanRootsUseYamlAliases,
   prepareHookConfig,
@@ -20,6 +21,7 @@ import {
   readHookEnabled,
   readHookScanRoots,
 } from "../config/writer.js";
+import { createFS } from "../facts/fs.js";
 import {
   classifyHookEffectiveState,
   type HookEffectiveState,
@@ -114,6 +116,9 @@ export interface HookState extends Record<"togglable" | "enabled", boolean> {
   defaultEnabled: boolean;
   requiresConfirmDialog: boolean;
   scanRoots: HookScanRootState | null;
+  /** Agents with project files of their own, used to decide who appears on each hook card. */
+  projectAgentIds: AgentId[];
+  /** State for every known agent, including those absent from the project. */
   agents: Record<AgentId, HookAgentState>;
 }
 /** Validated roots the post-turn scanner may inspect from one selected project. */
@@ -1020,11 +1025,22 @@ function pruneRemovedHookTombstones(change: PreparedHookChange): void {
   removeGoatFlowGitignoreEntry(change);
 }
 
+/** Count only agent-owned project markers. Shared scripts and legacy cleanup targets do not establish enrollment. */
+function projectHookAgentIds(projectPath: string): AgentId[] {
+  const profiles = getAgentProfiles();
+  return profiles
+    .filter((agent) =>
+      agentInstalledSurfaceExists(projectPath, agent, profiles),
+    )
+    .map((agent) => agent.id);
+}
+
 /** Snapshot one hook across all known agents for dashboard and CLI consumers. */
 function readHookState(
   hookId: string,
   projectPath: string,
   inspection: ManagedHookInspection = createManagedHookInspection(projectPath),
+  projectAgentIds = projectHookAgentIds(projectPath),
 ): HookState {
   const spec = resolveSpec(hookId);
   const enabled = readDesiredHookEnabled(projectPath, spec);
@@ -1037,13 +1053,18 @@ function readHookState(
   ) as Record<AgentId, HookAgentState>;
   return {
     id: spec.id,
-    name: spec.displayName,
+    // Codex embeds the registry displayName in installed commands. Keep the listing title independent.
+    name:
+      spec.id === "milestone-timing"
+        ? "Milestone clock reminders"
+        : spec.displayName,
     description: spec.description,
     togglable: spec.togglable,
     enabled,
     defaultEnabled: spec.defaultEnabled,
     requiresConfirmDialog: spec.requiresConfirmDialog,
     scanRoots,
+    projectAgentIds,
     agents,
   };
 }
@@ -1057,8 +1078,9 @@ function readHookState(
  */
 export function readAllHookStates(projectPath: string): HookState[] {
   const inspection = createManagedHookInspection(projectPath);
+  const projectAgentIds = projectHookAgentIds(projectPath);
   return listHookSpecs().map((spec) =>
-    readHookState(spec.id, projectPath, inspection),
+    readHookState(spec.id, projectPath, inspection, projectAgentIds),
   );
 }
 
@@ -1079,6 +1101,30 @@ function prepareGitProtection(
       prepareHookRegistration(change, agent, gitSpec, true);
     }
   }
+}
+
+/**
+ * Reads the saved config before Sync or a toggle can create it.
+ *
+ * @returns Existing text, including an empty document, or null for a new config.
+ * @throws {HookRegistrarError} when retired skills require an intermediate upgrade.
+ */
+function readConfigForHookChange(
+  change: PreparedHookChange,
+  configPath: string,
+): string | null {
+  const savedConfig = change.readText(configPath);
+  // A first config would hide retired skills from the installer's pre-1.0 migration check.
+  if (
+    savedConfig === null &&
+    classifyProjectState(createFS(change.projectPath)).state === "v0.9"
+  ) {
+    throw new HookRegistrarError(
+      "This pre-1.0 skill layout needs an intermediate upgrade. Install goat-flow 1.18.0 first, then retry this version.",
+      409,
+    );
+  }
+  return savedConfig;
 }
 
 /** Validate an off toggle before preparing any config or installation writes. */
@@ -1156,10 +1202,11 @@ function prepareHookChange(
   intent: HookChangeIntent,
 ): PreparedHookChange {
   const change = createHookChange(projectPath, intent);
-  assertDisabledPolicyReady(change);
   const configPath = ".goat-flow/config.yaml";
+  const savedConfig = readConfigForHookChange(change, configPath);
+  assertDisabledPolicyReady(change);
   const config = prepareHookConfig(
-    change.readText(configPath),
+    savedConfig,
     intent.kind === "toggle" ? intent : undefined,
     REMOVED_HOOK_TOMBSTONES.map((spec) => spec.id),
   );

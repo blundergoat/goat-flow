@@ -16,6 +16,7 @@ import { HOOK_RESULT_ENVELOPE_LIMIT_BYTES } from "./hook-output.mjs";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
 import { entryRoot, isEdit, parseEditRequest, selectedPaths, unattributedPaths, } from "./gruff/scope.mjs";
 import { inspectFile, renderDirectFailure, result, } from "./gruff/feedback.mjs";
+import { antigravityEdit } from "./gruff/antigravity.mjs";
 const version = readFileSync(fileURLToPath(import.meta.url), "utf8").match(/^\/\/ goat-flow-hook-version: ([^\r\n ]+)$/mu)?.[1] ?? "";
 const managed = [
     "GOAT_FLOW_HOOK_PROVIDER",
@@ -300,6 +301,18 @@ async function evaluate() {
     let request;
     try {
         request = parseEditRequest(readFileSync(0));
+        if (managed &&
+            process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
+            process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2") {
+            if (request.payload.hookEventName === "PreInvocation")
+                process.env.GOAT_FLOW_HOOK_PROVIDER_MODE = "pre-invocation";
+            const edit = antigravityEdit(entryRoot(), request);
+            if (!edit) {
+                await emit(result(0, "pass", "completed-clean"));
+                return;
+            }
+            request = edit;
+        }
     }
     catch {
         // For example, a manual replay with truncated JSON cannot identify which edit to check.

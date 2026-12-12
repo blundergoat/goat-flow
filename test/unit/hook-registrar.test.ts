@@ -170,10 +170,10 @@ describe("hook registrar: launchers and installation", () => {
         gruffSpec?.scriptFiles.includes("hook-provider-adapters.mjs"),
         true,
       );
-      // Missing provider guidance becomes empty text and fails here; the user must see why Gruff feedback is unavailable.
-      assert.match(
-        gruffSpec?.unsupportedAgents?.antigravity ?? "",
-        /cannot deliver Gruff feedback/u,
+      assert.equal(gruffSpec?.unsupportedAgents?.antigravity, undefined);
+      assert.equal(
+        gruffSpec?.providerDeliveryContracts?.antigravity?.adapterVersion,
+        "2",
       );
       assert.equal(getHookSpec("plan-checkbox-guard"), null);
       assert.equal(isValidHookIdShape("gruff-code-quality"), true);

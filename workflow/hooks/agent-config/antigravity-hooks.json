@@ -28,5 +28,15 @@
         ]
       }
     ]
+  },
+  "post-turn-safety": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs .goat-flow/hooks/post-turn-safety.mjs antigravity:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000 CLAUDE_PROJECT_DIR .agents/hooks.json .goat-flow/hooks/run-hook.mjs",
+        "timeout": 90
+      }
+    ]
   }
 }

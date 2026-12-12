@@ -52,7 +52,6 @@ src/cli/                         = Node CLI, audit engine, dashboard server, pro
 ├── hooks-command.ts             = CLI entry for hook state, toggles, sync, and explicit runtime proof
 ├── hooks-runtime-evidence.ts    = bounded managed deny-hook scenarios, verdicts, renderers, and local events
 ├── hook-spawn-descriptor.ts     = platform replay selection shared by configured verification and audit
-├── install-invocation.ts        = legacy Bash launch helpers still consumed by hook audits
 ├── skill-author*.ts             = `goat-flow skill new` authoring flow, scaffold templates, and RED-log support
 ├── skill-command-parser.ts      = lightweight `skill new|doctor` positional and flag rules
 ├── skill-doctor.ts              = read-only installed skill path, invocation, frontmatter, and mirror diagnosis
@@ -256,7 +255,7 @@ src/dashboard/                   = browser dashboard frontend bundled into dist/
 ```text
 workflow/                        = packaged template source copied into target projects
 ├── manifest.json                = expected installed files, dirs, agents, hooks, skills, stale names
-├── manifest-snapshots/          = historical manifest snapshots for upgrade/drift tests
+├── manifest-snapshots/          = frozen snapshot_facts for changelog and release-note checks
 │
 ├── setup/                       = six-step setup prompt sequence
 │   ├── 01-system-overview.md    = goat-flow overview and state check
@@ -320,6 +319,8 @@ workflow/                        = packaged template source copied into target p
 
 ## scripts/ -- Shell scripts
 
+For local audit and setup, run `node --import tsx src/cli/cli.ts` with the command, target and flags. Run `node --import tsx --test test/integration/setup-quality-lifecycle.test.ts` to exercise both commands on disposable targets.
+
 ```text
 scripts/                         = development, release, test, and maintenance scripts
 ├── preflight-checks.sh          = canonical pre-commit/CI-style verification gate
@@ -336,7 +337,7 @@ scripts/                         = development, release, test, and maintenance s
 ├── check-instruction-parity.mjs = instruction-file section/order parity
 ├── check-touched.mjs            = read-only checks selected from working-tree changes, including deletion and rename triggers
 ├── check-markdown-links.sh      = markdown link resolver
-├── check-package-readme-links.mjs = npm-pack README link check
+├── check-package-readme-links.mjs = relative link checks across packed Markdown files
 ├── check-path-integrity.sh      = docs/code path-reference integrity checks
 ├── check-versions.mjs           = package/workflow skill version sync
 ├── dependency-install.sh        = guarded npm install wrapper
@@ -357,10 +358,9 @@ scripts/                         = development, release, test, and maintenance s
 ├── profile-dashboard-audit.mjs  = dashboard audit cache/fresh profiling helper
 ├── refresh-install-records.mjs  = re-records this checkout's install hashes after a mirror sync; run by bump-version.sh
 ├── repoint-moved-anchors.mjs    = repoints learning-loop/ADR anchors after a symbol moves file
-├── run-cli.sh                   = local CLI wrapper
 ├── setup-initial.sh             = initial repo scaffolding helper
 ├── start-dev.sh                 = local dashboard dev wrapper
-├── warn-node-pty.mjs            = postinstall node-pty warning helper
+├── warn-node-pty.mjs            = optional terminal dependency check for npm run check:node-pty
 ├── wsl-compact.sh               = Windows helper (Command Prompt, WSL, or Git Bash; UAC when not admin) that compacts one selected WSL 2 VHDX via DiskPart
 ├── wsl-disk-cleanup.sh          = in-distro WSL disk report, dry-run, and confirmed cleanup of stale temp/cache files, apt downloads, and old journals
 ├── installers/                  = installer-related helper scripts
@@ -374,6 +374,7 @@ Contract tests can pin guidance verbatim. For example, `test/contract/skill-hard
 ```text
 test/
 ├── helpers/hook-entrypoint.ts                  = candidate/installed test selection; complete dependency trees, missing-candidate refusal
+├── helpers/windows-bash.ts                     = Git for Windows Bash discovery for restricted environment tests
 ├── helpers/restricted-consumer-env.ts          = child-only executable allowlist and preload environment
 ├── helpers/spawn-guard.mjs                     = Node child-process instrumentation, propagation and launch journal; not an OS sandbox
 ├── helpers/check-installed-policy.ts          = selected policy transport; command inputs remain inert classifier data
@@ -381,7 +382,7 @@ test/
 ├── integration/hook-parity.test.ts             = corpus validation, candidate and installed stage, mirror and npm-pack inventory controls
 ├── integration/post-turn-safety-hook.helpers.ts = selected scanner transport and declared absolute command-fault fixtures
 ├── integration/gruff-code-quality-smoke.helpers.ts = selected Gruff transport and Node analyzer programs outside analyzed projects
-├── integration/packaged-hook-install.test.ts   = archive consumer installation, including corpus byte identity
+├── integration/packaged-hook-install.test.ts   = isolated npm install, public types, CLI and hook corpus byte identity
 ├── unit/hook-entrypoint.test.ts                = selector refusal and no-fallback controls
 └── fixtures/hooks-bash/                        = retired Bash hook copies and reference outcomes kept as cited learning-loop evidence; nothing runs them; never packed
 ```

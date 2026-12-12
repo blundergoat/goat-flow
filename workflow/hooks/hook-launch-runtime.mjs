@@ -18,6 +18,18 @@ const STOP_RECOVERY_FAILURE_CODE_LIMIT = 64; // Cap: leaves room for the recover
 const STOP_RECOVERY_PUBLICATION_WAIT_MS = 250; // Cap: lets a concurrent initial writer finish without an unbounded Stop wait.
 const STOP_RECOVERY_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // Cap: no Stop cycle lasts a week, so older sibling records are stale.
 
+/** Keep the AGY conversation and retry flag. A cancellation must never restart the agent. */
+function antigravityStopContext(payload, deadlineAt) {
+  if (payload?.hookEventName !== "Stop" || typeof payload.conversationId !== "string" ||
+      !payload.conversationId.trim() || Buffer.byteLength(payload.conversationId) > 512 ||
+      !Number.isSafeInteger(payload.executionNum) || payload.executionNum < 0 ||
+      payload.continuationActive !== (payload.executionNum > 0)) return { state: "invalid", provider: "antigravity" };
+  const input = { hook_event_name: "Stop", session_id: payload.conversationId, stop_hook_active: payload.continuationActive };
+  const cancelled = ["ERROR", "USER_CANCELED"].includes(payload.terminationReason);
+  return { state: "valid", provider: "antigravity", acceptedInput: Buffer.from(JSON.stringify(input)),
+    isContinuation: payload.continuationActive, suppressContinuation: cancelled || payload.continuationActive, deadlineAt };
+}
+
 /** Validate Stop identity before a missing scanner or broken adapter can bypass recovery.
  *
  * Error behavior: malformed input and read failures recover to invalid context, keeping the user's turn blocked.
@@ -30,8 +42,9 @@ const STOP_RECOVERY_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // Cap: no St
  */
 export async function readManagedStopContext(responseMode, projectRoot, inputStream = process.stdin) {
   const isClaudeStopMode = responseMode === "post-turn";
+  const isAntigravity = responseMode === "antigravity:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
   // Claude calls this only after a startup failure; healthy legacy scans retain stdin ownership.
-  if (responseMode !== VERIFIED_CODEX_STOP_MODE && !isClaudeStopMode) return null;
+  if (responseMode !== VERIFIED_CODEX_STOP_MODE && !isClaudeStopMode && !isAntigravity) return null;
   const deadlineAt = Date.now() + 75_000;
   // Read the host event once so startup recovery can identify the active turn without an unbounded input wait.
   const acceptedInput = await new Promise((resolveInput) => {
@@ -86,6 +99,7 @@ export async function readManagedStopContext(responseMode, projectRoot, inputStr
     // Missing or empty bytes mean this registered Stop has no verified user-cycle context.
     if (acceptedInput === null || acceptedInput.length === 0) return { state: "invalid" };
     const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(acceptedInput));
+    if (isAntigravity) return antigravityStopContext(payload, deadlineAt);
     const identityFields = isClaudeStopMode ? [payload?.session_id] : [payload?.session_id, payload?.turn_id];
     const hasValidIdentity = identityFields.every((identity) =>
       typeof identity === "string" && identity.trim().length > 0 && Buffer.byteLength(identity) <= 512);

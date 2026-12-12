@@ -448,6 +448,55 @@ describe("native policy request routing", () => {
       },
     );
   });
+  it("allows only known Codex GitHub reads without interpreting arguments as shell commands", async () => {
+    const prefix = "mcp__codex_apps__github_";
+    // Replaying connector requests must never call GitHub or echo the arguments in a refusal.
+    for (const [operation, expectedExit] of [
+      ["update_pull_request", 2],
+      ["create_commit", 2],
+      ["add_comment_to_issue", 2],
+      ["request_pull_request_reviewers", 2],
+      ["get_pr_info_extra", 2],
+      ["get_pr_info", 0],
+      ["fetch", 0],
+      ["list_pull_request_reviews", 0],
+      ["search_prs", 0],
+    ] as const) {
+      const payload = JSON.stringify({
+        tool_name: prefix + operation,
+        tool_input: {
+          state: "closed",
+          body: "private draft",
+          command: "git push",
+        },
+      });
+      const result = await hook("deny-git-mutations", [], payload);
+      assert.ok(result.kind === "response");
+      assert.equal(result.exitCode, expectedExit, operation);
+      assert.equal(result.stdout, "");
+      if (expectedExit === 2) {
+        assert.match(
+          result.stderr,
+          /^BLOCKED: Policy repository: GitHub connector/u,
+        );
+        assert.doesNotMatch(result.stderr, /private draft/u);
+      } else {
+        assert.equal(result.stderr, "");
+      }
+    }
+    // The independently toggled shell and secret guard never takes over GitHub decisions.
+    const otherGuard = await hook(
+      "deny-dangerous",
+      [],
+      JSON.stringify({
+        tool_name: prefix + "update_pull_request",
+        tool_input: { state: "closed" },
+      }),
+    );
+    assert.ok(otherGuard.kind === "response");
+    assert.equal(otherGuard.exitCode, 0);
+  });
+
   it("preserves Windows GitHub executable decisions in Antigravity JSON responses", async () => {
     const denied = {
       decision: "deny",

@@ -14,9 +14,8 @@ import { makeCtx, stubFS } from "../fixtures/projects/index.js";
 import { makeAuditReport, PROJECT_ROOT } from "./audit-command/helpers.js";
 import { assertExists } from "../helpers/assert-exists.ts";
 
-/** Supply one instruction file so the report exercises real scanners with bounded inputs. */
-function scanInstruction(text: string) {
-  const files = new Map([["AGENTS.md", text]]);
+/** Keep the target path fixed so only the selected filesystem can supply the package identity. */
+function scanFiles(files: Map<string, string | null>) {
   return computeContent(
     makeCtx({
       fs: stubFS({
@@ -27,7 +26,60 @@ function scanInstruction(text: string) {
   );
 }
 
+/** Supply one instruction file to exercise the ordinary content checks. */
+function scanInstruction(text: string) {
+  return scanFiles(new Map([["AGENTS.md", text]]));
+}
+
 describe("content-audit coverage", () => {
+  const changelog = "CHANGELOG.md";
+  const draft = ".goat-flow/scratchpad/release.md";
+  const claims = "7 dashboard views and 20 presets.";
+  const releases = new Map([
+    [changelog, `## v1.2.0\n${claims}\n`],
+    [draft, `# v1.2.0\n${claims}\n`],
+  ]);
+
+  it("checks each release claim in both framework files", () => {
+    const files = new Map(releases);
+    files.set(
+      "package.json",
+      JSON.stringify({ name: "@blundergoat/goat-flow" }),
+    );
+    const content = scanFiles(files);
+    assert.equal(content.status, "fail");
+    assert.equal(content.warnings, 4);
+    assert.equal(content.filesScanned, 2);
+    assert.equal(content.coverage?.scanners.length, 3);
+    assert.match(content.coverage?.scanners[2] ?? "", /Release.*snapshots/);
+    assert.deepEqual(
+      content.findings.map(({ path, rule }) => [path, rule]).sort(),
+      [
+        [draft, "changelog-dashboard-views"],
+        [draft, "changelog-presets"],
+        [changelog, "changelog-dashboard-views"],
+        [changelog, "changelog-presets"],
+      ],
+    );
+  });
+
+  for (const [name, manifest] of [
+    ["another package", JSON.stringify({ name: "consumer" })],
+    ["missing package metadata", undefined],
+    ["unreadable package metadata", null],
+    ["malformed package metadata", "{"],
+  ] as const) {
+    it(`skips release snapshots for ${name}`, () => {
+      const files = new Map<string, string | null>(releases);
+      if (manifest !== undefined) files.set("package.json", manifest);
+      const content = scanFiles(files);
+      assert.deepEqual(content.findings, []);
+      assert.equal(content.status, "pass");
+      assert.equal(content.filesScanned, 0);
+      assert.equal(content.coverage?.scanners.length, 2);
+    });
+  }
+
   const cases = [
     {
       name: "empty passing scan",
@@ -60,13 +112,12 @@ describe("content-audit coverage", () => {
       assert.equal(content.infos, scenario.infos);
       assert.equal(content.filesScanned, 2);
       assertExists(content.coverage);
-      assert.equal(content.coverage.scanners.length, 3);
+      assert.equal(content.coverage.scanners.length, 2);
       assert.match(
         content.coverage.scanners[0] ?? "",
         /Prose.*semantic anchors/,
       );
       assert.match(content.coverage.scanners[1] ?? "", /framework.*registries/);
-      assert.match(content.coverage.scanners[2] ?? "", /Release.*snapshots/);
       assert.match(
         content.coverage.limitation,
         /Does not verify arbitrary project or domain facts/,

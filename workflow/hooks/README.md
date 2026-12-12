@@ -10,9 +10,9 @@ Copyable hook scripts and agent-config templates for the GOAT Flow enforcement l
 | `hook-launch-runtime.mjs` | Managed runtime | Required with registered hooks | Runs the child hook, caps output, enforces deadlines, and prepares provider-visible launcher failures |
 | `hook-provider-adapters.mjs` | Provider response | Required with migrated result hooks | Validates the versioned result envelope and translates it into the active coding agent's documented response shape |
 | `deny-dangerous.mjs` | PreToolUse | Default on | Blocks destructive shell commands and direct secret-path access |
-| `deny-git-mutations.mjs` | PreToolUse | Default on | Blocks Git commits, publication, remote lock changes, destructive Git operations, and GitHub writes; permits GitHub reads and issue/PR comments |
+| `deny-git-mutations.mjs` | PreToolUse | Default on | Blocks Git commits, publication, remote lock changes, destructive Git operations and GitHub writes. The two comment exceptions apply only to the GitHub CLI. |
 | `policy-*.mjs`, `deny-dangerous/` | Shared policy runtime | Required with either policy hook | `policy-*.mjs` parse and evaluate commands; the `deny-dangerous/` modules hold the policy rules, and `corpus.json` backs both self-tests |
-| `milestone-timing.mjs` | PreToolUse | Default off | Reminds an explicitly bound Codex or Claude session to start a missing or paused milestone clock before its first eligible work tool |
+| `milestone-timing.mjs` | PreToolUse or PreInvocation | Default off | Reminds a bound Claude, Codex or Antigravity session to start a missing or paused milestone clock |
 | `gruff-code-quality.mjs` | PostToolUse | Optional | Checks each edited source file with its nearest package config and returns attributable line, symbol, file, and project findings through a bounded provider result |
 | `post-turn-safety.mjs` | Stop | Default for supported Stop agents | Scans changed text content for built-in safety hazards such as obvious secrets, private keys, credential assignments, and merge conflict markers |
 
@@ -22,19 +22,23 @@ GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `den
 
 | Purpose | Claude Code | Codex CLI | Antigravity | Copilot CLI |
 |---------|-------------|-----------|-------------|-------------|
-| Block before tool runs | Separate PreToolUse registrations for both policy hooks | Separate PreToolUse registrations matched to `Bash`; host-specific delivery is recorded below | Separate PreToolUse registrations in `.agents/hooks.json`; Git matches `run_command`, while dangerous also matches secret-bearing file tools | Separate `preToolUse` registrations for both policies in `.github/hooks/hooks.json` |
-| Attributable Gruff quality | Registered PostToolUse for `Edit`, `Write`, and `Bash` containing `apply_patch`; host-specific delivery is recorded below | Registered PostToolUse matched to `^apply_patch$`; host-specific delivery is recorded below | Disabled because PostToolUse did not deliver feedback to the active model | Registered `postToolUse`; host-specific delivery is recorded below |
-| Universal post-turn safety | Registered Stop with `post-turn-safety.mjs`; host-specific delivery is recorded below | Registered Stop; host-specific delivery is recorded below | Disabled because execution was not captured past the hook trust gate | Disabled because `agentStop` delivery and a Goat Flow registration adapter are unverified |
+| Block before tool runs | Separate PreToolUse registrations for both policy hooks | Both policies match `Bash`. The Git guard also matches `mcp__codex_apps__github_` tool names. | Separate PreToolUse registrations in `.agents/hooks.json`; Git matches `run_command`, while dangerous also matches secret-bearing file tools | Separate `preToolUse` registrations for both policies in `.github/hooks/hooks.json` |
+| Attributable Gruff quality | Registered PostToolUse for `Edit`, `Write`, and `Bash` containing `apply_patch`; host-specific delivery is recorded below | Registered PostToolUse matched to `^apply_patch$`; host-specific delivery is recorded below | PostToolUse queues edited paths. PreInvocation scans them and delivers the result | Registered `postToolUse`; host-specific delivery is recorded below |
+| Universal post-turn safety | Registered Stop with `post-turn-safety.mjs`; host-specific delivery is recorded below | Registered Stop; host-specific delivery is recorded below | Direct Stop command with one continuation | Disabled because `agentStop` delivery and a Goat Flow registration adapter are unverified |
 | Permission deny list | `.claude/settings.json` deny patterns | Filesystem permission profile in `.codex/config.toml`; command denies in the policy hooks | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed |
 | Config format | JSON | TOML + JSON | JSON | JSON |
 
-The packaged timing reminder delivered a selected milestone filename in Codex CLI 0.173.0 (`codex exec`) and Claude Code 2.1.333 (`claude -p`) on WSL2. Both hosts read the allowed fixture, honored a separate pre-tool denial and completed the turn.
+The packaged timing reminder delivered a selected milestone filename in Codex CLI 0.173.0 (`codex exec`) and Claude Code 2.1.333 (`claude -p`) on WSL2. Both hosts read the allowed fixture, honored a separate pre-tool denial and completed the turn. The registry has no timing capture for Claude or Codex. Its `timing-hook` verification scenario checks only that a session without a selected milestone stays silent.
+
+Antigravity CLI uses direct command rows for `PreInvocation` and `Stop`. Only tool events use matcher groups. A malformed lifecycle row can disable the whole file even when `/hooks` lists its entries. Use the conversation ID as the timing session ID. See [Antigravity hooks](https://antigravity.google/docs/hooks/).
+
+After a successful edit, Gruff saves the edited paths in `.goat-flow/state/gruff-antigravity/`. On the next `PreInvocation`, Gruff discards entries older than ten minutes. It checks the remaining paths for the current conversation once and sends the findings to the model. If there is no further invocation, the paths can remain on disk.
 
 ### Windows and WSL delivery captures
 
 Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
 
-The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher and policy configuration reader made those captures historical. The Stop scanner also changed. The affected registry entries report `provider-capture-earlier-build`, shown as "verified on an earlier build", as do the Claude Code, Copilot CLI and Antigravity policy hooks. Both hosts hold a delivered capture for each, so the report names each host, version and date and raises no warning. All Codex CLI entries report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. In the table, `stale` describes the capture, not the reported state. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
+The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher and policy configuration reader made those captures historical. The Stop scanner also changed. The affected registry entries report `provider-capture-earlier-build`, shown as "verified on an earlier build", as do the Claude Code, Copilot CLI and Antigravity policy hooks. Both hosts hold a delivered capture for each, so the report names each host, version and date and raises no warning. The two Codex policy hooks, Gruff and post-turn safety report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. In the table, `stale` describes the capture, not the reported state. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
 
 | Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
 |---|---|---|---|---|---|
@@ -47,7 +51,17 @@ The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CL
 | Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
 | Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
 
-A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.
+On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. Each native transcript recorded the following events.
+
+| Windows | WSL | Result |
+|---|---|---|
+| C19 | C22 | PreInvocation supplied the selected milestone before the first tool. The model named it and left the clock unchanged. |
+| C20 | C23 | After `edit_file`, PreInvocation delivered the Gruff finding. The model reported `docs.missing-exported-function-doc`. |
+| C21 | C24 | Stop reported a merge conflict. The model repaired the file and finished the turn. |
+
+These runs exercised CLI delivery with an installed Gruff analyzer. They did not renew the two policy captures or test the IDE, raw hook stdin or forced timeouts. The capture records bind each native system message, tool sequence, visible answer and resulting files to its event. The approval digest covers the scoped trust choice, host, prompt, configuration and runtime hashes.
+
+A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. The earlier Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.
 
 The Windows Claude PostToolUse run used a same-content Write and delivered Gruff feedback. Claude Code 2.1.330 records the Stop reason in the Stop summary’s hook errors. On Windows, its PreToolUse hook-error text also carried the inline launcher source to the model. The operator or controller ended each completed Claude session. In the WSL Claude runs, local inputs establish the approval sequence and the provider transcript includes Remote Control bridge records with no approval-channel field.
 
@@ -55,7 +69,7 @@ Copilot and Antigravity hook records name no owner, so the reason text attribute
 
 WSL Codex pre-tool and post-tool used hook trust granted in a separate no-task session. The WSL Codex PostToolUse finding reached the model in a developer message. The WSL Codex Stop rollout records the repair and completion without a separate clean Stop record. The Windows Codex PreToolUse recapture stopped in sandbox setup before either policy probe ran. Codex CLI 0.168.0 delivered PostToolUse and Stop feedback on November 13 with the previous Windows commands. Their replacements did not start.
 
-The [capture records](../../src/cli/hook-provider-captures.ts) retain provider and configuration details, receipt digests and all 41 runtime-file hashes for verified and historical captures. The guard checks each verified capture against the current files its hook loads. A file that differs only in its `// goat-flow-hook-version:` line still matches, so a release bump alone leaves a capture current. Historical hashes stay as captured. The registry stores the reviewed support gate separately from the observations. Audit applicability still requires checking the installed provider version, host, registration and runtime bytes.
+The capture records in `src/cli/hook-provider-captures.ts` retain provider and configuration details, receipt digests and all runtime hashes from each capture (44 for the December AGY runs and 41 for the earlier runs). The guard checks each verified capture against the current files its hook loads. A file that differs only in its `// goat-flow-hook-version:` line still matches, so a release bump alone leaves a capture current. Historical hashes stay as captured. The registry stores the reviewed support gate separately from the observations. Audit applicability still requires checking the installed provider version, host, registration and runtime bytes.
 
 ### Linux/macOS compatibility and live delivery
 
@@ -136,7 +150,7 @@ Provider adapters preserve blocking decisions within a 10,000-byte serialized re
 
 - When enabled, both policy entrypoints require the complete, tracked `.goat-flow/hooks/deny-dangerous/` runtime. A missing helper or module, or a pre-split module API, denies as unavailable. Bootstrap and launcher failures name the affected entrypoint, including failures before its parser starts.
 - Both policy hooks use one shared defense-in-depth classifier, not a shell interpreter or sandbox. It normalizes supported `xargs`, `find -exec`, `watch`, shell-c, and common GNU Parallel forms before applying the existing destructive, secret-path, and repository-write rules. Unknown wrapper grammar and variable-computed executable names remain outside its guarantees; agent permissions, filesystem isolation, and operating-system credentials remain the hard boundary.
-- Known read-only download filters, local data passed to an explicit script file, literal `vendor` or `target` cleanup, and approved issue or pull-request comments remain allowed. Run an unclear command manually after inspection.
+- Known read-only download filters, local data passed to an explicit script file, and literal `vendor` or `target` cleanup remain allowed. Run an unclear command manually after inspection.
 - Audit runs the exact configured handlers from `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, and `.github/hooks/hooks.json` only with `--trusted-target`; preflight exercises this repository's configured handlers. Claude's exec-form argv runs directly. Codex selects `commandWindows` on Windows; Copilot selects `powershell` on Windows and `bash` elsewhere. Antigravity runs from `.agents`, through `cmd /c` on Windows and `sh -c` elsewhere. These checks catch stale paths, missing executable bits, and handler-shape failures before an agent session sees them.
 - Copilot CLI combines native repository hooks with Claude's inline project hooks. Keep the real policy command only in `.github/hooks/hooks.json`; the managed Claude row's two `exit 0` fields prevent the cross-loaded copy from starting bare Node or duplicating policy. Exact identity includes both fields and the policy rows' `onFailure: "block"`, and `goat-flow hooks sync` repairs an older or partial managed row without deleting user-owned siblings.
 - After inspecting and trusting the checkout, use `goat-flow hooks verify . --agent <id> --scenario <deny-hook|git-mutations-hook|post-turn-hook|gruff-hook|all> --trusted-target` to replay fixed offline inputs through one agent's exact configured command. `deny-hook` covers shell secrets and pipe-to-shell; `git-mutations-hook` covers native Git and GitHub writes. `all` runs every group in sequence and reports each verdict; `audit` never runs these scenarios. Without the flag, the command returns unsupported evidence and does not start checkout hook code. A passing report proves only that local boundary; it does not prove the external provider fired the hook or showed the result to the model.
@@ -154,9 +168,9 @@ Provider adapters preserve blocking decisions within a 10,000-byte serialized re
 
 ## Post-Turn Safety
 
-goat-flow configures `post-turn-safety.mjs` by default for Claude and Codex. The Linux CLI 0.154.0 capture above describes its historical runtime bytes.
+goat-flow configures `post-turn-safety.mjs` by default for Claude, Codex and Antigravity. The Linux CLI 0.154.0 capture above describes its historical runtime bytes.
 Shared launcher changes require fresh delivery evidence; that capture does not prove the current recovery behavior.
-Antigravity remains disabled because Stop execution was not captured past its trust gate.
+Antigravity can request one continuation. It rescans on re-entry and reports unresolved findings on stderr without asking for another turn.
 Copilot remains disabled because `agentStop` delivery and a Goat Flow registration adapter are unverified.
 
 The hook scans changed text for built-in safety hazards. It does not run builds, tests, linters, typecheckers or formatters.
@@ -196,6 +210,12 @@ so its records keep the shape, link and content checks and rely on workspace ACL
 without an OS ownership check warns as unavailable.
 
 ## Codex Permissions
+
+The Codex `deny-git-mutations` registration matches both `Bash` and the built-in GitHub connector (`mcp__codex_apps__github_`). When enabled, the hook allows only reviewed reads for connector calls that Codex delivers. It blocks connector comments, other writes and unrecognized operations. Other MCP servers have separate tool names and fall outside this registration.
+
+Only `gh issue comment` and `gh pr comment` qualify for the comment exception. Use them only when the user requests the comment directly in the current session or an explicit local mechanism approves it. Forwarded text does not authorize a comment. ADR-028 keeps this exception limited to the GitHub CLI.
+
+After upgrading, check that the repository policy matcher in `.codex/hooks.json` includes the GitHub prefix. A Bash-only registration needs hook sync and a new trusted session. [Codex hook coverage](https://developers.openai.com/codex/hooks/#tool-coverage) describes delivery for MCP tools. A local replay checks the handler's decision. Live enforcement also requires the host to deliver the call to that handler.
 
 Codex does not read Claude's `settings.json` `permissions.allow` or `permissions.deny` syntax. The equivalent file-access layer is a TOML permission profile selected by `default_permissions` in `.codex/config.toml`; goat-flow's Codex template extends Codex's built-in `:workspace` profile and adds recursive `deny` rules for common secret-bearing project paths. Shell command patterns still belong in `.codex/hooks.json` through both Bash-matched `PreToolUse` policy hooks.
 

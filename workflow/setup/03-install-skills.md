@@ -73,16 +73,16 @@ The manifest installs goat-clarity's `references/target-scope-and-evidence.md` a
 
 The skill-doc, hook, learning-loop, and plan anchor files are copied to disk by the installer, but `.goat-flow/.gitignore` ignores everything (`*`) by default and re-includes committed surfaces with `!` exceptions. Older installs may be missing the current `!learning-loop/`, `!skill-docs/`, `!hooks/`, or `!plans/` exception lines, so installed files can exist locally but stay hidden from git.
 
-Verify the parent gitignore is current after running the installer:
+Check both exceptions for each directory after install. The audit checks the full list and order.
 
 ```bash
-grep -E '^!learning-loop/(\*\*)?$' .goat-flow/.gitignore
-grep -E '^!skill-docs/(\*\*)?$' .goat-flow/.gitignore
-grep -E '^!hooks/(\*\*)?$' .goat-flow/.gitignore
-grep -E '^!plans/(\*\*)?$' .goat-flow/.gitignore
+for dir in learning-loop skill-docs hooks plans; do
+  grep -Fx '!'"$dir/" .goat-flow/.gitignore
+  grep -Fx '!**/'"$dir/**" .goat-flow/.gitignore
+done
 ```
 
-All greps must return matches. If any is missing, the installer either did not run or was an older version. Re-run `npx @blundergoat/goat-flow@latest install . --agent <id>` (it always overwrites `.goat-flow/.gitignore`), then `git add .goat-flow/learning-loop/ .goat-flow/skill-docs/ .goat-flow/hooks/ .goat-flow/plans/` to track files that were previously hidden. The `goat-flow-gitignore` audit check enforces this.
+If the file is missing or any rules differ, inspect `goat-flow install . --agent <id> --dry-run`. For `local-preserved`, compare the local rules with `workflow/setup/reference/goat-flow-gitignore` and reconcile the differences with the owner. For `missing`, `both-changed` or `unmanaged`, check whether the installer allows a repair. Show the proposed change and obtain approval before using `--force-path .goat-flow/.gitignore`. Recheck `goat-flow-gitignore` with `goat-flow audit . --agent <id>` and review newly visible files before staging.
 
 ## Report stale cross-agent skills
 
@@ -138,10 +138,10 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` exists
 - [ ] `.goat-flow/skill-docs/skill-quality-testing/adversarial-framing.md` exists
 - [ ] `.goat-flow/skill-docs/skill-quality-testing/deployment.md` exists
-- [ ] `.goat-flow/.gitignore` contains `!learning-loop/` and `!learning-loop/**` un-ignore entries
-- [ ] `.goat-flow/.gitignore` contains `!skill-docs/` and `!skill-docs/**` un-ignore entries
-- [ ] `.goat-flow/.gitignore` contains `!hooks/` and `!hooks/**` un-ignore entries
-- [ ] `.goat-flow/.gitignore` contains `!plans/` and `!plans/**` un-ignore entries
+- [ ] `.goat-flow/.gitignore` contains `!learning-loop/` and `!**/learning-loop/**` exceptions
+- [ ] `.goat-flow/.gitignore` contains `!skill-docs/` and `!**/skill-docs/**` exceptions
+- [ ] `.goat-flow/.gitignore` contains `!hooks/` and `!**/hooks/**` exceptions
+- [ ] `.goat-flow/.gitignore` contains `!plans/` and `!**/plans/**` exceptions
 - [ ] Instruction file router table references the skills directory
 
 **Progress marker:** Append one line to the shared setup session log:

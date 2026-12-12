@@ -13,17 +13,14 @@ If `.goat-flow/config.yaml` exists and its version matches the current goat-flow
 
 A current config does not prove required credential denies are present. If `deny-covers-secrets` fails, run `goat-flow setup . --agent {agent}`: it names missing required Claude home Read rules and includes reviewed settings reconciliation without requiring an upgrade. Show the proposed settings diff and obtain approval before adding missing denies; preserve allow/ask and unrelated settings.
 
-For a project older than 1.16.0, first run `npx @blundergoat/goat-flow@1.18.0 install . --agent {agent}` before moving to the current release.
+For a project older than 1.16.0, including a pre-1.0 skill layout without a config, first run `npx @blundergoat/goat-flow@1.18.0 install . --agent {agent}` before moving to the current release.
 
 If the user requests a project-wide upgrade, preview `goat-flow upgrade . --format json` with the selected package. This covers all enrolled agents. Summarize the changes, name local edits and files without a verified baseline that will be replaced, and explain protection changes. Follow the preview's next steps. Stop on blockers, refusal or silence. Only an explicit yes authorizes that exact review.
 
 For setup or repair of one agent, keep the scope to that agent. On a version mismatch, refresh its files and continue through the numbered setup flow:
-- **Run the installer first** for this agent:
-  ```bash
-  npx @blundergoat/goat-flow@latest install . --agent {agent}
-  ```
-  The installer is the only path that overwrites `.goat-flow/.gitignore` from the current template. Older installs may be missing the current committed-surface exceptions for `learning-loop/`, `skill-docs/`, `hooks/`, or `plans/`, which makes installed files exist locally but stay hidden from git. Skipping the installer leaves this misconfigured.
-- After the installer overwrites `.goat-flow/.gitignore`, run `git add .goat-flow/learning-loop/ .goat-flow/skill-docs/ .goat-flow/hooks/ .goat-flow/plans/` to track files that were previously hidden. The `goat-flow-gitignore` audit check (in `goat-flow audit . --agent {agent}`) confirms the exceptions are present; fix any failure before moving on.
+- **Preview the install** with `goat-flow install . --dry-run --agent {agent}`. Review conflicts with the owner. Use the same package and agent for the approved install, omitting `--dry-run`.
+  Install refreshes `.goat-flow/.gitignore` only when the preview allows it. A `local-preserved` row keeps the project's edits. For `missing`, `both-changed` or `unmanaged`, check why the path changed and ask the owner before restoring or replacing it.
+- Check `goat-flow-gitignore` in `goat-flow audit . --agent {agent}`. Follow Step 03 for missing or out-of-order exceptions. Review any newly visible files before staging them.
 - **Reconcile the agent's permission rules by hand** - install prints narrow deny migrations. Claude may pair an existing credential-store deny with its missing home/project partner or expand a broad environment deny; Codex refreshes legacy or incomplete active profiles while preserving project-added denies. Other absent Claude rules require review. Compare the installed settings file (`.claude/settings.json`, or the active profile in `.codex/config.toml`) with its shipped template under `workflow/hooks/agent-config/`. Review missing denies, show the diff and obtain approval before adding them; ask before restoring a deliberate removal. Preserve allow/ask and unrelated rules, and edit in place rather than replacing the file. Retiring a broad `credentials*` deny only gives reviewed advice for `Read(**/credentials.json)` and `Edit(**/credentials.json)`; install does not add that missing pair. Agents whose hook config is fully managed have nothing to reconcile.
 - Then continue with `workflow/setup/02-instruction-file.md` and the remaining numbered setup steps.
 - If you encounter legacy flat learning-loop docs, old skill names, or legacy task-state files, promote durable content into `.goat-flow/learning-loop/lessons/`, `.goat-flow/learning-loop/footguns/`, or `.goat-flow/learning-loop/decisions/` before removing them. Session logs are local continuity only.
@@ -32,8 +29,8 @@ For setup or repair of one agent, keep the scope to that agent. On a version mis
 
 `workflow/manifest.json` gives every exact-copy template file one update policy. Run `goat-flow manifest` for class totals or `goat-flow manifest --format json` for the exact path records.
 
-- **system-owned:** the installer replaces the file from its declared workflow source.
-- **user-owned:** the installer seeds the file when missing and otherwise preserves local content; `--force` is the explicit override.
+- **system-owned:** the installer refreshes eligible files from the declared source. After approval, use `--force-path <path>` for one managed conflict or `--force-managed` (alias `--force`) for all eligible managed conflicts.
+- **user-owned:** preserve existing content. Replacing a file requires a package template and explicit approval for `--force-user-owned --force-path <path>`. These flags cannot replace `.goat-flow/config.yaml`.
 - **generated:** the declared command regenerates the file from current project evidence.
 - **deprecated:** audit reports the retired path and its supported cleanup command before removal.
 - **external:** goat-flow may verify the path but never writes it.

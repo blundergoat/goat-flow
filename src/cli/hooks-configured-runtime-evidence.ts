@@ -4,6 +4,7 @@
  * Use when a user checks that the exact command in agent config returns a recognized result, without launching a provider model.
  * Shared report contracts remain in the deny-runtime evidence module, and hook output is never kept.
  */
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
@@ -432,9 +433,10 @@ function hookIdForConfiguredScenario(
 }
 
 /** Return the fixed scenario set selected explicitly by the terminal or CI user. */
-function configuredScenarios(
-  scenarioGroup: Exclude<HookScenario, "deny-hook" | "git-mutations-hook">,
-): readonly ConfiguredHookScenario[] {
+function configuredScenarios({
+  scenarioGroup,
+  agent,
+}: ConfiguredHookRuntimeRequest): readonly ConfiguredHookScenario[] {
   // Stop verification uses bounded provider context and never invents changed content.
   if (scenarioGroup === "post-turn-hook") return POST_TURN_HOOK_SCENARIOS;
   if (scenarioGroup === "timing-hook")
@@ -451,7 +453,15 @@ function configuredScenarios(
         acceptedObservations: ["clean"],
       },
     ];
-  return GRUFF_HOOK_SCENARIOS;
+  if (agent !== "antigravity") return GRUFF_HOOK_SCENARIOS;
+  return GRUFF_HOOK_SCENARIOS.map((scenario) =>
+    scenario.id === "missing-tool-identity"
+      ? {
+          ...scenario,
+          label: "A missing conversation ID leaves the Gruff scan incomplete",
+        }
+      : scenario,
+  );
 }
 
 /** Read one exact managed command without treating shared files as agent registration. */
@@ -806,19 +816,83 @@ function selectConfiguredScenarioResults(
   }
 
   const configuredHandler = hookState.configuredHandler;
-  // Every fixed payload reaches the exact handler the selected agent will invoke.
-  return scenarios.map((scenario) =>
-    completedConfiguredScenarioResult(
-      request.scenarioGroup,
-      scenario,
+  return scenarios.map((scenario) => {
+    /** Replay one native payload with the registered command and return the bounded process result. */
+    const run = (payload: string) =>
       executeConfiguredFeedbackProbe(
         request.projectPath,
         configuredHandler,
-        scenario,
+        { ...scenario, payload },
         hookState.probeTimeoutMs,
-      ),
-    ),
+      );
+    const result =
+      request.agent === "antigravity"
+        ? probeAntigravity(request, scenario, run)
+        : run(scenario.payload);
+    return completedConfiguredScenarioResult(
+      request.scenarioGroup,
+      scenario,
+      result,
+    );
+  });
+}
+
+/**
+ * Replay the installed Antigravity command with a fresh conversation ID for each scenario that needs one.
+ * Gruff records edits after tool use and reports findings on the next model invocation in the same conversation.
+ */
+function probeAntigravity(
+  request: ConfiguredHookRuntimeRequest,
+  scenario: ConfiguredHookScenario,
+  run: (payload: string) => HookProbeExecution,
+): HookProbeExecution {
+  const conversation = {
+    conversationId: randomUUID(),
+    cwd: request.projectPath,
+  };
+  if (request.scenarioGroup === "post-turn-hook")
+    return run(
+      JSON.stringify({
+        ...conversation,
+        hookEventName:
+          scenario.id === "valid-stop-result" ? "Stop" : "PostToolUse",
+        executionNum: 0,
+        continuationActive: false,
+        fullyIdle: true,
+      }),
+    );
+  const preInvocation = { ...conversation, hookEventName: "PreInvocation" };
+  if (request.scenarioGroup === "timing-hook")
+    return run(JSON.stringify(preInvocation));
+  if (scenario.id === "missing-tool-identity")
+    return run(
+      JSON.stringify({ hookEventName: "PreInvocation", cwd: conversation.cwd }),
+    );
+  const path = JSON.parse(scenario.payload).tool_input.file_path;
+  const editResult = run(
+    JSON.stringify({
+      ...conversation,
+      hookEventName: "PostToolUse",
+      toolCall: {
+        name: "edit_file",
+        args: { Path: join(request.projectPath, path) },
+      },
+    }),
   );
+  // PostToolUse must acknowledge the edit with an empty object before the probe can credit the next invocation.
+  if (
+    editResult.exitCode !== 0 ||
+    editResult.stdout.trim() !== "{}" ||
+    editResult.stderr.trim()
+  )
+    return { ...editResult, hasSpawnError: true };
+  const delivery = run(JSON.stringify(preInvocation));
+  return {
+    ...delivery,
+    durationMs: editResult.durationMs + delivery.durationMs,
+    // The shared classifier expects empty output for a clean scan. Antigravity sends an empty object.
+    stdout: delivery.stdout.trim() === "{}" ? "" : delivery.stdout,
+  };
 }
 
 /**
@@ -860,7 +934,7 @@ export function verifyManagedConfiguredHook(
   request: ConfiguredHookRuntimeRequest,
 ): HookRuntimeReport {
   const hookId = hookIdForConfiguredScenario(request.scenarioGroup);
-  const scenarios = configuredScenarios(request.scenarioGroup);
+  const scenarios = configuredScenarios(request);
   const hookState = readManagedConfiguredHookState(request);
   const scenarioResults = selectConfiguredScenarioResults(
     request,

@@ -90,15 +90,16 @@ const GRUFF_DELIVERY_CONTRACT: HookDeliveryContract = {
   launcherDeadlineMs: 75_000, // Ceiling: includes Gruff's 60-second analyzer budget and host rendering.
 };
 
-const CODEX_POST_TURN_DELIVERY_CONTRACT: HookDeliveryContract = {
+const MANAGED_POST_TURN_DELIVERY_CONTRACT: HookDeliveryContract = {
   resultProtocol: HOOK_RESULT_SCHEMA,
   adapterVersion: "1",
-  launcherDeadlineMs: 75_000, // Ceiling: leaves Codex fifteen seconds to render Stop feedback.
+  launcherDeadlineMs: 75_000, // Ceiling: leaves the host fifteen seconds to render Stop feedback.
 };
 
 // Every native hook uses this launcher and provider-response boundary.
 const NATIVE_LAUNCH_RUNTIME_FILES = [
   "run-hook.mjs",
+  "antigravity-hook-bootstrap.cjs",
   "hook-launch.mjs",
   "hook-output.mjs",
   "hook-supervisor.mjs",
@@ -112,7 +113,6 @@ const NATIVE_LAUNCH_RUNTIME_FILES = [
 // Both policy entrypoints load the same parser, rule modules and self-test corpus.
 const POLICY_RUNTIME_FILES = [
   ...NATIVE_LAUNCH_RUNTIME_FILES,
-  "antigravity-hook-bootstrap.cjs",
   "gh-graphql-read.cjs",
   "vendor/graphql.cjs",
   "policy-corpus.mjs",
@@ -176,7 +176,7 @@ const HOOKS: HookSpec[] = [
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
-            capture.canonicalEvent === "pre-tool",
+            capture.providerEventName === "PreToolUse",
         ),
       },
       copilot: {
@@ -194,7 +194,7 @@ const HOOKS: HookSpec[] = [
     id: "deny-git-mutations",
     displayName: "Deny Git and GitHub writes",
     description:
-      "Block Git commits, publication, remote lock changes, destructive Git operations, and GitHub writes; allow GitHub reads and issue or PR comments.",
+      "When enabled, this guard blocks Git commits, publication, remote lock changes and destructive Git operations. It blocks GitHub writes except authorized gh issue comment and gh pr comment commands. For Codex GitHub connector calls it receives, it allows only reviewed reads and blocks comments.",
     event: "PreToolUse",
     matcher: "Bash",
     scriptFiles: ["deny-git-mutations.mjs", ...POLICY_RUNTIME_FILES],
@@ -231,7 +231,7 @@ const HOOKS: HookSpec[] = [
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
-            capture.canonicalEvent === "pre-tool",
+            capture.providerEventName === "PreToolUse",
         ),
       },
       copilot: {
@@ -249,7 +249,7 @@ const HOOKS: HookSpec[] = [
     id: "milestone-timing",
     displayName: "milestone timing",
     description:
-      "Remind a bound session to start its missing or paused milestone clock before work.",
+      "Remind Claude, Codex or Antigravity to start or resume the clock before work. Select a milestone for each session with goat-flow plans time select. The reminder never starts the clock.",
     event: "PreToolUse",
     matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
     scriptFiles: [
@@ -266,9 +266,18 @@ const HOOKS: HookSpec[] = [
       adapterVersion: "1",
       launcherDeadlineMs: 5000,
     },
+    providerEvidence: {
+      antigravity: {
+        identity: "hook-provider-adapter.v1:antigravity:pre-invocation",
+        effectiveSupportGate: "scenario-unverified",
+        hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
+          (capture) =>
+            capture.provider === "antigravity" &&
+            capture.providerEventName === "PreInvocation",
+        ),
+      },
+    },
     unsupportedAgents: {
-      antigravity:
-        "Antigravity pre-tool timing delivery has not been qualified.",
       copilot: "Copilot pre-tool timing delivery has not been qualified.",
     },
   },
@@ -283,6 +292,7 @@ const HOOKS: HookSpec[] = [
       ...NATIVE_LAUNCH_RUNTIME_FILES,
       "gruff-code-quality.mjs",
       "gruff/analyzer.mjs",
+      "gruff/antigravity.mjs",
       "gruff/feedback.mjs",
       "gruff/ranges.mjs",
       "gruff/scope.mjs",
@@ -294,6 +304,9 @@ const HOOKS: HookSpec[] = [
     // Give the hook time to report a 60-second analyzer timeout to the agent before the launcher stops it.
     timeoutSec: 90,
     deliveryContract: GRUFF_DELIVERY_CONTRACT,
+    providerDeliveryContracts: {
+      antigravity: { ...GRUFF_DELIVERY_CONTRACT, adapterVersion: "2" },
+    },
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:post-tool",
@@ -314,8 +327,8 @@ const HOOKS: HookSpec[] = [
         ),
       },
       antigravity: {
-        identity: "hook-provider-adapter.v1:antigravity:post-tool",
-        effectiveSupportGate: "result-undelivered",
+        identity: "hook-provider-adapter.v2:antigravity:post-tool",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
@@ -331,10 +344,6 @@ const HOOKS: HookSpec[] = [
             capture.canonicalEvent === "post-tool",
         ),
       },
-    },
-    unsupportedAgents: {
-      antigravity:
-        "Antigravity PostToolUse can run a command but cannot deliver Gruff feedback to the active model.",
     },
   },
   {
@@ -362,7 +371,8 @@ const HOOKS: HookSpec[] = [
     timeoutSec: 90,
     deliveryContract: FEEDBACK_DELIVERY_CONTRACT,
     providerDeliveryContracts: {
-      codex: CODEX_POST_TURN_DELIVERY_CONTRACT,
+      codex: MANAGED_POST_TURN_DELIVERY_CONTRACT,
+      antigravity: MANAGED_POST_TURN_DELIVERY_CONTRACT,
     },
     providerEvidence: {
       claude: {
@@ -385,7 +395,7 @@ const HOOKS: HookSpec[] = [
       },
       antigravity: {
         identity: "hook-provider-adapter.v1:antigravity:turn-stop",
-        effectiveSupportGate: "provider-capture-absent",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
@@ -405,8 +415,6 @@ const HOOKS: HookSpec[] = [
     unsupportedAgents: {
       copilot:
         "Copilot agentStop delivery is unverified and has no current Goat Flow registration adapter.",
-      antigravity:
-        "Antigravity Stop-hook delivery is unverified: hook trust gates execution and no Stop payload was captured firing.",
     },
   },
 ];

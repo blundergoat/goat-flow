@@ -118,11 +118,15 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
     };
     const antigravityContract = contract.agents.antigravity;
     assert.ok(antigravityContract);
-    assert.deepEqual(antigravityContract.hooks["gruff-code-quality"], {
+    assert.equal(
+      antigravityContract.hooks["gruff-code-quality"]?.supported,
+      true,
+    );
+    assert.deepEqual(contract.agents.copilot?.hooks["post-turn-safety"], {
       supported: false,
       cleanup: {
-        hookIds: ["gruff-code-quality"],
-        commandScriptNames: ["gruff-code-quality.mjs", "gruff-code-quality.sh"],
+        hookIds: ["post-turn-safety"],
+        commandScriptNames: ["post-turn-safety.mjs", "post-turn-safety.sh"],
       },
     });
   });
@@ -447,8 +451,13 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
 
   it("does not scaffold uninstalled agent surfaces during sync", () => {
     withTempProject((root) => {
-      syncHookStates(root);
-
+      const hooks = syncHookStates(root);
+      assert.ok(hooks.length > 0);
+      assert.ok(hooks.every((hook) => hook.projectAgentIds.length === 0));
+      assert.ok(
+        hooks.every((hook) => hook.agents.codex),
+        "retain the full diagnostic matrix",
+      );
       assertMissing(root, GENERATED_AGENT_SURFACES);
     });
   });
@@ -458,7 +467,8 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
       mkdirSync(join(root, ".codex"), { recursive: true });
       writeFileSync(join(root, ".codex", "config.toml"), "");
 
-      applyHookState(HOOK_IDENTIFIER, true, root);
+      const hook = applyHookState(HOOK_IDENTIFIER, true, root);
+      assert.deepEqual(hook.projectAgentIds, ["codex"]);
 
       assertPresent(root, [
         ".codex/hooks.json",
@@ -752,8 +762,8 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
       assert.equal(safetyState.agents.claude.installed, true);
       assert.equal(safetyState.agents.codex.supported, true);
       assert.equal(safetyState.agents.codex.installed, true);
-      assert.equal(safetyState.agents.antigravity.supported, false);
-      assert.match(safetyState.agents.antigravity.reason ?? "", /unverified/iu);
+      assert.equal(safetyState.agents.antigravity.supported, true);
+      assert.equal(safetyState.agents.antigravity.installed, true);
       assert.equal(safetyState.agents.copilot.supported, false);
       assertPresent(root, [
         ".claude/settings.json",
@@ -786,7 +796,10 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
         readStopHookCommands(codexHooks).join("\n"),
         /post-turn-safety\.mjs/u,
       );
-      assert.equal(readAntigravitySafetyCommand(antigravityHooks), "");
+      assert.match(
+        readAntigravitySafetyCommand(antigravityHooks),
+        /post-turn-safety\.mjs/u,
+      );
       assert.doesNotMatch(claudeSettings, /post-turn-validate\.sh/u);
       assert.doesNotMatch(codexHooks, /post-turn-validate\.sh/u);
       assert.doesNotMatch(antigravityHooks, /post-turn-validate\.sh/u);
@@ -889,7 +902,10 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
         "",
       );
       assert.match(codexHooks, /post-turn-safety\.mjs/u);
-      assert.equal(readAntigravitySafetyCommand(antigravityHooks), "");
+      assert.match(
+        readAntigravitySafetyCommand(antigravityHooks),
+        /post-turn-safety\.mjs/u,
+      );
     });
   });
 
@@ -954,44 +970,41 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
   });
 
   /** Proves an enabled toggle stays visible without installing feedback the model cannot receive. */
-  // Side effects: writes one disposable Antigravity config and removes any managed Gruff entry.
-  it("keeps gruff-code-quality unregistered for Antigravity without result delivery", () => {
+  it("requires both AGY Gruff events and rejects a nested lifecycle command", () => {
     withTempProject((root) => {
       mkdirSync(join(root, ".agents"), { recursive: true });
-      writeFileSync(join(root, ".agents", "hooks.json"), "{}\n");
-      const state = applyHookState("gruff-code-quality", true, root);
-      assertPresent(root, [".agents/hooks.json"]);
-      assertMissing(root, [
-        ".goat-flow/hooks/gruff-code-quality.mjs",
-        ".goat-flow/hooks/hook-provider-adapters.mjs",
-      ]);
-      const config = JSON.parse(
-        readFileSync(join(root, ".agents", "hooks.json"), "utf-8"),
-      ) as Record<string, unknown>;
-      assert.equal(config["gruff-code-quality"], undefined);
-      assert.equal(state.enabled, true);
-      assert.equal(state.agents.antigravity.supported, false);
-      assert.equal(state.agents.antigravity.installed, false);
-      assert.equal(state.agents.antigravity.isRegistered, false);
-      assert.deepEqual(state.agents.antigravity.effectiveState, {
-        status: "result-undelivered",
-        severity: "danger",
-      });
-      assert.equal(state.agents.antigravity.repairCommand, null);
-      assert.match(
-        state.agents.antigravity.repairSummary,
-        /Provider result delivery must be proven/iu,
-      );
-      assert.match(
-        state.agents.antigravity.reason ?? "",
-        /cannot deliver Gruff feedback to the active model/iu,
-      );
-      // Registry evidence keeps the dashboard reason aligned with the unregistered state.
+      const path = join(root, ".agents", "hooks.json");
+      writeFileSync(path, "{}\n");
+      const spec = getHookSpec("gruff-code-quality");
+      assert.ok(spec);
+      const state = applyHookState(spec.id, true, root);
+      assert.equal(state.agents.antigravity.installed, true);
+      assertPresent(root, [".goat-flow/hooks/gruff/antigravity.mjs"]);
+      const config = JSON.parse(readFileSync(path, "utf-8"));
+      const definition = config[spec.id];
+      const direct = definition.PreInvocation[0];
+      assert.match(direct.command, /gruff-code-quality\.mjs/u);
+      assert.match(definition.PostToolUse[0].matcher, /edit_file/u);
+      assert.equal(definition.PostToolUse[0].hooks[0].command, direct.command);
+      for (const invalid of [
+        [],
+        [{ hooks: [direct] }],
+        [{ ...direct, command: direct.command + " extra" }],
+      ]) {
+        definition.PreInvocation = invalid;
+        writeFileSync(path, JSON.stringify(config));
+        assert.equal(
+          readAgentHookState(root, PROFILES.antigravity, spec).installed,
+          false,
+        );
+      }
+      writeAgentHookState(root, PROFILES.antigravity, spec, true);
       assert.equal(
-        getHookSpec("gruff-code-quality")?.providerEvidence?.antigravity
-          ?.effectiveSupportGate,
-        "result-undelivered",
+        readAgentHookState(root, PROFILES.antigravity, spec).installed,
+        true,
       );
+      applyHookState(spec.id, false, root);
+      assert.equal(JSON.parse(readFileSync(path, "utf8"))[spec.id], undefined);
     });
   });
 

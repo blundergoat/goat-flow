@@ -12,11 +12,11 @@ Successful dashboard operations append redacted evidence-envelope records to `.g
 
 ## Views
 
-The dashboard uses a persistent desktop side rail for primary navigation. It collapses to icons with tooltips, exposes the active plan while collapsed, and groups Projects, Prompts, and New Prompt. The main destinations are Home, Prompts, Workspace, Hooks, Plans, Skills, Projects, Quality, and Setup; Settings and About remain available as utility views. Every destination maps to a real view.
+The collapsible side menu opens Home, Prompts and Workspace. **Managers** contains Hooks, Plans and Skill Evaluator. **Operations** contains Projects, Quality and Setup. Use the header to switch or rename the project, select a Runner, open Settings or About, or switch themes.
 
 ### Home
 
-Overview landing page. Shows an active-sessions strip, a four-pill rollup for install, harness, learning-loop, and quality status, plus a priority-driven Next Action card based on the latest audit and quality history. The agent grid compares harness health across supported agents and expands per-agent details, including an advisory enforcement matrix for hard, limited, soft, missing, and unknown local enforcement evidence. The lower row summarizes install state with a health ring and lists recent lesson entries. Run a new audit or re-audit after changes without leaving the page; the healthy state still presents a Next Action card rather than replacing actions with a banner.
+Run an audit, resume an active session or follow the recommended next action. The overview summarizes install, harness, learning-loop and quality status. Expand an agent to inspect harness health and the advisory enforcement matrix. The lower panels show installation checks and learning-loop index freshness. Use `Regenerate index` to rebuild stale indexes for the selected project.
 
 ### Plans
 
@@ -28,10 +28,7 @@ deprecated compatibility alias for older dashboard clients.
 
 ### Quality
 
-Generate and view agent quality-assessment prompts. Select a target agent,
-generate the prompt, and preview the full output with embedded audit results.
-Passive view loads use cache-only audit enrichment when available; the
-Regenerate action requests a fresh audit before composing the prompt.
+Select a target agent and assessment mode to preview the quality prompt and review saved trends. The preview uses cached audit results when available. `Regenerate` requests a fresh audit. `Run Quality Assessment in Runner` opens a new Workspace session with the Runner selected in the header.
 
 ### Setup
 
@@ -39,11 +36,23 @@ Guided setup flow. Detects your project stack and existing configuration, lets y
 
 ### Skills
 
-Per-artifact quality view for installed skills and shared references. Shows deterministic structural scores, warning counts, subtype-aware metric profiles, and a detail panel for inspecting one artifact at a time. Use `Re-audit all` to refresh the cached scores or `Evaluate skill` to inspect uploaded skill/reference content before installing it.
+Open **Skill Evaluator** under **Managers**. Paste Markdown or upload local files to evaluate a draft skill, reference or bundle before installing it. Below the evaluator, inspect structural scores, warnings and metric profiles for installed skills and shared references. Use `Re-audit all` to refresh the cached scores.
 
 ### Hooks
 
-Manage shipped guardrails and quality hooks for the selected project. Each agent row separates the desired toggle from its effective state across provider evidence, exact registration, current installed bytes, trusted paths, observed execution, delivered results, and configured scenarios. Only `effective` is green. Warning and danger rows name the first broken link and show a copyable repair command when Goat Flow owns one; provider evidence gaps stay explicit without an invented command. Toggles update `.goat-flow/config.yaml` and reconcile per-agent hook config files. The view uses the same registry labels as `goat-flow hooks list`, `audit`, and the `/api/hooks` response.
+Each switch saves one choice for the selected project in `.goat-flow/config.yaml`. The card groups agents detected in that project. **Configured** means the local setup is in place. Open **Agent details** for setup instructions, support limitations and repair commands.
+
+**Feedback unavailable** means the agent cannot see the hook’s result automatically. **Unsupported** means Goat Flow skips registration for that agent.
+
+Antigravity receives Gruff findings before the next model call in the same conversation. Its Stop hook can resume the turn once to address a safety finding.
+
+For release checks, expand **Maintainer diagnostics** inside **Agent details**. It shows the recorded delivery status for each agent, including evidence from earlier builds. Only `effective` confirms delivery for the current build.
+
+Choose **Needs attention** for missing registrations, outdated files, trust issues, failed delivery or outstanding runtime checks. **Drift** shows where the saved choice and the installation disagree, including a hook that stayed registered after you disabled it.
+
+The optional **Milestone clock reminders** hook prompts you to start or resume the clock. After enabling it, [select a milestone for your Claude, Codex or Antigravity session](cli.md#milestone-clock-reminders). The reminder leaves the timing receipt unchanged.
+
+`Sync official hooks` repairs hook files and registrations while keeping your enabled choices. Review local differences before replacing files. For a project upgrade across all enrolled agents, choose `Review project upgrade`, inspect the changes and select `Apply reviewed upgrade` to confirm.
 
 ### Projects
 
@@ -53,7 +62,11 @@ Multi-project browser. Lists immediate non-hidden folders beside the launch proj
 
 Deprecated: this page may be removed. [Share how you use it](https://github.com/blundergoat/goat-flow/issues/70) before a removal decision.
 
-Dedicated prompt library. Two-pane layout: left pane is the list with search, category filters, favorites strip, and grouped-by-category rendering; right pane is the full prompt preview with search-match highlighting. Primary actions are `Copy`, `Launch in new terminal`, and `Send to active terminal`. The last one is project-scoped and only appears when the current project has at least one active session; multiple sessions show a picker. Keyboard: `/` focuses search, `↑` / `↓` navigate, `Enter` launches the selected prompt, `Esc` clears the search or selection.
+Filter the list by category or Favorites. Search matches names, descriptions and prompt text within the current filter. With search empty, starred prompts appear first. Select a row to preview the prompt for the current Runner.
+
+- `Copy` copies the preview. `Launch with <runner>` includes any **Extra context** and opens a new Workspace session.
+- `New Custom` opens the editor. `Duplicate` starts a copy of the selected prompt. Custom prompts also offer `Edit` and `Delete`.
+- Outside form fields, `/` focuses search, `↑` and `↓` wrap through visible prompts, and `Enter` launches the selection without the extra context. `Esc` closes the editor first, then clears search, then clears the selection.
 
 Good default presets to start with:
 
@@ -63,29 +76,31 @@ Good default presets to start with:
 - `Pre Walk-Through with Draft Targeted Testing` turns a PR and issue into reviewer questions plus targeted local UI test tasks.
 - `Test Plan vs Code Changes` compares a proposed test plan against the actual diff and calls out coverage gaps.
 - `Break Into Milestones` turns a feature brief into testable `/goat-plan` milestones.
-- `Security Assessment` runs a full `/goat-security` threat assessment across the repo, runtime surface, and dependencies.
+- `Security Assessment` starts a `/goat-security` quick scan or full threat assessment.
 
 ### Workspace
 
 Deprecated: this page may be removed. [Share how you use it](https://github.com/blundergoat/goat-flow/issues/70) before a removal decision.
 
-Split layout focused on terminal work. The left **Sessions rail** lists all running terminal sessions (up to 10) grouped by current project first then other projects, with single-click session switching, runner/age/idle/detached indicators, inline-confirm `End`, an `End all` footer, and a `+ New session` shortcut that jumps to Prompts. The right pane is the active xterm.js terminal. The rail uses `x-transition` on collapse/expand, supports collapsed-state tooltips, and exposes per-agent class hooks plus an active-session pip with status tone for accessibility. Drag and drop images onto the terminal pane to attach them to the next prompt (uploads go through `/api/terminal/:id/upload-image`).
+Select a session under **Active** to switch terminals across projects. To stop one session, choose `End` on its row and confirm. Under **Recent**, `Clear history` removes local history and keeps `active` sessions available. Wait for new sessions to finish starting before clearing history. The dashboard also requests deletion of sessions still marked `starting`.
+
+`+ Launch from prompts` opens the prompt library and focuses search. Drag images onto the terminal pane to attach them to the next prompt.
 
 ### Settings
 
-Configuration view. Manage registered project paths, dashboard preferences, and agent runtime settings.
+Check which agents are installed and their versions. When the embedded terminal is available, `Terminal` selects an installed agent as Runner and opens a session. The Terminal panel shows the idle timeout and session limit. Manage registered paths in Projects.
 
 ### About
 
-Getting-started page for new users. Explains what goat-flow is, the audit/quality model, what skills and hooks do, the learning loop, and the execution loop. Accessible from the side menu or the header "?" button.
+The header's `?` button opens a guide to goat-flow, audit and quality, skills, hooks, the learning loop and the execution loop.
 
 ## Terminal
 
 - Supports runners from `workflow/manifest.json`; terminal binary names, setup surfaces, and prompt invocation style are injected from the manifest-backed agent registry
 - WebSocket-based PTY sessions via xterm.js
-- 480-minute idle timeout (8 hours) with auto-kill
+- The default idle timeout is 480 minutes (8 hours). The server reads `terminal.idle-timeout` in minutes from the launch project's `.goat-flow/config.yaml` at startup. Set it to `0` to disable idle cleanup.
 - Maximum 10 concurrent sessions
-- Session state: running / ended / error
+- Server session states are `starting`, `active` and `terminated`.
 - Presets with `mayWriteFiles: false`, unclassified launches, and investigator sessions request reporting access; explicit builders and ordinary sessions use workspace access.
 - Codex reporting sessions use a native read-mostly profile with narrowly writable ignored paths. Quality writes belong to the controlling workspace for process/skills mode and the selected target for agent-setup/harness mode.
 - Claude reporting sessions use an isolated permission overlay: reads remain available, tracked edits and write-capable shell commands are denied, and finalized quality reports are deny-listed against agent edits.
@@ -95,7 +110,7 @@ Getting-started page for new users. Explains what goat-flow is, the audit/qualit
 
 ## API Endpoints
 
-All `/api/*` requests require the dashboard token described in [Local Access Boundary](#local-access-boundary). POST routes additionally enforce the same-origin Origin check.
+All `/api/*` requests require the dashboard token described in [Local Access Boundary](#local-access-boundary). For POST and DELETE requests, the server also checks the browser's `Origin` header when present.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -105,22 +120,28 @@ All `/api/*` requests require the dashboard token described in [Local Access Bou
 | `/api/setup/detect` | GET | Detect project stack and agents |
 | `/api/quality` | GET | Generate quality-assessment prompt, including `auditCacheStatus` (`hit`, `miss`, or `bypass`) for dashboard cache visibility |
 | `/api/quality/history` | GET | Persisted quality-history rows and latest trend summary |
-| `/api/quality/evaluate` | POST | Score uploaded markdown (skill or shared-reference) and return a deterministic report plus improvement tips. Read-only; canonical from v1.6.0. |
+| `/api/quality/evaluate` | POST | Score pasted Markdown or an uploaded bundle and return a report with improvement tips |
 | `/api/skill-quality/inventory` | GET | List installed skill/reference artifacts the dashboard can score |
 | `/api/skill-quality` | GET | Score one installed skill/reference artifact and return the metric breakdown plus a runner-prompt preview |
 | `/api/agents/installed` | GET | Detect installed agent runtimes |
-| `/api/browse` | GET | Directory browsing for the dashboard's path picker (project directories only, no hidden entries) |
+| `/api/browse` | GET | List non-hidden subdirectories and flag detected projects for the path picker |
+| `/api/index/regenerate` | POST | Rebuild the selected project's learning-loop indexes and return their freshness |
 | `/api/plans` | GET | Plan milestone state for the selected project |
 | `/api/plans` | POST | Set the selected project's active plan in `.goat-flow/plans/.active` |
 | `/api/tasks` | GET/POST | Deprecated alias for `/api/plans` |
-| `/api/projects/list` | GET | List registered projects from saved dashboard state, including identity-keyed project records |
+| `/api/projects/list` | GET | Return saved dashboard state and non-archived folders beside the launch project |
 | `/api/projects/list` | POST | Save the dashboard's registered project list and migrate it to identity-keyed records |
 | `/api/projects/status` | GET | Project state classification (`bare`/`partial`/`v0.9`/`outdated`/`current`/`error`) plus dashboard project identity |
+| `/api/projects/archive` | POST | Hide a project from the active list while keeping its saved record |
+| `/api/projects/restore` | POST | Return an archived project to the active list |
 | `/api/hooks` | GET | Desired and effective hook state for the selected project, including per-agent severity, first broken link, and repair guidance |
+| `/api/hooks` | POST | Sync official hook files and registrations for the selected project |
 | `/api/hooks/:hookId/toggle` | POST | Enable or disable one hook; updates `.goat-flow/config.yaml` and reconciles per-agent hook config files |
+| `/api/upgrade` | GET | Preview the project upgrade for all enrolled agents |
+| `/api/upgrade` | POST | Apply the confirmed upgrade using its `reviewId` and return refreshed hook states |
 | `/api/terminal/create` | POST | Start a terminal session; accepts `accessMode: "workspace" \| "reporting"`, applies supported runner-specific reporting enforcement, and defaults omitted values to `workspace` |
-| `/api/terminal/list` | GET | List active terminal sessions |
-| `/api/terminal/sessions` | GET | Session metadata |
+| `/api/terminal/list` | GET | List sessions that have not terminated |
+| `/api/terminal/sessions` | GET | Return the same sessions with age and idle duration in seconds, the session count and the server limit |
 | `/api/terminal/:id` | DELETE | End a terminal session |
 | `/api/terminal/:id/upload-image` | POST | Upload one or more images attached to an active session; persists to `.goat-flow/logs/uploads/<session>/` and returns an attachment note for the runner |
 
@@ -136,4 +157,4 @@ The dashboard is a local operations console for AI coding workflows, not a landi
 - **Constraints** - `.gf-*` CSS classes, theme variables (`--surface-base`, `--surface-elevated`, `--text-primary`), and Alpine for interactivity. No new heavy dependencies, no decorative motion, no framework swap "while we're in here".
 - **Typography / colour / motion fit** - typography is monospace-leaning for evidence, sans-serif for status; colour is reserved for severity (`is-a`/`is-b`/.../`is-f`, `is-low`); motion is restricted to load spinners and disabled-button feedback. Anything else needs a justification tied to an operator decision.
 
-When in doubt, look at the Skills page or the Home view as the reference shape - both are operations-first. Imitate them; do not import a marketing-site shape.
+When in doubt, look at Skill Evaluator or Home for examples of how to present operational data.

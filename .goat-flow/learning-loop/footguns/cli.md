@@ -1,6 +1,6 @@
 ---
 category: cli
-last_reviewed: 2026-09-26
+last_reviewed: 2026-12-12
 ---
 
 ## Footgun: An additive classification rule can silently delete a published state value
@@ -29,7 +29,9 @@ last_reviewed: 2026-09-26
 
 **Why it happens:** `path.join`, `path.resolve`, and `path.relative` use OS-native separators, and `node:fs` accepts either, so the bug is invisible until output is rendered.
 
-**Evidence:** `src/cli/install-invocation.ts` (search: `toBashPath`); `src/cli/prompt/compose-setup.ts` (search: `displayTemplatePath`); `src/cli/paths.ts` (search: `getCliCommand`); `src/cli/audit/check-agent-deny-runtime.ts` (search: `evidencePath`); `src/cli/facts/fs.ts` (search: `results.push(relative`); `src/cli/quality/skill-quality-content.ts` (search: `relPosix`); `src/cli/skill-author.ts` (search: `proposedPath`). Each forward-slashes one emission site.
+**Evidence:** The retired Bash installer converted arguments with `toBashPath` in src/cli/install-invocation.ts at `d4da28d1`. Current code converts paths for setup prompts in `src/cli/prompt/compose-setup.ts` (search: `function displayTemplatePath`), CLI commands in `src/cli/paths.ts` (search: `function getCliCommand`) and audit findings in `src/cli/audit/check-agent-deny-runtime.ts` (search: `function evidencePath`).
+
+The same conversion applies to glob results in `src/cli/facts/fs.ts` (search: `results.push(relative`), skill records in `src/cli/quality/skill-quality-content.ts` (search: `function relPosix`) and scaffold destinations in `src/cli/skill-author.ts` (search: `const proposedPath =`).
 
 ---
 

@@ -45,7 +45,9 @@ Stage 4 is deliberately the only human-paced stage: the tooling names the candid
 | Drift loop         | Audit runs (preflight, CI, dashboard)       | Template-vs-installed skill drift, factual-claim drift, and cold-path content lint in `src/cli/audit/`                       | Findings carry remediation; docs get corrected or advisory checks acknowledged |
 | Quality loop       | `goat-flow quality` runs                    | Agent-written quality reports saved under `.goat-flow/logs/quality/`                                                         | `goat-flow quality history` and `quality diff` compare runs over time         |
 | Skill quality loop | Authoring or editing a skill                | RED-GREEN-REFACTOR pressure testing per `.goat-flow/skill-docs/skill-quality-testing/`, plus `goat-flow quality` skill scoring | A skill ships only after failing, then passing, its pressure test             |
-| Upgrade loop       | `goat-flow setup` / install on a consumer project | The Node installer (`src/cli/installer/`) driven by `workflow/manifest.json` installs current files and prunes renamed or orphaned artifacts | `workflow/manifest-snapshots/` pin upgrade and pruning behaviour in tests     |
+| Upgrade loop       | `goat-flow setup` / install on a consumer project | The Node installer (`src/cli/installer/`) driven by `workflow/manifest.json` installs current files and prunes renamed or orphaned artifacts | `test/integration/setup-install-migrations.test.ts` checks upgrades and stale reference removal |
+
+The drift check reads `snapshot_facts` from the matching release in `workflow/manifest-snapshots/` to verify historical changelog counts.
 
 ## What is intentionally not a loop
 

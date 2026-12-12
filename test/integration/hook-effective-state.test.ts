@@ -328,10 +328,10 @@ describe("effective hook state", () => {
       claudeProviderEvidence?.effectiveSupportGate,
       "provider-capture-earlier-build",
     );
-    // Missing Antigravity evidence fails the undelivered-result contract.
+    // A local scenario still needs to run after live delivery is captured.
     assert.equal(
       antigravityProviderEvidence?.effectiveSupportGate,
-      "result-undelivered",
+      "scenario-unverified",
     );
   });
 
@@ -878,19 +878,19 @@ describe("effective hook state", () => {
       readAllHookStates(projectPath),
       "post-turn-safety",
     );
-    const antigravityState = postTurnHook.agents.antigravity;
+    const copilotState = postTurnHook.agents.copilot;
 
-    assert.equal(antigravityState.supported, false);
-    assert.equal(antigravityState.installed, false);
-    assert.deepEqual(antigravityState.effectiveState, {
+    assert.equal(copilotState.supported, false);
+    assert.equal(copilotState.installed, false);
+    assert.deepEqual(copilotState.effectiveState, {
       status: "provider-capture-absent",
       severity: "warning",
     });
     assert.match(
-      antigravityState.reason ?? "",
-      /Stop-hook delivery is unverified/u,
+      copilotState.reason ?? "",
+      /agentStop delivery is unverified/u,
     );
-    assert.equal(antigravityState.repairCommand, null);
+    assert.equal(copilotState.repairCommand, null);
   });
 
   // The explicit policy proof now reaches the same generated command the selected agent invokes.

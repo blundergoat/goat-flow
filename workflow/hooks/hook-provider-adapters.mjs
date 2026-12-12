@@ -641,7 +641,12 @@ function adaptPostToolResult(
   providerIdentifier,
   userFacingMessage,
 ) {
-  // Antigravity's current PostToolUse contract accepts only {}, so feedback cannot be delivered.
+  // Only a verified PreInvocation reply can carry context. A standalone PostToolUse still accepts only {}.
+  if (providerIdentifier === "antigravity" && hookResult.hookId === "gruff-code-quality" &&
+      hookResult.execution.adapterVersion === "2" && hookResult.execution.providerMode === "pre-invocation" &&
+      hookResult.outcome !== "block") {
+    return jsonProviderOutput({ injectSteps: [{ systemMessage: { systemMessage: userFacingMessage } }] });
+  }
   if (providerIdentifier === "antigravity") {
     return {
       state: "unsupported",
@@ -697,7 +702,7 @@ function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
     return adaptCleanResult(providerIdentifier, "turn-stop");
   }
   // Claude and Codex end an unchanged binary-gap replay with a warning and no continue override, so another hook's block survives.
-  // Antigravity and Copilot have no Stop registration for this reason and keep the ordinary block below.
+  // Antigravity bounds its continuation separately in the launcher.
   if (
     hookResult.outcome === "incomplete" &&
     hookResult.reasonCode === "coverage-gap-reentry-ended" &&

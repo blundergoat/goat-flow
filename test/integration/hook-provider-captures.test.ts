@@ -19,7 +19,7 @@ import {
 } from "../../src/cli/server/hooks-registry.js";
 
 /** Files a capture hashes, as `workflow/hooks/README.md` states; every verified row records all of them as captured. */
-const CAPTURED_RUNTIME_FILE_COUNT = 41;
+const CAPTURED_RUNTIME_FILE_COUNT = 44;
 
 /**
  * Hash one shipped runtime file as it is in the working tree now.
@@ -133,7 +133,7 @@ describe("host-specific hook provider captures", () => {
     );
     assert.deepEqual(
       [...new Set(captures.map((row) => row.caseId))].sort(),
-      Array.from({ length: 18 }, (_, index) => "C" + (index + 1)).sort(),
+      Array.from({ length: 24 }, (_, index) => "C" + (index + 1)).sort(),
     );
     for (const row of captures) {
       // A verified row without its capture would pass every hash check below vacuously.
@@ -149,7 +149,7 @@ describe("host-specific hook provider captures", () => {
       // Rows share one map, so dropping a key would silently stop every row from noticing a change to that file.
       assert.equal(
         Object.keys(receipt.runtimeSha256).length,
-        CAPTURED_RUNTIME_FILE_COUNT,
+        row.capture ? CAPTURED_RUNTIME_FILE_COUNT : 41,
         row.caseId + ": a capture records every runtime hash",
       );
     }
@@ -181,7 +181,7 @@ describe("host-specific hook provider captures", () => {
   });
 
   it("keeps a capture current when a release rewrote only the version stamp", () => {
-    // No row holds a current capture, so synthetic bytes stand in for a file captured on one release and stamped again by the next.
+    // Synthetic bytes stand in for a file captured on one release and stamped again by the next.
     const captured =
       "#!/usr/bin/env node\n// goat-flow-hook-version: 1.19.0\nexport const limit = 5;\n";
     const receipt = {
@@ -259,7 +259,9 @@ describe("host-specific hook provider captures", () => {
           assert.equal(row.provider, provider, label);
           assert.equal(
             row.providerEventName.toLowerCase(),
-            hook.event.toLowerCase(),
+            provider === "antigravity" && hook.id === "milestone-timing"
+              ? "preinvocation"
+              : hook.event.toLowerCase(),
             label,
           );
           // A row without a current capture records no runtime hashes, so it has no files to check.
@@ -474,7 +476,10 @@ describe("host-specific hook provider captures", () => {
       )) {
         const receipts = earlierBuildDelivery(evidence);
         // Every receipt names its host, so the label can say where delivery was seen.
-        if (receipts)
+        if (
+          receipts &&
+          evidence.effectiveSupportGate === "provider-capture-earlier-build"
+        )
           proven.push(
             `${provider}/${hook.id}: ${receipts.map((receipt) => receipt.host).join("+")}`,
           );

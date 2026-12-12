@@ -4,6 +4,25 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+### Added
+
+- Antigravity CLI can resume once to address post-turn safety findings. Enable Gruff to receive feedback after edits, or select a milestone by conversation ID to receive clock reminders.
+
+### Changed
+
+- The install menu explains that Yes can discard local edits to conflicting managed files. Return or No keeps those edits.
+
+### Fixed
+
+- You can install goat-flow on a new project after syncing or toggling hooks. Projects with pre-1.0 skills and no config must install 1.18.0 first.
+- `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
+- `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
+- The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
+
+### Security
+
+- When Codex sends built-in GitHub connector calls to **Deny Git and GitHub writes**, the hook allows only reviewed reads and blocks writes, including comments. For a Bash-only registration, run `goat-flow hooks sync .` with the updated CLI and start a new trusted session. [Hook coverage](workflow/hooks/README.md#codex-permissions)
+
 ## v1.21.0 - 2026-12-12
 
 ### Added
@@ -14,7 +33,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 - `/goat-qa` keeps earlier manual test results: a re-test writes `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`, instead of overwriting `SCENARIOS_TESTED.md`. Each round records its approved scenarios.
 - `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
-- `/goat-clarity` now replaces every em dash with a spaced hyphen in the comments, docstrings and documentation it may edit, including text it would otherwise leave alone, and keeps quotations and code unchanged.
+- `/goat-clarity` replaces em dashes with spaced hyphens only in sentences it edits or you select for punctuation cleanup. It preserves quotations and code.
 
 ### Fixed
 

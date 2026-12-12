@@ -51,7 +51,7 @@ function firstHeading(content: string | null): string | null {
  * @param ctx - audit context whose filesystem reads the target's `package.json`
  * @returns true when the target's package name is the goat-flow package; false for a missing or unreadable manifest
  */
-function isFrameworkCheckout(ctx: AuditContext): boolean {
+export function isFrameworkCheckout(ctx: AuditContext): boolean {
   const manifest = ctx.fs.readFile("package.json");
   // A target without a package manifest cannot be the framework checkout.
   if (manifest === null) return false;
