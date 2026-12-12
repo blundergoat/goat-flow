@@ -136,7 +136,7 @@ describe("host-specific hook provider captures", () => {
     );
     assert.deepEqual(
       [...new Set(captures.map((row) => row.caseId))].sort(),
-      Array.from({ length: 24 }, (_, index) => "C" + (index + 1)).sort(),
+      Array.from({ length: 26 }, (_, index) => "C" + (index + 1)).sort(),
     );
     const sha256 = /^[a-f0-9]{64}$/u;
     for (const row of captures) {
@@ -287,8 +287,8 @@ describe("host-specific hook provider captures", () => {
         }
       }
     }
-    const STALE_CAPTURE = ["incomplete", "provider-capture-stale"] as const;
-    // Proven on both hosts before the hook files last changed; Codex lacks a Windows capture and stays stale.
+    const CURRENT = ["verified", "scenario-unverified"] as const;
+    // Delivery on an earlier runtime must remain distinguishable from a current capture.
     const EARLIER_BUILD = [
       "incomplete",
       "provider-capture-earlier-build",
@@ -301,18 +301,20 @@ describe("host-specific hook provider captures", () => {
       ["claude", "deny-git-mutations", "C1", EARLIER_BUILD],
       ["claude", "gruff-code-quality", "C2", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C3", EARLIER_BUILD],
-      ["codex", "deny-dangerous", "C4", STALE_CAPTURE],
-      ["codex", "deny-git-mutations", "C4", STALE_CAPTURE],
-      ["codex", "gruff-code-quality", "C5", STALE_CAPTURE],
-      ["codex", "post-turn-safety", "C6", STALE_CAPTURE],
+      ["codex", "deny-dangerous", "C4", CURRENT],
+      ["codex", "deny-git-mutations", "C4", CURRENT],
+      ["codex", "milestone-timing", "C25", CURRENT],
+      ["codex", "milestone-timing", "C26", CURRENT],
+      ["codex", "gruff-code-quality", "C5", CURRENT],
+      ["codex", "post-turn-safety", "C6", CURRENT],
       ["claude", "deny-dangerous", "C10", EARLIER_BUILD],
       ["claude", "deny-git-mutations", "C10", EARLIER_BUILD],
       ["claude", "gruff-code-quality", "C11", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C12", EARLIER_BUILD],
-      ["codex", "deny-dangerous", "C13", STALE_CAPTURE],
-      ["codex", "deny-git-mutations", "C13", STALE_CAPTURE],
-      ["codex", "gruff-code-quality", "C14", STALE_CAPTURE],
-      ["codex", "post-turn-safety", "C15", STALE_CAPTURE],
+      ["codex", "deny-dangerous", "C13", CURRENT],
+      ["codex", "deny-git-mutations", "C13", CURRENT],
+      ["codex", "gruff-code-quality", "C14", CURRENT],
+      ["codex", "post-turn-safety", "C15", CURRENT],
       ["copilot", "deny-dangerous", "C16", EARLIER_BUILD],
       ["copilot", "deny-git-mutations", "C16", EARLIER_BUILD],
       ["copilot", "gruff-code-quality", "C17", EARLIER_BUILD],
@@ -365,14 +367,31 @@ describe("host-specific hook provider captures", () => {
           ),
         ].sort();
         const gate = currentHookProviderSupportGate(evidence);
-        const expectedHosts =
-          gate === "scenario-unverified" ? ["windows", "wsl"] : [];
-        assert.deepEqual(
-          deliveredHosts,
-          expectedHosts,
+        // One verified host cannot clear the provider gate for every installation.
+        assert.equal(
+          deliveredHosts.includes("windows") && deliveredHosts.includes("wsl"),
+          gate === "scenario-unverified",
           label + ": verified delivery by host",
         );
       }
+    }
+  });
+
+  it("keeps Codex clock reminders separate from the shell policy controls", () => {
+    const timing = getHookSpec("milestone-timing")?.providerEvidence?.codex;
+    assert.ok(timing);
+    assert.deepEqual(
+      timing.hostCaptures?.map((row) => row.caseId),
+      ["C25", "C26"],
+    );
+    for (const row of timing.hostCaptures ?? []) {
+      const policy = hostEvidence("codex", row.host);
+      assert.equal(row.capture?.modelResultVisibility, "visible", row.host);
+      assert.notEqual(
+        row.capture?.artifactSha256,
+        policy.capture?.artifactSha256,
+        row.host,
+      );
     }
   });
 
@@ -381,7 +400,7 @@ describe("host-specific hook provider captures", () => {
     for (const [caseId, provider, host, version, verification] of [
       ["C3", "claude", "windows", "2.1.330", "incomplete"],
       ["C12", "claude", "wsl", "2.1.330", "incomplete"],
-      ["C15", "codex", "wsl", "0.169.0", "incomplete"],
+      ["C15", "codex", "wsl", "0.177.1", "verified"],
     ] as const) {
       const stop = getHookSpec("post-turn-safety")?.providerEvidence?.[
         provider
@@ -433,11 +452,24 @@ describe("host-specific hook provider captures", () => {
     }
     const windowsCodex = hostEvidence("codex", "windows");
     assert.equal(windowsCodex.caseId, "C4");
-    assert.equal(windowsCodex.verification, "incomplete");
-    assert.equal(windowsCodex.capture, undefined);
+    assert.equal(windowsCodex.verification, "verified");
+    assert.equal(windowsCodex.capture?.providerVersion, "0.177.1");
+    assert.match(
+      windowsCodex.capture?.providerMode ?? "",
+      /windows\.sandbox=mxc/u,
+    );
     const wslCodex = hostEvidence("codex", "wsl");
     assert.equal(wslCodex.caseId, "C13");
-    assert.equal(wslCodex.verification, "incomplete");
+    assert.equal(wslCodex.verification, "verified");
+    assert.equal(wslCodex.capture?.providerVersion, "0.177.1");
+    assert.doesNotMatch(
+      wslCodex.capture?.providerMode ?? "",
+      /windows\.sandbox/u,
+    );
+    assert.notEqual(
+      windowsCodex.capture?.artifactSha256,
+      wslCodex.capture?.artifactSha256,
+    );
     assert.equal(wslCodex.historicalCapture?.providerVersion, "0.169.0");
     // Gruff and Stop keep the delivered observations and the runtime pin from those sessions.
     const currentLauncherHash = runtimeFileHash("hook-launch-runtime.mjs");
@@ -455,14 +487,10 @@ describe("host-specific hook provider captures", () => {
         caseId + ": keep the launcher hash from the capture",
       );
     }
-    // Both hosts need fresh captures before users can verify Codex delivery. Keep the earlier WSL receipts for comparison.
+    // The November evidence must survive replacement by a current Codex session.
     const codexRows = HOOK_PROVIDER_HOST_EVIDENCE.filter(
       (row) => row.provider === "codex",
     );
-    for (const row of codexRows) {
-      assert.equal(row.verification, "incomplete", row.caseId);
-      assert.equal(row.capture, undefined, row.caseId);
-    }
     const historicalReceipts = codexRows.flatMap((row) =>
       row.historicalCapture
         ? [[row.caseId, row.historicalCapture] as const]
@@ -554,10 +582,21 @@ describe("host-specific hook provider captures", () => {
         capturedAt: "2026-11-22T00:52:50.971Z",
       },
     ]);
-    // Codex was never captured on Windows, so its one proven host is not enough.
+    // Losing the Windows receipt must leave the WSL result insufficient on its own.
     const codex = getHookSpec("deny-dangerous")?.providerEvidence?.codex;
     assert.ok(codex);
-    assert.equal(earlierBuildDelivery(codex), null);
+    const [windows, wsl] = codex.hostCaptures ?? [];
+    assert.ok(windows?.capture && wsl?.capture);
+    assert.equal(earlierBuildDelivery(codex)?.length, 2);
+    const incomplete: HookProviderHostEvidence = {
+      ...windows,
+      verification: "incomplete",
+    };
+    delete incomplete.capture;
+    assert.equal(
+      earlierBuildDelivery({ ...codex, hostCaptures: [incomplete, wsl] }),
+      null,
+    );
     // A gate with no host rows has nothing to count.
     assert.equal(earlierBuildDelivery({ ...claude, hostCaptures: [] }), null);
     // The reviewed gate and the receipts must agree: no earlier-build gate without full receipts, and no proven row left reading stale.

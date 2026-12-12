@@ -1046,7 +1046,7 @@ function appendManagedInstallPreviewLimits(
  *
  * @param authority - overwrite permissions the user granted by flag; the default grants none, so conflicts stay blocked
  * @param pendingMigrations - path-to-summary rows naming in-place edits install will make; empty means none
- * @param includeCommitGuidance - false when the caller skips the optional install guide
+ * @param standaloneInstall - only ordinary installs seed commit guidance and select an initial plan
  *
  * @returns deterministic path-sorted preview; files is empty only when no managed templates exist
  */
@@ -1055,7 +1055,7 @@ export function buildManagedSetupPreview(
   agent: AgentId,
   authority: ManagedSetupAuthority = NO_MANAGED_SETUP_AUTHORITY,
   pendingMigrations: ReadonlyMap<string, string> = new Map(),
-  includeCommitGuidance?: boolean,
+  standaloneInstall?: boolean,
 ): ManagedSetupPreview {
   const baseline = readManagedSetupV2Baseline(projectPath);
   const goatFlowVersion = getPackageVersion();
@@ -1115,7 +1115,7 @@ export function buildManagedSetupPreview(
   for (const definition of collectProjectWriteDefinitions(
     projectPath,
     agent,
-    includeCommitGuidance,
+    standaloneInstall,
   )) {
     // An exact-copy template already classified this path, so the seed rule must not restate it.
     if (currentTemplatePaths.has(definition.path)) continue;

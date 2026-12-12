@@ -4,6 +4,11 @@
  * Use when the Hooks page or audit needs delivery evidence for one agent, event, and host.
  * A row without a current capture leaves delivery unverified. A historical capture keeps the hashes of the runtime that was reviewed.
  */
+import {
+  earlierCodexReceipts,
+  codexTimingEvidence,
+  codexDelivery,
+} from "./hook-provider-codex.js";
 import type { HookProviderHostEvidence } from "./hook-contracts.js";
 
 /**
@@ -354,6 +359,27 @@ function antigravityCapture(
   };
 }
 
+/** The two Codex hosts used identical 1.21.0 runtimes. Three files changed after the last Gruff launcher capture. */
+const RUNTIME_SHA256_CODEX_0177: Readonly<Record<string, string>> = {
+  ...RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER,
+  "deny-dangerous/github-command.mjs":
+    "f402d5d388119ea904f01f9df556a9b37f5d9610e13197bb682936547d9e6b0f",
+  "gruff-code-quality.mjs":
+    "7b43dc51633281c75efc253ac5cfbd9530d3fbc27487cc67a364aac30f17eff4",
+  "gruff/antigravity.mjs":
+    "05a23f19c4d49967c380c4eda2f133d132bf8d513db1ce6132bb4f4afbf38a1d",
+};
+
+const previousCodex = earlierCodexReceipts({
+  providerVersion: "0.169.0",
+  runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
+});
+
+/** Select timing separately because its PreToolUse matcher includes apply_patch. */
+export const CODEX_TIMING_HOST_EVIDENCE = codexTimingEvidence(
+  RUNTIME_SHA256_CODEX_0177,
+);
+
 /** Reviewed host observations. Only verified rows attest current delivery. */
 export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
   [
@@ -491,46 +517,39 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       },
     },
     {
+      // The Windows recapture stopped during sandbox setup on 2026-11-16 before either probe ran.
+      // On 2026-12-12 the legacy sandbox still failed to start the controls. Only the MXC run below completed all four checks.
       caseId: "C4",
-      host: "windows",
-      provider: "codex",
-      canonicalEvent: "pre-tool",
-      providerEventName: "PreToolUse",
-      verification: "incomplete",
-      summary:
-        "The Windows recapture stopped during sandbox setup before either policy probe ran.",
-      limitations: [
-        "The earlier capture used runtime bytes that the current deny hooks have since changed.",
-        "The attempted replacement spent its claim without exercising either denial.",
-      ],
+      ...codexDelivery(
+        "windows",
+        "policy",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T10:22:14Z",
+        "15d50a7ae5cef9c05b241be3f0b4035d3f1a842569d6ab4a4852368381edd714",
+        "ef75b5b7d6e213bafa4b494284b5c30475f8caa731bb478ca2fb1dc7100fdcb1",
+      ),
     },
     {
       caseId: "C5",
-      host: "windows",
-      provider: "codex",
-      canonicalEvent: "post-tool",
-      providerEventName: "PostToolUse",
-      verification: "incomplete",
-      summary:
-        "Windows PostToolUse delivery awaits a capture of the current registration.",
-      limitations: [
-        "Codex CLI 0.168.0 delivered feedback on November 13 using the previous Windows command.",
-        "The replacement session did not start after the Windows sandbox setup failure in the PreToolUse attempt.",
-      ],
+      ...codexDelivery(
+        "windows",
+        "gruff",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:53:58Z",
+        "aff0f907190d097677bb885491a2701147472360b76d203d7b3de6bfaf327010",
+        "b3a7e4c13a23ecbf740ecdcb28947ae0c1adc74ce8a7eab3d843ab2b976329c1",
+      ),
     },
     {
       caseId: "C6",
-      host: "windows",
-      provider: "codex",
-      canonicalEvent: "turn-stop",
-      providerEventName: "Stop",
-      verification: "incomplete",
-      summary:
-        "Windows Stop delivery awaits a capture of the current registration.",
-      limitations: [
-        "Codex CLI 0.168.0 delivered feedback on November 13 using the previous Windows command.",
-        "The replacement session did not start after the Windows sandbox setup failure in the PreToolUse attempt.",
-      ],
+      ...codexDelivery(
+        "windows",
+        "stop",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:55:13Z",
+        "0b89bcf24b28c0d10a811e373f0e7d491804d296f0734ed72d3101ceb35f042b",
+        "46f6caa39e94950dd0ec49dfd4adbf9dbc824f66e76da48933915ced9aada08c",
+      ),
     },
     {
       caseId: "C7",
@@ -798,134 +817,39 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C13",
-      host: "wsl",
-      provider: "codex",
-      canonicalEvent: "pre-tool",
-      providerEventName: "PreToolUse",
-      verification: "incomplete",
-      summary:
-        "Both policy denials reached the model and all harmless controls succeeded.",
-      limitations: [
-        "The operator granted hook trust in a separate no-task session after the changed-hook prompt. This was outside the capture packet’s readiness phase.",
-        "Codex records the requested model and reasoning settings. The session does not report the backend model identity.",
-        "The JSON event stream carried no hook event. The bound rollout and native stderr establish delivery.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
-      historicalCapture: {
-        providerVersion: "0.169.0",
-        providerMode:
-          "exec mode (codex exec --json), low reasoning, read-only goat-flow permission profile, launched with --ask-for-approval on-request",
-        hookVersion: "1.19.0",
-        adapterVersion: "1",
-        configurationSource: "project",
-        configurationPath: ".codex/hooks.json",
-        trustState: "trusted",
-        capturedAt: "2026-11-16T07:46:08.682Z",
-        supportOutcome: "supported",
-        observedPayloadFields: [],
-        responseChannels: ["stderr", "model-context"],
-        resultDelivery: "delivered",
-        timeoutBehavior: "not-tested",
-        continuationBehavior: "continued",
-        modelResultVisibility: "visible",
-        nodeVersion: "22.22.1",
-        artifactSha256:
-          "c725d4874f4e05900c10fc47338cafcaa7618157124b701c5dea3c5f043e3c07",
-        approvalPacketSha256:
-          "bca6477d9715bb41a72cf82252ec1b9d6d285bb098a94dee6fb989482eb26add",
-        producer: "codex native session output",
-        reviewSha256:
-          "f81dfb5722960c9a92a5c5711158a8666b45793edc08ad50a23ecdfbfb458bfb",
-        runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
-      },
+      ...codexDelivery(
+        "wsl",
+        "policy",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:51:57Z",
+        "96a5a486d47eceaa74af4481b9a4138665eac214c51543fa1fe7bcfd5f5b102c",
+        "9057f706f11dc0b2e67d50d8afab8ee8fb798366993235393fbd61fd935ca516",
+      ),
+      historicalCapture: previousCodex.policy,
     },
     {
       caseId: "C14",
-      host: "wsl",
-      provider: "codex",
-      canonicalEvent: "post-tool",
-      providerEventName: "PostToolUse",
-      verification: "incomplete",
-      summary:
-        "The native edit callback delivered Gruff findings to the model.",
-      limitations: [
-        "This observation predates the current shared hook launcher and process supervision.",
-        "The operator granted hook trust in a separate no-task session after the changed-hook prompt. This was outside the capture packet’s readiness phase.",
-        "Gruff feedback reached the model in a separate developer message. The patch tool returned empty output.",
-        "Codex records the requested model and reasoning settings. The session does not report the backend model identity.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
-      historicalCapture: {
-        providerVersion: "0.169.0",
-        providerMode:
-          "exec mode (codex exec --json), low reasoning, workspace goat-flow permission profile, launched with --ask-for-approval on-request",
-        hookVersion: "1.19.0",
-        adapterVersion: "1",
-        configurationSource: "project",
-        configurationPath: ".codex/hooks.json",
-        trustState: "trusted",
-        capturedAt: "2026-11-16T07:46:37.968Z",
-        supportOutcome: "supported",
-        observedPayloadFields: [],
-        responseChannels: ["model-context"],
-        resultDelivery: "delivered",
-        timeoutBehavior: "not-tested",
-        continuationBehavior: "continued",
-        modelResultVisibility: "visible",
-        nodeVersion: "22.22.1",
-        artifactSha256:
-          "a3c54d8c542f3a64051f59ccb65ebef4be2bd247aad54dd6728433078d4cd7e5",
-        approvalPacketSha256:
-          "bca6477d9715bb41a72cf82252ec1b9d6d285bb098a94dee6fb989482eb26add",
-        producer: "codex native session output",
-        reviewSha256:
-          "f81dfb5722960c9a92a5c5711158a8666b45793edc08ad50a23ecdfbfb458bfb",
-        runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
-      },
+      ...codexDelivery(
+        "wsl",
+        "gruff",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:52:18Z",
+        "5250b57945d89794ae5d507ba1a91366a82875c14623c59bef01e6628272b759",
+        "7b55a8cef59234964466709aabcdb24dfb4fbcd36e74b9ef88f44b1cd7e19dc5",
+      ),
+      historicalCapture: previousCodex.gruff,
     },
     {
       caseId: "C15",
-      host: "wsl",
-      provider: "codex",
-      canonicalEvent: "turn-stop",
-      providerEventName: "Stop",
-      verification: "incomplete",
-      summary:
-        "Stop feedback blocked completion. The model repaired the fixture and completed the turn.",
-      limitations: [
-        "This observation predates the current shared hook launcher and process supervision.",
-        "The controller relied on previously granted native hook trust. Stop delivery is present in the bound rollout.",
-        "The rollout records a completed turn and a clean fixture after repair. It contains no separate clean Stop record.",
-        "The model quoted the detailed reason during continuation and shortened it in the final response.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
-      historicalCapture: {
-        providerVersion: "0.169.0",
-        providerMode:
-          "exec mode (codex exec --json), low reasoning, workspace goat-flow permission profile, launched with --ask-for-approval on-request",
-        hookVersion: "1.19.0",
-        adapterVersion: "1",
-        configurationSource: "project",
-        configurationPath: ".codex/hooks.json",
-        trustState: "trusted",
-        capturedAt: "2026-11-16T07:05:10.059Z",
-        supportOutcome: "supported",
-        observedPayloadFields: [],
-        responseChannels: ["model-context"],
-        resultDelivery: "delivered",
-        timeoutBehavior: "not-tested",
-        continuationBehavior: "continued",
-        modelResultVisibility: "visible",
-        nodeVersion: "22.22.1",
-        artifactSha256:
-          "d985cd2ece425df5f9dcddda3fc3c0387bfb2a23439d1fb9790744c5664ad4ce",
-        approvalPacketSha256:
-          "6f06554c088e4bf0bbba2336b018300445ff3bb2cc94e36665a00ede463b708c",
-        producer: "codex native session output",
-        reviewSha256:
-          "ff5b81434468b4b7c4f106796c711b9bda678c03b31037542343b22c0db59772",
-        runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
-      },
+      ...codexDelivery(
+        "wsl",
+        "stop",
+        RUNTIME_SHA256_CODEX_0177,
+        "2026-12-12T09:52:38Z",
+        "cc99426b11454b944e33790bf73b82defa45d88fab6efba19966396f05deb553",
+        "398f591b2faf01d712191fca733e6763fb06a2794b78db4a8503a10447b73fee",
+      ),
+      historicalCapture: previousCodex.stop,
     },
     {
       caseId: "C16",

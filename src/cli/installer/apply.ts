@@ -308,7 +308,8 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   )
     output(`  ✓ ${agent.hookConfigFile} (hook registrations updated in place)`);
   removed += finishRuntimeRetirement(options, retirement.files, output);
-  writeInitialPlanMarker(project);
+  // Only ordinary installs merge legacy tasks and choose an initial plan.
+  if (!options.upgrade) writeInitialPlanMarker(project);
   removed += retireRenamedPlaybooks(options, retirement.expected, output);
   reportRetiredPathReferences(project, output);
   output(

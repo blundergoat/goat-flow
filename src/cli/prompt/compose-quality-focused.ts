@@ -6,10 +6,12 @@
  * Prompt assembly is deterministic and never changes the project the user asked to assess.
  */
 import type { AgentProfile } from "../types.js";
+import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
 import { formatSkillInvocation, getAgentProfile } from "../agents/registry.js";
 import type { QualityMode } from "../quality/schema.js";
 import {
   formatLocalDate,
+  inferQualityScope,
   qualityModeLabel,
   qualityModeTargetScope,
   renderAuditSummary,
@@ -87,17 +89,20 @@ function focusedQualityModePrompt(
   }
 
   // Harness reviewers need selected-target probes plus the same honest fallback as process reviews.
-  const agentAuditCommand = agent
-    ? `node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --agent ${agent} --harness --format json`
-    : `node --import tsx src/cli/cli.ts audit ${quotedProjectPath} --harness --format json`;
+  const framework = inferQualityScope(projectPath) === "framework-self";
+  const cli = framework
+    ? "node --import tsx src/cli/cli.ts"
+    : PINNED_GOAT_FLOW_INVOCATION;
+  const agentFlag = agent ? ` --agent ${agent}` : "";
+  const agentAuditCommand = `${cli} audit ${quotedProjectPath}${agentFlag} --harness --format json`;
   return [
     `REPORTING-ONLY ASSESSMENT MODE. Do not edit tracked files. Do not use ${skillInvocation("goat-review")} or any goat skill as the wrapper for this assessment; this prompt is the full assessment contract. You may read files, run read-only validation commands, and write normal gitignored reporting/local-state artifacts if the runner requires them. In this contract, gitignored logs, scratchpad notes, critique snapshots, quality reports, and task-local state do not count as writes; do not report them as read-only violations.`,
     "",
     "Assess whether the selected target project's agent harness is actually usable, not only structurally present. Focus on context loading, constraint safety, verification evidence, recovery paths, feedback-loop durability, and whether instructions distinguish the controlling goat-flow workspace from the selected target.",
     "",
-    `Grounding commands to run or explicitly mark skipped: ${gitStatusCommand}; ${agentAuditCommand} run from the controlling workspace; node --import tsx src/cli/cli.ts stats ${quotedProjectPath} --check when the selected target is a goat-flow installation. Command output wins over prose. ${FOCUSED_DENIED_GROUNDING_GUIDANCE}`,
+    `Grounding commands to run or explicitly mark skipped: ${gitStatusCommand}; ${agentAuditCommand} run from the controlling workspace; ${cli} stats ${quotedProjectPath} --check when the selected target is a goat-flow installation. Command output wins over prose. ${FOCUSED_DENIED_GROUNDING_GUIDANCE}`,
     "",
-    "Read next: target instruction files, local agent settings/hooks, .goat-flow/config.yaml when present, .goat-flow/skill-docs/ and .goat-flow/skill-docs/playbooks/ when present, controlling-workspace harness code under src/cli/audit/harness/, and any dashboard terminal/runner context text that affects selected-target execution.",
+    "Read the target instruction files, local agent settings and hooks, .goat-flow/config.yaml and .goat-flow/skill-docs/ when present. Check any dashboard terminal or runner context that affects the target. Inspect src/cli/audit/harness/ only when the controlling workspace has the goat-flow source checkout.",
     "",
     "Output sections: Harness Scorecard; Findings ordered by severity; Concern-by-concern analysis; False positive and false negative risks; Up to 5 supported improvements; What was not verified. For each deterministic harness concern (Context, Constraints, Verification, Recovery, Feedback Loop), state what works, what fails or is weak, exact file or semantic-anchor evidence, and a verification command that would prove the fix.",
     "",

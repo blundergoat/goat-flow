@@ -100,17 +100,19 @@ function renderUpgradePreviewText(preview: UpgradePreview): string {
  *
  * @param input - the terminal answering the review
  * @param output - where the question appears
+ * @param question - the reviewed action and any warnings the owner is confirming
  * @returns true only when the trimmed first line is Y or y. Any other answer, including yes, cancels the upgrade.
  */
 export async function confirmInTerminal(
   input: Readable = process.stdin,
   output: Writable = process.stdout,
+  question = "Apply this upgrade?",
 ): Promise<boolean> {
   const lines = createInterface({ input, output });
   lines.once("SIGINT", () => {
     lines.close();
   });
-  output.write("Apply this upgrade? [y/N] ");
+  output.write(`${question} [y/N] `);
   try {
     for await (const answer of lines) return /^y$/iu.test(answer.trim());
     return false;
@@ -143,8 +145,15 @@ async function requestConfirmation(options: ParsedCLI): Promise<string | null> {
       : renderUpgradePreviewText(preview),
   );
   if (preview.verdict === "current") return null;
-  if (preview.reviewId && canConfirm(options)) {
-    if (await confirmInTerminal()) return preview.reviewId;
+  if (preview.reviewId && preview.confirmationQuestion && canConfirm(options)) {
+    if (
+      await confirmInTerminal(
+        process.stdin,
+        process.stdout,
+        preview.confirmationQuestion,
+      )
+    )
+      return preview.reviewId;
     process.stdout.write("Upgrade cancelled. No files changed.\n");
   }
   process.exitCode = 1;

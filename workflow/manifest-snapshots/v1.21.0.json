@@ -55,6 +55,7 @@
     ".goat-flow/hooks/milestone-timing-state.mjs",
     ".goat-flow/hooks/gruff-code-quality.mjs",
     ".goat-flow/hooks/gruff/scope.mjs",
+    ".goat-flow/hooks/gruff/antigravity.mjs",
     ".goat-flow/hooks/gruff/ranges.mjs",
     ".goat-flow/hooks/gruff/analyzer.mjs",
     ".goat-flow/hooks/gruff/feedback.mjs",
@@ -304,6 +305,10 @@
     ".goat-flow/hooks/gruff/scope.mjs": {
       "ownership": "system-owned",
       "source": "workflow/hooks/gruff/scope.mjs"
+    },
+    ".goat-flow/hooks/gruff/antigravity.mjs": {
+      "ownership": "system-owned",
+      "source": "workflow/hooks/gruff/antigravity.mjs"
     },
     ".goat-flow/hooks/gruff/ranges.mjs": {
       "ownership": "system-owned",
@@ -694,11 +699,14 @@
       "local_pattern": "*/AGENTS.md",
       "hook_events": {
         "pre_tool": "PreToolUse",
-        "post_turn": null
+        "post_turn": "Stop"
       },
       "hooks": [
         "deny-dangerous.mjs",
-        "deny-git-mutations.mjs"
+        "deny-git-mutations.mjs",
+        "milestone-timing.mjs",
+        "gruff-code-quality.mjs",
+        "post-turn-safety.mjs"
       ]
     },
     "copilot": {

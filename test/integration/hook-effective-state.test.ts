@@ -336,40 +336,24 @@ describe("effective hook state", () => {
   });
 
   it("keeps Codex provider support gates stable as time advances", (testContext) => {
-    const denySpec = getHookSpec("deny-dangerous");
-    const gruffSpec = getHookSpec("gruff-code-quality");
-    const postTurnSpec = getHookSpec("post-turn-safety");
-    assert.ok(denySpec);
-    assert.ok(gruffSpec);
-    assert.ok(postTurnSpec);
-    const denyCodexEvidence = denySpec.providerEvidence?.codex;
-    const gruffCodexEvidence = gruffSpec.providerEvidence?.codex;
-    const postTurnCodexEvidence = postTurnSpec.providerEvidence?.codex;
-    assert.ok(denyCodexEvidence);
-    assert.ok(gruffCodexEvidence);
-    assert.ok(postTurnCodexEvidence);
-
     testContext.mock.timers.enable({
       apis: ["Date"],
       now: new Date("2026-09-22T00:00:00Z"),
     });
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
-      // Every Codex capture stays stale in both years, so advancing the clock alone never restores support.
-      for (const [hookId, evidence, expected] of [
-        ["deny-dangerous", denyCodexEvidence, "provider-capture-stale"],
-        [
-          "deny-git-mutations",
-          getHookSpec("deny-git-mutations")?.providerEvidence?.codex,
-          "provider-capture-stale",
-        ],
-        ["gruff-code-quality", gruffCodexEvidence, "provider-capture-stale"],
-        ["post-turn-safety", postTurnCodexEvidence, "provider-capture-stale"],
-      ] as const) {
+      for (const hookId of [
+        "deny-dangerous",
+        "deny-git-mutations",
+        "milestone-timing",
+        "gruff-code-quality",
+        "post-turn-safety",
+      ]) {
+        const evidence = getHookSpec(hookId)?.providerEvidence.codex;
         assert.ok(evidence, `${hookId} at ${now}`);
         assert.equal(
           currentHookProviderSupportGate(evidence),
-          expected,
+          "scenario-unverified",
           `${evidence.identity} at ${now}`,
         );
       }
@@ -800,10 +784,12 @@ describe("effective hook state", () => {
     assert.match(terminalCoverageLine ?? "", /WARNING/u);
     assert.match(markdownReport, /## Effective Hook Coverage: WARNING/u);
     assert.match(terminalReport, /deny-dangerous\/codex:/u);
-    // After syncing a Codex project, audit still reports stale delivery evidence. There is no local repair command for this warning.
-    assert.match(terminalReport, /provider capture stale/u);
+    assert.match(terminalReport, /scenario unverified/u);
     assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 0);
-    assert.equal(auditDenyState.repairCommand, null);
+    assert.match(
+      auditDenyState.repairCommand ?? "",
+      /hooks verify .* --agent codex --scenario deny-hook --trusted-target/u,
+    );
     assert.equal(readFileSync(settingsPath, "utf-8"), settingsBeforeAudit);
   });
 
@@ -1025,12 +1011,16 @@ describe("effective hook state", () => {
       );
       assert.deepEqual(
         codexHookState(projectPath, "deny-dangerous").effectiveState,
-        { status: "provider-capture-stale", severity: "warning" },
+        { status: "effective", severity: "success" },
+      );
+      assert.deepEqual(
+        codexHookState(projectPath, "deny-git-mutations").effectiveState,
+        { status: "scenario-unverified", severity: "warning" },
       );
       testContext.mock.timers.tick(365 * 24 * 60 * 60 * 1000);
       assert.deepEqual(
         codexHookState(projectPath, "deny-dangerous").effectiveState,
-        { status: "provider-capture-stale", severity: "warning" },
+        { status: "effective", severity: "success" },
       );
     },
   );
@@ -1076,8 +1066,8 @@ describe("effective hook state", () => {
     );
   });
 
-  // Writes a merge conflict in a disposable Git project, then verifies Stop locally without clearing the provider delivery gap.
-  it("replays Codex Stop results without expiring provider proof or clearing a stale capture", (testContext) => {
+  // Writes a merge conflict in a disposable Git project, then verifies Stop locally after both hosts delivered the finding.
+  it("replays Codex Stop results without expiring provider proof and requires local verification", (testContext) => {
     testContext.mock.timers.enable({
       apis: ["Date"],
       now: new Date("2036-10-17T00:00:00.001Z"),
@@ -1095,7 +1085,7 @@ describe("effective hook state", () => {
 
     assert.equal(
       codexHookState(projectPath, "post-turn-safety").effectiveState.status,
-      "provider-capture-stale",
+      "scenario-unverified",
     );
     const report = verifyManagedConfiguredHook({
       projectPath,
@@ -1111,7 +1101,7 @@ describe("effective hook state", () => {
     );
     assert.deepEqual(
       codexHookState(projectPath, "post-turn-safety").effectiveState,
-      { status: "provider-capture-stale", severity: "warning" },
+      { status: "effective", severity: "success" },
     );
   });
 

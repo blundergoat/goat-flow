@@ -58,6 +58,7 @@ import {
 import { readAllHookStates, type HookState } from "./server/hook-registrar.js";
 import { listHookSpecs } from "./server/hooks-registry.js";
 import type { AgentId } from "./types.js";
+import { compareVersions, isReleaseVersion } from "./version-compare.js";
 
 const UPGRADE_PREVIEW_SCHEMA = "goat-flow.upgrade-preview.v1" as const;
 
@@ -136,6 +137,7 @@ export interface UpgradePreview {
 /** Project facts read once, before any agent's install preview. */
 interface ProjectReadings {
   blockers: UpgradeAttention[];
+  combinedGuard: boolean;
   enrolled: Map<AgentId, string[]>;
   policyReview: ReturnType<typeof inspectPolicyUpgrade>;
   hasLegacyState: boolean;
@@ -301,9 +303,13 @@ function readSavedHookIds(projectPath: string): ReadonlySet<string> {
  * Read the project facts every agent's preview depends on, recording each unreadable one as a blocker.
  *
  * @param projectPath - selected project root
+ * @param savedVersion - project release used when the retired guard lacks a stamp
  * @returns readings plus project-wide blockers
  */
-function readProject(projectPath: string): ProjectReadings {
+function readProject(
+  projectPath: string,
+  savedVersion: string | null,
+): ProjectReadings {
   const blockers: UpgradeAttention[] = [];
   const facade = readManagedInstallStateFacade(projectPath);
   // Unreadable or disagreeing install records cannot tell which files goat-flow installed.
@@ -336,6 +342,7 @@ function readProject(projectPath: string): ProjectReadings {
     blockers.push(blocker(versionBlocker, ".goat-flow/config.yaml"));
   return {
     blockers,
+    combinedGuard: guardPredatesGitSplit(projectPath, savedVersion),
     enrolled,
     policyReview: readOrBlock(
       blockers,
@@ -525,23 +532,43 @@ function registeredBashScripts(
 const COMBINED_GUARD = "deny-dangerous.sh";
 const GIT_WRITE_HOOK = "deny-git-mutations";
 
+/** Hooks can be synced independently. Prefer the shared script's release stamp over the project version. */
+function guardPredatesGitSplit(
+  projectPath: string,
+  savedVersion: string | null,
+): boolean {
+  const script = readRegularText(
+    projectPath,
+    `.goat-flow/hooks/${COMBINED_GUARD}`,
+  );
+  const stamp = script?.match(
+    /^# goat-flow-hook-version: (\d+\.\d+\.\d+)\s*$/mu,
+  );
+  const version = stamp?.[1] ?? savedVersion;
+  return (
+    version !== null &&
+    isReleaseVersion(version) &&
+    compareVersions(version, "1.17.0") < 0
+  );
+}
+
 /**
  * Identify which retired Bash script covered this hook, including the combined guard in 1.16.0.
  *
  * @param scripts - Bash scripts in the agent's registered commands
  * @param hookId - current hook to check
- * @param savedHookIds - a saved Git-write choice rules out attributing Git protection to the combined guard
+ * @param combinedGuard - whether the installed deny-dangerous script predates the Git policy split
  * @returns the retired script name, or null when no retired entrypoint enforced the hook
  */
 function retiredEntrypoint(
   scripts: ReadonlySet<string>,
   hookId: string,
-  savedHookIds: ReadonlySet<string>,
+  combinedGuard: boolean,
 ): string | null {
   if (scripts.has(`${hookId}.sh`)) return `${hookId}.sh`;
   // Before the split, the combined guard also blocked Git writes such as push, commit and hard reset.
   return hookId === GIT_WRITE_HOOK &&
-    !savedHookIds.has(GIT_WRITE_HOOK) &&
+    combinedGuard &&
     scripts.has(COMBINED_GUARD)
     ? COMBINED_GUARD
     : null;
@@ -565,7 +592,7 @@ function guardsToKeepEnabled(
       const script = retiredEntrypoint(
         scripts,
         hookState.id,
-        readings.savedHookIds,
+        readings.combinedGuard,
       );
       if (script && hookState.scanRoots?.issue) {
         readings.blockers.push(
@@ -925,7 +952,7 @@ function agentReports(
           saved: savedChoice(readings.savedHookIds, hookState),
           status: hookState.agents[agent].effectiveStateLabel,
           runsRetiredHook:
-            retiredEntrypoint(scripts, hookState.id, readings.savedHookIds) !==
+            retiredEntrypoint(scripts, hookState.id, readings.combinedGuard) !==
             null,
         })),
     };
@@ -1112,7 +1139,9 @@ function prepareUpgradeHooks(projectPath: string, readings: ProjectReadings) {
  */
 export function buildUpgradePreview(options: ParsedCLI) {
   const projectPath = options.projectPath;
-  const readings = readProject(projectPath);
+  const savedVersion =
+    classifyProjectState(createFS(projectPath)).version ?? null;
+  const readings = readProject(projectPath, savedVersion);
   const agents = [...readings.enrolled.keys()];
   // Report saved choices separately from the choices that will determine provider registrations.
   const { guardsToPreserve, enable, reviewedHooks } = prepareUpgradeHooks(
@@ -1172,8 +1201,6 @@ export function buildUpgradePreview(options: ParsedCLI) {
     verdict === "current"
       ? []
       : rows.filter((row) => CHANGE_ACTIONS.has(row.action));
-  const savedVersion =
-    classifyProjectState(createFS(projectPath)).version ?? null;
   const localState = localStateChanges(
     verdict,
     stateMoves,

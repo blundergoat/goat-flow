@@ -26,6 +26,7 @@ import { readManagedInstallStateFacade } from "./managed-setup-state.js";
 import { quoteManagedInstallProjectArgument } from "./managed-install-evidence.js";
 import type { UpgradePreview } from "./upgrade-preview.js";
 import {
+  onlyRepairsInstallReceipts,
   requireCurrentReview,
   reviewUpgrade,
   underUpgradeClaims,
@@ -46,28 +47,31 @@ function installReviewedAgents(
   retained: string[],
 ): void {
   const { projectPath, savedVersion, targetVersion } = review.preview;
+  const receiptsOnly = onlyRepairsInstallReceipts(review.preview);
   if (savedVersion !== targetVersion)
     backUpInstallState(projectPath, savedVersion);
   prepareManagedInstallStateForApply(projectPath);
   for (const install of review.installs) {
     const { agent, files } = install;
-    applyInstaller({
-      projectPath,
-      agent,
-      upgrade: review,
-      hasManagedAdmission: true,
-      retirementPaths: files
-        .filter((file) => file.action === "remove")
-        .map((file) => file.path),
-      reviewedRuntimePaths: review.preview.attention
-        .filter((item) => item.kind === "edited-retired-hook")
-        .flatMap((item) => (item.path ? [item.path] : [])),
-      output: (line) => {
-        if (line.includes("(kept:") && !retained.includes(line.trim()))
-          retained.push(line.trim());
-      },
-      diagnostic: () => {},
-    });
+    // Even a byte-identical reinstall replaces hook files and invalidates their local verification.
+    if (!receiptsOnly)
+      applyInstaller({
+        projectPath,
+        agent,
+        upgrade: review,
+        hasManagedAdmission: true,
+        retirementPaths: files
+          .filter((file) => file.action === "remove")
+          .map((file) => file.path),
+        reviewedRuntimePaths: review.preview.attention
+          .filter((item) => item.kind === "edited-retired-hook")
+          .flatMap((item) => (item.path ? [item.path] : [])),
+        output: (line) => {
+          if (line.includes("(kept:") && !retained.includes(line.trim()))
+            retained.push(line.trim());
+        },
+        diagnostic: () => {},
+      });
     const mismatch = recordManagedInstallAfterVerification(projectPath, agent);
     if (mismatch.length)
       throw new Error(
@@ -83,15 +87,17 @@ function installReviewedAgents(
       throw new Error(`No verified ${targetVersion} receipt for ${agent}.`);
     completed.push(agent);
   }
+  if (receiptsOnly) return;
   const fs = createFS(projectPath);
   generateIndexes(
     projectPath,
     fs,
     resolveIndexBucketPaths(loadConfig(projectPath, fs).config),
   );
-  transformInstallerFile(projectPath, ".goat-flow/config.yaml", (content) =>
-    updateConfigVersion(content, targetVersion),
-  );
+  if (savedVersion !== targetVersion)
+    transformInstallerFile(projectPath, ".goat-flow/config.yaml", (content) =>
+      updateConfigVersion(content, targetVersion),
+    );
 }
 
 /**

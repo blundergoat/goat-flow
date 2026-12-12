@@ -983,19 +983,19 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The registry reports `provider-capture-earlier-build`, shown as "verified on an earlier build", for ten entries. These include the Claude Code policy, PostToolUse and Stop hooks, plus the policy and PostToolUse hooks for Copilot CLI and Antigravity. Live captures on both Windows and WSL recorded each result reaching the agent before goat-flow's hook files last changed. The state lists each host, agent version and capture date, asks for no action in your project, and is counted apart from ineffective surfaces in `audit`. The two Codex policy hooks, Gruff and post-turn safety report `provider-capture-stale`, a warning, because the Codex Windows rows hold no delivered capture. Reporting any of these hooks as effective still needs fresh captures of the current runtime. Earlier observations are recorded in the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+The registry reports `provider-capture-earlier-build`, shown as "verified on an earlier build", for ten entries. These include the Claude Code policy, PostToolUse and Stop hooks, plus the policy and PostToolUse hooks for Copilot CLI and Antigravity. Live captures on both Windows and WSL recorded each result reaching the agent before goat-flow's hook files last changed. The state lists each host, agent version and capture date, asks for no action in your project, and is counted apart from ineffective surfaces in `audit`. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
 Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL. Both Gruff captures predate the change to how the edit queue reports failures. Local verification checks the installed handlers. Only fresh live captures can confirm delivery on the current build. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
 
 For Antigravity, the Gruff identity check sends `PreInvocation` without a conversation ID. A prior `missing-tool-identity` result cannot satisfy this check. Rerun `hooks verify` with `--scenario gruff-hook` after updating the installation.
 
-The following Codex captures are historical observations of their recorded registrations and runtime bytes.
+Codex CLI 0.177.1 delivered both shell policy denials, Gruff feedback, a Stop repair request and the selected milestone reminder on Windows and WSL. The Windows policy check used Microsoft Execution Containers (`-c windows.sandbox=mxc`) after the legacy sandbox failed to start the allowed commands. Both allowed commands succeeded on both hosts. GitHub connector delivery remains unverified. Each enabled hook can reach `effective` after local verification. In a trusted project, run `goat-flow hooks verify . --agent codex --scenario all --trusted-target`. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive a reminder.
 
-Codex supports the optional `milestone-timing` reminder on `PreToolUse`. Its registry entry has no provider evidence, so an enabled, current installation can report `provider-undocumented`. A [recorded WSL2 session](../workflow/hooks/README.md#agent-event-name-mapping) received a reminder after explicit milestone selection.
+The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 
 Goat Flow also registers Codex project hooks for the `PreToolUse` deny policy, opt-in `PostToolUse` Gruff analysis on `apply_patch`, and default `Stop` safety. The Windows registration adds Codex's documented `commandWindows` override, which invalidated the earlier Codex CLI 0.147.0 `PostToolUse` and `Stop` delivery capture.
 
-On 2026-09-21, interactive Linux Codex CLI 0.155.1 delivered registered PreToolUse denials from both deny hooks after native project and handler review. Both probes were blocked, harmless controls succeeded, and the model received the reasons. This superseded the 0.149.0 evidence and set both gates to `scenario-unverified` at the time. The current registry reports `provider-capture-stale` while delivery on the current runtime is pending. This historical capture covers PreToolUse.
+On 2026-09-21, interactive Linux Codex CLI 0.155.1 delivered registered PreToolUse denials from both deny hooks after native project and handler review. Both probes were blocked, harmless controls succeeded, and the model received the reasons. This superseded the 0.149.0 evidence and set both gates to `scenario-unverified` at the time. This historical capture covers PreToolUse.
 
 A trusted Codex CLI 0.149.1 `exec` capture subsequently completed `apply_patch`, ran Gruff, and delivered its analyzer-only marker through the changed PostToolUse registration. Its registry gate became `scenario-unverified` at the time.
 
@@ -1049,6 +1049,8 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff
 ```
 
 The replay proves the registered command answers. It does not prove an analyzer ran, because a clean analysis is silent. To see analysis, edit a source file that has a known finding and check that the finding comes back.
+
+In Antigravity, `PostToolUse` queues successful edits. Look for feedback at the next `PreInvocation` in the same conversation. Queued paths expire after ten minutes. If no feedback arrives, run Gruff directly to verify the edit.
 
 For each edited file, the hook takes the nearest `.goat-flow/config.yaml` above the file as the owning install and the nearest `.gruff-<lang>.yaml` above the file as the analyzer config. The owning install's `hooks.gruff-code-quality.binaries.<lang>` names an analyzer outside the standard locations; the path is relative to that install and must stay inside it. Setting `enabled: false` there skips that project's files, and no parent project analyses them. A file in no Git repository is analysed whole.
 

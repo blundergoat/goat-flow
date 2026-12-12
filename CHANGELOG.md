@@ -4,38 +4,19 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
-### Added
-
-- Antigravity CLI can resume once to address post-turn safety findings. Enable Gruff to receive feedback after edits, or select a milestone by conversation ID to receive clock reminders.
-
-### Changed
-
-- The install menu explains that Yes can discard local edits to conflicting managed files. Return or No keeps those edits.
-
-### Fixed
-
-- The Gruff edit hook runs the TypeScript launcher declared by the package and names the selected analyzer when its language differs from the file's. If `hooks.gruff-code-quality.binaries.ts` points to `node_modules/@blundergoat/gruff-ts/bin/gruff-ts`, set it to `node_modules/.bin/gruff-ts` or remove the override to use discovery.
-- `audit` now checks the installed Stop hook in Antigravity projects. Gruff reports missing edit paths and still checks the other files in the conversation.
-- You can install goat-flow on a new project after syncing or toggling hooks. Projects with pre-1.0 skills and no config must install 1.18.0 first.
-- `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
-- `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
-- The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
-
-### Security
-
-- When Codex sends built-in GitHub connector calls to **Deny Git and GitHub writes**, the hook allows only reviewed reads and blocks writes, including comments. For a Bash-only registration, run `goat-flow hooks sync .` with the updated CLI and start a new trusted session. [Hook coverage](workflow/hooks/README.md#codex-permissions)
-
 ## v1.21.0 - 2026-12-12
 
 ### Added
 
-- `goat-flow upgrade .` reviews all enrolled agents together. Type Y, answer your coding agent or apply from the dashboard. The review warns about local edits and replacements without an install baseline. Inherited decisions guides with unknown content require separate adoption. [Guide](docs/cli.md#goat-flow-upgrade-path---format-textjson)
+- `goat-flow upgrade .` reviews all enrolled agents together. Type Y, answer your coding agent or apply from the dashboard. It identifies receipt-only repairs and warns about local edits and replacements without an install baseline. Inherited decisions guides with unknown content require separate adoption. [Guide](docs/cli.md#goat-flow-upgrade-path---format-textjson)
+- Antigravity CLI can resume once to address post-turn safety findings. Enable Gruff to receive feedback on the next invocation in the same conversation, or select a milestone by conversation ID to receive clock reminders.
 
 ### Changed
 
 - `/goat-qa` keeps earlier manual test results: a re-test writes `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`, instead of overwriting `SCENARIOS_TESTED.md`. Each round records its approved scenarios.
 - `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
 - `/goat-clarity` replaces em dashes with spaced hyphens only in sentences it edits or you select for punctuation cleanup. It preserves quotations and code.
+- The install menu explains that Yes can discard local edits to conflicting managed files. Return or No keeps those edits.
 
 ### Fixed
 
@@ -43,6 +24,19 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **Sync official hooks** recognizes unchanged hooks from older install records. It tells you when a retired hook with local edits will stop running and keeps the file on disk.
 - `install --dry-run` with `--force`, `--force-managed` or `--force-path` now reports conflicts that apply would replace as a warning, not `blocked`.
 - The dashboard Projects view no longer logs a console error for a project without saved aliases.
+- The Gruff edit hook runs the TypeScript launcher declared by the package and names the selected analyzer when its language differs from the file's. If `hooks.gruff-code-quality.binaries.ts` points to `node_modules/@blundergoat/gruff-ts/bin/gruff-ts`, set it to `node_modules/.bin/gruff-ts` or remove the override to use discovery.
+- `audit` now checks the installed Stop hook in Antigravity projects. Gruff reports missing edit paths and still checks the other files in the conversation.
+- You can install goat-flow on a new project after syncing or toggling hooks. Projects with pre-1.0 skills and no config must install 1.18.0 first.
+- `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
+- `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
+- The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
+- Codex projects can verify both shell policy hooks, Gruff, Stop and milestone reminders locally after live checks on Windows and WSL. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- Harness assessments in consumer projects use the matching npm release for `audit` and `stats` without requiring a goat-flow source checkout.
+- Skill quality reports now credit verification checklists and direct requests for supporting evidence in playbooks.
+
+### Security
+
+- When Codex sends built-in GitHub connector calls to **Deny Git and GitHub writes**, the hook allows only reviewed reads and blocks writes, including comments. For a Bash-only registration, run `goat-flow hooks sync .` with the updated CLI and start a new trusted session. [Hook coverage](workflow/hooks/README.md#codex-permissions)
 
 ## v1.20.0 - 2026-12-10
 

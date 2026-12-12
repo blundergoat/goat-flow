@@ -223,6 +223,8 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 
 **Recurrence 2026-11-18:** A Windows Antigravity preflight passed its file checks while the pinned readiness recorder still opened a historical packet and named a historical receipt. The later offline check caught that before refresh. The replacement preflight invoked the recorder with the exact packet and a fresh destination before requesting approval.
 
+**Release check 2026-12-12:** Replacing the incomplete Windows C4 observation with the successful MXC run removed the sentence cited by the November lesson. `stats --check` reported a stale reference. Before replacing a capture, search the learning loop for citations to its summary. Keep the dated observation beside the new receipt in `src/cli/hook-provider-captures.ts` (search: `The Windows recapture stopped during sandbox setup`) and rerun `goat-flow stats --check`.
+
 **Related contract:** `.goat-flow/learning-loop/lessons/hook-support-evidence.md` (search: "Check live-capture hash pins before planning a hook runtime change") covers pins at planning time.
 
 ## Lesson: Read the architecture's rule for a support gate before planning how it is chosen

@@ -11,7 +11,10 @@ import {
   type HookProviderHostEvidence,
 } from "../hook-contracts.js";
 
-import { HOOK_PROVIDER_HOST_EVIDENCE } from "../hook-provider-captures.js";
+import {
+  CODEX_TIMING_HOST_EVIDENCE,
+  HOOK_PROVIDER_HOST_EVIDENCE,
+} from "../hook-provider-captures.js";
 
 type HookEvent = "PreToolUse" | "PostToolUse" | "Stop";
 
@@ -163,7 +166,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&
@@ -218,7 +221,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&
@@ -267,6 +270,11 @@ const HOOKS: HookSpec[] = [
       launcherDeadlineMs: 5000,
     },
     providerEvidence: {
+      codex: {
+        identity: "hook-provider-adapter.v1:codex:pre-tool",
+        effectiveSupportGate: "scenario-unverified",
+        hostCaptures: CODEX_TIMING_HOST_EVIDENCE,
+      },
       antigravity: {
         identity: "hook-provider-adapter.v1:antigravity:pre-invocation",
         effectiveSupportGate: "scenario-unverified",
@@ -319,7 +327,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:post-tool",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&
@@ -386,7 +394,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:turn-stop",
-        effectiveSupportGate: "provider-capture-stale",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&

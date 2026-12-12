@@ -22,6 +22,8 @@ import {
 import { getTemplatePath } from "./paths.js";
 import { buildUpgradePreview, type UpgradePreview } from "./upgrade-preview.js";
 
+const INSTALL_STATE_PREFIX = ".goat-flow/state/install/";
+
 /** The public review plus the install rows used to recheck it. */
 export type UpgradeReview = ReturnType<typeof reviewUpgrade>;
 
@@ -35,9 +37,34 @@ function fileCount(count: number, label = "file"): string {
   return `${count} ${label}${count === 1 ? "" : "s"}`;
 }
 
+/**
+ * Keep the confirmation and writer aligned on repairs that leave managed files untouched.
+ *
+ * @param preview - project changes under review
+ * @returns true when only the current release's install records need regeneration
+ */
+export function onlyRepairsInstallReceipts(preview: UpgradePreview): boolean {
+  // A state move adds a separate local-state row even if the only generated files are receipts.
+  return (
+    preview.savedVersion === preview.targetVersion &&
+    preview.attention.length === 0 &&
+    preview.localState.length === 1 &&
+    preview.changes.length > 0 &&
+    preview.changes.every(
+      (file) =>
+        file.action === "regenerate" &&
+        file.path.startsWith(INSTALL_STATE_PREFIX),
+    )
+  );
+}
+
 /** Keep the question short even when hundreds of official files change. */
 function buildConfirmationQuestion(preview: UpgradePreview): string {
   const agents = preview.agents.map(({ agent }) => agent).join(", ");
+  const project = basename(preview.projectPath);
+  if (onlyRepairsInstallReceipts(preview)) {
+    return `Repair only the install receipts for ${agents} in ${project}? Version ${preview.targetVersion} and managed files stay unchanged.`;
+  }
   const edits = preview.attention.filter(
     (item) => item.kind === "edited-official-file",
   );
@@ -66,7 +93,11 @@ function buildConfirmationQuestion(preview: UpgradePreview): string {
   const summary = warnings.length
     ? ` This ${new Intl.ListFormat("en").format(warnings)}.`
     : "";
-  return `Upgrade ${basename(preview.projectPath)} from ${preview.savedVersion ?? "an unrecorded version"} to ${preview.targetVersion} for ${agents}?${summary}`;
+  const action =
+    preview.savedVersion === preview.targetVersion
+      ? `Repair ${project} at ${preview.targetVersion}`
+      : `Upgrade ${project} from ${preview.savedVersion ?? "an unrecorded version"} to ${preview.targetVersion}`;
+  return `${action} for ${agents}?${summary}`;
 }
 
 /**
@@ -90,10 +121,9 @@ export function reviewUpgrade(options: ParsedCLI) {
   // Adjacent file IDs can round to the same JavaScript number. Keep every bit when identifying the selected directory.
   const { dev, ino } = statSync(root, { bigint: true });
   const records = installStateRelativeDirectory(root);
-  const statePrefix = ".goat-flow/state/install/";
   const destinationInputs = paths.map((path) => {
-    const source = path.startsWith(statePrefix)
-      ? records + "/" + path.slice(statePrefix.length)
+    const source = path.startsWith(INSTALL_STATE_PREFIX)
+      ? records + "/" + path.slice(INSTALL_STATE_PREFIX.length)
       : path;
     return [path, readManagedTargetEvidence(root, source)];
   });
@@ -134,7 +164,9 @@ export function reviewUpgrade(options: ParsedCLI) {
     enable: plan.enable,
     // Relocation changes the physical state rows. The normalized inputs above cover their actual bytes.
     files: installs.map((install) =>
-      install.files.filter((file) => !file.path.startsWith(statePrefix)),
+      install.files.filter(
+        (file) => !file.path.startsWith(INSTALL_STATE_PREFIX),
+      ),
     ),
   });
   preview.reviewId = digest([contentId, preview.localState]);

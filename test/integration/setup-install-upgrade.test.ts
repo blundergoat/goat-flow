@@ -38,12 +38,13 @@ import {
   writeManagedInstallStateV2,
 } from "../../src/cli/managed-setup-state.js";
 import { hashFile } from "../../src/cli/managed-setup-write-set.js";
-import type { UpgradePreview } from "../../src/cli/upgrade-preview.js";
 import {
   git,
   makeTempProject,
   PROJECT_ROOT,
   runCliInstaller,
+  runUpgrade,
+  upgradeJson,
 } from "./setup-install.helpers.js";
 
 const RETIRED_GUARD = ".goat-flow/hooks/deny-dangerous.sh";
@@ -57,14 +58,15 @@ const POLICY_OWNERSHIP_FILES = [
 ];
 
 /**
- * Read a file's bytes as the 1.16.0 release shipped them, so the fixture's older records vouch for real release content.
+ * Read tagged bytes so the fixture's older records vouch for real release content.
  * Side effects: spawns `git show` in the repository.
  *
  * @param path - path relative to the tagged `workflow/` directory
+ * @param tag - use the later release to exercise the split Bash guard
  * @returns the tagged bytes
  */
-function releasedV116(path: string): Buffer {
-  const result = spawnSync("git", ["show", `v1.16.0:workflow/${path}`], {
+function releasedFile(path: string, tag = "v1.16.0"): Buffer {
+  const result = spawnSync("git", ["show", `${tag}:workflow/${path}`], {
     cwd: PROJECT_ROOT,
   });
   assert.equal(result.status, 0, result.stderr.toString());
@@ -137,55 +139,6 @@ function snapshot(project: string): Map<string, string> {
   return entries;
 }
 
-/**
- * Run the public upgrade command with piped input so the terminal cannot prompt.
- * Spawns the source CLI. A valid confirmation ID can apply the upgrade to the disposable project.
- *
- * @param project - disposable project root
- * @param format - text or json output
- * @param args - optional flags used to exercise confirmation and refusal through the CLI
- * @returns the exit status and captured output
- */
-function runUpgrade(
-  project: string,
-  format: "text" | "json",
-  ...args: string[]
-) {
-  return spawnSync(
-    "node",
-    [
-      "--import",
-      "tsx",
-      join(PROJECT_ROOT, "src", "cli", "cli.ts"),
-      "upgrade",
-      project,
-      "--format",
-      format,
-      ...args,
-    ],
-    {
-      cwd: PROJECT_ROOT,
-      encoding: "utf-8",
-      timeout: process.platform === "win32" ? 120_000 : 30_000,
-    },
-  );
-}
-
-/**
- * Run the JSON preview and parse it, failing the test when the output is not one preview document.
- *
- * @param project - disposable project root
- * @returns exit status, raw output and the parsed preview
- */
-function upgradeJson(project: string) {
-  const result = runUpgrade(project, "json");
-  return {
-    status: result.status,
-    stdout: result.stdout,
-    preview: JSON.parse(result.stdout) as UpgradePreview,
-  };
-}
-
 let claudeSeedPath: string | undefined;
 let twoAgentSeedPath: string | undefined;
 
@@ -233,8 +186,8 @@ function incidentProject(): string {
   const state = readManagedInstallStateFacade(project).state;
   assert.ok(state);
   // The retired guard and the plans guide arrive as 1.16.0 wrote them; the records keep those hashes.
-  write(project, RETIRED_GUARD, releasedV116("hooks/deny-dangerous.sh"));
-  write(project, PLANS_README, releasedV116("setup/reference/plans-readme.md"));
+  write(project, RETIRED_GUARD, releasedFile("hooks/deny-dangerous.sh"));
+  write(project, PLANS_README, releasedFile("setup/reference/plans-readme.md"));
   const files = [
     ...state.files
       .filter(
@@ -307,7 +260,7 @@ function completeIncident() {
   ];
   for (const name of [...edited, ...pristine]) {
     const path = ".goat-flow/hooks/" + name;
-    write(project, path, releasedV116("hooks/" + name));
+    write(project, path, releasedFile("hooks/" + name));
     const expectedSha256 = hashFile(join(project, path));
     for (const agent of ["claude", "codex"])
       editText(
@@ -368,7 +321,7 @@ describe("reviewed project upgrade", () => {
 
   it("accepts four-space YAML and ignores a retired script named only in a permission", () => {
     const project = currentClaudeProject();
-    write(project, RETIRED_GUARD, releasedV116("hooks/deny-dangerous.sh"));
+    write(project, RETIRED_GUARD, releasedFile("hooks/deny-dangerous.sh"));
     const options = parseCLIArgs(["upgrade", project]);
     editText(project, ".goat-flow/config.yaml", indentHookSettings);
     assert.equal(reviewUpgrade(options).preview.verdict, "current");
@@ -387,7 +340,7 @@ describe("reviewed project upgrade", () => {
     const install = runCliInstaller(project, "--agent", "codex");
     assert.equal(install.status, 0, install.stderr);
     const old = JSON.parse(
-      releasedV116("hooks/agent-config/claude.json").toString(),
+      releasedFile("hooks/agent-config/claude.json").toString(),
     );
     editText(project, ".claude/settings.json", (text) => {
       const config = JSON.parse(text);
@@ -848,7 +801,7 @@ describe("goat-flow upgrade preview", () => {
       ".codex/hooks.json",
       readFileSync(join(incidentProject(), ".codex/hooks.json")),
     );
-    write(project, guide, releasedV116("setup/reference/lessons-readme.md"));
+    write(project, guide, releasedFile("setup/reference/lessons-readme.md"));
     const before = snapshot(project);
     const { preview } = upgradeJson(project);
     assert.equal(preview.verdict, "approval-needed");
@@ -879,7 +832,7 @@ describe("goat-flow upgrade preview", () => {
     const project = installedProject("antigravity");
     const path = ".agents/hooks.json";
     const config = JSON.parse(
-      releasedV116("hooks/agent-config/antigravity-hooks.json").toString(),
+      releasedFile("hooks/agent-config/antigravity-hooks.json").toString(),
     );
     const options = parseCLIArgs(["upgrade", project]);
     for (const enabled of [true, false]) {
@@ -925,12 +878,48 @@ describe("goat-flow upgrade preview", () => {
       rules[1]?.message ?? "",
       /adds the missing exact deny for Edit\(\*\*\/credentials\.json\)/u,
     );
+    assert.ok(preview.reviewId);
+    const losses = preview.attention.filter(
+      (item) => item.kind === "guard-loss",
+    );
+    assert.match(losses[1]?.message ?? "", /keeps deny-git-mutations on/u);
+    const applied = runUpgrade(
+      project,
+      "json",
+      "--confirm-upgrade",
+      preview.reviewId,
+    );
+    assert.equal(applied.status, 0, applied.stderr || applied.stdout);
+    const after = upgradeJson(project).preview;
+    assert.equal(after.verdict, "current");
+    for (const agent of after.agents) {
+      const git = agent.hooks.find(
+        (hook) => hook.hook === "deny-git-mutations",
+      );
+      assert.equal(git?.saved, "on", agent.agent);
+    }
+  });
+
+  it("recognizes a split Bash guard even when the project still has pre-split settings", () => {
+    const project = incidentProject();
+    write(
+      project,
+      RETIRED_GUARD,
+      releasedFile("hooks/deny-dangerous.sh", "v1.18.0"),
+    );
+    const { preview } = reviewUpgrade(parseCLIArgs(["upgrade", project]));
+    const codex = preview.agents.find((agent) => agent.agent === "codex");
+    const retired = codex?.hooks.filter((hook) => hook.runsRetiredHook);
+    assert.deepEqual(
+      retired?.map((hook) => hook.hook),
+      ["deny-dangerous"],
+    );
   });
 
   it("warns about Codex permission changes in an otherwise current project", () => {
     const project = installedProject("codex");
     const path = ".codex/config.toml";
-    write(project, path, releasedV116("hooks/agent-config/codex.toml"));
+    write(project, path, releasedFile("hooks/agent-config/codex.toml"));
     const { preview } = reviewUpgrade(parseCLIArgs(["upgrade", project]));
     assert.match(preview.confirmationQuestion ?? "", /updates protections/u);
     const change = preview.attention.find((item) => item.path === path);

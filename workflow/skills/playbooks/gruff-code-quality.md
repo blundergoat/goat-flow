@@ -3,9 +3,7 @@ goat-flow-reference-version: "1.21.0"
 ---
 # Gruff Code Quality
 
-Use this when the user asks to run or fix findings from `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, or `gruff-py`, or when goat-flow's Gruff edit hook returns a result after your edit (see Edit Hook Feedback). Gruff is static analysis: it reports quality findings; it does not replace tests, typecheck, lint, or maintainer judgment.
-
-You are a coding agent. Your job is to run the right gruff tool, fix one cohesive cluster, prove the finding changed with a targeted rerun, then run the normal project verification.
+Use for `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, `gruff-py` or [edit hook feedback](#edit-hook-feedback). Fix one cluster, rerun the analyzer on it, then verify the project. Static analysis supplements tests, typecheck, lint and maintainer judgment.
 
 ## Availability Check
 
@@ -273,11 +271,11 @@ Before claiming gruff work is done:
 
 ## Edit Hook Feedback
 
-With `gruff-code-quality` enabled, read the reply after each source edit. Run Gruff directly for checks the hook missed.
+Read the `gruff-code-quality` reply after each edit. In Antigravity, `PostToolUse` only queues successful edits. Check the next `PreInvocation` in that conversation for findings. Entries expire after ten minutes. If feedback is missing, run Gruff directly before claiming verification.
 
 | Result | Meaning | Action |
 |---|---|---|
-| No output | No applicable source, no findings meet the severity floor, or no changed lines to check (Git matches HEAD, deletion, or rename without edits) | Continue |
+| Silent scan | No applicable source, no reportable findings or no changed lines (unchanged, deleted or renamed file) | Verify coverage before continuing |
 | `ADVISORY` | Findings show `path:line` when located and a plain path for file or project findings. Capped replies give the omitted count. Binary changes, empty or unreadable new files, and config-ignored files can produce an `analysis-not-applicable` notice. | Fix findings your edit caused and report the rest. A notice needs no action. |
 | `INCOMPLETE` | Supported source was not fully analysed: a file outside the install that runs the hook (`edited-path-outside-project`), a Git failure, an analyzer timeout, output the hook could not read, or an analyzer that analysed nothing | Do not call the edit checked. Run the analyzer on that file directly, then report the gap |
 | `UNAVAILABLE` | Missing or ambiguous config, invalid project choice, unusable executable, failed probe or analyzer, or incompatible protocol | Follow the named repair within scope. In the same session and config root, Gruff shortens repeated advice and shows each distinct repair in full. Ask before installing software |
@@ -290,7 +288,9 @@ What decides the result for one edited file:
 - **Changed lines:** For Claude Edit and Write, capable analyzers attribute findings to the edit's own ranges. Otherwise the hook filters using supplied ranges or the file's Git diff. Without either it logs whole-file analysis outside Git. Git failure is `INCOMPLETE`.
 - **Analyzer protocol:** Gruff must advertise `gruff.hook.v1` or `gruff.hook.v2`. Upgrade an analyzer missing the `hook` command. For a newer protocol, update goat-flow. A failed probe reports its exit and diagnostic. Run the command in the reply to investigate.
 
-One install's hook runs for each edit, and it analyses only files beneath its own folder. In Claude Code that is the install at the folder the session opened, when that folder has one; other agents, and Claude otherwise, use the install found from the shell's working directory (its Git root, then the folders above it). In a workspace that holds several projects, each file still takes its choice and `binaries` entries from its own owning install; files that no nested install owns use the choice and `binaries` entries of the install that runs the hook. A fresh install leaves this hook off: `goat-flow hooks enable gruff-code-quality` turns it on, and `goat-flow hooks verify . --agent <id> --scenario gruff-hook --trusted-target` replays it without a model.
+One hook covers files under its install. Claude Code prefers the session folder's install. Otherwise, find the install from the working directory's Git root upwards. Nested installs supply their own choices and `binaries`. Other files inherit the running hook's settings.
+
+Fresh installs default to off. Enable with `goat-flow hooks enable gruff-code-quality`. Replay without a model using `goat-flow hooks verify . --agent <id> --scenario gruff-hook --trusted-target`.
 
 ## Troubleshooting
 
