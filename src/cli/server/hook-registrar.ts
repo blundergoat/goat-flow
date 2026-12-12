@@ -28,6 +28,7 @@ import {
   type HookEffectiveStateFacts,
 } from "../hook-contracts.js";
 import type { AgentId, AgentProfile } from "../types.js";
+import { INTERMEDIATE_UPGRADE_VERSION } from "../version-compare.js";
 import {
   currentHookProviderSupportGate,
   getHookSpec,
@@ -1120,7 +1121,7 @@ function readConfigForHookChange(
     classifyProjectState(createFS(change.projectPath)).state === "v0.9"
   ) {
     throw new HookRegistrarError(
-      "This pre-1.0 skill layout needs an intermediate upgrade. Install goat-flow 1.18.0 first, then retry this version.",
+      `This pre-1.0 skill layout needs an intermediate upgrade. Install goat-flow ${INTERMEDIATE_UPGRADE_VERSION} first, then retry this version.`,
       409,
     );
   }

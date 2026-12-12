@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { it } from "node:test";
 import { agentHookSpawnDescriptor } from "../../src/cli/hook-spawn-descriptor.js";
 import { verifyManagedConfiguredHook } from "../../src/cli/hooks-configured-runtime-evidence.js";
@@ -36,8 +36,9 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   );
 
   /**
-   * Return the registered handler's reply. Only tool events accept matcher groups.
-   * Side effects: runs a child process that reads and writes the disposable project.
+   * Run the registered handler in a child process that reads and writes the disposable project.
+   * Keep an empty stdout stream as null so the test can distinguish silence from Gruff's required {} acknowledgement.
+   * Only tool events store their command inside a matcher group.
    */
   function invoke(
     id: string,
@@ -61,11 +62,14 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
       encoding: "utf8",
     });
     assert.equal(result.status, 0, result.stderr);
-    return { reply: JSON.parse(result.stdout || "{}"), stderr: result.stderr };
+    return {
+      reply: result.stdout === "" ? null : JSON.parse(result.stdout),
+      stderr: result.stderr,
+    };
   }
-  /** Read the reminder for the bound conversation, or an empty reply. */
+  /** A quiet timing hook sends no bytes. Gruff must acknowledge an edit with a JSON object. */
   const timing = () => invoke("milestone-timing", "PreInvocation").reply;
-  assert.deepEqual(timing(), {});
+  assert.equal(timing(), null);
   const plans = join(root, ".goat-flow", "plans", "trial");
   mkdirSync(plans, { recursive: true });
   const milestone = join(plans, "M01-clock.md");
@@ -78,7 +82,7 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
     timing().injectSteps[0].systemMessage.systemMessage,
     /M01-clock\.md/u,
   );
-  assert.deepEqual(timing(), {});
+  assert.equal(timing(), null);
 
   /** Consume pending edits for one conversation and return its model feedback. */
   const gruff = (conversationId: string) =>
@@ -109,6 +113,52 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   assert.doesNotMatch(report, /do not persist/u);
   assert.deepEqual(gruff("test-one"), {});
   assert.deepEqual(readdirSync(queue), []);
+
+  // A Git fallback would pick up this untracked file even though neither conversation edited it.
+  writeFileSync(join(root, "unrelated.ts"), "export const unrelated = true;\n");
+
+  // A corrupt marker must not discard valid edits on either side of it.
+  for (const name of ["first", "second", "third"]) {
+    invoke("gruff-code-quality", "PostToolUse", {
+      toolCall: { name: "edit_file", args: { Path: join(root, name + ".ts") } },
+    });
+  }
+  const queued = readdirSync(queue);
+  assert.equal(queued.length, 3);
+  const survivingFiles = [queued[0], queued[2]].map(
+    (file) => JSON.parse(readFileSync(join(queue, file), "utf8"))[0],
+  );
+  writeFileSync(join(queue, queued[1]), "{");
+  const partial = gruff("test-one").injectSteps[0].systemMessage.systemMessage;
+  for (const file of survivingFiles) {
+    assert.ok(
+      partial.includes(basename(file)),
+      file + " missing from " + partial,
+    );
+  }
+  assert.match(partial, /incomplete-edit-queue/u);
+  assert.doesNotMatch(partial, /unrelated\.ts/u);
+  assert.deepEqual(gruff("test-one"), {});
+
+  // Even when Gruff cannot retain a path, only the originating conversation gets the warning, and it gets it once.
+  const incompleteEdits = [
+    { label: "missing tool", toolCall: {} },
+    { label: "missing path", toolCall: { name: "edit_file", args: {} } },
+    {
+      label: "oversized path",
+      toolCall: { name: "edit_file", args: { Path: "x".repeat(16_385) } },
+    },
+  ];
+  for (const { label, toolCall } of incompleteEdits) {
+    const ack = invoke("gruff-code-quality", "PostToolUse", { toolCall });
+    assert.deepEqual(ack, { reply: {}, stderr: "" }, label);
+    assert.deepEqual(gruff("test-two"), {}, label);
+    const incomplete =
+      gruff("test-one").injectSteps[0].systemMessage.systemMessage;
+    assert.match(incomplete, /incomplete-edit-queue/u, label);
+    assert.doesNotMatch(incomplete, /unrelated\.ts/u, label);
+    assert.deepEqual(gruff("test-one"), {}, label);
+  }
 
   invoke("gruff-code-quality", "PostToolUse", {
     toolCall: { name: "edit_file", args: { Path: join(root, "expired.ts") } },
@@ -156,6 +206,16 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
       isTargetUntrusted: false,
     });
     assert.equal(proof.status, "pass", JSON.stringify(proof.scenarios));
+    if (scenarioGroup === "gruff-hook")
+      assert.deepEqual(
+        proof.scenarios.map((scenario) => scenario.id),
+        [
+          "missing-conversation-identity",
+          "non-source-edit",
+          "source-dependency-result",
+        ],
+        scenarioGroup,
+      );
   }
   for (const state of readAllHookStates(root).filter((h) =>
     hooks.includes(h.id),

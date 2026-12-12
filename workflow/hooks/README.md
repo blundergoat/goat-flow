@@ -13,7 +13,7 @@ Copyable hook scripts and agent-config templates for the GOAT Flow enforcement l
 | `deny-git-mutations.mjs` | PreToolUse | Default on | Blocks Git commits, publication, remote lock changes, destructive Git operations and GitHub writes. The two comment exceptions apply only to the GitHub CLI. |
 | `policy-*.mjs`, `deny-dangerous/` | Shared policy runtime | Required with either policy hook | `policy-*.mjs` parse and evaluate commands; the `deny-dangerous/` modules hold the policy rules, and `corpus.json` backs both self-tests |
 | `milestone-timing.mjs` | PreToolUse or PreInvocation | Default off | Reminds a bound Claude, Codex or Antigravity session to start a missing or paused milestone clock |
-| `gruff-code-quality.mjs` | PostToolUse | Optional | Checks each edited source file with its nearest package config and returns attributable line, symbol, file, and project findings through a bounded provider result |
+| `gruff-code-quality.mjs` | PostToolUse, then PreInvocation on Antigravity | Optional | Checks each edited source file with its nearest package config and returns attributable line, symbol, file, and project findings through a bounded provider result |
 | `post-turn-safety.mjs` | Stop | Default for supported Stop agents | Scans changed text content for built-in safety hazards such as obvious secrets, private keys, credential assignments, and merge conflict markers |
 
 GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If either the current or requested switch pair has one policy on and the other off, changing an existing installation’s ownership files requires review on the newer dashboard Hooks page. Review the selected project, both sets of choices, affected files and GitHub protection before accepting. Policy consent and replacement of local edits have separate checkboxes; Cancel changes nothing. CLI Sync, install and force options cannot provide policy consent. Once the ownership files match the bundle, ordinary Sync needs no repeated policy review.
@@ -34,6 +34,8 @@ Antigravity CLI uses direct command rows for `PreInvocation` and `Stop`. Only to
 
 After a successful edit, Gruff saves the edited paths in `.goat-flow/state/gruff-antigravity/`. On the next `PreInvocation`, Gruff discards entries older than ten minutes. It checks the remaining paths for the current conversation once and sends the findings to the model. If there is no further invocation, the paths can remain on disk.
 
+If a queued edit has no usable path or its record is damaged, Gruff reports the gap in that conversation and still scans the other edits. It does not fall back to scanning unrelated changes.
+
 ### Windows and WSL delivery captures
 
 Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
@@ -51,7 +53,7 @@ The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CL
 | Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
 | Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
 
-On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. Each native transcript recorded the following events.
+On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. The native transcripts recorded these events.
 
 | Windows | WSL | Result |
 |---|---|---|
@@ -59,7 +61,7 @@ On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the gener
 | C20 | C23 | After `edit_file`, PreInvocation delivered the Gruff finding. The model reported `docs.missing-exported-function-doc`. |
 | C21 | C24 | Stop reported a merge conflict. The model repaired the file and finished the turn. |
 
-These runs exercised CLI delivery with an installed Gruff analyzer. They did not renew the two policy captures or test the IDE, raw hook stdin or forced timeouts. The capture records bind each native system message, tool sequence, visible answer and resulting files to its event. The approval digest covers the scoped trust choice, host, prompt, configuration and runtime hashes.
+The repeated C20 and C23 checks used the packaged gruff-ts 0.7.0 launcher and the revised edit queue. They did not renew the two policy captures or test the IDE, raw hook stdin or forced timeouts. The capture records bind each native system message, tool sequence, visible answer and resulting files to its event. The approval digest covers the scoped trust choice, host, prompt, configuration and runtime hashes.
 
 A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. The earlier Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.
 
@@ -153,7 +155,7 @@ Provider adapters preserve blocking decisions within a 10,000-byte serialized re
 - Known read-only download filters, local data passed to an explicit script file, and literal `vendor` or `target` cleanup remain allowed. Run an unclear command manually after inspection.
 - Audit runs the exact configured handlers from `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, and `.github/hooks/hooks.json` only with `--trusted-target`; preflight exercises this repository's configured handlers. Claude's exec-form argv runs directly. Codex selects `commandWindows` on Windows; Copilot selects `powershell` on Windows and `bash` elsewhere. Antigravity runs from `.agents`, through `cmd /c` on Windows and `sh -c` elsewhere. These checks catch stale paths, missing executable bits, and handler-shape failures before an agent session sees them.
 - Copilot CLI combines native repository hooks with Claude's inline project hooks. Keep the real policy command only in `.github/hooks/hooks.json`; the managed Claude row's two `exit 0` fields prevent the cross-loaded copy from starting bare Node or duplicating policy. Exact identity includes both fields and the policy rows' `onFailure: "block"`, and `goat-flow hooks sync` repairs an older or partial managed row without deleting user-owned siblings.
-- After inspecting and trusting the checkout, use `goat-flow hooks verify . --agent <id> --scenario <deny-hook|git-mutations-hook|post-turn-hook|gruff-hook|all> --trusted-target` to replay fixed offline inputs through one agent's exact configured command. `deny-hook` covers shell secrets and pipe-to-shell; `git-mutations-hook` covers native Git and GitHub writes. `all` runs every group in sequence and reports each verdict; `audit` never runs these scenarios. Without the flag, the command returns unsupported evidence and does not start checkout hook code. A passing report proves only that local boundary; it does not prove the external provider fired the hook or showed the result to the model.
+- After inspecting and trusting the checkout, use `goat-flow hooks verify . --agent <id> --scenario <deny-hook|git-mutations-hook|post-turn-hook|gruff-hook|timing-hook|all> --trusted-target` to replay fixed offline inputs through one agent's exact configured command. `deny-hook` covers shell secrets and pipe-to-shell; `git-mutations-hook` covers native Git and GitHub writes. `all` runs every group in sequence and reports each verdict; `audit` never runs these scenarios. Without the flag, the command returns unsupported evidence and does not start checkout hook code. A passing report proves only that local boundary; it does not prove the external provider fired the hook or showed the result to the model.
 - Claude and Codex support nested cwd inside a complete managed project with or without Git. Antigravity starts its project hooks from `.agents`. Git remains first for worktree correctness; Claude and Antigravity may fall back to `$CLAUDE_PROJECT_DIR`, while Codex must find a complete managed ancestor. `gruff-code-quality.mjs` fails soft.
 - Policy evaluation works from a complete non-Git installation. At a non-Git controller, post-turn safety scans only the project-relative repositories named by `hooks.post-turn-safety.scan-roots`, in configured order. Registration requires every root to exist, remain physically contained, and equal its Git top level. Missing, invalid, or mixed root configuration leaves Stop unregistered; a stale registration retains bounded incomplete recovery. The hook never discovers child repositories automatically.
 - Copilot uses direct project-local paths and therefore requires a repo-root working directory for the configured command. Nested-cwd execution is outside the current Copilot contract unless that runtime adds a portable project-root variable or root-resolving command support.
@@ -171,6 +173,8 @@ Provider adapters preserve blocking decisions within a 10,000-byte serialized re
 goat-flow configures `post-turn-safety.mjs` by default for Claude, Codex and Antigravity. The Linux CLI 0.154.0 capture above describes its historical runtime bytes.
 Shared launcher changes require fresh delivery evidence; that capture does not prove the current recovery behavior.
 Antigravity can request one continuation. It rescans on re-entry and reports unresolved findings on stderr without asking for another turn.
+
+If the launcher is missing, the bootstrap reports that no scan ran and exits with status 2. In trusted Windows and WSL projects, Antigravity CLI 1.5.29 in print mode ended the turn without a retry. A completed turn alone cannot confirm a clean scan.
 Copilot remains disabled because `agentStop` delivery and a Goat Flow registration adapter are unverified.
 
 The hook scans changed text for built-in safety hazards. It does not run builds, tests, linters, typecheckers or formatters.

@@ -6,6 +6,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSy
 import { join } from "node:path";
 import { isEdit } from "./scope.mjs";
 const expiryMs = 10 * 60_000;
+const maxMarkerBytes = 16_384;
 const marker = /^[a-f0-9]{64}-[a-f0-9-]{36}\.json$/u;
 /** Keep the queue in this checkout, refusing redirected parents. */
 function queueDirectory(root, create) {
@@ -22,7 +23,10 @@ function queueDirectory(root, create) {
     }
     return path;
 }
-/** Read only a regular, private marker after winning its atomic rename. */
+/**
+ * Claim a marker once. An empty list means the edit could not supply paths.
+ * A null result belongs to another invocation or an expired edit and needs no warning.
+ */
 function claimPaths(directory, file, expired) {
     const claim = join(directory, randomUUID() + ".claimed");
     try {
@@ -30,50 +34,70 @@ function claimPaths(directory, file, expired) {
     }
     catch (error) {
         if (error.code === "ENOENT")
-            return [];
+            return null;
         throw error;
     }
     try {
         const info = lstatSync(claim);
-        if (expired || !info.isFile() || info.nlink !== 1 || info.size > 16_384)
+        if (expired)
+            return null;
+        if (!info.isFile() || info.nlink !== 1 || info.size > maxMarkerBytes)
             return [];
         const values = JSON.parse(readFileSync(claim, "utf8"));
         if (!Array.isArray(values))
             return [];
-        return values.filter((value) => typeof value === "string" && value.length > 0);
+        return values.every((value) => typeof value === "string" && value.length > 0)
+            ? values
+            : [];
+    }
+    catch {
+        // A damaged marker must not discard the paths already claimed for this conversation.
+        return [];
     }
     finally {
         unlinkSync(claim);
     }
 }
+/** Discard expired markers from any conversation. Fresh edits belong only to the conversation that made them. */
+function claimConversationEdit(directory, name, prefix) {
+    const file = join(directory, name);
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile() || info.nlink !== 1)
+        return null;
+    const expired = Date.now() - info.mtimeMs > expiryMs;
+    if (!expired && !name.startsWith(prefix))
+        return null;
+    return claimPaths(directory, file, expired);
+}
 /** Claim each edit once even when two model calls overlap. Only paths pass to Gruff's normal scope check. */
 function takePaths(directory, prefix) {
     const paths = new Set();
+    let missedEdits = 0;
     for (const name of readdirSync(directory)) {
         if (!marker.test(name))
             continue;
-        const file = join(directory, name);
-        const info = lstatSync(file, { throwIfNoEntry: false });
-        if (!info?.isFile() || info.nlink !== 1)
+        const claimed = claimConversationEdit(directory, name, prefix);
+        if (!claimed)
             continue;
-        const expired = Date.now() - info.mtimeMs > expiryMs;
-        if (!expired && !name.startsWith(prefix))
-            continue;
-        for (const path of claimPaths(directory, file, expired))
+        if (claimed.length === 0)
+            missedEdits++;
+        for (const path of claimed)
             paths.add(path);
     }
-    return [...paths];
+    return { paths: [...paths], missedEdits };
 }
 /** Publish a complete path list, never a partially written tool event. */
 function recordEdit(root, key, paths) {
+    // PostToolUse can only acknowledge the edit. Queue an empty list when the paths are missing or too large to retain.
     const data = JSON.stringify(paths);
-    if (!paths.length || Buffer.byteLength(data) > 16_384)
-        throw new Error("Invalid Antigravity edit paths");
     const directory = queueDirectory(root, true);
     if (!directory)
         throw new Error("Missing Gruff queue");
     const temp = join(directory, randomUUID() + ".tmp");
-    writeFileSync(temp, data, { mode: 0o600, flag: "wx" });
+    writeFileSync(temp, Buffer.byteLength(data) > maxMarkerBytes ? "[]" : data, {
+        mode: 0o600,
+        flag: "wx",
+    });
     renameSync(temp, join(directory, key + randomUUID() + ".json"));
 }
 /**
@@ -87,21 +111,28 @@ export function antigravityEdit(root, request) {
         throw new Error("Missing Antigravity conversation");
     const key = createHash("sha256").update(conversationId).digest("hex") + "-";
     if (hookEventName === "PostToolUse") {
-        if (!error && isEdit(request))
+        if (error)
+            return null;
+        if (!request.tool)
+            recordEdit(root, key, []);
+        else if (isEdit(request))
             recordEdit(root, key, request.paths);
         return null;
     }
     if (hookEventName !== "PreInvocation")
         throw new Error("Unexpected Gruff event");
     const directory = queueDirectory(root, false);
-    const paths = directory ? takePaths(directory, key) : [];
-    return paths.length
-        ? {
-            ...request,
-            tool: "edit_file",
-            session: conversationId,
-            paths,
-            patches: [],
-        }
-        : null;
+    if (!directory)
+        return null;
+    const { paths, missedEdits } = takePaths(directory, key);
+    if (paths.length + missedEdits === 0)
+        return null;
+    return {
+        ...request,
+        tool: "edit_file",
+        session: conversationId,
+        paths,
+        missedEdits,
+        patches: [],
+    };
 }

@@ -14,6 +14,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- The Gruff edit hook runs the TypeScript launcher declared by the package and names the selected analyzer when its language differs from the file's. If `hooks.gruff-code-quality.binaries.ts` points to `node_modules/@blundergoat/gruff-ts/bin/gruff-ts`, set it to `node_modules/.bin/gruff-ts` or remove the override to use discovery.
+- `audit` now checks the installed Stop hook in Antigravity projects. Gruff reports missing edit paths and still checks the other files in the conversation.
 - You can install goat-flow on a new project after syncing or toggling hooks. Projects with pre-1.0 skills and no config must install 1.18.0 first.
 - `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
 - `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.

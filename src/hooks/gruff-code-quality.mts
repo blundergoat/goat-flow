@@ -51,6 +51,11 @@ const managed = [
   "GOAT_FLOW_HOOK_PROVIDER_MODE",
   "GOAT_FLOW_HOOK_ADAPTER_VERSION",
 ].every((key) => Boolean(process.env[key]));
+// Antigravity adapter v2 queues edits until the next PreInvocation can deliver the findings to the model.
+const deferAntigravityEdits =
+  managed &&
+  process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
+  process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2";
 const started = performance.now();
 
 /** Keep the POSIX checksum identity so a runtime migration does not repeat today's health notice. */
@@ -340,16 +345,18 @@ function prepareReplyFindings(
  *
  * @param paths - Files eligible for this install. An empty list skips the analyzer.
  * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
+ * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
  */
 async function inspectSelectedFiles(
   root: string,
   request: EditRequest,
   paths: string[],
   unscannedPaths: string[],
+  missedEdits: number,
 ): Promise<void> {
   const analyzerCapabilities = new Map<string, Capabilities>();
-  // A multi-project edit starts with incomplete coverage if any files are outside this install.
-  let overallResult = unscannedPaths.length
+  const skipped = unscannedPaths.length + missedEdits;
+  let overallResult = skipped
     ? result(60, "incomplete", "coverage-incomplete")
     : result(-1, "pass", "completed-clean");
   let completedFiles = 0;
@@ -363,10 +370,17 @@ async function inspectSelectedFiles(
         "The edited source file is outside the selected project, so Gruff did not analyse it",
       target: target.replaceAll("\\", "/"),
     }));
+  let omitted = unscannedPaths.length - coverageFindings.length;
+  if (missedEdits)
+    coverageFindings.unshift({
+      code: "incomplete-edit-queue",
+      message:
+        "Gruff could not read all edited paths. Run the project checks to cover the missing edits.",
+      target: "project",
+    });
   // Keep one coverage warning visible while giving analyzer findings priority over the other missed files.
   const findings = coverageFindings.slice(0, 1);
   const setupRoots = new Map<Finding, string>();
-  let omitted = unscannedPaths.length - coverageFindings.length;
   // For example, an edit across two subprojects can still return findings from the one this install covers.
   for (const path of paths) {
     // A pathless edit in a repo with no first commit can use staged ranges when there are no unstaged changes.
@@ -404,7 +418,7 @@ async function inspectSelectedFiles(
   );
   await emit(
     overallResult,
-    paths.length + unscannedPaths.length,
+    paths.length + skipped,
     completedFiles,
     findings,
     false,
@@ -415,13 +429,10 @@ async function inspectSelectedFiles(
 /** Read the agent's tool event and decide whether to run Gruff, report incomplete input, or finish quietly. */
 async function evaluate(): Promise<void> {
   let request: EditRequest;
+  let missedEdits = 0;
   try {
     request = parseEditRequest(readFileSync(0));
-    if (
-      managed &&
-      process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
-      process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2"
-    ) {
+    if (deferAntigravityEdits) {
       if (request.payload.hookEventName === "PreInvocation")
         process.env.GOAT_FLOW_HOOK_PROVIDER_MODE = "pre-invocation";
       const edit = antigravityEdit(entryRoot(), request);
@@ -430,6 +441,7 @@ async function evaluate(): Promise<void> {
         return;
       }
       request = edit;
+      missedEdits = edit.missedEdits;
     }
   } catch {
     // For example, a manual replay with truncated JSON cannot identify which edit to check.
@@ -445,6 +457,9 @@ async function evaluate(): Promise<void> {
     return;
   }
   const root = entryRoot();
+  // A missing queue entry cannot identify this conversation's files. Do not fall back to all dirty files in the checkout.
+  if (missedEdits && !request.paths.length)
+    return inspectSelectedFiles(root, request, [], [], missedEdits);
   const selection = selectedPaths(root, request);
   // A failed Git lookup leaves coverage unknown, even if Gruff found no file to scan.
   if (selection.failed) {
@@ -461,6 +476,7 @@ async function evaluate(): Promise<void> {
     request,
     selection.paths,
     unattributedPaths(root, request),
+    missedEdits,
   );
 }
 

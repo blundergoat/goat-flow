@@ -697,9 +697,15 @@
       "local_pattern": "*/AGENTS.md",
       "hook_events": {
         "pre_tool": "PreToolUse",
-        "post_turn": null
+        "post_turn": "Stop"
       },
-      "hooks": ["deny-dangerous.mjs", "deny-git-mutations.mjs"]
+      "hooks": [
+        "deny-dangerous.mjs",
+        "deny-git-mutations.mjs",
+        "milestone-timing.mjs",
+        "gruff-code-quality.mjs",
+        "post-turn-safety.mjs"
+      ]
     },
     "copilot": {
       "name": "Copilot CLI",

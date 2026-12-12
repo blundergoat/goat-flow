@@ -987,6 +987,8 @@ The registry reports `provider-capture-earlier-build`, shown as "verified on an 
 
 Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL. A local installation still needs its own verification. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
 
+For Antigravity, the Gruff identity check sends `PreInvocation` without a conversation ID. A prior `missing-tool-identity` result cannot satisfy this check. Rerun `hooks verify` with `--scenario gruff-hook` after updating the installation.
+
 The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 
 Codex supports the optional `milestone-timing` reminder on `PreToolUse`. Its registry entry has no provider evidence, so an enabled, current installation can report `provider-undocumented`. A [recorded WSL2 session](../workflow/hooks/README.md#agent-event-name-mapping) received a reminder after explicit milestone selection.

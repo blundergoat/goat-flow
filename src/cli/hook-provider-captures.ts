@@ -241,8 +241,21 @@ const RUNTIME_SHA256_DECEMBER_12: Readonly<Record<string, string>> = {
     "d7fdf1c03e3f58cb290e067efb8ced57a72e3c441af014be9bbf379078a5ef07",
 };
 
+/** Only the four Gruff modules changed between the first Antigravity sessions and the launcher checks. */
+const RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER: Readonly<Record<string, string>> = {
+  ...RUNTIME_SHA256_DECEMBER_12,
+  "gruff-code-quality.mjs":
+    "b75e207dabd0453a8e3a87c86c882095547800ef378cba5dc4615790d1ed5817",
+  "gruff/analyzer.mjs":
+    "2fa59bc03e5690d5a9deacb13a7ecad5558b78dd551ca6136c3166d2da3c26ac",
+  "gruff/antigravity.mjs":
+    "3858bdebc9560153da6259654b5d571d891836aa4e67d7fff51cecac7528af07",
+  "gruff/feedback.mjs":
+    "c0e540ac761f6e3dc222d6c7f6909cd1095442660c701004a5af0789253d5ca8",
+};
+
 /**
- * Both trusted CLI sessions exercised the same three hooks with the same settings.
+ * Each host ran trusted CLI sessions for all three events. The Gruff sessions below were repeated with the public gruff-ts 0.7.0 launcher.
  * Each event digest binds its native system message, tool sequence, visible answer and resulting files.
  * The approval digest binds the scoped trust instruction, fixture prompt, host, config and runtime hashes.
  */
@@ -269,7 +282,7 @@ function antigravityCapture(
     ],
   } as const;
   const [providerEventName, summary] = event[canonicalEvent];
-  return {
+  const row = {
     caseId,
     host,
     provider: "antigravity",
@@ -303,6 +316,34 @@ function antigravityCapture(
       approvalPacketSha256,
       producer: "Antigravity native transcript and stream-json result",
       runtimeSha256: RUNTIME_SHA256_DECEMBER_12,
+    },
+  } satisfies HookProviderHostEvidence;
+  if (canonicalEvent !== "post-tool") return row;
+
+  // Only Gruff ran again after the launcher and queue changed. Preserve the earlier observations with their original bytes.
+  const renewed =
+    host === "windows"
+      ? {
+          capturedAt: "2026-12-12T07:21:02Z",
+          artifactSha256:
+            "06891b379873f758ac59df5e4f58064cad86d7ae20d6a2a6c94906277561e375",
+          approvalPacketSha256:
+            "a9bd6f78dbd5955a68e78e5266bcc4d59d550a6ca8c31994cbf4e113d19df924",
+        }
+      : {
+          capturedAt: "2026-12-12T07:21:01Z",
+          artifactSha256:
+            "8b1c75e726321a6c85dc0562ee967e3a217c9b6c0d17e0c1409d1370e5da9953",
+          approvalPacketSha256:
+            "31bc4f19ff32119f7c8a64632c9a8730e125a109745ff0b1ca32adf0f04a6516",
+        };
+  return {
+    ...row,
+    historicalCapture: row.capture,
+    capture: {
+      ...row.capture,
+      ...renewed,
+      runtimeSha256: RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER,
     },
   };
 }

@@ -846,8 +846,6 @@ function dashboardHookSetupActionsFragment(
       const section = this.hookSectionFor(hook);
       // Workflow hooks are informational process aids.
       if (section === "workflow") return "workflow";
-      // Git hooks can block risky repository operations, so use warning tone.
-      if (section === "git") return "warning";
       // Quality hooks produce review feedback, so they use a neutral tone.
       if (section === "quality") return "neutral";
       return "danger";

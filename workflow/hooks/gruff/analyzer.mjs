@@ -35,9 +35,11 @@ function interpreterPrefix(path) {
         closeSync(descriptor);
     }
 }
-/** Gruff's npm package publishes a shell shim around its TypeScript CLI; call that CLI directly. */
+/** Older gruff-ts packages declare a shell launcher. Only that layout needs a direct TypeScript invocation on Windows. */
 function packagedGruffCommand(entry, path) {
     const packageRoot = dirname(dirname(entry));
+    if (entry !== join(packageRoot, "bin", "gruff-ts"))
+        return null;
     const manifest = join(packageRoot, "package.json");
     if (!existsSync(manifest))
         return null;
@@ -46,7 +48,8 @@ function packagedGruffCommand(entry, path) {
         return null;
     const declared = object(metadata.bin)["gruff-ts"];
     if (typeof declared !== "string" ||
-        realpathSync(resolve(packageRoot, declared)) !== realpathSync(entry))
+        resolve(packageRoot, declared) !== entry ||
+        !/^#![^\r\n]*\b(?:ba)?sh\b/u.test(interpreterPrefix(entry)))
         return null;
     const cli = join(packageRoot, "src/cli.ts");
     if (!existsSync(cli) || !statSync(cli).isFile())
@@ -271,16 +274,32 @@ function advertisedCapabilities(parsed, binary) {
         typeof parsed.flags !== "object" ||
         Array.isArray(parsed.flags))
         return null;
-    return advertisedRanges(version, parsed);
+    return {
+        version,
+        ...advertisedRanges(parsed),
+        ...advertisedIdentity(parsed),
+    };
+}
+/** Older analyzers can support the protocol without reporting a name or package version. */
+function advertisedIdentity(parsed) {
+    const { name, version: packageVersion } = object(parsed.analyzer);
+    return {
+        ...(typeof name === "string" && name.trim()
+            ? { analyzerName: name.trim() }
+            : {}),
+        ...(typeof packageVersion === "string" && packageVersion.trim()
+            ? { analyzerVersion: packageVersion.trim() }
+            : {}),
+    };
 }
 /** Trust a native range flag only when the advertised support and spelling agree. */
-function advertisedRanges(version, parsed) {
+function advertisedRanges(parsed) {
     const flag = object(parsed.flags).changedRanges;
     if (object(parsed.supports).changedRanges === true &&
         typeof flag === "string" &&
         /^--[a-z][a-z0-9-]*$/u.test(flag))
-        return { version, changedRangesFlag: flag };
-    return { version };
+        return { changedRangesFlag: flag };
+    return {};
 }
 /** Interpret the probe exit before trusting stdout. Only a missing subcommand calls for an analyzer upgrade. */
 function parseCapabilities(reply, binary, rerun) {

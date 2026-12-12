@@ -17,7 +17,11 @@ import {
   type AppendEvidenceEnvelopeResult,
   type CreateEvidenceEnvelopeInput,
 } from "./evidence/envelope.js";
-import { HOOK_VERIFICATION_CONTRACTS } from "./hook-verification-contracts.js";
+import {
+  ANTIGRAVITY_GRUFF_IDENTITY,
+  HOOK_VERIFICATION_CONTRACTS,
+  hookScenarioIdForAgent,
+} from "./hook-verification-contracts.js";
 import {
   agentHookSpawnDescriptor,
   buildAgentHookDescriptor,
@@ -432,7 +436,7 @@ function hookIdForConfiguredScenario(
   return HOOK_VERIFICATION_CONTRACTS[scenarioGroup].hookId;
 }
 
-/** Return the fixed scenario set selected explicitly by the terminal or CI user. */
+/** Choose the checks for the requested hook and agent. Their IDs also identify the results that count as local proof. */
 function configuredScenarios({
   scenarioGroup,
   agent,
@@ -454,14 +458,17 @@ function configuredScenarios({
       },
     ];
   if (agent !== "antigravity") return GRUFF_HOOK_SCENARIOS;
-  return GRUFF_HOOK_SCENARIOS.map((scenario) =>
-    scenario.id === "missing-tool-identity"
+  // A prior tool-name check cannot prove that Gruff detects a missing conversation ID when Antigravity asks for pending edits.
+  return GRUFF_HOOK_SCENARIOS.map((scenario) => {
+    const id = hookScenarioIdForAgent(scenario.id, agent);
+    return id === ANTIGRAVITY_GRUFF_IDENTITY
       ? {
           ...scenario,
+          id,
           label: "A missing conversation ID leaves the Gruff scan incomplete",
         }
-      : scenario,
-  );
+      : scenario;
+  });
 }
 
 /** Read one exact managed command without treating shared files as agent registration. */
@@ -864,7 +871,8 @@ function probeAntigravity(
   const preInvocation = { ...conversation, hookEventName: "PreInvocation" };
   if (request.scenarioGroup === "timing-hook")
     return run(JSON.stringify(preInvocation));
-  if (scenario.id === "missing-tool-identity")
+  // Send this probe directly to PreInvocation. Providing an ID would let an empty queue produce a clean reply.
+  if (scenario.id === ANTIGRAVITY_GRUFF_IDENTITY)
     return run(
       JSON.stringify({ hookEventName: "PreInvocation", cwd: conversation.cwd }),
     );
@@ -879,7 +887,7 @@ function probeAntigravity(
       },
     }),
   );
-  // PostToolUse must acknowledge the edit with an empty object before the probe can credit the next invocation.
+  // A failed acknowledgement invalidates the whole replay. A quiet PreInvocation alone could mean the edit was never queued.
   if (
     editResult.exitCode !== 0 ||
     editResult.stdout.trim() !== "{}" ||

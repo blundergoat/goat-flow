@@ -18,8 +18,11 @@ import {
   listHookSpecs,
 } from "../../src/cli/server/hooks-registry.js";
 
-/** Files a capture hashes, as `workflow/hooks/README.md` states; every verified row records all of them as captured. */
-const CAPTURED_RUNTIME_FILE_COUNT = 44;
+/** Moving a capture into history preserves the runtime inventory of its original release. */
+const CAPTURED_RUNTIME_FILE_COUNTS = new Map([
+  ["1.19.0", 41],
+  ["1.21.0", 44],
+]);
 
 /**
  * Hash one shipped runtime file as it is in the working tree now.
@@ -135,6 +138,7 @@ describe("host-specific hook provider captures", () => {
       [...new Set(captures.map((row) => row.caseId))].sort(),
       Array.from({ length: 24 }, (_, index) => "C" + (index + 1)).sort(),
     );
+    const sha256 = /^[a-f0-9]{64}$/u;
     for (const row of captures) {
       // A verified row without its capture would pass every hash check below vacuously.
       assert.equal(
@@ -142,16 +146,22 @@ describe("host-specific hook provider captures", () => {
         row.verification === "verified",
         row.caseId + ": only verified rows carry current receipts",
       );
-      const receipt = row.capture ?? row.historicalCapture;
-      if (!receipt) continue;
-      assert.match(receipt.artifactSha256, /^[a-f0-9]{64}$/u, row.caseId);
-      assert.match(receipt.approvalPacketSha256, /^[a-f0-9]{64}$/u, row.caseId);
-      // Rows share one map, so dropping a key would silently stop every row from noticing a change to that file.
-      assert.equal(
-        Object.keys(receipt.runtimeSha256).length,
-        row.capture ? CAPTURED_RUNTIME_FILE_COUNT : 41,
-        row.caseId + ": a capture records every runtime hash",
-      );
+      // Renewed rows can retain both receipts. Each records the runtime inventory of its own release.
+      for (const key of ["capture", "historicalCapture"] as const) {
+        const receipt = row[key];
+        if (!receipt) continue;
+        const label = `${row.caseId} ${key}`;
+        assert.match(receipt.artifactSha256, sha256, label);
+        assert.match(receipt.approvalPacketSha256, sha256, label);
+        const hashes = Object.entries(receipt.runtimeSha256);
+        assert.equal(
+          hashes.length,
+          CAPTURED_RUNTIME_FILE_COUNTS.get(receipt.hookVersion),
+          label + ": a capture records every runtime hash",
+        );
+        for (const [file, hash] of hashes)
+          assert.match(hash, sha256, `${label} ${file}`);
+      }
     }
     // A row must match the files its own hook loads, apart from their version stamp; its other hashes stay as captured (ADR-069).
     const staleRows: string[] = [];

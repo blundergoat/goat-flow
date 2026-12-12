@@ -5225,9 +5225,6 @@ body {
 .gf-hooks-pip-workflow {
   background: var(--ui-workflow-text);
 }
-.gf-hooks-pip-warning {
-  background: var(--status-waiting);
-}
 .gf-hooks-pip-neutral {
   background: var(--text-disabled);
 }
@@ -5272,9 +5269,6 @@ body {
 }
 .gf-hook-rail-workflow {
   background: var(--ui-workflow-text);
-}
-.gf-hook-rail-warning {
-  background: var(--status-waiting);
 }
 .gf-hook-rail-neutral {
   background: var(--border-default);

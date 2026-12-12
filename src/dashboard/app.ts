@@ -5,8 +5,8 @@
 
 type ProjectSortKey = "name" | "state" | "action" | "details";
 type HookFilter = "all" | "enabled" | "disabled" | "attention" | "drift";
-type HookSection = "safety" | "workflow" | "git" | "quality";
-type HookTone = "danger" | "workflow" | "warning" | "neutral";
+type HookSection = "safety" | "workflow" | "quality";
+type HookTone = "danger" | "workflow" | "neutral";
 
 /** Decoded terminal upload response used to paste notes and report rejected files. */
 interface TerminalUploadResult {
