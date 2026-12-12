@@ -29,13 +29,12 @@ const DEPLOYMENT_GUIDES = [
   ".goat-flow/skill-docs/skill-quality-testing/deployment.md",
 ] as const;
 
-// Apply one section-scoped assertion to each canonical and installed guide.
+/** Check each guide separately so matching text elsewhere cannot hide a missing instruction in the requested section. */
 function assertForEachSection(
   guidePaths: readonly string[],
   sectionHeading: string,
   assertion: (section: string, guidePath: string) => void,
 ): void {
-  // Check the requested section in every guide so another copy cannot conceal missing authoring instructions.
   for (const guidePath of guidePaths) {
     assertion(readMarkdownSection(guidePath, sectionHeading), guidePath);
   }
@@ -201,6 +200,26 @@ describe("skill-quality-testing evaluation doctrine", () => {
         guidePath,
       );
       assert.doesNotMatch(section, /Write the TDD log as/u, guidePath);
+    });
+  });
+
+  it("puts skill new evidence fields inside the first RED iteration", () => {
+    assertForEachSection(TDD_GUIDES, "Iteration log", (section, guidePath) => {
+      // The CLI reads only the first RED section, so fields in later iterations cannot satisfy the initial evidence requirements.
+      const redSection = section
+        .split(/^## Iteration \d+ \(RED\)$/mu)[1]
+        ?.split("\n## ")[0];
+      assert.ok(redSection, guidePath);
+      assert.match(redSection, /^Skill type: .+/mu, guidePath);
+      assert.match(redSection, /^Scenario: .+/mu, guidePath);
+      assert.match(redSection, /^Agent behaviour: failed to .+/mu, guidePath);
+      assert.match(redSection, /^Control: .+/mu, guidePath);
+      assert.match(redSection, /^Pressures applied: .+/mu, guidePath);
+      assert.match(
+        redSection,
+        /^Rationalisations captured \(verbatim\):\n- ".+"$/mu,
+        guidePath,
+      );
     });
   });
 

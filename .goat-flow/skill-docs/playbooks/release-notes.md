@@ -63,7 +63,7 @@ Rules:
 - Record the release version, evidence baseline, and requested output surface in working evidence; the published copy need not narrate that process.
 - Derive shorter variants from the verified full notes so email, in-app, and social outputs share provenance.
 
-The useful signal order mirrors changelog work: PRs/issues, tests, changed product surfaces, diff, config/dependency changes, then commit messages last.
+Follow [Changelog → Source Order](./changelog.md#source-order) for the release comparison and supporting evidence.
 
 ## Default Output
 

@@ -38,14 +38,14 @@ not as isolated Markdown files.
 | Change | Route |
 |---|---|
 | Built-in tool or capability reference | Follow this full source/install and registration workflow |
-| Consumer-project-only playbook | Add the local file with `goat-flow-ownership: "user-owned"` and a README row; do not edit goat-flow's package manifest |
+| Consumer-project-only playbook | Mark the local file `goat-flow-ownership: "user-owned"`. Link it from a project-owned guide or instruction file with the required approval. Leave the managed playbooks README and package manifest unchanged. |
 | Shared rule every skill inherits | `.goat-flow/skill-docs/skill-preamble.md` or `skill-conventions.md` |
 | First-class workflow with modes or gates | A goat-* skill, not a playbook |
 | Real failure or durable caution | Learning-loop lesson or footgun |
 
 ## Required Shape
 
-Every standalone playbook starts with current reference-version frontmatter:
+Every built-in standalone playbook starts with current reference-version frontmatter:
 
 ```yaml
 ---
@@ -57,14 +57,7 @@ Replace `CURRENT_VERSION` with the current quoted release value when creating
 the file. The sentinel keeps this reference from looking like a second
 installed-version declaration to deterministic version checks.
 
-Consumer-project-only playbooks add an explicit ownership marker:
-
-```yaml
-goat-flow-ownership: "user-owned"
-```
-
-`goat-flow skill new` writes this marker automatically. Do not add it to
-built-in source/install pairs: the manifest and mirror registry own those files.
+`goat-flow skill new` marks local playbooks as user-owned. The marker covers only that file. Built-in pairs use the manifest and mirror registry.
 
 After the title and short orientation, the first H2 must be exactly
 `## Availability Check`.
@@ -102,6 +95,8 @@ need a separate ADR. A future exception that changes consumer installation or
 ownership semantics does need an ADR before implementation.
 
 ## Built-in Authoring Workflow
+
+For a content edit, use the existing manifest mapping, including the installed path for a bundled file. Check steps 5–11 for changes and leave accurate registrations alone. For a new standalone playbook, follow all steps.
 
 1. Confirm the candidate belongs in `playbooks/` using the README admission
    checklist; reject one-off or speculative advice.
@@ -150,7 +145,7 @@ share one source declaration so their inventories cannot drift:
 2. `REQUIRED_SKILL_DOC_FILES` makes a missing installed reference fail setup.
    Add both through `STANDALONE_PLAYBOOK_FILES` in
    `src/cli/audit/skill-docs-contract.ts`, which `check-goat-flow.ts` imports.
-3. `SHARED_ARTIFACT_MIRRORS` compares canonical and installed content byte-for-byte.
+3. `SHARED_ARTIFACT_MIRRORS` lists the pairs. The drift audit compares parsed frontmatter and normalised bodies. `preamble-sync.test.ts` checks exact file contents.
 4. `workflow/manifest.json` tells the installer which source owns the file.
 
 `check-drift.ts` consumes `SHARED_ARTIFACT_MIRRORS`; it does not own a second
@@ -160,9 +155,7 @@ intentionally regenerated.
 
 ## Installer and Release Enrollment
 
-Manifest ownership is the install enrollment: the Node installer copies every
-`system-owned` `file_ownership` entry that names a `source`. A playbook missing
-from step 8 passes local audit while a fresh consumer install is incomplete.
+`copyManifestTemplates` in `src/cli/installer/apply.ts` copies each `system-owned` manifest entry with a `source`. The step 8 mapping installs the playbook without a separate installer edit.
 
 Keep the manual setup checklist, preflight mirror and word-budget gates,
 `preamble-sync.test.ts`, the skill-hardening budget inventory, architecture,
@@ -188,7 +181,6 @@ playbook in the installed top-level directory.
   body matches.
 - Registering the pair in `check-drift.ts` misses the actual shared registry.
 - Omitting the manifest entry prevents deterministic installation.
-- Omitting the installer copy line leaves fresh consumer installs incomplete.
 - Omitting parity or budget enrollment lets the new artifact bypass release gates.
 - Placing Intent before Availability Check breaks predictable cold-start use.
 - Inferring snapshot counts from live state rewrites historical evidence.
@@ -199,7 +191,7 @@ Run these checks from the goat-flow controlling workspace:
 
 ```bash
 cmp -s workflow/skills/playbooks/README.md .goat-flow/skill-docs/playbooks/README.md
-node --import tsx --test --test-reporter=spec test/unit/playbook-contract.test.ts
+node --import tsx --test --test-reporter=spec test/unit/playbook-contract.test.ts test/contract/playbook-registration.test.ts
 node --import tsx --test --test-reporter=spec test/integration/setup-quality-lifecycle.test.ts test/integration/preamble-sync.test.ts
 node --import tsx src/cli/cli.ts manifest --check
 node --import tsx src/cli/cli.ts audit . --check-drift --format json
@@ -207,9 +199,7 @@ npm run typecheck
 bash scripts/preflight-checks.sh
 ```
 
-Before claiming success, also grep the installed directory for both contract
-anchors and confirm every standalone file appears in the README and audit
-registries.
+Confirm each standalone playbook has the current version, `Availability Check` as its first H2, and matching discovery, audit and manifest entries.
 
 ## Troubleshooting
 

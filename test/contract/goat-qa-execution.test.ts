@@ -542,7 +542,6 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
   });
 
   it("documents an owned headless browser and plan-evidence screenshots in the playbooks", () => {
-    // Both the source playbooks and the installed copies are what agents read.
     assertForEachTarget(PLAYBOOK_ROOTS, (playbookRoot) => {
       const browserPath = `${playbookRoot}/browser-use.md`;
       assertMatchesAll(
@@ -552,10 +551,15 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /No running browser is not a blocker when a Chrome or Chromium binary exists and the task approves browser control/u,
           /Pair each newly launched instance with its own session or daemon name; this is not a way around a timeout on the same browser/u,
           /Record the instance.s PID when you launch it and stop it by that PID when done/u,
-          /run the stop as its own command, apart from the launch, and bracket one character/u,
           /read element text with `textContent`/u,
           /stub it so any handler error aborts the request/u,
         ],
+        browserPath,
+      );
+      // A command-line pattern can match an unrelated browser even when the agent recorded its own browser's PID.
+      assert.doesNotMatch(
+        readProjectFile(browserPath),
+        /\bpkill\s+-f\b/u,
         browserPath,
       );
       const capturePath = `${playbookRoot}/page-capture.md`;

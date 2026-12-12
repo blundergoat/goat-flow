@@ -284,7 +284,8 @@ demonstrated the failure and report its literal output.
 | Availability Check exits `1` before the self-test | The selected project has no executable installed hook | Confirm the project root, then repair installation rather than testing workflow source |
 | Exit `126` or `127` | `node` cannot start | Check that `node` resolves on the agent's `PATH` and is executable; do not treat this as a policy verdict |
 | `Policy hook unavailable` names a missing module | The dispatcher exists but its central policy store is incomplete | Compare both policy-module directories and repair packaging |
-| Denied case exits `0` | A dangerous grammar shape bypasses the classifier | Preserve the exact shape, add paired RED coverage, and stop release verification |
+| A direct `--check` deny case exits `0` | The classifier allowed the input | Preserve the exact shape, add paired RED coverage, and stop release verification |
+| A provider event exits `0` | Copilot and Antigravity also return zero for denials | For a denial, check stdout JSON for Copilot's `permissionDecision` or Antigravity's `decision` equal to `deny`. Missing or malformed JSON cannot prove denial. |
 | Allowed control exits non-zero | The matcher blocks ordinary user work | Preserve the control, narrow the policy under a separately approved change, and rerun the full corpus |
 | Source passes but installed hook fails | Users received stale or incomplete policy | Reconcile source/install mirrors and rerun consumer installation checks |
 

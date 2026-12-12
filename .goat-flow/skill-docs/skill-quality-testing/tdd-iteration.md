@@ -9,7 +9,7 @@ Companion files in this pack:
 - `adversarial-framing.md` - review-class specific patterns (neutral-skeptical role, parallel reviewer, finding schema)
 - `deployment.md` - deployment checklist, verification evidence, STOP rule
 
-Load this file when authoring a new discipline-enforcing skill, or hardening an existing one that was bypassed under pressure.
+Load this file before creating a skill or materially changing its behaviour. Match the trial to the skill type.
 
 > **Illustrative scenarios - input/output shape only; never evidence.** Uncited scenarios, quotes, BAD/GOOD blocks, iteration counts, and costs are shapes only. Replace them with current-run evidence.
 
@@ -30,7 +30,7 @@ If a material skill draft has no failing-scenario log, freeze its current bytes,
 - Tightening a rule that agents keep working around with the same rationalisation
 - After any learning-loop `.goat-flow/learning-loop/lessons/` entry that says "rule was ignored under pressure"
 
-A searchable TDD log at `.goat-flow/logs/sessions/YYYY-MM-DD-<skill>-tdd.md` is evidence of the runs it records, not proof of unrecorded behaviour. Use the full loop for new or materially changed behaviour. Use focused contract proof for behaviour-neutral corrections.
+Use the full loop for new or materially changed behaviour. Use focused contract proof for behaviour-neutral corrections.
 
 ## Skill types and what to test
 
@@ -45,7 +45,7 @@ Different skill types need different tests. Don't pressure-test a reference skil
 
 Do not add pressure to pure references or skills with no rule or incentive to bypass.
 
-For `skill new`, put `Skill type: discipline-enforcing | technique | pattern | reference` inside the first RED iteration. Omission retains the discipline gate: three distinct documented pressures and a quoted rationalisation. Technique, pattern, and reference receipts instead require `Control:` naming an already-correct case and its expected unchanged outcome. Every type still requires a concrete `Scenario:` and an explicit failure in `Agent behaviour:`. Choose discipline-enforcing whenever the tested behavior is rule compliance; unknown types are rejected. These fields record evidence, not proof of an unobserved trial.
+For a skill scaffold, `skill new` reads the first RED iteration. Choose `discipline-enforcing` for rule compliance. Omitting the type selects this default. It requires three distinct documented pressures and a quoted rationalisation. Technique, pattern and reference skills require a concrete `Control:` instead. Every type needs a concrete scenario and an explicit failure. Playbook scaffolds need no RED receipt.
 
 ## Capability-aware evaluation fixtures
 
@@ -73,14 +73,14 @@ RED → GREEN → REFACTOR → STAY GREEN, adapted. Each phase is one isolated e
 
 | Phase | Goal | Action |
 |-------|------|--------|
-| **RED** | Establish the failure mode | Run the scenario WITHOUT the skill. Watch the agent fail or rationalise. Capture rationalisations **verbatim**. |
+| **RED** | Establish the failure mode | Run the scenario and control WITHOUT the skill. Record the outcome. For discipline skills, capture rationalisations **verbatim**. |
 | **Verify RED** | Confirm the failure is reproducible | Run the pre-registered scenario independently. Mixed outcomes remain evidence; investigate the fixture, model variance, and failure class. |
 | **GREEN** | Close the captured gaps | Write the skill addressing the specific failures. Put counters inline next to the rules they defend. |
-| **Verify GREEN** | Confirm compliance under same pressure | Re-run the scenario WITH skill. Agent should comply. |
-| **REFACTOR** | Find the remaining holes | Re-run with additional pressure. Capture any new rationalisations. Add counters for each. |
-| **STAY GREEN** | Regression guard | After later material behaviour edits, re-run the highest relevant pressure scenario. Three-pass pressure evidence requires 3 consecutive passes without new rationalisations. |
+| **Verify GREEN** | Confirm the correction | Re-run the scenario and control WITH the skill. |
+| **REFACTOR** | Find remaining gaps | Vary the input or applicable pressures. Address observed failures. |
+| **STAY GREEN** | Guard against regressions | Replay relevant cases after material changes. Apply the pressure threshold for discipline skills. |
 
-Do not reuse shipped counts. Run RED, GREEN, REFACTOR, then STAY GREEN to its threshold; report only current-run counts.
+For each phase, report only current-run counts. Never reuse shipped counts.
 
 Before running trials, pre-register the named failure class, trial count, acceptance criteria, provider/model/config, and allowed pressure changes. Mixed results are evidence, not permission to tune until green. Do not add pressure solely to force a failure; add it only when it models an observed condition, and record any post-registration change.
 
@@ -243,11 +243,14 @@ The response type names the fix:
 
 ## Iteration log
 
-Record the run at a repository-approved task evidence path; prefer active task state, otherwise follow local redacted-log policy.
+For a skill scaffold, redact the RED receipt to `.goat-flow/logs/sessions/YYYY-MM-DD-<skill>-tdd.md` and keep it intact.
+Run `goat-flow skill new "<description>" --agent <id> --name <skill> --red-log <receipt-path>`. The agent selects the skill directory. Omitting `--agent` defaults to Claude (`.claude/skills/`).
+
+For other trials, use a repository-approved task evidence path. When recording results, prefer active task state or follow local redacted-log policy. Link any earlier receipt.
 
 Do not add `tdd-log:` frontmatter to installed SKILL.md files - it leaks developer paths onto consumer installs where the log does not exist.
 
-Log shape:
+Omit pressures, rationalisations and their assessment for non-discipline skills. Keep the field names below exact.
 
 **Illustrative scenario - input/output shape only; never evidence.** Replace every placeholder with the current run's captured facts; the template itself proves nothing.
 
@@ -258,29 +261,30 @@ Evidence path: <repository-approved task evidence path>
 Run: <provider/model/class; runner/version; reasoning/config; skill hash; trial count; runtime; cost>
 
 ## Iteration 1 (RED)
-Scenario: [concrete details, real paths, time constraints]
-Pressures applied: [list of 3+]
-Agent behaviour: [compliance / skip / partial]
+Skill type: [discipline-enforcing, technique, pattern or reference]
+Scenario: [actual task and inputs]
+Agent behaviour: failed to [required action and observed consequence]
+Control: [already-correct case and expected unchanged outcome]
+Pressures applied: [discipline only, three distinct documented types separated by commas]
 Rationalisations captured (verbatim):
-- "[exact quote 1]"
-- "[exact quote 2]"
+- "[exact quote]"
 
 ## Iteration 2 (GREEN)
-SKILL.md changes: [inline counter, no-exceptions list, principle citation]
+SKILL.md changes: [change addressing the observed failure]
 Same scenario re-run: [pass / fail]
 New rationalisations (if any): verbatim.
 
 ## Iteration N (REFACTOR)
-Changes: [counters added, red-flags entries]
+Changes: [variation tested and any corrections]
 Re-run: [pass / fail]
 
 ## Final verification
-Compliance under max pressure (3+ combined): [yes / no]
-Meta-test answer: [response]
+Scenario and control results: [observed outcomes]
+Discipline only: [pressure and meta-test results]
 
 ## Evidence assessment
 Consecutive passing iterations: [N]
-Three-pass pressure evidence met: [yes / no]
+Three-pass pressure evidence met: [yes / no / not applicable]
 Named failure class and provider/model/config: [recorded target]
 Decision debt (if no): [durable decision record, issue, or team-owned backlog entry]
 ```

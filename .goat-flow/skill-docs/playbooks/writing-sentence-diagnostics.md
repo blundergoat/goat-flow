@@ -78,11 +78,13 @@ These patterns diagnose reader cost, not authorship. A found phrase is only a ca
 
 **Illustrative example (not evidence of a real release).**
 
+Source facts: one retry on storage timeout, draft preserved and unwritten filename shown on failure.
+
 Before: `This important update improves reliability, ensuring teams can confidently export their work.`
 
 After: `The exporter retries once after a storage timeout. If the retry fails, it preserves the draft and names the unwritten file.`
 
-The revision assigns actions to the component and replaces unsupported importance and reassurance with observable behaviour.
+Without those facts, ask what changed.
 
 ## Verification Gate
 

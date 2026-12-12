@@ -84,13 +84,13 @@ Preserve quotations, code, protected text and untouched history.
 A rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
 `HISTORY`, `REMOTE`, `VERBOSE`, `MISSING-CONSEQUENCE`, or `PUNCTUATION`.
 Use `PUNCTUATION` as the primary code when replacing an em dash is the only change.
-Record one primary code and optional secondary codes in the ledger or report, never in source comments. Secondary codes describe
-overlapping defects; they do not inflate totals.
+Record one primary code and optional secondary codes in the ledger or report, never in source comments.
+For an isolated rewrite, give the diagnosis and rule source together in one note. Count the defect once.
 
 ## The Standard in One Method
 
 **Illustrative shape example (not incident evidence).** This generic library helper shows selective
-documentation and one consequence-bearing fallback; all facts are self-contained.
+documentation of a caller-supplied fallback.
 
 ```ts
 /**
@@ -99,16 +99,13 @@ documentation and one consequence-bearing fallback; all facts are self-contained
  *
  * @param requestedDirectory - caller-selected directory; empty means use the configured fallback
  * @param fallbackDirectory - configured directory used when the caller supplies none
- * @returns selected or configured directory; never empty
+ * @returns requested directory when nonempty, otherwise the fallback as supplied
  */
 export function resolveExportDirectory(
   requestedDirectory: string | undefined,
   fallbackDirectory: string,
 ): string {
-  if (requestedDirectory) return requestedDirectory;
-
-  // No directory was selected, so the export uses the caller's configured fallback.
-  return fallbackDirectory;
+  return requestedDirectory || fallbackDirectory;
 }
 ```
 
@@ -131,7 +128,7 @@ When a doc comment is verbose, tighten its prose while preserving every current 
 
 ## Width and Shape of a Comment Block
 
-Description budgets remain 3-8 content lines for a class and 1-3 for a method; tags are separate. Bullets count as content, while blank separator lines do not. Including separators, allow at most 10 physical lines for a class and 4 physical lines for a method.
+For the edited description, allow up to 10 physical lines for a class and 4 physical lines for a method, including blank separators. Bullets count as content. Count tags separately.
 
 The project or language formatter's enforced width governs.
 Resolve it from `.editorconfig`, lint, then a formatter that actually reflows comments.
@@ -142,7 +139,7 @@ Keep one complete point on one line when it fits.
 The shortest complete useful comment wins; never split one point across lines merely to stay short.
 
 Never add filler or merge distinct points to approach the ceiling.
-Before a width sweep, measure the longest existing comment line; many violations can expose a wrong assumed limit.
+Before a requested width sweep, measure the longest existing comment line to check the assumed limit.
 
 - Never use more than three consecutive prose lines. Separate distinct prose groups with a blank line.
 - Use bullets only when points are genuinely enumerable. A longer block may use one or two lead lines, a blank, then one lead line and 3-5 bullets.
@@ -271,7 +268,7 @@ Comments ship with code and get indexed. Never include secrets, tokens, API keys
 
 ## Verification Gate
 
-Before claiming comment work is done, confirm the naming route is complete and check the remaining prose. **[static]** is mechanical; **[judge]** requires semantic review.
+Check the affected comments. Reserve file-wide scans for a requested audit or a project requirement. **[static]** is mechanical; **[judge]** requires semantic review.
 
 1. **[static]+[judge] Required public/exported APIs and non-obvious file/module/class boundaries have useful doc comments.** Project or language canon decides any stronger requirement; PHP class files do not duplicate file and class PHPDoc.
 2. **[judge] Consequence-bearing branches have one local trigger-and-consequence sentence; self-evident branches have none.** No context line restates mechanics or repeats one sentence template through a file.

@@ -56,6 +56,8 @@ Set `<release-ref>` to the candidate commit or `HEAD` before tagging, and to the
 6. Config, dependency, runtime, CLI, API, and docs-install surfaces.
 7. `git log --oneline <previous-published-ref>..<release-ref>` last, as a hint only.
 
+For `Unreleased` work before commit, also review the selected working changes. Use `git diff HEAD` for the net tracked changes and `git ls-files --others --exclude-standard` for untracked paths. For a staged-only handoff use `git diff --cached` instead. Keep later work out of prepared and published sections.
+
 If the diff contradicts the PR title or commit subject, the diff wins.
 
 ## Output Shape
@@ -72,7 +74,7 @@ The existing project style wins. If there is no style yet, default to Keep a Cha
 - Fix incorrect totals on the billing summary page.
 ```
 
-Categories: **Added** new behavior, **Changed** altered behavior, **Deprecated** scheduled removal, **Removed** no longer ships, **Fixed** wrong behavior corrected, **Security** vulnerability or security posture change.
+Categories: **Added** new behavior, **Changed** altered behavior, **Deprecated** functionality users should migrate away from, **Removed** no longer ships, **Fixed** wrong behavior corrected, **Security** vulnerability or security posture change.
 
 Themed-narrative changelogs are allowed when the repo already uses them; keep the same rules.
 
@@ -130,7 +132,7 @@ Every breaking change needs:
 - **BREAKING: `--legacy-format` flag removed.** Replace with `--format=v1`. Deprecated in 1.4.0 and removed in 1.6.0.
 ```
 
-For deprecations before removal, name the target removal version. "Will be removed in a future release" is not enough.
+Name the announced removal version and replacement when known. If no version has been announced, say so and link the tracking issue if available. Describe a proposed removal as a proposal.
 
 ## Release State and Version Attribution
 
@@ -186,7 +188,7 @@ Before merging or tagging:
 3. The category matches the user's mental model.
 4. The version bump matches the content.
 5. Every break has `BREAKING:` and migration steps.
-6. Every deprecation names a target removal version.
+6. Deprecations give the announced removal version or state that none has been announced.
 7. No marketing, hedging, or vague improvement claims.
 8. Version surfaces agree.
 9. `Unreleased`, any prepared section, and published history reflect their real lifecycle; work after a release cut remains in `Unreleased`.
