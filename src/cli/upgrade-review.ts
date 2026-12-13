@@ -58,13 +58,37 @@ export function onlyRepairsInstallReceipts(preview: UpgradePreview): boolean {
   );
 }
 
+/** Name the upgrades that leave every managed file alone: a receipt repair, a legacy folder move or both. Returns null for one that installs files. */
+function recordsOnlyQuestion(
+  preview: UpgradePreview,
+  agents: string,
+  project: string,
+): string | null {
+  const unchanged = `Version ${preview.targetVersion} and managed files stay unchanged.`;
+  // Legacy folders move first, and apply then works from a review without those rows. Judge the repair by the rows that remain.
+  const receipts = preview.localState.filter((row) =>
+    row.startsWith(INSTALL_STATE_PREFIX),
+  );
+  if (onlyRepairsInstallReceipts({ ...preview, localState: receipts })) {
+    // Any other row at an unchanged version is a legacy folder that moves, so the question names the move as well.
+    const work =
+      preview.localState.length > receipts.length
+        ? "Move the legacy state folders and repair"
+        : "Repair";
+    return `${work} only the install receipts for ${agents} in ${project}? ${unchanged}`;
+  }
+  // With nothing to install or warn about, the only work left is moving legacy state folders.
+  if (!preview.changes.length && !preview.attention.length)
+    return `Move only the legacy state folders in ${project}? ${unchanged}`;
+  return null;
+}
+
 /** Keep the question short even when hundreds of official files change. */
 function buildConfirmationQuestion(preview: UpgradePreview): string {
   const agents = preview.agents.map(({ agent }) => agent).join(", ");
   const project = basename(preview.projectPath);
-  if (onlyRepairsInstallReceipts(preview)) {
-    return `Repair only the install receipts for ${agents} in ${project}? Version ${preview.targetVersion} and managed files stay unchanged.`;
-  }
+  const recordsOnly = recordsOnlyQuestion(preview, agents, project);
+  if (recordsOnly) return recordsOnly;
   const edits = preview.attention.filter(
     (item) => item.kind === "edited-official-file",
   );

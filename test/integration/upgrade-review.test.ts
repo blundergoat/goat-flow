@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
+import { reviewedHookConfig } from "../../src/cli/installer/config.js";
 import { managedPolicyRuntimeIdentity } from "../../src/cli/server/hook-runtime-proof.js";
 import {
   readManagedInstallStateFacade,
@@ -20,6 +21,7 @@ import {
 import { KNOWN_AGENT_IDS } from "../../src/cli/types.js";
 import { applyUpgrade } from "../../src/cli/upgrade-apply.js";
 import { reviewUpgrade } from "../../src/cli/upgrade-review.js";
+import { parsePolicyChoices } from "../../workflow/hooks/hook-policy-state.cjs";
 import {
   makeTempProject,
   runCliInstaller,
@@ -238,6 +240,179 @@ describe("project upgrade review", () => {
     applyUpgrade(parseCLIArgs(["upgrade", project]), preview.reviewId);
     assert.ok(
       JSON.parse(readFileSync(path, "utf8")).permissions.deny.includes(deny),
+    );
+  });
+
+  it("lists only the move when current records sit in the legacy folder, then applies it", () => {
+    const project = currentClaudeProject();
+    renameSync(
+      join(project, STATE_DIRECTORY),
+      join(project, LEGACY_STATE_DIRECTORY),
+    );
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.ok(preview.reviewId);
+    // The project is current once the records move, so apply installs nothing and the review must not list a file or receipt change.
+    assert.deepEqual(preview.changes, []);
+    assert.deepEqual(preview.localState, [
+      `${LEGACY_STATE_DIRECTORY}/ moves to ${STATE_DIRECTORY}/`,
+    ]);
+    assert.match(preview.confirmationQuestion ?? "", /^Move only/u);
+    const applied = applyUpgrade(options, preview.reviewId);
+    assert.deepEqual(applied.completed, []);
+    assert.equal(existsSync(join(project, LEGACY_STATE_DIRECTORY)), false);
+    assert.equal(reviewUpgrade(options).preview.verdict, "current");
+  });
+
+  it("applies a confirmed repair after moving current records out of the legacy folder", () => {
+    const project = currentClaudeProject();
+    renameSync(
+      join(project, STATE_DIRECTORY),
+      join(project, LEGACY_STATE_DIRECTORY),
+    );
+    rmSync(join(project, PLANS_README));
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.ok(preview.reviewId);
+    // A moved marker keeps its bytes. Listing it as a change made the recheck after the move reject the confirmed review.
+    assert.deepEqual(
+      preview.changes
+        .map((file) => file.path)
+        .filter((path) => path.startsWith(STATE_DIRECTORY)),
+      [`${STATE_DIRECTORY}/managed.json`],
+    );
+    const applied = applyUpgrade(options, preview.reviewId);
+    assert.deepEqual(applied.completed, ["claude"]);
+    assert.equal(existsSync(join(project, LEGACY_STATE_DIRECTORY)), false);
+    assert.ok(existsSync(join(project, PLANS_README)));
+  });
+
+  it("asks about the move and the receipts when a short receipt sits in the legacy folder, then repairs only the receipt", () => {
+    const project = currentClaudeProject();
+    const state = readManagedInstallStateFacade(project).state;
+    assert.ok(state);
+    const receipt = state.receipts[0];
+    writeManagedInstallStateV2(project, {
+      ...state,
+      receipts: [{ ...receipt, files: receipt.files.slice(1) }],
+    });
+    renameSync(
+      join(project, STATE_DIRECTORY),
+      join(project, LEGACY_STATE_DIRECTORY),
+    );
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.ok(preview.reviewId);
+    // Apply repairs only the receipt once the folder has moved, so the question must not promise a wider repair.
+    assert.match(
+      preview.confirmationQuestion ?? "",
+      /^Move the legacy state folders and repair only the install receipts for claude/u,
+    );
+    // Replacing a hook with identical bytes still invalidates local verification.
+    const policyIdentity = () =>
+      managedPolicyRuntimeIdentity(project, "claude", "deny-dangerous");
+    const before = policyIdentity();
+    assert.ok(before);
+    const applied = applyUpgrade(options, preview.reviewId);
+    assert.deepEqual(applied.completed, ["claude"]);
+    assert.equal(policyIdentity(), before);
+    assert.equal(reviewUpgrade(options).preview.verdict, "current");
+  });
+
+  it("keeps hand-formatted provider settings byte-identical while restoring another file", () => {
+    const project = currentClaudeProject();
+    const path = join(project, ".claude/settings.json");
+    const compact = JSON.stringify(JSON.parse(readFileSync(path, "utf8")));
+    writeFileSync(path, compact);
+    rmSync(join(project, PLANS_README));
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.ok(preview.reviewId);
+    assert.ok(
+      preview.kept.some((file) => file.path === ".claude/settings.json"),
+    );
+    applyUpgrade(options, preview.reviewId);
+    assert.equal(readFileSync(path, "utf8"), compact);
+  });
+
+  it("names another agent's broken hook config when it stops the upgrade", () => {
+    const project = currentClaudeProject();
+    const path = ".codex/hooks.json";
+    mkdirSync(join(project, ".codex"), { recursive: true });
+    // Invalid JSON that still names a guard script. Codex has no receipt here, so the review cannot attribute the file to an enrolled agent.
+    writeFileSync(
+      join(project, path),
+      '{ "hooks": [ "bash .codex/hooks/deny-dangerous.sh"\n',
+    );
+    rmSync(join(project, PLANS_README));
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.ok(preview.reviewId);
+    const reviewId = preview.reviewId;
+    assert.throws(
+      () => applyUpgrade(options, reviewId),
+      /Cannot establish Git protection: \.codex\/hooks\.json is not valid JSON/u,
+    );
+  });
+
+  // A saved Git choice is left alone. One that was never saved inherits the retired name's choice, as it does from deny-dangerous.
+  for (const hasGitChoice of [true, false]) {
+    it(`keeps a guard off when the choice was saved under a retired name, Git choice ${hasGitChoice ? "saved on" : "not saved"}`, () => {
+      const project = currentClaudeProject();
+      const path = join(project, ".goat-flow/config.yaml");
+      let saved = readFileSync(path, "utf8").replace(
+        /^ {2}deny-dangerous:\n {4}enabled: true\n/mu,
+        "  guard-destructive-shell:\n    enabled: false\n",
+      );
+      // Dropping the Git entry builds the state where install has to choose that switch's first value.
+      if (!hasGitChoice)
+        saved = saved.replace(
+          /^ {2}deny-git-mutations:\n {4}enabled: true\n/mu,
+          "",
+        );
+      assert.match(saved, /guard-destructive-shell/u);
+      assert.equal(saved.includes("deny-git-mutations"), hasGitChoice);
+      writeFileSync(path, saved);
+      const options = parseCLIArgs(["upgrade", project]);
+      const { preview } = reviewUpgrade(options);
+      assert.ok(preview.reviewId);
+      // The Git guard is on until this upgrade saves it off, and the policy files match, so no policy review states the change.
+      assert.deepEqual(
+        preview.attention
+          .filter((item) => item.kind === "guard-loss")
+          .map((item) => item.message.split(".")[0]),
+        hasGitChoice
+          ? []
+          : ["deny-git-mutations has no saved choice, so it is on now"],
+      );
+      assert.equal(
+        preview.confirmationQuestion?.includes("updates protections"),
+        !hasGitChoice,
+      );
+      applyUpgrade(options, preview.reviewId);
+      // The launchers block every command when two names for one guard disagree, so the added switch must carry the saved choice.
+      assert.deepEqual(parsePolicyChoices(readFileSync(path, "utf8")), {
+        "deny-dangerous": false,
+        "deny-git-mutations": hasGitChoice,
+      });
+      assert.equal(reviewUpgrade(options).preview.verdict, "current");
+    });
+  }
+
+  it("turns on every saved name for a guard that a retired script still enforces", () => {
+    const hooks = [
+      "hooks:",
+      "  guard-destructive-shell:",
+      "    enabled: false",
+      "  deny-dangerous:",
+      "    enabled: false",
+      "",
+    ].join("\n");
+    assert.equal(
+      parsePolicyChoices(reviewedHookConfig(hooks, ["deny-dangerous"]))[
+        "deny-dangerous"
+      ],
+      true,
     );
   });
 });

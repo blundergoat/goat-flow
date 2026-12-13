@@ -101,6 +101,39 @@ function installReviewedAgents(
 }
 
 /**
+ * Install the reviewed agents, unless moving legacy state folders was the whole upgrade.
+ * A project that reads as current after the move has nothing left to install, and its review no longer has content to recheck.
+ *
+ * @param options - project selection
+ * @param review - confirmed review taken before the legacy state folders moved
+ * @param moved - whether this run moved a legacy state folder
+ * @param completed - receives each agent whose files were verified
+ * @param retained - receives notes about local files that were kept
+ * @throws PathWriteClaimError if a destination cannot be claimed
+ * @throws CLIError if the review changed, an installation is incomplete or cleanup failed
+ */
+function installUnlessMoveFinished(
+  options: ParsedCLI,
+  review: UpgradeReview,
+  moved: boolean,
+  completed: string[],
+  retained: string[],
+): void {
+  if (moved && reviewUpgrade(options).preview.verdict === "current") return;
+  underUpgradeClaims(options, review, (current) => {
+    installReviewedAgents(current, completed, retained);
+  });
+}
+
+/** Say what the upgrade did: an install names the verified agents, a move-only upgrade says no file was installed. */
+function completionMessage(version: string, completed: string[]): string {
+  // Either legacy folder can be the one that moved, so the message names the folders the way the review question does.
+  return completed.length
+    ? `Installed goat-flow ${version}. Verified files for ${completed.join(", ")}. Provider verification is separate.`
+    : `Moved the legacy state folders. The goat-flow ${version} files were already current.`;
+}
+
+/**
  * Apply the confirmed review and check that a second preview has no outstanding work.
  *
  * @param options - project selection
@@ -125,13 +158,11 @@ export function applyUpgrade(
   const retained: string[] = [];
   try {
     // The old claim namespace must be empty and moved before the current writer can claim paths.
-    migrateLegacyLocalState(projectPath, () => {
+    const moved = migrateLegacyLocalState(projectPath, () => {
       if (savedVersion !== targetVersion)
         stageLegacyInstallBackup(projectPath, savedVersion);
     });
-    underUpgradeClaims(options, review, (current) => {
-      installReviewedAgents(current, completed, retained);
-    });
+    installUnlessMoveFinished(options, review, moved, completed, retained);
     // A receipt verifies one agent's files. Only a fresh project preview also checks shared settings and pending migrations.
     const after = reviewUpgrade(options).preview;
     if (after.verdict !== "current")
@@ -143,7 +174,7 @@ export function applyUpgrade(
       completed,
       retained,
       agents: after.agents,
-      message: `Installed goat-flow ${targetVersion}. Verified files for ${completed.join(", ")}. Provider verification is separate.`,
+      message: completionMessage(targetVersion, completed),
     };
   } catch (error) {
     // Earlier agents may already have written files. Keep their verified receipts and request a new review of the remaining work.

@@ -32,7 +32,10 @@ import {
   retiresLegacyClaudeRules,
   type RetiredDenyReplacement,
 } from "./installer/claude-permissions.js";
-import { hasLegacyLocalState } from "./local-state-migration.js";
+import {
+  hasLegacyLocalState,
+  installStateRelativeDirectory,
+} from "./local-state-migration.js";
 import { quoteManagedInstallProjectArgument } from "./managed-install-evidence.js";
 import type { ManagedSetupAuthority } from "./managed-setup-authority.js";
 import {
@@ -861,6 +864,7 @@ function policyChoiceText(choices: Record<string, boolean>): string {
  * @param readings - project readings
  * @param rows - merged rows
  * @param guardsToPreserve - active guards the upgrade will keep enabled
+ * @param inheritedOff - notice for a guard that is on now and will be saved off
  * @returns ordered attention items
  */
 function collectAttention(
@@ -868,6 +872,7 @@ function collectAttention(
   readings: ProjectReadings,
   rows: readonly MergedRow[],
   guardsToPreserve: readonly GuardToPreserve[],
+  inheritedOff: readonly UpgradeAttention[],
 ): UpgradeAttention[] {
   const fromRows = rows.flatMap(rowAttention);
   const agents = [...readings.enrolled.keys()];
@@ -876,6 +881,7 @@ function collectAttention(
     ...readings.blockers,
     ...fromRows.filter((entry) => entry.kind === "blocker"),
     ...guardsToPreserve.map((guard) => guard.attention),
+    ...inheritedOff,
     ...retiredDenyRules(projectPath, readings),
     ...codexPermissionChanges(projectPath, readings),
     ...unreadableHookConfigs(projectPath, agents),
@@ -1006,12 +1012,12 @@ function decideVerdict(
 /**
  * Name the local state install changes: legacy folders that move and the one project-wide record it rewrites.
  *
- * @param verdict - upgrade verdict; a current project runs no install
- * @param stateMoves - legacy state folders install would move
+ * @param verdict - verdict once the legacy folders have moved; a current project runs no install
+ * @param stateMoves - legacy state folders the upgrade would move
  * @param agents - enrolled agents that receive a receipt
  * @param savedVersion - release on disk before upgrading
  * @param hasHistory - whether there are install records to back up
- * @returns one line per state change, empty when no install runs
+ * @returns one line per state change: only the moves when no install runs
  */
 function localStateChanges(
   verdict: UpgradeVerdict,
@@ -1020,7 +1026,8 @@ function localStateChanges(
   savedVersion: string | null,
   hasHistory: boolean,
 ): string[] {
-  if (verdict === "current" || agents.length === 0) return [];
+  if (agents.length === 0) return [];
+  if (verdict === "current") return [...stateMoves];
   const changes = [
     ...stateMoves,
     `.goat-flow/state/install/managed.json records a ${getPackageVersion()} receipt for ${agents.join(", ")}`,
@@ -1036,6 +1043,20 @@ function localStateChanges(
   return changes;
 }
 
+/**
+ * Choose where to read a generated file's current bytes, or null when it has none to compare.
+ * Apply moves legacy records before it rechecks the review, so a marker is read where it is now and both reviews list the same changes.
+ */
+function generatedSource(
+  row: MergedRow,
+  isMarker: boolean,
+  records: string,
+): string | null {
+  if (isMarker)
+    return `${records}/${row.path.slice(".goat-flow/state/install/".length)}`;
+  return row.file.currentStatus === "regular" ? row.path : null;
+}
+
 /** Keep already-present anchors, byte-identical generated indexes and matching cutover markers out of the change count. */
 function classifyGeneratedFiles(project: string, rows: MergedRow[]): void {
   const fs = createFS(project);
@@ -1046,19 +1067,21 @@ function classifyGeneratedFiles(project: string, rows: MergedRow[]): void {
       ([agent, bytes]) => [`.goat-flow/state/install/${agent}.json`, bytes],
     ),
   );
+  const records = installStateRelativeDirectory(project);
   for (const row of rows) {
-    if (row.action !== "regenerate" || row.file.currentStatus !== "regular")
-      continue;
+    if (row.action !== "regenerate") continue;
+    const marker = markers.get(row.path);
+    const source = generatedSource(row, marker !== undefined, records);
+    if (source === null) continue;
     const bucket = INDEX_BUCKETS.find(
       (key) => row.path === buckets[key].replace(/\/$/u, "") + "/INDEX.md",
     );
     const expected = bucket
       ? formatIndex(bucket, parseBucket(fs, buckets[bucket], bucket))
-      : markers.get(row.path);
+      : marker;
     if (
       row.path.endsWith("/.gitkeep") ||
-      (expected !== undefined &&
-        readRegularText(project, row.path) === expected)
+      (expected !== undefined && readRegularText(project, source) === expected)
     ) {
       row.action = "preserve";
       row.reason = "Current generated file.";
@@ -1091,6 +1114,46 @@ function needsInstallReceipt(
       selectedManagedReceiptProblems(state, files, agent).length > 0
     );
   });
+}
+
+/**
+ * Say when the upgrade will save the Git guard off although it is on now.
+ * A Git choice that was never saved is on by default and inherits Off from the dangerous guard.
+ * A policy review states that change when the policy files differ. This covers the upgrade where they already match.
+ *
+ * @param projectPath - selected project root, named in the command that keeps the guard on
+ * @param readings - choices before the upgrade and any pending policy review
+ * @param choices - choices install will save
+ * @param enable - guards the upgrade keeps on
+ * @returns one item for the owner, or none when the guard stays as it is or the policy review already states the change
+ */
+function gitGuardSavedOff(
+  projectPath: string,
+  readings: ProjectReadings,
+  choices: ReturnType<typeof readConfiguredHookChoices>,
+  enable: readonly string[],
+): UpgradeAttention[] {
+  const guard = readings.hookStates.find((hook) => hook.id === GIT_WRITE_HOOK);
+  // A guard counts as on only for an agent that has it registered; an unregistered guard protects nothing to lose.
+  const agents = [...readings.enrolled.keys()].filter(
+    (agent) => guard?.enabled && guard.agents[agent].isRegistered,
+  );
+  const isSavedOff =
+    choices[GIT_WRITE_HOOK]?.enabled === false &&
+    !enable.includes(GIT_WRITE_HOOK);
+  // A policy review already lists both choices before and after, so a second item would repeat it.
+  if (readings.policyReview || !agents.length || !isSavedOff) return [];
+  const keepOn = pinnedGoatFlowCommand(
+    `hooks enable ${GIT_WRITE_HOOK} ${quoteManagedInstallProjectArgument(projectPath)}`,
+  );
+  return [
+    {
+      kind: "guard-loss",
+      agents,
+      path: ".goat-flow/config.yaml",
+      message: `${GIT_WRITE_HOOK} has no saved choice, so it is on now. The upgrade saves it off, because a missing choice inherits deny-dangerous, which is saved off. To keep it on, save the choice first: ${keepOn}`,
+    },
+  ];
 }
 
 /** Compare running guards with the switches install will save, including choices inherited during migration. */
@@ -1126,6 +1189,7 @@ function prepareUpgradeHooks(projectPath: string, readings: ProjectReadings) {
     hookStates,
   });
   const enable = [...new Set(guardsToPreserve.map(({ hookId }) => hookId))];
+  const inheritedOff = gitGuardSavedOff(projectPath, readings, choices, enable);
   if (config && migrated && enable.length)
     readOrBlock(
       readings.blockers,
@@ -1136,7 +1200,7 @@ function prepareUpgradeHooks(projectPath: string, readings: ProjectReadings) {
   const reviewedHooks = hookStates.map((hook) =>
     enable.includes(hook.id) ? { ...hook, enabled: true } : hook,
   );
-  return { guardsToPreserve, enable, reviewedHooks };
+  return { guardsToPreserve, enable, reviewedHooks, inheritedOff };
 }
 
 /**
@@ -1153,10 +1217,8 @@ export function buildUpgradePreview(options: ParsedCLI) {
   const readings = readProject(projectPath, savedVersion);
   const agents = [...readings.enrolled.keys()];
   // Report saved choices separately from the choices that will determine provider registrations.
-  const { guardsToPreserve, enable, reviewedHooks } = prepareUpgradeHooks(
-    projectPath,
-    readings,
-  );
+  const { guardsToPreserve, enable, reviewedHooks, inheritedOff } =
+    prepareUpgradeHooks(projectPath, readings);
   const previews = agents.map((agent) =>
     buildInstallPreview(
       options,
@@ -1196,6 +1258,7 @@ export function buildUpgradePreview(options: ParsedCLI) {
     { ...readings, hookStates: reviewedHooks },
     rows,
     guardsToPreserve,
+    inheritedOff,
   );
   describeReviewedGuards(rows, enable);
   const stateMoves = readings.hasLegacyState
@@ -1204,14 +1267,16 @@ export function buildUpgradePreview(options: ParsedCLI) {
   const history = readManagedInstallStateFacade(projectPath);
   const needsReceipt = needsInstallReceipt(history, previews);
   const verdict = decideVerdict(attention, stateMoves, previews, needsReceipt);
+  // Moving legacy records can be the whole upgrade. Apply then runs no install, so the review lists the move alone.
+  const install = decideVerdict(attention, [], previews, needsReceipt);
   // A current project runs no install, so install's routine index regeneration is not an upgrade change.
-  if (verdict === "approval-needed") classifyGeneratedFiles(projectPath, rows);
+  if (install === "approval-needed") classifyGeneratedFiles(projectPath, rows);
   const changes =
-    verdict === "current"
+    install === "current"
       ? []
       : rows.filter((row) => CHANGE_ACTIONS.has(row.action));
   const localState = localStateChanges(
-    verdict,
+    install,
     stateMoves,
     agents,
     savedVersion,

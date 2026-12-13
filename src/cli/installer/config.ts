@@ -6,6 +6,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { load } from "js-yaml";
 import { isScalar, parseDocument } from "yaml";
+import { LEGACY_DENY_DANGEROUS_HOOK_IDS } from "../server/agent-hook-command.js";
 
 /**
  * Add one absent ignore entry; equivalent spellings keep the original bytes.
@@ -107,8 +108,9 @@ export function reviewedHookConfig(
   const original = load(next) as { hooks: HookMap };
   const expected = { ...original, hooks: { ...original.hooks } };
   // Reparse after each edit because replacing false with true shifts the source range of later settings.
-  for (const id of enable) {
-    if (original.hooks[id]?.enabled === true) continue;
+  for (const id of enable.flatMap((guard) =>
+    offSpellings(original.hooks, guard),
+  )) {
     const setting = parseDocument(next).getIn(["hooks", id, "enabled"], true);
     if (!isScalar(setting) || !setting.range || setting.value !== false)
       throw new Error(
@@ -122,6 +124,18 @@ export function reviewedHookConfig(
   if (!isDeepStrictEqual(load(next), expected))
     throw new Error("Separate shared YAML hook choices before upgrading.");
   return next;
+}
+
+/**
+ * List the names to turn on for one guard: the guard itself unless already on, plus retired names saved as off.
+ * The launchers block every command when two names for one guard disagree, so every saved name must end up on.
+ */
+function offSpellings(hooks: HookMap, id: string): string[] {
+  const retired = id === "deny-dangerous" ? LEGACY_DENY_DANGEROUS_HOOK_IDS : [];
+  return [
+    ...(hooks[id]?.enabled === true ? [] : [id]),
+    ...retired.filter((name) => hooks[name]?.enabled === false),
+  ];
 }
 
 /** Quoted YAML punctuation cannot open or close a flow mapping. */
@@ -177,10 +191,16 @@ function hookEntryIndent(lines: string[], hooksIndex: number): string {
   return (firstChild ?? "").match(/^( +)\S/u)?.[1] ?? "  ";
 }
 
-/** Carry an explicit legacy dangerous-hook choice to a missing Git-hook toggle. */
+/**
+ * Carry an explicit dangerous-guard choice to the switches install adds.
+ * The policy reader treats the retired guard names as the same switch, so a choice saved under one of them counts too.
+ */
 function legacyDangerousChoice(hooks: HookMap | null): string {
-  const saved = hooks?.["deny-dangerous"]?.enabled;
-  return typeof saved === "boolean" ? String(saved) : "true";
+  for (const name of ["deny-dangerous", ...LEGACY_DENY_DANGEROUS_HOOK_IDS]) {
+    const saved = hooks?.[name]?.enabled;
+    if (typeof saved === "boolean") return String(saved);
+  }
+  return "true";
 }
 
 /** Add a missing hook entry with its enabled value after its siblings; returns false and changes nothing when the hook is already present. */

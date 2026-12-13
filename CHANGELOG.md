@@ -33,6 +33,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Codex projects can verify both shell policy hooks, Gruff, Stop and milestone reminders locally after live checks on Windows and WSL. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
 - Harness assessments in consumer projects use the matching npm release for `audit` and `stats` without requiring a goat-flow source checkout.
 - Skill quality reports now credit verification checklists and direct requests for supporting evidence in playbooks.
+- `install` keeps a guard switched off under a retired name such as `guard-destructive-shell`. It used to stop with `Policy configuration is invalid or unavailable`. With no saved `deny-git-mutations` choice, the Git guard is saved off too.
+- `upgrade` warns when it will save a running Git guard off because `deny-git-mutations` has no saved choice and `deny-dangerous` is off. When no policy file changes, the warning gives the `hooks enable` command that keeps the guard on.
+- `install` and `upgrade` name the hook config file when its invalid JSON stops them from adding Git protection.
+- `install` leaves a hand-formatted provider settings file as it is when no hook registration changed. It used to reprint the file.
 
 ### Security
 

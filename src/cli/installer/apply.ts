@@ -155,7 +155,7 @@ function migrateRegistration(
   const destination = installerDestination(project, path);
   if (!lstatSync(destination, { throwIfNoEntry: false })) return false;
   const content = readFileSync(destination, "utf8");
-  const parsed = readRegistrationObject(content, selectedHook);
+  const parsed = readRegistrationObject(content, selectedHook, path);
   if (parsed === null) return false;
   if (selectedHook && !containsManagedRegistration(parsed)) return false;
   const next = updatedRegistration(
@@ -165,7 +165,9 @@ function migrateRegistration(
     content,
     diagnostic,
   );
-  if (next === content) return false;
+  // The registrar reprints the whole file. When no value changed, keep the owner's formatting: the review listed this file as kept.
+  if (next === content || isDeepStrictEqual(JSON.parse(next), parsed))
+    return false;
   writeInstallerFile(project, path, next);
   return true;
 }
@@ -1017,12 +1019,14 @@ function repairLocalSettings(
 
 /**
  * Invalid enrolled provider JSON refuses migration; unrelated malformed settings stay untouched.
+ * The error names the file, because install checks every agent's config and the broken one may belong to an agent the user did not select.
  *
  * @throws {Error} when an enrolled provider's settings file is invalid JSON, so Git protection cannot be established
  */
 function readRegistrationObject(
   content: string,
   selectedHook: string | null,
+  path: string,
 ): object | null {
   let parsed: unknown;
   try {
@@ -1035,7 +1039,7 @@ function readRegistrationObject(
       )
     ) {
       throw new Error(
-        "Cannot establish Git protection in invalid provider JSON; existing runtime preserved",
+        `Cannot establish Git protection: ${path} is not valid JSON; existing runtime preserved`,
       );
     }
     return null;
