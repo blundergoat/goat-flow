@@ -342,18 +342,18 @@ describe("effective hook state", () => {
     });
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
-      for (const hookId of [
-        "deny-dangerous",
-        "deny-git-mutations",
-        "milestone-timing",
-        "gruff-code-quality",
-        "post-turn-safety",
-      ]) {
+      for (const [hookId, expectedGate] of [
+        ["deny-dangerous", "scenario-unverified"],
+        ["deny-git-mutations", "scenario-unverified"],
+        ["milestone-timing", "scenario-unverified"],
+        ["gruff-code-quality", "provider-capture-earlier-build"],
+        ["post-turn-safety", "scenario-unverified"],
+      ] as const) {
         const evidence = getHookSpec(hookId)?.providerEvidence.codex;
         assert.ok(evidence, `${hookId} at ${now}`);
         assert.equal(
           currentHookProviderSupportGate(evidence),
-          "scenario-unverified",
+          expectedGate,
           `${evidence.identity} at ${now}`,
         );
       }
