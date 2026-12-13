@@ -34,7 +34,7 @@ installed policy works.
 
 ## Intent
 
-`deny-dangerous` protects against destructive shell and secret access. `deny-git-mutations` protects against Git commit, publication, remote lock changes, destructive Git operations and GitHub CLI writes. Both use one parser and policy store. Mixed existing/requested policy choices require explicit dashboard consent before ownership bytes change; test policy-only review, separate replacement consent, Cancel, stale identities and zero-write CLI/direct-installer refusal. Force and CLI admission cannot bypass review. Policy testing proves three separate outcomes:
+`deny-dangerous` protects against destructive shell and secret access. `deny-git-mutations` protects against Git commit, publication, remote lock changes, destructive Git operations and GitHub CLI writes. Both use one parser and policy store. Policy testing proves three separate outcomes:
 
 1. dangerous command grammar is denied;
 2. a nearby harmless control remains allowed;
@@ -42,6 +42,16 @@ installed policy works.
 
 The smoke suite is an availability check. The full suite is the release and
 policy-change gate.
+
+### Test mixed policy choices
+
+When the saved and requested choices differ and shared policy files would change, check the approval path for the operation.
+
+- **Dashboard Sync or toggles** require explicit policy consent even with zero file conflicts. Test replacement consent separately for locally edited files.
+- **Ordinary CLI and direct installation** must refuse pending review before writing to the target, including with force or prior CLI admission.
+- **Project upgrade** (`goat-flow upgrade`) allows one confirmation in the terminal, through a coding agent or in the dashboard. It covers only the listed policy changes and official file replacements across enrolled agents. An agent must name local edits and missing baselines, explain protection changes and wait for an explicit yes before applying that review ID.
+
+Test Cancel and a stale review ID. Neither may apply unapproved changes. Changed inputs require a fresh review. Check that a running legacy guard stays enabled for every enrolled agent.
 
 ## Boundary
 

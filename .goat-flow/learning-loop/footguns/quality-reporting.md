@@ -15,9 +15,9 @@ last_reviewed: 2026-09-21
 **Latest occurrence:** 2026-08-28
 
 **Prevention:**
-1. After any `/quality` run, verify the save landed with `ls .goat-flow/logs/quality/*.json | tail -3`; a latest mtime older than the review means the agent skipped the write.
-2. If the agent reports `persist-skipped` or emits JSON inline, rerun through the exact `quality save` command. Do not write the raw report with a filesystem tool.
-3. Trust `quality history` and `quality diff` only after the file exists; both return empty when nothing was saved, so a missing save looks like "no prior runs".
+1. Keep the exact path from `quality save` (`OK <path>`). For a dashboard-staged draft, use `reportPath` from the successful receipt. Sorting filenames can hide a new report behind unrelated JSON files.
+2. From the assessed project, use the matching CLI to run `goat-flow quality validate "<path>"`. A new report must return `OK <path>`. Run `goat-flow quality history --agent <id> --mode <mode> --all --format json` and match the saved path and report ID (the filename without `.json`) in the same record. A diff needs two comparable reports.
+3. If the agent reports `persist-skipped` or emits JSON inline, check for an existing save before retrying through the prompt's supported transport. Never write a raw report directly or switch a dashboard-staged review to a shell saver.
 4. Exercise the prompt-derived heredoc above the ordinary hook ceiling, with large unquoted and generic-command controls that must remain blocked.
 
 **Symptoms:** A quality review runs end to end, but `goat-flow quality history` reports no saved runs, `goat-flow quality diff` has nothing to compare, and no file appears under `.goat-flow/logs/quality/`.
