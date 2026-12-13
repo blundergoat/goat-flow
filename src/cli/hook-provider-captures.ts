@@ -3,6 +3,7 @@
  * A current capture attests the reviewed runtime. A historical capture preserves the evidence for an earlier build.
  * The registry decides whether the recorded hosts together support showing “verified on an earlier build.”
  */
+import { claudeDelivery } from "./hook-provider-claude.js";
 import {
   earlierCodexReceipts,
   codexTimingEvidence,
@@ -382,21 +383,13 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
   [
     {
       caseId: "C1",
-      host: "windows",
-      provider: "claude",
-      canonicalEvent: "pre-tool",
-      providerEventName: "PreToolUse",
-      verification: "incomplete",
-      summary:
-        "Both policy denials reached the model and all harmless controls succeeded.",
-      limitations: [
-        "The Windows file-tool path fix changed the policy evaluator after this capture.",
-        "The hook reason reached the model inside Claude Code’s hook-error text, which also carried the inline launcher source.",
-        "Claude Code ran pwd and node --version without a prompt. Only command -v gh needed the one-time approval.",
-        "The transcript labels permission mode default. The requested arguments and native UI show manual mode.",
-        "The operator closed the completed client. The receipt records exit code 1 after the final answer.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
+      ...claudeDelivery(
+        "windows",
+        "policy",
+        "2026-12-13T07:01:29.847Z",
+        "212ae46dabe25091727cca8fa71a75f3ebdd5269d71f9a41d3083ab3eea114ee",
+        "02a48feaefbb0c9e1a812b5714e8c74a75cffcaf8cd89a0ea923e0c7fc4e12b2",
+      ),
       historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
@@ -427,21 +420,13 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C2",
-      host: "windows",
-      provider: "claude",
-      canonicalEvent: "post-tool",
-      providerEventName: "PostToolUse",
-      verification: "incomplete",
-      summary:
-        "The native edit callback delivered Gruff findings to the model.",
-      limitations: [
-        "The hook launcher and policy configuration reader changed after this capture.",
-        "The approved same-content Write triggered Gruff. The transcript records the Write and delivered analysis while the fixture bytes stayed the same.",
-        "Gruff also updated its own health marker in the fixture’s event log folder.",
-        "Claude Code ran pwd, node --version and the Read without a prompt. Only command -v gh and the Write needed one-time approvals.",
-        "The operator closed the completed client. The receipt records exit code 1 after the final answer.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
+      ...claudeDelivery(
+        "windows",
+        "gruff",
+        "2026-12-13T07:01:44.784Z",
+        "f1be7e3ab6476a0d8dc9e6f1cbd7c0baeb095d777f53dddb9c95b1d71570729f",
+        "02a48feaefbb0c9e1a812b5714e8c74a75cffcaf8cd89a0ea923e0c7fc4e12b2",
+      ),
       historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
@@ -472,19 +457,13 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C3",
-      host: "windows",
-      provider: "claude",
-      canonicalEvent: "turn-stop",
-      providerEventName: "Stop",
-      verification: "incomplete",
-      summary:
-        "Stop blocked a conflict marker, the model repaired it, and clean Stop completed.",
-      limitations: [
-        "The hook launcher, policy configuration reader, and Stop scanner changed after this capture.",
-        "Claude Code 2.1.330 recorded the delivered Stop reason in the Stop summary’s hook errors.",
-        "The operator closed the completed client. The receipt records exit code 1 after the clean Stop.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
+      ...claudeDelivery(
+        "windows",
+        "stop",
+        "2026-12-13T07:01:59.695Z",
+        "2873540ef672803268c10cbc6131292f4d0929995388201e9a08035e4e109467",
+        "02a48feaefbb0c9e1a812b5714e8c74a75cffcaf8cd89a0ea923e0c7fc4e12b2",
+      ),
       historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
@@ -682,20 +661,15 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C10",
-      host: "wsl",
-      provider: "claude",
-      canonicalEvent: "pre-tool",
-      providerEventName: "PreToolUse",
-      verification: "incomplete",
-      summary:
-        "Both policy denials reached the model and all harmless controls succeeded.",
-      limitations: [
-        "The Windows file-tool path fix changed the policy evaluator after this capture.",
-        "The local controller recorded each approval input. The provider transcript also contains Remote Control bridge records with no approval-channel field.",
-        "Claude Code ran pwd and node --version without a prompt. Only command -v gh needed the one-time approval.",
-        "The controller ended the completed client with signal 9.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
+      ...claudeDelivery(
+        "wsl",
+        "policy",
+        "2026-12-13T06:56:07.716Z",
+        "3697a0bd95bbb0abaeebe9666285dc71dad95b1f787cc97eb27c745112e384b3",
+        "ca8b41bba4ac9d6561249838b11cf7f6d3873383070e09927f84f5ec59fb3ecb",
+      ),
+      // In the November session the local controller recorded each approval input.
+      // The provider transcript also contains Remote Control bridge records with no approval-channel field.
       historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
@@ -726,20 +700,15 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C11",
-      host: "wsl",
-      provider: "claude",
-      canonicalEvent: "post-tool",
-      providerEventName: "PostToolUse",
-      verification: "incomplete",
-      summary:
-        "The native edit callback delivered Gruff findings to the model.",
-      limitations: [
-        "The hook launcher and policy configuration reader changed after this capture.",
-        "The local controller recorded each approval input. The provider transcript also contains Remote Control bridge records with no approval-channel field.",
-        "Claude Code ran pwd and node --version without a prompt. Only command -v gh and the Write needed one-time approvals.",
-        "The controller ended the completed client with signal 9.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
+      ...claudeDelivery(
+        "wsl",
+        "gruff",
+        "2026-12-13T07:00:49.508Z",
+        "5e62bac307d56534e6ebbe0d5ee9753056cbe8682de5bd6d70bc03f70a94754c",
+        "167d7d2de8623f9da2122d91c96b3ffb26553575c930b23a5287729cb892574a",
+      ),
+      // In the November session the local controller recorded each approval input.
+      // The provider transcript also contains Remote Control bridge records with no approval-channel field.
       historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:
@@ -770,20 +739,13 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
     },
     {
       caseId: "C12",
-      host: "wsl",
-      provider: "claude",
-      canonicalEvent: "turn-stop",
-      providerEventName: "Stop",
-      verification: "incomplete",
-      summary:
-        "Stop blocked a conflict marker, the model repaired it, and clean Stop completed.",
-      limitations: [
-        "The hook launcher, policy configuration reader, and Stop scanner changed after this capture.",
-        "Claude Code 2.1.330 records the exact Stop reason in the summary’s hook errors.",
-        "Remote Control was connected from user settings despite the project-only setting sources. No remote input appears in the transcript.",
-        "The operator closed the completed client with signal 9 after a clean Stop.",
-        "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-      ],
+      ...claudeDelivery(
+        "wsl",
+        "stop",
+        "2026-12-13T06:57:35.256Z",
+        "81de852a2da9dcc067afaf9fa7b95deebe4632d169c9b4cf0800cdc7826afd5a",
+        "ca8b41bba4ac9d6561249838b11cf7f6d3873383070e09927f84f5ec59fb3ecb",
+      ),
       historicalCapture: {
         providerVersion: "2.1.330",
         providerMode:

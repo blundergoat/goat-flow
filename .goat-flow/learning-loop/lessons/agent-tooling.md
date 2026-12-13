@@ -1,6 +1,6 @@
 ---
 category: agent-tooling
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-13
 ---
 
 **Scope:** How the agent uses its tools and environment - resolving install-copy against source paths, recovering rather than bypassing a blocked command, variable scoping under `set -u`, and which artifact is the source of truth. Running host processes and driving live clients is [agent-host-processes.md](agent-host-processes.md); reading instructions and retrieving memory is [agent-behavior.md](agent-behavior.md).
@@ -167,8 +167,8 @@ Inspect literals independently when checking renames, as described in
 **Created:** 2026-06-04
 
 **Prevention:**
-1. Keep the persistent Bash working directory inside the repository tree while a cwd-relative guard is active; the guard resolves the git root from that cwd, so `cd` out of the repo disables every later Bash call. Where scratch files live is a separate question: a repo-local gitignored directory such as `.goat-flow/scratchpad/`, or a harness-provided scratch path, is fine as long as you address it by path instead of changing directory into it.
-2. A repeated `git repository root unavailable` or `Guard cannot start` block on every Bash means the shell cwd is outside the repo. Do not retry or disable the guard: ask the user to type `!cd <repo>` to reset the persisted cwd, and keep working through Read, Edit, and Write meanwhile.
+1. Keep the persistent Bash working directory inside the repository tree. The policy launcher looks for a complete managed root in the cwd's Git root, then the cwd's ancestors, then Claude Code's `CLAUDE_PROJECT_DIR`. Codex has no environment fallback, so a `cd` outside every managed checkout blocks each later Bash call. Where scratch files live is a separate question: a repo-local gitignored directory such as `.goat-flow/scratchpad/`, or a harness-provided scratch path, is fine as long as you address it by path instead of changing directory into it.
+2. A repeated `managed root unavailable` block on every Bash means the launcher found no complete managed root from the shell's cwd. Releases before 1.15.1 reported the same failure as `git repository root unavailable`. Do not retry or disable the guard: ask the user to type `!cd <repo>` to reset the persisted cwd, and keep working through Read, Edit, and Write meanwhile.
 
 **What happened:** While evaluating a GitHub PR, the agent staged scratch files in `/tmp` and ran `cd /tmp` to fetch them. From then on every Bash call was blocked by the PreToolUse guard with `BLOCKED: ... git repository root unavailable`, because the launcher runs `git rev-parse` in the session's persistent cwd and `/tmp` is outside any repo. The agent retried Bash several times, then reached for `dangerouslyDisableSandbox` before concluding it was stuck. The block also rejected the recovering `cd <repo>`, since the guard runs before the command's `cd`.
 

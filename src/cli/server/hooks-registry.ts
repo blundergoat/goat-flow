@@ -11,6 +11,7 @@ import {
   type HookProviderHostEvidence,
 } from "../hook-contracts.js";
 
+import { CLAUDE_TIMING_HOST_EVIDENCE } from "../hook-provider-claude.js";
 import {
   CODEX_TIMING_HOST_EVIDENCE,
   HOOK_PROVIDER_HOST_EVIDENCE,
@@ -157,7 +158,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -212,7 +213,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -270,6 +271,11 @@ const HOOKS: HookSpec[] = [
       launcherDeadlineMs: 5000,
     },
     providerEvidence: {
+      claude: {
+        identity: "hook-provider-adapter.v1:claude:pre-tool",
+        effectiveSupportGate: "scenario-unverified",
+        hostCaptures: CLAUDE_TIMING_HOST_EVIDENCE,
+      },
       codex: {
         identity: "hook-provider-adapter.v1:codex:pre-tool",
         effectiveSupportGate: "provider-capture-earlier-build",
@@ -318,7 +324,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:post-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -385,7 +391,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:turn-stop",
-        effectiveSupportGate: "provider-capture-earlier-build",
+        effectiveSupportGate: "scenario-unverified",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&

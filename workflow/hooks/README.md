@@ -28,7 +28,7 @@ GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `den
 | Permission deny list | `.claude/settings.json` deny patterns | Filesystem permission profile in `.codex/config.toml`; command denies in the policy hooks | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed | Script-only guardrails; no provider-native file-read/file-write deny layer is claimed |
 | Config format | JSON | TOML + JSON | JSON | JSON |
 
-The packaged timing reminder delivered a selected milestone filename in Codex CLI 0.173.0 (`codex exec`) and Claude Code 2.1.333 (`claude -p`) on WSL2. Both hosts read the allowed fixture, honored a separate pre-tool denial and completed the turn. Claude still has no timing capture in the registry. The Codex captures below cover both Windows and WSL. Its `timing-hook` verification scenario checks only that a session without a selected milestone stays silent.
+The packaged timing reminder delivered a selected milestone filename in Codex CLI 0.173.0 (`codex exec`) and Claude Code 2.1.333 (`claude -p`) on WSL2. Both hosts read the allowed fixture, honored a separate pre-tool denial and completed the turn. The Claude and Codex captures below cover both Windows and WSL. The `timing-hook` verification scenario checks only that a session without a selected milestone stays silent.
 
 Antigravity CLI uses direct command rows for `PreInvocation` and `Stop`. Only tool events use matcher groups. A malformed lifecycle row can disable the whole file even when `/hooks` lists its entries. Use the conversation ID as the timing session ID. See [Antigravity hooks](https://antigravity.google/docs/hooks/).
 
@@ -40,15 +40,15 @@ If a queued edit has no usable path or its record is damaged, Gruff reports the 
 
 Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
 
-The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher, policy configuration reader and Stop scanner made those captures historical. The December Codex and Antigravity captures also cover earlier runtime bytes. The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) when both recorded hosts have a delivered capture. It lists each host, version and date. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
+The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher, policy configuration reader and Stop scanner made those captures historical. On 2026-12-13, Claude Code 2.1.346 captured both policy hooks, Gruff, Stop and milestone reminders on both hosts with the current runtime. The December Codex and Antigravity captures cover earlier runtime bytes. The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) when both recorded hosts have a delivered capture. It lists each host, version and date. Current captures on both hosts leave a hook at "scenario unverified" until `hooks verify` passes in the project. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
 
 | Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
 |---|---|---|---|---|---|
-| Claude Code | Windows | 2.1.330, interactive/manual | C1 stale | C2 stale | C3 stale |
+| Claude Code | Windows | 2.1.346, print/stream-json | C1 policies and C27 timing current | C2 current | C3 current |
 | Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing stale | C5 stale | C6 stale |
 | Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 stale | No delivery claim |
 | Antigravity | Windows | 1.4.8, interactive/Request Review | C9 stale | No delivery claim | No delivery claim |
-| Claude Code | WSL | 2.1.330, interactive/manual | C10 stale | C11 stale | C12 stale |
+| Claude Code | WSL | 2.1.346, print/stream-json | C10 policies and C28 timing current | C11 current | C12 current |
 | Codex CLI | WSL | 0.177.1, exec/JSON | C13 policies and C26 timing stale | C14 stale | C15 stale |
 | Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
 | Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
@@ -65,7 +65,7 @@ The repeated C20 and C23 checks used the packaged gruff-ts 0.7.0 launcher and th
 
 A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. The earlier Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.
 
-The Windows Claude PostToolUse run used a same-content Write and delivered Gruff feedback. Claude Code 2.1.330 records the Stop reason in the Stop summary’s hook errors. On Windows, its PreToolUse hook-error text also carried the inline launcher source to the model. The operator or controller ended each completed Claude session. In the WSL Claude runs, local inputs establish the approval sequence and the provider transcript includes Remote Control bridge records with no approval-channel field.
+The Claude sessions ran `claude -p --output-format stream-json` with project settings only, one event per disposable project, after that project was accepted in Claude Code's trust dialog. Windows used Node 24.9.0 and WSL used Node 22.22.1. The Gruff and Stop sessions used `acceptEdits` so the Write ran without a prompt. The stream-json output has no hook entries, so each capture also keeps the hook entries from the session transcript. Both policy reasons reached the model inside Claude Code's hook-error text, which also carried the inline launcher source. The Stop reason appears in the first Stop summary's hook errors. The November 2.1.330 receipts, from interactive sessions in manual permission mode, stay as each row's earlier delivery.
 
 Copilot and Antigravity hook records name no owner, so the reason text attributes each denial. Windows Copilot returned the expected Gruff feedback in the tool result and repeated it in the model reply. In the WSL Copilot run, Copilot CLI 1.0.114 ran `command -v gh` without a prompt, so only `node --version` needed a one-time approval. Antigravity ran private 1.4.8 (Windows) and 1.4.12 (WSL) copies and records no approval channel; the local input sequence and timing establish the operator’s approvals. In the Windows Copilot and Antigravity captures, the deny-dangerous reason printed the denied path without its backslashes; the current policy names the file instead.
 

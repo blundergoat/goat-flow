@@ -1108,3 +1108,29 @@ describe("setup-facing learning-loop retrieval", () => {
     }
   });
 });
+
+describe("execution-loop template parity", () => {
+  // Setup reads this template beside the agent guides, so a phrase the manifest requires of every instruction file must appear here too.
+  it("keeps every manifest parity phrase and the rationalisations pointer", () => {
+    const template = readFileSync(
+      resolve(PROJECT_ROOT, "workflow/setup/reference/execution-loop.md"),
+      "utf-8",
+    );
+    const manifest = JSON.parse(
+      readFileSync(resolve(PROJECT_ROOT, "workflow/manifest.json"), "utf-8"),
+    ) as {
+      instruction_file: {
+        parity_phrases: Array<{ label: string; phrases: string[] }>;
+      };
+    };
+    const missingPhrases = manifest.instruction_file.parity_phrases.flatMap(
+      ({ label, phrases }) =>
+        phrases
+          .filter((phrase) => !template.includes(phrase))
+          .map((phrase) => `${label}: ${phrase}`),
+    );
+
+    assert.deepEqual(missingPhrases, []);
+    assert.match(template, /\(search: `Rationalisations to reject`\)/u);
+  });
+});

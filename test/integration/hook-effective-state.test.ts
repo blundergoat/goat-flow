@@ -344,10 +344,10 @@ describe("effective hook state", () => {
       adapterVersion: "1",
       launcherDeadlineMs: 25_000,
     });
-    // Hooks shows Claude as verified on an earlier build until delivery is recorded on the updated runtime.
+    // Claude delivery is recorded on the current runtime, so only the project's own scenario proof remains before effective.
     assert.equal(
       claudeProviderEvidence?.effectiveSupportGate,
-      "provider-capture-earlier-build",
+      "scenario-unverified",
     );
     // The Windows and WSL Gruff captures both predate the edit queue change.
     assert.equal(
@@ -920,10 +920,10 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["blocked", "blocked", "allowed"],
     );
-    // Passing the local deny scenarios leaves the earlier-build state in place until Claude delivery is reviewed on the current runtime.
+    // Claude delivery is reviewed on the current runtime, so passing the local deny scenarios makes the hook effective here.
     assert.deepEqual(
       claudeHookState(projectPath, "deny-dangerous").effectiveState,
-      { status: "provider-capture-earlier-build", severity: "neutral" },
+      { status: "effective", severity: "success" },
     );
   });
 

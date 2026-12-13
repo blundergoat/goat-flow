@@ -17,6 +17,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
 - `/goat-clarity` replaces em dashes with spaced hyphens only in sentences it edits or you select for punctuation cleanup. It preserves quotations and code.
 - The install menu explains that Yes can discard local edits to conflicting managed files. Return or No keeps those edits.
+- In Claude Code projects, the Hooks page shows each enabled hook as `scenario unverified` and `audit` warns about hook coverage until `goat-flow hooks verify . --agent claude --scenario all --trusted-target` passes. Fresh Windows and WSL captures with Claude Code 2.1.346 cover both policy hooks, Gruff, Stop and milestone reminders. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
 
 ### Fixed
 
