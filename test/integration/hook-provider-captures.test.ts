@@ -305,7 +305,7 @@ describe("host-specific hook provider captures", () => {
       ["codex", "deny-git-mutations", "C4", CURRENT],
       ["codex", "milestone-timing", "C25", CURRENT],
       ["codex", "milestone-timing", "C26", CURRENT],
-      ["codex", "gruff-code-quality", "C5", CURRENT],
+      ["codex", "gruff-code-quality", "C5", EARLIER_BUILD],
       ["codex", "post-turn-safety", "C6", CURRENT],
       ["claude", "deny-dangerous", "C10", EARLIER_BUILD],
       ["claude", "deny-git-mutations", "C10", EARLIER_BUILD],
@@ -313,7 +313,7 @@ describe("host-specific hook provider captures", () => {
       ["claude", "post-turn-safety", "C12", EARLIER_BUILD],
       ["codex", "deny-dangerous", "C13", CURRENT],
       ["codex", "deny-git-mutations", "C13", CURRENT],
-      ["codex", "gruff-code-quality", "C14", CURRENT],
+      ["codex", "gruff-code-quality", "C14", EARLIER_BUILD],
       ["codex", "post-turn-safety", "C15", CURRENT],
       ["copilot", "deny-dangerous", "C16", EARLIER_BUILD],
       ["copilot", "deny-git-mutations", "C16", EARLIER_BUILD],
@@ -487,15 +487,16 @@ describe("host-specific hook provider captures", () => {
         caseId + ": keep the launcher hash from the capture",
       );
     }
-    // The November evidence must survive replacement by a current Codex session.
+    // The WSL Gruff row keeps its November receipt alongside the later December delivery.
     const codexRows = HOOK_PROVIDER_HOST_EVIDENCE.filter(
       (row) => row.provider === "codex",
     );
-    const historicalReceipts = codexRows.flatMap((row) =>
-      row.historicalCapture
-        ? [[row.caseId, row.historicalCapture] as const]
-        : [],
-    );
+    const historicalReceipts = codexRows.flatMap((row) => {
+      const receipt = row.originalCapture ?? row.historicalCapture;
+      return receipt?.providerVersion === "0.169.0"
+        ? [[row.caseId, receipt] as const]
+        : [];
+    });
     assert.deepEqual(
       historicalReceipts.map(([caseId]) => caseId),
       ["C13", "C14", "C15"],
@@ -506,6 +507,43 @@ describe("host-specific hook provider captures", () => {
         receipt.runtimeSha256["hook-launch.mjs"],
         runtimeFileHash("hook-launch.mjs"),
         caseId + ": retain the original launcher hash",
+      );
+    }
+  });
+
+  it("reports the December Codex Gruff deliveries as earlier builds on both hosts", () => {
+    const evidence = getHookSpec("gruff-code-quality")?.providerEvidence?.codex;
+    assert.ok(evidence);
+    assert.deepEqual(earlierBuildDelivery(evidence), [
+      {
+        host: "windows",
+        providerVersion: "0.177.1",
+        capturedAt: "2026-12-12T09:53:58Z",
+      },
+      {
+        host: "wsl",
+        providerVersion: "0.177.1",
+        capturedAt: "2026-12-12T09:52:18Z",
+      },
+    ]);
+    const changedFiles = [
+      "gruff-code-quality.mjs",
+      "gruff/ranges.mjs",
+      "gruff/scope.mjs",
+    ];
+    for (const row of evidence.hostCaptures ?? []) {
+      assert.equal(row.capture, undefined, row.caseId);
+      const receipt = row.historicalCapture;
+      assert.ok(receipt, row.caseId);
+      for (const file of changedFiles)
+        assert.ok(
+          receipt.runtimeSha256[file],
+          `${row.caseId}: missing ${file}`,
+        );
+      assert.deepEqual(
+        filesChangedSinceCapture(receipt, changedFiles),
+        changedFiles,
+        row.caseId,
       );
     }
   });
@@ -564,6 +602,7 @@ describe("host-specific hook provider captures", () => {
       "claude/deny-git-mutations: windows+wsl",
       "claude/gruff-code-quality: windows+wsl",
       "claude/post-turn-safety: windows+wsl",
+      "codex/gruff-code-quality: windows+wsl",
       "copilot/deny-dangerous: windows+wsl",
       "copilot/deny-git-mutations: windows+wsl",
       "copilot/gruff-code-quality: windows+wsl",

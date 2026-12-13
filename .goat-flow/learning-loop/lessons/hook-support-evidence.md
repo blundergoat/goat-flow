@@ -1,6 +1,6 @@
 ---
 category: hook-support-evidence
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-13
 ---
 
 **Scope:** What a hook run proves about a provider - separating payload extraction, local availability, result delivery and model visibility before choosing a support label, keeping manual matrices clear of the live guard that inspects them, and the command shape a provider can execute. Test coverage strategy for hook changes is [hook-testing.md](hook-testing.md); driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -168,12 +168,12 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 ## Lesson: Check live-capture hash pins before planning a hook runtime change
 
 **Status:** active | **Created:** 2026-11-03 | **Evidence:** OBSERVED
-**Incident count:** 4 | **Latest occurrence:** 2026-11-30
+**Incident count:** 5 | **Latest occurrence:** 2026-12-13
 **Decision changed:** Before planning any edit to a shipped hook runtime file, decide which live captures it invalidates and when they will be redone.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
 
-**Prevention:** A verified host capture must match every runtime file its hook loads, apart from the version stamp line a release rewrites. Any other edit to a pinned file forces a recapture, including comment and naming cleanup. Find the affected rows through `src/cli/server/hooks-registry.ts` (search: `scriptFiles`) before editing. Shared launcher and provider adapter changes reach every hook that loads them. If recapture is deferred and the maintainer approves recording the gap, move the original receipt to `historicalCapture` with its hashes intact, mark the row `incomplete`, and set the affected registry entries to `provider-capture-stale`. Align the docs and run the capture test and preflight. Fresh reviewed captures are required to restore the current delivery claim.
+**Prevention:** A verified host capture must match every runtime file its hook loads, apart from the version stamp line a release rewrites. Any other edit to a pinned file forces a recapture, including comment and naming cleanup. Find the affected rows through `src/cli/server/hooks-registry.ts` (search: `scriptFiles`) before editing. Shared launcher and provider adapter changes reach every hook that loads them. If the maintainer approves deferring recapture, keep the latest receipt and hashes in `historicalCapture`, retain any previous receipt in `originalCapture` and mark the row `incomplete`. Use `provider-capture-earlier-build` only when `earlierBuildDelivery` confirms delivery on every recorded host. Align the docs and run the capture test and preflight. Fresh reviewed captures are required to restore the current delivery claim.
 
 **What happened:** A post-turn repair planned its owning tests, generation and replay proof, but not the capture pins. Its focused suites passed, then the fast suite failed `retains runtime hashes for all required host captures` because 5 of the 41 pinned files changed, invalidating all 18 verified Windows and WSL captures. Preflight failed on the same test.
 
@@ -182,6 +182,8 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 **Recurrence 2026-11-29:** An advisory Gruff pass added `@throws` tags and renamed a parameter in `workflow/hooks/hook-policy-state.cjs`, added one tag in `workflow/hooks/hook-launch-runtime.mjs`, and changed two `return` statements to `break` in `src/hooks/post-turn/scanner.mts`. None of these changes alter behaviour, but `npm test` and preflight failed `retains runtime hashes for all required host captures` for the six capture rows whose hooks load those files. The approval covered hook byte changes, but the request did not say a required test would stay red until those rows were recaptured. Reverting the three edits restored the test suite. When asking to change shipped hook bytes, name the rows that go stale and explain the preflight impact.
 
 **Recurrence 2026-11-30:** Reapplying the Gruff fixes made six Windows and WSL captures stale again. The maintainer approved retaining the fixes and recording the captures as historical. The original receipts preserved the observed Gruff and Stop delivery, and the registry reported the current evidence gap. Preflight passed all 76 checks after the capture metadata, test and docs agreed. Evidence: `src/cli/hook-provider-captures.ts` (search: `caseId: "C2"`) and `test/integration/hook-provider-captures.test.ts` (search: `retains historical delivery receipts for stale provider captures`).
+
+**Recurrence 2026-12-13:** I checked the Gruff registry but missed the current Codex receipts. The ignored-file fix changed three pinned modules. The Gruff tests passed, then the capture test flagged C5 and C14. Check the host records behind each registry gate before asking to regenerate hooks. See `src/cli/hook-provider-captures.ts` (search: `caseId: "C14"`) and `test/integration/hook-provider-captures.test.ts` (search: `reports the December Codex Gruff deliveries`).
 
 **Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes, after setting each file's version stamp to the release the row recorded. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
 

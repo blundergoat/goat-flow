@@ -120,7 +120,7 @@ export function codexDelivery(
   const [canonicalEvent, providerEventName, summary] = observations[purpose];
   const sandbox =
     host === "windows" && purpose === "policy" ? " -c windows.sandbox=mxc" : "";
-  return {
+  const row = {
     host,
     provider: "codex",
     canonicalEvent,
@@ -154,6 +154,19 @@ export function codexDelivery(
       producer: "Codex native exec JSONL and stderr",
       runtimeSha256,
     },
+  } satisfies Omit<HookProviderHostEvidence, "caseId">;
+  if (purpose !== "gruff") return row;
+
+  // Both hosts delivered feedback before the edit hook started checking Git ignore rules.
+  const { capture, ...observation } = row;
+  return {
+    ...observation,
+    verification: "incomplete",
+    historicalCapture: capture,
+    limitations: [
+      ...row.limitations,
+      "The Gruff edit hook changed after this delivery.",
+    ],
   };
 }
 

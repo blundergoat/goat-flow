@@ -1,7 +1,12 @@
 /** Attribute only changed source lines, keeping a failed Git query distinct from no repository. */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { git, object, type EditRequest } from "./scope.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
+import {
+  git,
+  hasRepositoryMarker,
+  object,
+  type EditRequest,
+} from "./scope.mjs";
 
 export interface EditRanges {
   text: string;
@@ -268,24 +273,7 @@ function claudeEditLines(
 }
 
 function noRepository(directory: string, absolute: string): EditRanges {
-  for (
-    let current = directory;
-    current.length > 0;
-    current = dirname(current)
-  ) {
-    if (
-      existsSync(join(current, ".git/HEAD")) ||
-      (() => {
-        try {
-          return statSync(join(current, ".git")).isFile();
-        } catch {
-          return false;
-        }
-      })()
-    )
-      return { text: "", status: "failed" };
-    if (dirname(current) === current) break;
-  }
+  if (hasRepositoryMarker(directory)) return { text: "", status: "failed" };
   const text = wholeFile(absolute);
   return { text, status: text ? "whole-file" : "none" };
 }

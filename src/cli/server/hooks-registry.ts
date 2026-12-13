@@ -327,7 +327,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&

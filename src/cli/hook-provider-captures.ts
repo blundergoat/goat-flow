@@ -837,7 +837,7 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         "5250b57945d89794ae5d507ba1a91366a82875c14623c59bef01e6628272b759",
         "7b55a8cef59234964466709aabcdb24dfb4fbcd36e74b9ef88f44b1cd7e19dc5",
       ),
-      historicalCapture: previousCodex.gruff,
+      originalCapture: previousCodex.gruff,
     },
     {
       caseId: "C15",

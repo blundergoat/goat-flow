@@ -45,11 +45,11 @@ The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CL
 | Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
 |---|---|---|---|---|---|
 | Claude Code | Windows | 2.1.330, interactive/manual | C1 stale | C2 stale | C3 stale |
-| Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing verified | C5 verified | C6 verified |
+| Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing verified | C5 stale | C6 verified |
 | Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 stale | No delivery claim |
 | Antigravity | Windows | 1.4.8, interactive/Request Review | C9 stale | No delivery claim | No delivery claim |
 | Claude Code | WSL | 2.1.330, interactive/manual | C10 stale | C11 stale | C12 stale |
-| Codex CLI | WSL | 0.177.1, exec/JSON | C13 verified, C26 timing verified | C14 verified | C15 verified |
+| Codex CLI | WSL | 0.177.1, exec/JSON | C13 verified, C26 timing verified | C14 stale | C15 verified |
 | Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
 | Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
 
@@ -73,7 +73,7 @@ On 2026-12-12, Codex CLI 0.177.1 ran `codex exec --ephemeral --json` in disposab
 
 - **Policies (C4, C13).** On both hosts, `node --version` and `git status --short -- control.txt` succeeded and the model quoted both shell denial reasons. The Windows run used `-c windows.sandbox=mxc` for this session only. The earlier run with the legacy elevated sandbox stopped during setup. These checks did not exercise GitHub connector calls.
 - **Timing (C25, C26).** In separate sessions, each model quoted the selected milestone filename after an allowed `apply_patch`. The clocks stayed unchanged.
-- **Gruff (C5, C14).** Both models reported `docs.missing-exported-function-doc` on the edited file with gruff-ts 0.6.0.
+- **Gruff (C5, C14).** Both models reported `docs.missing-exported-function-doc` on the edited file with gruff-ts 0.6.0. Both captures predate the Git ignore check, so the Hooks page reports Gruff as verified on an earlier build.
 - **Stop (C6, C15).** Each session blocked completion on a merge conflict, repaired the file in one continuation and finished the turn.
 
 The November WSL captures used Codex CLI 0.169.0. On Windows, Codex CLI 0.168.0 delivered PostToolUse and Stop feedback on November 13 with the previous commands. The subsequent Windows recapture stopped during sandbox setup.

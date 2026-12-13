@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
+  basename,
   dirname,
   extname,
   isAbsolute,
@@ -227,6 +228,39 @@ export function git(root: string, args: string[]) {
   });
 }
 
+/** After a failed Git query, a repository or worktree marker rules out the fallback for files outside Git. */
+export function hasRepositoryMarker(directory: string): boolean {
+  for (let current = directory; ; current = dirname(current)) {
+    const marker = join(current, ".git");
+    if (existsSync(join(marker, "HEAD"))) return true;
+    try {
+      if (statSync(marker).isFile()) return true;
+    } catch {
+      // A missing marker here still leaves the parent directories to check.
+    }
+    if (dirname(current) === current) return false;
+  }
+}
+
+/** Missing paths still need range lookup to distinguish a deletion from an unknown file. */
+function namedPathStatus(
+  root: string,
+  path: string,
+): "included" | "ignored" | "failed" {
+  const absolute = resolve(root, path);
+  if (!existsSync(absolute)) return "included";
+  const directory = dirname(absolute);
+  const { status } = git(directory, [
+    "check-ignore",
+    "-q",
+    "--",
+    `./${basename(absolute)}`,
+  ]);
+  if (status === 0) return "ignored";
+  if (status === 1) return "included";
+  return hasRepositoryMarker(directory) ? "failed" : "included";
+}
+
 export function entryRoot(): string {
   const result = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
   return result.status === 0 && result.stdout.trim()
@@ -336,22 +370,36 @@ function eligiblePath(root: string, path: string): string | null {
     : null;
 }
 
+export interface PathSelection {
+  paths: string[];
+  failed: boolean;
+  /** A multi-file edit cannot use a single supplied range even if Git ignores every other file. */
+  namedCount?: number;
+  /** Keep these paths in coverage so a failed lookup never hides a sibling's findings. */
+  gitFailures?: Set<string>;
+}
+
 /** Named paths never fall back to unrelated dirty files; pathless edit tools use all three Git inventories. */
 export function selectedPaths(
   root: string,
   request: EditRequest,
-): { paths: string[]; failed: boolean } {
-  if (request.paths.length > 0)
-    return {
-      paths: [
-        ...new Set(
-          request.paths
-            .map((path) => eligiblePath(root, path))
-            .filter((path): path is string => path !== null),
-        ),
-      ],
-      failed: false,
-    };
+): PathSelection {
+  if (request.paths.length > 0) {
+    const eligible = new Set(
+      request.paths
+        .map((path) => eligiblePath(root, path))
+        .filter((path): path is string => path !== null),
+    );
+    const paths: string[] = [];
+    const gitFailures = new Set<string>();
+    for (const path of eligible) {
+      const status = namedPathStatus(root, path);
+      if (status === "ignored") continue;
+      if (status === "failed") gitFailures.add(path);
+      paths.push(path);
+    }
+    return { paths, failed: false, namedCount: eligible.size, gitFailures };
+  }
   const commands = [
     [
       "diff",

@@ -251,11 +251,12 @@ function prepareReplyFindings(root, session, overallResult, findings, setupRoots
 /**
  * Check the files this install can reach and report any remaining coverage gaps in the same reply.
  *
- * @param paths - Files eligible for this install. An empty list skips the analyzer.
+ * @param selection - Files to count toward coverage, including any whose Git lookup failed.
  * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
  * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
  */
-async function inspectSelectedFiles(root, request, paths, unscannedPaths, missedEdits) {
+async function inspectSelectedFiles(root, request, selection, unscannedPaths, missedEdits) {
+    const { paths, namedCount, gitFailures } = selection;
     const analyzerCapabilities = new Map();
     const skipped = unscannedPaths.length + missedEdits;
     let overallResult = skipped
@@ -281,10 +282,20 @@ async function inspectSelectedFiles(root, request, paths, unscannedPaths, missed
     // Keep one coverage warning visible while giving analyzer findings priority over the other missed files.
     const findings = coverageFindings.slice(0, 1);
     const setupRoots = new Map();
+    // A failed ignore check leaves this file unscanned even when the agent supplied ranges.
+    function inspectPath(path) {
+        if (gitFailures?.has(path))
+            return result(60, "incomplete", "coverage-incomplete", {
+                code: "git-scope-failed",
+                message: "Git could not determine whether this edited file is ignored",
+                target: path,
+            });
+        // A pathless edit in a repo with no first commit can use staged ranges when there are no unstaged changes.
+        return inspectFile(request, root, path, namedCount ?? paths.length, request.paths.length === 0, managed, analyzerCapabilities);
+    }
     // For example, an edit across two subprojects can still return findings from the one this install covers.
     for (const path of paths) {
-        // A pathless edit in a repo with no first commit can use staged ranges when there are no unstaged changes.
-        const fileResult = await inspectFile(request, root, path, paths.length, request.paths.length === 0, managed, analyzerCapabilities);
+        const fileResult = await inspectPath(path);
         // Direct runs print file failures for the terminal user.
         if (!managed)
             renderDirectFailure(fileResult, path);
@@ -365,7 +376,7 @@ async function inspectEdit(request, missedEdits) {
     const root = entryRoot();
     // A missing queue entry cannot identify this conversation's files. Do not fall back to all dirty files in the checkout.
     if (missedEdits && !request.paths.length)
-        return inspectSelectedFiles(root, request, [], [], missedEdits);
+        return inspectSelectedFiles(root, request, { paths: [], failed: false }, [], missedEdits);
     const selection = selectedPaths(root, request);
     // A failed Git lookup leaves coverage unknown, even if Gruff found no file to scan.
     if (selection.failed) {
@@ -377,7 +388,7 @@ async function inspectEdit(request, missedEdits) {
         await emit(value, 0, 0, value.findings, true);
         return;
     }
-    await inspectSelectedFiles(root, request, selection.paths, unattributedPaths(root, request), missedEdits);
+    await inspectSelectedFiles(root, request, selection, unattributedPaths(root, request), missedEdits);
 }
 try {
     const args = process.argv.slice(2);

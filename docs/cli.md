@@ -989,7 +989,7 @@ Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop 
 
 For Antigravity, the Gruff identity check sends `PreInvocation` without a conversation ID. A prior `missing-tool-identity` result cannot satisfy this check. Rerun `hooks verify` with `--scenario gruff-hook` after updating the installation.
 
-Codex CLI 0.177.1 delivered both shell policy denials, Gruff feedback, a Stop repair request and the selected milestone reminder on Windows and WSL. The Windows policy check used Microsoft Execution Containers (`-c windows.sandbox=mxc`) after the legacy sandbox failed to start the allowed commands. Both allowed commands succeeded on both hosts. GitHub connector delivery remains unverified. Each enabled hook can reach `effective` after local verification. In a trusted project, run `goat-flow hooks verify . --agent codex --scenario all --trusted-target`. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive a reminder.
+Codex CLI 0.177.1 delivered both shell policy denials, Gruff feedback, a Stop repair request and the selected milestone reminder on Windows and WSL. The Windows policy check used Microsoft Execution Containers (`-c windows.sandbox=mxc`) after the legacy sandbox failed to start the allowed commands. Both allowed commands succeeded on both hosts. GitHub connector delivery remains unverified. The two Gruff captures predate the Git ignore check, so Gruff shows as verified on an earlier build. The policy, Stop and timing hooks can still reach `effective` after local verification. In a trusted project, run `goat-flow hooks verify . --agent codex --scenario all --trusted-target`. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive a reminder.
 
 The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 
@@ -1052,7 +1052,13 @@ The replay proves the registered command answers. It does not prove an analyzer 
 
 In Antigravity, `PostToolUse` queues successful edits. Look for feedback at the next `PreInvocation` in the same conversation. Queued paths expire after ten minutes. If no feedback arrives, run Gruff directly to verify the edit.
 
-For each edited file, the hook takes the nearest `.goat-flow/config.yaml` above the file as the owning install and the nearest `.gruff-<lang>.yaml` above the file as the analyzer config. The owning install's `hooks.gruff-code-quality.binaries.<lang>` names an analyzer outside the standard locations; the path is relative to that install and must stay inside it. Setting `enabled: false` there skips that project's files, and no parent project analyses them. A file in no Git repository is analysed whole.
+For each edited file, the hook takes the nearest `.goat-flow/config.yaml` above the file as the owning install and the nearest `.gruff-<lang>.yaml` above the file as the analyzer config. The owning install's `hooks.gruff-code-quality.binaries.<lang>` names an analyzer outside the standard locations; the path is relative to that install and must stay inside it. Setting `enabled: false` there skips that project's files, and no parent project analyses them.
+
+The hook skips untracked files that Git ignores, even when the agent names them. Each file’s own repository determines which rules apply. Tracked files remain eligible even if they match an ignore rule. You can still run Gruff directly on an ignored file.
+
+If an edit names several eligible files, the hook ignores a shared line range even when Git excludes all but one file. It uses each file's patch when available. Otherwise it checks the Git diff for tracked files and scans new files in full.
+
+Outside a Git repository, the hook analyses the whole file unless the agent supplies changed lines for that file. If Git fails while checking a named file inside a repository, the hook reports `git-scope-failed` for that file and continues checking the others.
 
 Only one install's hook runs for an edit, and it analyses only files beneath its own folder. Claude Code uses the install at the folder the session opened when that folder has one; other agents, and Claude otherwise, use the install found from the shell's working directory (its Git root, then the folders above it).
 
