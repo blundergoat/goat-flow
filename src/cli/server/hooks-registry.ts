@@ -166,7 +166,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&
@@ -221,7 +221,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&
@@ -272,12 +272,12 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       codex: {
         identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: CODEX_TIMING_HOST_EVIDENCE,
       },
       antigravity: {
         identity: "hook-provider-adapter.v1:antigravity:pre-invocation",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&
@@ -394,7 +394,7 @@ const HOOKS: HookSpec[] = [
       },
       codex: {
         identity: "hook-provider-adapter.v1:codex:turn-stop",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "codex" &&
@@ -403,7 +403,7 @@ const HOOKS: HookSpec[] = [
       },
       antigravity: {
         identity: "hook-provider-adapter.v1:antigravity:turn-stop",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "antigravity" &&

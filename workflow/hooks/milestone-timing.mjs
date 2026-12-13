@@ -8,6 +8,12 @@
  */
 import { preToolTimingAdvice } from "./milestone-timing-state.mjs";
 const MAX_EVENT_BYTES = 1024 * 1024;
+/**
+ * Read one bounded lifecycle event and emit a reminder only when the bound session needs one.
+ *
+ * @returns nothing after writing the reminder or declining an unsupported or oversized event
+ * @throws when provider input cannot be read or parsed; the entry point discards that failure
+ */
 async function main() {
     const provider = process.env.GOAT_FLOW_HOOK_PROVIDER;
     const root = process.argv[2] === "--root" ? process.argv[3] : undefined;

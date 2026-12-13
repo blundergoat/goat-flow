@@ -969,7 +969,10 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
     });
   });
 
-  /** Proves an enabled toggle stays visible without installing feedback the model cannot receive. */
+  /**
+   * Check the installed status for both Gruff registrations. PostToolUse queues edits and the direct PreInvocation command delivers findings.
+   * The fixture writes rejected PreInvocation forms to a disposable config, then verifies that disabling Gruff removes the registration.
+   */
   it("requires both AGY Gruff events and rejects a nested lifecycle command", () => {
     withTempProject((root) => {
       mkdirSync(join(root, ".agents"), { recursive: true });

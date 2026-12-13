@@ -114,24 +114,25 @@ const CONFIG_REFERENCE_PREFIXES = new Set([
   "this",
 ]);
 
+/** Remove surrounding ASCII whitespace when reading a literal assignment, preserving the characters inside the value. */
 function stripSpace(text: string): string {
   return text.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/gu, "");
 }
 
 // Recognize varied literal values so ordinary words do not interrupt the user's turn.
-function hasCredentialEntropy(value: string): boolean {
-  if (/^(gh[pousr]_|github_pat_|npm_|sk-|xox[baprs]-|AKIA|ASIA)/u.test(value))
+function hasCredentialEntropy(literal: string): boolean {
+  if (/^(gh[pousr]_|github_pat_|npm_|sk-|xox[baprs]-|AKIA|ASIA)/u.test(literal))
     return true;
-  if (!/[0-9]/u.test(value)) return false;
+  if (!/[0-9]/u.test(literal)) return false;
   // Mixed letter case or credential punctuation usually means an opaque generated value.
-  if (/[a-z]/u.test(value) && /[A-Z]/u.test(value)) return true;
-  if (/[._+/=~-]/u.test(value)) return true;
+  if (/[a-z]/u.test(literal) && /[A-Z]/u.test(literal)) return true;
+  if (/[._+/=~-]/u.test(literal)) return true;
   // Long hexadecimal text can represent a real key even without mixed case.
-  return value.length >= 20 && /^[a-f0-9]+$/u.test(value);
+  return literal.length >= 20 && /^[a-f0-9]+$/u.test(literal);
 }
 
 // Keep environment references and UI template expressions out of literal-secret warnings.
-function isReferenceOrInterpolation(value: string): boolean {
+function isReferenceOrInterpolation(expressionText: string): boolean {
   const markers = [
     "%env(",
     "%ENV(",
@@ -145,8 +146,8 @@ function isReferenceOrInterpolation(value: string): boolean {
     "%>",
   ];
   return (
-    markers.some((marker) => value.includes(marker)) ||
-    /^%[^% \t\n\v\f\r]+%$/u.test(value)
+    markers.some((marker) => expressionText.includes(marker)) ||
+    /^%[^% \t\n\v\f\r]+%$/u.test(expressionText)
   );
 }
 
@@ -178,9 +179,9 @@ function quotedLiteralValue(raw: string): string | null {
 }
 
 // Dotted names are config references unless their first segment is itself token-shaped.
-function isDottedReference(value: string): boolean {
-  if (!DOTTED_IDENTIFIER.test(value)) return false;
-  const firstSegment = value.slice(0, value.indexOf("."));
+function isDottedReference(referenceText: string): boolean {
+  if (!DOTTED_IDENTIFIER.test(referenceText)) return false;
+  const firstSegment = referenceText.slice(0, referenceText.indexOf("."));
   return (
     CONFIG_REFERENCE_PREFIXES.has(firstSegment.toLowerCase()) ||
     !hasCredentialEntropy(firstSegment)
@@ -188,26 +189,27 @@ function isDottedReference(value: string): boolean {
 }
 
 // Identifier-led expressions stay allowed unless the left side itself is token-shaped.
-function isPlainExpression(value: string): boolean {
-  const expression = OPERATOR_EXPRESSION.exec(value);
+function isPlainExpression(expressionText: string): boolean {
+  const expression = OPERATOR_EXPRESSION.exec(expressionText);
   return expression !== null && !hasCredentialEntropy(expression[1] ?? "");
 }
 
 // Extract one unquoted literal; code-like text, identifiers and references cannot justify a credential finding.
 function unquotedLiteralValue(raw: string): string | null {
-  const value = stripSpace(raw.split("#", 1)[0] ?? "");
+  const literal = stripSpace(raw.split("#", 1)[0] ?? "");
   // An empty assignment gives the user no credential to rotate.
-  if (value === "" || /[ \t\n\v\f\r()[\]{},;<>|&`$]/u.test(value)) return null;
+  if (literal === "" || /[ \t\n\v\f\r()[\]{},;<>|&`$]/u.test(literal))
+    return null;
   // A simple lowercase identifier is a runtime reference, not an embedded user secret.
   if (
-    /^[a-z_][a-z0-9_]*$/u.test(value) ||
-    isDottedReference(value) ||
-    isPlainExpression(value)
+    /^[a-z_][a-z0-9_]*$/u.test(literal) ||
+    isDottedReference(literal) ||
+    isPlainExpression(literal)
   )
     return null;
   // Short or punctuated expressions are not high-confidence rotatable credentials.
-  if (!/^[A-Za-z0-9._+/=~-]{12,}$/u.test(value)) return null;
-  return hasCredentialEntropy(value) ? value : null;
+  if (!/^[A-Za-z0-9._+/=~-]{12,}$/u.test(literal)) return null;
+  return hasCredentialEntropy(literal) ? literal : null;
 }
 
 // Extract the credential-shaped literal from one assignment value, or null when it cannot be a rotatable secret.
@@ -256,12 +258,23 @@ function literalCredentialFamily(
   isPlaceholder: (value: string) => boolean,
 ): string | null {
   if (key === "" || !isCredentialKey(key)) return null;
-  const value = literalAssignmentValue(rawValue);
+  const credential = literalAssignmentValue(rawValue);
   // Short literals do not meet the high-confidence threshold used to interrupt the user's turn.
-  if (value === null || value.length < 12 || isPlaceholder(value)) return null;
+  if (
+    credential === null ||
+    credential.length < 12 ||
+    isPlaceholder(credential)
+  )
+    return null;
   return `credential assignment (${key})`;
 }
 
+/**
+ * Recognize Docker's filename conventions before interpreting ARG and ENV instructions.
+ *
+ * @param path - repository-relative name of the changed file
+ * @returns true for Dockerfile basenames, including supported prefixes and suffixes
+ */
 function isDockerfilePath(path: string): boolean {
   const lowerPath = path.toLowerCase();
   const basename = lowerPath.slice(lowerPath.lastIndexOf("/") + 1);
@@ -300,7 +313,14 @@ function dockerAssignments(line: string): [string, string][] {
     : dockerKeyAssignment(payload);
 }
 
-/** List credential-assignment finding families for one changed line of a config-shaped file. */
+/**
+ * List credential-assignment finding families for one changed line of a config-shaped file.
+ *
+ * @param path - changed path that determines the config or Dockerfile syntax
+ * @param line - candidate line taken from a diff or whole-file scan
+ * @param isPlaceholder - caller-supplied check for known stand-in credentials
+ * @returns distinct assignment finding families to report for this line
+ */
 export function credentialAssignmentFamilies(
   path: string,
   line: string,

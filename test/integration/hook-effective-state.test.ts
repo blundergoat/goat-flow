@@ -40,6 +40,7 @@ import {
   type HookAgentState,
   type HookState,
 } from "../../src/cli/server/hook-registrar.js";
+import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import {
@@ -214,9 +215,29 @@ function claudeHookState(projectPath: string, hookId: string): HookAgentState {
   return requiredHook(readAllHookStates(projectPath), hookId).agents.claude;
 }
 
-/** Return Codex's state for one hook so Windows replay assertions use its exact registration. */
+/** Return Codex's state for one hook so replay assertions use the host's exact registration. */
 function codexHookState(projectPath: string, hookId: string): HookAgentState {
   return requiredHook(readAllHookStates(projectPath), hookId).agents.codex;
+}
+
+/** Check saved Codex proof in isolation and the status users see with the actual delivery captures. */
+function assertCodexProof(
+  projectPath: string,
+  hookId: string,
+  expected: "scenario-unverified" | "effective",
+) {
+  const localGate = hookSupportGateAfterLocalProof(
+    projectPath,
+    "codex",
+    hookId,
+    "scenario-unverified",
+  );
+  assert.equal(localGate, expected, hookId);
+  assert.deepEqual(
+    codexHookState(projectPath, hookId).effectiveState,
+    { status: "provider-capture-earlier-build", severity: "neutral" },
+    hookId,
+  );
 }
 
 /**
@@ -343,11 +364,11 @@ describe("effective hook state", () => {
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
       for (const [hookId, expectedGate] of [
-        ["deny-dangerous", "scenario-unverified"],
-        ["deny-git-mutations", "scenario-unverified"],
-        ["milestone-timing", "scenario-unverified"],
+        ["deny-dangerous", "provider-capture-earlier-build"],
+        ["deny-git-mutations", "provider-capture-earlier-build"],
+        ["milestone-timing", "provider-capture-earlier-build"],
         ["gruff-code-quality", "provider-capture-earlier-build"],
-        ["post-turn-safety", "scenario-unverified"],
+        ["post-turn-safety", "provider-capture-earlier-build"],
       ] as const) {
         const evidence = getHookSpec(hookId)?.providerEvidence.codex;
         assert.ok(evidence, `${hookId} at ${now}`);
@@ -784,12 +805,10 @@ describe("effective hook state", () => {
     assert.match(terminalCoverageLine ?? "", /WARNING/u);
     assert.match(markdownReport, /## Effective Hook Coverage: WARNING/u);
     assert.match(terminalReport, /deny-dangerous\/codex:/u);
-    assert.match(terminalReport, /scenario unverified/u);
-    assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 0);
-    assert.match(
-      auditDenyState.repairCommand ?? "",
-      /hooks verify .* --agent codex --scenario deny-hook --trusted-target/u,
-    );
+    assert.match(terminalReport, /verified on an earlier build/u);
+    assert.match(terminalReport, /post-turn-safety\/codex:.*not registered/u);
+    assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 2);
+    assert.equal(auditDenyState.repairCommand, null);
     assert.equal(readFileSync(settingsPath, "utf-8"), settingsBeforeAudit);
   });
 
@@ -985,16 +1004,18 @@ describe("effective hook state", () => {
   });
 
   it(
-    "replays Codex deny scenarios through the Windows override",
-    { skip: process.platform !== "win32" },
+    process.platform === "win32"
+      ? "replays Codex deny scenarios through the Windows override"
+      : "replays Codex deny scenarios through the registered command",
     (testContext) => {
-      // Exercise the Windows command after the historical capture date, then advance the clock.
+      // Replay after the historical capture date, then advance the clock.
       testContext.mock.timers.enable({
         apis: ["Date"],
         now: new Date("2036-10-21T00:00:00.000Z"),
       });
       const projectPath = createCodexProject();
       syncHookStates(projectPath);
+      assertCodexProof(projectPath, "deny-dangerous", "scenario-unverified");
 
       const report = verifyManagedDenyHook({
         projectPath,
@@ -1009,19 +1030,14 @@ describe("effective hook state", () => {
         report.scenarios.map((scenario) => scenario.observed),
         ["blocked", "blocked", "allowed"],
       );
-      assert.deepEqual(
-        codexHookState(projectPath, "deny-dangerous").effectiveState,
-        { status: "effective", severity: "success" },
-      );
-      assert.deepEqual(
-        codexHookState(projectPath, "deny-git-mutations").effectiveState,
-        { status: "scenario-unverified", severity: "warning" },
+      assertCodexProof(projectPath, "deny-dangerous", "effective");
+      assertCodexProof(
+        projectPath,
+        "deny-git-mutations",
+        "scenario-unverified",
       );
       testContext.mock.timers.tick(365 * 24 * 60 * 60 * 1000);
-      assert.deepEqual(
-        codexHookState(projectPath, "deny-dangerous").effectiveState,
-        { status: "effective", severity: "success" },
-      );
+      assertCodexProof(projectPath, "deny-dangerous", "effective");
     },
   );
 
@@ -1083,10 +1099,7 @@ describe("effective hook state", () => {
     );
     syncHookStates(projectPath);
 
-    assert.equal(
-      codexHookState(projectPath, "post-turn-safety").effectiveState.status,
-      "scenario-unverified",
-    );
+    assertCodexProof(projectPath, "post-turn-safety", "scenario-unverified");
     const report = verifyManagedConfiguredHook({
       projectPath,
       agent: "codex",
@@ -1099,10 +1112,7 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["finding", "incomplete"],
     );
-    assert.deepEqual(
-      codexHookState(projectPath, "post-turn-safety").effectiveState,
-      { status: "effective", severity: "success" },
-    );
+    assertCodexProof(projectPath, "post-turn-safety", "effective");
   });
 
   // An edited source without a Gruff config is unavailable and malformed input is incomplete, while a non-source edit stays quiet.

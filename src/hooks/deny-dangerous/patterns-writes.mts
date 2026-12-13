@@ -58,7 +58,16 @@ function scanCobraArguments(
   return { flags, operands };
 }
 
-/** Read Cobra flags after option values, respecting bundles and the last Boolean value. */
+/**
+ * Read Cobra flags after option values, respecting bundles and the last Boolean value.
+ *
+ * @param words - decoded CLI arguments in original order
+ * @param longName - long Boolean flag to inspect
+ * @param shortName - short flag spelling, or empty when it has none
+ * @param valueOptions - long options that consume an operand
+ * @param valueShorts - short options that consume an operand
+ * @returns the final effective setting for the requested Boolean flag
+ */
 export function cobraBooleanFlagEnabled(
   words: readonly string[],
   longName: string,
@@ -105,7 +114,14 @@ function isLfsWriteCommand(
   );
 }
 
-/** Classify LFS writes using the original argv when invoked directly or through an alias. */
+/**
+ * Classify LFS writes using the original argv when invoked directly or through an alias.
+ *
+ * @param candidate - normalized Git subcommand before LFS options are classified
+ * @param writeKind - which LFS mutation family the caller is looking for
+ * @param context - original direct or alias words when available
+ * @returns true for the requested LFS write operation
+ */
 export function isGitLfsWriteTarget(
   candidate: string,
   writeKind: "publication" | "history" | "locks",
@@ -131,7 +147,13 @@ export function isGitLfsWriteTarget(
   );
 }
 
-/** Recognize publication verbs while preserving LFS help and dry runs. */
+/**
+ * Recognize publication verbs while preserving LFS help and dry runs.
+ *
+ * @param candidate - normalized Git subcommand and arguments
+ * @param context - direct or alias invocation mode with any preserved words
+ * @returns true when the invocation can publish changes
+ */
 export function isGitPublicationTarget(
   candidate: string,
   context: GitWriteTargetContext = {},
@@ -153,12 +175,22 @@ export function isGitPublicationTarget(
   );
 }
 
-/** Decode the additional word-quoting layer Git applies to an alias value. */
+/**
+ * Decode the additional word-quoting layer Git applies to an alias value.
+ *
+ * @param expansion - configured Git alias text before decoding its quoting layer
+ * @returns the normalized alias text for policy inspection
+ */
 export function normalizeGitAliasExpansion(expansion: string): string {
   return joinPolicyShellWords(splitPolicyShellWords(expansion), 0);
 }
 
-/** Recognize only alias config operands whose decoded value can publish. */
+/**
+ * Recognize only alias config operands whose decoded value can publish.
+ *
+ * @param operand - Git config operand that may define an alias
+ * @returns true when the decoded alias definition can publish
+ */
 export function isGitPublicationAliasConfig(operand: string): boolean {
   const match = /^alias\.[A-Za-z0-9_-]+=([^]*)$/u.exec(operand);
   return (
@@ -170,7 +202,13 @@ export function isGitPublicationAliasConfig(operand: string): boolean {
   );
 }
 
-/** Match a single recovery argument without accepting surrounding whitespace or extra operands. */
+/**
+ * Match a single recovery argument without accepting surrounding whitespace or extra operands.
+ *
+ * @param argumentsText - untrimmed argument text from the current Git subcommand
+ * @param allowed - complete single arguments accepted by the caller
+ * @returns true when exactly one allowed argument matches with no surrounding characters
+ */
 export function gitArgumentsAreOneOf(
   argumentsText: string,
   allowed: string,
@@ -182,7 +220,13 @@ export function gitArgumentsAreOneOf(
   );
 }
 
-/** Check every flag, including flags after newlines; operands do not affect this allowlist. */
+/**
+ * Check every flag, including flags after newlines; operands do not affect this allowlist.
+ *
+ * @param argumentsText - Git arguments containing flags and other operands
+ * @param allowed - flag spellings the caller can safely admit
+ * @returns true when all observed flags are permitted
+ */
 export function gitFlagsWithin(
   argumentsText: string,
   allowed: string,
@@ -194,7 +238,13 @@ export function gitFlagsWithin(
     );
 }
 
-/** Preserve the caller's literal-space argument boundaries. */
+/**
+ * Preserve the caller's literal-space argument boundaries.
+ *
+ * @param argumentsText - Git arguments whose literal-space boundaries are significant
+ * @param flag - complete flag spelling to search for
+ * @returns true when the flag appears as its own word
+ */
 export function gitArgumentsInclude(
   argumentsText: string,
   flag: string,
@@ -249,7 +299,18 @@ function gitOptionWord(
   };
 }
 
-/** Match Git short bundles and accepted long prefixes before --; original argv preserves quoted option values. */
+/**
+ * Match Git short bundles and accepted long prefixes before --; original argv preserves quoted option values.
+ *
+ * @param argumentsText - Git option text before the end-of-options delimiter
+ * @param shortName - target short flag spelling, or empty to skip short matching
+ * @param longName - target long option name without its prefix
+ * @param minimumPrefix - minimum accepted long-option abbreviation length
+ * @param valueShorts - short options that consume a value instead of another bundled flag
+ * @param valueLong - long options that consume a value
+ * @param originalWords - decoded argument words retaining quote boundaries when available
+ * @returns true when the target option occurs before the delimiter
+ */
 export function gitOptionPresent(
   argumentsText: string,
   shortName: string,
@@ -284,7 +345,12 @@ export function gitOptionPresent(
   return false;
 }
 
-/** Recognize fetch destinations that update local refs rather than remote-tracking refs. */
+/**
+ * Recognize fetch destinations that update local refs rather than remote-tracking refs.
+ *
+ * @param refspec - fetch operand with a potential explicit destination
+ * @returns true for a nonempty destination outside remote-tracking refs and FETCH_HEAD
+ */
 export function gitFetchRefspecMovesLocalRef(refspec: string): boolean {
   const colon = refspec.indexOf(":");
   if (colon < 0) return false;
@@ -296,6 +362,7 @@ export function gitFetchRefspecMovesLocalRef(refspec: string): boolean {
   );
 }
 
+/** Retains whether fetch already consumed its remote and whether all positionals name remotes. */
 interface GitFetchState {
   remoteSeen: boolean;
   multiple: boolean;
@@ -342,7 +409,12 @@ function readFetchWord(
     : { next: index + 1, operand: word };
 }
 
-/** Preserve the distinction between a colon in an SSH remote and an explicit local ref destination. */
+/**
+ * Preserve the distinction between a colon in an SSH remote and an explicit local ref destination.
+ *
+ * @param argumentsText - fetch arguments whose remote and refspec roles need to be resolved
+ * @returns true when an explicit or unresolved destination may move a local ref
+ */
 export function gitFetchMovesLocalRef(argumentsText: string): boolean {
   const words = gitArgumentWords(argumentsText);
   const state: GitFetchState = { remoteSeen: false, multiple: false };
@@ -362,6 +434,7 @@ export function gitFetchMovesLocalRef(argumentsText: string): boolean {
   return false;
 }
 
+/** Option and operand facts used to distinguish index-only resets from branch movement. */
 interface GitResetState {
   firstOperand: string | null;
   path: boolean;
@@ -401,7 +474,12 @@ function readResetWord(word: string, state: GitResetState): boolean {
   return true;
 }
 
-/** Allow resets of the index or selected paths while retaining branch-moving resets. */
+/**
+ * Allow resets of the index or selected paths while retaining branch-moving resets.
+ *
+ * @param argumentsText - reset options and operands after the subcommand
+ * @returns true when the parsed scope touches only the index or selected paths
+ */
 export function gitResetIsIndexOnly(argumentsText: string): boolean {
   const state: GitResetState = {
     firstOperand: null,
@@ -428,7 +506,12 @@ function worktreeBundleResetsBranch(bundle: string): boolean {
   return false;
 }
 
-/** Detect worktree add branch resets without inspecting branch names or lock reasons as flags. */
+/**
+ * Detect worktree add branch resets without inspecting branch names or lock reasons as flags.
+ *
+ * @param words - decoded worktree add arguments before branch and lock operands are classified
+ * @returns true when add requests a branch reset
+ */
 export function gitWorktreeAddResetsBranch(words: readonly string[]): boolean {
   if (words[0] !== "worktree" || words[1] !== "add") return false;
   return worktreeArgumentsResetBranch(words);
@@ -457,7 +540,12 @@ const symbolicRefReadFlags = new Set([
   "--recurse",
   "--no-recurse",
 ]);
-/** A symbolic-ref read has exactly one operand and no write or unknown flags. */
+/**
+ * A symbolic-ref read has exactly one operand and no write or unknown flags.
+ *
+ * @param argumentsText - symbolic-ref options and operands
+ * @returns true when the invocation matches a read-only usage
+ */
 export function gitSymbolicRefIsReadOnly(argumentsText: string): boolean {
   let operands = 0;
   let afterSeparator = false;
@@ -507,7 +595,12 @@ function notesModePreservesHistory(mode: string, args: string): boolean {
   return false;
 }
 
-/** Read-only notes modes remain available after optional ref selectors. */
+/**
+ * Read-only notes modes remain available after optional ref selectors.
+ *
+ * @param argumentsText - notes options and action after its subcommand
+ * @returns true when the selected notes operation does not mutate stored notes
+ */
 export function gitNotesPreservesHistory(argumentsText: string): boolean {
   const words = gitArgumentWords(argumentsText);
   const index = notesModeIndex(words);
@@ -520,7 +613,12 @@ export function gitNotesPreservesHistory(argumentsText: string): boolean {
   );
 }
 
-/** Allow stash inspection/apply; drop and clear retain the separate destructive rule. */
+/**
+ * Allow stash inspection/apply; drop and clear retain the separate destructive rule.
+ *
+ * @param argumentsText - stash action and arguments to classify
+ * @returns true for inspection or apply operations permitted by this rule
+ */
 export function gitStashPreservesHistory(argumentsText: string): boolean {
   const words = gitArgumentWords(argumentsText);
   if (["list", "show", "apply", "drop", "clear"].includes(words[0] ?? ""))
@@ -623,7 +721,13 @@ const gitHistoryExemptions: Record<
     gitArgumentsAreOneOf(args, "--abort --quit --show-current-patch"),
 };
 
-/** Identify history creation after command parsing; strict alias definitions do not inherit cancellable exemptions. */
+/**
+ * Identify history creation after command parsing; strict alias definitions do not inherit cancellable exemptions.
+ *
+ * @param candidate - normalized Git subcommand to check for a history write
+ * @param context - direct or alias invocation details and any preserved argument boundaries
+ * @returns true when the operation can write history in that invocation mode
+ */
 export function isGitCommitTarget(
   candidate: string,
   context: GitWriteTargetContext = {},
@@ -649,6 +753,11 @@ export interface GitPathspecContext {
   unknownDirectory?: boolean;
 }
 
+/**
+ * Use this process's home and current directory when no prepared Git location is supplied.
+ *
+ * @returns initial pathspec context before explicit directory options are interpreted
+ */
 function defaultGitPathspecContext(): GitPathspecContext {
   return {
     homeDirectory: process.env.HOME ?? homedir(),
@@ -763,7 +872,14 @@ function isBulkResolvedGitPathspec(
   return isPolicyDirectory(context.selectedDirectory + "/" + normalized);
 }
 
-/** Detect broad restore/checkout paths; unresolved directories remain explicitly visible to the caller. */
+/**
+ * Detect broad restore/checkout paths; unresolved directories remain explicitly visible to the caller.
+ *
+ * @param verb - Git operation that determines pathspec scope
+ * @param args - decoded operands after command flags
+ * @param context - prepared Git directory and path uncertainty state
+ * @returns true for broad pathspecs that the restore or checkout policy must block
+ */
 export function gitPathspecsNameBulk(
   verb: string,
   args: string,
@@ -793,7 +909,12 @@ export function gitPathspecsNameBulk(
   return false;
 }
 
-/** Identify usage-only requests with at most one leading subcommand. */
+/**
+ * Identify usage-only requests with at most one leading subcommand.
+ *
+ * @param args - argument text after the Git command position
+ * @returns true when the words only request command usage
+ */
 export function gitArgumentsRequestUsageOnly(args: string): boolean {
   const words = gitArgumentWords(args);
   if (words.length === 2 && !words[0]?.startsWith("-")) words.shift();
@@ -853,7 +974,14 @@ const gitDestructiveRules: Record<string, GitDestructiveRule> = {
   reflog: (args) => /^(?:expire|delete)(?:[ \t\r\n\v\f]|$)/u.test(args),
 };
 
-/** Recognize destructive Git flags after normalization, preserving the original clean argv when supplied. */
+/**
+ * Recognize destructive Git flags after normalization, preserving the original clean argv when supplied.
+ *
+ * @param candidate - normalized Git subcommand and arguments
+ * @param originalWords - decoded raw words with preserved argument boundaries if available
+ * @param paths - directory facts used to classify pathspec scope
+ * @returns true when the parsed invocation could destructively change repository state
+ */
 export function isGitDestructiveTarget(
   candidate: string,
   originalWords?: readonly string[],
@@ -880,7 +1008,12 @@ export class GitAliasState {
   rawExpansions = new Map<string, string>();
 }
 
-/** Clear per-command alias classifications and both expansion representations. */
+/**
+ * Clear per-command alias classifications and both expansion representations.
+ *
+ * @param state - alias analysis state reused for a new definition
+ * @returns nothing after clearing the prior classifications and forms
+ */
 export function resetGitAliasFlags(state: GitAliasState): void {
   state.push = false;
   state.commit = false;
@@ -889,7 +1022,14 @@ export function resetGitAliasFlags(state: GitAliasState): void {
   state.rawExpansions.clear();
 }
 
-/** Classify an alias definition conservatively before later visible arguments are appended. */
+/**
+ * Classify an alias definition conservatively before later visible arguments are appended.
+ *
+ * @param expansion - configured alias expansion before visible arguments are appended
+ * @param state - alias record that receives flags and both expansion forms
+ * @param paths - directory context used for destructive pathspec checks
+ * @returns nothing after recording the definition's classifications
+ */
 export function recordGitAliasExpansion(
   expansion: string,
   state: GitAliasState,
@@ -904,7 +1044,14 @@ export function recordGitAliasExpansion(
     state.destructive = true;
 }
 
-/** Record only Git alias configuration; retain raw word boundaries beside the normalized expansion. */
+/**
+ * Record only Git alias configuration; retain raw word boundaries beside the normalized expansion.
+ *
+ * @param operand - Git configuration assignment being inspected
+ * @param state - alias record to update when the operand defines one
+ * @param paths - directory context used to evaluate its expansion
+ * @returns nothing; operands outside the alias namespace leave state unchanged
+ */
 export function recordGitAliasConfig(
   operand: string,
   state: GitAliasState,
@@ -925,7 +1072,12 @@ export function recordGitAliasConfig(
 const gitBuiltinWords =
   " add am annotate apply archive bisect blame branch bugreport bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout--worker checkout-index cherry cherry-pick clean clone column commit commit-graph commit-tree config count-objects credential credential-cache credential-cache--daemon credential-store describe diagnose diff diff-files diff-index diff-tree difftool fast-export fast-import fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck fsck-objects fsmonitor--daemon gc get-tar-commit-id grep hash-object help hook index-pack init init-db interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-ours merge-recursive merge-recursive-ours merge-recursive-theirs merge-subtree merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-redundant pack-refs patch-id pickaxe prune prune-packed pull push range-diff read-tree rebase receive-pack reflog remote remote-ext remote-fd repack replace rerere reset restore rev-list rev-parse revert rm send-pack shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace submodule--helper switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info upload-archive upload-archive--writer upload-pack var verify-commit verify-pack verify-tag version whatchanged worktree write-tree ";
 
-/** Match Git builtins before attempting a persistent alias lookup. */
+/**
+ * Match Git builtins before attempting a persistent alias lookup.
+ *
+ * @param word - literal first subcommand word after Git globals
+ * @returns true when Git handles the word directly without alias lookup
+ */
 export function isGitBuiltinWord(word: string): boolean {
   return gitBuiltinWords.includes(` ${word} `);
 }

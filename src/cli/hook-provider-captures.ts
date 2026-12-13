@@ -1,8 +1,7 @@
 /**
- * Records reviewed Windows and WSL observations of how agents deliver hook results.
- *
- * Use when the Hooks page or audit needs delivery evidence for one agent, event, and host.
- * A row without a current capture leaves delivery unverified. A historical capture keeps the hashes of the runtime that was reviewed.
+ * Record reviewed Windows and WSL hook deliveries by agent, event and host for the Hooks page and audit.
+ * A current capture attests the reviewed runtime. A historical capture preserves the evidence for an earlier build.
+ * The registry decides whether the recorded hosts together support showing “verified on an earlier build.”
  */
 import {
   earlierCodexReceipts,
@@ -293,12 +292,15 @@ function antigravityCapture(
     provider: "antigravity",
     canonicalEvent,
     providerEventName,
-    verification: "verified",
+    verification: "incomplete",
     summary,
     limitations: [
       "CLI print mode only. Raw hook stdin and forced timeouts were not captured.",
+      canonicalEvent === "post-tool"
+        ? "The edit queue changed after both Gruff captures."
+        : "The hook runtime changed after this delivery.",
     ],
-    capture: {
+    historicalCapture: {
       providerVersion: "1.5.29",
       providerMode:
         "print mode, accept-edits, gemini-4-neon-low, native folder trust",
@@ -325,8 +327,8 @@ function antigravityCapture(
   } satisfies HookProviderHostEvidence;
   if (canonicalEvent !== "post-tool") return row;
 
-  // Both Gruff sessions predate the queue failure diagnostics. Keep the latest delivery for the dashboard and the original for comparison.
-  const renewed =
+  // The repeated Gruff delivery predates the queue failure diagnostics. Use it for earlier-build status and retain the first receipt.
+  const repeatCapture =
     host === "windows"
       ? {
           capturedAt: "2026-12-12T07:21:02Z",
@@ -342,18 +344,13 @@ function antigravityCapture(
           approvalPacketSha256:
             "31bc4f19ff32119f7c8a64632c9a8730e125a109745ff0b1ca32adf0f04a6516",
         };
-  const { capture, ...observation } = row;
+  const { historicalCapture, ...observation } = row;
   return {
     ...observation,
-    verification: "incomplete",
-    limitations: [
-      ...row.limitations,
-      "The edit queue changed after both Gruff captures.",
-    ],
-    originalCapture: capture,
+    originalCapture: historicalCapture,
     historicalCapture: {
-      ...capture,
-      ...renewed,
+      ...historicalCapture,
+      ...repeatCapture,
       runtimeSha256: RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER,
     },
   };
@@ -370,7 +367,7 @@ const RUNTIME_SHA256_CODEX_0177: Readonly<Record<string, string>> = {
     "05a23f19c4d49967c380c4eda2f133d132bf8d513db1ce6132bb4f4afbf38a1d",
 };
 
-const previousCodex = earlierCodexReceipts({
+const novemberCodexReceipts = earlierCodexReceipts({
   providerVersion: "0.169.0",
   runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
 });
@@ -825,7 +822,7 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         "96a5a486d47eceaa74af4481b9a4138665eac214c51543fa1fe7bcfd5f5b102c",
         "9057f706f11dc0b2e67d50d8afab8ee8fb798366993235393fbd61fd935ca516",
       ),
-      historicalCapture: previousCodex.policy,
+      originalCapture: novemberCodexReceipts.policy,
     },
     {
       caseId: "C14",
@@ -837,7 +834,7 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         "5250b57945d89794ae5d507ba1a91366a82875c14623c59bef01e6628272b759",
         "7b55a8cef59234964466709aabcdb24dfb4fbcd36e74b9ef88f44b1cd7e19dc5",
       ),
-      originalCapture: previousCodex.gruff,
+      originalCapture: novemberCodexReceipts.gruff,
     },
     {
       caseId: "C15",
@@ -849,7 +846,7 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         "cc99426b11454b944e33790bf73b82defa45d88fab6efba19966396f05deb553",
         "398f591b2faf01d712191fca733e6763fb06a2794b78db4a8503a10447b73fee",
       ),
-      historicalCapture: previousCodex.stop,
+      originalCapture: novemberCodexReceipts.stop,
     },
     {
       caseId: "C16",

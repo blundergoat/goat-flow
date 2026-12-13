@@ -15,6 +15,7 @@ import {
   type PolicyResponse,
 } from "./policy-evaluation.mjs";
 
+/** The shipped corpus inventory from which native and reference checks select matching cases. */
 interface PolicyCorpusFile {
   path: string;
   kind: "directory" | "file" | "frozen-runtime";
@@ -47,7 +48,11 @@ export interface PolicyCorpusRow {
   predicates?: { requiresAvailable?: boolean };
 }
 
-/** Read the corpus shipped beside the policy runtime. */
+/**
+ * Read the corpus shipped beside the policy runtime.
+ *
+ * @returns the declared case count and parsed fixture rows
+ */
 export function loadPolicyCorpus(): {
   caseCount: number;
   rows: PolicyCorpusRow[];
@@ -109,6 +114,7 @@ function writeFixtureFiles(
  * @param referenceRoot - the directory standing in for `$REFERENCE`
  * @param baseEnvironment - the environment the row's own variables extend
  * @returns the resolved request; call `cleanup` to remove its fixtures
+ * @throws when a temporary fixture cannot be created or a corpus token cannot be resolved
  */
 export function materializePolicyRow(
   row: PolicyCorpusRow,
@@ -119,6 +125,14 @@ export function materializePolicyRow(
     ["$REFERENCE", referenceRoot],
   ];
   const created: string[] = [];
+  /**
+   * Remove only the temporary directories allocated for the current corpus row.
+   *
+   * Mutates the filesystem by removing only this row's temporary fixture directories.
+   *
+   * @returns nothing after removing the row's fixtures
+   * @throws when a fixture directory cannot be removed
+   */
   const cleanup = () => {
     for (const root of created) rmSync(root, { recursive: true, force: true });
   };
@@ -191,6 +205,8 @@ function exactOutputMismatch(
  * Apply the parity outcome rule: no unavailable reply where availability is required, the exact status, JSON replies compared as
  * values, and exact stderr unless the row only requires a message fragment. Temporary paths are turned back into tokens first.
  *
+ * The parity contract compares normalized response bodies and the required exit status.
+ *
  * @param row - the corpus case and its approved outcome
  * @param actual - the observed response
  * @param tokens - the row's token-to-path pairs
@@ -204,6 +220,12 @@ export function policyRowMismatch(
   const byLength = [...tokens].sort(
     (left, right) => right[1].length - left[1].length,
   );
+  /**
+   * Restore fixture tokens before comparing output produced under different temporary paths.
+   *
+   * @param text - captured output that may contain fixture paths
+   * @returns output with longer fixture paths replaced first so nested paths retain their own tokens
+   */
   const asTokens = (text: string) =>
     byLength.reduce(
       (current, [token, path]) => current.replaceAll(path, token),
@@ -226,7 +248,11 @@ export function policyRowMismatch(
     : "required message missing";
 }
 
-/** Stand in for `$REFERENCE` with a fresh directory holding the reference project's hook layout and no repository of its own. */
+/**
+ * Stand in for `$REFERENCE` with a fresh directory holding the reference project's hook layout and no repository of its own.
+ *
+ * Writes the hook layout into a fresh temporary directory without initializing a repository.
+ */
 function createReferenceStandIn(): string {
   const root = mkdtempSync(join(tmpdir(), "goat-policy-reference-"));
   mkdirSync(join(root, ".goat-flow/hooks"), { recursive: true });

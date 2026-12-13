@@ -26,6 +26,7 @@ export interface PolicySubstitutionOutput {
   kind: "command" | "input" | "output";
 }
 
+/** Byte span to replace with an inert marker after inspecting the enclosed command. */
 interface SubstitutionOutputRange {
   start: number;
   end: number;
@@ -33,6 +34,7 @@ interface SubstitutionOutputRange {
   kind: PolicySubstitutionOutput["kind"];
 }
 
+/** Quote state and collected spans for one traversal of nested shell substitutions. */
 interface SubstitutionScan {
   bytes: Uint8Array;
   index: number;
@@ -50,6 +52,13 @@ interface SubstitutionScan {
 
 const decoder = new TextDecoder();
 
+/**
+ * Treat a backslash as an escape outside ordinary single quotes and within ANSI-C quoting.
+ *
+ * @param scan - quote state at the substitution candidate
+ * @param char - current input character
+ * @returns true when the character starts an escape
+ */
 function substitutionBackslashStarts(
   scan: SubstitutionScan,
   char: string,

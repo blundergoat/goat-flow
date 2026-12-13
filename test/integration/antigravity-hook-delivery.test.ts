@@ -20,6 +20,7 @@ import {
   applyHookState,
   readAllHookStates,
 } from "../../src/cli/server/hook-registrar.js";
+import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
 import { selectTimingMilestone } from "../../src/hooks/milestone-timing-state.mjs";
 
 it("delivers AGY feedback once per conversation, bounds Stop and verifies each installed handler", (t) => {
@@ -208,6 +209,21 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   writeFileSync(path, "left\nright\n");
   assert.deepEqual(stop(1), { reply: { decision: "allow" }, stderr: "" });
 
+  assertInstalledHookProof(root, hooks);
+});
+
+/** Replay installed handlers and check saved proof independently of live delivery captures. */
+function assertInstalledHookProof(root: string, hooks: readonly string[]) {
+  /** Return the local verification status for this hook ID assuming delivery has been reviewed. */
+  const localGate = (id: string) =>
+    hookSupportGateAfterLocalProof(
+      root,
+      "antigravity",
+      id,
+      "scenario-unverified",
+    );
+  for (const id of hooks)
+    assert.equal(localGate(id), "scenario-unverified", id);
   for (const scenarioGroup of [
     "timing-hook",
     "gruff-hook",
@@ -231,15 +247,14 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
         scenarioGroup,
       );
   }
-  // A local replay verifies the handlers. The last live Gruff delivery on both hosts predates the queue change.
-  for (const state of readAllHookStates(root).filter((h) =>
-    hooks.includes(h.id),
-  ))
+  const states = readAllHookStates(root);
+  for (const id of hooks) {
+    assert.equal(localGate(id), "effective", id);
+    const state = states.find((hook) => hook.id === id);
     assert.equal(
-      state.agents.antigravity.effectiveState.status,
-      state.id === "gruff-code-quality"
-        ? "provider-capture-earlier-build"
-        : "effective",
-      state.id,
+      state?.agents.antigravity.effectiveState.status,
+      "provider-capture-earlier-build",
+      id,
     );
-});
+  }
+}

@@ -219,6 +219,14 @@ export function findPolicyNativeCommandGroup(input, host = "") {
 function substitutionBackslashStarts(state, char) {
     return (!state.single || state.ansiQuote === true) && char === "\\";
 }
+/**
+ * Advance quote state before testing whether a substitution opener is executable.
+ *
+ * @param state - quote state carried between shell characters
+ * @param char - character currently being inspected
+ * @param ansiStart - whether this apostrophe begins ANSI-C quoting
+ * @returns true when the character was consumed by quote or escape handling
+ */
 function consumeSubstitutionQuote(state, char, ansiStart = false) {
     if (state.escaped) {
         state.escaped = false;
@@ -739,7 +747,12 @@ export function findPolicyNativeConditionalCommands(input, host) {
     commands.push(group.body);
     return readPolicyNativeElse(group.tail.replace(/^[ \t\r\n\v\f]+/u, ""), host, commands);
 }
-/** Peel a case header and arm without letting quoted parentheses become shell grammar. */
+/**
+ * Peel a case header and arm without letting quoted parentheses become shell grammar.
+ *
+ * @param input - shell segment that may begin with a case header or arm
+ * @returns the text after any recognized prefix, or the original segment when the grammar does not match
+ */
 export function stripPolicyCasePrefix(input) {
     let arm = input;
     if (/^case[ \t\r\n\v\f]/u.test(arm)) {

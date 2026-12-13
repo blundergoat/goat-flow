@@ -1,6 +1,6 @@
 ---
 category: gruff-edits
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-13
 ---
 
 **Scope:** Editing comments and keeping files within Gruff’s length limits. For running the analyzer, see [gruff-cleanup.md](gruff-cleanup.md). For proving a fix satisfies the analyzer, see [verification-gruff.md](verification-gruff.md).
@@ -117,7 +117,7 @@ The same batch put the controller YAML bundle in every temporary project, which 
 **Status:** active | **Created:** 2026-11-29 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
 
-**Incident count:** 2 | **Latest occurrence:** 2026-11-29
+**Incident count:** 3 | **Latest occurrence:** 2026-12-13
 **Decision changed:** When adding the first comment to an undocumented helper or test, write its `@throws` tag, side effects and ordering contract in the same edit, and compare finding identities after each batch.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -127,3 +127,5 @@ The same batch put the controller YAML bundle in every temporary project, which 
 **What happened:** Comments added to 66 undocumented helpers cleared that rule but introduced 15 findings: 9 missing `@throws` tags, 5 side-effect gaps and 1 invariant gap. The identity comparison against the starting scan caught it.
 
 **Recurrence 2026-11-29 (test purpose comments):** Purpose comments added above 31 large tests then introduced 26 more findings, 25 of them side-effect gaps, because most of those tests write fixtures or spawn processes. Only the same identity comparison caught this batch.
+
+**Recurrence 2026-12-13:** Documenting the newly scanned hook sources exposed a side-effect finding on the corpus cleanup callback and invariant findings on Gruff's report builders. The next review named the temporary-directory removal and the separate display and managed-result limits. It also caught stale tags for destructured launch options. Describe those options in the surrounding prose when Gruff cannot associate their individual names with the signature. See `src/hooks/policy-corpus.mts` (search: `function materializePolicyRow`), `src/hooks/gruff/feedback.mts` (search: `function reportResult`), and `src/hooks/hook-supervisor.mts` (search: `captureHookProcessUntilDeadline`).

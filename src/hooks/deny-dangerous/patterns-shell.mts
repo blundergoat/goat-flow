@@ -25,7 +25,12 @@ import {
   stripPolicyShellQuotesForPathScan,
 } from "../policy-words.mjs";
 
-/** Require rm's basename and a recursive option, preserving the reference's short bundles. */
+/**
+ * Require rm's basename and a recursive option, preserving the reference's short bundles.
+ *
+ * @param command - normalized shell command before recursive flag inspection
+ * @returns true when rm has a recursive option in its arguments
+ */
 export function rmHasRecursive(command: string): boolean {
   if (firstPolicyWordBase(command) !== "rm") return false;
   return (
@@ -51,6 +56,12 @@ const disposableDirectories = new Set([
   ".turbo",
 ]);
 
+/**
+ * Require a literal cleanup destination in the approved temporary scope.
+ *
+ * @param target - decoded deletion operand
+ * @returns true only for a literal target covered by the cleanup rule
+ */
 function cleanupTargetIsScoped(target: string): boolean {
   if (!target || /[$\x60*?\[]/u.test(target)) return false;
   if (/\{[^]*(?:,|\.\.)[^]*\}/u.test(target)) return false;
@@ -61,7 +72,12 @@ function cleanupTargetIsScoped(target: string): boolean {
   return disposableDirectories.has(target) || target.includes("/");
 }
 
-/** Judge literal cleanup targets; wildcard spellings require manual review rather than filesystem expansion. */
+/**
+ * Judge literal cleanup targets; wildcard spellings require manual review rather than filesystem expansion.
+ *
+ * @param command - recursive rm candidate with its original argument boundaries
+ * @returns true when every target can be admitted as scoped cleanup
+ */
 export function rmIsSafelyScoped(command: string): boolean {
   const targets = dropFirstPolicyShellWord(command).replace(
     /^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu,
@@ -114,12 +130,22 @@ const localDataSources = new Set([
   "echo",
 ]);
 
-/** Share the POSIX shell list between pipeline detection and explicit script-file checks. */
+/**
+ * Share the POSIX shell list between pipeline detection and explicit script-file checks.
+ *
+ * @param name - normalized executable basename
+ * @returns true for a shell covered by POSIX checks
+ */
 export function isShellName(name: string): boolean {
   return shellNames.has(name);
 }
 
-/** Recognize supported shell executables, including BusyBox's sh and ash applets. */
+/**
+ * Recognize supported shell executables, including BusyBox's sh and ash applets.
+ *
+ * @param command - normalized stage before pipeline consumer classification
+ * @returns true for a supported shell invocation, including a recognized BusyBox applet
+ */
 export function isShellCommand(command: string): boolean {
   const normalized = normalizePolicyCommandCandidate(command);
   if (normalized === null) return false;
@@ -131,7 +157,12 @@ export function isShellCommand(command: string): boolean {
   return applet === "sh" || applet === "ash";
 }
 
-/** Identify the interpreter set whose pipeline input needs a program-versus-data decision. */
+/**
+ * Identify the interpreter set whose pipeline input needs a program-versus-data decision.
+ *
+ * @param command - candidate pipeline consumer and its arguments
+ * @returns true for an interpreter whose stdin role needs inspection
+ */
 export function isInterpreterCommand(command: string): boolean {
   const normalized = normalizePolicyCommandCandidate(command);
   return (
@@ -139,7 +170,12 @@ export function isInterpreterCommand(command: string): boolean {
   );
 }
 
-/** Identify known local data producers; unknown or network programs do not establish local input. */
+/**
+ * Identify known local data producers; unknown or network programs do not establish local input.
+ *
+ * @param command - upstream stage that provides input to a shell or interpreter
+ * @returns true when the source is a known local data producer
+ */
 export function isLocalDataPipeSource(command: string): boolean {
   const normalized = normalizePolicyCommandCandidate(command);
   return (
@@ -147,13 +183,26 @@ export function isLocalDataPipeSource(command: string): boolean {
   );
 }
 
-/** Reject stdin/device programs and unresolved leading expansions before allowing a script operand. */
+/**
+ * Reject stdin/device programs and unresolved leading expansions before allowing a script operand.
+ *
+ * @param word - script operand after interpreter option parsing
+ * @returns true for an explicit file operand whose source can be inspected
+ */
 export function scriptFileWordIsSafe(word: string): boolean {
   const path = stripPolicyShellQuotesForPathScan(word).replace(/\n+$/u, "");
   if (path === "-" || /^(?:\/dev\/|\/proc\/|[$\x60])/u.test(path)) return false;
   return path.includes("/") || /\.(?:py|js|mjs|cjs|rb|pl|ts)$/u.test(path);
 }
 
+/**
+ * Account for a startup option before assuming the next word is a script path.
+ *
+ * @param words - decoded shell argv
+ * @param index - current option offset
+ * @param word - word selected at that offset
+ * @returns the offset after the option, or null when the startup file cannot be admitted
+ */
 function shellStartupOptionEnd(
   words: readonly string[],
   index: number,
@@ -168,6 +217,12 @@ function shellStartupOptionEnd(
   return index;
 }
 
+/**
+ * Locate the shell script only after ruling out inline and stdin programs.
+ *
+ * @param words - decoded shell argv with its executable at the start
+ * @returns the script operand index, or null when no explicit file can be identified
+ */
 function shellScriptWordIndex(words: readonly string[]): number | null {
   let index = 1;
   while (index < words.length) {
@@ -184,7 +239,12 @@ function shellScriptWordIndex(words: readonly string[]): number | null {
   return index;
 }
 
-/** Require an explicit script operand after shell options; stdin and inline programs stay untrusted. */
+/**
+ * Require an explicit script operand after shell options; stdin and inline programs stay untrusted.
+ *
+ * @param command - candidate shell command receiving pipeline input
+ * @returns true when an explicit accepted script supplies the program
+ */
 export function isScriptFileShellCommand(command: string): boolean {
   const words = splitPolicyShellWords(command);
   const executable = words[0] ?? "";
@@ -203,7 +263,12 @@ export function isScriptFileShellCommand(command: string): boolean {
 
 const downloaderNames = new Set(["curl", "wget", "fetch", "http"]);
 
-/** Mark network producers whose output must not become a downstream program. */
+/**
+ * Mark network producers whose output must not become a downstream program.
+ *
+ * @param command - upstream stage before downstream program checks
+ * @returns true for a known network downloader
+ */
 export function isDownloaderPipeSource(command: string): boolean {
   const normalized = normalizePolicyCommandCandidate(command);
   return (
@@ -211,17 +276,33 @@ export function isDownloaderPipeSource(command: string): boolean {
   );
 }
 
-/** Keep download display/transform consumers on the same allowlist as local data producers. */
+/**
+ * Keep download display/transform consumers on the same allowlist as local data producers.
+ *
+ * @param command - downstream stage receiving downloader output
+ * @returns true when it is an allowed data-only consumer
+ */
 export function isInertDownloadPipeConsumer(command: string): boolean {
   return isLocalDataPipeSource(command);
 }
 
+/**
+ * Keep unresolved executable normalization out of interpreter option matching.
+ *
+ * @param command - raw stage that may contain interpreter wrappers
+ * @returns decoded program words, or an empty list if normalization cannot establish them
+ */
 function normalizedProgramWords(command: string): string[] {
   const normalized = normalizePolicyCommandCandidate(command);
   return normalized === null ? [] : splitPolicyShellWords(normalized);
 }
 
-/** Preserve the reference's exact standalone inline flags, including flags after other operands. */
+/**
+ * Preserve the reference's exact standalone inline flags, including flags after other operands.
+ *
+ * @param command - normalized interpreter invocation to check for inline flags
+ * @returns true when an argument selects an inline program
+ */
 export function isInlineInterpreterCommand(command: string): boolean {
   const words = normalizedProgramWords(command);
   const executable = words[0] ?? "";
@@ -235,9 +316,11 @@ export function isInlineInterpreterCommand(command: string): boolean {
     );
 }
 
+/** How far the interpreter scan can advance before it may identify a script operand. */
 export type InterpreterOptionAction =
   "reject" | "stop" | "positional" | "skip_next" | "skip";
 
+/** Per-interpreter patterns that classify option arity and select or reject inline execution. */
 interface InterpreterOptions {
   inline: RegExp;
   values: ReadonlySet<string>;
@@ -311,6 +394,13 @@ const interpreterOptions = new Map<string, InterpreterOptions>([
   ],
 ]);
 
+/**
+ * Recognize interpreter options whose values do not consume the next argument.
+ *
+ * @param options - option grammar for the current interpreter
+ * @param word - argument being inspected before the script
+ * @returns true when this option occupies only its current word
+ */
 function isSingleWordInterpreterOption(
   options: InterpreterOptions,
   word: string,
@@ -322,7 +412,13 @@ function isSingleWordInterpreterOption(
   );
 }
 
-/** Classify option arity before deciding which interpreter operand names the script. */
+/**
+ * Classify option arity before deciding which interpreter operand names the script.
+ *
+ * @param base - normalized interpreter basename
+ * @param word - current argument before the script operand
+ * @returns whether to consume just this word, consume another, stop, reject, or treat it as positional
+ */
 export function interpreterOptionAction(
   base: string,
   word: string,
@@ -336,7 +432,12 @@ export function interpreterOptionAction(
   return "reject";
 }
 
-/** Locate an explicit interpreter script without mistaking option values or inline code for it. */
+/**
+ * Locate an explicit interpreter script without mistaking option values or inline code for it.
+ *
+ * @param command - interpreter candidate before stdin role classification
+ * @returns true when the explicit program operand is a safe script file
+ */
 export function isScriptFileInterpreterCommand(command: string): boolean {
   const words = normalizedProgramWords(command);
   const executable = words[0] ?? "";
@@ -356,7 +457,13 @@ export function isScriptFileInterpreterCommand(command: string): boolean {
   return false;
 }
 
-/** Read one inline program argument, retaining adjacent quote fragments and quoted empty programs. */
+/**
+ * Read one inline program argument, retaining adjacent quote fragments and quoted empty programs.
+ *
+ * @param segment - shell segment with raw quote boundaries
+ * @param flagMatch - match locating the standalone inline program flag
+ * @returns decoded inline argument, including quoted fragments that form one program
+ */
 export function inlineInterpreterProgram(
   segment: string,
   flagMatch: string,
@@ -368,6 +475,7 @@ export function inlineInterpreterProgram(
   return (splitPolicyShellWords("_" + program)[0] ?? "_").slice(1);
 }
 
+/** Tracks one quoted inline fragment and which parts remain visible to execution checks. */
 interface InlineQuoteState {
   visible: string;
   quoted: string;
@@ -376,6 +484,13 @@ interface InlineQuoteState {
   keepQuoted: boolean;
 }
 
+/**
+ * Keep quoted fragments that still carry executable interpolation.
+ *
+ * @param state - scan state with the pending quote and visible code
+ * @param interpolation - interpreter-specific expression marker when applicable
+ * @returns nothing after the quote is committed or masked
+ */
 function closeInlineQuote(
   state: InlineQuoteState,
   interpolation: RegExp | null,
@@ -386,6 +501,14 @@ function closeInlineQuote(
   state.quoted = "";
 }
 
+/**
+ * Track escaped characters before recognizing the end of an inline quote.
+ *
+ * @param state - active quote and escape state
+ * @param char - next character from the inline program
+ * @param interpolation - interpreter-specific rule for retaining a completed quote
+ * @returns nothing after advancing the current fragment
+ */
 function appendInlineQuotedCharacter(
   state: InlineQuoteState,
   char: string,
@@ -408,7 +531,13 @@ const inlineQuoting = new Map([
   ["ruby", { operator: /(^|[^A-Za-z0-9_])%x$/u, interpolation: /#\{/u }],
 ]);
 
-/** Hide complete ordinary strings but retain executable quoting, interpolation and unfinished text. */
+/**
+ * Hide complete ordinary strings but retain executable quoting, interpolation and unfinished text.
+ *
+ * @param program - literal inline interpreter text
+ * @param interpreter - language whose quote and interpolation rules apply
+ * @returns scan text with inert completed strings masked
+ */
 export function inlineProgramVisibleCode(
   program: string,
   interpreter = "",
@@ -470,6 +599,7 @@ const interpreterExecutionPatterns = new Map<
   ],
 ]);
 
+/** Check a syntax form only when the interpreter defines a pattern for it. Other configured forms can still match. */
 function matchesOptionalExecutionPattern(
   pattern: RegExp | undefined,
   input: string,
@@ -477,7 +607,14 @@ function matchesOptionalExecutionPattern(
   return pattern === undefined ? false : pattern.test(input);
 }
 
-/** Detect command-launching APIs while retaining interpreter-specific quoting and regex controls. */
+/**
+ * Detect command-launching APIs while retaining interpreter-specific quoting and regex controls.
+ *
+ * @param interpreter - normalized interpreter basename selecting execution patterns
+ * @param segment - complete shell stage for its interpreter and argument context
+ * @param program - decoded inline program to inspect
+ * @returns true when the program contains a recognized command-launching call
+ */
 export function inlineProgramExecutesCommands(
   interpreter: string,
   segment: string,
@@ -496,7 +633,12 @@ export function inlineProgramExecutesCommands(
   );
 }
 
-/** Only explicit inline programs and checked script operands establish that stdin is data. */
+/**
+ * Only explicit inline programs and checked script operands establish that stdin is data.
+ *
+ * @param command - consumer command whose program source is under inspection
+ * @returns true when the program comes from inspected inline text or an accepted script file
+ */
 export function interpreterTreatsStdinAsData(command: string): boolean {
   return (
     isInlineInterpreterCommand(command) ||
@@ -504,7 +646,12 @@ export function interpreterTreatsStdinAsData(command: string): boolean {
   );
 }
 
-/** Remove SQL string data inside double-quoted shell arguments without hiding outer command text. */
+/**
+ * Remove SQL string data inside double-quoted shell arguments without hiding outer command text.
+ *
+ * @param input - raw shell segment that may contain SQL inside double quotes
+ * @returns the command view with recognized SQL literal content masked
+ */
 export function stripSqlLiteralsInsideDoubleQuotes(input: string): string {
   let output = "";
   let inDouble = false;
@@ -529,7 +676,13 @@ export function stripSqlLiteralsInsideDoubleQuotes(input: string): string {
   return output;
 }
 
-/** A top-level download followed by a shell script leaves no inspection step. */
+/**
+ * A top-level download followed by a shell script leaves no inspection step.
+ *
+ * @param input - whole shell chain before individual stages are inspected
+ * @param depth - current nesting depth, with the provider command at zero
+ * @returns a download-then-execute refusal or null when this check has no objection
+ */
 export function checkCommandChainPolicy(
   input: string,
   depth = 0,
@@ -542,10 +695,24 @@ export function checkCommandChainPolicy(
     : null;
 }
 
+/**
+ * Retain legacy stage splitting without treating logical OR as a pipe.
+ *
+ * @param unquoted - shell text whose quoted spans have already been removed
+ * @returns candidate pipeline stages in source order
+ */
 function legacyPipelineParts(unquoted: string): string[] {
   return splitIfs(unquoted.replaceAll("||", "__GOAT_OR__"), "|");
 }
 
+/**
+ * Carry the known producer and input kind into consumer checks.
+ *
+ * @param current - downstream stage under inspection
+ * @param sawDownload - whether its input was produced by a known download
+ * @param explicitLocalInput - whether the producer established an allowed local data source
+ * @returns the downstream refusal, or null when this consumer is admitted
+ */
 function checkPipelineConsumer(
   current: string,
   sawDownload: boolean,
@@ -587,7 +754,14 @@ function checkPipelineParts(
   return null;
 }
 
-/** Check actual pipeline stages under the selected shell's quoting rules; separate command lists do not share input. */
+/**
+ * Check actual pipeline stages under the selected shell's quoting rules; separate command lists do not share input.
+ *
+ * @param command - original command with real pipeline and quoting boundaries
+ * @param depth - nesting level used for the current policy pass
+ * @param host - shell grammar used to identify stages
+ * @returns the first consumer refusal, or null when none is found
+ */
 export function checkPipelineShellConsumers(
   command: string,
   depth = 0,
@@ -605,7 +779,12 @@ export function checkPipelineShellConsumers(
   return null;
 }
 
-/** Recursive rm driven by xargs hides its actual targets from command-text inspection. */
+/**
+ * Recursive rm driven by xargs hides its actual targets from command-text inspection.
+ *
+ * @param command - stage that may drive rm through xargs
+ * @returns a refusal for unresolved recursive deletion targets, or null
+ */
 export function checkXargsDestructivePayload(command: string): string | null {
   const normalized = normalizePolicyCommandCandidate(command);
   if (normalized === null) return null;
@@ -615,7 +794,12 @@ export function checkXargsDestructivePayload(command: string): string | null {
     : null;
 }
 
-/** Inspect each legacy pipeline stage for xargs-driven recursive deletion. */
+/**
+ * Inspect each legacy pipeline stage for xargs-driven recursive deletion.
+ *
+ * @param unquoted - command text projected into the legacy unquoted stage view
+ * @returns the first xargs-driven deletion refusal, or null
+ */
 export function checkPipelineXargsDestructivePayloads(
   unquoted: string,
 ): string | null {
@@ -626,6 +810,12 @@ export function checkPipelineXargsDestructivePayloads(
   return null;
 }
 
+/**
+ * Expose the program after leading redirects while retaining a normalization failure.
+ *
+ * @param stage - one top-level pipeline stage
+ * @returns normalized executable text, or null when its stage remains unresolved
+ */
 function normalizedStageWithoutRedirections(stage: string): string | null {
   let normalized = normalizePolicyCommandCandidate(stage);
   while (normalized !== null) {
@@ -636,7 +826,13 @@ function normalizedStageWithoutRedirections(stage: string): string | null {
   return normalized;
 }
 
-/** Detect shell eval in real pipeline stages; null preserves unresolved parsing for the evaluator. */
+/**
+ * Detect shell eval in real pipeline stages; null preserves unresolved parsing for the evaluator.
+ *
+ * @param command - original pipeline whose top-level stages must be inspected
+ * @param host - shell grammar that owns its stage boundaries
+ * @returns whether a stage evaluates shell code, or null when the pipeline could not be split
+ */
 export function pipelineContainsShellEvalStage(
   command: string,
   host = "",
@@ -1036,6 +1232,7 @@ export async function checkDestructiveSegment(
   context: PolicySegmentContext,
   evaluate: PolicySegmentEvaluator,
 ): Promise<PolicyDenial | null> {
+  /** Present a matched shell rule's reason as a destructive-command denial. A null reason leaves this check clear. */
   const deny = (reason: string | null): PolicyDenial | null =>
     reason === null ? null : { scope: "destructive", reason };
   if (context.hasPipe) {

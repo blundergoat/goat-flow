@@ -1,7 +1,12 @@
-/** Decode provider input for both policy evaluators without launching JSON or shell tools. */
+/**
+ * Prepare direct check arguments and provider input for both policy evaluators.
+ * Bound the bytes, reject ambiguous input sources and retain the provider's response channel.
+ * The evaluator decides which guard owns the request and interprets the command.
+ */
 import { readSync } from "node:fs";
 
 type PolicyObject = Record<string, unknown>;
+/** The channel and encoding the provider expects for a policy decision. */
 export type PolicyOutputMode =
   "copilot-json" | "antigravity-json" | "stderr-exit";
 
@@ -14,7 +19,13 @@ export interface PolicyDenial {
   reason: string;
 }
 
-/** Read at most one byte beyond the raw envelope limit so the policy can refuse oversized stdin without buffering the rest. */
+/**
+ * Read at most one byte beyond the raw envelope limit so the policy can refuse oversized stdin without buffering the rest.
+ *
+ * @param fileDescriptor - provider input descriptor, normally standard input
+ * @returns the bytes read, including one sentinel byte when the payload exceeds the limit
+ * @throws when the descriptor cannot be read
+ */
 export function readBoundedPolicyStdin(fileDescriptor = 0): Uint8Array {
   const input = Buffer.allocUnsafe(RAW_POLICY_PAYLOAD_LIMIT_BYTES + 1);
   let totalBytes = 0;
@@ -32,7 +43,14 @@ export function readBoundedPolicyStdin(fileDescriptor = 0): Uint8Array {
   return input.subarray(0, totalBytes);
 }
 
-/** Decode original request bytes strictly; retain Bash's removal of terminal LF characters. */
+/**
+ * Decode original request bytes strictly; retain Bash's removal of terminal LF characters.
+ *
+ * @param checkCommand - direct check text; an empty string selects original provider input
+ * @param stdin - raw bytes from the provider when no direct check was supplied
+ * @returns the selected text without terminal linefeeds
+ * @throws when the selected provider bytes are not valid UTF-8
+ */
 export function readPolicyPayload(
   checkCommand: string,
   stdin: Uint8Array,
@@ -44,21 +62,34 @@ export function readPolicyPayload(
 }
 
 /** Return an object without treating arrays or null as provider argument maps. */
-function objectRecord(value: unknown): PolicyObject | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as PolicyObject)
+function objectRecord(candidateRecord: unknown): PolicyObject | null {
+  return typeof candidateRecord === "object" &&
+    candidateRecord !== null &&
+    !Array.isArray(candidateRecord)
+    ? (candidateRecord as PolicyObject)
     : null;
 }
 
-/** Parse full JSON, including Unicode escapes; malformed or non-object requests throw. */
+/**
+ * Parse full JSON, including Unicode escapes; malformed or non-object requests throw.
+ *
+ * @param payload - decoded provider JSON or a nested argument document
+ * @returns the parsed object before provider fields are interpreted
+ * @throws when the JSON is malformed or its root is not an object
+ */
 export function parsePolicyPayload(payload: string): PolicyObject {
-  const value: unknown = JSON.parse(payload);
-  const record = objectRecord(value);
+  const parsedPayload: unknown = JSON.parse(payload);
+  const record = objectRecord(parsedPayload);
   if (record === null) throw new Error("Policy payload must be a JSON object");
   return record;
 }
 
-/** Choose the existing response channel even when malformed input cannot be decoded. */
+/**
+ * Choose the existing response channel even when malformed input cannot be decoded.
+ *
+ * @param payload - raw provider text, which may be truncated or invalid JSON
+ * @returns the channel suggested by provider key spelling, or the generic stderr channel
+ */
 export function detectPolicyOutputMode(payload: string): PolicyOutputMode {
   if (payload.includes('"toolName"') && !payload.includes('"tool_name"'))
     return "copilot-json";
@@ -76,17 +107,23 @@ function firstString(...values: unknown[]): string {
 }
 
 /** Read object or encoded argument maps; invalid encoded maps contribute no trusted fields. */
-function decodedArguments(value: unknown): PolicyObject {
-  if (typeof value !== "string") return objectRecord(value) ?? {};
+function decodedArguments(encodedArguments: unknown): PolicyObject {
+  if (typeof encodedArguments !== "string")
+    return objectRecord(encodedArguments) ?? {};
   try {
-    return parsePolicyPayload(value);
+    return parsePolicyPayload(encodedArguments);
   } catch {
     // An invalid optional map must not discard a command from a higher-priority provider field.
     return {};
   }
 }
 
-/** Extract the selected provider's tool name; empty means ownership is still unknown. */
+/**
+ * Extract the selected provider's tool name; empty means ownership is still unknown.
+ *
+ * @param payload - decoded provider envelope that may omit tool identity
+ * @returns the first tool name found in provider precedence order, or an empty string
+ */
 export function extractPolicyToolName(payload: PolicyObject): string {
   return firstString(
     payload.toolName,
@@ -96,7 +133,13 @@ export function extractPolicyToolName(payload: PolicyObject): string {
   );
 }
 
-/** Extract command/path fields in provider precedence; embedded argument JSON is never executed. */
+/**
+ * Extract command/path fields in provider precedence; embedded argument JSON is never executed.
+ *
+ * @param payload - provider envelope containing command and path fields
+ * @param checkCommand - direct command override; empty selects the provider's fields
+ * @returns text for the guard to inspect, including a separate file path when present
+ */
 export function extractPolicyCommandText(
   payload: PolicyObject,
   checkCommand = "",
@@ -152,14 +195,24 @@ export function extractPolicyCommandText(
   return command.replace(/^ /u, "");
 }
 
-/** Fold ASCII letters only, preserving the policy's C-locale matching contract. */
-export function asciiLowerCase(value: string): string {
-  return value.replace(/[A-Z]/gu, (letter) =>
+/**
+ * Fold ASCII letters only, preserving the policy's C-locale matching contract.
+ *
+ * @param text - input whose non-ASCII code points are left intact
+ * @returns the text folded to lowercase only in the ASCII range
+ */
+export function asciiLowerCase(text: string): string {
+  return text.replace(/[A-Z]/gu, (letter) =>
     String.fromCharCode(letter.charCodeAt(0) + 32),
   );
 }
 
-/** Identify provider tools that use the existing POSIX command-inspection path. */
+/**
+ * Identify provider tools that use the existing POSIX command-inspection path.
+ *
+ * @param tool - provider tool name before ASCII case folding
+ * @returns true if its command text uses the POSIX inspection path
+ */
 export function isPolicyShellTool(tool: string): boolean {
   return ["bash", "shell", "sh", "run_command", "monitor"].includes(
     asciiLowerCase(tool),
@@ -169,6 +222,9 @@ export function isPolicyShellTool(tool: string): boolean {
 /**
  * Claude's Monitor can watch a WebSocket instead of running a command; that request starts no shell for either policy to inspect.
  * Command text in any field the policies read still gets inspected, so a watch carrying one is not exempt.
+ *
+ * @param payload - Claude Monitor request that may specify both a watch and command fields
+ * @returns true only for a WebSocket watch that carries no inspectable command
  */
 export function isPolicyWebSocketMonitor(payload: PolicyObject): boolean {
   const toolInput = objectRecord(payload.tool_input);
@@ -181,12 +237,22 @@ export function isPolicyWebSocketMonitor(payload: PolicyObject): boolean {
   );
 }
 
-/** Identify native PowerShell requests so ownership and grammar selection agree. */
+/**
+ * Identify native PowerShell requests so ownership and grammar selection agree.
+ *
+ * @param tool - provider tool name before ASCII case folding
+ * @returns true when command text needs native PowerShell inspection
+ */
 export function isPolicyPowerShellTool(tool: string): boolean {
   return asciiLowerCase(tool) === "powershell";
 }
 
-/** Route supported provider content tools through the selected secret-path policy. */
+/**
+ * Route supported provider content tools through the selected secret-path policy.
+ *
+ * @param tool - provider tool name before ASCII case folding
+ * @returns true when the request must receive secret-path inspection
+ */
 export function isPolicySecretFileTool(tool: string): boolean {
   return [
     "read",
@@ -209,7 +275,14 @@ export function isPolicySecretFileTool(tool: string): boolean {
   ].includes(asciiLowerCase(tool));
 }
 
-/** Enforce UTF-8 byte ceilings after the caller has classified and masked any bounded quality-report data. */
+/**
+ * Enforce UTF-8 byte ceilings after the caller has classified and masked any bounded quality-report data.
+ *
+ * @param command - original request text subject to the hard byte ceiling
+ * @param maskedCommand - request with previously verified data sections masked
+ * @param boundedQualityData - whether a recognized quality report may use the masked size
+ * @returns the applicable refusal text, or null when the command fits its inspection budget
+ */
 export function policyCommandSizeRefusal(
   command: string,
   maskedCommand: string,
@@ -224,9 +297,201 @@ export function policyCommandSizeRefusal(
   return "Command exceeds the 16384-byte policy inspection limit. Split executable commands into smaller independent calls or use a supported script route; send report data through the approved stdin/file transport.";
 }
 
-/** Limit executable segments at every inspection depth; callers count their actual split result. */
+/**
+ * Limit executable segments at every inspection depth; callers count their actual split result.
+ *
+ * @param segmentCount - count of executable segments at the current nesting level
+ * @returns the refusal when the count exceeds the cap, or null when the scope fits
+ */
 export function policySegmentCountRefusal(segmentCount: number): string | null {
   return segmentCount > 50
     ? "Command exceeds the 50-segment policy inspection limit. Split it into smaller independent calls or use a supported script route."
     : null;
+}
+
+const leadingRequestSpace = /^[ \t\n\v\f\r]+/u;
+
+/** Command-line selections shared by request intake and the policy launcher. */
+export interface PolicyArguments {
+  selfTest: string;
+  check: string;
+  source: "" | "check-flag" | "positional";
+  root: string;
+}
+
+/** Store a `--check` or `--root` value; the launcher's `--root` selects the project, never check text. */
+function storePolicyValue(
+  parsed: PolicyArguments,
+  option: string,
+  optionOperand: string,
+): void {
+  if (option === "root") parsed.root = optionOperand;
+  else {
+    parsed.check = optionOperand;
+    parsed.source = "check-flag";
+  }
+}
+
+/** Read one known option at `index`; returns how many argv entries it used, or 0 for an operand. */
+function readPolicyOption(
+  parsed: PolicyArguments,
+  argv: readonly string[],
+  index: number,
+): number {
+  const argument = argv[index] ?? "";
+  if (argument === "--self-test") {
+    parsed.selfTest = "full";
+    return 1;
+  }
+  if (argument.startsWith("--self-test=")) {
+    parsed.selfTest = argument.slice("--self-test=".length);
+    return 1;
+  }
+  if (argument === "--check" || argument === "--root") {
+    storePolicyValue(parsed, argument.slice(2), argv[index + 1] ?? "");
+    return 2;
+  }
+  const attached = /^--(check|root)=([^]*)$/u.exec(argument);
+  if (attached === null) return 0;
+  storePolicyValue(parsed, attached[1] ?? "", attached[2] ?? "");
+  return 1;
+}
+
+/**
+ * Read check, root and self-test options; only the first operand supplies check text.
+ *
+ * @param argv - hook arguments after the script name
+ * @returns the accumulated project root, check source, and self-test mode
+ */
+export function readPolicyArguments(argv: readonly string[]): PolicyArguments {
+  const parsed: PolicyArguments = {
+    selfTest: "",
+    check: "",
+    source: "",
+    root: "",
+  };
+  for (let index = 0; index < argv.length;) {
+    const used = readPolicyOption(parsed, argv, index);
+    if (used === 0 && parsed.check === "") {
+      parsed.check = argv[index] ?? "";
+      parsed.source = "positional";
+    }
+    index += Math.max(used, 1);
+  }
+  return parsed;
+}
+
+/** What the entrypoint supplies: argv after the script name, stdin bytes on demand, and whether stdin is a terminal. */
+export interface PolicyHookInput {
+  argv: readonly string[];
+  readStdin: () => Uint8Array;
+  stdinIsTerminal: boolean;
+}
+
+/** Provider request fields retained after rejecting ambiguous or unreadable input. */
+export interface RequestState {
+  mode: PolicyOutputMode;
+  tool: string;
+  command: string;
+  structured: boolean;
+  /** A Monitor WebSocket watch carries no command, so neither policy owns it. */
+  webSocketOnly: boolean;
+}
+
+/**
+ * Refuse oversized raw stdin before decoding or parsing its provider envelope.
+ *
+ * @param args - parsed command line used to decide whether stdin is relevant
+ * @param input - request source and terminal state
+ * @returns the provider channel and reason for an oversized payload, or null when decoding may proceed
+ */
+export function rawPolicyInputRefusal(
+  args: PolicyArguments,
+  input: PolicyHookInput,
+): { mode: PolicyOutputMode; reason: string } | null {
+  if (
+    args.check !== "" &&
+    (args.source !== "positional" || input.stdinIsTerminal)
+  )
+    return null;
+  const raw = input.readStdin();
+  if (raw.byteLength <= RAW_POLICY_PAYLOAD_LIMIT_BYTES) return null;
+  return {
+    mode: detectPolicyOutputMode(Buffer.from(raw).toString("latin1")),
+    reason: `Hook payload exceeds the ${RAW_POLICY_PAYLOAD_LIMIT_BYTES}-byte policy input limit. Submit a smaller provider request.`,
+  };
+}
+
+/**
+ * Decode the request; a refusal names the guard because no segment has been inspected yet.
+ *
+ * @param args - parsed check options including whether text was positional
+ * @param input - source of provider bytes and terminal status
+ * @returns normalized request fields or an intake refusal on the inferred provider channel
+ */
+export function readPolicyRequest(
+  args: PolicyArguments,
+  input: PolicyHookInput,
+): { request: RequestState } | { mode: PolicyOutputMode; reason: string } {
+  let stdin: Uint8Array | null = null;
+  /**
+   * Reuse the same provider bytes across the source check and parse within this request.
+   *
+   * @returns the first bytes obtained from the input stream
+   */
+  const readStdin = (): Uint8Array => (stdin ??= input.readStdin());
+  if (args.source === "positional" && !input.stdinIsTerminal) {
+    const competing = Buffer.from(readStdin()).toString("latin1");
+    if (competing.replace(leadingRequestSpace, "") !== "")
+      return {
+        mode: detectPolicyOutputMode(competing),
+        reason:
+          "Hook received both positional command and stdin payload. Submit exactly one command source.",
+      };
+  }
+  let payload: string;
+  try {
+    payload = readPolicyPayload(
+      args.check,
+      args.check ? new Uint8Array() : readStdin(),
+    );
+  } catch {
+    // Undecodable bytes expose no command the policy could trust.
+    const raw = Buffer.from(readStdin()).toString("latin1");
+    return {
+      mode: detectPolicyOutputMode(raw),
+      reason: "Hook payload did not expose a bash command to evaluate",
+    };
+  }
+  const structured =
+    args.check === "" &&
+    payload.replace(leadingRequestSpace, "").startsWith("{");
+  if (!structured)
+    return {
+      request: {
+        mode: "stderr-exit",
+        tool: "",
+        command: payload,
+        structured,
+        webSocketOnly: false,
+      },
+    };
+  const mode = detectPolicyOutputMode(payload);
+  try {
+    const parsed = parsePolicyPayload(payload);
+    return {
+      request: {
+        mode,
+        tool: extractPolicyToolName(parsed),
+        command: extractPolicyCommandText(parsed),
+        structured,
+        webSocketOnly: isPolicyWebSocketMonitor(parsed),
+      },
+    };
+  } catch {
+    return {
+      mode,
+      reason: "Hook payload did not expose a bash command to evaluate",
+    };
+  }
 }

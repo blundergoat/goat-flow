@@ -99,7 +99,7 @@ const observations = {
 } as const;
 
 /**
- * Record one reviewed Codex CLI 0.177.1 delivery.
+ * Retain one reviewed Codex CLI 0.177.1 delivery after its hook files changed.
  *
  * @param host - operating system that executed the project hooks
  * @param purpose - behavior exercised, distinguishing a timing reminder from a policy decision on the same event
@@ -107,7 +107,7 @@ const observations = {
  * @param capturedAt - UTC timestamp when the native event stream completed
  * @param artifactSha256 - digest of the captured JSONL and stderr
  * @param approvalPacketSha256 - digest binding the approved scope, command, prompt and project files
- * @returns the observed delivery, without deciding support on the other host
+ * @returns one historical host observation for the registry to combine with the other host's evidence
  */
 export function codexDelivery(
   host: HookProviderHostEvidence["host"],
@@ -120,18 +120,21 @@ export function codexDelivery(
   const [canonicalEvent, providerEventName, summary] = observations[purpose];
   const sandbox =
     host === "windows" && purpose === "policy" ? " -c windows.sandbox=mxc" : "";
-  const row = {
+  return {
     host,
     provider: "codex",
     canonicalEvent,
     providerEventName,
-    verification: "verified",
+    verification: "incomplete",
     summary,
     limitations: [
       "Native project and handler trust were granted before the task. Raw hook inputs and forced timeouts were not tested.",
       "The model reported the result in its reply. The event stream contains no separate hook payload.",
+      purpose === "gruff"
+        ? "The Gruff edit hook changed after this delivery."
+        : "The hook runtime changed after this delivery.",
     ],
-    capture: {
+    historicalCapture: {
       providerVersion: "0.177.1",
       providerMode: `codex${sandbox} exec --ephemeral --json, low reasoning, project goat-flow permission profile`,
       hookVersion: "1.21.0",
@@ -154,27 +157,14 @@ export function codexDelivery(
       producer: "Codex native exec JSONL and stderr",
       runtimeSha256,
     },
-  } satisfies Omit<HookProviderHostEvidence, "caseId">;
-  if (purpose !== "gruff") return row;
-
-  // Both hosts delivered feedback before the edit hook started checking Git ignore rules.
-  const { capture, ...observation } = row;
-  return {
-    ...observation,
-    verification: "incomplete",
-    historicalCapture: capture,
-    limitations: [
-      ...row.limitations,
-      "The Gruff edit hook changed after this delivery.",
-    ],
   };
 }
 
 /**
- * These PreToolUse sessions exercised the timing reminder on apply_patch independently of the shell policies.
+ * Keep the clock reminder's two PreToolUse observations separate from the shell-policy observations on the same event.
  *
  * @param runtimeSha256 - shared inventory of the two reviewed installs
- * @returns the Windows and WSL receipts for the clock reminder
+ * @returns the Windows and WSL host rows, each with its historical reminder receipt
  */
 export function codexTimingEvidence(
   runtimeSha256: Runtime,

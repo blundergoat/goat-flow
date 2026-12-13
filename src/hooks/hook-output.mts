@@ -6,6 +6,7 @@ export const HOOK_RESULT_ENVELOPE_LIMIT_BYTES = 65_536; // Cap: keeps scan detai
 export const HOOK_STDERR_RETENTION_LIMIT_BYTES = 4096; // Cap: retains actionable diagnostics.
 export const HOOK_STDERR_FLOOD_LIMIT_BYTES = 1_048_576; // Cap: stops a diagnostic flood while draining ordinary excess.
 
+/** Raw byte counts and output limits needed to explain truncation or a failed capture. */
 export interface HookOutputMeasurement {
   envelopeLimitBytes: number;
   stderrRetentionLimitBytes: number;
@@ -18,6 +19,7 @@ export interface HookOutputMeasurement {
   failureStage?: "envelope" | "diagnostic-flood";
 }
 
+/** Retained standard output and diagnostics for one native hook, with byte measurements in managed mode. */
 export interface CapturedHookOutput {
   stdout: string;
   stderr: string;
@@ -25,6 +27,7 @@ export interface CapturedHookOutput {
   output?: HookOutputMeasurement;
 }
 
+/** Per-stream decoders and byte counters kept private until capture reaches EOF. */
 interface CapturedStreamState {
   stdout: StringDecoder;
   stderr: StringDecoder;
@@ -39,7 +42,13 @@ const capturedStreamStates = new WeakMap<
   CapturedStreamState
 >();
 
-/** Start one capture; managed empty output retains zero-byte measurements before any chunk arrives. */
+/**
+ * Start one capture; managed empty output retains zero-byte measurements before any chunk arrives.
+ *
+ * @param managed - whether the provider result requires managed byte accounting
+ * @param stdoutLimitBytes - ceiling for retaining the result envelope
+ * @returns empty streams and, for managed mode, initial measurements
+ */
 export function createCapturedHookOutput(
   managed: boolean,
   stdoutLimitBytes = HOOK_RESULT_ENVELOPE_LIMIT_BYTES,
@@ -99,6 +108,11 @@ function recordHookOutputBytes(
 /**
  * Retain one chunk with separate managed result and diagnostic budgets.
  * Mutates raw counts and decoded prefixes; false requires the capture owner to stop the hook.
+ *
+ * @param captured - active capture whose counters and retained text will change
+ * @param stream - child output channel that supplied the chunk
+ * @param chunk - original bytes or decoded text received from the child
+ * @returns false if a hard limit was exceeded and the supervisor must stop the child
  */
 export function appendBoundedHookOutput(
   captured: CapturedHookOutput,
@@ -141,6 +155,9 @@ export function appendBoundedHookOutput(
 /**
  * Complete decoded prefixes once when the owner delivers its terminal result.
  * Reports invalid original stdout as true; truncated diagnostics never gain a partial replacement character.
+ *
+ * @param captured - completed capture after the child streams have closed
+ * @returns true when original stdout was not valid UTF-8
  */
 export function finishCapturedHookOutput(
   captured: CapturedHookOutput,

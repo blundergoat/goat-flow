@@ -2,6 +2,13 @@
 // goat-flow-hook-version: 1.21.0
 import { findMatchingPolicyShellParen, isPolicyAnsiQuoteStart, isPolicySubshellCommandSubstitution, } from "./policy-words.mjs";
 const decoder = new TextDecoder();
+/**
+ * Treat a backslash as an escape outside ordinary single quotes and within ANSI-C quoting.
+ *
+ * @param scan - quote state at the substitution candidate
+ * @param char - current input character
+ * @returns true when the character starts an escape
+ */
 function substitutionBackslashStarts(scan, char) {
     return (!scan.inSingle || scan.ansiQuote) && char === "\\";
 }

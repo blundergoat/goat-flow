@@ -136,6 +136,11 @@ async function prepareNativeHookInvocation(
  * Run one native hook for a caller-selected project and return its provider status.
  * Importing this module never launches a hook; registered bootstraps pass their validated root.
  * Throws unexpected runtime errors to the bootstrap's unavailable handler.
+ *
+ * @param scriptArgument - repository-relative native hook path registered for this provider
+ * @param responseMode - requested legacy or managed response route
+ * @param options - caller-selected checkout root when one was verified
+ * @returns the exit status delivered by the chosen provider or startup failure route
  */
 export async function runHookNative(
   scriptArgument: string,

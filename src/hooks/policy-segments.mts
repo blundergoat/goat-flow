@@ -34,6 +34,7 @@ export interface PolicySegmentContext extends PolicyReadOnlyContext {
   inlineCommandHost: string;
 }
 
+/** Quote and escape state that decides whether a PowerShell brace opens a script block. */
 interface BlockQuoteState {
   quote: string;
   escaped: boolean;
@@ -78,7 +79,14 @@ function policyBlockWouldRun(
   );
 }
 
-/** List top-level PowerShell block bodies in order; unresolved means a block has no complete boundary. */
+/**
+ * List top-level PowerShell block bodies in order; unresolved means a block has no complete boundary.
+ *
+ * @param input - native command text in source order
+ * @param keepOutputInert - whether a block printed as text should stay inert
+ * @param host - normalized native shell used for quote handling
+ * @returns discovered bodies, an absent result, or the unresolved boundary
+ */
 export function findPolicyNativeScriptBlockBodies(
   input: string,
   keepOutputInert: boolean,
@@ -189,7 +197,13 @@ function readPolicyPowerShellLaunch(input: string): PolicyNativeCommands {
   };
 }
 
-/** Return native launch actions, absent ordinary commands, or unresolved nonliteral launch syntax. */
+/**
+ * Return native launch actions, absent ordinary commands, or unresolved nonliteral launch syntax.
+ *
+ * @param input - native command text that may start another program
+ * @param host - shell whose launcher syntax is recognized
+ * @returns literal launch actions, absent when no launch occurs, or unresolved syntax
+ */
 export function findPolicyNativeLaunchedCommands(
   input: string,
   host: string,
@@ -201,11 +215,17 @@ export function findPolicyNativeLaunchedCommands(
   return { kind: "absent" };
 }
 
+/** Executable shell segments with their background flag, or the native construct that prevented splitting. */
 export type PolicySegmentSplit =
   | { kind: "segments"; segments: string[]; background: boolean }
   | { kind: "unresolved"; reason: "script-block" | "native-conditional" };
 
-/** Phrase an unreadable native group as the user-facing refusal the splitter's callers return. */
+/**
+ * Phrase an unreadable native group as the user-facing refusal the splitter's callers return.
+ *
+ * @param reason - unresolved native group category from the splitter
+ * @returns the explanation returned to the agent as a refusal
+ */
 export function policyUnresolvedSplitRefusal(
   reason: "script-block" | "native-conditional",
 ): string {
@@ -214,6 +234,7 @@ export function policyUnresolvedSplitRefusal(
     : "Cannot inspect this native conditional. Use separate literal commands through Bash.";
 }
 
+/** Quote, substitution and separator state while collecting one command list. */
 interface SegmentScan {
   input: string;
   host: string;
@@ -232,6 +253,13 @@ const powerShellHost = /^(?:powershell|pwsh)(?:\.exe)?$/u;
 const cmdHost = /^cmd(?:\.exe)?$/u;
 const nativeConditionalStart = /^[ \t\r\n\v\f]*if(?:[ \t\r\n\v\f(]|$)/u;
 
+/**
+ * Recognize escape syntax only while the current shell and quote mode give it meaning.
+ *
+ * @param scan - host-specific escape and quote state
+ * @param char - candidate escape character
+ * @returns true when the next character should be treated as escaped
+ */
 function isSegmentEscape(scan: SegmentScan, char: string): boolean {
   return (
     (scan.quote !== "'" || scan.ansiQuote) &&
@@ -240,10 +268,23 @@ function isSegmentEscape(scan: SegmentScan, char: string): boolean {
   );
 }
 
+/**
+ * Use Bash quote decoding only for the shell escape mode that recognizes it.
+ *
+ * @param scan - shell and current source offset before entering a quote
+ * @returns true when this quote starts an ANSI-C string in the selected mode
+ */
 function segmentAnsiQuoteStarts(scan: SegmentScan): boolean {
   return scan.escape === "\\" && isPolicyAnsiQuoteStart(scan.input, scan.index);
 }
 
+/**
+ * Handle quoted or escaped text before a character may count as a command separator.
+ *
+ * @param scan - current shell quoting state to update
+ * @param char - next character from the original segment
+ * @returns true when the character was consumed as quoted text or an escape
+ */
 function consumeSegmentQuotedCharacter(
   scan: SegmentScan,
   char: string,
@@ -276,6 +317,13 @@ function consumeSegmentQuotedCharacter(
   return false;
 }
 
+/**
+ * Recognize native groups whose boundaries must be inspected by the native handler.
+ *
+ * @param scan - scanner state with the current shell and segment prefix
+ * @param char - unquoted character that may open a group
+ * @returns the native construct that prevents ordinary splitting, or null
+ */
 function nativeGroupReason(
   scan: SegmentScan,
   char: string,
@@ -290,6 +338,13 @@ function nativeGroupReason(
   return null;
 }
 
+/**
+ * Keep a multiline PowerShell conditional together until its block can be classified.
+ *
+ * @param scan - current segment prefix and host
+ * @param char - potential continuation newline
+ * @returns true when this newline belongs to a pending PowerShell conditional
+ */
 function continuesPowerShellConditional(
   scan: SegmentScan,
   char: string,
@@ -309,6 +364,13 @@ function continuesPowerShellConditional(
   );
 }
 
+/**
+ * Keep substitution delimiters inside the enclosing command instead of ending its segment.
+ *
+ * @param scan - scanner state that tracks nesting depth
+ * @param char - character at the current source offset
+ * @returns true when the character opens or closes a nested substitution
+ */
 function consumeSegmentSubstitution(scan: SegmentScan, char: string): boolean {
   const next = scan.input.charAt(scan.index + 1);
   if (next === "(" && (char === "$" || char === "<" || char === ">")) {
@@ -324,6 +386,13 @@ function consumeSegmentSubstitution(scan: SegmentScan, char: string): boolean {
   return true;
 }
 
+/**
+ * Distinguish asynchronous list separators from pipeline and redirect operators.
+ *
+ * @param scan - source position used to inspect neighboring characters
+ * @param char - candidate separator
+ * @returns true for a standalone background separator
+ */
 function isBackgroundSeparator(scan: SegmentScan, char: string): boolean {
   const next = scan.input.charAt(scan.index + 1);
   const previous = scan.input.charAt(scan.index - 1);
@@ -336,6 +405,14 @@ function isBackgroundSeparator(scan: SegmentScan, char: string): boolean {
   );
 }
 
+/**
+ * Preserve operator width while splitting only the separators selected by the caller.
+ *
+ * @param scan - scanner position and shell context
+ * @param char - potential operator start
+ * @param splitPipelines - whether top-level pipes also end the current stage
+ * @returns the number of characters consumed, or zero when no separator begins here
+ */
 function segmentSeparatorWidth(
   scan: SegmentScan,
   char: string,
@@ -348,6 +425,14 @@ function segmentSeparatorWidth(
   return /^[;\n]$/u.test(char) ? 1 : 0;
 }
 
+/**
+ * Commit the current segment and carry whether its list was backgrounded.
+ *
+ * @param scan - active segment buffer and finished segment list
+ * @param char - candidate separator at the current position
+ * @param splitPipelines - whether a pipe is a boundary for this caller
+ * @returns true when a separator ended the current segment
+ */
 function consumeSegmentSeparator(
   scan: SegmentScan,
   char: string,
@@ -362,6 +447,13 @@ function consumeSegmentSeparator(
   return true;
 }
 
+/**
+ * Skip comments only at real word boundaries in shells that recognize them.
+ *
+ * @param scan - scanner state with the text accumulated on this line
+ * @param char - potential comment marker
+ * @returns true when scanning advanced to the line ending or end of input
+ */
 function consumeSegmentComment(scan: SegmentScan, char: string): boolean {
   if (
     char !== "#" ||
@@ -374,6 +466,13 @@ function consumeSegmentComment(scan: SegmentScan, char: string): boolean {
   return true;
 }
 
+/**
+ * Apply quote, comment and substitution rules before treating text as an executable boundary.
+ *
+ * @param scan - current position and accumulated segment state
+ * @param splitPipelines - whether the caller requests individual pipeline stages
+ * @returns the native construct requiring separate inspection, or null to continue scanning
+ */
 function scanSegmentCharacter(
   scan: SegmentScan,
   splitPipelines: boolean,
@@ -402,7 +501,14 @@ function scanSegmentCharacter(
   return null;
 }
 
-/** Split executable boundaries using the selected host's quotes and escapes; retained text is never executed. */
+/**
+ * Split executable boundaries using the selected host's quotes and escapes; retained text is never executed.
+ *
+ * @param input - source text whose executable boundaries must be established
+ * @param host - shell that supplies quoting and escape rules
+ * @param splitPipelines - whether to include pipes as separate stage boundaries
+ * @returns parsed segments and background state, or an unresolved native group
+ */
 export function splitPolicyCommandSegments(
   input: string,
   host = "",
@@ -437,7 +543,13 @@ export function splitPolicyCommandSegments(
   };
 }
 
-/** Include top-level pipeline stages while keeping nested and escaped pipes inside their command. */
+/**
+ * Include top-level pipeline stages while keeping nested and escaped pipes inside their command.
+ *
+ * @param input - command list that may contain top-level pipeline stages
+ * @param host - shell whose quoting and escapes apply
+ * @returns the stage split or the native syntax that prevented it
+ */
 export function splitPolicyTopLevelPipelineStages(
   input: string,
   host = "",
@@ -459,7 +571,13 @@ function literalPowerShellPipelineBlock(
   return group && group.tail.trim() === "" ? group.body : null;
 }
 
-/** Bind the only consumer to the literal block emitted by the preceding stage; arbitrary pipeline values remain unknown. */
+/**
+ * Bind the only consumer to the literal block emitted by the preceding stage; arbitrary pipeline values remain unknown.
+ *
+ * @param input - native pipeline whose consumer may receive a script block
+ * @param host - shell selected for both stages
+ * @returns literal block source when the producer and consumer are known, otherwise null
+ */
 export function policyPowerShellPipelineSource(
   input: string,
   host: string,
@@ -713,7 +831,12 @@ function isUninspectedPowerShellSegment(input: string): boolean {
   );
 }
 
-/** Recognize only balanced, literal command syntax; unknown dispatch and session-state changes stay refused. */
+/**
+ * Recognize only balanced, literal command syntax; unknown dispatch and session-state changes stay refused.
+ *
+ * @param input - raw PowerShell command inspected before general segment splitting
+ * @returns a refusal for unsupported syntax, or null when it can be inspected
+ */
 export function inspectPolicyPowerShellSyntax(input: string): string | null {
   const refusal =
     "Cannot inspect native PowerShell execution or session-state changes. Use separate literal commands without dynamic syntax.";
@@ -726,6 +849,13 @@ export function inspectPolicyPowerShellSyntax(input: string): string | null {
   return split.segments.some(isUninspectedPowerShellSegment) ? refusal : null;
 }
 
+/**
+ * Inspect script blocks passed as output to a later pipeline stage.
+ *
+ * @param stages - top-level stages in pipeline order
+ * @param host - PowerShell host for block parsing
+ * @returns literal commands represented by producer stages, or the unresolved boundary
+ */
 function collectPrintedPipelineBlocks(
   stages: readonly string[],
   host: string,
@@ -743,7 +873,13 @@ function collectPrintedPipelineBlocks(
     : { kind: "absent" };
 }
 
-/** Collect executable PowerShell blocks, including printed blocks passed to a later pipeline stage. */
+/**
+ * Collect executable PowerShell blocks, including printed blocks passed to a later pipeline stage.
+ *
+ * @param input - native shell text that may carry executable blocks
+ * @param host - shell that controls block and pipeline syntax
+ * @returns collected commands or the parse status that prevented inspecting them
+ */
 export function findPolicyNativeScriptBlockCommands(
   input: string,
   host: string,
@@ -760,6 +896,7 @@ export function findPolicyNativeScriptBlockCommands(
     : bodies;
 }
 
+/** Directory, background and CDPATH facts carried to later Git segments. */
 export interface PolicyGitDirectoryContext {
   directory: string;
   unknown: boolean;
@@ -772,6 +909,12 @@ type DirectoryAction =
   | { kind: "unknown" }
   | { kind: "cd"; target: string; inlineCdPath: boolean };
 
+/**
+ * Skip leading assignments while retaining a command-scoped directory search path.
+ *
+ * @param words - decoded words from one chained shell segment
+ * @returns the command offset and whether nonempty CDPATH precedes it
+ */
 function directoryCommandStart(words: readonly string[]): {
   index: number;
   inlineCdPath: boolean;
@@ -785,6 +928,12 @@ function directoryCommandStart(words: readonly string[]): {
   return { index, inlineCdPath };
 }
 
+/**
+ * Extract a standalone directory change before updating later Git inspection.
+ *
+ * @param segment - one shell segment after comments and outer group markers were handled
+ * @returns a literal directory change, an unresolved change, or an unrelated command
+ */
 function readDirectoryAction(segment: string): DirectoryAction {
   const words = splitPolicyShellWords(segment);
   const start = directoryCommandStart(words);
@@ -804,6 +953,12 @@ function readDirectoryAction(segment: string): DirectoryAction {
   return { kind: "cd", target, inlineCdPath };
 }
 
+/**
+ * Confirm a literal directory before allowing later Git checks to rely on it.
+ *
+ * @param directory - candidate filesystem destination of a shell directory change
+ * @returns true for an accessible directory; failures retain location uncertainty
+ */
 function literalDirectoryExists(directory: string): boolean {
   try {
     return statSync(directory).isDirectory();
@@ -813,7 +968,13 @@ function literalDirectoryExists(directory: string): boolean {
   }
 }
 
-/** Carry a literal cd into later segments; dynamic, backgrounded or unavailable destinations leave location unknown. */
+/**
+ * Carry a literal cd into later segments; dynamic, backgrounded or unavailable destinations leave location unknown.
+ *
+ * @param segment - completed shell segment whose directory effects apply to later segments
+ * @param context - previous directory and shell search-path facts
+ * @returns the retained or updated directory; uncertainty is carried separately
+ */
 export function trackPolicyGitShellDirectory(
   segment: string,
   context: PolicyGitDirectoryContext,
@@ -834,6 +995,13 @@ export function trackPolicyGitShellDirectory(
     : { ...context, unknown: true };
 }
 
+/**
+ * Recognize Git configuration variables changed by a declaration or assignment.
+ *
+ * @param word - decoded shell word after the declaration verb
+ * @param append - whether the declaration accepts append assignments
+ * @returns the case-sensitive variable name when it can select Git config, or null
+ */
 function exportedConfigName(word: string, append: boolean): string | null {
   if (/^[-+]/u.test(word)) return null;
   const match = append
@@ -843,6 +1011,12 @@ function exportedConfigName(word: string, append: boolean): string | null {
   return isGitConfigSourceVariable(name) ? name : null;
 }
 
+/**
+ * Track declarations that can persist an environment change beyond the current segment.
+ *
+ * @param words - declaration options and operands after its verb
+ * @returns true when a declared Git config variable remains visible to later commands
+ */
 function declarationChangesGitConfig(words: readonly string[]): boolean {
   const exports = words.some(
     (word) => word.startsWith("-") && word.includes("x"),
@@ -855,6 +1029,13 @@ function declarationChangesGitConfig(words: readonly string[]): boolean {
   });
 }
 
+/**
+ * Account for shell builtins whose operand names can change Git's source environment.
+ *
+ * @param verb - decoded builtin name
+ * @param words - operands and options after the builtin name
+ * @returns true when a recognized operand can persist a configuration-source change
+ */
 function builtinChangesGitConfig(
   verb: string,
   words: readonly string[],
@@ -882,6 +1063,12 @@ function builtinChangesGitConfig(
   }
 }
 
+/**
+ * Distinguish prefix assignments from the command that owns their scope.
+ *
+ * @param words - decoded word list for the completed segment
+ * @returns the command offset and whether a Git config assignment appeared before it
+ */
 function configCommandStart(words: readonly string[]): {
   index: number;
   sourceAssignment: boolean;
@@ -897,7 +1084,13 @@ function configCommandStart(words: readonly string[]): {
   return { index, sourceAssignment };
 }
 
-/** Remember persistent Git configuration-source assignments while leaving command-scoped assignments local. */
+/**
+ * Remember persistent Git configuration-source assignments while leaving command-scoped assignments local.
+ *
+ * @param segment - completed segment that may change a Git config source
+ * @param unresolved - whether an earlier segment already made the config source uncertain
+ * @returns whether later Git inspection must retain the config-source uncertainty
+ */
 export function trackPolicyGitConfigEnvironment(
   segment: string,
   unresolved = false,

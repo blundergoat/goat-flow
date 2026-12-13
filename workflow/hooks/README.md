@@ -40,20 +40,20 @@ If a queued edit has no usable path or its record is damaged, Gruff reports the 
 
 Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
 
-The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher and policy configuration reader made those captures historical. The Stop scanner also changed. The affected registry entries report `provider-capture-earlier-build`, shown as "verified on an earlier build", as do the Claude Code, Copilot CLI and Antigravity policy hooks. Both hosts hold a delivered capture for each, so the report names each host, version and date and raises no warning. In the table, `stale` describes the capture, not the reported state. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
+The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher, policy configuration reader and Stop scanner made those captures historical. The December Codex and Antigravity captures also cover earlier runtime bytes. The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) when both recorded hosts have a delivered capture. It lists each host, version and date. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
 
 | Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
 |---|---|---|---|---|---|
 | Claude Code | Windows | 2.1.330, interactive/manual | C1 stale | C2 stale | C3 stale |
-| Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing verified | C5 stale | C6 verified |
+| Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing stale | C5 stale | C6 stale |
 | Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 stale | No delivery claim |
 | Antigravity | Windows | 1.4.8, interactive/Request Review | C9 stale | No delivery claim | No delivery claim |
 | Claude Code | WSL | 2.1.330, interactive/manual | C10 stale | C11 stale | C12 stale |
-| Codex CLI | WSL | 0.177.1, exec/JSON | C13 verified, C26 timing verified | C14 stale | C15 verified |
+| Codex CLI | WSL | 0.177.1, exec/JSON | C13 policies and C26 timing stale | C14 stale | C15 stale |
 | Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
 | Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
 
-On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. The native transcripts recorded these events.
+On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. The native transcripts recorded these events. The captures are historical after changes to the shared launcher and event runtimes.
 
 | Windows | WSL | Result |
 |---|---|---|

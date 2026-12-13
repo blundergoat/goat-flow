@@ -21,6 +21,10 @@ function isHookPathOutsideProject(relativeHookPath) {
 /**
  * Reject an escaped script while accepting a symlinked spelling of the selected root.
  * Filesystem lookup failures recover through lexical containment; the caller still reports missing files.
+ *
+ * @param projectRoot - selected checkout whose physical root is allowed
+ * @param hookScriptPath - candidate hook entry point after path resolution
+ * @returns a refusal reason when the path escapes the checkout, or null when it is contained
  */
 export function hookScriptContainmentFailure(projectRoot, hookScriptPath) {
     let containmentProjectRoot;
@@ -44,6 +48,10 @@ export function hookScriptContainmentFailure(projectRoot, hookScriptPath) {
 /**
  * Refuse linked or non-file scripts before the caller starts an evaluator.
  * Reports the existing repair reason on filesystem races instead of throwing.
+ *
+ * @param projectRoot - selected checkout used to check each path component
+ * @param hookScriptPath - candidate native evaluator
+ * @returns a path shape or filesystem refusal, or null when the script can be inspected
  */
 export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
     let stats;
@@ -81,6 +89,13 @@ export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
  * Run the verified hook after the caller has checked its paths and saved policy choices.
  * Use capture for replies the launcher must validate before delivery, or relay legacy feedback directly.
  *
+ * Spawns Node for the verified hook and closes it through the shared process supervisor.
+ *
+ * @param hookScriptPath - native script validated by the caller
+ * @param projectRoot - selected checkout and child working directory
+ * @param hookEnvironment - validated provider mode and identity for the child
+ * @param launchTimeout - maximum runtime in milliseconds
+ * @param hostPlatform - host used for process supervision
  * @param options - Capture choice and accepted Stop input. A null or omitted buffer leaves the input stream inherited.
  * @returns The finished hook result. Startup errors are reported in it, and synchronous spawn errors reach the caller.
  */
@@ -142,6 +157,10 @@ function describeInvalidHookLaunchTimeout(timeoutCeiling, hookEnvironment) {
 /**
  * Validate startup mode and deadline before the native evaluator receives provider identity.
  * Reports invalid settings or an unavailable adapter without starting a hook.
+ *
+ * @param hookResponseMode - selected legacy response mode or managed launch contract
+ * @param initialHookEnvironment - launcher's original environment, including timeout settings
+ * @returns the validated launch settings or their startup failure reason
  */
 export async function prepareHookLaunchRuntime(hookResponseMode, initialHookEnvironment) {
     const legacyDeadline = LEGACY_HOOK_DEADLINES_MS.get(hookResponseMode);
@@ -264,6 +283,11 @@ function reportNativeHookUnavailable(mode, reason, hookIdentifier) {
 /**
  * Honor a saved policy choice after script-path validation and before evaluator launch.
  * Returns null to continue, or writes the existing allow/repair response and returns its host status.
+ *
+ * @param projectRoot - physical project scope used to read saved choices
+ * @param hookIdentifier - registered hook identifier associated with the selected script
+ * @param mode - provider channel used if startup must be refused
+ * @returns the exit status of a disabled or unavailable policy, or null to proceed
  */
 export async function policyChoiceBeforeNativeLaunch(projectRoot, hookIdentifier, mode) {
     if (hookIdentifier !== "deny-dangerous" &&
@@ -296,6 +320,11 @@ async function loadSharedHookLaunchRuntime() {
 /**
  * Preserve shared Stop validation and original accepted bytes; unverified modes retain stdin.
  * Input/read failures recover as invalid context; throws if the installed shared runtime cannot load.
+ *
+ * @param mode - launch response mode used to identify managed Stop
+ * @param projectRoot - selected checkout whose Stop context will be verified
+ * @param input - optional stream supplying the original provider payload
+ * @returns managed Stop validation when available, or null when it does not apply
  */
 export async function readNativeManagedStopContext(mode, projectRoot, input = process.stdin) {
     const runtime = await loadSharedHookLaunchRuntime();
@@ -343,6 +372,13 @@ function writeDeliveredHookOutput(delivery, context = null) {
 /**
  * Report one launcher failure through existing provider recovery or the legacy fallback.
  * Returns the host status; shared-runtime loading errors propagate to the caller.
+ *
+ * @param mode - response mode selected before launch
+ * @param adapter - resolved provider adapter when one was available
+ * @param contract - validated managed launch contract when present
+ * @param hookIdentifier - registered hook that could not run
+ * @param failure - startup failure and any Stop context needed for delivery
+ * @returns the exit status after the failure is delivered through the selected channel
  */
 export async function reportNativeLauncherUnavailable(mode, adapter, contract, hookIdentifier, failure) {
     const stopContext = failure.stopContext ?? null;
@@ -420,6 +456,15 @@ function renderTimingContext(execution, mode) {
  * Deliver one native execution through its existing provider or legacy response contract.
  * Keep the prepared adapter/contract paired; legacy feedback is already relayed during execution.
  * Writes captured provider/policy output and returns host status; shared-runtime errors propagate.
+ *
+ * @param mode - provider or legacy response channel
+ * @param adapter - prepared provider adapter for this contract
+ * @param contract - managed launch contract used for delivery
+ * @param execution - bounded child status, output, and failure evidence
+ * @param launchTimeout - milliseconds allowed for this child, shown in timeout feedback
+ * @param hookIdentifier - registration whose output is being delivered
+ * @param stopContext - validated Stop identity if launcher recovery is available
+ * @returns the host-facing status after the result or failure has been delivered
  */
 export async function renderNativeHookExecutionResult(mode, adapter, contract, execution, launchTimeout, hookIdentifier, stopContext = null) {
     if (["timing-codex", "timing-claude", "timing-antigravity"].includes(mode))

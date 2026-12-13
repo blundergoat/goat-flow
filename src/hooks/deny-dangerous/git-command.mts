@@ -47,12 +47,23 @@ import {
   recordGitAliasExpansion,
 } from "./patterns-writes.mjs";
 
-/** Keep the shared normalizer's refusal explicit for the eventual policy response owner. */
+/**
+ * Keep the shared normalizer's refusal explicit for the eventual policy response owner.
+ *
+ * @param command - shell segment whose Git invocation is being classified
+ * @returns the normalized command or null when the caller must retain the refusal
+ */
 export function normalizeGitPushCandidate(command: string): string | null {
   return normalizePolicyCommandCandidate(command);
 }
 
-/** Expose xargs' child and report env directory operands; unknown option arity remains a refusal. */
+/**
+ * Expose xargs' child and report env directory operands; unknown option arity remains a refusal.
+ *
+ * @param command - raw shell stage before peeling wrappers
+ * @param visitDirectory - optional callback that records each wrapped change of directory
+ * @returns the normalized child command or null when wrapper parsing is unresolved
+ */
 export function normalizeGitPolicyCandidate(
   command: string,
   visitDirectory?: (directory: string) => void,
@@ -92,7 +103,14 @@ function gitSubcommandMayComeFromStdin(command: string): boolean {
   );
 }
 
-/** Recover the invoked alias's command and argv after appending the visible arguments. */
+/**
+ * Recover the invoked alias's command and argv after appending the visible arguments.
+ *
+ * @param rest - normalized subcommand text after Git global options
+ * @param commandWords - decoded direct invocation words retaining argument boundaries
+ * @param aliases - alias state recovered from inline or persistent configuration
+ * @returns the matching expansion with visible arguments appended, or null for no resolved alias
+ */
 export function resolveGitInvokedAliasCommand(
   rest: string,
   commandWords: readonly string[],
@@ -124,6 +142,7 @@ export interface GitCommandOptions {
   environment?: NodeJS.ProcessEnv;
 }
 
+/** A Git stage's arguments, aliases and directory evidence shared by its policy checks. */
 export interface GitCommandContext {
   rest: string;
   commandWords: string[];
@@ -135,6 +154,7 @@ export interface GitCommandContext {
   paths: GitPathspecContext;
 }
 
+/** Classifies a stage as non-Git, unresolved, or Git with the facts needed for policy decisions. */
 export type GitCommandInspection =
   | { kind: "other" }
   | { kind: "unresolved"; reason: string }
@@ -196,34 +216,45 @@ function attachedGlobalOption(
 }
 
 /** Preserve Bash's literal directory accumulation and inspect command-bearing config in option order. */
-function selectGitDirectory(paths: GitPathspecContext, value: string): void {
-  const dynamic = /[$`]/u.test(value);
-  if (isAbsolute(value) && !dynamic) {
-    paths.selectedDirectory = value;
+function selectGitDirectory(
+  paths: GitPathspecContext,
+  directoryOperand: string,
+): void {
+  const dynamic = /[$`]/u.test(directoryOperand);
+  if (isAbsolute(directoryOperand) && !dynamic) {
+    paths.selectedDirectory = directoryOperand;
     paths.selectedDirectoryUnknown = false;
   } else {
-    paths.selectedDirectory += "/" + value;
+    paths.selectedDirectory += "/" + directoryOperand;
     if (dynamic) paths.selectedDirectoryUnknown = true;
   }
 }
 
+/**
+ * Record directory, configuration and hosted-command facts while parsing Git global options.
+ *
+ * @param context - Git inspection state mutated by the option
+ * @param option - recognized global option spelling
+ * @param optionOperand - decoded value consumed for this option
+ * @returns nothing after retaining the option's relevant context
+ */
 function recordGlobalValue(
   context: GitCommandContext,
   option: string,
-  value: string,
+  optionOperand: string,
 ): void {
-  if (option === "-C") selectGitDirectory(context.paths, value);
+  if (option === "-C") selectGitDirectory(context.paths, optionOperand);
   if (option === "-c") {
-    recordGitAliasConfig(value, context.aliases, context.paths);
-    const equals = value.indexOf("=");
+    recordGitAliasConfig(optionOperand, context.aliases, context.paths);
+    const equals = optionOperand.indexOf("=");
     if (equals < 0) return;
     const payload = gitConfigCommandPayload(
-      value.slice(0, equals),
-      value.slice(equals + 1),
+      optionOperand.slice(0, equals),
+      optionOperand.slice(equals + 1),
     );
     if (payload !== null) context.inlineCommands.push(payload);
   } else if (option === "--config-env") {
-    const key = value.split("=", 1)[0] ?? "";
+    const key = optionOperand.split("=", 1)[0] ?? "";
     if (gitConfigKeyMayHostCommand(key)) context.unresolvedConfigEnvKey = key;
   }
 }
@@ -246,9 +277,9 @@ function consumeGlobalOption(
 ): number | null {
   const option = words[index] ?? "";
   if (globalValueOptions.has(option)) {
-    const value = words[index + 1] ?? "";
-    retainAliasLookupOption(lookupOptions, option, [option, value]);
-    recordGlobalValue(context, option, value);
+    const optionOperand = words[index + 1] ?? "";
+    retainAliasLookupOption(lookupOptions, option, [option, optionOperand]);
+    recordGlobalValue(context, option, optionOperand);
     return index + 2;
   }
   const attached = attachedGlobalOption(option);
@@ -285,6 +316,12 @@ function consumeGlobalOptions(
   return lookupOptions;
 }
 
+/**
+ * Limit alias lookups to literal Git subcommands outside the built-in list.
+ *
+ * @param rest - normalized Git text after removing global options
+ * @returns the literal possible alias name, or null when it must not be looked up
+ */
 function invokedAliasName(rest: string): string | null {
   const name = rest.split(/[ \t\r\n\v\f]/u, 1)[0] ?? "";
   return /^[A-Za-z0-9][A-Za-z0-9_-]*$/u.test(name) && !isGitBuiltinWord(name)
@@ -292,6 +329,7 @@ function invokedAliasName(rest: string): string | null {
     : null;
 }
 
+/** Quoted and escaped word state used to recognize a dynamically selected Git executable. */
 interface GitExpansionQuote {
   quote: string;
   ansiQuote: boolean;
@@ -355,7 +393,13 @@ function projectAssignedGitExpansions(
   return projected;
 }
 
-/** Track literal assignment/declaration segments after wrappers; refuse an expanded executable known to name Git. */
+/**
+ * Track literal assignment/declaration segments after wrappers; refuse an expanded executable known to name Git.
+ *
+ * @param segment - current shell segment whose command may expand a variable
+ * @param assigned - names previously bound to literal Git executable spellings
+ * @returns true when the command position depends on tracked Git executable expansion
+ */
 export function usesAssignedGitExecutable(
   segment: string,
   assigned: Set<string>,
@@ -382,6 +426,13 @@ export function usesAssignedGitExecutable(
   return false;
 }
 
+/**
+ * Update known executable bindings only for a standalone assignment or declaration.
+ *
+ * @param words - decoded assignment words after their wrapper or declaration
+ * @param assigned - known Git executable bindings to update
+ * @returns nothing; reassigning a tracked name drops its previous binding
+ */
 function recordAssignedGitExecutables(
   words: readonly string[],
   assigned: Set<string>,
@@ -390,9 +441,11 @@ function recordAssignedGitExecutables(
   for (const word of words) {
     const equals = word.indexOf("=");
     const name = word.slice(0, equals);
-    const value = normalizePolicyGitExecutableWord(word.slice(equals + 1));
+    const executableBinding = normalizePolicyGitExecutableWord(
+      word.slice(equals + 1),
+    );
     assigned.delete(name);
-    if (/^(?:[^$`]*\/)?git(?:-[A-Za-z0-9_-]+)?$/u.test(value))
+    if (/^(?:[^$`]*\/)?git(?:-[A-Za-z0-9_-]+)?$/u.test(executableBinding))
       assigned.add(name);
   }
 }
@@ -400,8 +453,12 @@ function recordAssignedGitExecutables(
 /**
  * Read the named Git alias so the policy can check its expansion before the agent runs it.
  *
+ * Spawns a bounded Git config lookup with prompts disabled.
+ *
  * @param lookupOptions - Git options that affect which configuration is read. An empty list uses the selected directory's configuration.
  * @returns The alias expansion, or null if missing or unreadable. A non-null reason explains a lookup failure to the agent.
+ * @param name - non-builtin Git subcommand selected for alias lookup
+ * @param options - directory, environment and remaining policy deadline
  */
 async function readGitAlias(
   name: string,
@@ -472,7 +529,14 @@ async function readGitAlias(
   };
 }
 
-/** Missing aliases remain unclassified; uncertain config-env lookups retain the history-write guard. */
+/**
+ * Missing aliases remain unclassified; uncertain config-env lookups retain the history-write guard.
+ *
+ * @param context - prepared Git invocation and alias state to update
+ * @param lookupOptions - global options that select Git's configuration source
+ * @param options - directory, environment, and shared deadline for lookup
+ * @returns the reason alias inspection could not finish, or null when no refusal reason is needed
+ */
 export async function recordGitPersistentAlias(
   context: GitCommandContext,
   lookupOptions: readonly string[],
@@ -505,6 +569,12 @@ export async function recordGitPersistentAlias(
   return null;
 }
 
+/**
+ * Start one Git stage with independent alias state and the caller's directory evidence.
+ *
+ * @param options - caller context retained before any Git globals are parsed
+ * @returns inspection state ready to receive command words and resolved options
+ */
 function createGitCommandContext(
   options: GitCommandOptions,
 ): GitCommandContext {
@@ -526,6 +596,14 @@ function createGitCommandContext(
   };
 }
 
+/**
+ * Check the unexpanded subcommand after skipping the global options already classified.
+ *
+ * @param normalized - command text that still preserves shell expansions
+ * @param context - parsed Git globals used to find the subcommand
+ * @param base - normalized executable basename
+ * @returns true when a Git subcommand still depends on shell expansion
+ */
 function hasDynamicGitSubcommand(
   normalized: string,
   context: GitCommandContext,
@@ -538,7 +616,13 @@ function hasDynamicGitSubcommand(
   return hasPolicyShellWordExpansion(rawSubcommand);
 }
 
-/** Recover repository selection and alias state for all Git rules from one normalized stage. */
+/**
+ * Recover repository selection and alias state for all Git rules from one normalized stage.
+ *
+ * @param command - one raw shell stage to normalize and inspect
+ * @param options - directory evidence and existing deadline supplied by the evaluator
+ * @returns the Git context or a result identifying an unrelated or unresolved command
+ */
 export async function inspectGitCommand(
   command: string,
   options: GitCommandOptions,
@@ -584,7 +668,12 @@ export async function inspectGitCommand(
     : { kind: "unresolved", reason };
 }
 
-/** Detect publication from direct argv, the invoked alias, or a guarded inline alias definition. */
+/**
+ * Detect publication from direct argv, the invoked alias, or a guarded inline alias definition.
+ *
+ * @param context - prepared Git stage with direct arguments and alias state
+ * @returns true when some inspected command or alias can publish
+ */
 export function isGitPush(context: GitCommandContext): boolean {
   if (
     isGitPublicationTarget(context.rest, {
@@ -609,7 +698,12 @@ export function isGitPush(context: GitCommandContext): boolean {
   );
 }
 
-/** LFS locks mutate shared server state; unrelated inline aliases do not trigger this rule. */
+/**
+ * LFS locks mutate shared server state; unrelated inline aliases do not trigger this rule.
+ *
+ * @param context - prepared Git stage with original and alias arguments
+ * @returns true when an invoked Git LFS operation changes shared lock state
+ */
 export function isGitLfsLockMutation(context: GitCommandContext): boolean {
   if (
     isGitLfsWriteTarget(context.rest, "locks", {
@@ -633,7 +727,12 @@ export function isGitLfsLockMutation(context: GitCommandContext): boolean {
   );
 }
 
-/** Reset the path uncertainty marker for this decision, retaining original direct and alias argv. */
+/**
+ * Reset the path uncertainty marker for this decision, retaining original direct and alias argv.
+ *
+ * @param context - prepared Git stage whose directory uncertainty may be updated
+ * @returns true when the direct command or an alias performs a destructive operation
+ */
 export function isGitDestructive(context: GitCommandContext): boolean {
   context.paths.unknownDirectory = false;
   if (isGitDestructiveTarget(context.rest, context.commandWords, context.paths))
@@ -650,7 +749,12 @@ export function isGitDestructive(context: GitCommandContext): boolean {
   );
 }
 
-/** Detect history writes after appending visible arguments to the invoked alias. */
+/**
+ * Detect history writes after appending visible arguments to the invoked alias.
+ *
+ * @param context - prepared Git stage with direct and resolved alias arguments
+ * @returns true when the invocation creates or modifies repository history
+ */
 export function isGitCommit(context: GitCommandContext): boolean {
   if (
     isGitCommitTarget(context.rest, {
@@ -675,7 +779,12 @@ export function isGitCommit(context: GitCommandContext): boolean {
   );
 }
 
-/** Name the actual history operation when direct argv or a resolved alias proves it. */
+/**
+ * Name the actual history operation when direct argv or a resolved alias proves it.
+ *
+ * @param context - prepared Git command with direct arguments and alias expansion
+ * @returns the refusal naming the operation those facts establish
+ */
 export function gitHistoryBlockReason(context: GitCommandContext): string {
   let verb = context.commandWords[0] ?? "";
   if (
@@ -700,6 +809,12 @@ export function gitHistoryBlockReason(context: GitCommandContext): string {
   return `git ${verb} is not allowed: it writes Git history. Ask the user to run it manually.`;
 }
 
+/**
+ * Explain whether publication was found directly or through an alias.
+ *
+ * @param context - prepared Git stage already classified for publication
+ * @returns reader-facing refusal for the actual publication route
+ */
 function gitPublicationBlockReason(context: GitCommandContext): string {
   if (
     !isGitPublicationTarget(context.rest, {
@@ -714,6 +829,12 @@ function gitPublicationBlockReason(context: GitCommandContext): string {
   return "Git publication is not allowed. Ask the user to push manually.";
 }
 
+/**
+ * Distinguish unverified worktree scope from a known destructive operation.
+ *
+ * @param context - prepared Git stage already classified as destructive
+ * @returns reader-facing refusal naming the uncertainty or destructive action
+ */
 function gitDestructiveBlockReason(context: GitCommandContext): string {
   if (context.paths.unknownDirectory)
     return "Cannot inspect Git pathspec after a dynamic directory change. Use a literal directory or ask the user to run this command manually.";
@@ -741,7 +862,15 @@ function gitWriteBlockReason(context: GitCommandContext): string | null {
   return isGitDestructive(context) ? gitDestructiveBlockReason(context) : null;
 }
 
-/** Inspect every executable pipeline stage, splitting with the inline shell host's grammar; the evaluator renders the denial. */
+/**
+ * Inspect every executable pipeline stage, splitting with the inline shell host's grammar; the evaluator renders the denial.
+ *
+ * @param command - original command whose executable pipeline stages are checked
+ * @param options - directory and deadline shared across Git lookups
+ * @param readOnlyContext - prepared shell facts for the read-only fast path
+ * @param host - shell whose pipeline boundaries apply
+ * @returns the first Git refusal, or null when the policy admits the stages
+ */
 export async function checkGitSegment(
   command: string,
   options: GitCommandOptions,
@@ -803,6 +932,7 @@ export type GitHostedEvaluator = (
   directory: GitHostedDirectory,
 ) => Promise<PolicyDenial | null>;
 
+/** The argument boundary and transport mode used to find commands Git can launch. */
 interface HostedVerbScan {
   start: number;
   scanExternal: boolean;
@@ -910,6 +1040,11 @@ function collectConfigCommand(
   return noHostedVerbScan;
 }
 
+/**
+ * Start operand scanning at the first argument for verbs that may use an external transport.
+ *
+ * @returns the starting index and external-transport scan setting
+ */
 const transportVerbScan = (): HostedVerbScan => ({
   start: 0,
   scanExternal: true,

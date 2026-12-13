@@ -168,7 +168,7 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 ## Lesson: Check live-capture hash pins before planning a hook runtime change
 
 **Status:** active | **Created:** 2026-11-03 | **Evidence:** OBSERVED
-**Incident count:** 5 | **Latest occurrence:** 2026-12-13
+**Incident count:** 6 | **Latest occurrence:** 2026-12-13
 **Decision changed:** Before planning any edit to a shipped hook runtime file, decide which live captures it invalidates and when they will be redone.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
@@ -184,6 +184,8 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `Command is too l
 **Recurrence 2026-11-30:** Reapplying the Gruff fixes made six Windows and WSL captures stale again. The maintainer approved retaining the fixes and recording the captures as historical. The original receipts preserved the observed Gruff and Stop delivery, and the registry reported the current evidence gap. Preflight passed all 76 checks after the capture metadata, test and docs agreed. Evidence: `src/cli/hook-provider-captures.ts` (search: `caseId: "C2"`) and `test/integration/hook-provider-captures.test.ts` (search: `retains historical delivery receipts for stale provider captures`).
 
 **Recurrence 2026-12-13:** I checked the Gruff registry but missed the current Codex receipts. The ignored-file fix changed three pinned modules. The Gruff tests passed, then the capture test flagged C5 and C14. After I marked those receipts historical, PR #74 failed because the slow test still expected current delivery for every Codex hook. Check the host records in `src/cli/hook-provider-captures.ts` (search: `caseId: "C14"`) before asking to regenerate hooks. When a gate changes, run both `test/integration/hook-provider-captures.test.ts` (search: `reports the December Codex Gruff deliveries`) and `test/integration/hook-effective-state.test.ts` (search: `keeps Codex provider support gates stable as time advances`).
+
+**Recurrence 2026-12-13 (Gruff 0.7 cleanup):** I asked to regenerate hooks before checking the capture pins. Preflight flagged ten Codex and Antigravity receipts, which the maintainer approved keeping as historical. Check `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) before requesting approval. The slow audit fixture must expect a null repair command on an earlier-build row. See `src/cli/server/hook-registrar.ts` (search: `repairCommand: string | null`).
 
 **Related source contract:** `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`) compares the hashes each row pins for its own hook's files with the current `workflow/hooks` bytes, after setting each file's version stamp to the release the row recorded. When the original incident happened the guard compared every recorded hash, which is why all 18 rows were invalidated.
 

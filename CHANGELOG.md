@@ -32,7 +32,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
 - `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
 - The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
-- In Codex projects, both shell policy hooks, Stop and milestone reminders can reach `effective` after local verification. Gruff shows `verified on an earlier build` because the Windows and WSL checks predate the Git ignore fix. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- In Codex and Antigravity projects, the Hooks page shows `verified on an earlier build` for both shell policy hooks, Gruff, Stop and milestone reminders. `hooks verify` checks the installed handlers. Confirming delivery on this build requires fresh Windows and WSL captures. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
 - Harness assessments in consumer projects use the matching npm release for `audit` and `stats` without requiring a goat-flow source checkout.
 - Skill quality reports now credit verification checklists and direct requests for supporting evidence in playbooks.
 - `install` keeps a guard switched off under a retired name such as `guard-destructive-shell`. It used to stop with `Policy configuration is invalid or unavailable`. With no saved `deny-git-mutations` choice, the Git guard is saved off too.

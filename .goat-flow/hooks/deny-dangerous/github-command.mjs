@@ -75,7 +75,13 @@ export function isBlockedGitHubConnectorTool(tool) {
     return !codexGitHubReads.has(operation);
 }
 const valueOptions = new Set("--repo --hostname --cwd --config-dir --jq --template --cache --codespace --branch -R -H -q -c -b".split(" "));
-/** Find a command level without mistaking a preceding option's value for its name. */
+/**
+ * Find a command level without mistaking a preceding option's value for its name.
+ *
+ * @param words - decoded GitHub CLI arguments at the current command level
+ * @param start - first argument that could precede the next subcommand
+ * @returns the first command word after its preceding options
+ */
 export function ghSkipOptionsIndex(words, start) {
     let index = start;
     while (index < words.length) {
@@ -106,7 +112,14 @@ function restOption(word, next) {
         consumed: 0,
     };
 }
-/** Classify GraphQL before REST methods, because GET and body fields cannot prove a query safe. */
+/**
+ * Classify GraphQL before REST methods, because GET and body fields cannot prove a query safe.
+ *
+ * @param words - decoded API invocation arguments
+ * @param start - first argument after the api subcommand
+ * @param rawStage - original stage used by the GraphQL classifier
+ * @returns true when the request changes remote state or cannot be classified as read-only
+ */
 export function isGhApiWrite(words, start, rawStage) {
     const classification = graphql.classify(rawStage, words.slice(start));
     if (classification !== 3)
@@ -139,14 +152,29 @@ const booleanValues = new Map([
 ]);
 const publishValues = new Set("--tag --repo --hostname --cwd --config-dir -R -H".split(" "));
 const publishAttached = /^(?:--(?:tag|repo|hostname|cwd|config-dir)=|-[RH].+|--no-pager$)/su;
+/**
+ * Decode only the Boolean options that determine whether a skill publish can change state.
+ *
+ * @param word - decoded argument at any GitHub CLI command level
+ * @returns the recognized flag and effective Boolean, or null for another argument
+ */
 function publishBoolean(word) {
     const match = /^(--dry-run|--fix)(?:=(.*))?$/su.exec(word);
     if (!match)
         return null;
-    const value = booleanValues.get(match[2] ?? "");
-    return value === undefined ? null : { name: match[1] ?? "", value };
+    const booleanSetting = booleanValues.get(match[2] ?? "");
+    return booleanSetting === undefined
+        ? null
+        : { name: match[1] ?? "", value: booleanSetting };
 }
-/** Require the last dry-run value and no enabled fix flag across all command levels. */
+/**
+ * Require the last dry-run value and no enabled fix flag across all command levels.
+ *
+ * @param words - decoded invocation words
+ * @param topicIndex - index of the skill topic
+ * @param commandIndex - index of the publish subcommand
+ * @returns true when the final flags establish a read-only dry run
+ */
 export function ghSkillPublishIsDryRun(words, topicIndex, commandIndex) {
     const flags = new Map([
         ["--dry-run", false],
@@ -170,7 +198,13 @@ export function ghSkillPublishIsDryRun(words, topicIndex, commandIndex) {
 }
 const sshValues = new Set("-c --codespace -R --repo --repo-owner -p --profile --server-port".split(" "));
 const sshAttached = /^(?:-[cRp].+|--(?:codespace|repo|repo-owner|profile|server-port)=)/su;
-/** Only configuration output is a read; an interactive or command-bearing SSH session may write. */
+/**
+ * Only configuration output is a read; an interactive or command-bearing SSH session may write.
+ *
+ * @param words - decoded Codespaces SSH arguments
+ * @param start - first SSH argument after the subcommand
+ * @returns true when the operation only prints configuration
+ */
 export function ghCodespaceSshIsConfigOnly(words, start) {
     let seenConfig = false;
     for (let index = start; index < words.length; index++) {
@@ -198,6 +232,12 @@ const topicAliases = new Map([
     ["at", "attestation"],
     ["rs", "ruleset"],
 ]);
+/**
+ * Identify topics handled by the GitHub CLI itself during command classification.
+ *
+ * @param topic - normalized topic token from the command
+ * @returns true for a known built-in topic
+ */
 export function isGhBuiltinTopic(topic) {
     return builtinTopics.has(topic);
 }
@@ -231,10 +271,31 @@ const nestedWrites = new Set([
     "repo:autolink:delete",
     "codespace:ports:visibility",
 ]);
+/**
+ * Keep help and detached checkout distinct from a forced update.
+ *
+ * @param words - decoded GitHub CLI checkout arguments
+ * @returns true when the accepted flags select a forced checkout that can overwrite worktree changes
+ */
 function ghCheckoutWrites(words) {
+    /**
+     * Resolve Boolean flags without treating a checked-out branch or repository operand as an option.
+     *
+     * @param long - long flag name being tested
+     * @param short - short flag spelling, or empty when it has none
+     * @returns the flag's effective setting after checkout option parsing
+     */
     const enabled = (long, short) => cobraBooleanFlagEnabled(words, long, short, "--branch --repo --hostname --cwd --config-dir", "bRH");
     return (!enabled("help", "h") && !enabled("detach", "") && enabled("force", "f"));
 }
+/**
+ * Distinguish help and noninteractive configuration output from other Codespace actions.
+ *
+ * @param key - topic and subcommand already identified by the classifier
+ * @param words - decoded invocation words
+ * @param commandIndex - offset of the selected subcommand
+ * @returns true when the operation can make changes
+ */
 function ghCodespaceWrites(key, words, commandIndex) {
     if (words.length === commandIndex + 2 && words[commandIndex + 1] === "--help")
         return false;
@@ -261,6 +322,14 @@ function ghSpecialWrite(topic, subcommand, words, topicIndex, commandIndex) {
             return null;
     }
 }
+/**
+ * Classify recognized operations after argument parsing establishes their command levels.
+ *
+ * @param topic - normalized top-level GitHub topic
+ * @param subcommand - normalized action at the next level
+ * @param nested - normalized nested operation if supplied
+ * @returns true for an entry in the reviewed write lists
+ */
 function ghNamedWrite(topic, subcommand, nested) {
     return (writes.get(topic)?.has(subcommand) === true ||
         nestedWrites.has(`${topic}:${subcommand}:${nested}`));
@@ -289,7 +358,12 @@ function classifyGhWords(words, rawStage) {
         uninspectable: topic === "extension" && subcommand === "exec",
     };
 }
-/** Retain the refusal reason separately from the Boolean write decision. */
+/**
+ * Retain the refusal reason separately from the Boolean write decision.
+ *
+ * @param command - one raw shell stage before GitHub executable normalization
+ * @returns the write classification and whether the underlying operation could be inspected
+ */
 export function inspectGhWriteOperation(command) {
     const normalized = normalizeGitPolicyCandidate(command);
     if (normalized === null)
@@ -303,10 +377,23 @@ export function inspectGhWriteOperation(command) {
         return { write: true, uninspectable: false };
     return classifyGhWords(splitPolicyShellWords(stripped), stripped);
 }
+/**
+ * Expose the GitHub write decision to callers that do not display refusal details.
+ *
+ * @param command - shell stage submitted to the GitHub command classifier
+ * @returns true when the classifier treats the stage as a write or cannot safely inspect it
+ */
 export function isGhWriteOperation(command) {
     return inspectGhWriteOperation(command).write;
 }
-/** Inspect every GitHub pipeline stage under the repository-write switch, splitting with the inline shell host's grammar. */
+/**
+ * Inspect every GitHub pipeline stage under the repository-write switch, splitting with the inline shell host's grammar.
+ *
+ * @param command - original shell command including its pipeline stages
+ * @param context - prepared shell context for the read-only fast path
+ * @param host - native shell whose pipeline boundaries govern splitting
+ * @returns the first GitHub write refusal, or null if the stages are allowed
+ */
 export function checkRepositorySegment(command, context, host = "") {
     if (isUnredirectedUnpipedPolicyReadOnly(command, context))
         return null;

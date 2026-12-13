@@ -53,6 +53,7 @@ import { KNOWN_AGENT_IDS, type AgentId } from "./types.js";
 import {
   emptyManagedSetupPreviewSummary,
   labelPeerManagedRow,
+  managedSetupStatePresentation,
   peerSkillOwners,
   settleManagedSetupPreview,
   type ManagedSetupPreviewSummary,
@@ -481,84 +482,6 @@ interface ManagedTemplateDefinition {
   sourcePath: string;
 }
 
-/** User-facing action and explanation paired with one deterministic drift state. */
-interface ManagedSetupStatePresentation {
-  action: ManagedSetupAction;
-  reason: string;
-}
-
-const STATE_PRESENTATION: Record<
-  ManagedSetupFileState,
-  ManagedSetupStatePresentation
-> = {
-  unchanged: {
-    action: "none",
-    reason: "The installed file already matches this goat-flow package.",
-  },
-  "local-preserved": {
-    action: "none",
-    reason:
-      "The target changed after the last install, but this goat-flow package did not change the file. Install keeps your local content; an explicit full-file replacement would discard it.",
-  },
-  "template-changed": {
-    action: "replace",
-    reason:
-      "Only the goat-flow template changed, so the managed refresh is safe.",
-  },
-  "both-changed": {
-    action: "protect",
-    reason:
-      "The target and goat-flow template both changed since the last install. Automatic replacement is blocked because it would discard current target content.",
-  },
-  added: {
-    action: "create",
-    reason: "The current goat-flow package adds this managed file.",
-  },
-  adopted: {
-    action: "replace",
-    reason:
-      "No previous install baseline exists, so goat-flow refreshes this system-owned file and records a baseline for future drift protection.",
-  },
-  removed: {
-    action: "preserve",
-    reason:
-      "The previous install managed this path, but the current package no longer does.",
-  },
-  "peer-managed": {
-    action: "none",
-    reason:
-      "Another agent's install manages this path; this install leaves it unchanged.",
-  },
-  missing: {
-    action: "protect",
-    reason:
-      "The managed file was removed from the target after the last install.",
-  },
-  unmanaged: {
-    action: "protect",
-    reason:
-      "The target path cannot be verified safely, so goat-flow will not write it.",
-  },
-  "user-seeded": {
-    action: "create",
-    reason: "This user-owned file is absent, so install may seed it once.",
-  },
-  "user-preserved": {
-    action: "preserve",
-    reason:
-      "This user-owned file already exists, so install keeps your content.",
-  },
-  "user-migrated": {
-    action: "migrate",
-    reason:
-      "Install edits declared parts of this user-owned file in place and leaves the rest byte-stable.",
-  },
-  regenerated: {
-    action: "regenerate",
-    reason: "Install rewrites this generated file from current project state.",
-  },
-};
-
 /**
  * Classify one path from old, current, and new hashes.
  * Use this when the UI must explain whether an install is safe or needs user intent.
@@ -712,7 +635,7 @@ function buildPreviewFile(
           currentSha256: currentTarget.sha256,
           newExpectedSha256,
         });
-  const presentation = STATE_PRESENTATION[state];
+  const presentation = managedSetupStatePresentation(state);
   let reason = presentation.reason;
   // Symlinked or non-directory components block with the exact repair clue the user needs.
   if (newExpectedSha256 !== null && currentTarget.status === "non-regular") {
@@ -771,7 +694,7 @@ function buildProjectWriteFile(
   const state: ManagedSetupFileState = unsafeCurrentTarget
     ? "unmanaged"
     : projectWriteState(definition, currentTarget, pendingMigrations);
-  const presentation = STATE_PRESENTATION[state];
+  const presentation = managedSetupStatePresentation(state);
   return {
     path: definition.path,
     ownership: definition.ownership,
@@ -845,11 +768,11 @@ function projectWriteState(
 }
 
 /**
- * Report whether one row must stop the installer before any mutation.
- * Only exact-copy templates qualify, so a user-owned or generated path never withholds an unrelated managed refresh.
+ * Identify conflicts and missing or unmanaged system-owned files that are checked before the installer writes.
+ * `blocksManagedSetup` uses this classification and the row's replacement authority to decide whether install can proceed.
  *
  * @param file - one previewed destination with its ownership and classified state
- * @returns true when this row needs explicit authority before any install may run
+ * @returns true when the system-owned row is in a blocking state, regardless of any authority already granted
  */
 export function isBlockingManagedFile(file: ManagedSetupPreviewFile): boolean {
   return file.ownership === "system-owned" && BLOCKING_STATES.has(file.state);

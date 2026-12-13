@@ -38,7 +38,9 @@ const nestedKeys = ["files", "paths", "edits", "changes", "operations"];
 const skippedDirectories =
   /(^|\/)(node_modules|vendor|\.goat-flow|dist|build|coverage|\.git|target|\.venv|\.mypy_cache|\.pytest_cache|\.ruff_cache)(\/|$)/u;
 
+/** A decoded provider or config object whose fields still need individual validation. */
 export type JsonObject = Record<string, unknown>;
+/** Provider fields normalized for dispatch, path attribution, and session-specific feedback. */
 export interface EditRequest {
   payload: JsonObject;
   tool: string;
@@ -46,19 +48,33 @@ export interface EditRequest {
   patches: string[];
   session: string;
 }
+/** One file paired with the nearest analyzer config that controls its scan. */
 export interface AnalyzerTarget {
   root: string;
   path: string;
   config: string;
 }
 
-/** Non-object optional fields contribute no configuration or provider arguments. */
-export function object(value: unknown): JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as JsonObject)
+/**
+ * Non-object optional fields contribute no configuration or provider arguments.
+ *
+ * @param candidate - an optional provider field or decoded config section
+ * @returns the object as supplied, or an empty object if the field is absent or not an object
+ */
+export function object(candidate: unknown): JsonObject {
+  return candidate !== null &&
+    typeof candidate === "object" &&
+    !Array.isArray(candidate)
+    ? (candidate as JsonObject)
     : {};
 }
 
+/**
+ * Choose the first nonempty provider field in precedence order.
+ *
+ * @param values - candidate fields ordered from most to least specific
+ * @returns the first nonempty string, or an empty string when none is usable
+ */
 function stringValue(...values: unknown[]): string {
   return (
     values.find(
@@ -67,26 +83,38 @@ function stringValue(...values: unknown[]): string {
   );
 }
 
-function argumentObject(value: unknown): JsonObject {
-  if (typeof value !== "string") return object(value);
+/**
+ * Accept provider arguments encoded as JSON as well as native objects.
+ *
+ * @param argumentPayload - arguments read from the provider's tool call
+ * @returns a decoded object; malformed, missing, and non-object inputs contribute no fields
+ */
+function argumentObject(argumentPayload: unknown): JsonObject {
+  if (typeof argumentPayload !== "string") return object(argumentPayload);
   try {
-    return object(JSON.parse(value));
+    return object(JSON.parse(argumentPayload));
   } catch {
     return {};
   }
 }
 
-function collectPaths(value: unknown): string[] {
-  if (typeof value === "string") {
+/**
+ * Collect edits from provider fields that may hold a single path or nested operations.
+ *
+ * @param pathPayload - path field, operation object, array, or JSON-encoded equivalent
+ * @returns reported path strings before scope checks and deduplication
+ */
+function collectPaths(pathPayload: unknown): string[] {
+  if (typeof pathPayload === "string") {
     try {
-      return collectPaths(JSON.parse(value));
+      return collectPaths(JSON.parse(pathPayload));
     } catch {
-      return [value];
+      return [pathPayload];
     }
   }
-  if (Array.isArray(value)) return value.flatMap(collectPaths);
-  if (value === null || typeof value !== "object") return [];
-  const row = object(value);
+  if (Array.isArray(pathPayload)) return pathPayload.flatMap(collectPaths);
+  if (pathPayload === null || typeof pathPayload !== "object") return [];
+  const row = object(pathPayload);
   return [
     ...pathKeys.flatMap((key) =>
       typeof row[key] === "string" ? [row[key]] : [],
@@ -95,7 +123,15 @@ function collectPaths(value: unknown): string[] {
   ];
 }
 
-/** Decode the whole provider document; invalid JSON never becomes a partial edit request. */
+/**
+ * Decode the whole provider document; invalid JSON never becomes a partial edit request.
+ *
+ * Stable path ordering and deduplication keep attribution consistent across providers.
+ *
+ * @param bytes - original bytes supplied by the configured hook event
+ * @returns normalized tool, session, paths, and patch text for the supported provider layouts
+ * @throws when the input is invalid UTF-8, malformed JSON, or a top-level non-object
+ */
 export function parseEditRequest(bytes: Uint8Array): EditRequest {
   const text = new TextDecoder("utf-8", {
     fatal: true,
@@ -154,6 +190,12 @@ export function parseEditRequest(bytes: Uint8Array): EditRequest {
   };
 }
 
+/**
+ * Admit direct file edits and patch-bearing wrappers to the edit scan.
+ *
+ * @param request - normalized event with the provider tool name and any patch text
+ * @returns true for a recognized editor or a payload carrying an apply_patch block
+ */
 export function isEdit(request: EditRequest): boolean {
   return (
     [
@@ -177,8 +219,10 @@ export function isEdit(request: EditRequest): boolean {
 /**
  * Name the Gruff analyzer that scans a file, or "" when none does.
  *
- * gruff-ts 0.6.0 scans no `.mts` or `.cts` file (its `SCRIPT_FILE_EXTENSIONS`), so routing one to it would report a coverage
- * gap on every edit.
+ * The extension allowlist includes only formats supported by older Gruff TS installations.
+ *
+ * @param path - source path whose final suffix selects the analyzer
+ * @returns the Gruff command name, or an empty string if this hook does not route the extension
  */
 export function variant(path: string): string {
   const extension = extname(path).slice(1);
@@ -196,12 +240,25 @@ export function variant(path: string): string {
   );
 }
 
+/**
+ * Decide whether the edit hook can route a candidate path to an analyzer.
+ *
+ * @param path - edited path, which may still have Windows separators
+ * @returns true when the suffix has an analyzer and the path avoids skipped directories
+ */
 export function supported(path: string): boolean {
   return (
     variant(path) !== "" && !skippedDirectories.test(path.replaceAll("\\", "/"))
   );
 }
 
+/**
+ * Check lexical containment before the hook accepts a path in a project.
+ *
+ * @param path - candidate file or directory to compare
+ * @param root - directory that must strictly contain the candidate
+ * @returns true for descendants; the root itself and paths on another volume return false
+ */
 export function beneath(path: string, root: string): boolean {
   const rel = relative(root, path);
   return (
@@ -212,7 +269,15 @@ export function beneath(path: string, root: string): boolean {
   );
 }
 
-/** Git is the only external dependency of scope discovery; failed queries retain their status. */
+/**
+ * Git is the only external dependency of scope discovery; failed queries retain their status.
+ *
+ * Spawns a bounded Git subprocess for the scope lookup.
+ *
+ * @param root - directory from which Git resolves the checkout
+ * @param args - literal arguments for the scope query
+ * @returns captured output and exit status, including a failed or timed-out query
+ */
 export function git(root: string, args: string[]) {
   return spawnSync("git", ["-C", root, ...args], {
     encoding: "utf8",
@@ -228,7 +293,12 @@ export function git(root: string, args: string[]) {
   });
 }
 
-/** After a failed Git query, a repository or worktree marker rules out the fallback for files outside Git. */
+/**
+ * After a failed Git query, a repository or worktree marker rules out the fallback for files outside Git.
+ *
+ * @param directory - starting directory for the enclosing repository search
+ * @returns true when an enclosing checkout has a Git HEAD or worktree marker file
+ */
 export function hasRepositoryMarker(directory: string): boolean {
   for (let current = directory; ; current = dirname(current)) {
     const marker = join(current, ".git");
@@ -261,6 +331,12 @@ function namedPathStatus(
   return hasRepositoryMarker(directory) ? "failed" : "included";
 }
 
+/**
+ * Find the default project for requests without a more specific owner.
+ * Spawns a Git root query from the hook's working directory.
+ *
+ * @returns Git's absolute checkout root, or the working directory if the query yields no root
+ */
 export function entryRoot(): string {
   const result = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
   return result.status === 0 && result.stdout.trim()
@@ -268,6 +344,13 @@ export function entryRoot(): string {
     : process.cwd();
 }
 
+/**
+ * Find which goat-flow installation controls the edited file.
+ *
+ * @param root - outer project root and limit of the ancestor search
+ * @param path - edited file resolved against the outer root
+ * @returns the nearest containing directory with a goat-flow config, or the outer root
+ */
 export function ownerRoot(root: string, path: string): string {
   let directory = dirname(resolve(root, path));
   while (beneath(directory, root)) {
@@ -277,7 +360,12 @@ export function ownerRoot(root: string, path: string): string {
   return root;
 }
 
-/** Missing configuration retains the enabled default; malformed owner choices are unavailable. */
+/**
+ * Missing configuration retains the enabled default; malformed owner choices are unavailable.
+ *
+ * @param root - goat-flow checkout likely to own the edited file
+ * @returns its normalized hook choice and language overrides; invalid config supplies no overrides
+ */
 export function ownerSettings(root: string): {
   choice: "enabled" | "disabled" | "invalid";
   binaries: JsonObject;
@@ -287,11 +375,11 @@ export function ownerSettings(root: string): {
   try {
     const config = object(yaml.load(readFileSync(file, "utf8")));
     const hook = object(object(config.hooks)["gruff-code-quality"]);
-    const value = hook.enabled;
+    const configuredChoice = hook.enabled;
     const choice =
-      value === undefined || value === true
+      configuredChoice === undefined || configuredChoice === true
         ? "enabled"
-        : value === false
+        : configuredChoice === false
           ? "disabled"
           : "invalid";
     return { choice, binaries: object(hook.binaries) };
@@ -342,6 +430,13 @@ export function analyzerTarget(
   return null;
 }
 
+/**
+ * Require a supported path contained by the install that would scan it.
+ *
+ * @param root - project root used for explicit and Git-reported paths
+ * @param path - candidate reported by the edit or a Git inventory
+ * @returns a normalized relative path, or null for an unsupported path, outside target, or disabled owner
+ */
 function eligiblePath(root: string, path: string): string | null {
   const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
   if (process.platform !== "win32" && /^[A-Za-z]:\//u.test(normalized))
@@ -370,6 +465,7 @@ function eligiblePath(root: string, path: string): string | null {
     : null;
 }
 
+/** Files selected for one hook request and coverage details from Git scope discovery. */
 export interface PathSelection {
   paths: string[];
   failed: boolean;
@@ -379,7 +475,13 @@ export interface PathSelection {
   gitFailures?: Set<string>;
 }
 
-/** Named paths never fall back to unrelated dirty files; pathless edit tools use all three Git inventories. */
+/**
+ * Named paths never fall back to unrelated dirty files; pathless edit tools use all three Git inventories.
+ *
+ * @param root - entry checkout against which paths and Git queries resolve
+ * @param request - provider event with explicit paths when available
+ * @returns eligible files and any per-file or whole-inventory Git failure information
+ */
 export function selectedPaths(
   root: string,
   request: EditRequest,
@@ -443,6 +545,7 @@ export function selectedPaths(
  *
  * @param request - The edit event. An empty path list gives no named files to report as outside this install.
  * @returns Paths to report as unchecked. An empty list adds no coverage warning.
+ * @param root - install root used to resolve the edit's reported paths and the default agent boundary
  */
 export function unattributedPaths(
   root: string,

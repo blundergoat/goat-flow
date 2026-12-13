@@ -66,6 +66,12 @@ it("reminds a bound session once per missing or paused receipt episode", async (
     invocation.conversationId,
     milestone,
   );
+  /**
+   * Probe the bound session's reminder or override one event field to check its isolation.
+   *
+   * @param event - event to deliver; the default belongs to the bound session
+   * @returns the reminder for this receipt episode, or null when the hook stays quiet
+   */
   const remind = (event = invocation) =>
     preToolTimingAdvice(root, "antigravity", event);
   assert.equal(remind({ ...invocation, cwd: other }), null);

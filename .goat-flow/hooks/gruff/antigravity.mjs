@@ -8,7 +8,15 @@ import { isEdit } from "./scope.mjs";
 const expiryMs = 10 * 60_000;
 const maxMarkerBytes = 16_384;
 const marker = /^[a-f0-9]{64}-[a-f0-9-]{36}\.json$/u;
-/** Create the queue inside this checkout, refusing redirected parents before descending into them. */
+/**
+ * Create the queue inside this checkout, refusing redirected parents before descending into them.
+ *
+ * Writes any missing queue directories under the resolved checkout.
+ *
+ * @param root - checkout whose portable queue records successful edits
+ * @returns the physical local queue path
+ * @throws when the root cannot be resolved or a queue component cannot be created or is not a directory
+ */
 function queueDirectory(root) {
     let path = realpathSync(root);
     for (const part of [".goat-flow", "state", "gruff-antigravity"]) {
@@ -23,6 +31,14 @@ function queueDirectory(root) {
 /**
  * Claim a marker once. An empty list means the edit could not supply paths.
  * A null result belongs to another invocation or an expired edit and needs no warning.
+ *
+ * Mutates the filesystem by renaming the marker to claim it and removing the claim afterward.
+ *
+ * @param directory - queue that contains the marker and claim
+ * @param file - existing marker path
+ * @param expired - whether to discard an old marker even if its payload is readable
+ * @returns its retained paths, an empty list for an unusable edit, or null if expired or already claimed
+ * @throws when a claim or its cleanup fails for a reason other than an already claimed marker
  */
 function claimPaths(directory, file, expired) {
     const claim = join(directory, randomUUID() + ".claimed");
@@ -83,17 +99,27 @@ function takePaths(directory, prefix) {
     }
     return { paths: [...paths], missedEdits };
 }
-/** Publish a complete path list, never a partially written tool event. */
+/**
+ * Publish a complete path list, never a partially written tool event.
+ *
+ * Writes a private staging file and renames it to publish the marker atomically.
+ *
+ * @param root - owning checkout whose queue receives the record
+ * @param key - hashed conversation prefix used by the next invocation
+ * @param paths - edited paths; an empty or oversized list is recorded as missing scope
+ * @returns nothing once the marker has been published
+ * @throws when the queue or marker cannot be created or published
+ */
 function recordEdit(root, key, paths) {
     // PostToolUse can only acknowledge the edit. Queue an empty list when the paths are missing or too large to retain.
-    const data = JSON.stringify(paths);
+    const encodedPaths = JSON.stringify(paths);
     const directory = queueDirectory(root);
-    const temp = join(directory, randomUUID() + ".tmp");
-    writeFileSync(temp, Buffer.byteLength(data) > maxMarkerBytes ? "[]" : data, {
+    const stagingPath = join(directory, randomUUID() + ".tmp");
+    writeFileSync(stagingPath, Buffer.byteLength(encodedPaths) > maxMarkerBytes ? "[]" : encodedPaths, {
         mode: 0o600,
         flag: "wx",
     });
-    renameSync(temp, join(directory, key + randomUUID() + ".json"));
+    renameSync(stagingPath, join(directory, key + randomUUID() + ".json"));
 }
 /**
  * Save successful edits for this conversation or collect them for a single scan.
@@ -101,6 +127,8 @@ function recordEdit(root, key, paths) {
  *
  * @returns the queued paths, null when no scan is due, or invalid-event for a missing identity or unsupported event
  * @throws Error if the local edit queue cannot be accessed safely
+ * @param root - owning checkout containing the queue
+ * @param request - normalized provider event and any edited paths
  */
 export function antigravityEdit(root, request) {
     const { hookEventName, conversationId, error } = request.payload;

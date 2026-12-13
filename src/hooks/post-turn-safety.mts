@@ -8,7 +8,15 @@ import { fileURLToPath } from "node:url";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
 import type { PostTurnContext } from "./post-turn/context.mjs";
 
-/** Exercise each scanner outcome in the already-created isolated repository. */
+/**
+ * Exercise each scanner outcome in the already-created isolated repository.
+ *
+ * Writes fixture files and spawns isolated scanner calls.
+ *
+ * @param root - disposable repository initialized for the scanner scenarios
+ * @returns nothing when all expected scanner statuses match
+ * @throws when a scanner scenario does not return its expected status
+ */
 function checkSelfTestCases(root: string): void {
   const token =
     "AKIA" +
@@ -72,12 +80,26 @@ function checkSelfTestCases(root: string): void {
   }
 }
 
-/** Exercise installed scanner outcomes without reading or changing the user's repository. */
+/**
+ * Exercise installed scanner outcomes without reading or changing the user's repository.
+ *
+ * Writes an isolated repository, spawns Git and scanner subprocesses, and removes the fixture.
+ *
+ * @returns zero after every scenario succeeds or two when setup or a scenario fails
+ * @throws when the temporary repository cannot be removed during cleanup
+ */
 function runSelfTest(): number {
   let root: string | undefined;
   try {
     root = mkdtempSync(join(tmpdir(), "goat-post-turn-self-test-"));
     const fixtureRoot = root;
+    /**
+     * Run a Git setup command inside the isolated scanner fixture.
+     * Spawns Git with the fixture as its working project.
+     *
+     * @param args - literal arguments used to create or seed the test repository
+     * @returns true only when Git reports a successful exit
+     */
     const git = (args: string[]) =>
       spawnSync("git", ["-C", fixtureRoot, ...args], {
         stdio: "ignore",

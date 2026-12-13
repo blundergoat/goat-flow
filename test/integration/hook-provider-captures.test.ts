@@ -278,7 +278,7 @@ describe("host-specific hook provider captures", () => {
               : hook.event.toLowerCase(),
             label,
           );
-          // A row without a current capture records no runtime hashes, so it has no files to check.
+          // Only current captures must account for every runtime path the hook now loads. Historical receipts keep their original inventory.
           const runtime = row.capture?.runtimeSha256;
           const unhashedFiles = runtime
             ? hook.scriptFiles.filter((file) => !(file in runtime))
@@ -287,7 +287,6 @@ describe("host-specific hook provider captures", () => {
         }
       }
     }
-    const CURRENT = ["verified", "scenario-unverified"] as const;
     // Delivery on an earlier runtime must remain distinguishable from a current capture.
     const EARLIER_BUILD = [
       "incomplete",
@@ -301,20 +300,20 @@ describe("host-specific hook provider captures", () => {
       ["claude", "deny-git-mutations", "C1", EARLIER_BUILD],
       ["claude", "gruff-code-quality", "C2", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C3", EARLIER_BUILD],
-      ["codex", "deny-dangerous", "C4", CURRENT],
-      ["codex", "deny-git-mutations", "C4", CURRENT],
-      ["codex", "milestone-timing", "C25", CURRENT],
-      ["codex", "milestone-timing", "C26", CURRENT],
+      ["codex", "deny-dangerous", "C4", EARLIER_BUILD],
+      ["codex", "deny-git-mutations", "C4", EARLIER_BUILD],
+      ["codex", "milestone-timing", "C25", EARLIER_BUILD],
+      ["codex", "milestone-timing", "C26", EARLIER_BUILD],
       ["codex", "gruff-code-quality", "C5", EARLIER_BUILD],
-      ["codex", "post-turn-safety", "C6", CURRENT],
+      ["codex", "post-turn-safety", "C6", EARLIER_BUILD],
       ["claude", "deny-dangerous", "C10", EARLIER_BUILD],
       ["claude", "deny-git-mutations", "C10", EARLIER_BUILD],
       ["claude", "gruff-code-quality", "C11", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C12", EARLIER_BUILD],
-      ["codex", "deny-dangerous", "C13", CURRENT],
-      ["codex", "deny-git-mutations", "C13", CURRENT],
+      ["codex", "deny-dangerous", "C13", EARLIER_BUILD],
+      ["codex", "deny-git-mutations", "C13", EARLIER_BUILD],
       ["codex", "gruff-code-quality", "C14", EARLIER_BUILD],
-      ["codex", "post-turn-safety", "C15", CURRENT],
+      ["codex", "post-turn-safety", "C15", EARLIER_BUILD],
       ["copilot", "deny-dangerous", "C16", EARLIER_BUILD],
       ["copilot", "deny-git-mutations", "C16", EARLIER_BUILD],
       ["copilot", "gruff-code-quality", "C17", EARLIER_BUILD],
@@ -322,6 +321,10 @@ describe("host-specific hook provider captures", () => {
       ["antigravity", "deny-git-mutations", "C9", EARLIER_BUILD],
       ["antigravity", "deny-dangerous", "C18", EARLIER_BUILD],
       ["antigravity", "deny-git-mutations", "C18", EARLIER_BUILD],
+      ["antigravity", "milestone-timing", "C19", EARLIER_BUILD],
+      ["antigravity", "post-turn-safety", "C21", EARLIER_BUILD],
+      ["antigravity", "milestone-timing", "C22", EARLIER_BUILD],
+      ["antigravity", "post-turn-safety", "C24", EARLIER_BUILD],
       ["antigravity", "gruff-code-quality", "C20", EARLIER_BUILD],
       ["antigravity", "gruff-code-quality", "C23", EARLIER_BUILD],
     ] as const;
@@ -386,10 +389,14 @@ describe("host-specific hook provider captures", () => {
     );
     for (const row of timing.hostCaptures ?? []) {
       const policy = hostEvidence("codex", row.host);
-      assert.equal(row.capture?.modelResultVisibility, "visible", row.host);
+      assert.equal(
+        row.historicalCapture?.modelResultVisibility,
+        "visible",
+        row.host,
+      );
       assert.notEqual(
-        row.capture?.artifactSha256,
-        policy.capture?.artifactSha256,
+        row.historicalCapture?.artifactSha256,
+        policy.historicalCapture?.artifactSha256,
         row.host,
       );
     }
@@ -400,7 +407,7 @@ describe("host-specific hook provider captures", () => {
     for (const [caseId, provider, host, version, verification] of [
       ["C3", "claude", "windows", "2.1.330", "incomplete"],
       ["C12", "claude", "wsl", "2.1.330", "incomplete"],
-      ["C15", "codex", "wsl", "0.177.1", "verified"],
+      ["C15", "codex", "wsl", "0.177.1", "incomplete"],
     ] as const) {
       const stop = getHookSpec("post-turn-safety")?.providerEvidence?.[
         provider
@@ -452,25 +459,25 @@ describe("host-specific hook provider captures", () => {
     }
     const windowsCodex = hostEvidence("codex", "windows");
     assert.equal(windowsCodex.caseId, "C4");
-    assert.equal(windowsCodex.verification, "verified");
-    assert.equal(windowsCodex.capture?.providerVersion, "0.177.1");
+    assert.equal(windowsCodex.verification, "incomplete");
+    assert.equal(windowsCodex.historicalCapture?.providerVersion, "0.177.1");
     assert.match(
-      windowsCodex.capture?.providerMode ?? "",
+      windowsCodex.historicalCapture?.providerMode ?? "",
       /windows\.sandbox=mxc/u,
     );
     const wslCodex = hostEvidence("codex", "wsl");
     assert.equal(wslCodex.caseId, "C13");
-    assert.equal(wslCodex.verification, "verified");
-    assert.equal(wslCodex.capture?.providerVersion, "0.177.1");
+    assert.equal(wslCodex.verification, "incomplete");
+    assert.equal(wslCodex.historicalCapture?.providerVersion, "0.177.1");
     assert.doesNotMatch(
-      wslCodex.capture?.providerMode ?? "",
+      wslCodex.historicalCapture?.providerMode ?? "",
       /windows\.sandbox/u,
     );
     assert.notEqual(
-      windowsCodex.capture?.artifactSha256,
-      wslCodex.capture?.artifactSha256,
+      windowsCodex.historicalCapture?.artifactSha256,
+      wslCodex.historicalCapture?.artifactSha256,
     );
-    assert.equal(wslCodex.historicalCapture?.providerVersion, "0.169.0");
+    assert.equal(wslCodex.originalCapture?.providerVersion, "0.169.0");
     // Gruff and Stop keep the delivered observations and the runtime pin from those sessions.
     const currentLauncherHash = runtimeFileHash("hook-launch-runtime.mjs");
     for (const caseId of ["C2", "C3", "C8", "C11", "C12", "C17"]) {
@@ -598,11 +605,17 @@ describe("host-specific hook provider captures", () => {
       "antigravity/deny-dangerous: windows+wsl",
       "antigravity/deny-git-mutations: windows+wsl",
       "antigravity/gruff-code-quality: windows+wsl",
+      "antigravity/milestone-timing: windows+wsl",
+      "antigravity/post-turn-safety: windows+wsl",
       "claude/deny-dangerous: windows+wsl",
       "claude/deny-git-mutations: windows+wsl",
       "claude/gruff-code-quality: windows+wsl",
       "claude/post-turn-safety: windows+wsl",
+      "codex/deny-dangerous: windows+wsl",
+      "codex/deny-git-mutations: windows+wsl",
       "codex/gruff-code-quality: windows+wsl",
+      "codex/milestone-timing: windows+wsl",
+      "codex/post-turn-safety: windows+wsl",
       "copilot/deny-dangerous: windows+wsl",
       "copilot/deny-git-mutations: windows+wsl",
       "copilot/gruff-code-quality: windows+wsl",
@@ -625,13 +638,13 @@ describe("host-specific hook provider captures", () => {
     const codex = getHookSpec("deny-dangerous")?.providerEvidence?.codex;
     assert.ok(codex);
     const [windows, wsl] = codex.hostCaptures ?? [];
-    assert.ok(windows?.capture && wsl?.capture);
+    assert.ok(windows?.historicalCapture && wsl?.historicalCapture);
     assert.equal(earlierBuildDelivery(codex)?.length, 2);
     const incomplete: HookProviderHostEvidence = {
       ...windows,
       verification: "incomplete",
     };
-    delete incomplete.capture;
+    delete incomplete.historicalCapture;
     assert.equal(
       earlierBuildDelivery({ ...codex, hostCaptures: [incomplete, wsl] }),
       null,
