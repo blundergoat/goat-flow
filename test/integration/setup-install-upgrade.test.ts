@@ -279,6 +279,37 @@ function completeIncident() {
   return project;
 }
 
+/**
+ * Rebuild a record-only upgrade where Codex installed a newer copy of Antigravity's shared skill.
+ * Invariant: the newer hash wins, so only the per-agent record identifies Antigravity until its marker is written.
+ */
+function recordOnlyIncident(): string {
+  const project = makeTempProject();
+  write(project, ".goat-flow/config.yaml", 'version: "1.16.0"\n');
+  const skill = "skills/goat/SKILL.md";
+  const bytes = releasedFile(skill);
+  const shared = `.agents/${skill}`;
+  write(project, `.claude/${skill}`, bytes);
+  write(project, shared, bytes);
+  const current = createHash("sha256").update(bytes).digest("hex");
+  // SHA-256 of v1.15.1:workflow/skills/goat/SKILL.md. The shallow CI checkout only fetches selected release tags.
+  const previous =
+    "b8131a13bfa5eda06fc7ea51cfa1f0db217ea1acbf5cdc3884c8ade457bfa304";
+  for (const [agent, goatFlowVersion, path, expectedSha256] of [
+    ["claude", "1.16.0", `.claude/${skill}`, current],
+    ["codex", "1.16.0", shared, current],
+    ["antigravity", "1.15.1", shared, previous],
+  ]) {
+    const files = [{ path, expectedSha256 }];
+    write(
+      project,
+      `${LEGACY_STATE_DIRECTORY}/${agent}.json`,
+      `${JSON.stringify({ schemaVersion: "goat-flow.install-state.v1", agent, goatFlowVersion, files }, null, 2)}\n`,
+    );
+  }
+  return project;
+}
+
 /** Use the actual dashboard route and substitute only the transport and selected test directory. */
 async function dashboardUpgrade(project: string, reviewId?: string) {
   let response: { status: number; body: Record<string, unknown> } | undefined;
@@ -584,51 +615,90 @@ describe("reviewed project upgrade", () => {
     );
   });
 
-  it("preserves the original backup and last verified receipt when the second agent stops", async (t) => {
-    const project = completeIncident();
-    const preview = upgradeJson(project).preview;
-    assert.ok(preview.reviewId);
-    const backup = ".goat-flow/state/install-before-upgrade/claude.json";
-    const before = snapshot(project).get(
-      LEGACY_STATE_DIRECTORY + "/claude.json",
-    );
-    const rename = fs.renameSync;
-    const failure = t.mock.method(
-      fs,
-      "renameSync",
-      (source: fs.PathLike, destination: fs.PathLike) => {
-        if (String(destination).startsWith(join(project, ".agents", "skills")))
-          throw new Error("Interrupted Codex file copy");
-        rename(source, destination);
-      },
-    );
-    syncBuiltinESMExports();
-    try {
-      const response = await dashboardUpgrade(project, preview.reviewId);
-      assert.equal(response.status, 409, String(response.body.error));
-      assert.match(
-        String(response.body.error),
-        /^Review and retry.*\natomic replacement failed.*\.agents\/skills\/.*\nVerified files: claude\. Incomplete: codex\./u,
+  for (const interruption of ["registered", "marker", "skill"]) {
+    const registered = interruption === "registered";
+    const title = registered
+      ? "preserves the original backup and last verified receipt when the second agent stops"
+      : `keeps record-only agents on retry after an interrupted Codex ${interruption} write`;
+    it(title, async (t) => {
+      const project = registered ? completeIncident() : recordOnlyIncident();
+      const skill = "skills/goat/SKILL.md";
+      const codexSkill = join(project, ".agents", skill);
+      const preview = upgradeJson(project).preview;
+      const agents = registered
+        ? ["claude", "codex"]
+        : ["claude", "codex", "antigravity"];
+      assert.deepEqual(
+        preview.agents.map((row) => row.agent),
+        agents,
       );
-    } finally {
-      failure.mock.restore();
+      assert.ok(preview.reviewId);
+      const backup = ".goat-flow/state/install-before-upgrade/claude.json";
+      const before = snapshot(project).get(
+        LEGACY_STATE_DIRECTORY + "/claude.json",
+      );
+      const marker = interruption === "marker";
+      const target = marker
+        ? join(project, STATE_DIRECTORY, "codex.json")
+        : codexSkill;
+      const rename = fs.renameSync;
+      const failure = t.mock.method(
+        fs,
+        "renameSync",
+        (source: fs.PathLike, destination: fs.PathLike) => {
+          if (destination === target)
+            throw new Error("Interrupted Codex write");
+          rename(source, destination);
+        },
+      );
       syncBuiltinESMExports();
-    }
-    assert.equal(snapshot(project).get(backup), before);
-    assert.deepEqual(
-      readManagedInstallStateFacade(project).state?.receipts.map(
-        (row) => row.agent,
-      ),
-      ["claude"],
-    );
-    const fresh = upgradeJson(project).preview;
-    assert.equal(fresh.savedVersion, "1.16.0");
-    assert.ok(fresh.reviewId && fresh.reviewId !== preview.reviewId);
-    const retried = await dashboardUpgrade(project, fresh.reviewId);
-    assert.equal(retried.status, 200, String(retried.body.error));
-    assert.equal(snapshot(project).get(backup), before);
-    assert.equal(upgradeJson(project).preview.verdict, "current");
-  });
+      try {
+        const response = await dashboardUpgrade(project, preview.reviewId);
+        assert.equal(response.status, 409, String(response.body.error));
+        const error = String(response.body.error);
+        assert.match(
+          error,
+          marker
+            ? /Interrupted Codex write\n/u
+            : /^Review and retry.*\natomic replacement failed.*\.agents\/skills\/.*\n/u,
+        );
+        const incomplete = marker ? agents : agents.slice(1);
+        assert.ok(
+          error.includes(
+            `Verified files: ${marker ? "none" : "claude"}. Incomplete: ${incomplete.join(", ")}.`,
+          ),
+          error,
+        );
+      } finally {
+        failure.mock.restore();
+        syncBuiltinESMExports();
+      }
+      /** Read the agents verified so far, including receipts written by the retry. */
+      const receipts = () =>
+        readManagedInstallStateFacade(project).state?.receipts.map(
+          (row) => row.agent,
+        );
+      assert.equal(snapshot(project).get(backup), before);
+      assert.deepEqual(receipts(), marker ? [] : ["claude"]);
+      const fresh = upgradeJson(project).preview;
+      assert.equal(fresh.savedVersion, "1.16.0");
+      assert.deepEqual(
+        fresh.agents.map((row) => row.agent),
+        agents,
+      );
+      assert.ok(fresh.reviewId && fresh.reviewId !== preview.reviewId);
+      const retried = await dashboardUpgrade(project, fresh.reviewId);
+      assert.equal(retried.status, 200, String(retried.body.error));
+      assert.equal(snapshot(project).get(backup), before);
+      assert.deepEqual(receipts(), [...agents].sort());
+      assert.deepEqual(
+        readFileSync(codexSkill),
+        readFileSync(join(PROJECT_ROOT, "workflow", skill)),
+      );
+      assert.equal(upgradeJson(project).preview.verdict, "current");
+    });
+  }
+
   it("Sync uses resolved older hashes and never lists a retained file as a replacement", () => {
     const project = completeIncident();
     assert.equal(

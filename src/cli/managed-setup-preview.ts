@@ -289,19 +289,20 @@ function writeManagedInstallCutoverMarker(
 /**
  * Recover the set of agents whose predecessor evidence must be labelled migrated.
  * Invariant: persisted v2 rows and exact existing markers outrank former v1 bytes; receipt-free partial bootstrap may use only regular-file presence.
+ *
+ * @param projectPath - selected project root
+ * @param facade - shared history or the original per-agent inventory
+ * @returns agents to include in upgrade review and marker publication, without implying verified installation
  */
-function managedInstallMigratedAgents(
+export function managedInstallMigratedAgents(
   projectPath: string,
   facade: ManagedInstallStateFacade,
-  state: ManagedInstallStateV2,
 ): Set<AgentId> {
-  const migratedAgents = new Set<AgentId>([
-    ...facade.legacyAgents,
-    ...legacyProvenanceAgents(state),
-  ]);
-  // Before canonical cutover, legacy rows already supply the available provider migration history.
-  if (facade.source !== "v2") return migratedAgents;
+  const { state } = facade;
+  // Until the shared record exists the per-agent inventory already names every earlier install.
+  if (facade.source !== "v2" || !state) return new Set(facade.legacyAgents);
 
+  const migratedAgents = new Set(legacyProvenanceAgents(state));
   const existingEvidence = readManagedInstallCutoverEvidence(projectPath);
   // A retry preserves each provider already recorded as migrated in an exact marker.
   for (const agent of existingEvidence.migratedAgents) {
@@ -310,12 +311,12 @@ function managedInstallMigratedAgents(
   // A completed install receipt rules out inferring history from leftover legacy files.
   if (state.receipts.length > 0) return migratedAgents;
 
-  // A receipt-free managed.json can be the recoverable first half of bootstrap; regular incompatible files are labelled migrated without reading
-  // their hashes as authority.
+  // A newer shared file can displace every observation for an agent. Until the first receipt, its old record
+  // still identifies that agent without supplying any hashes for the upgrade.
   for (const agent of existingEvidence.incompatibleAgents) {
     const target = readManagedTargetEvidence(
       projectPath,
-      `.goat-flow/state/install/${agent}.json`,
+      `${installStateRelativeDirectory(projectPath)}/${agent}.json`,
     );
     // A remaining safe legacy file identifies a provider interrupted during receipt-free migration.
     if (target.status === "regular") migratedAgents.add(agent);
@@ -347,19 +348,13 @@ function managedInstallStateToPublish(
  *
  * @param projectPath - selected target root
  * @param facade - install history read before apply publishes anything
- * @param state - shared state apply publishes or already holds
  * @returns one marker choice per known agent, in known-agent order
  */
 function plannedCutoverEvidence(
   projectPath: string,
   facade: ManagedInstallStateFacade,
-  state: ManagedInstallStateV2,
 ): Map<AgentId, ManagedInstallCutoverMarker["legacyEvidence"]> {
-  const migratedAgents = managedInstallMigratedAgents(
-    projectPath,
-    facade,
-    state,
-  );
+  const migratedAgents = managedInstallMigratedAgents(projectPath, facade);
   return new Map(
     KNOWN_AGENT_IDS.map((agent) => [
       agent,
@@ -380,11 +375,7 @@ export function plannedManagedInstallCutoverMarkers(
   const facade = readManagedInstallStateFacade(projectPath);
   if (facade.status === "malformed-blocking" || facade.status === "conflicting")
     return null;
-  const evidence = plannedCutoverEvidence(
-    projectPath,
-    facade,
-    managedInstallStateToPublish(facade),
-  );
+  const evidence = plannedCutoverEvidence(projectPath, facade);
   return new Map(
     [...evidence].map(([agent, legacyEvidence]) => [
       agent,
@@ -422,7 +413,6 @@ export function prepareManagedInstallStateForApply(projectPath: string): void {
   for (const [agent, legacyEvidence] of plannedCutoverEvidence(
     projectPath,
     facade,
-    state,
   )) {
     writeManagedInstallCutoverMarker(projectPath, agent, legacyEvidence);
   }

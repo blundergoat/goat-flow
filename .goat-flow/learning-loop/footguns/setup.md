@@ -1,6 +1,23 @@
 ---
 category: setup
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-13
+---
+
+## Footgun: An interrupted upgrade can lose an agent before its first receipt
+
+**Status:** active | **Created:** 2026-12-13 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Test upgrade retries with agents identified only by older install records. Check their files and receipts before accepting a current verdict.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Severity:** CORRECTNESS
+
+**Prevention:** Use the installer's migration evidence to rebuild the list of agents. Before the first receipt, a remaining per-agent record can identify an agent even when a newer version won every shared file. Only the installer can verify the files and save a receipt.
+
+**Symptoms:** After the Codex skill write failed, the retry upgraded Claude alone and exited 0. The next preview reported `current` while Codex still had the 1.16.0 skill. An earlier interruption during marker publication left the retry with no agents. Checking shared history alone also missed Antigravity when Codex 1.16.0 superseded its 1.15.1 skill.
+
+**Why it happens:** `src/cli/managed-setup-preview.ts` (`prepareManagedInstallStateForApply`) publishes the shared record before the markers. `src/cli/upgrade-apply.ts` (`installReviewedAgents`) verifies each agent later. Hook registrations can hide the gap in tests.
+
+**Evidence:** `src/cli/upgrade-preview.ts` (`enrolledAgents`) uses `managedInstallMigratedAgents` from `src/cli/managed-setup-preview.ts`. `test/integration/setup-install-upgrade.test.ts` (search: `keeps record-only agents on retry`) interrupts both writes and checks the retry list, verified receipts and shared skill bytes.
+
 ---
 
 ## Footgun: Repository mirror syncs leave stale install hashes behind

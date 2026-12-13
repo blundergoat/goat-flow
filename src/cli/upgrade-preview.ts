@@ -41,13 +41,17 @@ import type { ManagedSetupAuthority } from "./managed-setup-authority.js";
 import {
   blocksManagedSetup,
   isBlockingManagedFile,
+  managedInstallMigratedAgents,
   plannedManagedInstallCutoverMarkers,
   selectedManagedReceiptProblems,
   type ManagedSetupAction,
   type ManagedSetupPreview,
   type ManagedSetupPreviewFile,
 } from "./managed-setup-preview.js";
-import { readManagedInstallStateFacade } from "./managed-setup-state.js";
+import {
+  readManagedInstallStateFacade,
+  type ManagedInstallStateFacade,
+} from "./managed-setup-state.js";
 import { readManagedTargetEvidence } from "./managed-setup-write-set.js";
 import { getPackageVersion, getTemplatePath } from "./paths.js";
 import { RETIRED_RUNTIME_PATHS } from "./retired-paths.js";
@@ -242,15 +246,16 @@ function blocker(message: string, path: string | null): UpgradeAttention {
  * Name every enrolled agent with the evidence that enrolled it: install receipts, older install records or goat-flow registrations.
  *
  * @param projectPath - selected project root
- * @param receipts - agents with a current-format receipt and the release that wrote it
- * @param legacyAgents - agents named only by older per-agent records
+ * @param facade - install records read before the review
  * @returns enrolment reasons keyed by agent, in registry order
  */
 function enrolledAgents(
   projectPath: string,
-  receipts: readonly { agent: AgentId; goatFlowVersion: string }[],
-  legacyAgents: readonly AgentId[],
+  facade: ManagedInstallStateFacade,
 ): Map<AgentId, string[]> {
+  const receipts = facade.state?.receipts ?? [];
+  // A retry can find migrated records even before the installer verifies each agent and writes its receipt.
+  const legacyAgents = managedInstallMigratedAgents(projectPath, facade);
   const enrolled = new Map<AgentId, string[]>();
   // Registry order keeps text and JSON output stable whichever evidence was found first.
   for (const profile of getAgentProfiles()) {
@@ -258,7 +263,7 @@ function enrolledAgents(
     const receipt = receipts.find((entry) => entry.agent === profile.id);
     if (receipt)
       reasons.push(`install receipt from ${receipt.goatFlowVersion}`);
-    if (legacyAgents.includes(profile.id))
+    else if (legacyAgents.has(profile.id))
       reasons.push("install record from an earlier release");
     // A provider config holding goat-flow hooks shows the developer enrolled it, even without an install record.
     if (hasManagedProviderRegistration(projectPath, profile.id))
@@ -324,11 +329,7 @@ function readProject(
         ".goat-flow/state/install",
       ),
     );
-  const enrolled = enrolledAgents(
-    projectPath,
-    facade.state?.receipts ?? [],
-    facade.legacyAgents,
-  );
+  const enrolled = enrolledAgents(projectPath, facade);
   const [firstAgent] = enrolled.keys();
   // Without an enrolled agent there is nothing to upgrade; a first install is a different command.
   if (firstAgent === undefined)
