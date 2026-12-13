@@ -20,17 +20,19 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- When you retry an interrupted upgrade, `goat-flow upgrade .` still includes agents identified only by older install records.
 - `install` keeps Claude deny rules you restored after migrating to 1.17.0 or later.
 - **Sync official hooks** recognizes unchanged hooks from older install records. It tells you when a retired hook with local edits will stop running and keeps the file on disk.
 - `install --dry-run` with `--force`, `--force-managed` or `--force-path` now reports conflicts that apply would replace as a warning, not `blocked`.
 - The dashboard Projects view no longer logs a console error for a project without saved aliases.
+- The Gruff edit hook skips untracked files that Git ignores, even when an agent names them, and still checks eligible files in the same edit.
 - The Gruff edit hook runs the TypeScript launcher declared by the package and names the selected analyzer when its language differs from the file's. If `hooks.gruff-code-quality.binaries.ts` points to `node_modules/@blundergoat/gruff-ts/bin/gruff-ts`, set it to `node_modules/.bin/gruff-ts` or remove the override to use discovery.
 - `audit` now checks the installed Stop hook in Antigravity projects. Gruff reports missing edit paths and still checks the other files in the conversation.
 - You can install goat-flow on a new project after syncing or toggling hooks. Projects with pre-1.0 skills and no config must install 1.18.0 first.
 - `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
 - `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
 - The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
-- Codex projects can verify both shell policy hooks, Gruff, Stop and milestone reminders locally after live checks on Windows and WSL. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- In Codex projects, both shell policy hooks, Stop and milestone reminders can reach `effective` after local verification. Gruff shows `verified on an earlier build` because the Windows and WSL checks predate the Git ignore fix. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
 - Harness assessments in consumer projects use the matching npm release for `audit` and `stats` without requiring a goat-flow source checkout.
 - Skill quality reports now credit verification checklists and direct requests for supporting evidence in playbooks.
 - `install` keeps a guard switched off under a retired name such as `guard-destructive-shell`. It used to stop with `Policy configuration is invalid or unavailable`. With no saved `deny-git-mutations` choice, the Git guard is saved off too.
@@ -40,7 +42,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Security
 
-- When Codex sends built-in GitHub connector calls to **Deny Git and GitHub writes**, the hook allows only reviewed reads and blocks writes, including comments. For a Bash-only registration, run `goat-flow hooks sync .` with the updated CLI and start a new trusted session. [Hook coverage](workflow/hooks/README.md#codex-permissions)
+- When Codex sends built-in GitHub connector calls to **Deny Git and GitHub writes**, the hook allows only reviewed reads and blocks writes, including comments. Live delivery of connector calls remains unverified. For a Bash-only registration, run `goat-flow hooks sync .` with the updated CLI and start a new trusted session. [Hook coverage](workflow/hooks/README.md#codex-permissions)
 
 ## v1.20.0 - 2026-12-10
 

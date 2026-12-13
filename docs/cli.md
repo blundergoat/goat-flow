@@ -983,7 +983,9 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The registry reports `provider-capture-earlier-build`, shown as "verified on an earlier build", for ten entries. These include the Claude Code policy, PostToolUse and Stop hooks, plus the policy and PostToolUse hooks for Copilot CLI and Antigravity. Live captures on both Windows and WSL recorded each result reaching the agent before goat-flow's hook files last changed. The state lists each host, agent version and capture date, asks for no action in your project, and is counted apart from ineffective surfaces in `audit`. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for Gruff (`PostToolUse`) in Claude Code, Codex CLI, Copilot CLI and Antigravity. The same status applies to both policy hooks in Claude Code, Copilot CLI and Antigravity, and to the Claude Code `Stop` hook.
+
+Windows and WSL sessions confirmed delivery before the hook files last changed. The status lists each host, agent version and capture date. No action is needed in your project. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
 Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL. Both Gruff captures predate the change to how the edit queue reports failures. Local verification checks the installed handlers. Only fresh live captures can confirm delivery on the current build. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
 
