@@ -592,20 +592,16 @@ describe("hooks runtime evidence", () => {
   });
 
   it("skips optional groups unsupported by the selected provider", () => {
-    const batch = summarizeHookRuntimeBatch(
-      "/tmp/batch-fixture",
-      "antigravity",
-      [
-        groupReport("deny-hook", "pass"),
-        groupReport("git-mutations-hook", "pass"),
-        groupReport("gruff-hook", "unsupported", "agent-hook-unsupported"),
-        groupReport("post-turn-hook", "unsupported", "agent-hook-unsupported"),
-      ],
-    );
+    const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "copilot", [
+      groupReport("deny-hook", "pass"),
+      groupReport("git-mutations-hook", "pass"),
+      groupReport("timing-hook", "unsupported", "agent-hook-unsupported"),
+      groupReport("post-turn-hook", "unsupported", "agent-hook-unsupported"),
+    ]);
 
     assert.equal(batch.status, "pass");
     assert.deepEqual(batch.skippedGroups, [
-      { scenarioGroup: "gruff-hook", reasonCode: "agent-hook-unsupported" },
+      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
       { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
     ]);
     assert.equal(batch.summary.skipped, 2);

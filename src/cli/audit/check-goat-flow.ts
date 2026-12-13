@@ -9,7 +9,11 @@ import type { AuditContext, AuditFailure, BuildCheck } from "./types.js";
 import type { CheckEvidence } from "./provenance-types.js";
 import { AUDIT_VERSION } from "../constants.js";
 import { readManifestJson } from "../manifest/manifest-json.js";
-import { projectIsAheadOfCli } from "../version-compare.js";
+import {
+  INTERMEDIATE_UPGRADE_VERSION,
+  needsIntermediateUpgrade,
+  projectIsAheadOfCli,
+} from "../version-compare.js";
 import {
   instructionRouterReferencesPath,
   missingSkillReferenceInstructionRequirements,
@@ -400,6 +404,8 @@ const scratchpad: BuildCheck = {
   },
 };
 
+const gitignorePreview = `Preview \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id> --dry-run\`.`;
+
 const goatFlowGitignoreContent: BuildCheck = {
   id: "goat-flow-gitignore",
   name: "goat-flow gitignore exceptions",
@@ -414,7 +420,7 @@ const goatFlowGitignoreContent: BuildCheck = {
         check: "goat-flow gitignore exceptions",
         message: "Missing: .goat-flow/.gitignore",
         evidence: ".goat-flow/.gitignore",
-        howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id>\` to copy the current gitignore template. The installer always overwrites .goat-flow/.gitignore.`,
+        howToFix: `${gitignorePreview} For an added file, rerun without \`--dry-run\` after review. For a missing managed file, get owner approval before adding \`--force-path .goat-flow/.gitignore\` to restore it.`,
       };
     }
     const content = ctx.fs.readFile(".goat-flow/.gitignore") ?? "";
@@ -440,7 +446,7 @@ const goatFlowGitignoreContent: BuildCheck = {
       check: "goat-flow gitignore exceptions",
       message: `.goat-flow/.gitignore ${mismatch}. Stale gitignores silently hide committed skill docs, hook policy, top-level guides, or workspace anchors from git - or over-commit local-only logs.`,
       evidence: ".goat-flow/.gitignore",
-      howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id>\` to refresh .goat-flow/.gitignore from the current template. After it overwrites, \`git add .goat-flow/skill-docs/playbooks/ .goat-flow/skill-docs/\` to track files that were previously hidden.`,
+      howToFix: `${gitignorePreview} Review the changes before rerunning without \`--dry-run\`. For local-preserved, merge the template rules with the owner. For a replaceable conflict, get owner approval before adding \`--force-path .goat-flow/.gitignore\`. Recheck the audit before staging files.`,
     };
   },
 };
@@ -652,10 +658,13 @@ const configVersionCurrent: BuildCheck = {
           howToFix: `This CLI is the stale side. Use the source checkout that installed goat-flow ${version}, or run \`npx @blundergoat/goat-flow@${version}\` after that release is published. Do not downgrade the version field in .goat-flow/config.yaml.`,
         };
       }
+      const prerequisite = needsIntermediateUpgrade(version)
+        ? `First run \`npx @blundergoat/goat-flow@${INTERMEDIATE_UPGRADE_VERSION} install . --agent <id>\`. Then run`
+        : "Run";
       return {
         check: "Config version",
         message: `Config version ${version} does not match current ${AUDIT_VERSION}`,
-        howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id> --update-config-version\` or update the version field in .goat-flow/config.yaml to "${AUDIT_VERSION}".`,
+        howToFix: `${prerequisite} \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id> --update-config-version\`.`,
       };
     }
     return null;

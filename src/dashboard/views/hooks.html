@@ -1,8 +1,7 @@
 <!--
-  Let users inspect their selected project's hook coverage and sync bundled official files.
-
-  Replacement lists disclose affected files and keep Cancel as the first focused action.
-  Shared loading and saving state keeps row controls consistent while requests finish.
+  The Hooks page offers a project upgrade and a separate Sync of official hooks.
+  An upgrade uses one review for all enrolled agents. Sync lists files it keeps separately from files it will overwrite.
+  Both actions share the busy state so a second request cannot start while the first is saving.
 -->
 <div
   x-show="activeView === 'hooks'"
@@ -14,7 +13,10 @@
     <header class="gf-page-head gf-hooks-head">
       <div>
         <h1>Hooks</h1>
-        <p>Manage project hook state for the selected workspace.</p>
+        <p>
+          Each switch applies to the whole project. Open Agent details for setup
+          and repair steps.
+        </p>
         <p>
           Sync uses official files bundled with Goat Flow
           <span x-text="dashboardVersion"></span> and keeps your enabled
@@ -24,8 +26,16 @@
       <div class="gf-hooks-filter-group">
         <button
           type="button"
+          @click="projectUpgrade()"
+          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
+          class="gf-btn gf-btn-md gf-btn-secondary"
+        >
+          Review project upgrade
+        </button>
+        <button
+          type="button"
           @click="loadHooks()"
-          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
           class="gf-btn gf-btn-md gf-btn-secondary"
           title="Refresh hook state"
         >
@@ -34,7 +44,7 @@
         <button
           type="button"
           @click="syncOfficialHooks()"
-          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+          :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
           :aria-busy="String(hookSavingId === 'sync')"
           class="gf-btn gf-btn-md gf-btn-primary"
           title="Sync files from this Goat Flow version; review differing local files before replacing them"
@@ -66,6 +76,66 @@
         </template>
       </ul>
     </div>
+
+    <p role="status" x-show="upgradeResult" x-text="upgradeResult"></p>
+    <template x-if="upgradeReview">
+      <section class="gf-hooks-panel" aria-labelledby="upgrade-title">
+        <h2 id="upgrade-title">Review project upgrade</h2>
+        <p x-text="upgradeReview.projectPath"></p>
+        <p
+          x-text="(upgradeReview.savedVersion || 'No recorded version') + ' → ' + upgradeReview.targetVersion"
+        ></p>
+        <template x-for="item in upgradeReview.attention">
+          <p>
+            <strong x-show="item.kind === 'blocker'">BLOCKED</strong>
+            <span x-text="item.message"></span>
+          </p>
+        </template>
+        <template x-for="agent in upgradeReview.agents">
+          <p
+            x-text="agent.agent + ' · ' + agent.hooks.map(h => h.hook + ' (' + h.saved + ', ' + h.status + ')').join(', ')"
+          ></p>
+        </template>
+        <template x-for="item in upgradeReview.localState"
+          ><p x-text="item"></p
+        ></template>
+        <details open>
+          <summary
+            x-text="'Changes (' + upgradeReview.changes.length + ')'"
+          ></summary>
+          <template x-for="file in upgradeReview.changes">
+            <p
+              x-text="file.action + ' ' + file.path + ' (' + file.agents.join(', ') + ') · ' + file.reason"
+            ></p>
+          </template>
+        </details>
+        <details>
+          <summary>Kept files</summary>
+          <template x-for="file in upgradeReview.kept">
+            <p x-text="file.path + ' · ' + file.reason"></p>
+          </template>
+        </details>
+        <p
+          x-text="upgradeReview.confirmationQuestion || upgradeReview.nextSteps[0]"
+        ></p>
+        <button
+          type="button"
+          class="gf-btn gf-btn-md gf-btn-secondary"
+          @click="upgradeReview = null"
+        >
+          Close
+        </button>
+        <button
+          type="button"
+          class="gf-btn gf-btn-md gf-btn-primary"
+          x-show="upgradeReview.reviewId"
+          :disabled="!!hookSavingId || !upgradeReview.reviewId"
+          @click="projectUpgrade(true)"
+        >
+          Apply reviewed upgrade
+        </button>
+      </section>
+    </template>
 
     <section
       x-show="hooksReplacement"
@@ -116,8 +186,22 @@
             </tbody>
           </table>
           <p
-            x-text="'GitHub write protection after this change: ' + (hooksReplacement.policyReview.requested['deny-git-mutations'] ? 'on' : 'off') + '. Allowed reads and issue/PR comments stay allowed.'"
-          ></p>
+            x-show="hooksReplacement.policyReview.requested['deny-git-mutations']"
+          >
+            GitHub write protection will be on. For Codex GitHub connector calls
+            it receives, this guard allows only reviewed reads and blocks
+            comments. The only comment exceptions are
+            <code>gh issue comment</code> and <code>gh pr comment</code>. These
+            require a direct user request in this session or explicit local
+            approval.
+          </p>
+          <p
+            x-show="!hooksReplacement.policyReview.requested['deny-git-mutations']"
+          >
+            GitHub write protection will be off. This guard will no longer block
+            GitHub writes through the CLI or the Codex GitHub connector. Turning
+            it off grants no permission to write.
+          </p>
           <ul aria-label="Policy files changing ownership">
             <template
               x-for="path in hooksReplacement.policyReview.paths"
@@ -134,6 +218,22 @@
             />
             I accept this change to GitHub protection.
           </label>
+        </div>
+      </template>
+      <template x-if="hooksReplacement?.retainedRuntimePaths.length">
+        <div>
+          <p>
+            Sync keeps these files on disk. Your agents will stop running the
+            retired hooks, including any local changes.
+          </p>
+          <ul aria-label="Retained hook files">
+            <template
+              x-for="path in hooksReplacement.retainedRuntimePaths"
+              :key="path"
+            >
+              <li><code x-text="path"></code></li>
+            </template>
+          </ul>
         </div>
       </template>
       <p x-show="hooksReplacement?.conflicts.length">
@@ -154,16 +254,34 @@
           </li>
         </template>
       </ul>
-      <template x-if="hooksReplacement?.conflicts.length">
+      <template
+        x-if="hooksReplacement?.conflicts.length || hooksReplacement?.retainedRuntimePaths.length"
+      >
         <label>
           <input
             type="checkbox"
             x-model="hooksReplacement.hasAcceptedReplacement"
             :disabled="!!hookSavingId"
           />
-          I accept replacing the listed local files with official copies.
+          <span x-show="hooksReplacement.conflicts.length"
+            >I accept replacing the listed local files with official
+            copies.</span
+          >
+          <span x-show="hooksReplacement.retainedRuntimePaths.length"
+            >I accept switching away from the retired hooks.</span
+          >
         </label>
       </template>
+      <p
+        x-show="hooksReplacement?.policyReview && !hooksReplacement?.hasAcceptedPolicyChange"
+      >
+        Accept the policy changes to apply.
+      </p>
+      <p
+        x-show="(hooksReplacement?.conflicts.length || hooksReplacement?.retainedRuntimePaths.length) && !hooksReplacement?.hasAcceptedReplacement"
+      >
+        Accept the listed hook changes to apply.
+      </p>
       <div class="gf-hooks-filter-group">
         <button
           type="button"
@@ -177,7 +295,7 @@
         <button
           type="button"
           @click="confirmHookReplacement()"
-          :disabled="!!hookSavingId || !hooksReplacement || (!!hooksReplacement.policyReview && !hooksReplacement.hasAcceptedPolicyChange) || (hooksReplacement.conflicts.length > 0 && !hooksReplacement.hasAcceptedReplacement)"
+          :disabled="!!hookSavingId || !hooksReplacement || (!!hooksReplacement.policyReview && !hooksReplacement.hasAcceptedPolicyChange) || ((hooksReplacement.conflicts.length > 0 || hooksReplacement.retainedRuntimePaths.length > 0) && !hooksReplacement.hasAcceptedReplacement)"
           class="gf-btn gf-btn-md gf-btn-primary"
           x-text="hooksReplacement?.action.kind === 'toggle'
             ? (hooksReplacement.action.enabled ? 'Apply reviewed changes and enable' : 'Apply reviewed changes and disable')
@@ -186,42 +304,12 @@
       </div>
     </section>
 
-    <section
-      x-show="hooksState.length > 0"
-      class="gf-hooks-summary"
-      aria-label="Hook state summary"
+    <p
+      x-show="hooksState.length && !hooksState[0].projectAgentIds.length"
+      class="gf-hooks-panel"
     >
-      <div class="gf-hooks-stat">
-        <span class="gf-hooks-stat-label">Total hooks</span>
-        <strong x-text="hooksState.length"></strong>
-      </div>
-      <div class="gf-hooks-stat">
-        <span class="gf-hooks-stat-label">Enabled</span>
-        <strong class="is-success" x-text="hooksEnabledCount()"></strong>
-      </div>
-      <div class="gf-hooks-stat">
-        <span class="gf-hooks-stat-label">Drift</span>
-        <strong
-          :class="hooksDriftCount() > 0 ? 'is-warning' : ''"
-          x-text="hooksDriftCount()"
-        ></strong>
-      </div>
-      <div class="gf-hooks-stat">
-        <span class="gf-hooks-stat-label">Effective surfaces</span>
-        <strong x-text="hooksEffectiveSurfaceCount()"></strong>
-      </div>
-      <div class="gf-hooks-stat">
-        <span class="gf-hooks-stat-label">Verified on an earlier build</span>
-        <strong x-text="hooksEarlierBuildSurfaceCount()"></strong>
-      </div>
-      <div class="gf-hooks-stat">
-        <span class="gf-hooks-stat-label">Ineffective hooks</span>
-        <strong
-          :class="hooksIneffectiveCount() > 0 ? 'is-warning' : 'is-success'"
-          x-text="hooksIneffectiveCount()"
-        ></strong>
-      </div>
-    </section>
+      No agents are set up in this project. Use Setup to configure an agent.
+    </p>
 
     <section
       x-show="hooksState.length > 0"
@@ -229,73 +317,31 @@
       aria-label="Hook filters"
     >
       <div class="gf-hooks-filter-group" role="group" aria-label="Hook state">
-        <button
-          type="button"
-          class="gf-hooks-chip"
-          :class="hooksFilter === 'ineffective' && 'is-active'"
-          :aria-pressed="String(hooksFilter === 'ineffective')"
-          @click="hooksFilter = 'ineffective'"
+        <template
+          x-for="filter in [
+          { id: 'all', label: 'All' },
+          { id: 'enabled', label: 'Enabled' },
+          { id: 'disabled', label: 'Disabled' },
+          { id: 'attention', label: 'Needs attention' },
+          { id: 'drift', label: 'Drift' }
+        ]"
+          :key="filter.id"
         >
-          Ineffective
-          <span
-            class="gf-hooks-chip-count"
-            x-text="hookFilterCount('ineffective')"
-          ></span>
-        </button>
-        <button
-          type="button"
-          class="gf-hooks-chip"
-          :class="hooksFilter === 'all' && 'is-active'"
-          :aria-pressed="String(hooksFilter === 'all')"
-          @click="hooksFilter = 'all'"
-        >
-          All
-          <span
-            class="gf-hooks-chip-count"
-            x-text="hookFilterCount('all')"
-          ></span>
-        </button>
-        <button
-          type="button"
-          class="gf-hooks-chip"
-          :class="hooksFilter === 'enabled' && 'is-active'"
-          :aria-pressed="String(hooksFilter === 'enabled')"
-          @click="hooksFilter = 'enabled'"
-        >
-          Enabled
-          <span
-            class="gf-hooks-chip-count"
-            x-text="hookFilterCount('enabled')"
-          ></span>
-        </button>
-        <button
-          type="button"
-          class="gf-hooks-chip"
-          :class="hooksFilter === 'disabled' && 'is-active'"
-          :aria-pressed="String(hooksFilter === 'disabled')"
-          @click="hooksFilter = 'disabled'"
-        >
-          Disabled
-          <span
-            class="gf-hooks-chip-count"
-            x-text="hookFilterCount('disabled')"
-          ></span>
-        </button>
-        <button
-          type="button"
-          class="gf-hooks-chip"
-          :class="hooksFilter === 'drift' && 'is-active'"
-          :aria-pressed="String(hooksFilter === 'drift')"
-          @click="hooksFilter = 'drift'"
-        >
-          Drift
-          <span
-            class="gf-hooks-chip-count"
-            x-text="hookFilterCount('drift')"
-          ></span>
-        </button>
+          <button
+            type="button"
+            class="gf-hooks-chip"
+            :class="hooksFilter === filter.id && 'is-active'"
+            :aria-pressed="String(hooksFilter === filter.id)"
+            @click="hooksFilter = filter.id"
+          >
+            <span x-text="filter.label"></span>
+            <span
+              class="gf-hooks-chip-count"
+              x-text="hookFilterCount(filter.id)"
+            ></span>
+          </button>
+        </template>
       </div>
-
       <label class="gf-hooks-search">
         <span class="sr-only">Search hooks</span>
         <input
@@ -327,7 +373,6 @@
       x-for="section in [
         { id: 'safety', label: 'Safety', tone: 'danger' },
         { id: 'workflow', label: 'Workflow', tone: 'workflow' },
-        { id: 'git', label: 'Git & deploy', tone: 'warning' },
         { id: 'quality', label: 'Quality', tone: 'neutral' }
       ]"
       :key="section.id"
@@ -367,118 +412,91 @@
               <div class="gf-hook-main">
                 <div class="gf-hook-title-row">
                   <h2 x-text="hook.name"></h2>
-                  <code x-text="hook.id"></code>
                 </div>
                 <p class="gf-hook-description" x-text="hook.description"></p>
 
-                <div class="gf-hook-pills" aria-label="Hook properties">
-                  <span
-                    class="gf-hook-pill"
-                    :class="hook.enabled ? 'is-on' : 'is-muted'"
-                    x-text="hook.enabled ? 'enabled' : 'disabled'"
-                  ></span>
-                  <span
-                    class="gf-hook-pill"
-                    :class="hook.defaultEnabled ? 'is-on' : 'is-muted'"
-                    x-text="hook.defaultEnabled ? 'default on' : 'default off'"
-                  ></span>
-                  <span
-                    x-show="hook.requiresConfirmDialog"
-                    class="gf-hook-pill is-danger"
-                    >confirm required</span
-                  >
-                  <span
-                    x-show="hookHasDrift(hook)"
-                    class="gf-hook-pill is-warning"
-                    >drift</span
-                  >
-                </div>
-
-                <div class="gf-hook-agent-row">
-                  <span class="gf-hook-agent-label">Agents</span>
+                <div
+                  class="gf-hook-coverage"
+                  x-show="hook.projectAgentIds.length"
+                >
                   <template
-                    x-for="[agentId, state] in hookAgents(hook)"
-                    :key="hook.id + '-' + agentId"
+                    x-for="group in hookCoverage(hook)"
+                    :key="group.label"
                   >
-                    <span
-                      class="gf-hook-agent"
-                      :class="hookAgentStatusClass(state)"
-                      :title="state.reason || state.repairSummary || state.scriptPath || hookAgentStatusLabel(state)"
-                      :aria-label="agentId + ': ' + hookAgentStatusLabel(state) + (state.reason ? '. ' + state.reason : '')"
-                    >
-                      <span x-text="agentId"></span>
-                      <strong x-text="hookAgentStatusLabel(state)"></strong>
+                    <span :class="'gf-hook-status-' + group.severity">
+                      <strong x-text="group.label"></strong>
+                      <span x-text="group.agents.join(', ')"></span>
                     </span>
                   </template>
                 </div>
 
-                <div
-                  x-show="ineffectiveHookAgents(hook).length > 0"
-                  class="gf-hook-unsupported"
-                  aria-label="Ineffective hook repairs"
-                >
-                  <template
-                    x-for="[agentId, state] in ineffectiveHookAgents(hook)"
-                    :key="hook.id + '-repair-' + agentId"
+                <details class="gf-hook-diagnostics">
+                  <summary :aria-label="'Agent details for ' + hook.name">
+                    Agent details
+                  </summary>
+                  <div class="gf-hook-meta">
+                    <code x-text="hook.id"></code>
+                    <span
+                      x-text="hook.defaultEnabled ? 'On by default' : 'Off by default'"
+                    ></span>
+                    <span x-show="hook.requiresConfirmDialog"
+                      >Confirmation required to disable</span
+                    >
+                  </div>
+                  <div
+                    class="gf-hook-diagnostic"
+                    x-show="hook.id === 'milestone-timing'"
                   >
-                    <div class="gf-hook-unsupported-item">
+                    <strong>Select a milestone for this session</strong>
+                    <code
+                      >goat-flow plans time select &lt;milestone-file&gt;
+                      --agent &lt;codex|claude|antigravity&gt; --session-id
+                      &lt;id&gt;</code
+                    >
+                    <p>
+                      Use the agent’s session ID. For Antigravity, use the
+                      conversation ID in the resume command shown when you exit
+                      AGY. Resume that conversation to receive reminders.
+                      Disabling reminders clears saved selections for this
+                      checkout.
+                    </p>
+                  </div>
+                  <template x-for="row in hookDiagnostics(hook)" :key="row.id">
+                    <div class="gf-hook-diagnostic">
+                      <strong x-text="agentName(row.id)"></strong>
                       <span
-                        class="gf-hook-unsupported-agent"
-                        x-text="agentId + ': ' + state.effectiveStateLabel"
+                        :class="'gf-hook-status-' + row.severity"
+                        x-text="row.label"
                       ></span>
-                      <span
-                        class="gf-hook-unsupported-reason"
-                        x-text="state.repairCommand || state.repairSummary"
-                      ></span>
+                      <p x-show="row.detail" x-text="row.detail"></p>
+                      <code x-show="row.command" x-text="row.command"></code>
                     </div>
                   </template>
-                </div>
-
-                <div
-                  x-show="earlierBuildHookAgents(hook).length > 0"
-                  class="gf-hook-unsupported"
-                  aria-label="Hooks verified on an earlier build"
-                >
-                  <template
-                    x-for="[agentId, state] in earlierBuildHookAgents(hook)"
-                    :key="hook.id + '-earlier-' + agentId"
+                  <details
+                    class="gf-hook-evidence"
+                    x-show="hookDeliveryEvidence(hook).length"
                   >
-                    <div class="gf-hook-unsupported-item">
-                      <span
-                        class="gf-hook-unsupported-agent"
-                        x-text="agentId + ': ' + state.effectiveStateLabel"
-                      ></span>
-                      <span
-                        class="gf-hook-unsupported-reason"
-                        x-text="state.repairSummary"
-                      ></span>
-                    </div>
-                  </template>
-                </div>
-
-                <div
-                  x-show="unsupportedHookAgents(hook).length > 0"
-                  class="gf-hook-unsupported"
-                  aria-label="Unsupported hook agents"
-                >
-                  <template
-                    x-for="[agentId, state] in unsupportedHookAgents(hook)"
-                    :key="hook.id + '-unsupported-' + agentId"
-                  >
-                    <div class="gf-hook-unsupported-item">
-                      <span
-                        class="gf-hook-unsupported-agent"
-                        x-text="agentId + ' unsupported'"
-                      ></span>
-                      <span
-                        class="gf-hook-unsupported-reason"
-                        x-text="state.reason"
-                      ></span>
-                    </div>
-                  </template>
-                </div>
+                    <summary
+                      :aria-label="'Maintainer diagnostics for ' + hook.name"
+                    >
+                      Maintainer diagnostics
+                    </summary>
+                    <template
+                      x-for="entry in hookDeliveryEvidence(hook)"
+                      :key="entry.id"
+                    >
+                      <div class="gf-hook-diagnostic">
+                        <strong x-text="agentName(entry.id)"></strong>
+                        <span
+                          :class="'gf-hook-status-' + entry.severity"
+                          x-text="entry.label"
+                        ></span>
+                        <p x-show="entry.detail" x-text="entry.detail"></p>
+                      </div>
+                    </template>
+                  </details>
+                </details>
               </div>
-
               <div class="gf-hook-controls">
                 <span
                   x-show="hook.togglable"
@@ -493,7 +511,7 @@
                   class="gf-hook-switch"
                   :class="hook.enabled && 'is-on'"
                   :aria-checked="String(hook.enabled)"
-                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
                   @click="toggleHook(hook, !hook.enabled)"
                 >
                   <span
@@ -502,13 +520,13 @@
                   ></span>
                   <span class="gf-hook-switch-knob" aria-hidden="true"></span>
                 </button>
-                <span x-show="!hook.togglable" class="gf-hook-pill is-on"
+                <span x-show="!hook.togglable" class="gf-hook-control-label"
                   >always on</span
                 >
                 <button
                   x-show="hook.togglable && hookHasDrift(hook)"
                   @click="resyncHook(hook)"
-                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement"
+                  :disabled="hooksLoading || !!hookSavingId || !!hooksReplacement || !!upgradeReview"
                   class="gf-btn gf-btn-sm gf-btn-secondary"
                 >
                   Re-sync
@@ -519,24 +537,5 @@
         </div>
       </section>
     </template>
-
-    <div x-show="hooksState.length > 0" class="gf-hooks-legend">
-      <span>
-        <span class="gf-hooks-swatch is-installed" aria-hidden="true"></span>
-        effective through every evidence link
-      </span>
-      <span>
-        <span class="gf-hooks-swatch is-drift" aria-hidden="true"></span>
-        enabled but ineffective or unverified
-      </span>
-      <span>
-        <span class="gf-hooks-swatch is-earlier" aria-hidden="true"></span>
-        verified on an earlier build
-      </span>
-      <span>
-        <span class="gf-hooks-swatch is-available" aria-hidden="true"></span>
-        disabled by user choice
-      </span>
-    </div>
   </main>
 </div>

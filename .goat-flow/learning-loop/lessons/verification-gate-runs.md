@@ -1,6 +1,6 @@
 ---
 category: verification-gate-runs
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Running gates during a change - stopping each edit batch at its declared proof, checking every target after a failed multi-file patch, invoking tools with the repository's own flags, and telling a transient gate failure from a task regression. Adding or trusting a repo-wide gate is [verification-preflight.md](verification-preflight.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -99,8 +99,8 @@ last_reviewed: 2026-12-07
 ## Lesson: Configured hook replay does not prove managed registration consistency
 
 **Status:** active | **Created:** 2026-10-12 | **Evidence:** ACTUAL_MEASURED
-**Incident count:** 3 | **Latest occurrence:** 2026-10-23
-**Decision changed:** Read the canonical descriptor writer and generated contract before changing a managed command, then verify both execution and exact registration identity.
+**Incident count:** 5 | **Latest occurrence:** 2026-12-12
+**Decision changed:** Trace registry fields through the command writer before changing hook labels or commands. Check both the generated contract and execution.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
@@ -113,6 +113,10 @@ last_reviewed: 2026-12-07
 **Evidence:** `src/cli/server/agent-hook-command.ts` (search: `buildAgentHookDescriptor`, `entryCarriesHandlerDescriptor`); `scripts/generate-managed-hook-desired-state.mjs` (search: `renderManagedHookContract`); `scripts/preflight-checks.sh` (search: `agent_config_output`); `workflow/hooks/agent-config/codex-hooks.json` and `workflow/hooks/agent-config/claude.json` (search: `Stop`); `test/fixtures/hooks-bash/.goat-flow/hooks/post-turn-safety.sh` (search: `MAX_FILE_BYTES`), `test/integration/post-turn-safety-hook.test.ts` (search: `oversized untracked text not scanned`); `test/unit/agent-hook-command.test.ts` (search: `keeps the per-file scan limit in the managed argv identity`).
 
 **Recurrence 2026-10-23:** The native registration cutover passed focused replay, but the full fast run failed 122 tests. Several fixtures treated only the explicit candidate as Node while the default installed runtime was already Node, selecting Bash filenames and ineffective shell fault injectors. Keep runtime selection, emitted fixture language, saved descriptors and fault injection aligned. Preserve legacy fixtures for explicit reference runs. Evidence: `test/helpers/hook-entrypoint.ts` (search: `selectedHookPath`), `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `assertIncompleteScan`) and `test/unit/hook-registrar.helpers.ts` (search: `GENERATED_AGENT_SURFACES`).
+
+**Recurrence 2026-12-12:** The generated Gruff command worked in a disposable project populated from the registry, but the installer omitted `gruff/antigravity.mjs` until both lists in `workflow/manifest.json` included it. A build also caught an AGY row check copied into the Claude/Codex writer. Run the compiler and replay an installed dependency before treating generated registration parity as sufficient. See `test/integration/setup-install.test.ts` (search: `runs the installed Gruff hook`).
+
+**Recurrence 2026-12-12:** Renaming the milestone reminder in the registry made `npm run build` flag a stale managed hook contract. Codex writes that label into each registration (`src/cli/server/agent-hook-writer.ts`, search: `command.statusMessage = spec.displayName`). I kept the registered name and changed the listing title in `src/cli/server/hook-registrar.ts` (search: `Milestone clock reminders`). The build then accepted the existing contract.
 
 ---
 

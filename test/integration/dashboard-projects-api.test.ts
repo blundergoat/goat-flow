@@ -4,12 +4,15 @@
  * without leaking raw private remote URLs or creating markers during passive browse, migrates the
  * legacy projects file, blocks shared temp roots, and returns 400/405 for bad input or methods.
  */
+import { beforeEach } from "node:test";
 import { discoverSiblingProjectPaths } from "../../src/cli/server/dashboard-project-routes.js";
 import {
   assert,
   childProcess,
+  DASHBOARD_PROJECT_PATH,
   DASHBOARD_STATE_PATH,
   describe,
+  dirname,
   expectRecord,
   fetchJson,
   it,
@@ -18,11 +21,9 @@ import {
   mkdir,
   mkdtemp,
   originalExecFileSync,
-  PROJECT_PATH,
   readFile,
   readdir,
   rename,
-  resolve,
   rm,
   runGit,
   syncBuiltinESMExports,
@@ -57,6 +58,11 @@ function projectRecordsWithPath(
     );
 }
 describe("dashboard /api/projects", () => {
+  beforeEach(async () => {
+    await rm(DASHBOARD_STATE_PATH, { force: true });
+    await rm(LEGACY_PROJECTS_LIST_PATH, { force: true });
+  });
+
   it("discovers immediate non-hidden sibling directories", async () => {
     const parent = await mkdtemp(
       join(tmpdir(), "goat-flow-project-discovery-"),
@@ -79,7 +85,7 @@ describe("dashboard /api/projects", () => {
 
   it("classifies project state for a valid path", async () => {
     const { res, body } = await fetchJson(
-      `/api/projects/status?paths=${encodeURIComponent(PROJECT_PATH)}`,
+      `/api/projects/status?paths=${encodeURIComponent(DASHBOARD_PROJECT_PATH)}`,
     );
     assert.equal(res.status, 200);
 
@@ -90,7 +96,7 @@ describe("dashboard /api/projects", () => {
       (payload.projects as unknown[])[0],
       "Projects status item",
     );
-    assert.equal(project.path, PROJECT_PATH);
+    assert.equal(project.path, DASHBOARD_PROJECT_PATH);
     assert.equal(typeof project.identity, "string");
     assert.match(
       String(project.identitySource),
@@ -106,9 +112,9 @@ describe("dashboard /api/projects", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        paths: [PROJECT_PATH],
+        paths: [DASHBOARD_PROJECT_PATH],
         favorites: [],
-        projectTitles: { [PROJECT_PATH]: "" },
+        projectTitles: { [DASHBOARD_PROJECT_PATH]: "" },
       }),
     });
     assert.equal(post.res.status, 200);
@@ -163,8 +169,9 @@ describe("dashboard /api/projects", () => {
   });
 
   it("migrates the legacy projects file with empty favorites and titles", async () => {
-    await rm(DASHBOARD_STATE_PATH, { force: true });
-    const nextPaths = [PROJECT_PATH, resolve(PROJECT_PATH, "docs")];
+    const docs = join(DASHBOARD_PROJECT_PATH, "docs");
+    await mkdir(docs);
+    const nextPaths = [DASHBOARD_PROJECT_PATH, docs];
     await writeFile(
       LEGACY_PROJECTS_LIST_PATH,
       JSON.stringify({ paths: nextPaths }, null, 2),
@@ -274,7 +281,7 @@ describe("dashboard /api/projects", () => {
   });
 
   it("archives and restores a project without deleting its directory or metadata", async () => {
-    const root = await mkdtemp(join(tmpdir(), "goat-flow-archive-project-"));
+    const root = join(dirname(DASHBOARD_PROJECT_PATH), "sibling-project");
     try {
       await writeProjectFile(root, "sentinel.txt", "retained\n");
       const save = await fetchJson("/api/projects/list", {
@@ -296,8 +303,10 @@ describe("dashboard /api/projects", () => {
       assert.equal(archive.res.status, 200);
 
       const archived = await fetchJson("/api/projects/list");
+      assert.equal(archived.res.status, 200);
       const archivedBody = expectRecord(archived.body, "archived state");
       assert.equal((archivedBody.paths as string[]).includes(root), false);
+      assert.deepEqual(archivedBody.discoveredPaths, [DASHBOARD_PROJECT_PATH]);
       const archivedProjects = Object.values(
         expectRecord(archivedBody.projects, "archived projects"),
       ).map((project) => expectRecord(project, "archived project"));
@@ -320,8 +329,13 @@ describe("dashboard /api/projects", () => {
       assert.equal(restore.res.status, 200);
 
       const restored = await fetchJson("/api/projects/list");
+      assert.equal(restored.res.status, 200);
       const restoredBody = expectRecord(restored.body, "restored state");
       assert.ok((restoredBody.paths as string[]).includes(root));
+      assert.deepEqual(restoredBody.discoveredPaths, [
+        DASHBOARD_PROJECT_PATH,
+        root,
+      ]);
       const restoredProjects = Object.values(
         expectRecord(restoredBody.projects, "restored projects"),
       ).map((project) => expectRecord(project, "restored project"));
@@ -534,7 +548,7 @@ describe("dashboard /api/projects", () => {
     const control = await fetchJson("/api/projects/list");
     assert.equal(control.res.status, 200);
     const controlBody = expectRecord(control.body, "control list");
-    assert.ok(Array.isArray(controlBody.discoveredPaths));
+    assert.deepEqual(controlBody.discoveredPaths, [DASHBOARD_PROJECT_PATH]);
 
     // The server never logs identity lookups, so counting its git remote reads is the only way to see that a list load skipped them.
     let gitRemoteProbes = 0;

@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Goat-review Reasoning Traps
 
@@ -92,7 +92,7 @@ The following are shipped input/output shapes for consumer evidence. They are no
 
 ### Mirror bug on a widened or narrowed guard
 
-**Placeholder trap shape — input/output contract only; never evidence.**
+**Placeholder trap shape - input/output contract only; never evidence.**
 
 **Trap:** Closing one failure widens or narrows a guard and silently reopens the opposite defect.
 
@@ -102,7 +102,7 @@ The following are shipped input/output shapes for consumer evidence. They are no
 
 ### Hide, filter, or redact checked on one projection
 
-**Placeholder trap shape — input/output contract only; never evidence.**
+**Placeholder trap shape - input/output contract only; never evidence.**
 
 **Trap:** One view hides an entity while counts, IDs, raw documents, or detail views still expose it.
 
@@ -112,7 +112,7 @@ The following are shipped input/output shapes for consumer evidence. They are no
 
 ### Finding outside the diff
 
-**Placeholder trap shape — input/output contract only; never evidence.**
+**Placeholder trap shape - input/output contract only; never evidence.**
 
 **Trap:** A diff review reports an introduced defect whose primary changed anchor is outside the frozen
 bundle hunks.
@@ -124,7 +124,7 @@ the changed behavior reaches them.
 
 ### Self-dismissal wording
 
-**Placeholder trap shape — input/output contract only; never evidence.**
+**Placeholder trap shape - input/output contract only; never evidence.**
 
 **Trap:** A real consequence is followed by “INFO only” or “no action required,” so downstream readers
 discard it.

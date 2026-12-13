@@ -83,6 +83,14 @@ New entries SHOULD include `**Decision changed:**`; stats JSON exposes missing g
 
 When recurrence is measured, add `**Incident count:** <positive integer>` and `**Latest occurrence:** YYYY-MM-DD`. Record each new incident with the canonical `**Recurrence YYYY-MM-DD:**` prose label. Recurrence prose records individual evidence; Incident count records the total. Keep both current; neither suppresses the other.
 
+For an active entry with two or more incidents, add optional `**Severity:**` when the incident evidence supports a tier: `SECURITY` for secret exposure or a safety-control bypass; `CORRECTNESS` for wrong behaviour, results or lost data; `INTEGRATION` for a broken contract or cross-surface drift; `PERFORMANCE` for measured time or resource cost; `STYLE` for naming or readability alone. The report ranks them in that order, then by effective incident count. Frequency does not determine severity. Leave the field absent when impact cannot be established; the report counts it as unclassified and ranks it after known tiers.
+
+Add optional `**Enforced-by:**` only after verifying a shipped hook, deny rule, audit check, or contract or integration test against the entry's failure. Cite the real path and a grep-friendly semantic anchor. A path that merely exists is not enforcement evidence. A linked entry remains in the complete stats JSON but leaves the human action list; linking does not resolve it automatically. Human review decides when a guard makes the trap mechanically impossible and the entry can become `resolved`.
+
+## Editing Contract-Pinned Guidance
+
+Before rewording an entry, search the project’s tests for its filename and distinctive phrases. Preserve the behaviour and semantic anchors that tests depend on. If a contract changes, review its assertions alongside the change.
+
 ## Entry Body Conventions
 
 Keep the metadata block immediately below the heading, including `**Decision changed:**` when present.

@@ -316,8 +316,8 @@
                     text-overflow: ellipsis;
                     white-space: nowrap;
                   "
-                  x-text="'Aliases: ' + project.paths.length"
-                  :title="project.paths.join('\n')"
+                  x-text="'Aliases: ' + (project.paths || []).length"
+                  :title="(project.paths || []).join('\n')"
                 ></div>
               </td>
               <!-- State badge (color-coded) -->

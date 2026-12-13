@@ -1,4 +1,4 @@
-/** Classify GitHub CLI writes without executing gh, aliases, extensions or GraphQL subprocesses. */
+/** Classify GitHub CLI and Codex connector requests without executing them. */
 import { createRequire } from "node:module";
 import { asciiLowerCase } from "../policy-input.mjs";
 import {
@@ -18,13 +18,86 @@ const graphql = createRequire(import.meta.url)("../gh-graphql-read.cjs") as {
   classify(rawStage: string, args: readonly string[]): number;
 }; // -- The existing CommonJS classifier exports this synchronous contract.
 
+const codexGitHubPrefix = "mcp__codex_apps__github_";
+
+// Only reviewed operations are reads. ADR-028's comment exception applies to the two named CLI commands.
+const codexGitHubReads = new Set([
+  "compare_commits",
+  "download_user_content",
+  "download_workflow_artifact",
+  "fetch",
+  "fetch_blob",
+  "fetch_commit",
+  "fetch_commit_workflow_runs",
+  "fetch_file",
+  "fetch_issue",
+  "fetch_issue_comments",
+  "fetch_pr",
+  "fetch_pr_comments",
+  "fetch_pr_file_patch",
+  "fetch_pr_patch",
+  "fetch_workflow_job_logs",
+  "fetch_workflow_job_steps",
+  "fetch_workflow_run_artifacts",
+  "fetch_workflow_run_jobs",
+  "get_commit_combined_status",
+  "get_issue_comment_reactions",
+  "get_pr_diff",
+  "get_pr_info",
+  "get_pr_reactions",
+  "get_pr_review_comment_reactions",
+  "get_profile",
+  "get_repo",
+  "get_repo_collaborator_permission",
+  "get_user_login",
+  "get_users_recent_prs_in_repo",
+  "list_installations",
+  "list_installed_accounts",
+  "list_pr_changed_filenames",
+  "list_pull_request_review_threads",
+  "list_pull_request_reviews",
+  "list_recent_issues",
+  "list_repositories",
+  "list_repositories_by_affiliation",
+  "list_repositories_by_installation",
+  "list_user_org_memberships",
+  "list_user_orgs",
+  "search",
+  "search_branches",
+  "search_commits",
+  "search_installed_repositories_streaming",
+  "search_installed_repositories_v2",
+  "search_issues",
+  "search_prs",
+  "search_repositories",
+]);
+
+/**
+ * Block GitHub connector writes and unfamiliar operations before shell parsing.
+ *
+ * @param tool - canonical MCP tool name from the provider envelope
+ * @returns false for other tools and known GitHub reads
+ */
+export function isBlockedGitHubConnectorTool(tool: string): boolean {
+  if (!tool.startsWith(codexGitHubPrefix)) return false;
+  // Codex uses both github_operation and github__operation. Accept exactly those separators for reviewed reads.
+  const operation = tool.slice(codexGitHubPrefix.length).replace(/^_/u, "");
+  return !codexGitHubReads.has(operation);
+}
+
 const valueOptions = new Set(
   "--repo --hostname --cwd --config-dir --jq --template --cache --codespace --branch -R -H -q -c -b".split(
     " ",
   ),
 );
 
-/** Find a command level without mistaking a preceding option's value for its name. */
+/**
+ * Find a command level without mistaking a preceding option's value for its name.
+ *
+ * @param words - decoded GitHub CLI arguments at the current command level
+ * @param start - first argument that could precede the next subcommand
+ * @returns the first command word after its preceding options
+ */
 export function ghSkipOptionsIndex(
   words: readonly string[],
   start: number,
@@ -59,7 +132,14 @@ function restOption(
   };
 }
 
-/** Classify GraphQL before REST methods, because GET and body fields cannot prove a query safe. */
+/**
+ * Classify GraphQL before REST methods, because GET and body fields cannot prove a query safe.
+ *
+ * @param words - decoded API invocation arguments
+ * @param start - first argument after the api subcommand
+ * @param rawStage - original stage used by the GraphQL classifier
+ * @returns true when the request changes remote state or cannot be classified as read-only
+ */
 export function isGhApiWrite(
   words: readonly string[],
   start: number,
@@ -102,14 +182,29 @@ const publishValues = new Set(
 const publishAttached =
   /^(?:--(?:tag|repo|hostname|cwd|config-dir)=|-[RH].+|--no-pager$)/su;
 
+/**
+ * Decode only the Boolean options that determine whether a skill publish can change state.
+ *
+ * @param word - decoded argument at any GitHub CLI command level
+ * @returns the recognized flag and effective Boolean, or null for another argument
+ */
 function publishBoolean(word: string): { name: string; value: boolean } | null {
   const match = /^(--dry-run|--fix)(?:=(.*))?$/su.exec(word);
   if (!match) return null;
-  const value = booleanValues.get(match[2] ?? "");
-  return value === undefined ? null : { name: match[1] ?? "", value };
+  const booleanSetting = booleanValues.get(match[2] ?? "");
+  return booleanSetting === undefined
+    ? null
+    : { name: match[1] ?? "", value: booleanSetting };
 }
 
-/** Require the last dry-run value and no enabled fix flag across all command levels. */
+/**
+ * Require the last dry-run value and no enabled fix flag across all command levels.
+ *
+ * @param words - decoded invocation words
+ * @param topicIndex - index of the skill topic
+ * @param commandIndex - index of the publish subcommand
+ * @returns true when the final flags establish a read-only dry run
+ */
 export function ghSkillPublishIsDryRun(
   words: readonly string[],
   topicIndex: number,
@@ -137,7 +232,13 @@ const sshValues = new Set(
 const sshAttached =
   /^(?:-[cRp].+|--(?:codespace|repo|repo-owner|profile|server-port)=)/su;
 
-/** Only configuration output is a read; an interactive or command-bearing SSH session may write. */
+/**
+ * Only configuration output is a read; an interactive or command-bearing SSH session may write.
+ *
+ * @param words - decoded Codespaces SSH arguments
+ * @param start - first SSH argument after the subcommand
+ * @returns true when the operation only prints configuration
+ */
 export function ghCodespaceSshIsConfigOnly(
   words: readonly string[],
   start: number,
@@ -170,6 +271,12 @@ const topicAliases = new Map([
   ["rs", "ruleset"],
 ]);
 
+/**
+ * Identify topics handled by the GitHub CLI itself during command classification.
+ *
+ * @param topic - normalized topic token from the command
+ * @returns true for a known built-in topic
+ */
 export function isGhBuiltinTopic(topic: string): boolean {
   return builtinTopics.has(topic);
 }
@@ -209,12 +316,26 @@ const nestedWrites = new Set([
   "codespace:ports:visibility",
 ]);
 
+/** The GitHub write classification and whether it came from an uninspectable operation. */
 interface GhOperation {
   write: boolean;
   uninspectable: boolean;
 }
 
+/**
+ * Keep help and detached checkout distinct from a forced update.
+ *
+ * @param words - decoded GitHub CLI checkout arguments
+ * @returns true when the accepted flags select a forced checkout that can overwrite worktree changes
+ */
 function ghCheckoutWrites(words: readonly string[]): boolean {
+  /**
+   * Resolve Boolean flags without treating a checked-out branch or repository operand as an option.
+   *
+   * @param long - long flag name being tested
+   * @param short - short flag spelling, or empty when it has none
+   * @returns the flag's effective setting after checkout option parsing
+   */
   const enabled = (long: string, short: string) =>
     cobraBooleanFlagEnabled(
       words,
@@ -228,6 +349,14 @@ function ghCheckoutWrites(words: readonly string[]): boolean {
   );
 }
 
+/**
+ * Distinguish help and noninteractive configuration output from other Codespace actions.
+ *
+ * @param key - topic and subcommand already identified by the classifier
+ * @param words - decoded invocation words
+ * @param commandIndex - offset of the selected subcommand
+ * @returns true when the operation can make changes
+ */
 function ghCodespaceWrites(
   key: string,
   words: readonly string[],
@@ -274,6 +403,14 @@ function ghSpecialWrite(
   }
 }
 
+/**
+ * Classify recognized operations after argument parsing establishes their command levels.
+ *
+ * @param topic - normalized top-level GitHub topic
+ * @param subcommand - normalized action at the next level
+ * @param nested - normalized nested operation if supplied
+ * @returns true for an entry in the reviewed write lists
+ */
 function ghNamedWrite(
   topic: string,
   subcommand: string,
@@ -317,7 +454,12 @@ function classifyGhWords(
   };
 }
 
-/** Retain the refusal reason separately from the Boolean write decision. */
+/**
+ * Retain the refusal reason separately from the Boolean write decision.
+ *
+ * @param command - one raw shell stage before GitHub executable normalization
+ * @returns the write classification and whether the underlying operation could be inspected
+ */
 export function inspectGhWriteOperation(command: string): GhOperation {
   const normalized = normalizeGitPolicyCandidate(command);
   if (normalized === null) return { write: true, uninspectable: false };
@@ -330,11 +472,24 @@ export function inspectGhWriteOperation(command: string): GhOperation {
   return classifyGhWords(splitPolicyShellWords(stripped), stripped);
 }
 
+/**
+ * Expose the GitHub write decision to callers that do not display refusal details.
+ *
+ * @param command - shell stage submitted to the GitHub command classifier
+ * @returns true when the classifier treats the stage as a write or cannot safely inspect it
+ */
 export function isGhWriteOperation(command: string): boolean {
   return inspectGhWriteOperation(command).write;
 }
 
-/** Inspect every GitHub pipeline stage under the repository-write switch, splitting with the inline shell host's grammar. */
+/**
+ * Inspect every GitHub pipeline stage under the repository-write switch, splitting with the inline shell host's grammar.
+ *
+ * @param command - original shell command including its pipeline stages
+ * @param context - prepared shell context for the read-only fast path
+ * @param host - native shell whose pipeline boundaries govern splitting
+ * @returns the first GitHub write refusal, or null if the stages are allowed
+ */
 export function checkRepositorySegment(
   command: string,
   context: PolicyReadOnlyContext,

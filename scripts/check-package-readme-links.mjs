@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
 /**
- * Verifies that README-relative links resolve to files included by `npm pack`.
- * This catches package documentation links that work in the repo but break for
- * consumers after the package `files` whitelist is applied.
+ * Check local inline links and images in the Markdown files npm packs. Skip fenced examples.
+ * A link can work in the checkout even when its target is absent from the archive.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /** Return true when a Markdown href does not need a packed-file check. */
 function isIgnoredHref(href) {
@@ -19,8 +19,8 @@ function isIgnoredHref(href) {
   );
 }
 
-/** Strip fragment/query/title syntax down to a package-relative path. */
-function normalizeMarkdownHref(rawHref) {
+/** Resolve a local target from the linking document's directory in the archive. */
+function normalizeMarkdownHref(rawHref, directory) {
   const trimmed = rawHref.trim();
   const href = trimmed.startsWith("<")
     ? trimmed.replace(/^<|>$/g, "")
@@ -31,43 +31,78 @@ function normalizeMarkdownHref(rawHref) {
   const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
   if (withoutQuery.length === 0) return null;
 
-  const normalized = posix.normalize(withoutQuery).replace(/^\.\//, "");
-  if (normalized === "." || normalized.startsWith("../")) return null;
-  return normalized;
+  // Keep absolute paths and excess parent steps visible so validation can report them.
+  if (posix.isAbsolute(withoutQuery)) return withoutQuery;
+  return posix.join(directory, withoutQuery);
 }
 
 /**
- * Extract package-local Markdown link/image targets from README content.
- * Returned paths are unique and sorted so validation output is deterministic.
- *
- * @param readmeText - Markdown README content to scan
- * @returns the unique link and image targets, sorted
+ * A closing fence must use the same character and be at least as long as the opening fence.
+ * A shorter fence can be part of the example.
  */
-export function extractPackageLocalReadmeLinks(readmeText) {
-  const links = [];
-  const inlineLinkPattern = /!?\[[^\]]*]\(([^)]+)\)/g;
-
-  for (const match of readmeText.matchAll(inlineLinkPattern)) {
-    const rawHref = match[1];
-    if (rawHref === undefined) continue;
-    const target = normalizeMarkdownHref(rawHref);
-    if (target !== null) links.push(target);
+function withoutFencedExamples(markdown) {
+  const prose = [];
+  let fence = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && marker[2].trim() === "")
+        fence = null;
+    } else if (marker) {
+      fence = marker[1];
+    } else {
+      prose.push(line);
+    }
   }
-
-  return [...new Set(links)].sort();
+  return prose.join("\n");
 }
 
 /**
- * Validate README package-local links against npm pack output paths.
+ * Extract local Markdown links and images, relative to the package root.
  *
- * @param readmeText - Markdown README content to scan
- * @param packedPaths - package-relative paths emitted by npm pack
- * @returns `links`, every package-local target in the README, and `missing`, the targets npm pack would not include
+ * @param markdown - document content to scan
+ * @param sourcePath - packed path of this document, defaulting to the root README
+ * @returns unique link and image targets in deterministic order
  */
-export function validatePackageReadmeLinks(readmeText, packedPaths) {
-  const packed = new Set(packedPaths);
-  const links = extractPackageLocalReadmeLinks(readmeText);
-  const missing = links.filter((target) => !packed.has(target));
+export function extractPackageLocalReadmeLinks(
+  markdown,
+  sourcePath = "README.md",
+) {
+  const directory = posix.dirname(sourcePath);
+  const links = new Set();
+  const inlineLinkPattern = /!?\[[^\]]*]\(([^)]+)\)/g;
+  for (const [, href] of withoutFencedExamples(markdown).matchAll(
+    inlineLinkPattern,
+  )) {
+    const target = normalizeMarkdownHref(href, directory);
+    if (target !== null) links.add(target);
+  }
+  return [...links].sort();
+}
+
+/**
+ * Validate one Markdown document against the package inventory.
+ *
+ * @param markdown - document content to scan
+ * @param packedPaths - package-relative paths emitted by npm pack
+ * @param sourcePath - packed path of this document, defaulting to the root README
+ * @returns `links` lists local targets and `missing` lists targets outside or absent from the archive
+ */
+export function validatePackageReadmeLinks(
+  markdown,
+  packedPaths,
+  sourcePath = "README.md",
+) {
+  const packed =
+    packedPaths instanceof Set ? packedPaths : new Set(packedPaths);
+  const links = extractPackageLocalReadmeLinks(markdown, sourcePath);
+  const missing = links.filter(
+    (target) =>
+      posix.isAbsolute(target) ||
+      target === ".." ||
+      target.startsWith("../") ||
+      !packed.has(target),
+  );
   return { links, missing };
 }
 
@@ -93,7 +128,7 @@ export function parsePackFileList(packJson) {
     .sort();
 }
 
-/** Spawns npm pack as a process side effect and return the dry-run package paths. */
+/** Spawns npm pack in dry-run mode to list files without running package scripts. */
 function readPackFileList() {
   const output = execFileSync(
     "npm",
@@ -110,25 +145,39 @@ function readPackFileList() {
   return parsePackFileList(output);
 }
 
-/** CLI entry point; exits non-zero when README links target unpacked paths. */
+/** Read all packed Markdown and report every broken link with its source before failing. */
 function main() {
-  const packedPaths = readPackFileList();
-  const readmeText = readFileSync("README.md", "utf-8");
-  const result = validatePackageReadmeLinks(readmeText, packedPaths);
-  if (result.missing.length > 0) {
-    console.error("Package README link check: FAIL");
-    for (const target of result.missing) {
-      console.error(
-        `  - README.md references unpacked package path: ${target}`,
+  const packed = new Set(readPackFileList());
+  const failures = [];
+  let linkCount = 0;
+  for (const source of packed) {
+    if (!/\.md$/i.test(source)) continue;
+    const markdown = readFileSync(source, "utf-8");
+    const { links, missing } = validatePackageReadmeLinks(
+      markdown,
+      packed,
+      source,
+    );
+    linkCount += links.length;
+    for (const target of missing) {
+      failures.push(
+        `  - ${source} references unpacked package path: ${target}`,
       );
     }
+  }
+  if (failures.length > 0) {
+    console.error("Package Markdown link check: FAIL");
+    console.error(failures.join("\n"));
     process.exit(1);
   }
   console.log(
-    `Package README link check: PASS (${result.links.length} relative links checked against ${packedPaths.length} packed files)`,
+    `Package Markdown link check: PASS (${linkCount} relative links checked against ${packed.size} packed files)`,
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main();
 }

@@ -1,6 +1,6 @@
 ---
 category: hook-installation
-last_reviewed: 2026-10-23
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Hook install, launch, registration, and config-drift plumbing. The `deny-dangerous` policy parser lives in [deny-shell.md](deny-shell.md), [deny-secrets.md](deny-secrets.md), and [deny-writes.md](deny-writes.md); runtime delivery and provider adapters live in [hooks.md](hooks.md).
@@ -9,7 +9,7 @@ last_reviewed: 2026-10-23
 
 **Status:** active | **Created:** 2026-05-27 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 4 | **Latest occurrence:** 2026-09-25
+**Incident count:** 5 | **Latest occurrence:** 2026-12-12
 
 **Prevention:**
 1. Treat hook support and agent installation as different facts: support comes from the manifest, installation from target-project surfaces.
@@ -31,11 +31,15 @@ Keep legacy detection provider-specific and cleanup separate: `src/cli/server/ho
 **Recurrence 2026-09-25:** Installing Codex enrolled unrelated Claude settings, and an invalid managed Claude file could abort after a new Codex registration already pointed at missing runtime. Existing managed registrations now prove enrollment before shared-policy repair; new registrations are seeded after runtime installation. `test/integration/setup-install-safety-regressions.test.ts` (search: `preserves unmanaged foreign provider settings`, `keeps new agent registrations absent`) pin both boundaries. Invalid unmanaged JSON stays untouched; invalid managed JSON still stops the policy upgrade. The first repair preserved bytes but left a false sibling migration row in the CLI preview. `src/cli/install-command.ts` (search: `hasManagedProviderRegistration`) now applies the enrollment boundary before claiming a sibling write; the same regression file checks both the excluded sibling and an enrolled repair control.
 
 
+**Recurrence 2026-12-12:** Searching every setting mistook a Claude permission for a registered hook. Looking only under `hooks` then missed Antigravity’s top-level definitions.
+Check the provider’s layout before deciding which guards run or when shared files can go. See `src/cli/upgrade-preview.ts` (search: `registeredBashScripts`) and `src/cli/installer/retired-runtime.ts` (search: `retiredRegistrationConfigs`).
+The missing Antigravity dependency surfaced in `test/integration/setup-install-retired-runtime-cleanup.test.ts` (search: `preview predicts pending cleanup`).
+
 ## Footgun: Hook recovery guidance can drift from the public CLI
 
 **Status:** active | **Created:** 2026-09-06 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 3 | **Latest occurrence:** 2026-09-17
+**Incident count:** 4 | **Latest occurrence:** 2026-12-12
 **Decision changed:** Reuse the public claim-inspection command builder and preserve recovery guidance in every hook error consumer.
 
 **Prevention:**
@@ -72,6 +76,10 @@ Owners: `src/cli/managed-setup-preview.ts` (search: `recordManagedHookAfterVerif
 `src/cli/managed-setup-admission.ts` (search: `managedSetupAdmissionFailure`),
 and `test/integration/hook-sync-recovery.test.ts` (search: `installArchivedCodexProject`).
 Public-install convergence requires a separate replay after Sync and saved-handler recovery.
+
+**Recurrence 2026-12-12:** Separating retained scripts from overwritten files dropped the instruction to approve replacing their registrations.
+The 1.15.0 and 1.16.0 fixtures in `test/integration/packaged-hook-install.test.ts` (search: `reviewAndSyncPackedHooks`) caught the omission.
+`src/cli/server/hook-operation.ts` (search: `reviewMessage`) now tells the user what stays on disk and which replacements need approval.
 
 
 ## Footgun: Hook command strings can fail before guard code starts
@@ -227,9 +235,9 @@ Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `recovers a ful
 **Decision changed:** Infer the existing sibling indentation before inserting a hook into a block mapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-09-25
+**Incident count:** 5 | **Latest occurrence:** 2026-12-12
 
-**Prevention:** Preserve existing child indentation and unrelated bytes in both CLI and standalone migrations. Check parsed sibling settings as well as the newly added setting, then repeat migration to prove it converges. Flow mappings and whole-map aliases retain their separate handling.
+**Prevention:** Preserve existing child indentation and unrelated bytes in both CLI and standalone migrations. Check parsed sibling settings as well as the newly added setting, then repeat migration to prove it converges. Flow mappings and whole-map aliases retain their separate handling. Read saved hook choices through the YAML parser, never a pattern that assumes two-space keys.
 
 **Symptoms:** Inserting a two-space Git entry before four-space hook siblings moved the existing dangerous and Gruff settings beneath the new entry. The installer then missed an enabled Gruff hook and failed to add its conventional binary override.
 
@@ -238,3 +246,7 @@ Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `recovers a ful
 **Recurrence 2026-09-06:** The Git split's standalone migration reported success after inserting block entries beneath an anchored flow mapping or whole-map alias, producing invalid YAML. A trailing comma also became invalid, while a multiline flow map silently missed the new choice. Four real installer regressions failed before the repair. `src/cli/installer/config.ts` (search: `insertFlowHookEntry`) now preserves those forms and validates an originally parsed mapping before publishing it. `test/integration/setup-install-agent-matrix.test.ts` (search: `hook choices during the Git split`) covers the four failures plus the existing plain-flow case; the replay recorded `# pass 5`, `# fail 0`, and repeated-install byte equality.
 
 **Recurrence 2026-09-25:** Gruff binary-path insertion broke valid multiline flow mappings and scalar values. Reparse the proposed text and compare its complete meaning with the intended single-field change before saving; preserve the original when the text insertion cannot represent it safely. The binary-path insertion and its reparse-and-compare guard were deleted with the analyzer detection in 1.18.0; `test/integration/setup-install-safety-regressions.test.ts` (search: `preserves valid Gruff YAML`) still covers both reproduced forms against the installer's remaining hooks-block edits.
+
+**Recurrence 2026-12-11:** The upgrade preview matched saved hook choices with a pattern that expected exactly two spaces before the key. With the same hooks block indented four spaces, the registrar still read `deny-dangerous` as Off, but the preview reported no saved choice and dropped the warning that the upgrade turns that guard off. It now reads choices through the config parser: `src/cli/upgrade-preview.ts` (search: `function readSavedHookIds(`). The case `test/integration/setup-install-upgrade.test.ts` (search: `reads a saved Off choice from a hooks block indented four spaces`) failed before the repair.
+
+**Recurrence 2026-12-12:** The install preview still treated four-space keys as absent. It asked for another upgrade even when the writer produced identical YAML. Restoring a Stop guard by rewriting the hooks section also dropped an anchor used by another setting. `src/cli/installer/config.ts` (search: `reviewedHookConfig`) now reads the saved mapping and changes only the reviewed switches. `test/integration/setup-install-upgrade.test.ts` (search: `preserves unrelated YAML`) checks both outcomes.

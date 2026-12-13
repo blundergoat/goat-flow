@@ -5,7 +5,9 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { assertExists } from "../helpers/assert-exists.ts";
+import { pinnedGoatFlowCommand } from "../../src/cli/advised-command.js";
 import { createFS } from "../../src/cli/facts/fs.js";
 import { extractFootgunFacts } from "../../src/cli/facts/shared/learning-loop.js";
 import {
@@ -14,6 +16,7 @@ import {
   checkStats,
 } from "../../src/cli/stats/stats.js";
 import {
+  renderStatsCheckText,
   renderStatsText,
   renderStatsJson,
   renderStatsMarkdown,
@@ -189,6 +192,16 @@ describe("goat-flow stats - happy path", () => {
     assert.equal(duplicateMaskFacts.hasEvidenceLabels, false);
   });
 });
+
+/** Installed users need one date repair even when a malformed value produces several findings. */
+function assertReviewDateRepair(text: string): void {
+  assert.doesNotMatch(text, /fix-bucket-frontmatter\.sh/u);
+  const hints = text
+    .split("\n")
+    .filter((line) => line.includes("Fix:") && line.includes("last_reviewed"));
+  assert.equal(hints.length, 1, text);
+  assert.match(hints[0]!, /YYYY-MM-DD/u);
+}
 
 describe("goat-flow stats --check", () => {
   it("keeps findings identical when Prevention moves before the incident narrative", () => {
@@ -443,6 +456,25 @@ describe("goat-flow stats --check", () => {
     );
   });
 
+  it("accepts the complete bucket example shipped in the lessons prompt", () => {
+    const prompt = readFileSync(
+      new URL("../../workflow/evaluation/lessons.md", import.meta.url),
+      "utf8",
+    );
+    const example = prompt.match(/^```markdown\r?\n([\s\S]+?)^```\r?$/mu)?.[1];
+    assertExists(
+      example,
+      "Expected a Markdown bucket example in the lessons prompt",
+    );
+    const report = loadReport({
+      footguns: {},
+      lessons: { "verification.md": example },
+    });
+    assert.ok(report.lessons.totalEntries > 0);
+    const verdict = checkStats(report);
+    assert.equal(verdict.status, "pass", renderStatsCheckText(verdict));
+  });
+
   it("fails when a bucket is missing last_reviewed", () => {
     const report = loadReport({
       footguns: {
@@ -457,6 +489,7 @@ describe("goat-flow stats --check", () => {
     );
     assertExists(finding, "expected a missing-last-reviewed finding");
     assert.ok(finding.message.includes("hooks.md"));
+    assertReviewDateRepair(renderStatsCheckText(verdict));
   });
 
   it("fails when last_reviewed has an invalid format", () => {
@@ -477,6 +510,34 @@ describe("goat-flow stats --check", () => {
       ),
       "expected a missing-or-invalid last_reviewed finding",
     );
+    assertReviewDateRepair(renderStatsCheckText(verdict));
+  });
+
+  it("keeps the pinned index repair once alongside the date repair", () => {
+    const report = loadReport({
+      footguns: {},
+      lessons: {
+        "verification.md":
+          "---\ncategory: verification\n---\n\n## Lesson: beta\n",
+      },
+    });
+    report.indexes = [
+      {
+        bucket: "lessons",
+        dirPath: ".goat-flow/learning-loop/lessons/",
+        indexPath: ".goat-flow/learning-loop/lessons/INDEX.md",
+        state: "stale",
+        sizeBytes: 100,
+      },
+    ];
+    const text = renderStatsCheckText(checkStats(report));
+    assert.match(text, /\[index-stale\]/u);
+    assert.equal(
+      text.split(pinnedGoatFlowCommand("index")).length - 1,
+      1,
+      text,
+    );
+    assertReviewDateRepair(text);
   });
 
   it("fails when a bucket contains stale refs", () => {

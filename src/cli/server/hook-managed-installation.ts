@@ -138,9 +138,13 @@ export interface HookChangeFailure {
     | "hook-claim-release-failed";
   paths: string[];
   hookIds: string[];
+  /** A registration switch can require consent even when no local file will be overwritten. */
   replacementAvailable: boolean;
   confirmationIdentity?: string;
+  /** Only files whose current contents would be replaced. */
   conflicts?: HookReplacementConflict[];
+  /** Retired scripts and helpers that stay on disk when Sync switches registrations to the bundled hooks. */
+  retainedRuntimePaths?: string[];
   policyReview?: PolicyUpgradeReview;
   changedPaths?: string[];
   recovery?: string;

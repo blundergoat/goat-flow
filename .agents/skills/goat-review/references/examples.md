@@ -1,11 +1,9 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # goat-review Reference Examples
 
-This reference carries detailed examples that would overload the review protocol.
-Use it to calibrate refutations, final output, and explicit direction audits.
-Every live claim still requires a verified file plus semantic anchor.
+Every live claim requires a verified file plus semantic anchor.
 
 > **Illustrative scenario - input/output shape only; never evidence.** All example paths, suspicions, outcomes, and findings below must be replaced with current target-project evidence before they appear in a live review.
 
@@ -135,8 +133,8 @@ Keep every report and any refutation ledger in memory through this ordered gate:
 
 ```markdown
 Scope: <canonical source>; <n> files and <m> changed lines; chunking=<no|accepted>.
-Ship Verdict: **YES** — no blocking finding survived Pass 2.
-Zero findings: checked boundary conditions, error paths, and integration seams; named guards or tests disproved every suspicion.
+Ship Verdict: **YES** - no blocking finding survived Pass 2.
+Zero findings: <checked surfaces and evidence explaining why no issue surfaced>.
 Review Integrity: confident; <n>/<n> files opened; no degradation flags; validator=validated | validator-unavailable.
 Scope snapshot: <same fields as full output>
 Authority snapshot: <canonical JSON>
@@ -155,7 +153,7 @@ Automated-review provenance: no-automated-review-present
 What I Didn't Examine: `<one-line unexamined surface or "none">`.
 ```
 
-Compact requires a complete diff/PR selection, no refutations/refuter work, and confident integrity. PR provenance remains mandatory; omit it locally. Disclosures may replace `no degradation flags` with `flags=intent-unstated, base-fetch-skipped` and matching Degradation evidence. Missing metadata needs repair; other ineligibility needs full output. Exact flag/disposition/receipt rules: `docs/cli.md` (search: `Review integrity contract`). Do not emit empty headings or generic `What's Good` praise.
+Validate this report, never the interactive summary. Compact requires a complete diff/PR, no findings, no refutations, no history or refuter work, and confident integrity. Include provenance only for PRs. Disclosures may replace `no degradation flags` with `flags=intent-unstated, base-fetch-skipped` and matching Degradation evidence. Missing metadata needs repair; other ineligibility needs full output. Exact flag/disposition/receipt rules: `docs/cli.md` (search: `Review integrity contract`). Do not emit empty headings or generic `What's Good` praise.
 
 ### More than five surfaced findings
 

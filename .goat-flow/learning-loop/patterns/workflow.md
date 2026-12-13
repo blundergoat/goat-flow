@@ -1,6 +1,6 @@
 ---
 category: workflow
-last_reviewed: 2026-09-05
+last_reviewed: 2026-12-12
 ---
 
 ## Pattern: Phase-boundary PR template for oversize work
@@ -23,7 +23,9 @@ last_reviewed: 2026-09-05
 
 **Context:** A command can write files, launch terminals, mutate harness config, or ask an agent to act.
 
-**Approach:** Give that command its own dry-run or readiness output instead of one release-wide readiness surface. The preview runs the same admission and planning code as real execution so both report identical blockers and remediation, lists the exact paths and actions, and never prints secrets, raw prompts, scrollback, or file contents. Anchors: `src/cli/install-invocation.ts` (search: `Use for both dry-run admission and real execution`), `src/cli/learn-scaffold.ts` (search: `Dry-run performs every check above`).
+**Approach:** Give the command its own dry-run or readiness output. Share the admission checks and planning code with execution so the preview identifies the same blockers and remedies. List the exact paths and actions. Keep secrets, raw prompts, scrollback and file contents out of the report.
+
+In `src/cli/install-command.ts` (search: `async function installManagedFiles`, `function dryRunInstallPreview`), preview and apply use the same plan and overwrite authority. The dry run returns before installer writes. See `test/integration/setup-install-preview.test.ts` (search: `blocks a changed template over a local edit until the user supplies force`) for both outcomes. The learning-loop scaffold also checks the proposed entry before writing in `src/cli/learn-scaffold.ts` (search: `Dry-run performs every check above`).
 
 ## Pattern: Skill-playbook structural template
 

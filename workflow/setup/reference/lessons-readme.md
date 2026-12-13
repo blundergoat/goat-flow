@@ -36,7 +36,15 @@ Inside a bucket, add entries as `## Lesson:` or `## Pattern:` blocks. Each entry
 
 When recurrence is measured, add `**Incident count:** <positive integer>` and `**Latest occurrence:** YYYY-MM-DD`. Record each new incident with the canonical `**Recurrence YYYY-MM-DD:**` prose label. Recurrence prose records individual evidence; Incident count records the total. Keep both current; neither suppresses the other. Legacy one-entry files still work during migration, but category buckets with the frontmatter contract are the preferred and audited format.
 
+For an active entry with two or more incidents, add optional `**Severity:**` when the incident evidence supports a tier: `SECURITY` for secret exposure or a safety-control bypass; `CORRECTNESS` for wrong behaviour, results or lost data; `INTEGRATION` for a broken contract or cross-surface drift; `PERFORMANCE` for measured time or resource cost; `STYLE` for naming or readability alone. The report ranks them in that order, then by effective incident count. Frequency does not determine severity. Leave the field absent when impact cannot be established; the report counts it as unclassified and ranks it after known tiers.
+
+Add optional `**Enforced-by:**` only after verifying a shipped hook, deny rule, audit check, or contract or integration test against the entry's failure. Cite the real path and a grep-friendly semantic anchor. A path that merely exists is not enforcement evidence. A linked entry remains in the complete stats JSON but leaves the human action list; linking does not resolve it automatically. Human review decides when a guard makes the mistake mechanically impossible and the entry can become `resolved`.
+
 Entry bodies are retrieved by agents but verified by people in code review and staleness checks: write them per `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md`. Body prose only - frontmatter, schema lines, and semantic anchors stay exempt as fixed schema.
+
+## Editing Contract-Pinned Guidance
+
+Before rewording an entry, search the project’s tests for its filename and distinctive phrases. Preserve the behaviour and semantic anchors that tests depend on. If a contract changes, review its assertions alongside the change.
 
 ## Entry Body Conventions
 
@@ -86,7 +94,9 @@ Recurrence is the opposite signal. An entry with `**Incident count:**` above one
 Split a bucket at roughly 200 lines or 10 entries (ADR-033).
 Split along a real seam and extract the new bucket **out of** the existing file rather than renaming it.
 This keeps paths cited by code, ADRs, and sibling entries resolving.
-Re-run `goat-flow index` afterwards and let `stats --check` find any anchor that pointed at a moved entry.
+Run `goat-flow index` after the move. Check the buckets and indexes with `goat-flow stats --check`. Use `goat-flow audit . --check-content` to check references to moved entries from other documents.
+`stats --check` does not inspect those inbound citations, so a split can pass it and still break an ADR, playbook, or instruction file.
+Before regenerating, grep the moved entry titles across committed content rather than filtering to the lessons tree.
 
 Those figures are guidance.
 The blocking gate is measured in bytes: `stats --check` fails with `bucket-size` above 40,000 bytes.

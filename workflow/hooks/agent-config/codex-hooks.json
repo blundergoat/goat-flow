@@ -21,7 +21,7 @@
             "statusMessage": "Deny Git and GitHub writes"
           }
         ],
-        "matcher": "Bash"
+        "matcher": "^Bash$|^mcp__codex_apps__github_.*$"
       }
     ],
     "Stop": [

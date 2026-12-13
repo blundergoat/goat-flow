@@ -224,7 +224,7 @@ function assertHistoricalCodexStopEvidence(
 }
 
 /** Keep the dated deny capture and its original support limitation attributable. */
-function assertCurrentCodexDenyEvidence(
+function assertHistoricalCodexDenyEvidence(
   documentation: string,
   source: string,
 ): void {
@@ -248,6 +248,46 @@ function assertCurrentCodexDenyEvidence(
   assert.match(denyParagraph, /scenario-unverified/iu, source);
 }
 
+/** The current guide must retain both historical captures without adopting their old support gates. */
+function assertCodexGuideEvidence(guide: string, source: string): void {
+  assert.match(guide, /Codex CLI 0\.177\.1/u, source);
+  assert.match(guide, /windows\.sandbox=mxc/u, source);
+  assert.doesNotMatch(
+    guide,
+    /current registry reports `provider-capture-stale`/iu,
+    source,
+  );
+  assertHistoricalCodexStopEvidence(guide, source);
+  assertHistoricalCodexDenyEvidence(guide, source);
+
+  // A correct Stop paragraph must not hide an incorrect gate in the historical deny paragraph.
+  const staleDenyGuide = guide
+    .split(/\n\s*\n/u)
+    .map((paragraph) =>
+      paragraph.startsWith("On 2026-09-21,")
+        ? paragraph.replace("scenario-unverified", "provider-capture-stale")
+        : paragraph,
+    )
+    .join("\n\n");
+  assert.throws(
+    () => assertHistoricalCodexDenyEvidence(staleDenyGuide, source),
+    `${source}: stale denial claim must fail`,
+  );
+}
+
+/** Both Codex policy hooks have live delivery evidence from an earlier build. */
+function assertCurrentCodexDenyEvidence(
+  hookId: "deny-dangerous" | "deny-git-mutations",
+): void {
+  const denyEvidence = getHookSpec(hookId)?.providerEvidence.codex;
+  assert.ok(denyEvidence, hookId);
+  assert.equal(
+    currentHookProviderSupportGate(denyEvidence),
+    "provider-capture-earlier-build",
+    hookId,
+  );
+}
+
 describe("hook provider contracts", () => {
   it("keeps historical Codex captures and their support limitations in the documentation", () => {
     const stopEvidence =
@@ -260,19 +300,14 @@ describe("hook provider contracts", () => {
       join(process.cwd(), "docs", "cli.md"),
       "utf8",
     );
-    assert.equal(stopEvidence?.effectiveSupportGate, "provider-capture-stale");
-    // The historical Linux session stays attributable while Windows delivery on the current runtime is pending.
-    for (const hookId of ["deny-dangerous", "deny-git-mutations"]) {
-      const denyEvidence = getHookSpec(hookId)?.providerEvidence.codex;
-      assert.ok(denyEvidence, hookId);
-      assert.equal(
-        currentHookProviderSupportGate(denyEvidence),
-        "provider-capture-stale",
-        hookId,
-      );
-    }
-    assertHistoricalCodexStopEvidence(hookReadme, "workflow/hooks/README.md");
-    assertHistoricalCodexStopEvidence(cliGuide, "docs/cli.md");
+    assert.equal(
+      stopEvidence?.effectiveSupportGate,
+      "provider-capture-earlier-build",
+    );
+    assertCurrentCodexDenyEvidence("deny-dangerous");
+    assertCurrentCodexDenyEvidence("deny-git-mutations");
+    assertCodexGuideEvidence(hookReadme, "workflow/hooks/README.md");
+    assertCodexGuideEvidence(cliGuide, "docs/cli.md");
     // Simulate the reported drift while leaving Gruff's valid gate elsewhere in the guide.
     const staleStopGuide = cliGuide
       .split(/\n\s*\n/u)
@@ -285,26 +320,6 @@ describe("hook provider contracts", () => {
     assert.throws(() =>
       assertHistoricalCodexStopEvidence(staleStopGuide, "stale Stop control"),
     );
-    assertCurrentCodexDenyEvidence(hookReadme, "workflow/hooks/README.md");
-    assertCurrentCodexDenyEvidence(cliGuide, "docs/cli.md");
-    // A current Stop gate elsewhere must not hide a stale denial claim in either guide.
-    for (const [source, guide] of [
-      ["workflow/hooks/README.md", hookReadme],
-      ["docs/cli.md", cliGuide],
-    ] as const) {
-      const staleDenyGuide = guide
-        .split(/\n\s*\n/u)
-        .map((paragraph) =>
-          paragraph.startsWith("On 2026-09-21,")
-            ? paragraph.replace("scenario-unverified", "provider-capture-stale")
-            : paragraph,
-        )
-        .join("\n\n");
-      assert.throws(
-        () => assertCurrentCodexDenyEvidence(staleDenyGuide, source),
-        `${source}: stale denial claim must fail`,
-      );
-    }
     assert.doesNotMatch(
       hookReadme,
       /current Codex registration has no fresh live-provider delivery evidence/iu,
@@ -620,7 +635,7 @@ describe("hook provider contracts", () => {
     }
 
     // This case creates an edited project and proves runnable input cannot imply feedback.
-    it("keeps Antigravity Gruff feedback unsupported", () => {
+    it("rejects direct Antigravity Gruff feedback without PreInvocation", () => {
       const antigravityProjectRoot = makeEditedGruffContractProject(
         FINDING_GRUFF_CONTRACT_ENVELOPE,
       );

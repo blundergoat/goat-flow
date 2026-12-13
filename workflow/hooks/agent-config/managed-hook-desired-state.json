@@ -13,6 +13,7 @@
     "gh-graphql-read.cjs",
     "gruff-code-quality.mjs",
     "gruff/analyzer.mjs",
+    "gruff/antigravity.mjs",
     "gruff/feedback.mjs",
     "gruff/ranges.mjs",
     "gruff/scope.mjs",
@@ -63,6 +64,7 @@
           "managedScriptFiles": [
             "deny-dangerous.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -71,7 +73,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -138,6 +139,7 @@
           "managedScriptFiles": [
             "deny-git-mutations.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -146,7 +148,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -212,6 +213,7 @@
           "commandScriptNames": ["milestone-timing.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -267,6 +269,7 @@
           "commandScriptNames": ["gruff-code-quality.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -277,6 +280,7 @@
             "vendor/js-yaml.cjs",
             "gruff-code-quality.mjs",
             "gruff/analyzer.mjs",
+            "gruff/antigravity.mjs",
             "gruff/feedback.mjs",
             "gruff/ranges.mjs",
             "gruff/scope.mjs"
@@ -376,6 +380,7 @@
           "commandScriptNames": ["post-turn-safety.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -445,6 +450,7 @@
           "managedScriptFiles": [
             "deny-dangerous.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -453,7 +459,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -509,6 +514,7 @@
           "managedScriptFiles": [
             "deny-git-mutations.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -517,7 +523,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -540,7 +545,7 @@
           "registrationTargets": [
             {
               "event": "PreToolUse",
-              "matcher": "Bash"
+              "matcher": "^Bash$|^mcp__codex_apps__github_.*$"
             }
           ],
           "config": {
@@ -555,7 +560,7 @@
                       "statusMessage": "Deny Git and GitHub writes"
                     }
                   ],
-                  "matcher": "Bash"
+                  "matcher": "^Bash$|^mcp__codex_apps__github_.*$"
                 }
               ]
             }
@@ -572,6 +577,7 @@
           "commandScriptNames": ["milestone-timing.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -618,6 +624,7 @@
           "commandScriptNames": ["gruff-code-quality.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -628,6 +635,7 @@
             "vendor/js-yaml.cjs",
             "gruff-code-quality.mjs",
             "gruff/analyzer.mjs",
+            "gruff/antigravity.mjs",
             "gruff/feedback.mjs",
             "gruff/ranges.mjs",
             "gruff/scope.mjs"
@@ -668,6 +676,7 @@
           "commandScriptNames": ["post-turn-safety.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -728,6 +737,7 @@
           "managedScriptFiles": [
             "deny-dangerous.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -736,7 +746,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -792,6 +801,7 @@
           "managedScriptFiles": [
             "deny-git-mutations.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -800,7 +810,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -845,24 +854,157 @@
           }
         },
         "milestone-timing": {
-          "supported": false,
+          "supported": true,
           "cleanup": {
             "hookIds": ["milestone-timing"],
             "commandScriptNames": ["milestone-timing.mjs","milestone-timing.sh"]
+          },
+          "defaultEnabled": false,
+          "retainRegistrationWhenDisabled": false,
+          "commandScriptNames": ["milestone-timing.mjs"],
+          "managedScriptFiles": [
+            "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
+            "hook-launch.mjs",
+            "hook-output.mjs",
+            "hook-supervisor.mjs",
+            "process-tree.mjs",
+            "hook-launch-runtime.mjs",
+            "hook-provider-adapters.mjs",
+            "hook-policy-state.cjs",
+            "vendor/js-yaml.cjs",
+            "milestone-timing.mjs",
+            "milestone-timing-state.mjs"
+          ],
+          "registrationTargets": [
+            {
+              "event": "PreInvocation",
+              "matcher": null
+            }
+          ],
+          "config": {
+            "milestone-timing": {
+              "enabled": true,
+              "PreInvocation": [
+                {
+                  "type": "command",
+                  "command": "node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs .goat-flow/hooks/milestone-timing.mjs timing-antigravity CLAUDE_PROJECT_DIR .agents/hooks.json .goat-flow/hooks/run-hook.mjs",
+                  "timeout": 30
+                }
+              ]
+            }
           }
         },
         "gruff-code-quality": {
-          "supported": false,
+          "supported": true,
           "cleanup": {
             "hookIds": ["gruff-code-quality"],
             "commandScriptNames": ["gruff-code-quality.mjs","gruff-code-quality.sh"]
+          },
+          "defaultEnabled": false,
+          "retainRegistrationWhenDisabled": false,
+          "commandScriptNames": ["gruff-code-quality.mjs"],
+          "managedScriptFiles": [
+            "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
+            "hook-launch.mjs",
+            "hook-output.mjs",
+            "hook-supervisor.mjs",
+            "process-tree.mjs",
+            "hook-launch-runtime.mjs",
+            "hook-provider-adapters.mjs",
+            "hook-policy-state.cjs",
+            "vendor/js-yaml.cjs",
+            "gruff-code-quality.mjs",
+            "gruff/analyzer.mjs",
+            "gruff/antigravity.mjs",
+            "gruff/feedback.mjs",
+            "gruff/ranges.mjs",
+            "gruff/scope.mjs"
+          ],
+          "registrationTargets": [
+            {
+              "event": "PostToolUse",
+              "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content"
+            },
+            {
+              "event": "PreInvocation",
+              "matcher": null
+            }
+          ],
+          "config": {
+            "gruff-code-quality": {
+              "enabled": true,
+              "PostToolUse": [
+                {
+                  "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+                  "hooks": [
+                    {
+                      "type": "command",
+                      "command": "node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs .goat-flow/hooks/gruff-code-quality.mjs antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000 CLAUDE_PROJECT_DIR .agents/hooks.json .goat-flow/hooks/run-hook.mjs",
+                      "timeout": 90
+                    }
+                  ]
+                }
+              ],
+              "PreInvocation": [
+                {
+                  "type": "command",
+                  "command": "node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs .goat-flow/hooks/gruff-code-quality.mjs antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000 CLAUDE_PROJECT_DIR .agents/hooks.json .goat-flow/hooks/run-hook.mjs",
+                  "timeout": 90
+                }
+              ]
+            }
           }
         },
         "post-turn-safety": {
-          "supported": false,
+          "supported": true,
           "cleanup": {
             "hookIds": ["post-turn-safety"],
             "commandScriptNames": ["post-turn-safety.mjs","post-turn-safety.sh"]
+          },
+          "defaultEnabled": true,
+          "retainRegistrationWhenDisabled": false,
+          "commandScriptNames": ["post-turn-safety.mjs"],
+          "managedScriptFiles": [
+            "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
+            "hook-launch.mjs",
+            "hook-output.mjs",
+            "hook-supervisor.mjs",
+            "process-tree.mjs",
+            "hook-launch-runtime.mjs",
+            "hook-provider-adapters.mjs",
+            "hook-policy-state.cjs",
+            "vendor/js-yaml.cjs",
+            "post-turn-safety.mjs",
+            "post-turn/assignments.mjs",
+            "post-turn/context.mjs",
+            "post-turn/controller.mjs",
+            "post-turn/recovery.mjs",
+            "post-turn/scanner.mjs"
+          ],
+          "registrationTargets": [
+            {
+              "event": "Stop",
+              "matcher": null
+            }
+          ],
+          "config": {
+            "post-turn-safety": {
+              "enabled": true,
+              "Stop": [
+                {
+                  "type": "command",
+                  "command": "node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs .goat-flow/hooks/post-turn-safety.mjs antigravity:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000 CLAUDE_PROJECT_DIR .agents/hooks.json .goat-flow/hooks/run-hook.mjs",
+                  "timeout": 90
+                }
+              ]
+            }
+          },
+          "registrationPrerequisite": {
+            "reason": "A non-Git workspace requires explicit post-turn scan roots.",
+            "remediation": "Configure valid scan roots or disable this hook before registering it."
           }
         }
       }
@@ -882,6 +1024,7 @@
           "managedScriptFiles": [
             "deny-dangerous.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -890,7 +1033,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -942,6 +1084,7 @@
           "managedScriptFiles": [
             "deny-git-mutations.mjs",
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -950,7 +1093,6 @@
             "hook-provider-adapters.mjs",
             "hook-policy-state.cjs",
             "vendor/js-yaml.cjs",
-            "antigravity-hook-bootstrap.cjs",
             "gh-graphql-read.cjs",
             "vendor/graphql.cjs",
             "policy-corpus.mjs",
@@ -1008,6 +1150,7 @@
           "commandScriptNames": ["gruff-code-quality.mjs"],
           "managedScriptFiles": [
             "run-hook.mjs",
+            "antigravity-hook-bootstrap.cjs",
             "hook-launch.mjs",
             "hook-output.mjs",
             "hook-supervisor.mjs",
@@ -1018,6 +1161,7 @@
             "vendor/js-yaml.cjs",
             "gruff-code-quality.mjs",
             "gruff/analyzer.mjs",
+            "gruff/antigravity.mjs",
             "gruff/feedback.mjs",
             "gruff/ranges.mjs",
             "gruff/scope.mjs"

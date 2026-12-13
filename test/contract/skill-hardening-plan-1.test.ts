@@ -54,6 +54,11 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       );
       assert.match(
         breakdown,
+        /exclude .*\[FIXED\].*add fixed minutes once/iu,
+        `${skillPath}: fixed proof adds minutes outside the ordinary unit count`,
+      );
+      assert.match(
+        breakdown,
         /historical `source:` quantiles/u,
         `${skillPath}: the copied rates must identify their historical pair`,
       );
@@ -710,16 +715,19 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
   });
 
   it("keeps goat-plan ISSUE close-out conditional for compact Small plans", () => {
+    const triggers =
+      /only for a requested GitHub brief, multiple milestones, or shared requirements and budget/u;
+    assert.match(
+      readMarkdownSection(ISSUE_FORMAT_PATH, "When to emit it"),
+      triggers,
+    );
+    assert.match(readMarkdownSection("docs/skills.md", "/goat-plan"), triggers);
     assertForEachTarget(canonicalSkillPaths("goat-plan"), (skillPath) => {
       const artifactRules = readMarkdownSection(
         skillPath,
         "Phase 2 - Deliver Milestones",
       );
-      assert.match(
-        artifactRules,
-        /Small only for a requested GitHub brief, multiple milestones, or shared requirements\/budget/u,
-        skillPath,
-      );
+      assert.match(artifactRules, triggers, skillPath);
     });
   });
 

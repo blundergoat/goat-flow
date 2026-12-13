@@ -30,12 +30,14 @@ const TERMINAL_REPLAY_CAUSES: Record<string, string | undefined> = {
   "coverage-gap-reentry-ended": "coverage gap",
 };
 
+/** Identity that every accepted child result must share with its parent Stop. */
 interface ControllerIdentity {
   provider: string;
   hookVersion: string;
   adapterVersion: string;
 }
 
+/** Child stream sizes and evidence of truncation or incomplete capture. */
 interface OutputMeasurement {
   stdoutBytes: number;
   stderrBytes: number;
@@ -43,12 +45,14 @@ interface OutputMeasurement {
   isStderrTruncated: boolean;
 }
 
+/** An individual child finding before its target is attributed to the configured root. */
 interface ChildFinding {
   code: string;
   message: string;
   target?: string;
 }
 
+/** The scanner result schema accepted from a child, including coverage and retained diagnostics. */
 interface ChildResult {
   schema: string;
   hookId: string;
@@ -69,6 +73,7 @@ interface ChildResult {
   };
 }
 
+/** Child process evidence kept separate from a validated scanner verdict. */
 interface ChildExecution {
   status: number | null;
   stdout?: string;
@@ -81,6 +86,7 @@ interface ChildExecution {
   output?: OutputMeasurement | undefined;
 }
 
+/** Shared result compaction and byte-budget constants for a managed controller. */
 interface ManagedRuntime {
   compactHookResultEnvelope(result: unknown): unknown;
   HOOK_RESULT_ENVELOPE_LIMIT_BYTES: number;
@@ -89,6 +95,7 @@ interface ManagedRuntime {
   HOOK_RESULT_OUTPUT_LIMIT_BYTES: number;
 }
 
+/** Resolved per-turn scanner, provider identity and total deadline shared by all children. */
 interface ControllerSettings {
   identity: ControllerIdentity;
   environment: NodeJS.ProcessEnv;
@@ -102,22 +109,26 @@ interface ControllerSettings {
   } | null;
 }
 
+/** One validated repository root paired with its configured display name. */
 interface ScanUnit {
   name: string;
   root: string;
 }
 
+/** Child result paired with the name that identifies its findings in the aggregate. */
 interface NamedResult {
   name: string;
   result: ChildResult;
 }
 
+/** Controller exit status, any provider stdout and roots whose replay records need clearing. */
 interface ControllerRun {
   status: number;
   stdout: string;
   resetCoverageGapRoots?: string[];
 }
 
+/** Verified Stop context and selected controller workspace supplied by the caller. */
 export interface ControllerOptions {
   controllerRoot: string;
   parentMigrated: boolean;
@@ -127,12 +138,20 @@ export interface ControllerOptions {
   environment: NodeJS.ProcessEnv;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+/** Require an object before reading result fields that support the child scanner's findings and coverage. */
+function isRecord(
+  candidateRecord: unknown,
+): candidateRecord is Record<string, unknown> {
+  return (
+    candidateRecord !== null &&
+    typeof candidateRecord === "object" &&
+    !Array.isArray(candidateRecord)
+  );
 }
 
-function isNonEmptyText(value: unknown): boolean {
-  return typeof value === "string" && value.trim().length > 0;
+/** Reject blank finding fields and blank root paths so Stop feedback describes a real finding or scan target. */
+function isNonEmptyText(candidateText: unknown): boolean {
+  return typeof candidateText === "string" && candidateText.trim().length > 0;
 }
 
 // Represent a declared repository that could not be scanned, preserving unavailable coverage for the user.
@@ -189,7 +208,11 @@ function isValidChildCoverage(coverage: unknown): boolean {
   );
 }
 
-// Each retained finding needs a readable code, message and any supplied target.
+/**
+ * Each retained finding needs a readable code, message and any supplied target.
+ *
+ * The result schema requires a nonempty code and message, and a nonempty target when present.
+ */
 function isValidChildFinding(finding: unknown): boolean {
   return (
     isRecord(finding) &&
@@ -200,29 +223,29 @@ function isValidChildFinding(finding: unknown): boolean {
 }
 
 // A response from another hook or event, or without a known decision and reason, cannot explain this repository's result.
-function isThisHookDecision(value: Record<string, unknown>): boolean {
+function isThisHookDecision(decision: Record<string, unknown>): boolean {
   return (
-    value.schema === resultSchema &&
-    value.hookId === "post-turn-safety" &&
-    value.event === "turn-stop" &&
-    allowedOutcomes.has(value.outcome) &&
-    typeof value.reasonCode === "string"
+    decision.schema === resultSchema &&
+    decision.hookId === "post-turn-safety" &&
+    decision.event === "turn-stop" &&
+    allowedOutcomes.has(decision.outcome) &&
+    typeof decision.reasonCode === "string"
   );
 }
 
 // Accept only the expected scanner contract before a child can contribute coverage or findings.
 function isValidChildResult(
-  value: unknown,
+  childReply: unknown,
   identity: ControllerIdentity,
-): value is ChildResult {
+): childReply is ChildResult {
   // Empty or non-object output cannot describe a completed repository scan.
-  if (!isRecord(value) || !isThisHookDecision(value)) return false;
+  if (!isRecord(childReply) || !isThisHookDecision(childReply)) return false;
   // The child must supply a bounded finding list before its details reach provider feedback.
-  const findings = value.findings;
+  const findings = childReply.findings;
   if (!Array.isArray(findings) || findings.length > 20) return false;
-  const execution = value.execution;
+  const execution = childReply.execution;
   return (
-    isValidChildCoverage(value.coverage) &&
+    isValidChildCoverage(childReply.coverage) &&
     findings.every(isValidChildFinding) &&
     isRecord(execution) &&
     execution.provider === identity.provider &&
@@ -289,7 +312,11 @@ function samePhysicalDirectory(left: string | null, right: string): boolean {
   }
 }
 
-// Each root must name a whole Git repository rather than part of a different checkout.
+/**
+ * Each root must name a whole Git repository rather than part of a different checkout.
+ *
+ * Spawns a bounded Git root query and resolves the resulting directory's physical path.
+ */
 function gitTopLevel(directory: string, maximumMilliseconds: number) {
   const rootLookup = spawnSync(
     "git",
@@ -349,6 +376,12 @@ function resolveScanUnit(
   return { name: physicalRelative.split(sep).join("/"), root: childRealPath };
 }
 
+/**
+ * Resolve the installed scanner, managed result channel and shared time budget once per turn.
+ *
+ * @param options - controller workspace, provider environment and validated Stop identity
+ * @returns settings reused unchanged for each configured root
+ */
 async function controllerSettings(
   options: ControllerOptions,
 ): Promise<ControllerSettings> {
@@ -397,6 +430,8 @@ async function controllerSettings(
 
 /**
  * Run the Stop safety scan for one configured Git root before the turn's remaining time expires.
+ *
+ * Spawns the Stop scanner at the configured root and sends it the bounded child payload.
  *
  * @returns The scan result and diagnostics. A null status means no normal exit, and empty streams give no report or diagnostic text.
  */
@@ -483,6 +518,12 @@ function abortedChildResult(
   return syntheticResult(identity, reasonCode, message);
 }
 
+/**
+ * Treat empty or partial JSON as an unavailable scanner reply.
+ *
+ * @param stdout - captured structured output from one scanner process
+ * @returns decoded output for schema validation, or null when no readable envelope exists
+ */
 function parseChildResult(stdout: string | undefined): unknown {
   try {
     return JSON.parse((stdout ?? "").trim());
@@ -492,6 +533,13 @@ function parseChildResult(stdout: string | undefined): unknown {
   }
 }
 
+/**
+ * Require successful execution and a matching result schema before counting child coverage.
+ *
+ * @param execution - bounded scanner process result and capture measurements
+ * @param identity - provider and hook identity the result must match
+ * @returns the validated scan result or a synthetic failure with any trusted output measurements
+ */
 function childResultFrom(
   execution: ChildExecution,
   identity: ControllerIdentity,
@@ -523,6 +571,13 @@ function childResultFrom(
   return result;
 }
 
+/**
+ * Give each configured root the remainder of the controller's shared deadline.
+ *
+ * @param settings - controller settings anchored to the turn's original start time
+ * @param scanUnit - validated root selected for this scan
+ * @returns the child's result, or a timeout outcome for a root that could not start
+ */
 async function scanControllerChild(
   settings: ControllerSettings,
   scanUnit: ScanUnit,
@@ -542,6 +597,12 @@ async function scanControllerChild(
   );
 }
 
+/**
+ * A blocked child determines the verdict before incomplete or unavailable coverage is considered.
+ *
+ * @param childResults - all root results in configured order
+ * @returns the combined outcome and the most specific reason supported by all relevant children
+ */
 function aggregateDecision(childResults: NamedResult[]) {
   const outcomes = childResults.map((child) => child.result.outcome);
   const nonPassResults = childResults.filter(
@@ -600,7 +661,11 @@ function childOutputSummary(
   };
 }
 
-// Keep outcome-deciding findings first so the user sees why the aggregate blocks; preserve declared order for all remaining details.
+/**
+ * Keep outcome-deciding findings first so the user sees why the aggregate blocks; preserve declared order for all remaining details.
+ *
+ * Stable ordering keeps outcome-deciding findings first and preserves the configured root order within each group.
+ */
 function aggregateFindings(childResults: NamedResult[], outcome: string) {
   const collected = childResults.flatMap((child) =>
     child.result.findings.map((finding) => ({
@@ -639,6 +704,13 @@ function aggregateFindings(childResults: NamedResult[], outcome: string) {
   return { findings, summary };
 }
 
+/**
+ * Combine child coverage and retained findings into one provider result for this turn.
+ *
+ * @param childResults - validated or synthetic results covering the configured roots
+ * @param settings - controller identity, output budget, and shared start time
+ * @returns the managed result envelope before the shared compaction step
+ */
 function aggregateResult(
   childResults: NamedResult[],
   settings: ControllerSettings,
@@ -699,7 +771,11 @@ function aggregateResult(
   };
 }
 
-// Direct terminal users receive each retained finding with its declared repository target.
+/**
+ * Direct terminal users receive each retained finding with its declared repository target.
+ *
+ * The direct-result contract prints each retained target and returns a status independent of provider encoding.
+ */
 function reportDirectResult(
   outcome: string,
   reasonCode: string,
@@ -729,7 +805,14 @@ function reportDirectResult(
   return 2;
 }
 
-/** Run the configured-root controller; status 3 means no wholly valid root list exists and nothing was scanned. */
+/**
+ * Run the configured-root controller; status 3 means no wholly valid root list exists and nothing was scanned.
+ *
+ * The coverage contract refuses the whole list before scanning if any declared root cannot be verified.
+ *
+ * @param options - selected controller root, starting environment and validated Stop identity
+ * @returns the aggregate status and output, with any roots whose bounded replay must be reset
+ */
 export async function runControllerProgram(
   options: ControllerOptions,
 ): Promise<ControllerRun> {
@@ -790,7 +873,12 @@ export async function runControllerProgram(
   };
 }
 
-/** Compare physical paths so a linked working directory still counts as its repository's top level. */
+/**
+ * Compare physical paths so a linked working directory still counts as its repository's top level.
+ *
+ * @param root - Git's reported root to compare with the current directory
+ * @returns true when both paths resolve to the same repository directory
+ */
 export function isGitTopLevel(root: string): boolean {
   if (root === "") return false;
   try {
@@ -803,7 +891,12 @@ export function isGitTopLevel(root: string): boolean {
   }
 }
 
-/** Scan a non-Git controller's configured roots; status 3 leaves bounded Git-root recovery authoritative. */
+/**
+ * Scan a non-Git controller's configured roots; status 3 leaves bounded Git-root recovery authoritative.
+ *
+ * @param context - current Stop event, managed mode and recovery ownership
+ * @returns the scanner aggregate status, or three when no complete root list can be checked
+ */
 export async function runControllerChildScans(
   context: PostTurnContext,
 ): Promise<number> {

@@ -10,6 +10,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -57,16 +58,10 @@ import { normalizeAgentVersionOutput } from "../../src/cli/server/dashboard-rout
 import { TERMINAL_UPLOAD_MAX_BODY_BYTES } from "../../src/cli/server/terminal-uploads.js";
 
 export const PROJECT_PATH = resolve(import.meta.dirname, "..", "..");
-export const DASHBOARD_STATE_PATH = resolve(
-  PROJECT_PATH,
-  ".goat-flow",
-  "dashboard-state.json",
-);
-export const LEGACY_PROJECTS_LIST_PATH = resolve(
-  PROJECT_PATH,
-  ".goat-flow",
-  "dashboard-projects.json",
-);
+let dashboardParent: string | undefined;
+export let DASHBOARD_PROJECT_PATH: string;
+export let DASHBOARD_STATE_PATH: string;
+export let LEGACY_PROJECTS_LIST_PATH: string;
 export const MISSING_PATH = resolve(
   PROJECT_PATH,
   "definitely-missing-dashboard-path",
@@ -111,8 +106,6 @@ export const CODEX_CONFIG = [
 export let server: { port: number; close: () => Promise<void> } | undefined;
 export let baseUrl = "";
 export let dashboardToken = "";
-export let originalDashboardState: string | null = null;
-export let originalLegacyProjectsList: string | null = null;
 
 /**
  * Fail a pending promise with a named error instead of letting the suite hang.
@@ -710,23 +703,18 @@ skills:
 }
 
 before(async () => {
-  try {
-    originalDashboardState = await readFile(DASHBOARD_STATE_PATH, "utf-8");
-  } catch {
-    originalDashboardState = null;
-  }
-
-  try {
-    originalLegacyProjectsList = await readFile(
-      LEGACY_PROJECTS_LIST_PATH,
-      "utf-8",
-    );
-  } catch {
-    originalLegacyProjectsList = null;
-  }
+  // The server saves state in its launch project and discovers every sibling under its parent.
+  dashboardParent = await mkdtemp(
+    join(await realpath(tmpdir()), "goat-flow-dashboard-"),
+  );
+  DASHBOARD_PROJECT_PATH = join(dashboardParent, "launch-project");
+  const stateDir = join(DASHBOARD_PROJECT_PATH, ".goat-flow");
+  await mkdir(stateDir, { recursive: true });
+  DASHBOARD_STATE_PATH = join(stateDir, "dashboard-state.json");
+  LEGACY_PROJECTS_LIST_PATH = join(stateDir, "dashboard-projects.json");
 
   const { serveDashboard } = await import("../../src/cli/server/dashboard.js");
-  server = await serveDashboard({ projectPath: PROJECT_PATH });
+  server = await serveDashboard({ projectPath: DASHBOARD_PROJECT_PATH });
   baseUrl = `http://127.0.0.1:${server.port}`;
   const html = await (await fetch(baseUrl)).text();
   dashboardToken = extractDashboardToken(html);
@@ -740,15 +728,8 @@ after(async () => {
       await withTimeout(server.close(), 5000, "dashboard server shutdown");
     }
   } finally {
-    if (originalDashboardState === null) {
-      await rm(DASHBOARD_STATE_PATH, { force: true });
-    } else {
-      await writeFile(DASHBOARD_STATE_PATH, originalDashboardState);
-    }
-    if (originalLegacyProjectsList === null) {
-      await rm(LEGACY_PROJECTS_LIST_PATH, { force: true });
-    } else {
-      await writeFile(LEGACY_PROJECTS_LIST_PATH, originalLegacyProjectsList);
+    if (dashboardParent) {
+      await rm(dashboardParent, { recursive: true, force: true });
     }
   }
 });

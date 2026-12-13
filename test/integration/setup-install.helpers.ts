@@ -22,6 +22,7 @@ import {
   type InstallerApplyOptions,
 } from "../../src/cli/installer/apply.js";
 import type { AgentId } from "../../src/cli/types.js";
+import type { UpgradePreview } from "../../src/cli/upgrade-preview.js";
 import type { TestContext } from "node:test";
 import { symlinkSync } from "node:fs";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
@@ -229,13 +230,44 @@ export function runNodeInstaller(
  * @returns the spawnSync result (status, stdout, stderr) for the CLI process
  */
 export function runCliInstaller(root: string, ...extraArgs: string[]) {
+  return runSetupCommand("install", root, ...extraArgs);
+}
+
+/** Run the source CLI with piped input. Only a confirmed review can change the disposable project. */
+export function runUpgrade(
+  project: string,
+  format: "text" | "json",
+  ...args: string[]
+) {
+  return runSetupCommand("upgrade", project, "--format", format, ...args);
+}
+
+/** Parse the CLI's JSON preview and retain its status and raw output for read-only and repeatability checks. */
+export function upgradeJson(project: string) {
+  const result = runUpgrade(project, "json");
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    preview: JSON.parse(result.stdout) as UpgradePreview,
+  };
+}
+
+/**
+ * Run the source CLI with piped input for both setup commands.
+ * Side effects: spawns a Node subprocess. Install and confirmed upgrade write to the disposable project.
+ */
+function runSetupCommand(
+  command: "install" | "upgrade",
+  root: string,
+  ...extraArgs: string[]
+) {
   return spawnSync(
     "node",
     [
       "--import",
       "tsx",
       join(PROJECT_ROOT, "src", "cli", "cli.ts"),
-      "install",
+      command,
       root,
       ...extraArgs,
     ],

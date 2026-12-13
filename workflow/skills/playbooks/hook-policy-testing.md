@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Hook Policy Testing
 
@@ -34,7 +34,7 @@ installed policy works.
 
 ## Intent
 
-`deny-dangerous` protects against destructive shell and secret access. `deny-git-mutations` protects against Git commit, publication, remote lock changes, destructive Git operations and GitHub CLI writes. Both use one parser and policy store. Mixed existing/requested policy choices require explicit dashboard consent before ownership bytes change; test policy-only review, separate replacement consent, Cancel, stale identities and zero-write CLI/direct-installer refusal. Force and CLI admission cannot bypass review. Policy testing proves three separate outcomes:
+`deny-dangerous` protects against destructive shell and secret access. `deny-git-mutations` protects against Git commit, publication, remote lock changes, destructive Git operations and GitHub CLI writes. Both use one parser and policy store. Policy testing proves three separate outcomes:
 
 1. dangerous command grammar is denied;
 2. a nearby harmless control remains allowed;
@@ -42,6 +42,16 @@ installed policy works.
 
 The smoke suite is an availability check. The full suite is the release and
 policy-change gate.
+
+### Test mixed policy choices
+
+When the saved and requested choices differ and shared policy files would change, check the approval path for the operation.
+
+- **Dashboard Sync or toggles** require explicit policy consent even with zero file conflicts. Test replacement consent separately for locally edited files.
+- **Ordinary CLI and direct installation** must refuse pending review before writing to the target, including with force or prior CLI admission.
+- **Project upgrade** (`goat-flow upgrade`) allows one confirmation in the terminal, through a coding agent or in the dashboard. It covers only the listed policy changes and official file replacements across enrolled agents. An agent must name local edits and missing baselines, explain protection changes and wait for an explicit yes before applying that review ID.
+
+Test Cancel and a stale review ID. Neither may apply unapproved changes. Changed inputs require a fresh review. Check that a running legacy guard stays enabled for every enrolled agent.
 
 ## Boundary
 
@@ -284,7 +294,8 @@ demonstrated the failure and report its literal output.
 | Availability Check exits `1` before the self-test | The selected project has no executable installed hook | Confirm the project root, then repair installation rather than testing workflow source |
 | Exit `126` or `127` | `node` cannot start | Check that `node` resolves on the agent's `PATH` and is executable; do not treat this as a policy verdict |
 | `Policy hook unavailable` names a missing module | The dispatcher exists but its central policy store is incomplete | Compare both policy-module directories and repair packaging |
-| Denied case exits `0` | A dangerous grammar shape bypasses the classifier | Preserve the exact shape, add paired RED coverage, and stop release verification |
+| A direct `--check` deny case exits `0` | The classifier allowed the input | Preserve the exact shape, add paired RED coverage, and stop release verification |
+| A provider event exits `0` | Copilot and Antigravity also return zero for denials | For a denial, check stdout JSON for Copilot's `permissionDecision` or Antigravity's `decision` equal to `deny`. Missing or malformed JSON cannot prove denial. |
 | Allowed control exits non-zero | The matcher blocks ordinary user work | Preserve the control, narrow the policy under a separately approved change, and rerun the full corpus |
 | Source passes but installed hook fails | Users received stale or incomplete policy | Reconcile source/install mirrors and rerun consumer installation checks |
 

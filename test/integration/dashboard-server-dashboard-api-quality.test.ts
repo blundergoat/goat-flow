@@ -72,6 +72,12 @@ describe("dashboard /api/quality", () => {
           JSON.stringify(report),
         );
       }
+      const malformed = "2026-07-31-1203-claude-ddddd.json";
+      await writeProjectFile(
+        root,
+        `.goat-flow/logs/quality/${malformed}`,
+        "invalid JSON",
+      );
       const { res, body } = await fetchJson(
         `/api/quality/history?path=${encodeURIComponent(root)}&agent=claude&mode=skills&limit=1`,
       );
@@ -80,6 +86,11 @@ describe("dashboard /api/quality", () => {
       assert.ok(Array.isArray(payload.rows));
       assert.equal(payload.rows.length, 1);
       const row = expectRecord(payload.rows[0], "Quality history row");
+      assert.equal(row.id, "2026-07-31-1202-claude-ccccc");
+      assert.equal(expectRecord(payload.latest, "Latest valid run").id, row.id);
+      assert.ok(Array.isArray(payload.warnings));
+      assert.equal(payload.warnings.length, 1);
+      assert.ok(payload.warnings[0].includes(malformed));
       assert.deepEqual(row.repeatSpread, {
         kind: "controlled",
         sampleSize: 3,
@@ -90,10 +101,18 @@ describe("dashboard /api/quality", () => {
       const filtered = await fetchJson(
         `/api/quality/history?path=${encodeURIComponent(root)}&agent=codex&limit=1`,
       );
+      assert.equal(filtered.res.status, 200);
       assert.deepEqual(
         expectRecord(filtered.body, "Other agent history").rows,
         [],
       );
+      const otherMode = await fetchJson(
+        `/api/quality/history?path=${encodeURIComponent(root)}&agent=claude&mode=process&limit=1`,
+      );
+      assert.equal(otherMode.res.status, 200);
+      const empty = expectRecord(otherMode.body, "Other mode history");
+      assert.deepEqual(empty.rows, []);
+      assert.equal(empty.latest, null);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -70,12 +70,9 @@ describe("attributing each Claude edit to the symbol Gruff selected", () => {
       FINDING_GRUFF_CONTRACT_ENVELOPE,
     );
     copyFileSync(join(project, ".gruff-ts.yaml"), join(root, ".gruff-ts.yaml"));
-    const env = {
-      GRUFF_TS_BIN: join(
-        project,
-        "node_modules/@blundergoat/gruff-ts/bin/gruff-ts",
-      ),
-    };
+    const pkg = join(project, "node_modules/@blundergoat/gruff-ts");
+    const { bin } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+    const env = { GRUFF_TS_BIN: join(pkg, bin["gruff-ts"]) };
     tracked(root, original);
     const edited = original.replace('"one"', '"first"');
     writeFileSync(join(root, path), edited);

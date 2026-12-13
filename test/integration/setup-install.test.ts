@@ -22,6 +22,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { load } from "js-yaml";
+import { runAudit } from "../../src/cli/audit/audit.js";
+import { createFS } from "../../src/cli/facts/fs.js";
 import { migrateClaudePermissions } from "../../src/cli/installer/claude-permissions.js";
 import { agentHookSpawnDescriptor } from "../../src/cli/hook-spawn-descriptor.js";
 
@@ -449,8 +451,9 @@ describe("setup --apply installer", () => {
     }
   });
 
-  it("does not register unverified Antigravity Stop hooks during install", () => {
+  it("registers a direct Antigravity Stop command at a Git root", () => {
     const root = makeTempProject();
+    git(root, ["init"]);
     const result = runInstaller(root, "--agent", "antigravity");
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -459,9 +462,25 @@ describe("setup --apply installer", () => {
       "utf-8",
     );
     assert.match(hooksJson, /deny-dangerous/u);
-    assert.doesNotMatch(hooksJson, /post-turn-safety\.mjs/u);
+    assert.match(hooksJson, /post-turn-safety\.mjs/u);
     assert.doesNotMatch(hooksJson, /plan-checkbox-guard\.sh/u);
-    assert.doesNotMatch(hooksJson, /"Stop"/u);
+    assert.match(
+      JSON.parse(hooksJson)["post-turn-safety"].Stop[0].command,
+      /antigravity:post-turn/u,
+    );
+
+    // A real Stop registration must make the integrity check applicable even when no other agent is installed.
+    const report = runAudit(createFS(root), root, {
+      agentFilter: "antigravity",
+      harness: true,
+    });
+    const integrity = report.scopes.harness?.checks.find(
+      (check) => check.id === "post-turn-hook-integrity",
+    );
+    assert.equal(integrity?.status, "pass", JSON.stringify(integrity));
+    const [agent] = integrity.details?.verification ?? [];
+    assert.equal(agent?.agent, "antigravity");
+    assert.equal(agent.actual, "safety guard only");
   });
 
   it("refuses pre-1.16 upgrades with an intermediate-release instruction and unchanged config", () => {

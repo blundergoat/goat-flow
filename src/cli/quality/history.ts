@@ -238,7 +238,7 @@ function getQualityLogsDir(projectPath: string): string {
 
 /**
  * Return quality JSON filenames newest first.
- * Use for bounded dashboard reads and latest-run lookup without parsing every old report first.
+ * Latest-run and peer lookups can stop after finding the newest eligible reports.
  *
  * @param dir - quality log directory; missing directories must be checked by callers first
  * @returns JSON filenames sorted newest-first; empty array means no history files are present
@@ -266,47 +266,6 @@ function parseAgentHistoryFilename(
   // Malformed filenames stay out of filtered history.
   if (!parsedName) return null;
   return parsedName.agent === agent ? parsedName : null;
-}
-
-/**
- * Try to append one matching history entry to a bounded dashboard window.
- * Use so the dashboard can load enough rows for visible deltas without parsing all history.
- *
- * @param entries - visible entries collected so far; empty means this may become the newest row
- * @param warnings - non-fatal parse warning list shown to callers
- * @param options - file, agent, and mode filters; missing mode means all modes are accepted
- * @returns whether a matching entry was appended
- */
-function appendMatchingHistoryEntry(
-  entries: QualityHistoryEntry[],
-  warnings: string[],
-  options: {
-    projectPath: string;
-    dir: string;
-    filename: string;
-    agent: AgentId;
-    qualityMode: QualityMode | null;
-  },
-): boolean {
-  const parsedName = parseAgentHistoryFilename(options.filename, options.agent);
-  // Wrong-agent or malformed filenames do not count toward the visible window.
-  if (!parsedName) return false;
-
-  const { entry, warning } = tryParseHistoryFile(
-    options.projectPath,
-    options.dir,
-    options.filename,
-    parsedName,
-  );
-  // Malformed matching files warn the user but do not block other history rows.
-  if (warning) warnings.push(warning);
-  // Invalid entries are skipped after their warning is recorded.
-  if (!entry) return false;
-  // Mode mismatches stay out of this filtered window.
-  if (!matchesQualityMode(entry, options.qualityMode)) return false;
-
-  entries.push(entry);
-  return true;
 }
 
 /**
@@ -342,58 +301,6 @@ export function loadQualityHistory(projectPath: string): {
   }
 
   entries.sort(compareEntriesDesc);
-  return { entries, warnings };
-}
-
-/**
- * Load only the newest dashboard-sized quality-history window.
- *
- * For selected agent tables, one extra matching entry is parsed so the oldest displayed row can still calculate its delta without parsing the whole
- * history directory.
- *
- * @param projectPath - project root containing quality logs; missing directory means no history exists yet
- * @param options - agent/mode filters and row limit; `null` limit or agent loads full history
- * @returns bounded entries sorted newest-first plus warnings; empty entries mean no matching valid runs
- */
-export function loadQualityHistoryWindow(
-  projectPath: string,
-  options: {
-    agent: AgentId | null;
-    limit: number | null;
-    qualityMode?: QualityMode | null;
-  },
-): {
-  entries: QualityHistoryEntry[];
-  warnings: string[];
-} {
-  // Without a concrete agent/limit, callers need the full history path.
-  if (options.limit === null || options.agent === null) {
-    return loadQualityHistory(projectPath);
-  }
-
-  const dir = getQualityLogsDir(projectPath);
-  // No quality directory means the dashboard has no rows to show.
-  if (!existsSync(dir)) return { entries: [], warnings: [] };
-
-  const qualityMode = options.qualityMode ?? null;
-  const entries: QualityHistoryEntry[] = [];
-  const warnings: string[] = [];
-  const targetEntryCount = options.limit + 1;
-  const filenames = listHistoryFilenamesDesc(dir);
-
-  // Parse newest matching files until the visible rows plus one delta baseline are loaded.
-  for (const filename of filenames) {
-    const appended = appendMatchingHistoryEntry(entries, warnings, {
-      projectPath,
-      dir,
-      filename,
-      agent: options.agent,
-      qualityMode,
-    });
-    // Once the extra baseline row is loaded, the dashboard can calculate visible deltas.
-    if (appended && entries.length >= targetEntryCount) break;
-  }
-
   return { entries, warnings };
 }
 

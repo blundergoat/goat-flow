@@ -7,7 +7,10 @@ import {
   usesAssignedGitExecutable,
   type GitCommandOptions,
 } from "./deny-dangerous/git-command.mjs";
-import { checkRepositorySegment } from "./deny-dangerous/github-command.mjs";
+import {
+  checkRepositorySegment,
+  isBlockedGitHubConnectorTool,
+} from "./deny-dangerous/github-command.mjs";
 import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
 import {
   checkCommandChainPolicy,
@@ -28,21 +31,20 @@ import {
 } from "./policy-heredoc.mjs";
 import {
   asciiLowerCase,
-  detectPolicyOutputMode,
-  extractPolicyCommandText,
-  extractPolicyToolName,
   isPolicySecretFileTool,
   isPolicyShellTool,
   isPolicyPowerShellTool,
-  isPolicyWebSocketMonitor,
-  parsePolicyPayload,
   policyCommandSizeRefusal,
   policySegmentCountRefusal,
-  RAW_POLICY_PAYLOAD_LIMIT_BYTES,
+  rawPolicyInputRefusal,
   readBoundedPolicyStdin,
-  readPolicyPayload,
-  type PolicyDenial,
+  readPolicyArguments,
+  readPolicyRequest,
+  type PolicyArguments,
+  type PolicyHookInput,
   type PolicyOutputMode,
+  type RequestState,
+  type PolicyDenial,
 } from "./policy-input.mjs";
 import {
   findPolicyNativeLaunchedCommands,
@@ -78,6 +80,9 @@ import {
   stripPolicyXargsPayload,
 } from "./policy-words.mjs";
 
+export type { PolicyHookInput } from "./policy-input.mjs";
+
+/** Determines which policy owns a request and which refusal it can emit. */
 export type PolicyGuard = "deny-dangerous" | "deny-git-mutations";
 
 /** Fixed facts for one hook run: the deciding guard, Git's starting directory, the shared deadline and the environment. */
@@ -649,6 +654,7 @@ async function checkNativeSegmentForms(
   run: PolicyRun,
   state: EvaluationState,
 ): Promise<NativeFormStep> {
+  /** Keep the active policy scope on a denial when a nested native command cannot be inspected. */
   const deny = (reason: string): NativeFormStep => ({
     kind: "denied",
     denial: { scope: state.activeScope, reason },
@@ -673,6 +679,7 @@ async function checkNativeSegmentForms(
   return { kind: "continue" };
 }
 
+/** Parent shell facts restored when a command exits its subshell. */
 interface SubshellSnapshot {
   assignedGitExecutables: Set<string>;
   directory: string;
@@ -758,6 +765,7 @@ function splitInspectedChain(
   run: PolicyRun,
   state: EvaluationState,
 ): { segments: string[]; background: boolean } | PolicyDenial {
+  /** Report why the whole command chain was refused before any individual segment could be checked. */
   const deny = (reason: string): PolicyDenial => ({
     scope: state.activeScope,
     reason,
@@ -872,107 +880,9 @@ export function renderPolicyResponse(
   return { stdout: "", stderr: `BLOCKED: ${reason}\n`, exitCode: 2 };
 }
 
-interface PolicyArguments {
-  selfTest: string;
-  check: string;
-  source: "" | "check-flag" | "positional";
-  root: string;
-}
-
-/** Store a `--check` or `--root` value; the launcher's `--root` selects the project, never check text. */
-function storePolicyValue(
-  parsed: PolicyArguments,
-  option: string,
-  value: string,
-): void {
-  if (option === "root") parsed.root = value;
-  else {
-    parsed.check = value;
-    parsed.source = "check-flag";
-  }
-}
-
-/** Read one known option at `index`; returns how many argv entries it used, or 0 for an operand. */
-function readPolicyOption(
-  parsed: PolicyArguments,
-  argv: readonly string[],
-  index: number,
-): number {
-  const argument = argv[index] ?? "";
-  if (argument === "--self-test") {
-    parsed.selfTest = "full";
-    return 1;
-  }
-  if (argument.startsWith("--self-test=")) {
-    parsed.selfTest = argument.slice("--self-test=".length);
-    return 1;
-  }
-  if (argument === "--check" || argument === "--root") {
-    storePolicyValue(parsed, argument.slice(2), argv[index + 1] ?? "");
-    return 2;
-  }
-  const attached = /^--(check|root)=([^]*)$/u.exec(argument);
-  if (attached === null) return 0;
-  storePolicyValue(parsed, attached[1] ?? "", attached[2] ?? "");
-  return 1;
-}
-
-/** Read check, root and self-test options; only the first operand supplies check text. */
-function readPolicyArguments(argv: readonly string[]): PolicyArguments {
-  const parsed: PolicyArguments = {
-    selfTest: "",
-    check: "",
-    source: "",
-    root: "",
-  };
-  for (let index = 0; index < argv.length;) {
-    const used = readPolicyOption(parsed, argv, index);
-    if (used === 0 && parsed.check === "") {
-      parsed.check = argv[index] ?? "";
-      parsed.source = "positional";
-    }
-    index += Math.max(used, 1);
-  }
-  return parsed;
-}
-
-/** What the entrypoint supplies: argv after the script name, stdin bytes on demand, and whether stdin is a terminal. */
-export interface PolicyHookInput {
-  argv: readonly string[];
-  readStdin: () => Uint8Array;
-  stdinIsTerminal: boolean;
-}
-
 /** A self-test request runs the policy corpus instead of inspecting a provider payload. */
 export type PolicyHookOutcome =
   { kind: "self-test"; mode: string } | ({ kind: "response" } & PolicyResponse);
-
-interface RequestState {
-  mode: PolicyOutputMode;
-  tool: string;
-  command: string;
-  structured: boolean;
-  /** A Monitor WebSocket watch carries no command, so neither policy owns it. */
-  webSocketOnly: boolean;
-}
-
-/** Refuse oversized raw stdin before decoding or parsing its provider envelope. */
-function rawPolicyInputRefusal(
-  args: PolicyArguments,
-  input: PolicyHookInput,
-): { mode: PolicyOutputMode; reason: string } | null {
-  if (
-    args.check !== "" &&
-    (args.source !== "positional" || input.stdinIsTerminal)
-  )
-    return null;
-  const raw = input.readStdin();
-  if (raw.byteLength <= RAW_POLICY_PAYLOAD_LIMIT_BYTES) return null;
-  return {
-    mode: detectPolicyOutputMode(Buffer.from(raw).toString("latin1")),
-    reason: `Hook payload exceeds the ${RAW_POLICY_PAYLOAD_LIMIT_BYTES}-byte policy input limit. Submit a smaller provider request.`,
-  };
-}
 
 /** Handle requests that finish before provider decoding: self-tests and oversized raw stdin. */
 function policyHookPreflight(
@@ -990,68 +900,6 @@ function policyHookPreflight(
       reason: refusal.reason,
     }),
   };
-}
-
-/** Decode the request; a refusal names the guard because no segment has been inspected yet. */
-function readPolicyRequest(
-  args: PolicyArguments,
-  input: PolicyHookInput,
-): { request: RequestState } | { mode: PolicyOutputMode; reason: string } {
-  let stdin: Uint8Array | null = null;
-  const readStdin = (): Uint8Array => (stdin ??= input.readStdin());
-  if (args.source === "positional" && !input.stdinIsTerminal) {
-    const competing = Buffer.from(readStdin()).toString("latin1");
-    if (competing.replace(leadingSpace, "") !== "")
-      return {
-        mode: detectPolicyOutputMode(competing),
-        reason:
-          "Hook received both positional command and stdin payload. Submit exactly one command source.",
-      };
-  }
-  let payload: string;
-  try {
-    payload = readPolicyPayload(
-      args.check,
-      args.check ? new Uint8Array() : readStdin(),
-    );
-  } catch {
-    // Undecodable bytes expose no command the policy could trust.
-    const raw = Buffer.from(readStdin()).toString("latin1");
-    return {
-      mode: detectPolicyOutputMode(raw),
-      reason: "Hook payload did not expose a bash command to evaluate",
-    };
-  }
-  const structured =
-    args.check === "" && payload.replace(leadingSpace, "").startsWith("{");
-  if (!structured)
-    return {
-      request: {
-        mode: "stderr-exit",
-        tool: "",
-        command: payload,
-        structured,
-        webSocketOnly: false,
-      },
-    };
-  const mode = detectPolicyOutputMode(payload);
-  try {
-    const parsed = parsePolicyPayload(payload);
-    return {
-      request: {
-        mode,
-        tool: extractPolicyToolName(parsed),
-        command: extractPolicyCommandText(parsed),
-        structured,
-        webSocketOnly: isPolicyWebSocketMonitor(parsed),
-      },
-    };
-  } catch {
-    return {
-      mode,
-      reason: "Hook payload did not expose a bash command to evaluate",
-    };
-  }
 }
 
 /**
@@ -1095,6 +943,7 @@ async function evaluatePolicyCommand(
   command: string,
   host = "",
 ): Promise<PolicyDenial | null> {
+  /** Attribute request-level denials, including a failed evaluation, to the hook that received the command. */
   const guardDenial = (reason: string): PolicyDenial => ({
     scope: run.guard,
     reason,
@@ -1177,16 +1026,30 @@ export async function runPolicyHook(
       }),
     };
   const { request } = read;
+  /** Use the provider's response format so it can display the denial reason or continue when there is none. */
   const respond = (denial: PolicyDenial | null): PolicyHookOutcome => ({
     kind: "response",
     ...renderPolicyResponse(request.mode, denial),
   });
-  if (request.structured && request.tool !== "") {
-    if (!ownsPolicyRequest(run, request)) return respond(null);
+  if (!ownsPolicyRequest(run, request)) {
+    // The connector has no shell command. Its arguments cannot select the denial protocol.
+    if (
+      run.guard === "deny-git-mutations" &&
+      isBlockedGitHubConnectorTool(request.tool)
+    )
+      return {
+        kind: "response",
+        ...renderPolicyResponse("stderr-exit", {
+          scope: "repository",
+          reason:
+            "GitHub connector operation blocked. Only reviewed reads are allowed. Draft the change for the user to perform.",
+        }),
+      };
+    return respond(null);
   }
   if (request.command === "")
     return respond(
-      request.structured && ownsPolicyRequest(run, request)
+      request.structured
         ? {
             scope: run.guard,
             reason: "Hook payload did not expose a bash command to evaluate",

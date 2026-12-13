@@ -1,6 +1,6 @@
 ---
 category: milestone-accounting
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Milestone state and gates - decision-spike exits, activation order, where human gates belong, exporter checks before handoff, and wiring a new milestone into its train. Effort estimates, phase totals and what a task section may contain are [milestone-estimates.md](milestone-estimates.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md). Multi-agent council coordination is [coordination.md](coordination.md).
@@ -174,8 +174,10 @@ The recurring failure is reaching the pending transition with open work the vali
 **Decision changed:** Record the user-visible behaviour a milestone changed in `CHANGELOG.md` before handing it off.
 **Trigger phase:** VERIFY
 
-**Prevention:** Before handing off a milestone, add its entries for user-visible behaviour changes to the active changelog section. Use the changelog playbook to describe the effect and any required action.
+**Prevention:** Before handing off a milestone, add its entries for user-visible behaviour changes to the active changelog section. Use the changelog playbook to describe the effect and any required action. When moving entries into a prepared release, keep the empty `## Unreleased` heading and run `goat-flow audit . --check-content` to check incoming citations.
 
 **What happened:** On 2026-09-07, the maintainer found five behaviour-changing commits had landed without changelog entries while the release section was already in place. One later commit added seven entries at once.
 
 **Evidence:** Commits `806a3686`, `43134d1a`, `e7d65f28`, `361b67aa`, and `3d36bbe8` omitted `CHANGELOG.md`. Commit `130a7096` added seven entries to `CHANGELOG.md` (search: `## v1.17.0`).
+
+**Release check 2026-12-12:** Moving the remaining 1.21.0 entries removed the heading in `CHANGELOG.md` (search: `## Unreleased`). The content audit reported `stale-semantic-anchor` in `verification-gate-runs.md`, `verification-outcomes.md` and `verification-touched-gates.md`. Keeping the heading preserves all three citations.

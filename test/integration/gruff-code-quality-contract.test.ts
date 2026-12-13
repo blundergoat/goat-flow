@@ -10,7 +10,6 @@ import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -22,16 +21,19 @@ import {
 import { join } from "node:path";
 import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
+  FINDING_GRUFF_CONTRACT_ENVELOPE,
   cleanupHookTestDirs,
   git,
   initGit,
   makeEditedGruffContractProject,
+  makeNestedAnalyzerRun,
   makeRoot,
   readMigratedGruffResult,
   runHook,
   runMigratedHook,
   runProviderLauncher,
   sampleGruffEditPayload,
+  v2GruffEnvelope,
   writeAnalysablePackage,
   writeContractGruffBinary,
   writeOwnerGruffConfig,
@@ -40,6 +42,31 @@ import { withCommandShim } from "./post-turn-safety-hook.helpers.js";
 
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
 after(cleanupHookTestDirs);
+
+for (const contractVersion of ["gruff.hook.v1", "gruff.hook.v2"]) {
+  for (const analyzer of [undefined, { name: 27 }]) {
+    const identity = analyzer ? "a non-string name" : "no identity";
+    it(`still analyses files when ${contractVersion} advertises ${identity}`, () => {
+      const envelope =
+        contractVersion === "gruff.hook.v1"
+          ? CLEAN_GRUFF_CONTRACT_ENVELOPE
+          : v2GruffEnvelope();
+      const root = makeEditedGruffContractProject(envelope, {
+        capabilities: JSON.stringify({ contractVersion, analyzer, flags: {} }),
+      });
+      const result = readMigratedGruffResult(
+        runMigratedHook(root, sampleGruffEditPayload(), "/usr/bin:/bin", {
+          GRUFF_TS_BIN: "",
+        }),
+      );
+      assert.equal(result.outcome, "pass", JSON.stringify(result));
+      assert.match(
+        readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+        /src\/sample\.ts/u,
+      );
+    });
+  }
+}
 
 describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   it("routes naming guidance to the naming and placement owner", () => {
@@ -61,6 +88,18 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     }
   });
 
+  /** Run the line-three edit in the fixture root and return the hook process for direct output assertions. */
+  function runSampleEdit(root: string) {
+    return runHook(
+      root,
+      {
+        tool_name: "Edit",
+        tool_input: sampleGruffEditPayload().tool_input,
+      },
+      "/usr/bin:/bin",
+    );
+  }
+
   // Fixture purpose: writes a hook-envelope mock to cover finding and suppression rendering.
   it("renders gruff.hook.v1 output when the analyzer advertises the contract", () => {
     const root = makeRoot();
@@ -69,17 +108,7 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     // file-scope finding renders WITHOUT a :line (location semantics); line-scope keeps its line.
@@ -121,17 +150,7 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\ne\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /complexity\.cyclomatic - symbol is complex/u);
@@ -158,17 +177,7 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     ]);
     writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\ne\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     const hookArgs = readFileSync(join(root, "gruff-hook-args.log"), "utf-8");
@@ -181,26 +190,11 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
 
   // Fixture purpose: writes a B8 envelope mock to cover schemaOk:false config-error reports.
   it("relays a gruff.hook.v1 config error (B8) instead of swallowing schemaOk:false", () => {
-    const root = makeRoot();
-    writeContractGruffBinary(
-      root,
+    const root = makeEditedGruffContractProject(
       '{"contractVersion":"gruff.hook.v1","findings":[],"suppressed":{"count":0},"ignored":{"paths":[]},"config":{"schemaOk":false,"error":"missing schemaVersion; run gruff-ts init --force"}}',
     );
-    writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -211,26 +205,11 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
 
   // Fixture purpose: writes a B7 envelope mock to cover ignored-file reports for the edited path.
   it("relays a gruff.hook.v1 ignore verdict (B7) for the edited file", () => {
-    const root = makeRoot();
-    writeContractGruffBinary(
-      root,
+    const root = makeEditedGruffContractProject(
       '{"contractVersion":"gruff.hook.v1","findings":[],"suppressed":{"count":0},"ignored":{"paths":[{"path":"src/sample.ts","source":"config","pattern":"src/**"}]},"config":{"schemaOk":true,"error":null}}',
     );
-    writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -243,26 +222,11 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   // subtly different gruff.hook.v1 envelopes. The hook's contract reader matches
   // the legacy reader's tolerance so any conforming port renders identically. The fixture writes that mock binary into a temporary project.
   it("renders a gruff.hook.v1 finding that reports its location under `path` instead of `file`", () => {
-    const root = makeRoot();
-    writeContractGruffBinary(
-      root,
+    const root = makeEditedGruffContractProject(
       '{"contractVersion":"gruff.hook.v1","findings":[{"ruleId":"naming.short","severity":"advisory","scope":"line","path":"src/sample.ts","line":3,"message":"too short"}],"suppressed":{"count":0},"ignored":{"paths":[]},"config":{"schemaOk":true,"error":null}}',
     );
-    writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -273,26 +237,11 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
 
   // Fixture purpose: writes a config-error envelope mock to cover omitted optional findings.
   it("relays a gruff.hook.v1 config error even when the envelope omits the findings array", () => {
-    const root = makeRoot();
-    writeContractGruffBinary(
-      root,
+    const root = makeEditedGruffContractProject(
       '{"contractVersion":"gruff.hook.v1","config":{"schemaOk":false,"error":"missing schemaVersion; run gruff-ts init --force"}}',
     );
-    writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -303,26 +252,11 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
 
   // Fixture purpose: writes an ignored-file envelope to cover analyzer-emitted ./ path prefixes.
   it("relays a gruff.hook.v1 ignore verdict when the analyzer echoes a ./-prefixed path", () => {
-    const root = makeRoot();
-    writeContractGruffBinary(
-      root,
+    const root = makeEditedGruffContractProject(
       '{"contractVersion":"gruff.hook.v1","findings":[],"suppressed":{"count":0},"ignored":{"paths":[{"path":"./src/sample.ts","source":"config","pattern":"src/**"}]},"config":{"schemaOk":true,"error":null}}',
     );
-    writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, "src", "sample.ts"), "a\nb\nc\nd\n");
 
-    const result = runHook(
-      root,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const result = runSampleEdit(root);
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(
@@ -595,8 +529,8 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     return root;
   }
 
-  /** Named Git edits omit provider ranges and must finish without claiming an analyzer exchange. */
-  function assertQuietScope(root: string, payload: unknown) {
+  /** Ignored files contribute no units. A proven no-change edit completes one unit without an analyzer exchange. */
+  function assertQuietScope(root: string, payload: unknown, units = 1) {
     const reply = readMigratedGruffResult(
       runMigratedHook(root, payload, "/usr/bin:/bin"),
     );
@@ -605,13 +539,122 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     assert.deepEqual(reply.findings, []);
     assert.deepEqual(reply.coverage, {
       status: "complete",
-      attemptedUnits: 1,
-      completedUnits: 1,
+      attemptedUnits: units,
+      completedUnits: units,
       skippedUnits: 0,
     });
+    assert.equal(existsSync(join(root, "gruff-capabilities.log")), false);
     assert.equal(existsSync(join(root, "gruff-hook-args.log")), false);
     assert.equal(existsSync(join(root, ".goat-flow/logs/events")), false);
   }
+
+  it("skips Git-ignored source in discovery and named edits, even with ranges and unrelated changes", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    initGit(root);
+    writeFileSync(join(root, ".gitignore"), "src/sample.ts\n");
+    assertQuietScope(root, { tool_name: "Edit" }, 0);
+    assertQuietScope(
+      root,
+      { tool_name: "Edit", tool_input: { file_path: "src/sample.ts" } },
+      0,
+    );
+    writeFileSync(join(root, "other.ts"), "dirty\n");
+    assertQuietScope(root, sampleGruffEditPayload(), 0);
+  });
+
+  /**
+   * Send a range that excludes the line-three finding. Only a single-file edit may use it.
+   * @param root - project containing the analyzer fixture
+   * @param paths - named source files in this edit
+   * @param env - optional Git fault injection for the hook process
+   * @returns the managed hook result
+   */
+  function editFiles(root: string, paths: string[], env = {}) {
+    const tool_input = { paths, changed_ranges: [{ line: 1 }] };
+    const edit = { tool_name: "Edit", tool_input };
+    return readMigratedGruffResult(
+      runMigratedHook(root, edit, "/usr/bin:/bin", env),
+    );
+  }
+
+  it("uses supplied ranges outside Git to filter only line findings", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    const reply = editFiles(root, ["src/sample.ts"]);
+    const findings = reply.findings as { code: string }[];
+    assert.deepEqual(
+      findings.map(({ code }) => code),
+      ["size.file-length"],
+    );
+  });
+
+  for (const kind of ["new", "tracked"]) {
+    it(`keeps a ${kind} file's Git range when the nested repository ignores the other edit`, () => {
+      const root = makeEditedGruffContractProject(
+        FINDING_GRUFF_CONTRACT_ENVELOPE,
+      );
+      const nested = join(root, "nested");
+      initGit(root);
+      writeAnalysablePackage(nested);
+      initGit(nested);
+      writeFileSync(join(nested, ".gitignore"), "*.ts\n");
+      if (kind === "tracked") {
+        git(root, ["add", "src/sample.ts"]);
+        writeFileSync(join(root, "src/sample.ts"), "a\nb\nchanged\nd\n");
+        writeFileSync(join(root, ".gitignore"), "/src/*.ts\n");
+      } else {
+        writeFileSync(join(root, ".gitignore"), "/src/*.ts\n!/src/sample.ts\n");
+      }
+      const reply = editFiles(root, ["nested/src/sample.ts", "src/sample.ts"]);
+      assert.deepEqual(reply.coverage, {
+        status: "complete",
+        attemptedUnits: 1,
+        completedUnits: 1,
+        skippedUnits: 0,
+      });
+      const findings = reply.findings as { code: string; target: string }[];
+      assert.equal(
+        findings.find(({ code }) => code === "naming.short")?.target,
+        "src/sample.ts:3",
+      );
+      assert.equal(existsSync(join(nested, "gruff-capabilities.log")), false);
+    });
+  }
+
+  it("reports a check-ignore failure for one edit and keeps the sibling finding", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    initGit(root);
+    writeFileSync(join(root, "broken.ts"), "broken\n");
+    withCommandShim(
+      resolveExecutable("git"),
+      { when: { includes: ["check-ignore", "./broken.ts"] }, status: 128 },
+      (env) => {
+        const reply = editFiles(root, ["broken.ts", "src/sample.ts"], env);
+        assert.equal(reply.outcome, "incomplete");
+        assert.equal(reply.reasonCode, "coverage-incomplete");
+        assert.deepEqual(reply.coverage, {
+          status: "partial",
+          attemptedUnits: 2,
+          completedUnits: 1,
+          skippedUnits: 1,
+        });
+        const findings = reply.findings as { code: string; target: string }[];
+        assert.deepEqual(
+          findings.map(({ code, target }) => [code, target]),
+          [
+            ["git-scope-failed", "broken.ts"],
+            ["size.file-length", "src/sample.ts"],
+            ["naming.short", "src/sample.ts:3"],
+          ],
+        );
+      },
+    );
+  });
 
   it("completes a Git-only edit that restores the committed bytes", () => {
     const root = committedProject();
@@ -854,58 +897,41 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
   // again so health markers retain one stable record per analyzer instead of overwriting one.
   it("announces health once per analyzer across an A to B to A sequence", () => {
     const projectRoot = makeRoot();
-    const binDirectory = writeContractGruffBinary(
-      projectRoot,
-      CLEAN_GRUFF_CONTRACT_ENVELOPE,
-    );
-    copyFileSync(
-      join(binDirectory, "gruff-ts"),
-      join(binDirectory, "gruff-py"),
-    );
-    chmodSync(join(binDirectory, "gruff-py"), 0o755);
-    writeFileSync(join(projectRoot, ".gruff-ts.yaml"), "rules: {}\n");
+    writeAnalysablePackage(projectRoot);
+    writeContractGruffBinary(projectRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE, {
+      binaryName: "gruff-py",
+    });
     writeFileSync(join(projectRoot, ".gruff-py.yaml"), "rules: {}\n");
-    mkdirSync(join(projectRoot, "src"), { recursive: true });
-    writeFileSync(join(projectRoot, "src", "sample.ts"), "a\nb\nc\n");
     writeFileSync(join(projectRoot, "src", "sample.py"), "a\nb\nc\n");
     const healthEnvironment = {
       GRUFF_CODE_QUALITY_HEALTH_DAY: "2026-08-11",
     };
-    /** Build one same-session edit payload for the analyzer selected by its file extension. */
-    const payloadFor = (path: string) => ({
-      session_id: "alternating-analyzers",
-      tool_name: "Edit",
-      tool_input: {
-        file_path: path,
-        changed_ranges: [{ startLine: 3, endLine: 3 }],
-      },
-    });
+    /** Run an edit at path in the same session and return the health notice written to stderr. */
+    const healthNotice = (path: string) => {
+      const edit = sampleGruffEditPayload("alternating-analyzers");
+      edit.tool_input.file_path = path;
+      const run = runMigratedHook(
+        projectRoot,
+        edit,
+        "/usr/bin:/bin",
+        healthEnvironment,
+      );
+      readMigratedGruffResult(run);
+      return run.stderr;
+    };
 
-    const firstA = runMigratedHook(
-      projectRoot,
-      payloadFor("src/sample.ts"),
-      "/usr/bin:/bin",
-      healthEnvironment,
+    assert.match(
+      healthNotice("src/sample.ts"),
+      /verified analyzer exchange \(gruff-ts\)/u,
     );
-    const firstB = runMigratedHook(
-      projectRoot,
-      payloadFor("src/sample.py"),
-      "/usr/bin:/bin",
-      healthEnvironment,
+    assert.match(
+      healthNotice("src/sample.py"),
+      /verified analyzer exchange \(gruff-py\)/u,
     );
-    const repeatedA = runMigratedHook(
-      projectRoot,
-      payloadFor("src/sample.ts"),
-      "/usr/bin:/bin",
-      healthEnvironment,
+    assert.doesNotMatch(
+      healthNotice("src/sample.ts"),
+      /verified analyzer exchange/u,
     );
-    readMigratedGruffResult(firstA);
-    readMigratedGruffResult(firstB);
-    readMigratedGruffResult(repeatedA);
-
-    assert.match(firstA.stderr, /verified analyzer exchange \(gruff-ts\)/u);
-    assert.match(firstB.stderr, /verified analyzer exchange \(gruff-py\)/u);
-    assert.doesNotMatch(repeatedA.stderr, /verified analyzer exchange/u);
     assert.equal(
       readdirSync(join(projectRoot, ".goat-flow", "logs", "events")).filter(
         (entryName) => entryName.startsWith(".gruff-hook-health."),
@@ -990,34 +1016,35 @@ describe("gruff-code-quality hook resolves ownership from the edited file", () =
     );
   });
 
-  // Fixture purpose: an unopenable gitfile is a Git failure, never proof of absence; Side effects: writes one package and that gitfile.
-  it("keeps a failed Git lookup incomplete instead of analysing the whole file", () => {
-    const workspaceRoot = makeRoot();
-    writeAnalysablePackage(join(workspaceRoot, "broken"));
-    writeFileSync(
-      join(workspaceRoot, "broken", ".git"),
-      "gitdir: /nonexistent/goat-flow-fixture\n",
-    );
-    const result = readMigratedGruffResult(
-      runMigratedHook(
-        workspaceRoot,
-        {
-          tool_name: "Edit",
-          tool_input: { file_path: "broken/src/sample.ts" },
-        },
-        "/usr/bin:/bin",
-      ),
-    );
-    assert.equal(result.outcome, "incomplete");
-    assert.equal(
-      (result.findings as Array<{ code: string }>)[0]?.code,
-      "git-scope-failed",
-    );
-    assert.equal(
-      existsSync(join(workspaceRoot, "broken", "gruff-hook-args.log")),
-      false,
-    );
-  });
+  for (const changed_ranges of [undefined, [{ line: 3 }]]) {
+    const ranges = changed_ranges ? "with" : "without";
+    // A broken gitfile must prevent analysis even when the editor supplies a range.
+    it(`keeps a failed Git lookup incomplete ${ranges} supplied ranges`, () => {
+      const workspaceRoot = makeRoot();
+      writeAnalysablePackage(join(workspaceRoot, "broken"));
+      writeFileSync(
+        join(workspaceRoot, "broken", ".git"),
+        "gitdir: /nonexistent/goat-flow-fixture\n",
+      );
+      const file_path = "broken/src/sample.ts";
+      const edit = {
+        tool_name: "Edit",
+        tool_input: { file_path, changed_ranges },
+      };
+      const result = readMigratedGruffResult(
+        runMigratedHook(workspaceRoot, edit, "/usr/bin:/bin"),
+      );
+      assert.equal(result.outcome, "incomplete");
+      assert.equal(
+        (result.findings as Array<{ code: string }>)[0]?.code,
+        "git-scope-failed",
+      );
+      assert.equal(
+        existsSync(join(workspaceRoot, "broken", "gruff-hook-args.log")),
+        false,
+      );
+    });
+  }
 
   it("skips files under a nested install that disables Gruff and still analyses the rest", () => {
     const workspaceRoot = makeRoot();
@@ -1083,33 +1110,34 @@ describe("gruff-code-quality hook resolves ownership from the edited file", () =
     );
   });
 
+  it("prefers each nested owner's configured or local analyzer over PATH", () => {
+    const run = makeNestedAnalyzerRun();
+    assert.deepEqual(run(true), {
+      outcome: "advisory",
+      codes: ["first.configured", "second.configured"],
+      probes: [1, 1],
+    });
+    assert.deepEqual(run(false), {
+      outcome: "advisory",
+      codes: ["first.configured", "second.local"],
+      probes: [2, 2],
+    });
+  });
+
   it("reads the analyzer override from the nested install that owns the edited file", () => {
     const workspaceRoot = makeRoot();
     const portRoot = join(workspaceRoot, "port");
-    writeAnalysablePackage(portRoot);
-    // Move the analyzer out of every standard location so only the owner's saved override can find it.
-    mkdirSync(join(portRoot, "tools"));
-    copyFileSync(
-      join(portRoot, "node_modules", ".bin", "gruff-ts"),
-      join(portRoot, "tools", "gruff-ts"),
-    );
-    chmodSync(join(portRoot, "tools", "gruff-ts"), 0o755);
-    rmSync(join(portRoot, "node_modules"), { recursive: true });
+    // Only this nested owner's override can find the analyzer outside the standard directories.
+    writeAnalysablePackage(portRoot, "tools");
     writeOwnerGruffConfig(portRoot, [
       "    binaries:",
       "      ts: tools/gruff-ts",
     ]);
-    const hookRun = runMigratedHook(
-      workspaceRoot,
-      {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "port/src/sample.ts",
-          changed_ranges: [{ startLine: 3, endLine: 3 }],
-        },
-      },
-      "/usr/bin:/bin",
-    );
+    const edit = sampleGruffEditPayload();
+    edit.tool_input.file_path = "port/src/sample.ts";
+    const hookRun = runMigratedHook(workspaceRoot, edit, "/usr/bin:/bin", {
+      GRUFF_TS_BIN: "",
+    });
     assert.equal(
       readMigratedGruffResult(hookRun).outcome,
       "pass",

@@ -44,7 +44,7 @@ Entry bodies are retrieved by agents but verified by people in code review and s
 
 ## Editing Contract-Pinned Guidance
 
-Before rewording an existing entry, search its filename and distinctive sentence in `test/contract/`. Some prose defines parser or workflow behavior and is pinned verbatim; for example, `test/contract/skill-hardening-plan-2.test.ts` (search: `Current objective parsing accepts a bold field`) pins milestone-accounting guidance. Preserve the required behavior and semantic anchors, then update any affected assertion deliberately. A wording change alone is not a reason to remove the contract.
+Before rewording an entry, search the project’s tests for its filename and distinctive phrases. Preserve the behaviour and semantic anchors that tests depend on. If a contract changes, review its assertions alongside the change.
 
 ## Entry Body Conventions
 
@@ -94,7 +94,7 @@ Recurrence is the opposite signal. An entry with `**Incident count:**` above one
 Split a bucket at roughly 200 lines or 10 entries (ADR-033).
 Split along a real seam and extract the new bucket **out of** the existing file rather than renaming it.
 This keeps paths cited by code, ADRs, and sibling entries resolving.
-Re-run `goat-flow index` afterwards, then run BOTH gates: `stats --check` proves the buckets and generated indexes are internally consistent, and `goat-flow audit . --check-content` proves documents outside the lessons tree still resolve anchors that point *into* a moved entry.
+Run `goat-flow index` after the move. Check the buckets and indexes with `goat-flow stats --check`. Use `goat-flow audit . --check-content` to check references to moved entries from other documents.
 `stats --check` does not inspect those inbound citations, so a split can pass it and still break an ADR, playbook, or instruction file.
 Before regenerating, grep the moved entry titles across committed content rather than filtering to the lessons tree.
 

@@ -1,9 +1,7 @@
 /**
- * Operator summary for an install preview, so the first lines are enough to approve or refuse the install.
- *
- * It names the rows another agent's install owns, counts rows per action, lists the user-owned and peer-agent files the install
- * writes, names the provider configs that stay on the retired hooks, reports `pass` when nothing is left to do, and renders the
- * text preview with that summary after the verdict.
+ * Build the install preview summary and render it above the file list so users can assess proposed writes before reviewing individual paths.
+ * The summary names user-owned files, other agents' files and the provider configs that still need retired hooks.
+ * Use the summary and the per-file decisions together when deciding whether to proceed.
  */
 import { posix } from "node:path";
 import { getAgentProfile, getAgentProfiles } from "./agents/registry.js";
@@ -11,6 +9,7 @@ import { retiredRuntimeReferences } from "./installer/retired-runtime.js";
 import { getSkillFiles, loadManifest } from "./manifest/manifest.js";
 import type {
   ManagedSetupAction,
+  ManagedSetupFileState,
   ManagedSetupPreview,
   ManagedSetupPreviewFile,
 } from "./managed-setup-preview.js";
@@ -39,6 +38,96 @@ const WRITING_ACTIONS = new Set<ManagedSetupAction>([
   "migrate",
   "remove",
 ]);
+
+/** User-facing action and explanation paired with one deterministic drift state. */
+interface ManagedSetupStatePresentation {
+  action: ManagedSetupAction;
+  reason: string;
+}
+
+const STATE_PRESENTATION: Record<
+  ManagedSetupFileState,
+  ManagedSetupStatePresentation
+> = {
+  unchanged: {
+    action: "none",
+    reason: "The installed file already matches this goat-flow package.",
+  },
+  "local-preserved": {
+    action: "none",
+    reason:
+      "The target changed after the last install, but this goat-flow package did not change the file. Install keeps your local content; an explicit full-file replacement would discard it.",
+  },
+  "template-changed": {
+    action: "replace",
+    reason:
+      "Only the goat-flow template changed, so the managed refresh is safe.",
+  },
+  "both-changed": {
+    action: "protect",
+    reason:
+      "The target and goat-flow template both changed since the last install. Automatic replacement is blocked because it would discard current target content.",
+  },
+  added: {
+    action: "create",
+    reason: "The current goat-flow package adds this managed file.",
+  },
+  adopted: {
+    action: "replace",
+    reason:
+      "No previous install baseline exists, so goat-flow refreshes this system-owned file and records a baseline for future drift protection.",
+  },
+  removed: {
+    action: "preserve",
+    reason:
+      "The previous install managed this path, but the current package no longer does.",
+  },
+  "peer-managed": {
+    action: "none",
+    reason:
+      "Another agent's install manages this path; this install leaves it unchanged.",
+  },
+  missing: {
+    action: "protect",
+    reason:
+      "The managed file was removed from the target after the last install.",
+  },
+  unmanaged: {
+    action: "protect",
+    reason:
+      "The target path cannot be verified safely, so goat-flow will not write it.",
+  },
+  "user-seeded": {
+    action: "create",
+    reason: "This user-owned file is absent, so install may seed it once.",
+  },
+  "user-preserved": {
+    action: "preserve",
+    reason:
+      "This user-owned file already exists, so install keeps your content.",
+  },
+  "user-migrated": {
+    action: "migrate",
+    reason:
+      "Install edits declared parts of this user-owned file in place and leaves the rest byte-stable.",
+  },
+  regenerated: {
+    action: "regenerate",
+    reason: "Install rewrites this generated file from current project state.",
+  },
+};
+
+/**
+ * Read the action and reader-facing explanation associated with a classified path.
+ *
+ * @param state - destination state from the install preview
+ * @returns the default action and explanation before path-specific evidence is added
+ */
+export function managedSetupStatePresentation(
+  state: ManagedSetupFileState,
+): Readonly<ManagedSetupStatePresentation> {
+  return STATE_PRESENTATION[state];
+}
 
 /**
  * Start a summary with every action at zero and nothing listed; `settleManagedSetupPreview` fills it from the rows.
@@ -137,8 +226,9 @@ export function labelPeerManagedRow(
   row.state = "peer-managed";
   row.action = "none";
   // Codex and Antigravity share a skills folder, so one path can name two installs.
-  const installs = owners.length > 1 ? "installs manage" : "install manages";
-  row.reason = `The ${owners.join(" and ")} ${installs} this path; this install leaves it unchanged.`;
+  const ownershipPhrase =
+    owners.length > 1 ? "installs manage" : "install manages";
+  row.reason = `The ${owners.join(" and ")} ${ownershipPhrase} this path; this install leaves it unchanged.`;
 }
 
 /**
@@ -239,8 +329,8 @@ function summaryLines(summary: ManagedSetupPreviewSummary): string[] {
 /**
  * Render the preview in plain English for terminal users deciding whether to proceed.
  *
- * @param preview - complete managed report; an empty files list shows only verdict and limits
- * @returns terminal text with one row per file; never empty for a valid preview
+ * @param preview - complete managed report. An empty files list still shows the summary, coverage, baseline status and limits.
+ * @returns terminal text with the verdict and one detail row per file
  */
 export function renderManagedSetupPreviewText(
   preview: ManagedSetupPreview,

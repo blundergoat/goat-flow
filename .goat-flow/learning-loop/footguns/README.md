@@ -89,7 +89,7 @@ Add optional `**Enforced-by:**` only after verifying a shipped hook, deny rule, 
 
 ## Editing Contract-Pinned Guidance
 
-Before rewording an existing entry, search its filename and distinctive sentence in `test/contract/`. Some prose defines parser or workflow behavior and is pinned verbatim; for example, `test/contract/skill-hardening-plan-2.test.ts` (search: `Current objective parsing accepts a bold field`) pins milestone-accounting guidance. Preserve the required behavior and semantic anchors, then update any affected assertion deliberately. A wording change alone is not a reason to remove the contract.
+Before rewording an entry, search the project’s tests for its filename and distinctive phrases. Preserve the behaviour and semantic anchors that tests depend on. If a contract changes, review its assertions alongside the change.
 
 ## Entry Body Conventions
 

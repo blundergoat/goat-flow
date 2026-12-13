@@ -365,8 +365,7 @@ function renderStatsCheckPass(check: StatsCheckReport): string {
 /**
  * Render a failing check with actionable findings first and advisory warnings second.
  *
- * Contract: when frontmatter metadata is the reason for failure, append the stats maintenance command because reviewers cannot infer the remediation
- * from the raw rule names alone.
+ * The text output contract gives users one repair for missing or invalid review dates, even when one date produces several findings.
  */
 function renderStatsCheckFailure(check: StatsCheckReport): string {
   const lines = [
@@ -384,7 +383,7 @@ function renderStatsCheckFailure(check: StatsCheckReport): string {
   );
   if (hasFrontmatterFindings) {
     lines.push(
-      "  Fix: bash scripts/maintenance/fix-bucket-frontmatter.sh [--dry-run]",
+      "  Fix: Review each affected bucket, then add or correct `last_reviewed: YYYY-MM-DD` in its YAML frontmatter using the review date.",
     );
   }
   return lines.join("\n") + "\n";

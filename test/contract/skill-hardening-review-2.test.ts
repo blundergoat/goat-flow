@@ -130,6 +130,33 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
     });
   });
 
+  it("keeps the review report intact when summarizing it for a person", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {
+      const output = readMarkdownSection(skillPath, "Output Format");
+      assert.match(
+        output,
+        /validate the complete report even with zero findings/iu,
+        skillPath,
+      );
+      assert.match(
+        output,
+        /parent agents.*headless runs.*request.*return the complete report/iu,
+        skillPath,
+      );
+      assert.match(
+        output,
+        /interactive.*plain-language summary.*verdict.*conditions/iu,
+        skillPath,
+      );
+      assert.match(
+        output,
+        /every finding.*risk.*scope.*literal check results.*skipped checks.*limitations/iu,
+        skillPath,
+      );
+      assert.match(output, /keep integrity JSON in the report/iu, skillPath);
+    });
+  });
+
   it("renders goat-review sections only when they carry review signal", () => {
     assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {
       const output = readMarkdownSection(skillPath, "Output Format");
@@ -161,7 +188,7 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       );
       assert.match(
         output,
-        /Clean PR[^\n]+references\/examples\.md[^\n]+Clean review compact surface/iu,
+        /Clean PR or local diff[^\n]+references\/examples\.md[^\n]+Clean review compact surface/iu,
         skillPath,
       );
       const referencePath = skillPath.replace(
@@ -190,6 +217,8 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
         );
       }
       assert.match(compact, /chunking=<no\|accepted>/u, skillPath);
+      assert.match(compact, /no refutations/iu, skillPath);
+      assert.doesNotMatch(compact, /disproved every suspicion/iu, skillPath);
     });
 
     const presetCatalog = readProjectFile("src/dashboard/preset-prompts.json");

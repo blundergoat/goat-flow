@@ -97,6 +97,7 @@ const CLI_ARG_OPTIONS = {
   check: { type: "boolean", default: false },
   apply: { type: "boolean", default: false },
   "dry-run": { type: "boolean", default: false },
+  "confirm-upgrade": { type: "string" },
   "migrate-state-only": { type: "boolean", default: false },
   force: { type: "boolean", default: false },
   "force-managed": { type: "boolean", default: false },
@@ -1116,6 +1117,32 @@ function parseCLITokens(filteredArgs: string[]) {
 }
 
 /**
+ * Validate the flag's format here. The upgrade handler checks the ID against a fresh review before writing.
+ *
+ * @param command - only upgrade accepts a review ID
+ * @param values - parsed flags, including any request to export the preview
+ * @returns no override when the caller omitted the flag, leaving the terminal free to ask for confirmation
+ * @throws CLIError if the ID is malformed or attached to an unrelated command or export
+ */
+function upgradeConfirmation(
+  command: Command,
+  values: ParsedArgValues,
+): Pick<ParsedCLI, "confirmedUpgrade"> {
+  const confirmedUpgrade = parsedString(values, "confirm-upgrade");
+  if (confirmedUpgrade === undefined) return {};
+  if (
+    command !== "upgrade" ||
+    !/^[a-f0-9]{64}$/u.test(confirmedUpgrade) ||
+    values.output !== undefined
+  )
+    throw new CLIError(
+      "--confirm-upgrade requires the exact upgrade review ID and cannot be used with --output.",
+      2,
+    );
+  return { confirmedUpgrade };
+}
+
+/**
  * Parse raw CLI argv into structured command options.
  * Throws CLIError when a command, flag, positional, or value combination is invalid.
  *
@@ -1241,6 +1268,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     shouldCheck: parsedFlag(parsedValues, "check"),
     shouldApply: parsedFlag(parsedValues, "apply"),
     shouldDryRun: parsedFlag(parsedValues, "dry-run"),
+    ...upgradeConfirmation(command, parsedValues),
     shouldMigrateStateOnly: parsedFlag(parsedValues, "migrate-state-only"),
     shouldForce: parsedFlag(parsedValues, "force"),
     shouldForceManaged: parsedFlag(parsedValues, "force-managed"),

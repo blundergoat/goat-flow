@@ -1,14 +1,11 @@
 /**
  * Drive prompt search, category browsing, favorites, and the text copied or launched from the Prompts library.
  *
- * Keep keyboard selection aligned with the visible list as filters and grouping change.
+ * Keep keyboard selection aligned with the visible list as filters and favorites change.
  * Shared helpers adapt invocation syntax to the selected runner before the dashboard copies or launches a prompt.
  */
 
 type PresetCategory = { id: string; label: string };
-type RenderedPresetEntry =
-  | { kind: "header"; id: string; label: string }
-  | { kind: "row"; preset: Preset };
 
 const PRESET_CATEGORY_ACCENTS: Record<string, string> = {
   debug: "#60a5fa",
@@ -36,9 +33,6 @@ interface DashboardPromptsContext {
   activeRunner: RunnerId;
   supportedAgents: SupportedAgent[];
   allPresets: Preset[];
-  flatPresetOrder: string[];
-  presetsByCategory: Array<{ id: string; label: string; items: Preset[] }>;
-  filteredPresets: Preset[];
   // Adapt slash-command syntax for the selected runner before preview or copy.
   adaptPrompt(prompt: string, runner?: RunnerId): string;
   // Copy prompt text through the shared dashboard clipboard helper.
@@ -72,26 +66,27 @@ function dashboardSelectPresetByOffset(
   ctx: DashboardPromptsContext,
   delta: number,
 ): void {
-  const order = ctx.flatPresetOrder;
+  const visiblePresets = dashboardFilteredPresets(ctx);
   // A search or filter with no visible prompts leaves the current preview untouched.
-  if (order.length === 0) return;
+  if (visiblePresets.length === 0) return;
   const currentId = ctx.selectedPreset?.id;
   // A selection hidden by the current filter is treated like no selection when choosing the next visible row.
-  const currentIdx = currentId ? order.indexOf(currentId) : -1;
-  // With no visible selection, Down starts at the first row and Up at the last; further movement wraps at either end.
+  const currentIdx = visiblePresets.findIndex(
+    (preset) => preset.id === currentId,
+  );
+  // With no visible selection, Down starts at the first row and Up at the last. Further movement wraps at either end.
   const nextIdx =
     currentIdx === -1
       ? delta > 0
         ? 0
-        : order.length - 1
-      : (currentIdx + delta + order.length) % order.length;
-  const nextId = order[nextIdx];
-  const next = dashboardAllPresets(ctx).find((p) => p.id === nextId);
-  // If the visible-order entry has no matching prompt, retain the existing preview instead of selecting an absent card.
+        : visiblePresets.length - 1
+      : (currentIdx + delta + visiblePresets.length) % visiblePresets.length;
+  const next = visiblePresets[nextIdx];
+  // An out-of-range offset leaves the current preview unchanged.
   if (!next) return;
   ctx.selectedPreset = next;
   requestAnimationFrame(() => {
-    const rowElement = document.getElementById(`preset-row-${nextId}`);
+    const rowElement = document.getElementById(`preset-row-${next.id}`);
     // Scroll only after the selected row exists, keeping keyboard navigation visible in a long prompt list.
     if (rowElement) rowElement.scrollIntoView({ block: "nearest" });
   });
@@ -320,62 +315,6 @@ function dashboardFilteredPresets(ctx: DashboardPromptsContext): Preset[] {
     ];
   }
   return list;
-}
-
-// Presets grouped by category for the Prompts page grouped rendering.
-function dashboardPresetsByCategory(
-  ctx: DashboardPromptsContext,
-): Array<{ id: string; label: string; items: Preset[] }> {
-  const cats = dashboardPresetCats(ctx).filter(
-    (c) => c.id !== "all" && c.id !== "favorites",
-  );
-  const browsable = dashboardBrowsablePresets(ctx);
-  return cats.map((cat) => ({
-    id: cat.id,
-    label: cat.label,
-    items: browsable.filter((p) => p.cat === cat.id),
-  }));
-}
-
-// Build the unified list rows for the Prompts page.
-function dashboardRenderedPresetEntries(
-  ctx: DashboardPromptsContext,
-): RenderedPresetEntry[] {
-  const entries: RenderedPresetEntry[] = [];
-  // Unfiltered browsing displays category sections; search and individual filters use a flat result list.
-  if (ctx.presetFilter === "all" && !ctx.presetSearch.trim()) {
-    // Add one heading and its rows for each visible category section.
-    for (const group of ctx.presetsByCategory) {
-      // Empty categories should not leave orphan headings in the prompt library.
-      if (group.items.length === 0) continue;
-      entries.push({
-        kind: "header",
-        id: group.id,
-        label: `${group.label} (${group.items.length})`,
-      });
-      // Prompt rows follow their own category heading in the same order the user navigates.
-      for (const p of group.items) entries.push({ kind: "row", preset: p });
-    }
-    return entries;
-  }
-  // Search and filter results appear as a continuous list without category headings.
-  for (const p of ctx.filteredPresets) entries.push({ kind: "row", preset: p });
-  return entries;
-}
-
-// Return preset IDs in screen order for keyboard navigation.
-function dashboardFlatPresetOrder(ctx: DashboardPromptsContext): string[] {
-  // Keyboard navigation must follow category order when the user sees grouped browsing.
-  if (ctx.presetFilter === "all" && !ctx.presetSearch.trim()) {
-    const ids: string[] = [];
-    // Traverse the same category sections that the unfiltered library renders.
-    for (const group of ctx.presetsByCategory) {
-      // Only prompt rows participate in selection; category headings are skipped.
-      for (const p of group.items) ids.push(p.id);
-    }
-    return ids;
-  }
-  return ctx.filteredPresets.map((p) => p.id);
 }
 
 // Adapt a preset prompt to the syntax expected by the selected runner.

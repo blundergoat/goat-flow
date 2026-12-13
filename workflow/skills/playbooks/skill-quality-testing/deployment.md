@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Skill Deployment
 
@@ -37,7 +37,7 @@ claim slips out; this table covers what proof each claim requires.
 | Linter / typecheck clean | Tool exit 0 and full output read in this session | Linter passing implies typecheck |
 | Build succeeds | Build command exit 0 and artifact written | Logs look good, last green CI |
 | Bug fixed | Original failing reproduction rerun and observed passing | Code changed, "probably fixed" |
-| Regression test works | RED -> revert fix -> RED -> restore -> GREEN | Test passes once after the fix |
+| Regression test works | Same test fails on the verified pre-fix state and passes with the fix | Test passes once after the fix |
 | Sub-agent finished | VCS diff shows expected changes, re-read by you | Agent self-report |
 | Requirements met | Line-by-line checklist against plan or milestone | Tests passing alone |
 
@@ -59,7 +59,7 @@ deterministic scorer rules.
 For a new skill or a material behavioural change to an existing skill, this checklist is a release gate before merging. Behaviour-neutral typo, link, citation, and formatting corrections use a focused contract proving behaviour stayed unchanged. For already-shipped skills where a later audit finds missing TDD evidence, record the gap as hardening debt and do not claim three-pass pressure evidence until fresh logs satisfy the checklist. Track each applicable item as a todo in your agent's planning tool - don't work from memory.
 
 **RED phase - write failing test:**
-- [ ] Create pressure scenarios (3+ combined pressures for discipline skills)
+- [ ] Select the fixture for the skill type in `tdd-iteration.md`. Include an already-correct control. Combine at least three distinct pressures for discipline-enforcing skills only.
 - [ ] Run scenarios WITHOUT skill - document baseline behaviour verbatim
 - [ ] Identify patterns in rationalisations / failures
 - [ ] Verify RED with the pre-registered independent trial count; retain mixed results as evidence
@@ -72,14 +72,12 @@ For a new skill or a material behavioural change to an existing skill, this chec
 - [ ] `When to Use` states the core principle in 1–2 sentences
 - [ ] Addresses specific baseline failures identified in RED
 - [ ] One excellent example - not multi-language dilution
-- [ ] Run scenarios WITH skill - verify agents now comply
+- [ ] Run scenarios WITH the skill. Check the expected result and confirm the control stays unchanged.
 
-**REFACTOR phase - close loopholes:**
-- [ ] Identify NEW rationalisations from GREEN testing
-- [ ] Add explicit counters inline beside the rules they defend
-- [ ] Build / extend the rationalisation table from all iterations
-- [ ] Create red-flags list
-- [ ] Re-test until three-pass pressure evidence is met (3 consecutive pre-registered passes, no new rationalisations)
+**REFACTOR phase - check variations and preserve correct behaviour**
+- [ ] Recheck the failure, a variation and the control after each material change.
+- [ ] For discipline-enforcing skills, record new rationalisations, add counters beside the relevant rules and list red flags. Require three-pass pressure evidence (3 consecutive pre-registered passes, no new rationalisations).
+- [ ] For technique, pattern or reference skills, verify the applicable success criteria in `tdd-iteration.md` without adding pressure.
 
 **Quality checks:**
 - [ ] Small flowchart only if decision non-obvious
@@ -90,10 +88,10 @@ For a new skill or a material behavioural change to an existing skill, this chec
 - [ ] Token budget met per the four-tier model: dispatcher ≤600 words, functional skill <2500 words, always-loaded shared content <1500 words per file, progressive reference pack <3000 words per file. Skills or packs that exceed their tier must either shed content or split into a sub-pack.
 
 **Deployment:**
-- [ ] Build the TDD iteration log in memory, pass it through the compatible redactor, then write `.goat-flow/logs/sessions/YYYY-MM-DD-<skill>-tdd.md`
-- [ ] Summarise the trial outcome (pressures tested, rationalisations closed) in the relevant lesson or footgun entry. Do not cite the log path there or in SKILL.md: logs are gitignored, so the link breaks for other readers and leaks dev paths into consumer installs
+- [ ] Follow `tdd-iteration.md` under Iteration log. Preserve any RED receipt already used for `skill new`. For later results, redact the in-memory log to a fresh session path and reference the original receipt.
+- [ ] When a failure or correction warrants a lesson or footgun, summarise the outcome there. Keep private log paths out of committed entries and SKILL.md.
 - [ ] Cross-link into sibling SKILL.md files if relevant
-- [ ] Propose a commit message naming which rationalisations were closed and which pressures were tested; the user commits
+- [ ] Propose a commit message naming the verified behaviour change. The user commits.
 
 ## STOP: before moving to the next skill
 
@@ -115,4 +113,4 @@ Deploying untested skills = deploying untested code. It's a violation of quality
 | `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` | Core TDD methodology and rationalisation table definition |
 | `.goat-flow/skill-docs/skill-quality-testing/adversarial-framing.md` | Review-class skill patterns |
 | `.goat-flow/learning-loop/decisions/` | Architecture decisions and rationale |
-| `.goat-flow/logs/sessions/*-<skill>-tdd.md` | TDD iteration logs live here; filename convention is the index |
+| `.goat-flow/logs/sessions/*-<skill>-tdd.md` | RED receipts for skill scaffolds |

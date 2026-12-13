@@ -1,8 +1,7 @@
 /**
- * Public CLI proof for managed setup preview and overwrite admission control.
- * These disposable targets reproduce first install, local managed edits, explicit
- * override, and JSON preview behavior without changing the controlling workspace.
- * Users should see conflicts before any installer mutation occurs.
+ * Compare the public CLI's dry run with the install it describes.
+ * Disposable projects cover fresh installs, local edits and replacement flags.
+ * A dry run must show which conflicts block installation without changing the project.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -436,22 +435,28 @@ describe("managed setup preview", () => {
     );
   });
 
-  // It writes a local edit to a managed README and a stale baseline hash, so both sides changed and install must refuse until --force is given.
+  // The fixture writes a local README edit and a stale install hash so both copies differ from the recorded version.
+  // The dry run must warn about an authorized overwrite and block the same change without approval.
   it("blocks a changed template over a local edit until the user supplies force", () => {
     const projectPath = installedCodexProject();
-    const managedReadmePath = join(
-      projectPath,
-      ".goat-flow",
-      "logs",
-      "quality",
-      "README.md",
-    );
+    const conflictPath = ".goat-flow/logs/quality/README.md";
+    const managedReadmePath = join(projectPath, conflictPath);
     const localEdit = "keep this local managed edit\n";
     writeFileSync(managedReadmePath, localEdit);
-    // Divergent bytes alone are preserved as local content; a stale baseline makes the package want this path too.
-    recordStaleManagedStateHashes(projectPath, [
-      ".goat-flow/logs/quality/README.md",
-    ]);
+    recordStaleManagedStateHashes(projectPath, [conflictPath]);
+    const dryRunArgs = ["--agent", "codex", "--dry-run", "--format", "json"];
+    // Compare the command's exit status with the verdict and the decision for this specific file.
+    const dryRun = (...authority: string[]) => {
+      const result = runCliInstaller(projectPath, ...dryRunArgs, ...authority);
+      const report = JSON.parse(result.stdout) as {
+        verdict: string;
+        files: Array<{ path: string; authority: string }>;
+      };
+      const row = report.files.find((file) => file.path === conflictPath);
+      return [result.status, report.verdict, row?.authority];
+    };
+    assert.deepEqual(dryRun(), [1, "blocked", "withheld"]);
+    assert.deepEqual(dryRun("--force"), [0, "warning", "granted-managed"]);
 
     const blockedInstall = runCliInstaller(projectPath, "--agent", "codex");
     assert.notEqual(blockedInstall.status, 0);
@@ -1074,7 +1079,8 @@ describe("managed setup preview", () => {
     assert.match(install.stderr, /no authority bypasses path safety/u);
   });
 
-  // Covers a symlinked baseline under --force: writes it; the install must be blocked before any write.
+  // The fixture writes the install record outside the project and links to it.
+  // The same path safety contract applies to both preview and install, even with force.
   it("blocks an invalid symlinked install-state baseline under force before writes", (testContext) => {
     const projectPath = makeTempProject();
     const redirectedStatePath = makeTempProject();
@@ -1100,6 +1106,10 @@ describe("managed setup preview", () => {
         return;
       }
 
+      const forcedDryRun = ["--agent", "codex", "--force", "--dry-run"];
+      const forcedPreview = runCliInstaller(projectPath, ...forcedDryRun);
+      assert.equal(forcedPreview.status, 1, forcedPreview.stderr);
+      assert.match(forcedPreview.stdout, /"verdict": "blocked"/u);
       const forcedInstall = runCliInstaller(
         projectPath,
         "--agent",

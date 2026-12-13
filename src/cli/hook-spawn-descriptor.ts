@@ -86,11 +86,26 @@ function antigravityShellReplay(
   platform: NodeJS.Platform,
 ): AgentHookSpawnDescriptor {
   const operands = command.split(" ");
+  const modes = new Map([
+    ["deny-dangerous", "antigravity"],
+    ["deny-git-mutations", "antigravity"],
+    ["milestone-timing", "timing-antigravity"],
+    [
+      "gruff-code-quality",
+      "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000",
+    ],
+    [
+      "post-turn-safety",
+      "antigravity:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000",
+    ],
+  ]);
+  const name = /^\.goat-flow\/hooks\/([a-z-]+)\.mjs$/u.exec(
+    operands[2] ?? "",
+  )?.[1];
   if (
     operands.length !== 7 ||
-    operands.some((operand) => !/^[A-Za-z0-9._/-]+$/u.test(operand)) ||
-    !operands[2]?.endsWith(".mjs") ||
-    operands[3] !== "antigravity" ||
+    !name ||
+    operands[3] !== modes.get(name) ||
     operands[4] !== "CLAUDE_PROJECT_DIR" ||
     operands[5] !== ".agents/hooks.json" ||
     operands[6] !== ".goat-flow/hooks/run-hook.mjs"

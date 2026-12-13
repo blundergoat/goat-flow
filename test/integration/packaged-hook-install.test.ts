@@ -29,10 +29,21 @@ import {
 import { pathToFileURL } from "node:url";
 import { readPolicyChoices } from "../../workflow/hooks/hook-policy-state.cjs";
 import { loadConfig } from "../../src/cli/config/index.js";
-import { agentHookSpawnDescriptor } from "../../src/cli/server/agent-hook-command.js";
+import {
+  agentHookSpawnDescriptor,
+  entryReferencesScript,
+} from "../../src/cli/server/agent-hook-command.js";
+import {
+  assertCodexGitHubDecision,
+  readInstalledCodexDenyHandler,
+  assertInstalledCodexShellPolicy,
+} from "./hook-command-spawn-matrix.helpers.js";
 import {
   CODEX_GRUFF_LAUNCHER_DEADLINE_MS,
   installPackedCanaryBytes,
+  runPackageNpm,
+  installPackedCandidate,
+  verifyInstalledLibrary,
   runPackedDeadlineCanary,
 } from "./packaged-hook-canary.helpers.js";
 
@@ -83,78 +94,44 @@ function makeDisposablePackageWorkspace(workspaceName: string): string {
   return disposablePackagePath;
 }
 
-/**
- * Pack the current candidate without publication and extract its real archived bytes.
- *
- * Use before consumer execution so repository paths cannot satisfy package assertions.
- * Side effects: spawns npm and tar, which write a temporary archive and extracted package.
- *
- * @returns Extracted npm package root; never empty after pack and archive commands succeed.
- */
-function extractPackedCandidate(): string {
-  const packageWorkspacePath =
-    makeDisposablePackageWorkspace("packed-hook-canary");
-  const archiveDirectoryPath = join(packageWorkspacePath, "archive");
-  const extractedDirectoryPath = join(packageWorkspacePath, "extracted");
-  mkdirSync(archiveDirectoryPath, { recursive: true });
-  mkdirSync(extractedDirectoryPath, { recursive: true });
-  const npmPackArguments = [
+/** Produce a real archive even when prepublishOnly inherited npm_config_dry_run. */
+function packCandidate() {
+  const directory = makeDisposablePackageWorkspace("packed-hook-canary");
+  const output = runPackageNpm(PROJECT_ROOT, [
     "pack",
     "--json",
     "--ignore-scripts",
-    // `npm publish --dry-run` exports npm_config_dry_run=true to prepublishOnly,
-    // and a nested pack inherits it: npm still reports a filename it never wrote.
     "--dry-run=false",
     "--pack-destination",
-    archiveDirectoryPath,
-  ];
-  // Native Windows has an npm command shim, so launch its JavaScript entry through Node.
-  const npmLaunchCommand =
-    process.platform === "win32" ? process.execPath : "npm";
-  const npmLaunchArguments =
-    process.platform === "win32"
-      ? [
-          join(
-            dirname(process.execPath),
-            "node_modules",
-            "npm",
-            "bin",
-            "npm-cli.js",
-          ),
-          ...npmPackArguments,
-        ]
-      : npmPackArguments;
-  const packResult = spawnSync(npmLaunchCommand, npmLaunchArguments, {
-    cwd: PROJECT_ROOT,
-    encoding: "utf8",
-    timeout: 30_000,
-  });
-  assert.equal(packResult.status, 0, packResult.stderr || packResult.stdout);
-  const packRecords = JSON.parse(packResult.stdout) as Array<{
-    filename?: string;
+    directory,
+  ]);
+  const [record] = JSON.parse(output) as Array<{
+    filename: string;
+    files: { path: string }[];
   }>;
-  const packedArchiveName = packRecords[0]?.filename ?? "";
-  // Empty npm metadata means there is no archived candidate to give a user.
-  assert.notEqual(packedArchiveName, "");
-  const packedArchivePath = join(
-    archiveDirectoryPath,
-    basename(packedArchiveName),
-  );
-  const extractionResult = spawnSync(
+  assert.ok(record?.filename && record.files.length);
+  return {
+    archive: join(directory, basename(record.filename)),
+    files: record.files.map((file) => file.path),
+  };
+}
+
+/** Extract the bare archive into a disposable directory for migration fixtures. Spawns tar before dependency installation. */
+function extractPackedCandidate(): string {
+  const { archive: packedArchivePath } = packCandidate();
+  const extracted = join(dirname(packedArchivePath), "extracted");
+  mkdirSync(extracted);
+  const result = spawnSync(
     "tar",
-    ["-xzf", basename(packedArchivePath), "-C", "../extracted"],
+    ["-xzf", basename(packedArchivePath), "-C", "extracted"],
     {
-      cwd: archiveDirectoryPath,
+      cwd: dirname(packedArchivePath),
       encoding: "utf8",
       timeout: 30_000,
     },
   );
-  assert.equal(
-    extractionResult.status,
-    0,
-    extractionResult.stderr || extractionResult.stdout,
-  );
-  return join(extractedDirectoryPath, "package");
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  return join(extracted, "package");
 }
 
 /**
@@ -344,83 +321,27 @@ const V1_16_0_PACKAGE_MIGRATION_UNAVAILABLE =
   V1_16_0_BASH_RUNNER === null ||
   V1_16_0_LAUNCH_RUNTIME === null;
 
-/**
- * Read the exact deny command a Codex user receives after install or sync.
- * Use before replaying safe and dangerous shell requests through configured policy.
- *
- * @param targetProjectPath - non-empty installed project root; empty has no Codex configuration
- * @returns Configured shell descriptor; its cross-platform command is never empty after a successful managed installation.
- */
-function readInstalledCodexDenyHandler(targetProjectPath: string): {
-  command: string;
-  commandWindows?: string;
-} {
-  const installedHookConfiguration = JSON.parse(
-    readFileSync(join(targetProjectPath, ".codex", "hooks.json"), "utf8"),
-  ) as CodexHookConfiguration;
-  // Reviewed registration order belongs to Codex trust; locate the general policy by its owned script.
-  const installedDenyHandler =
-    installedHookConfiguration.hooks?.PreToolUse?.flatMap(
-      (entry) => entry.hooks ?? [],
-    ).find((handler) => handler.command?.includes("deny-dangerous.mjs"));
-  assert.equal(typeof installedDenyHandler?.command, "string");
-  return {
-    command: installedDenyHandler.command,
-    ...(typeof installedDenyHandler.commandWindows === "string"
-      ? { commandWindows: installedDenyHandler.commandWindows }
-      : {}),
-  };
-}
+/** Replay both policies through their registered commands after installation or Sync. */
+function assertInstalledCodexPolicy(target: string): void {
+  assertInstalledCodexShellPolicy(target);
 
-/**
- * Replay the user's installed policy command and prove safe work passes while danger blocks.
- *
- * Use after fresh install or migration so direct-script success cannot hide stale registration.
- * Side effects: starts two bounded policy processes; the submitted shell text is classified, not run.
- *
- * @param targetProjectPath - non-empty installed project root; empty cannot resolve managed hooks
- * @returns Nothing; failed policy outcomes throw assertions with captured user-facing output.
- */
-function assertInstalledCodexPolicy(targetProjectPath: string): void {
-  const installedDenyHandler = readInstalledCodexDenyHandler(targetProjectPath);
-  const platformDenyLaunch = agentHookSpawnDescriptor({
-    form: "shell",
-    ...installedDenyHandler,
-  });
-  const safePolicyResult = spawnSync(
-    platformDenyLaunch.command,
-    platformDenyLaunch.args,
-    {
-      cwd: targetProjectPath,
-      encoding: "utf8",
-      input: JSON.stringify({
-        tool_name: "Bash",
-        tool_input: { command: "echo safe" },
-      }),
-      timeout: 30_000,
-    },
-  );
-  assert.equal(
-    safePolicyResult.status,
-    0,
-    safePolicyResult.stderr || safePolicyResult.stdout,
-  );
-
-  const dangerousPolicyResult = spawnSync(
-    platformDenyLaunch.command,
-    platformDenyLaunch.args,
-    {
-      cwd: targetProjectPath,
-      encoding: "utf8",
-      input: JSON.stringify({
-        tool_name: "Bash",
-        tool_input: { command: "rm -rf /" },
-      }),
-      timeout: 30_000,
-    },
-  );
-  assert.equal(dangerousPolicyResult.status, 2);
-  assert.match(dangerousPolicyResult.stderr, /BLOCKED:/u);
+  for (const [operation, status] of [
+    ["get_pr_info", 0],
+    ["fetch_pr", 0],
+    ["update_pull_request", 2],
+    ["merge_pull_request", 2],
+    ["add_issue_labels", 2],
+    ["add_comment_to_issue", 2],
+    ["get_pr_info_extra", 2],
+  ] as const) {
+    const name = "mcp__codex_apps__github_" + operation;
+    const git = readInstalledCodexDenyHandler(
+      target,
+      name,
+      "deny-git-mutations.mjs",
+    );
+    assertCodexGitHubDecision(target, git, name, status);
+  }
 }
 
 describe("packaged hook installation canary", () => {
@@ -569,11 +490,23 @@ describe("packaged hook installation canary", () => {
   });
 
   it("runs fresh install through the archived CLI bin", () => {
-    const { packedPackageRoot, packedCliLaunchPath } = preparePackedCliLaunch();
+    const consumer = makeDisposablePackageWorkspace("isolated-consumer");
+    const { packedPackageRoot, packedCliLaunchPath } = installPackedCandidate(
+      consumer,
+      packCandidate(),
+    );
+    const restricted = restrictedConsumerEnvironment(
+      makeDisposablePackageWorkspace("install-process-proof"),
+    );
+    for (const key of Object.keys(restricted)) {
+      if (key.toUpperCase() === "NODE_PATH") delete restricted[key];
+    }
+    verifyInstalledLibrary(consumer, packedPackageRoot, restricted);
     const packedVersionResult = runPackedCli(
       packedCliLaunchPath,
       ["--version"],
-      packedPackageRoot,
+      consumer,
+      restricted,
     );
     assert.equal(
       packedVersionResult.status,
@@ -586,9 +519,6 @@ describe("packaged hook installation canary", () => {
     );
 
     const freshProjectPath = makeDisposablePackageWorkspace("fresh-non-git");
-    const restricted = restrictedConsumerEnvironment(
-      makeDisposablePackageWorkspace("install-process-proof"),
-    );
     const freshInstallResult = runPackedCli(
       packedCliLaunchPath,
       ["install", freshProjectPath, "--agent", "codex"],
@@ -659,6 +589,59 @@ describe("packaged hook installation canary", () => {
       0,
       "archived installer and candidate policy must launch no shell tools",
     );
+  });
+
+  it("restores connector coverage on sync from the Bash-only Codex Git matcher", () => {
+    const { packedCliLaunchPath } = installPackedCandidate(
+      makeDisposablePackageWorkspace("sync-consumer"),
+      packCandidate(),
+    );
+    const target = makeDisposablePackageWorkspace("sync-github");
+    const install = runPackedCli(
+      packedCliLaunchPath,
+      ["install", target, "--agent", "codex"],
+      target,
+    );
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    const path = join(target, ".codex", "hooks.json");
+    const settings = JSON.parse(readFileSync(path, "utf8"));
+    const groups = settings.hooks.PreToolUse;
+    const owned = groups.filter((group: unknown) =>
+      entryReferencesScript(group, "deny-git-mutations.mjs"),
+    );
+    assert.equal(owned.length, 1);
+    // v1.19.0 shipped the same launcher with only the Bash matcher.
+    owned[0].matcher = "Bash";
+    const custom = {
+      matcher: "Bash",
+      hooks: [{ type: "command", command: "node custom-hook.mjs" }],
+    };
+    groups.push(custom);
+    writeFileSync(path, JSON.stringify(settings));
+    assert.throws(
+      () =>
+        readInstalledCodexDenyHandler(
+          target,
+          "mcp__codex_apps__github_update_pull_request",
+          "deny-git-mutations.mjs",
+        ),
+      /Expected one deny-git-mutations\.mjs handler/u,
+    );
+
+    const sync = runPackedCli(
+      packedCliLaunchPath,
+      ["hooks", "sync", target],
+      target,
+    );
+    assert.equal(sync.status, 0, sync.stderr || sync.stdout);
+    const updated = JSON.parse(readFileSync(path, "utf8")).hooks.PreToolUse;
+    assert.deepEqual(
+      updated.filter((group: unknown) =>
+        entryReferencesScript(group, "custom-hook.mjs"),
+      ),
+      [custom],
+    );
+    assertInstalledCodexPolicy(target);
   });
 
   // Retain exact 1.16.0 launcher migration and user-owned rows alongside a fresh archived install.

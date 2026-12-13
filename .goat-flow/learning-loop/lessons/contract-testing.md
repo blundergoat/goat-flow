@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2026-10-16
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -17,9 +17,9 @@ Related evidence moved intact to [instruction-word-budgets.md](instruction-word-
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Incident count:** 17
+**Incident count:** 22
 
-**Latest occurrence:** 2026-10-15
+**Latest occurrence:** 2026-12-12
 
 **Prevention:** Search indexes, contracts, and tracked semantic-anchor references before changing headings or compacting prose; run focused contracts and `stats --check`; repair anchors together. Before moving entries, search the source bucket path as well as each heading; citations can target text inside an entry. Never head-cap or single-line that sweep: the pinned citation listed thirteenth, or split across a line break, is the one that breaks.
 
@@ -68,6 +68,12 @@ Compare the decisions a reader would make before and after compression, includin
 - Restore critique's three named brevity-rule sections: `workflow/skills/goat-critique/SKILL.md` (search: `Terse-first directive`).
 
 Preserve applicability when consolidating procedures; test relocated fields through their actual owners. These checks do not qualify runtime skill behaviour.
+
+- **Recurrence 2026-12-12:** Shortening `workflow/skills/goat-plan/SKILL.md` dropped `rendering`. The template test accepted the plan, but `test/contract/skill-hardening-plan-2.test.ts` (search: `Small, Standard, or high-risk rendering`) caught the omission. Run both planning contracts alongside the template test.
+- **Recurrence 2026-12-12:** Capitalizing `report` in `workflow/skills/goat-qa/SKILL.md` broke the case-sensitive check in `test/contract/goat-qa-execution.test.ts` (search: `report each check run with its actual result`). Rerun the owning contract after the last wording edit, even if only capitalization changed.
+- **Recurrence 2026-12-12:** Rewording final validation in `docs/skills.md` broke `test/contract/skill-hardening-shared-1.test.ts` (search: `keeps public skill workflows aligned`). Search for the guide's path across all contracts. The review tests alone missed the shared check.
+- **Recurrence 2026-12-12:** The short dispatcher path in `docs/skills.md` only resolved inside an agent's skills directory. Link to the source from the guide and check the installed paths separately. `scripts/check-path-integrity.sh` (search: `Resolve relative to doc dir, then repo root`) checks both locations for a literal path.
+- **Recurrence 2026-12-12:** The focused playbook tests missed two edits that broke four lesson citations. `stats --check` caught both a rewording in `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (search: `Reconcile work using one unit per equation`) and a capitalisation change in `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `report only current-run counts`). Check quoted phrases with their original case before editing.
 
 **Root cause:** Edited prose carried both durable anchors and conditions that token checks did not fully protect.
 

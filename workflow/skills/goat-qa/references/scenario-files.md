@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # goat-qa Scenario Files
 
@@ -9,10 +9,10 @@ Read this reference when the request asks for manual test scenarios to approve, 
 
 ## Rules for Both Files
 
-- **Location:** when the request names a plan, that plan's folder; otherwise `.goat-flow/scratchpad/<issue-or-branch>-<short-name>/`. Update an existing file in place.
+- **Location:** when the request names a plan, that plan's folder; otherwise `.goat-flow/scratchpad/<issue-or-branch>-<short-name>/`. Update an existing `SCENARIOS_PLAN.md` in place. Never overwrite a results file: the first test run writes `SCENARIOS_TESTED.md`, and each later run writes the next free name, `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`. The suffix records the testing round. Create each result exclusively. If that name is taken, advance to the next round.
 - **Kind:** gitignored working files, not narrative records, so the redactor does not apply. Follow `references/manual-testing.md` → Sensitive Data.
 - **Wording:** read `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` before writing either file. Run no other skill. The playbook governs the text that fills a template; the template's own words stay as written: its headings, lead line, `Approved` line and column names.
-- **Cells:** Every table cell holds 15 words or fewer. The plan file takes no notes under a table: what a row needs or changes goes in its `Setup` cell, and other detail goes in the chat reply.
+- **Cells:** Every table cell holds 15 words or fewer. What a row needs or changes goes in its `Setup` cell, how it will run goes in the plan file's setup note and steps, and other detail goes in the chat reply.
 - **IDs:** `S1`, `S2` and so on for scenarios, and `P1`, `P2` for checks a person must make, fixed at the first draft and kept in both files. Never `#1`: an issue comment turns it into a link to another issue.
 - **Chat reply:** open with the file path and the file's lead line. The `Tested:` or `Assessed:` identity line comes straight after them, not first. Then give the rest of the mode's usual report without its Targeted Testing Plan, which the file replaces.
 
@@ -31,7 +31,7 @@ Read this reference when the request asks for manual test scenarios to approve, 
 
 ## `SCENARIOS_PLAN.md`
 
-Order: the lead line, `A person must test`, `The agent can test`, `Skipped: covered or low value`, then the `Approved` line once the tester replies. The file pastes into an issue comment as it is, so it holds nothing else: no key, questions or notes.
+Order: the lead line, `A person must test`, `The agent can test` with its table, setup note and steps, `Skipped: covered or low value`, then the `Approved` line once the tester replies. The file pastes into an issue comment as it is, so it holds nothing else: no key, and no questions or doubts, which go in the chat reply.
 
 ```markdown
 # Manual test scenarios: [change title or issue]
@@ -48,6 +48,21 @@ Order: the lead line, `A person must test`, `The agent can test`, `Skipped: cove
 |---|---|---|---|---|---|---|---|---|
 | S1 | [Action, then expected result] | Must · 95 | New · API call | None | 1 | None | [What breaks, and for whom] | [Why other coverage is insufficient] |
 
+### Setup
+
+- Build: [build or revision to confirm]
+- Browser: [starting state]
+- Account: [account or role]
+- Start: [where to open]
+- Data: [what to use]
+- Record: [what to capture]
+
+### S1: [short title]
+
+1. [Action]. Expected: [result].
+2. [Action]. Expected: [result].
+3. [Action]. Expected: [result].
+
 ## Skipped: covered or low value
 
 | ID | Scenario | Reason | Why |
@@ -56,6 +71,12 @@ Order: the lead line, `A person must test`, `The agent can test`, `Skipped: cove
 
 Approved: [S1, S3 on YYYY-MM-DD, limit 10 min]
 ```
+
+Setup and steps:
+
+- Under `### Setup`, write one labelled bullet per item. Use 15 words or fewer per bullet, including the label. Leave out an item no row needs.
+- Each row under `The agent can test` gets a `### S1: [short title]` section, in table order, with numbered steps. Each step gives the action, then the expected result. Two rows on one feature share one section, headed with both IDs, such as `### S2 and S3: [feature]`.
+- Steps follow `references/manual-testing.md` → Steps for Human Testers and Sensitive Data. Items under `A person must test` stay one line each.
 
 Column values:
 
@@ -76,16 +97,20 @@ When the Standard Scope-Size Gate applies, rank the slice and continue: the appr
 2. Test only approved rows, Must before Should, following `references/execution.md` → Browser Checks and `references/manual-testing.md`.
 3. After a row fails, test every row that does not depend on it. Mark each dependent row `Blocked` with the reason.
 4. Take one screenshot for each failed row tested in a browser, under Screenshot Evidence, and name it in the chat reply. Take no others unless asked.
-5. Write `SCENARIOS_TESTED.md`. Give the time testing took in the chat reply only.
+5. Write `SCENARIOS_TESTED.md`, or its next numbered name when an earlier run's file exists. Give the time testing took in the chat reply only.
 
 ## `SCENARIOS_TESTED.md`
 
-Order: result line, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
+Copy the exact `Approved:` line used for this round from the plan. Keep that record even when a later round changes the plan.
+
+Order: result line, approval, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
 
 ```markdown
 # Manual test results: [change title or issue]
 
 [N] of [N] approved scenarios tested on [branch or build], YYYY-MM-DD: [n] passed, [n] failed, [n] blocked, [n] not run, [n] partial.
+
+Approved: [exact approval for this round]
 
 ## Failures and findings
 

@@ -371,6 +371,46 @@ function installedTarget(agentProfile: AgentProfile): string {
 describe("install write set", () => {
   const supportedAgentProfiles = getAgentProfiles();
 
+  it("keeps a fresh Claude install available after hooks sync", () => {
+    const project = makeTempProject();
+    const config = ".goat-flow/config.yaml";
+    assert.ok(previewWritePaths(project, "claude").has(config));
+    assert.ok(!existsSync(join(project, config)));
+    runCliStep("sync before install", "hooks", "sync", project);
+
+    const synced = snapshotProject(project);
+    const status = runCli(
+      "status",
+      project,
+      "--agent",
+      "claude",
+      "--format",
+      "json",
+    );
+    assert.equal(status.status, 0, status.stderr);
+    const preview = previewWritePaths(project, "claude");
+    const report = JSON.parse(status.stdout);
+    assert.equal(report.projectVersion, AUDIT_VERSION);
+    assert.equal(report.action, "incomplete");
+    assert.deepEqual(snapshotProject(project), synced);
+
+    const install = ["install", project, "--agent", "claude"];
+    runCliStep("first install after sync", ...install);
+    const installed = snapshotProject(project);
+    const delta = snapshotDelta(synced, installed);
+    assert.ok(delta.written.length > 0);
+    assert.deepEqual(
+      delta.written.filter((path) => !preview.has(path)),
+      [],
+    );
+    assert.deepEqual(delta.deleted, []);
+    runCliStep("repeat install after sync", ...install);
+    assert.deepEqual(snapshotDelta(installed, snapshotProject(project)), {
+      written: [],
+      deleted: [],
+    });
+  });
+
   it("codex previews a migration hidden by an inactive canonical profile", () => {
     const codexProfile = supportedAgentProfiles.find(
       (agentProfile) => agentProfile.id === "codex",

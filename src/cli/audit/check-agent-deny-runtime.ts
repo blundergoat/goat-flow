@@ -16,7 +16,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { agentHookSpawnDescriptor } from "../hook-spawn-descriptor.js";
-import type { InstallerSpawnSpec } from "../install-invocation.js";
 import type { AuditContext, AuditFailure } from "./types.js";
 import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
 
@@ -936,12 +935,19 @@ function verifyConfiguredHookRuntime(
   return { ok: true, message: "", evidence: configured.configPath };
 }
 
+/** Node command and provider environment for direct verification of an installed hook. */
+interface DirectHookInvocation {
+  command: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
 /** Prepare a native direct audit process; failures retain actionable launcher guidance. */
 function directHookInvocation(
   projectPath: string,
   denyRelPath: string,
   hookInput: string,
-): InstallerSpawnSpec | SpawnFailure {
+): DirectHookInvocation | SpawnFailure {
   const hookPath = join(projectPath, denyRelPath);
   if (!denyRelPath.endsWith(".mjs")) {
     return {
@@ -1028,7 +1034,7 @@ export function verifyDirectHookRuntime(
 export function configuredHookRuntimeFailure(
   ctx: AuditContext,
   agentFacts: AuditContext["agents"][number],
-): AuditFailure | null | undefined {
+): AuditFailure | null {
   const configuredLaunchers = configuredGuardCommands(ctx, agentFacts);
   // Missing registrations cannot certify either policy through a substitute invocation.
   if (configuredLaunchers.length === 0) {
@@ -1076,43 +1082,6 @@ export function configuredHookRuntimeFailure(
 }
 
 /**
- * Replay the installed script when no configured launcher was discovered.
- * Null means no failure was found; missing paths and unreadable scripts are skipped for static checks to report.
- */
-function directHookRuntimeFailure(
-  ctx: AuditContext,
-  agentFacts: AuditContext["agents"][number],
-): AuditFailure | null {
-  const denyRelPath = registeredDenyRelPath(agentFacts);
-  // No installed path leaves setup, not runtime audit, as the user's repair route.
-  if (denyRelPath === null) return null;
-  const installedHookContent = ctx.fs.readFile(denyRelPath);
-  // A missing script is already reported by the static setup checks.
-  if (installedHookContent === null) return null;
-
-  const directRuntimeResult = verifyDirectHookRuntime(
-    ctx,
-    agentFacts,
-    denyRelPath,
-  );
-  // The expected response satisfies this direct blocked-command probe.
-  if (directRuntimeResult.ok) return null;
-
-  return {
-    check: "Agent deny mechanism",
-    message:
-      // Without a spawn diagnostic, name the direct policy check that failed for the user.
-      directRuntimeResult.message ??
-      `registered deny hook runtime check failed for ${agentFacts.agent.id}`,
-    evidence: evidencePath(denyRelPath),
-    howToFix:
-      // Without a spawn-specific repair, show the standard direct-hook check to the user.
-      directRuntimeResult.howToFix ??
-      "Run the registered policy hook with its own blocked command and a read-only control.",
-  };
-}
-
-/**
  * Replay selected agents' deny hooks after the caller authorizes trusted-target execution.
  * Report the first local runtime failure; external agent delivery is outside this check.
  *
@@ -1123,28 +1092,8 @@ export function checkHookRuntimeSmoke(ctx: AuditContext): AuditFailure | null {
   // Each selected agent gets an independent result so one pass cannot hide a later failure.
   for (const agentFacts of ctx.agents) {
     const configuredFailure = configuredHookRuntimeFailure(ctx, agentFacts);
-    // A configured launcher is authoritative: show its failure or continue after its pass.
-    if (configuredFailure !== undefined) {
-      // A real failure gives the user an immediate, specific repair action.
-      if (configuredFailure !== null) return configuredFailure;
-      continue;
-    }
-
-    const directFailure =
-      directHookRuntimeFailure(ctx, agentFacts) ??
-      directHookRuntimeFailure(ctx, {
-        ...agentFacts,
-        hooks: {
-          ...agentFacts.hooks,
-          denyRegisteredPath:
-            agentFacts.hooks.gitDenyRegisteredPath ??
-            (agentFacts.agent.hooksDir
-              ? `${agentFacts.agent.hooksDir}/deny-git-mutations.sh`
-              : null),
-        },
-      });
-    // Without a configured launcher, a direct-script failure is the user's runtime result.
-    if (directFailure !== null) return directFailure;
+    // A registration or replay failure is final for this agent.
+    if (configuredFailure !== null) return configuredFailure;
   }
   return null;
 }

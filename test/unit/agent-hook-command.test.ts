@@ -19,7 +19,10 @@ import {
   matcherForAgent,
 } from "../../src/cli/server/agent-hook-command.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
-import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
+import {
+  deriveManagedHookDesiredState,
+  writeAgentHookState,
+} from "../../src/cli/server/agent-hook-writer.js";
 
 describe("managed hook root discovery", () => {
   it("bounds the bootstrap Git lookup before the managed launcher starts", () => {
@@ -38,6 +41,30 @@ describe("managed hook root discovery", () => {
 });
 
 describe("agent hook replay descriptors", () => {
+  it("routes Codex GitHub requests and shell commands to the repository guard exactly once", () => {
+    const git = getHookSpec("deny-git-mutations");
+    assert.ok(git);
+    const { registrationTargets } = deriveManagedHookDesiredState(
+      PROFILES.codex,
+      git,
+      true,
+    );
+    // Test the delivered tool name. This fixture cannot establish whether code mode emits the event.
+    for (const [name, expected] of [
+      ["mcp__codex_apps__github_update_pull_request", 1],
+      ["mcp__codex_apps__github_get_pr_info", 1],
+      ["Bash", 1],
+      ["apply_patch", 0],
+      ["mcp__codex_apps__google_calendar_list_calendars", 0],
+    ] as const) {
+      const matching = registrationTargets.filter(
+        ({ event, matcher }) =>
+          event === "PreToolUse" && new RegExp(matcher ?? "").test(name),
+      );
+      assert.equal(matching.length, expected, name);
+    }
+  });
+
   // Reading, writing or editing file content triggers the content policy without broadening Git-mutation checks to unrelated tools.
   it("matches Antigravity CLI file tools only for its content policy", () => {
     const content = getHookSpec("deny-dangerous");

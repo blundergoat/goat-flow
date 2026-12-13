@@ -19,10 +19,13 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { stripVTControlCharacters } from "node:util";
 
+import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import type { QualityMode } from "../../src/cli/quality/schema-types.js";
+import { KNOWN_AGENT_IDS } from "../../src/cli/types.js";
 import { makeQualityScoreRationale } from "../fixtures/quality-score-rationale.js";
 
 const CONTROLLING_WORKSPACE = resolve(import.meta.dirname, "..", "..");
@@ -416,6 +419,98 @@ function assertEveryQualityModeStaysScoped(
 }
 
 describe("consumer setup to quality-report lifecycle", () => {
+  it("reports an unconfigured target and offers fresh setup for each supported agent", async () => {
+    await withTemporaryConsumerTarget(async (target) => {
+      writeFileSync(
+        join(target, "package.json"),
+        '{"name":"fresh","scripts":{"start":"node ."}}',
+      );
+      const audit = runPublicCli(["audit", target, "--format", "text"]);
+      assert.equal(audit.status, 1, audit.stderr || audit.stdout);
+      const report = stripVTControlCharacters(audit.stdout);
+      assert.ok(report.includes(`GOAT Flow Audit: ${target}`));
+      assert.match(report, /GOAT Flow Setup:\s+FAIL/u);
+      assert.match(report, /Missing: \.goat-flow\/architecture\.md/u);
+
+      for (const agent of KNOWN_AGENT_IDS) {
+        const setup = runPublicCli(["setup", target, "--agent", agent]);
+        assertCliSucceeded(setup, `fresh ${agent} setup`);
+        assert.ok(setup.stdout.includes(`install ${target} --agent ${agent}`));
+        assert.ok(setup.stdout.includes(`workflow/setup/agents/${agent}.md`));
+        assert.match(setup.stdout, /02-instruction-file\.md/u);
+      }
+      assert.equal(existsSync(join(target, ".goat-flow")), false);
+    });
+  });
+
+  it("renders aggregate audit and harness results and scopes audit and existing setup to Claude", async () => {
+    await withTemporaryConsumerTarget(async (target) => {
+      for (const agent of KNOWN_AGENT_IDS) {
+        const install = runPublicCli(["install", target, "--agent", agent]);
+        assertCliSucceeded(install, `consumer ${agent} install`);
+      }
+      writeCompletedConsumerSetupFixture(target);
+      const instructions = readFileSync(join(target, "AGENTS.md"), "utf8");
+      // Codex and Antigravity share AGENTS.md. The other agents need their own instruction and skill paths.
+      for (const profile of getAgentProfiles()) {
+        if (profile.instructionFile === "AGENTS.md") continue;
+        writeFileSync(
+          join(target, profile.instructionFile),
+          instructions
+            .replaceAll("AGENTS.md", profile.instructionFile)
+            .replaceAll(".agents/skills", profile.skillsDir)
+            .replaceAll("--agent codex", `--agent ${profile.id}`),
+        );
+      }
+
+      const audit = runPublicCli(["audit", target, "--format", "json"]);
+      assertCliSucceeded(audit, "aggregate audit");
+      const report = parseCliJson<{
+        target: string;
+        status: string;
+        harness: boolean;
+        hookCoverage: { selectedAgents: string[] };
+      }>(audit);
+      assert.equal(report.target, target);
+      assert.equal(report.status, "pass");
+      assert.equal(report.harness, false);
+      assert.deepEqual(report.hookCoverage.selectedAgents, KNOWN_AGENT_IDS);
+
+      const harness = runPublicCli([
+        "audit",
+        target,
+        "--harness",
+        "--format",
+        "text",
+      ]);
+      assertCliSucceeded(harness, "aggregate harness audit");
+      const summary = stripVTControlCharacters(harness.stdout);
+      assert.match(summary, /AI Harness Completeness:\s+PASS/u);
+      assert.match(summary, /Context\s+PASS/u);
+      assert.match(summary, /Feedback Loop\s+PASS/u);
+
+      const filtered = runPublicCli([
+        "audit",
+        target,
+        "--agent",
+        "claude",
+        "--format",
+        "text",
+      ]);
+      assertCliSucceeded(filtered, "Claude-only audit");
+      assert.match(filtered.stdout, /\/claude:/u);
+      assert.doesNotMatch(filtered.stdout, /\/(?:codex|antigravity|copilot):/u);
+
+      const setup = runPublicCli(["setup", target, "--agent", "claude"]);
+      assertCliSucceeded(setup, "existing Claude setup");
+      assert.match(setup.stdout, /\*\*Installed:\*\*/u);
+      assert.ok(
+        setup.stdout.includes(`audit ${target} --agent claude --harness`),
+      );
+      assert.doesNotMatch(setup.stdout, /Step 1 - Install files/u);
+    });
+  });
+
   it("keeps setup, audit, prompts, and report history on the selected consumer", async () => {
     await withTemporaryConsumerTarget(async (consumerTargetPath) => {
       // A user runs install from goat-flow but chooses a different project as the setup target.

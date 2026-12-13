@@ -359,6 +359,33 @@ describe("agent deny hook template comparison", () => {
     );
     assert.match(blockedRepositoryWriteResult.stderr, /Policy repository/);
 
+    // Match the saved row before replay so a Bash-only registration cannot pass this check.
+    for (const [tool_name, tool_input, expectedStatus] of [
+      [
+        "mcp__codex_apps__github_update_pull_request",
+        { state: "closed", pr_number: 71 },
+        2,
+      ],
+      ["mcp__codex_apps__github_get_pr_info", { pr_number: 71 }, 0],
+    ] as const) {
+      const matched = registeredHookConfig.hooks.PreToolUse.filter((row) =>
+        new RegExp(row.matcher).test(tool_name),
+      ).flatMap((row) => row.hooks);
+      assert.ok(matched.includes(registeredCodexHook), tool_name);
+      const replay = originalSpawnSync(
+        registeredCodexHookCommand.command,
+        registeredCodexHookCommand.args,
+        {
+          cwd: PROJECT_ROOT,
+          input: JSON.stringify({ tool_name, tool_input }),
+          encoding: "utf-8",
+        },
+      );
+      assert.equal(replay.status, expectedStatus, tool_name);
+      if (expectedStatus === 2)
+        assert.match(replay.stderr, /GitHub connector/u);
+    }
+
     // Replay inert input through the saved launcher; no GitHub request executes.
     for (const { command, expectedStatus } of [
       {

@@ -6,6 +6,7 @@
  * Dashboard launch contracts are produced by the same CLI composer through the quality API.
  */
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
+import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -706,6 +707,23 @@ describe("quality report contract: CLI surfaces", () => {
       agent: "codex",
     });
     assertCarriesContract("focused/harness", payload.prompt);
+    const cli = `npx @blundergoat/goat-flow@${AUDIT_VERSION}`;
+    const grounding = payload.prompt
+      .split("\n")
+      .find((line) => line.startsWith("Grounding commands"));
+    assert.ok(grounding?.includes(`${cli} audit '/tmp/example-project'`));
+    assert.ok(
+      grounding?.includes(`${cli} stats '/tmp/example-project' --check`),
+    );
+    assert.doesNotMatch(grounding, /src\/cli\/cli\.ts/u);
+    const framework = composeQuality({
+      ...makeInput("harness"),
+      projectPath: resolve(import.meta.dirname, "../.."),
+    });
+    assert.match(
+      framework.prompt,
+      /node --import tsx src\/cli\/cli\.ts audit .* --agent claude --harness/u,
+    );
     // The selected agent must reach the grounding command, and the command must name the project instead of the runner's directory.
     assert.match(
       payload.prompt,

@@ -89,17 +89,23 @@ describe("advised goat-flow commands", () => {
     assert.deepEqual(offenders, []);
   });
 
-  it("advises the pinned install command for an older project", () => {
+  it("puts the intermediate install before the pinned command only below 1.16.0", () => {
     const check = SETUP_CHECKS.find((c) => c.id === "config-version");
     assert.ok(check, "config-version check must exist");
-    const result = check.run(
-      makeCtx({ config: stubConfig({ version: "0.1.0" }) }),
+    const current = pinnedGoatFlowCommand(
+      "install . --agent <id> --update-config-version",
     );
-    assert.ok(
-      result?.howToFix?.includes(
-        pinnedGoatFlowCommand("install . --agent <id> --update-config-version"),
-      ),
-      result?.howToFix,
-    );
+    const intermediate =
+      "npx @blundergoat/goat-flow@1.18.0 install . --agent <id>";
+    for (const version of ["0.1.0", "1.15.1", "1.16.0"]) {
+      const result = check.run(makeCtx({ config: stubConfig({ version }) }));
+      const advice = result?.howToFix ?? "";
+      assert.deepEqual(
+        advice.match(/npx [^`]+/gu),
+        version === "1.16.0" ? [current] : [intermediate, current],
+        advice,
+      );
+      assert.doesNotMatch(advice, /or update the version field/u);
+    }
   });
 });

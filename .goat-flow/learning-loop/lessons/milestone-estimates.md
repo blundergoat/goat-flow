@@ -74,7 +74,8 @@ Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgent
 **Decision changed:** Reserve Tasks for estimated implementation checkboxes and keep each `(est: ...)` entry at the end of its item.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 13 | **Latest occurrence:** 2026-12-07
+**Incident count:** 14 | **Latest occurrence:** 2026-12-12
+
 **Merged:** 2026-09-05 - absorbed three plan-parsing recurrences (2026-07-29, 2026-07-31, 2026-08-21) from `.goat-flow/learning-loop/lessons/audit-contracts.md`, which filed them under artifact scanners.
 
 **Prevention:** Keep `## Tasks` to estimated work items. Put section-wide guidance before the first checkbox or under its own heading, never after the final estimated item; put discoveries in `## Context` and literal gate output in `## Actual evidence`; place a completion note before the terminal estimate. Keep `Plan/admin overhead` as the forecast input, keep measured variance outside the fixed Actual receipt reason, and rerun strict validation after closeout edits. Evidence anchors: `src/cli/plans-export.ts` (search: `function readChecklistItems`) converts every task checkbox into an estimate-bearing record; `src/cli/plans-effort.ts` (search: `const TASK_ESTIMATE_PATTERN`) requires the estimate at the item's end; `src/cli/plans-check.ts` (search: `function collectCoverageErrors`) rejects records without estimates.
@@ -100,3 +101,5 @@ Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgent
 **Recurrence 2026-10-16:** A milestone closeout appended an indented implementation note after a task's terminal estimate. Strict validation counted 26 product minutes against 28, one unestimated task and 31 work units against 32. Removing the note, already covered by Context, restored exit 0. Plain prose remains part of its checkbox until the next checkbox or heading. Evidence: `src/cli/plans-export.ts` (search: `function readChecklistItems`) and `src/cli/plans-effort.ts` (search: `export function readTaskEstimate`).
 
 **Recurrence 2026-12-07:** A clarity-pass summary, written as a plain paragraph and bullets after the last proof checkbox, became part of that item. Strict validation counted 9 proof minutes against 10, one unestimated testing-gate item and 20 work units against 21. Moving the unchanged summary under the Exit criterion it reports on restored exit 0. Proof sections follow the same rule as Tasks. Evidence: `src/cli/plans-export.ts` (search: `function readChecklistItems`) and `src/cli/plans-check.ts` (search: `const unestimatedTestingItems =`).
+
+**Recurrence 2026-12-12:** A top-level note about running P1 after an estimated task in `1.21.0/M03-cli-upgrade-apply.md` left 25 counted product minutes against 26 declared. Indenting the note under the task restored the count without changing the estimate. See `src/cli/plans-effort.ts` (search: `TASK_ESTIMATE_PATTERN`). The first entry placed this recurrence before the prevention advice. The entry-order check caught it, so keep recurrence notes after the advice and evidence.

@@ -37,9 +37,11 @@ export function normalizePolicyTimePrefix(command: string): string {
       remaining = dropFirstPolicyShellWord(remaining);
     else {
       // A separate format or output value may be quoted, so the whole next word is skipped rather than the text up to a space.
-      const value = timeValuePrefix.exec(remaining);
-      if (value)
-        remaining = dropFirstPolicyShellWord(remaining.slice(value[0].length));
+      const timeOption = timeValuePrefix.exec(remaining);
+      if (timeOption)
+        remaining = dropFirstPolicyShellWord(
+          remaining.slice(timeOption[0].length),
+        );
       else {
         const attached = timeAttachedShortPrefix.exec(remaining);
         // `--` ends time's options; whatever follows is the timed command even when it starts with a dash.
@@ -75,9 +77,9 @@ export function normalizePolicySudoPrefix(command: string): string | null {
     remaining = remaining.replace(/^[ \t\r\n\v\f]+/u, "");
     const terminator = /^--[ \t\r\n\v\f]+/u.exec(remaining);
     if (terminator) return remaining.slice(terminator[0].length);
-    const value = sudoValuePrefix.exec(remaining);
-    if (value) {
-      const operand = remaining.slice(value[0].length);
+    const sudoOption = sudoValuePrefix.exec(remaining);
+    if (sudoOption) {
+      const operand = remaining.slice(sudoOption[0].length);
       if (operand === "") return null;
       remaining = dropFirstPolicyShellWord(operand);
       continue;

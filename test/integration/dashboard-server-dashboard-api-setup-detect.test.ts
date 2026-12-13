@@ -40,6 +40,39 @@ describe("dashboard /api/setup/detect", () => {
     assert.ok(Array.isArray(payload.nonGoatFlow));
   });
 
+  it("prefills the root Next.js stack and scripts while ignoring nested projects", async () => {
+    const root = await mkdtemp(join(tmpdir(), "goat-flow-setup-next-"));
+    try {
+      const scripts = {
+        build: "next build",
+        test: "vitest run",
+        lint: "next lint",
+        format: "prettier --check .",
+      };
+      await writeProjectFile(
+        root,
+        "package.json",
+        JSON.stringify({
+          dependencies: { react: "^18.0.0", next: "^14.0.0" },
+          devDependencies: { typescript: "^5.0.0" },
+          scripts,
+        }),
+      );
+      await writeProjectFile(root, "packages/api/go.mod", "module api\n");
+
+      const { res, body } = await fetchJson(
+        `/api/setup/detect?path=${encodeURIComponent(root)}`,
+      );
+      assert.equal(res.status, 200);
+      const payload = expectRecord(body, "Next.js setup response");
+      assert.deepEqual(payload.languages, ["JavaScript", "TypeScript"]);
+      assert.deepEqual(payload.frameworks, ["React", "Next.js"]);
+      assert.deepEqual(payload.commands, scripts);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("detects useful mixed-root setup signals without deep stack detection", async () => {
     const root = await mkdtemp(join(tmpdir(), "goat-flow-setup-detect-"));
     try {

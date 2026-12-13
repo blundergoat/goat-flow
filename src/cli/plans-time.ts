@@ -67,7 +67,7 @@ const timingBindings = (await import(
    */
   selectTimingMilestone(
     root: string,
-    provider: "claude" | "codex",
+    provider: "claude" | "codex" | "antigravity",
     session: string,
     milestone: string,
   ): void;
@@ -80,7 +80,7 @@ const timingBindings = (await import(
    */
   releaseTimingMilestone(
     root: string,
-    provider: "claude" | "codex",
+    provider: "claude" | "codex" | "antigravity",
     session: string,
   ): void;
 };
@@ -1008,7 +1008,7 @@ function physicalCheckoutRoot(checkoutRoot: string): string {
  *
  * @param options - parsed CLI request; it must name the agent host and that host's session id
  * @param action - `select` binds the session to the milestone path given; `release` clears the session's binding
- * @throws {CLIError} when the agent is not codex or claude, the session id is missing, or the selected path is not a milestone in a plans folder
+ * @throws {CLIError} when the agent does not support reminders, the session id is missing, or the selected path is not a milestone in a plans folder
  */
 function handleTimingSelection(
   options: ParsedCLI,
@@ -1017,9 +1017,14 @@ function handleTimingSelection(
   const provider = options.agent;
   const session = options.plansTimeSessionId;
   // The reminder is keyed by host and session, so a missing or unsupported value leaves nothing to bind.
-  if ((provider !== "claude" && provider !== "codex") || !session) {
+  if (
+    (provider !== "claude" &&
+      provider !== "codex" &&
+      provider !== "antigravity") ||
+    !session
+  ) {
     throw new CLIError(
-      "Timing selection requires --agent codex or claude and --session-id.",
+      "Timing selection requires --agent codex, claude or antigravity and --session-id.",
       2,
     );
   }

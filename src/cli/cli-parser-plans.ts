@@ -43,14 +43,16 @@ function validateBindingFlags(
   const isBinding =
     plansTimeAction === "select" || plansTimeAction === "release";
   const session = parsedString(values, "session-id");
-  // Selecting or releasing a milestone must name one Codex or Claude session, so the reminder change reaches exactly that agent.
+  // Selecting or releasing a milestone must name one supported session, so the reminder change reaches exactly that agent.
   if (
     isBinding &&
     (!session ||
-      !["codex", "claude"].includes(parsedString(values, "agent") ?? ""))
+      !["codex", "claude", "antigravity"].includes(
+        parsedString(values, "agent") ?? "",
+      ))
   ) {
     throw new CLIError(
-      "Timing selection requires --agent codex or claude and --session-id.",
+      "Timing selection requires --agent codex, claude or antigravity and --session-id.",
       2,
     );
   }

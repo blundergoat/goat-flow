@@ -1,6 +1,6 @@
 ---
 category: dashboard-testing
-last_reviewed: 2026-11-14
+last_reviewed: 2026-12-13
 ---
 
 **Scope:** Testing the dashboard as a built, served application - stale dist copies, servers needing a restart after template edits, Knip registration for classic scripts, route-scoped verification, and performance probes that need the real shell. Asserting against source and VM-loaded helpers is [dashboard-unit-tests.md](dashboard-unit-tests.md); proving a provider actually delivers hook feedback is [hook-support-evidence.md](hook-support-evidence.md).
@@ -102,6 +102,21 @@ last_reviewed: 2026-11-14
 **What happened:** Fixing the Home page's multi-minute `Auditing...` stall, the first verification used the entire dashboard-server suite as the gate; that suite includes endpoints deliberately slower than the Home summary path, so the run timed out before producing a pass or fail signal for the changed route.
 
 **Root cause:** The verification scope was wider than the code change, which diluted the signal and made a timeout look like uncertainty in the changed path.
+
+---
+
+## Lesson: Keep the checkout stable during dashboard audit comparisons
+
+**Created:** 2026-12-13
+**Decision changed:** Finish editing both copies of a playbook before running dashboard tests that audit the checkout twice.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Check which path the test passes to `/api/audit`. Keep that project's inputs stable until both requests finish. If their results differ during an edit, repeat the comparison with matching copies before investigating the profiler.
+
+**What happened:** I edited the hook testing playbook during `test/integration/dashboard-audit-api.test.ts` (search for `with quality=true uses dashboard-summary facts`). The baseline reported `fail` and the profiled request reported `pass`. Both requests selected the checkout explicitly, even though the server launched in a temporary project.
+
+**Evidence:** Replaying `checkDrift` in `src/cli/audit/check-drift.ts` with the prior installed text and the edited source reported a mismatch only for `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`. With matching copies the same check found no drift.
 
 ---
 

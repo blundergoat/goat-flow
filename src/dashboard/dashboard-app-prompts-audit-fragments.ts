@@ -312,31 +312,6 @@ function dashboardPromptBrowserStateFragment(): DashboardAppFragment {
       return dashboardFilteredPresets(this);
     },
 
-    // Presets grouped by category for the Prompts page grouped rendering.
-    get presetsByCategory(): Array<{
-      id: string;
-      label: string;
-      items: Preset[];
-    }> {
-      return dashboardPresetsByCategory(this);
-    },
-
-    // Render category headers during unfiltered browsing and flat prompt rows during search or category filtering.
-    get renderedPresetEntries(): Array<
-      | { kind: "header"; id: string; label: string }
-      | { kind: "row"; preset: Preset }
-    > {
-      return dashboardRenderedPresetEntries(this);
-    },
-
-    /**
-     * Flat list of preset IDs in screen order for keyboard nav.
-     * Uses grouped order when the list is grouped (filter=all + no search); otherwise falls back to filteredPresets order.
-     */
-    get flatPresetOrder(): string[] {
-      return dashboardFlatPresetOrder(this);
-    },
-
     // Adapt a preset prompt to the syntax expected by the selected runner.
     adaptPrompt(prompt: string, runner?: RunnerId): string {
       return dashboardAdaptPrompt(this, prompt, runner);
@@ -570,11 +545,6 @@ function dashboardQualityPromptActionsFragment(): DashboardAppFragment {
       { adapt = true }: { adapt?: boolean } = {},
     ): boolean {
       return dashboardSendToTerminal(this, text, { adapt });
-    },
-
-    // Send a preset prompt to an active session in the current project.
-    async sendToProjectTarget(prompt: string, target: ServerSessionInfo) {
-      await dashboardSendToProjectTarget(this, prompt, target);
     },
   };
 }

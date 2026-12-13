@@ -183,27 +183,96 @@ function loadHomeRuntime(
 }
 
 /** Load the Quality baseline-card helpers a user triggers by opening the Quality view. */
-function loadQualityBaselineModel(): QualityBaselineModel {
-  const source = readFileSync(QUALITY_VIEW_PATH, "utf-8");
-  const startMarker = 'x-data="{\n            concernMeta:';
-  const start = source.indexOf(startMarker);
-  assert.notEqual(start, -1, "quality.html should contain baseline x-data");
-  const bodyStart = start + 'x-data="{'.length;
-  const bodyEnd = source.indexOf('\n          }"', bodyStart);
-  assert.notEqual(
-    bodyEnd,
-    -1,
-    "quality.html baseline x-data should be extractable",
-  );
-  const body = source.slice(bodyStart, bodyEnd);
-  const context = createContext({
+function loadQualityBaselineModel(
+  context = createContext({
     report: { agentScores: [] },
     qualityAgent: "claude",
-  });
-  runInContext(`globalThis.__quality = ({${body}\n});`, context);
-  return (context as typeof context & { __quality: QualityBaselineModel })
-    .__quality;
+  }),
+): QualityBaselineModel {
+  const source = readFileSync(QUALITY_VIEW_PATH, "utf-8");
+  const model = source.match(/x-data="(\{\s*concernMeta:[^"]*\})"/u)?.[1];
+  assert.ok(model, "quality.html should contain baseline x-data");
+  return runInContext(`(${model})`, context);
 }
+
+describe("Quality harness grade and percentage", () => {
+  const view = readFileSync(QUALITY_VIEW_PATH, "utf8");
+  const header = view.slice(
+    view.indexOf('x-text="agent.name"'),
+    view.indexOf("</template>"),
+  );
+  const card = view.slice(
+    view.indexOf(" harness completeness"),
+    view.indexOf('x-text="recommendationSummary('),
+  );
+  const fragmentPath = resolve(
+    PROJECT_ROOT,
+    "src/dashboard/dashboard-app-state-fragments.ts",
+  );
+  const fragment = transpileModule(readFileSync(fragmentPath, "utf8"), {
+    compilerOptions: { target: ScriptTarget.ES2022 },
+  }).outputText;
+
+  /** Read both displayed values, respecting the baseline card's visibility condition. */
+  function scorePair(
+    markup: string,
+    context: ReturnType<typeof createContext>,
+  ) {
+    // Alpine evaluates each expression with the merged scope as its method receiver.
+    const evaluate = (expression: string) =>
+      runInContext(`with (globalThis) { ${expression} }`, context);
+    const show = markup.match(/x-show="([^"]+)"/u)?.[1];
+    if (show && !evaluate(show)) return [];
+    return Array.from(
+      markup.matchAll(/<span\b[^>]*?x-text="([^"]+)"/gu),
+      (match) => evaluate(match[1]!),
+    );
+  }
+
+  for (const [percent, grade] of [
+    [59, "F"],
+    [60, "D"],
+    [69, "D"],
+    [70, "C"],
+    [null, "-"],
+  ] as const) {
+    it(`shows the same harness result for ${percent === null ? "all skipped" : percent + "%"} in the selector and selected card`, () => {
+      const checks = [{ status: "skipped" }];
+      if (percent !== null) {
+        for (let index = 0; index < 100; index++)
+          checks.push({ status: index < percent ? "pass" : "fail" });
+      }
+      // Perfect setup and runner results make a mistaken use of overall readiness visible.
+      const passing = { checks: [{ status: "pass" }] };
+      const context = createContext({
+        DEFAULT_SETUP_COMMANDS: {},
+        DEFAULT_EXISTING_ARTIFACTS: {},
+        readInjectedPresets: () => [],
+        agent: { id: "claude" },
+        report: {
+          scopes: { setup: passing },
+          agentScores: [{ id: "claude", agent: passing, harness: { checks } }],
+        },
+      });
+      runInContext(fragment, context);
+      runInContext(
+        "Object.assign(globalThis, dashboardQualitySetupStateFragment([], 'claude', {}))",
+        context,
+      );
+      const selector = scorePair(header, context);
+      Object.assign(context, loadQualityBaselineModel(context));
+      const selected = scorePair(card, context);
+      const expected = [
+        grade,
+        percent === null ? "Not audited" : `${percent}%`,
+      ];
+      assert.deepEqual(
+        { selector, selected },
+        { selector: expected, selected: percent === null ? [] : expected },
+      );
+    });
+  }
+});
 
 /** Load setup-prompt helpers into a VM so request-ordering can be tested without a browser. */
 function loadSetupPromptHelpers(

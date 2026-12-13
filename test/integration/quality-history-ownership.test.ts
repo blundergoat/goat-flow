@@ -24,7 +24,6 @@ import {
   buildQualityHistoryRows,
   findLatestQualityReport,
   loadQualityHistory,
-  loadQualityHistoryWindow,
 } from "../../src/cli/quality/history.js";
 
 /**
@@ -56,27 +55,23 @@ it("rejects foreign and unresolvable project reports across history readers with
       ),
     );
   }
-  for (const history of [
-    loadQualityHistory(root),
-    loadQualityHistoryWindow(root, { agent: "claude", limit: 1 }),
-  ]) {
-    assert.deepEqual(
-      history.entries.map((entry) => entry.id),
-      [reports[0][0]],
-    );
-    assert.equal(history.warnings.length, 2);
-    assert.ok(
-      history.warnings.every((warning) =>
-        warning.includes("report project does not match"),
-      ),
-    );
-    const rows = buildQualityHistoryRows(history.entries, {
-      agent: "claude",
-      limit: null,
-    });
-    assert.equal(rows[0].setupDelta, null);
-    assert.equal(rows[0].repeatSpread, null);
-  }
+  const history = loadQualityHistory(root);
+  assert.deepEqual(
+    history.entries.map((entry) => entry.id),
+    [reports[0][0]],
+  );
+  assert.equal(history.warnings.length, 2);
+  assert.ok(
+    history.warnings.every((warning) =>
+      warning.includes("report project does not match"),
+    ),
+  );
+  const rows = buildQualityHistoryRows(history.entries, {
+    agent: "claude",
+    limit: null,
+  });
+  assert.equal(rows[0].setupDelta, null);
+  assert.equal(rows[0].repeatSpread, null);
   const latest = findLatestQualityReport(root, "claude");
   assert.equal(latest.entry?.id, reports[0][0]);
   assert.equal(latest.warnings.length, 2);
@@ -93,16 +88,12 @@ it("retains project ownership through a real filesystem alias", (t) => {
     JSON.stringify(makeCurrentQualityReport(alias, "Aliased history fixture")),
   );
   for (const selected of [root, alias]) {
-    for (const history of [
-      loadQualityHistory(selected),
-      loadQualityHistoryWindow(selected, { agent: "claude", limit: 1 }),
-    ]) {
-      assert.deepEqual(
-        history.entries.map((entry) => entry.id),
-        [id],
-      );
-      assert.deepEqual(history.warnings, []);
-    }
+    const history = loadQualityHistory(selected);
+    assert.deepEqual(
+      history.entries.map((entry) => entry.id),
+      [id],
+    );
+    assert.deepEqual(history.warnings, []);
   }
 });
 

@@ -7,7 +7,10 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
+  cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -16,6 +19,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { KNOWN_AGENT_IDS } from "../../src/cli/types.js";
+
 const PREFLIGHT_SCRIPT_PATH = resolve(
   import.meta.dirname,
   "../../scripts/preflight-checks.sh",
@@ -238,6 +243,89 @@ describe("preflight Tests failure details", () => {
       "every Tests failure detail line must fit the byte bound",
     );
   });
+});
+
+describe("preflight setup references", () => {
+  const composer = "src/cli/prompt/compose-setup.ts";
+  const original = readFileSync(join(PROJECT_ROOT, composer), "utf8");
+  const preflight = readFileSync(PREFLIGHT_SCRIPT_PATH, "utf8");
+  const start = preflight.indexOf("check_drift() {");
+  const end = preflight.indexOf("\ncheck_sync() {", start);
+  assert.ok(start >= 0 && end > start);
+
+  /** Writes a disposable setup project and spawns Bash on the drift check without the unrelated server inventory check. */
+  function runSetupDrift(source = original, omittedPath?: string) {
+    const directory = mkdtempSync(join(tmpdir(), "goat-flow-setup-drift-"));
+    fixtureTemporaryDirectories.add(directory);
+    mkdirSync(join(directory, "src/cli/prompt"), { recursive: true });
+    writeFileSync(join(directory, composer), source);
+    cpSync(
+      join(PROJECT_ROOT, "workflow/setup"),
+      join(directory, "workflow/setup"),
+      {
+        recursive: true,
+        filter: (file) =>
+          !omittedPath || file !== join(PROJECT_ROOT, omittedPath),
+      },
+    );
+    copyFileSync(
+      join(PROJECT_ROOT, "workflow/manifest.json"),
+      join(directory, "workflow/manifest.json"),
+    );
+    return spawnSync("bash", ["-s"], {
+      cwd: directory,
+      encoding: "utf8",
+      input: `
+set -euo pipefail
+errors=0
+section() { :; }
+check_server_code_map() { :; }
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1"; errors=$((errors + 1)); }
+details_pipe() { cat; }
+${preflight.slice(start, end)}
+check_drift
+[[ "$errors" -eq 0 ]]
+`,
+    });
+  }
+
+  it("reports a positive verdict for intact agent guides and setup steps", () => {
+    const result = runSetupDrift();
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(result.stdout, /PASS .*compose-setup\.ts/u);
+  });
+
+  for (const path of [
+    ...KNOWN_AGENT_IDS.map((agent) => `workflow/setup/agents/${agent}.md`),
+    "workflow/setup/01-system-overview.md",
+    "workflow/setup/02-instruction-file.md",
+    "workflow/setup/04-architecture-code-map.md",
+    "workflow/setup/05-customise-to-project.md",
+    "workflow/setup/06-final-verification.md",
+  ]) {
+    it(`fails and names the missing ${path}`, () => {
+      const result = runSetupDrift(original, path);
+      assert.equal(result.status, 1, result.stderr + result.stdout);
+      assert.match(result.stdout, /FAIL .*compose-setup\.ts/u);
+      assert.ok(result.stdout.includes(path), result.stdout);
+    });
+  }
+
+  for (const [label, pattern] of [
+    ["all agent guides", /\w+: "workflow\/setup\/agents\/[\w-]+\.md",/gu],
+    ["one agent guide", /copilot: "workflow\/setup\/agents\/copilot\.md",/u],
+    ["all setup steps", /\*\*\d\d-[\w-]+\.md\*\*/gu],
+    ["one setup step", /\*\*02-instruction-file\.md\*\*/u],
+  ] as const) {
+    it(`fails when discovery loses ${label} even if the files exist`, () => {
+      const incomplete = original.replace(pattern, "");
+      assert.notEqual(incomplete, original);
+      const result = runSetupDrift(incomplete);
+      assert.equal(result.status, 1, result.stderr + result.stdout);
+      assert.match(result.stdout, /FAIL .*compose-setup\.ts/u);
+    });
+  }
 });
 
 /**

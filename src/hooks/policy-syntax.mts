@@ -284,6 +284,14 @@ function substitutionBackslashStarts(
   return (!state.single || state.ansiQuote === true) && char === "\\";
 }
 
+/**
+ * Advance quote state before testing whether a substitution opener is executable.
+ *
+ * @param state - quote state carried between shell characters
+ * @param char - character currently being inspected
+ * @param ansiStart - whether this apostrophe begins ANSI-C quoting
+ * @returns true when the character was consumed by quote or escape handling
+ */
 function consumeSubstitutionQuote(
   state: SubstitutionQuoteState,
   char: string,
@@ -882,7 +890,12 @@ export function findPolicyNativeConditionalCommands(
   );
 }
 
-/** Peel a case header and arm without letting quoted parentheses become shell grammar. */
+/**
+ * Peel a case header and arm without letting quoted parentheses become shell grammar.
+ *
+ * @param input - shell segment that may begin with a case header or arm
+ * @returns the text after any recognized prefix, or the original segment when the grammar does not match
+ */
 export function stripPolicyCasePrefix(input: string): string {
   let arm = input;
   if (/^case[ \t\r\n\v\f]/u.test(arm)) {

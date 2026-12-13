@@ -28,7 +28,13 @@ function stripPolicyEnvOption(
   return dropFirstPolicyShellWord(operand);
 }
 
-/** Reveal env's child and report its directory operands; unknown option arity refuses inspection. */
+/**
+ * Reveal env's child and report its directory operands; unknown option arity refuses inspection.
+ *
+ * @param command - raw shell text whose executable may be env
+ * @param visitDirectory - optional callback for directory operands that alter the child's context
+ * @returns the remaining command, or absent or unresolved when a child cannot be established
+ */
 export function normalizePolicyEnvPrefix(
   command: string,
   visitDirectory?: (directory: string) => void,
@@ -66,14 +72,25 @@ export function normalizePolicyEnvPrefix(
   }
 }
 
-/** Remove one leading assignment word; null means the command has no assignment prefix. */
+/**
+ * Remove one leading assignment word; null means the command has no assignment prefix.
+ *
+ * @param command - shell text before one leading assignment is removed
+ * @returns the residual command text, or null when the first word is not an assignment
+ */
 export function stripPolicyAssignmentPrefix(command: string): string | null {
   return /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(command)
     ? dropFirstPolicyShellWord(command)
     : null;
 }
 
-/** Match read -ra with the non-whitespace ASCII separators used by policy rules. */
+/**
+ * Match read -ra with the non-whitespace ASCII separators used by policy rules.
+ *
+ * @param input - text to separate with read -ra semantics
+ * @param separators - non-whitespace ASCII delimiter characters
+ * @returns the fields before any caller-specific filtering
+ */
 export function splitIfs(input: string, separators: string): string[] {
   const line = input.split("\n", 1)[0] ?? "";
   if (!line) return [];
@@ -89,7 +106,12 @@ export function splitIfs(input: string, separators: string): string[] {
   return fields;
 }
 
-/** Read the first basename using C-locale whitespace; callers own quote and wrapper normalization. */
+/**
+ * Read the first basename using C-locale whitespace; callers own quote and wrapper normalization.
+ *
+ * @param command - normalized shell segment whose first word names the executable
+ * @returns its first basename, or an empty string for an empty command
+ */
 export function firstPolicyWordBase(command: string): string {
   const trimmed = command.replace(/^[ \t\r\n\v\f]+/u, "");
   const separator = trimmed.search(/[ \t\r\n\v\f]/u);
@@ -97,7 +119,12 @@ export function firstPolicyWordBase(command: string): string {
   return word.slice(word.lastIndexOf("/") + 1);
 }
 
-/** Normalize explicit Windows Git executable names while preserving assignments and other programs. */
+/**
+ * Normalize explicit Windows Git executable names while preserving assignments and other programs.
+ *
+ * @param word - first word or assignment operand before Git classifier dispatch
+ * @returns a normalized explicit Git spelling, or the original word when it names something else
+ */
 export function normalizePolicyGitExecutableWord(word: string): string {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(word)) return word;
   const path = word.replaceAll("\\", "/");
@@ -108,7 +135,12 @@ export function normalizePolicyGitExecutableWord(word: string): string {
   return path.slice(0, slash + 1) + base.slice(0, -4);
 }
 
-/** Preserve Windows GitHub executable paths before shell decoding consumes their backslashes. */
+/**
+ * Preserve Windows GitHub executable paths before shell decoding consumes their backslashes.
+ *
+ * @param word - raw executable spelling that may contain a Windows path
+ * @returns the normalized GitHub CLI executable spelling or the original word
+ */
 export function normalizePolicyGhExecutableWord(word: string): string {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(word)) return word;
   const path = word.replaceAll("\\", "/");
@@ -118,6 +150,7 @@ export function normalizePolicyGhExecutableWord(word: string): string {
   return path.slice(0, slash + 1) + "gh";
 }
 
+/** Quoting state used to tell whether a position starts a shell word or comment. */
 interface BoundaryQuoteState {
   inSingle: boolean;
   inDouble: boolean;
@@ -125,7 +158,13 @@ interface BoundaryQuoteState {
   ansiQuote?: boolean;
 }
 
-/** An unescaped dollar immediately before this quote opens a Bash ANSI-C string. */
+/**
+ * An unescaped dollar immediately before this quote opens a Bash ANSI-C string.
+ *
+ * @param input - original shell text
+ * @param index - offset of the candidate apostrophe
+ * @returns true when an unescaped dollar directly opens ANSI-C quoting here
+ */
 export function isPolicyAnsiQuoteStart(input: string, index: number): boolean {
   if (input.charAt(index) !== "'" || input.charAt(index - 1) !== "$")
     return false;
@@ -135,7 +174,12 @@ export function isPolicyAnsiQuoteStart(input: string, index: number): boolean {
   return backslashes % 2 === 0;
 }
 
-/** A comment starts at an unescaped word boundary; escaped whitespace remains part of its word. */
+/**
+ * A comment starts at an unescaped word boundary; escaped whitespace remains part of its word.
+ *
+ * @param input - shell text immediately preceding a possible comment marker
+ * @returns true when the marker would begin an unescaped word
+ */
 export function isPolicyShellCommentBoundary(input: string): boolean {
   if (input === "") return true;
   if (!/[ \t\r\n\v\f]$/u.test(input)) return false;
@@ -162,6 +206,12 @@ const ansiEscapes: Record<string, string> = {
   "\n": "",
 };
 
+/**
+ * Decode ANSI-C quoting without interpreting unrelated shell syntax.
+ *
+ * @param escape - character or escape operand after a backslash
+ * @returns decoded text, preserving the fallback for escapes outside the known forms
+ */
 function decodePolicyAnsiEscape(escape: string): string {
   if (/^c.$/su.test(escape)) {
     const char = escape.charCodeAt(1);
@@ -196,22 +246,29 @@ function readPolicyAnsiBytes(
   };
 }
 
+/**
+ * Read a complete ANSI-C string before returning its Bash-decoded word content.
+ *
+ * @param input - original shell text carrying the quoted string
+ * @param start - offset of the dollar sign in the opening delimiter
+ * @returns decoded content and closing offset, or null when the string cannot be closed
+ */
 function readPolicyAnsiString(
   input: string,
   start: number,
 ): { value: string; end: number } | null {
-  let value = "";
+  let decodedText = "";
   for (let index = start + 2; index < input.length; index++) {
     const char = input.charAt(index);
     if (char === "'")
-      return { value: value.split("\0", 1)[0] ?? "", end: index };
+      return { value: decodedText.split("\0", 1)[0] ?? "", end: index };
     if (char !== "\\") {
-      value += char;
+      decodedText += char;
       continue;
     }
     const bytes = readPolicyAnsiBytes(input, index);
     if (bytes) {
-      value += bytes.value;
+      decodedText += bytes.value;
       index = bytes.end;
       continue;
     }
@@ -219,12 +276,20 @@ function readPolicyAnsiString(
       input.slice(index + 1),
     )?.[0];
     if (escape === undefined) return null;
-    value += decodePolicyAnsiEscape(escape);
+    decodedText += decodePolicyAnsiEscape(escape);
     index += escape.length;
   }
   return null;
 }
 
+/**
+ * Recognize ANSI-C strings only in the unquoted part of a shell word.
+ *
+ * @param input - original shell word text
+ * @param index - current character offset
+ * @param state - quoting and escape state before this character
+ * @returns the decoded string and closing offset, or null when no eligible opener is present
+ */
 function readUnquotedPolicyAnsiString(
   input: string,
   index: number,
@@ -292,6 +357,14 @@ function consumePathScanQuote(
   return false;
 }
 
+/**
+ * Keep input redirection distinct from quoted text, heredocs and process substitutions.
+ *
+ * @param input - shell text whose operator is being checked
+ * @param index - candidate input redirect offset
+ * @param state - quote state at the candidate
+ * @returns true only for a standalone input redirect the path scanner should retain
+ */
 function isPathScanInputRedirect(
   input: string,
   index: number,
@@ -306,7 +379,12 @@ function isPathScanInputRedirect(
   );
 }
 
-/** Reveal path text while retaining the reference's distinction between input redirects and quoted data. */
+/**
+ * Reveal path text while retaining the reference's distinction between input redirects and quoted data.
+ *
+ * @param input - shell text before file operands are inspected
+ * @returns revealed path text with actual input-redirection markers preserved
+ */
 export function stripPolicyShellQuotesForPathScan(input: string): string {
   const state: BoundaryQuoteState = {
     inSingle: false,
@@ -327,7 +405,13 @@ export function stripPolicyShellQuotesForPathScan(input: string): string {
   return output + (state.escaped ? "\\" : "");
 }
 
-/** Return the matching UTF-8 byte offset, or null when quoting or nesting leaves no complete close. */
+/**
+ * Return the matching UTF-8 byte offset, or null when quoting or nesting leaves no complete close.
+ *
+ * @param input - original shell text containing a grouped command
+ * @param openIndex - UTF-8 byte offset of the opening parenthesis
+ * @returns the closing byte offset or null when it cannot be determined
+ */
 export function findMatchingPolicyShellParen(
   input: Uint8Array,
   openIndex: number,
@@ -352,7 +436,13 @@ export function findMatchingPolicyShellParen(
   return null;
 }
 
-/** Bash reparses two separately closed parentheses as command substitution containing a subshell. */
+/**
+ * Bash reparses two separately closed parentheses as command substitution containing a subshell.
+ *
+ * @param input - original shell text carrying the ambiguous opener
+ * @param start - offset of the candidate command substitution
+ * @returns true when a subshell's separately closed group is inside the substitution
+ */
 export function isPolicySubshellCommandSubstitution(
   input: Uint8Array,
   start: number,
@@ -369,7 +459,12 @@ export function isPolicySubshellCommandSubstitution(
   );
 }
 
-/** Skip one raw quoted word; empty means no remaining argument was found. */
+/**
+ * Skip one raw quoted word; empty means no remaining argument was found.
+ *
+ * @param command - raw shell text before dropping its first word
+ * @returns remaining argument text, or an empty string when there is none
+ */
 export function dropFirstPolicyShellWord(command: string): string {
   const trimmed = command.replace(/^[ \t\r\n\v\f]+/u, "");
   const state = { inSingle: false, inDouble: false, escaped: false };
@@ -385,7 +480,12 @@ export function dropFirstPolicyShellWord(command: string): string {
   return "";
 }
 
-/** Detect expansion in one raw word while preserving quoted and escaped literal dollar signs. */
+/**
+ * Detect expansion in one raw word while preserving quoted and escaped literal dollar signs.
+ *
+ * @param input - one raw shell word whose quoting has been preserved
+ * @returns true when evaluating the word could produce an expanded value
+ */
 export function hasPolicyShellWordExpansion(input: string): boolean {
   const state = { inSingle: false, inDouble: false, escaped: false };
   for (let index = 0; index < input.length; index++) {
@@ -403,6 +503,7 @@ export function hasPolicyShellWordExpansion(input: string): boolean {
   return false;
 }
 
+/** In-progress decoded shell word and its active quote or escape state. */
 interface ShellWordState extends BoundaryQuoteState {
   current: string;
   started: boolean;
@@ -449,7 +550,12 @@ function consumeShellWordQuote(
   }
 }
 
-/** Decode raw shell words, retaining quoted empty operands and the existing trailing-escape semantics. */
+/**
+ * Decode raw shell words, retaining quoted empty operands and the existing trailing-escape semantics.
+ *
+ * @param input - raw shell segment whose argument boundaries still matter
+ * @returns decoded words, including explicitly quoted empty arguments
+ */
 export function splitPolicyShellWords(input: string): string[] {
   const words: string[] = [];
   const state: ShellWordState = {
@@ -503,7 +609,12 @@ function finishNormalizedLeadingWord(word: string, rest: string): string {
   return args ? normalized + " " + args : normalized;
 }
 
-/** Normalize the executable word; null requires refusing unresolved unquoted IFS expansion. */
+/**
+ * Normalize the executable word; null requires refusing unresolved unquoted IFS expansion.
+ *
+ * @param command - raw command segment before executable normalization
+ * @returns the command with a normalized first word or null when expansion prevents a trusted interpretation
+ */
 export function normalizeLeadingPolicyWord(command: string): string | null {
   const input = command.replace(/^[ \t\r\n\v\f]+/u, "");
   const state: ShellWordState = {
@@ -534,9 +645,11 @@ export function normalizeLeadingPolicyWord(command: string): string | null {
   return finishNormalizedLeadingWord(state.current, "");
 }
 
+/** Command supplied by a recognized wrapper, or whether it is absent or unresolved. */
 export type PolicyWrapperPayload =
   { kind: "command"; command: string } | { kind: "absent" | "unresolved" };
 
+/** How a wrapper expects operands to be rebuilt before downstream shell inspection. */
 export type PolicyWordJoinMode = "text" | "argv" | "wsl-shell";
 
 const shellControlEscapes = new Map([
@@ -577,7 +690,14 @@ function quotePolicyArgvWord(word: string): string {
     .join("");
 }
 
-/** Rebuild wrapper payloads; only argv mode protects every operand from shell interpretation. */
+/**
+ * Rebuild wrapper payloads; only argv mode protects every operand from shell interpretation.
+ *
+ * @param words - decoded operands following a recognized shell wrapper
+ * @param start - offset of the first operand belonging to that wrapper
+ * @param mode - whether operands represent literal argv, shell text, or WSL shell input
+ * @returns command text preserving the selected wrapper's interpretation
+ */
 export function joinPolicyShellWords(
   words: readonly string[],
   start: number,
@@ -658,7 +778,12 @@ function xargsPayloadIndex(words: readonly string[]): number | "unresolved" {
   return index;
 }
 
-/** Recover xargs' raw payload, preserving its quotes and distinguishing absent from unresolved commands. */
+/**
+ * Recover xargs' raw payload, preserving its quotes and distinguishing absent from unresolved commands.
+ *
+ * @param command - raw shell segment whose executable may be xargs
+ * @returns the xargs child command, or absent or unresolved when it cannot be established
+ */
 export function stripPolicyXargsPayload(command: string): PolicyWrapperPayload {
   const words = splitPolicyShellWords(command);
   if (!isPolicyWrapperExecutable(words, "xargs")) return { kind: "absent" };
@@ -746,7 +871,12 @@ function readPolicyWatchPayload(
   return { kind: "absent" };
 }
 
-/** Extract watch's repeated action; unresolved options must retain their policy refusal. */
+/**
+ * Extract watch's repeated action; unresolved options must retain their policy refusal.
+ *
+ * @param command - raw segment that may wrap a repeated command with watch
+ * @returns the repeated command or its absent or unresolved result
+ */
 export function stripPolicyWatchPayload(command: string): PolicyWrapperPayload {
   const words = splitPolicyShellWords(command);
   const executable = words[0] ?? "";
@@ -789,7 +919,12 @@ function isParallelSingleOption(word: string): boolean {
   return parallelFlags.has(word) || parallelAttachedOption.test(word);
 }
 
-/** Extract GNU parallel's shell-text payload while refusing uncertain option arity. */
+/**
+ * Extract GNU parallel's shell-text payload while refusing uncertain option arity.
+ *
+ * @param command - raw segment that may contain GNU parallel's action
+ * @returns the literal action, or absent or unresolved when its options do not establish it
+ */
 export function stripPolicyParallelPayload(
   command: string,
 ): PolicyWrapperPayload {

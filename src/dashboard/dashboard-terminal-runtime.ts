@@ -4,58 +4,6 @@
  * Use when a Workspace user opens, reconnects, clears, or sends prompts to browser-backed runners.
  * Helpers guard stale sessions and loading failures so the UI shows modals/toasts instead of leaving a disconnected terminal pane.
  */
-/**
- * Send a prompt to an existing terminal session for the current project.
- * Use when a user targets a running session instead of starting a new one.
- *
- * @param ctx - terminal dashboard state; missing active session means the helper opens/binds the target
- * @param prompt - prompt text to send; empty text still focuses/opens the session without useful input
- * @param target - server session to receive the prompt; wrong-project sessions are rejected for the user
- * @returns nothing; connection failures appear as toasts
- */
-async function dashboardSendToProjectTarget(
-  ctx: DashboardTerminalContext,
-  prompt: string,
-  target: ServerSessionInfo,
-): Promise<void> {
-  // Wrong-project sends would paste a prompt into a session the user is not viewing.
-  if (target.projectPath !== ctx.projectPath) {
-    ctx.showToast("Target session is not in this project", true);
-    return;
-  }
-  // Locally bound sessions can be focused immediately in the Workspace terminal.
-  if (ctx.isSessionBoundLocally(target.id)) {
-    ctx.activeSessionId = target.id;
-    ctx.activeView = "workspace";
-    ctx.workspacePanel = "terminal";
-  } else {
-    await ctx.openServerSession(target);
-  }
-  const prepared = ctx.adaptPrompt(prompt, target.runner);
-  /**
-   * Retry delivery until the browser WebSocket is ready.
-   * Use after opening a saved session because the visible terminal may still be connecting.
-   *
-   * @param attempts - retry count; high values mean the terminal never became ready
-   * @returns nothing; timeout appears as a toast instead of dropping the prompt silently
-   */
-  const deliver = async (attempts: number): Promise<void> => {
-    const refs = ctx._terminalRefs[ctx.activeSessionId ?? ""];
-    // Open sockets can receive the prompt immediately.
-    if (refs?.ws && refs.ws.readyState === WebSocket.OPEN) {
-      ctx.sendToTerminal(prepared, { adapt: false });
-      return;
-    }
-    // After repeated retries, tell the user the terminal could not connect.
-    if (attempts > 20) {
-      ctx.showToast("Could not connect to terminal", true);
-      return;
-    }
-    await new Promise<void>((r) => setTimeout(r, 100));
-    return deliver(attempts + 1);
-  };
-  await deliver(0);
-}
 
 /**
  * Refresh terminal feature availability from the health endpoint.

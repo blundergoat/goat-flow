@@ -30,6 +30,7 @@ import {
   selectedPaths,
   unattributedPaths,
   type EditRequest,
+  type PathSelection,
 } from "./gruff/scope.mjs";
 import {
   inspectFile,
@@ -38,6 +39,7 @@ import {
   type FileResult,
   type Finding,
 } from "./gruff/feedback.mjs";
+import { antigravityEdit } from "./gruff/antigravity.mjs";
 import type { Capabilities } from "./gruff/analyzer.mjs";
 
 const version =
@@ -50,12 +52,23 @@ const managed = [
   "GOAT_FLOW_HOOK_PROVIDER_MODE",
   "GOAT_FLOW_HOOK_ADAPTER_VERSION",
 ].every((key) => Boolean(process.env[key]));
+// Antigravity adapter v2 queues edits until the next PreInvocation can deliver the findings to the model.
+const deferAntigravityEdits =
+  managed &&
+  process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
+  process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2";
 const started = performance.now();
 
 /** Keep the POSIX checksum identity so a runtime migration does not repeat today's health notice. */
 function checksum(text: string): number {
   const bytes = Buffer.from(text);
   let crc = 0;
+  /**
+   * Fold the next byte into the checksum used to name the session health marker.
+   *
+   * @param byte - one input byte from the already encoded marker identity
+   * @returns nothing; advances the checksum by eight bits
+   */
   const step = (byte: number) => {
     crc = (crc ^ (byte << 24)) >>> 0;
     for (let bit = 0; bit < 8; bit += 1)
@@ -88,7 +101,11 @@ function pruneMarkers(root: string, directory: string, names: RegExp): void {
   }
 }
 
-/** Shorten identical repairs within a session and root. Different analyzers can share a failure code. */
+/**
+ * Shorten identical repairs within a session and root. Different analyzers can share a failure code.
+ *
+ * Writes an exclusive marker keyed by a fingerprint of session, config root and the exact repair.
+ */
 function shortenRepeatedSetup(
   root: string,
   session: string,
@@ -130,7 +147,11 @@ function shortenRepeatedSetup(
   }
 }
 
-/** Health persistence is optional and never suppresses findings or weakens the analyzer outcome. */
+/**
+ * Health persistence is optional and never suppresses findings or weakens the analyzer outcome.
+ *
+ * Writes the successful exchange marker and reports its status on stderr.
+ */
 function announceHealth(
   root: string,
   request: EditRequest,
@@ -168,6 +189,13 @@ function announceHealth(
   }
 }
 
+/**
+ * Attach the provider, adapter and installed hook version to a managed result.
+ *
+ * @param provider - provider identity selected by the launcher
+ * @param event - normalized lifecycle event delivering the result
+ * @returns the execution metadata accompanying coverage and findings
+ */
 function executionIdentity(provider: string, event: string) {
   return {
     hookVersion: version,
@@ -179,6 +207,14 @@ function executionIdentity(provider: string, event: string) {
   };
 }
 
+/**
+ * Report incomplete work even when an attempted-file count happens to match.
+ *
+ * @param attempted - number of files considered for the edit
+ * @param completed - number with complete scope or analyzer evidence
+ * @param forceNone - whether request failure makes checked coverage unavailable
+ * @returns complete, partial, or none for the managed result
+ */
 function coverageStatus(
   attempted: number,
   completed: number,
@@ -192,11 +228,22 @@ function coverageStatus(
       : "none";
 }
 
+/**
+ * Write one managed edit result while retaining coverage and bounded finding counts.
+ *
+ * @param fileResult - highest-priority disposition for the edit
+ * @param attempted - number of selected files that counted toward coverage
+ * @param completed - number of selected files whose check completed
+ * @param findings - findings eligible to relay to the provider
+ * @param forceNone - whether the top-level result requires no coverage
+ * @param alreadyOmitted - findings dropped before combining results
+ * @returns nothing after writing the managed envelope, or immediately in direct mode
+ */
 async function emit(
-  value: FileResult,
+  fileResult: FileResult,
   attempted = 0,
   completed = 0,
-  findings = value.findings,
+  findings = fileResult.findings,
   forceNone = false,
   alreadyOmitted = 0,
 ): Promise<void> {
@@ -215,14 +262,14 @@ async function emit(
     schema: "goat-flow.hook-result.v1",
     hookId: "gruff-code-quality",
     event,
-    outcome: value.outcome,
+    outcome: fileResult.outcome,
     coverage: {
       status: coverageStatus(attempted, completed, forceNone),
       attemptedUnits: attempted,
       completedUnits: completed,
       skippedUnits: attempted - completed,
     },
-    reasonCode: value.reason,
+    reasonCode: fileResult.reason,
     findings: delivered,
     summary: omitted > 0 ? summary : undefined,
     execution: executionIdentity(provider, event),
@@ -253,16 +300,28 @@ async function writeGruffEnvelope(
   );
 }
 
+/**
+ * Preserve an unreadable edit as incomplete with no claimed coverage.
+ *
+ * @returns completion of the managed invalid-input response
+ */
 function emitInvalid(): Promise<void> {
-  const value = result(60, "incomplete", "input-invalid", {
+  const invalidResult = result(60, "incomplete", "input-invalid", {
     code: "unsupported-tool-payload",
     message: "The completed tool did not identify a supported source edit",
     target: "project",
   });
-  return emit(value, 0, 0, value.findings, true);
+  return emit(invalidResult, 0, 0, invalidResult.findings, true);
 }
 
-/** Exercise the installed evaluator against an isolated source file and Node analyzer. */
+/**
+ * Exercise the installed evaluator against an isolated source file and Node analyzer.
+ *
+ * Writes an isolated fixture, runs its analyzer, and removes the fixture afterward.
+ *
+ * @returns zero after a verified scan, or two when setup or analysis fails
+ * @throws when the temporary fixture cannot be created or removed
+ */
 async function selfTest(): Promise<number> {
   const root = mkdtempSync(join(tmpdir(), "goat-gruff-self-test-"));
   try {
@@ -311,7 +370,11 @@ async function selfTest(): Promise<number> {
   }
 }
 
-/** Put the decisive finding first, then record setup notices that fit in this reply. */
+/**
+ * Put the decisive finding first, then record setup notices that fit in this reply.
+ *
+ * The ordering contract keeps the decisive finding visible before any notice is truncated.
+ */
 function prepareReplyFindings(
   root: string,
   session: string,
@@ -337,18 +400,23 @@ function prepareReplyFindings(
 /**
  * Check the files this install can reach and report any remaining coverage gaps in the same reply.
  *
- * @param paths - Files eligible for this install. An empty list skips the analyzer.
+ * Each selected path contributes to the coverage contract even when its Git range could not be resolved.
+ *
+ * @param selection - Files to count toward coverage, including any whose Git lookup failed.
  * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
+ * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
  */
 async function inspectSelectedFiles(
   root: string,
   request: EditRequest,
-  paths: string[],
+  selection: PathSelection,
   unscannedPaths: string[],
+  missedEdits: number,
 ): Promise<void> {
+  const { paths, namedCount, gitFailures } = selection;
   const analyzerCapabilities = new Map<string, Capabilities>();
-  // A multi-project edit starts with incomplete coverage if any files are outside this install.
-  let overallResult = unscannedPaths.length
+  const skipped = unscannedPaths.length + missedEdits;
+  let overallResult = skipped
     ? result(60, "incomplete", "coverage-incomplete")
     : result(-1, "pass", "completed-clean");
   let completedFiles = 0;
@@ -362,22 +430,40 @@ async function inspectSelectedFiles(
         "The edited source file is outside the selected project, so Gruff did not analyse it",
       target: target.replaceAll("\\", "/"),
     }));
+  let omitted = unscannedPaths.length - coverageFindings.length;
+  if (missedEdits)
+    coverageFindings.unshift({
+      code: "incomplete-edit-queue",
+      message:
+        "Gruff could not read all edited paths. Run the project checks to cover the missing edits.",
+      target: "project",
+    });
   // Keep one coverage warning visible while giving analyzer findings priority over the other missed files.
   const findings = coverageFindings.slice(0, 1);
   const setupRoots = new Map<Finding, string>();
-  let omitted = unscannedPaths.length - coverageFindings.length;
-  // For example, an edit across two subprojects can still return findings from the one this install covers.
-  for (const path of paths) {
+  // A failed ignore check leaves this file unscanned even when the agent supplied ranges.
+  function inspectPath(path: string): FileResult | Promise<FileResult> {
+    if (gitFailures?.has(path))
+      return result(60, "incomplete", "coverage-incomplete", {
+        code: "git-scope-failed",
+        message: "Git could not determine whether this edited file is ignored",
+        target: path,
+      });
     // A pathless edit in a repo with no first commit can use staged ranges when there are no unstaged changes.
-    const fileResult = await inspectFile(
+    return inspectFile(
       request,
       root,
       path,
-      paths.length,
+      namedCount ?? paths.length,
       request.paths.length === 0,
       managed,
       analyzerCapabilities,
     );
+  }
+
+  // For example, an edit across two subprojects can still return findings from the one this install covers.
+  for (const path of paths) {
+    const fileResult = await inspectPath(path);
     // Direct runs print file failures for the terminal user.
     if (!managed) renderDirectFailure(fileResult, path);
     if (fileResult.setupRoot && fileResult.findings[0])
@@ -403,7 +489,7 @@ async function inspectSelectedFiles(
   );
   await emit(
     overallResult,
-    paths.length + unscannedPaths.length,
+    paths.length + skipped,
     completedFiles,
     findings,
     false,
@@ -411,15 +497,55 @@ async function inspectSelectedFiles(
   );
 }
 
-/** Read the agent's tool event and decide whether to run Gruff, report incomplete input, or finish quietly. */
+/**
+ * Read the agent's tool event and decide whether to run Gruff, report incomplete input, or finish quietly.
+ *
+ * Reads provider stdin, writes diagnostics, and publishes a managed result when required.
+ */
 async function evaluate(): Promise<void> {
   let request: EditRequest;
+  let missedEdits = 0;
   try {
     request = parseEditRequest(readFileSync(0));
   } catch {
     // For example, a manual replay with truncated JSON cannot identify which edit to check.
     return emitInvalid();
   }
+  if (deferAntigravityEdits) {
+    const isInvocation = request.payload.hookEventName === "PreInvocation";
+    if (isInvocation)
+      process.env.GOAT_FLOW_HOOK_PROVIDER_MODE = "pre-invocation";
+    // PostToolUse queues successful edits. PreInvocation collects this conversation's paths for one scan.
+    // A null result means no scan is due, including when an edit was just queued.
+    let scanRequest;
+    try {
+      scanRequest = antigravityEdit(entryRoot(), request);
+    } catch {
+      // A read-only state directory can prevent queuing. PostToolUse cannot deliver model feedback, so report the lost edit on stderr.
+      const message = isInvocation
+        ? "Gruff could not access the edit queue. Run the project checks to cover pending edits."
+        : "Gruff could not queue this edit. Run the project checks to cover it.";
+      if (!isInvocation) process.stderr.write(message + "\n");
+      const queueFailure = result(60, "incomplete", "coverage-incomplete", {
+        code: "incomplete-edit-queue",
+        message,
+        target: "project",
+      });
+      return emit(queueFailure, 0, 0, queueFailure.findings, true);
+    }
+    if (scanRequest === "invalid-event") return emitInvalid();
+    if (!scanRequest) return emit(result(0, "pass", "completed-clean"));
+    request = scanRequest;
+    missedEdits = scanRequest.missedEdits;
+  }
+  return inspectEdit(request, missedEdits);
+}
+
+/** Check the files identified by one tool event or by a batch of queued Antigravity edits. */
+async function inspectEdit(
+  request: EditRequest,
+  missedEdits: number,
+): Promise<void> {
   // An event without a tool name cannot tell Gruff whether the agent made an edit.
   if (!request.tool) {
     return emitInvalid();
@@ -430,22 +556,32 @@ async function evaluate(): Promise<void> {
     return;
   }
   const root = entryRoot();
+  // A missing queue entry cannot identify this conversation's files. Do not fall back to all dirty files in the checkout.
+  if (missedEdits && !request.paths.length)
+    return inspectSelectedFiles(
+      root,
+      request,
+      { paths: [], failed: false },
+      [],
+      missedEdits,
+    );
   const selection = selectedPaths(root, request);
   // A failed Git lookup leaves coverage unknown, even if Gruff found no file to scan.
   if (selection.failed) {
-    const value = result(60, "incomplete", "coverage-incomplete", {
+    const scopeFailure = result(60, "incomplete", "coverage-incomplete", {
       code: "git-scope-failed",
       message: "Git could not identify source files changed by this edit",
       target: "project",
     });
-    await emit(value, 0, 0, value.findings, true);
+    await emit(scopeFailure, 0, 0, scopeFailure.findings, true);
     return;
   }
   await inspectSelectedFiles(
     root,
     request,
-    selection.paths,
+    selection,
     unattributedPaths(root, request),
+    missedEdits,
   );
 }
 

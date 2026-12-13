@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # goat-qa Output Templates
 
@@ -8,6 +8,8 @@ Read this reference only when rendering the final response. Select the template 
 Start the first line with `Tested:` when you ran a project check, including a failed check or browser replay. Use `Assessed:` when you ran none. In a combined Standard response, print the identity line once before Phase 2.
 
 For a PR, give its linked number, target branch and head SHA recorded at intake. On a tested PR, also give the actual checkout commit and whether it had local changes. If it differs from the PR head, flag the mismatch. Without a PR, give the branch, commit and whether the work included uncommitted changes. Identify a detached HEAD or a branch with no commit yet. For unavailable fields, write `unknown` and the reason.
+
+For named checks only, use the identity line and Standard's Existing-Test Results, Refuted Candidates and Verification Integrity. Include skips, failures and evidence limits. Make no coverage claim and omit unrelated fields.
 
 ### Regression Guard mode
 
@@ -24,7 +26,7 @@ Assessed: [revision identity]
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Prior fix evidence: [file, command output, or human-approved record]
@@ -51,16 +53,16 @@ Assessed: [revision identity]
 |---------|-----------|------|------|------|------|------------------|
 
 ## Verdict
-[verified | failed | unverified] - [reason, and what stays unverified]
+[verified | failed | unverified] - [requested revision and supporting evidence, separate tested checkout result if different]
 
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Reproduction source: [path or link, or `none recorded`]
-- Commands run: [each row in Existing-Test Results]
+- Commands run: [each row in Existing-Test Results, or `none (analysis-only request)`]
 - Browser: [browser and mode used, or `not needed` / `blocked: <reason>`]
 - Screenshots: [each kept capture's path, with its `meta.json`, or `none needed`]
 - Proof classes: <N> RUNTIME / <M> CONTRACT-GREP / <K> STATIC / <L> NOT-REPRODUCED
@@ -100,7 +102,7 @@ Assessed: [revision identity]
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Intent spec: [PR/issue/test plan URL or `no-intent-spec`]
@@ -140,7 +142,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 
@@ -186,7 +188,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 - Intent spec: [audit scope rationale or `no-intent-spec`]
@@ -221,7 +223,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 ## Refuted Candidates
 | Claim | Why Excluded | File | Line | Evidence Quality | Evidence Method | Evidence Summary | Command | Exit Code | Excerpt |
 |-------|--------------|------|------|------------------|-----------------|------------------|---------|-----------|---------|
-<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `—` for nullable or optional fields. -->
+<!-- One row per `kill as false positive`; write `None` when there are no rows. Use `-` for nullable or optional fields. -->
 
 ## Verification Integrity
 <!-- Preserve A4 evidence limits; name test executors. -->

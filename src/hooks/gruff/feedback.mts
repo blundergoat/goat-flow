@@ -1,4 +1,8 @@
-/** Preserve analyzer findings, coverage failures and direct-call diagnostics as separate outcomes. */
+/**
+ * Run the selected Gruff analyzer for one edited file and turn its reply into hook feedback.
+ * Check that the reported findings belong to the edit before choosing what to show.
+ * Keep verified coverage, setup failures and direct-call diagnostics distinct.
+ */
 import { relative, resolve } from "node:path";
 import { HOOK_STDERR_RETENTION_LIMIT_BYTES } from "../hook-output.mjs";
 import {
@@ -25,11 +29,13 @@ import {
   type Capabilities,
 } from "./analyzer.mjs";
 
+/** A result-schema row identifying the affected target by a stable rule or diagnostic code. */
 export interface Finding {
   code: string;
   message: string;
   target: string;
 }
+/** The file-level result contract keeps checked coverage, analyzer verification, and visible findings distinct. */
 export interface FileResult {
   priority: number;
   outcome: "pass" | "advisory" | "incomplete" | "unavailable";
@@ -41,6 +47,7 @@ export interface FileResult {
   binary: string;
   setupRoot?: string;
 }
+/** Resolved file, analyzer and changed ranges for one invocation under a specific configuration. */
 interface FileContext {
   root: string;
   path: string;
@@ -52,6 +59,7 @@ interface FileContext {
   ranges: string;
   managed: boolean;
 }
+/** An analyzer row normalized for changed-range attribution and display. */
 interface DisplayFinding {
   severity: string;
   rank: number;
@@ -61,6 +69,7 @@ interface DisplayFinding {
   message: string;
   structural: boolean;
 }
+/** Display contract for attributable rows and the subset still visible after the floor and cap. */
 interface Report {
   rows: DisplayFinding[];
   visible: DisplayFinding[];
@@ -74,6 +83,8 @@ export const footer =
 
 /**
  * Build one file's hook outcome with at most one finding.
+ *
+ * The result contract keeps coverage and analyzer verification separate.
  *
  * @param priority - rank of this result; when several files are checked, the hook reports the highest-priority one
  * @param outcome - verdict for this file; incomplete and unavailable mean Gruff could not finish checking it
@@ -103,6 +114,16 @@ export function result(
   };
 }
 
+/**
+ * Build a file-specific diagnostic without claiming that the analyzer checked the file.
+ *
+ * @param ctx - current file and analyzer context
+ * @param code - diagnostic code used for triage
+ * @param message - reason the scan could not finish
+ * @param reason - machine-readable hook outcome reason
+ * @param priority - relative priority used when several files fail
+ * @returns an unavailable or incomplete file outcome
+ */
 function failure(
   ctx: Pick<FileContext, "path">,
   code: string,
@@ -118,32 +139,59 @@ function failure(
   );
 }
 
-function rows(value: unknown): JsonObject[] {
-  return Array.isArray(value) ? value.map(object) : [];
+/** Read optional analyzer rows as records. An absent or malformed list supplies no rows. */
+function rows(candidateRows: unknown): JsonObject[] {
+  return Array.isArray(candidateRows) ? candidateRows.map(object) : [];
 }
-function isRecord(value: unknown): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+/** Check that the reply has named fields before using it to report what Gruff found. */
+function isRecord(candidateRecord: unknown): candidateRecord is JsonObject {
+  return (
+    candidateRecord !== null &&
+    typeof candidateRecord === "object" &&
+    !Array.isArray(candidateRecord)
+  );
 }
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
+/** Use analyzer text as written. Missing or non-text fields leave room for the caller's fallback message. */
+function text(candidateText: unknown): string {
+  return typeof candidateText === "string" ? candidateText : "";
 }
-function rank(value: string): number {
-  return value === "error" ? 3 : value === "warning" ? 2 : 1;
+/** Put errors ahead of warnings and advisories when applying the feedback threshold. Unknown severities use advisory priority. */
+function rank(severity: string): number {
+  return severity === "error" ? 3 : severity === "warning" ? 2 : 1;
 }
-function normalize(value: string): string {
-  return value.replaceAll("\\", "/").replace(/^\.\//u, "");
+/** Match feedback to the requested file even when Gruff uses Windows separators or adds a leading `./`. */
+function normalize(candidatePath: string): string {
+  return candidatePath.replaceAll("\\", "/").replace(/^\.\//u, "");
 }
+/**
+ * Accept the common project-relative and absolute spellings emitted by the analyzer.
+ *
+ * @param path - filename from one analysis row
+ * @param relativePath - requested source path relative to its config
+ * @param absolute - physical scan target spelling
+ * @returns true when the reported path matches one accepted spelling of the target
+ */
 function sameFile(
   path: string,
   relativePath: string,
   absolute: string,
 ): boolean {
-  const value = normalize(path);
+  const normalizedPath = normalize(path);
   const rel = normalize(relativePath);
   return (
-    value === rel || value === normalize(absolute) || value.endsWith("/" + rel)
+    normalizedPath === rel ||
+    normalizedPath === normalize(absolute) ||
+    normalizedPath.endsWith("/" + rel)
   );
 }
+/**
+ * Test whether an analyzer range intersects any changed new-side lines.
+ *
+ * @param start - first line in the finding range
+ * @param end - last line in the finding range
+ * @param ranges - comma-separated changed ranges passed to the hook
+ * @returns true when the finding overlaps a changed range
+ */
 function inRanges(start: number, end: number, ranges: string): boolean {
   return ranges
     .split(",")
@@ -154,16 +202,29 @@ function inRanges(start: number, end: number, ranges: string): boolean {
     });
 }
 
+/** Choose the first supplied field across Gruff reply formats, preserving an explicitly empty value. */
 function first(...values: unknown[]): unknown {
   return values.find((value) => value !== undefined && value !== null);
 }
-function lineNumber(value: unknown): number | null {
-  return value === undefined ||
-    value === null ||
-    !Number.isFinite(Number(value))
+/**
+ * Retain numeric location spellings without inventing a line for absent or unreadable output.
+ *
+ * @param candidateLine - location supplied by the analyzer
+ * @returns the finite numeric location, or null when none can be read
+ */
+function lineNumber(candidateLine: unknown): number | null {
+  return candidateLine === undefined ||
+    candidateLine === null ||
+    !Number.isFinite(Number(candidateLine))
     ? null
-    : Number(value);
+    : Number(candidateLine);
 }
+/**
+ * Normalize protocol fields and fallbacks before selecting what to show.
+ *
+ * @param row - one raw analyzer finding with optional location and scope
+ * @returns display fields; file-wide and project-wide rows get no line number
+ */
 function displayFinding(row: JsonObject): DisplayFinding {
   const structural = ["file", "project"].includes(text(row.scope));
   const severity = text(row.severity).toLowerCase() || "advisory";
@@ -178,6 +239,16 @@ function displayFinding(row: JsonObject): DisplayFinding {
     structural,
   };
 }
+/**
+ * Keep structural findings even when no individual changed line owns them.
+ *
+ * The attribution contract treats a structural finding as attributable without a line range.
+ *
+ * @param row - raw finding carrying its ending line when supplied
+ * @param finding - normalized display fields including scope
+ * @param ctx - requested file and changed-range context
+ * @returns true when the finding is structural or overlaps a changed line
+ */
 function attributable(
   row: JsonObject,
   finding: DisplayFinding,
@@ -190,6 +261,13 @@ function attributable(
   return inRanges(finding.line, end, ctx.ranges);
 }
 
+/**
+ * Keep the most severe findings first when the provider has to truncate feedback.
+ *
+ * @param left - one normalized finding
+ * @param right - another finding in the same report
+ * @returns a comparison by descending severity, then path, line and rule code
+ */
 function compareFindings(left: DisplayFinding, right: DisplayFinding): number {
   return (
     right.rank - left.rank ||
@@ -198,6 +276,14 @@ function compareFindings(left: DisplayFinding, right: DisplayFinding): number {
     left.code.localeCompare(right.code)
   );
 }
+/**
+ * Apply local change attribution only when the analyzer did not receive the edited ranges.
+ *
+ * @param output - decoded analyzer envelope with its raw findings
+ * @param ctx - file whose changed ranges define local scope
+ * @param native - whether the analyzer already scoped findings to the edit
+ * @returns eligible rows in stable display order and the count excluded by local attribution
+ */
 function selectFindings(output: JsonObject, ctx: FileContext, native: boolean) {
   const eligible: DisplayFinding[] = [];
   let locallySuppressed = 0;
@@ -210,6 +296,11 @@ function selectFindings(output: JsonObject, ctx: FileContext, native: boolean) {
   eligible.sort(compareFindings);
   return { eligible, locallySuppressed };
 }
+/**
+ * Read the hook's feedback severity and row cap without changing analysis coverage.
+ *
+ * @returns minimum display rank and number of rows allowed in the immediate report
+ */
 function displaySettings(): { floor: number; max: number } {
   const floor = rank(
     (process.env.GRUFF_CODE_QUALITY_MIN_SEVERITY ?? "advisory").toLowerCase(),
@@ -221,6 +312,16 @@ function displaySettings(): { floor: number; max: number } {
       : 20;
   return { floor, max };
 }
+/**
+ * Apply the severity floor and row cap after scope attribution.
+ *
+ * The display contract preserves complete attribution counts even when rows fall below the floor.
+ *
+ * @param output - analyzer envelope including any reported suppressed rows
+ * @param ctx - file-specific config and edit context
+ * @param native - whether the analyzer already handled changed-range attribution
+ * @returns all attributable rows, visible rows, and the omitted-count inputs
+ */
 function reportFor(
   output: JsonObject,
   ctx: FileContext,
@@ -239,6 +340,13 @@ function reportFor(
   };
 }
 
+/**
+ * Point the reader to the playbook that owns recurring classes of findings.
+ * Stable rule codes select the guidance independently of the message text or severity.
+ *
+ * @param findings - findings that will be shown in the current reply
+ * @returns guidance lines for rule families actually present in the reply
+ */
 function reviewGuidance(findings: DisplayFinding[]): string[] {
   const messages: string[] = [];
   if (findings.some((finding) => finding.code.startsWith("docs.")))
@@ -262,6 +370,14 @@ function reviewGuidance(findings: DisplayFinding[]): string[] {
   return messages;
 }
 
+/**
+ * Keep output limits visible when attributable findings are omitted.
+ *
+ * @param report - attributed report with its suppression and visible rows
+ * @param more - findings excluded by the row cap
+ * @param floored - findings omitted by the configured severity floor
+ * @returns reader-facing counts and guidance to append after the displayed findings
+ */
 function reportTail(report: Report, more: number, floored: number): string[] {
   const lines: string[] = [];
   if (more > 0)
@@ -281,6 +397,15 @@ function reportTail(report: Report, more: number, floored: number): string[] {
   return lines;
 }
 
+/**
+ * Write findings to diagnostics in managed mode so stdout remains available for the result envelope.
+ *
+ * The display contract reports omitted counts separately from the visible findings.
+ *
+ * @param report - findings already scoped and bounded for the current edit
+ * @param ctx - file, analyzer, and provider output mode
+ * @returns nothing after writing a nonempty report
+ */
 function renderReport(report: Report, ctx: FileContext): void {
   const all = report.rows;
   const surfaced = report.aboveFloor;
@@ -304,6 +429,16 @@ function renderReport(report: Report, ctx: FileContext): void {
   if (lines.length) stream.write(lines.join("\n") + "\n");
 }
 
+/**
+ * Deliver human-readable findings and retain the corresponding bounded managed result.
+ *
+ * The managed result contract caps retained rows independently of the direct display.
+ *
+ * @param output - validated analyzer response for this file
+ * @param ctx - file and output channel used for the report
+ * @param native - whether the analyzer received the current edit's ranges
+ * @returns verified coverage and the retained subset of attributable findings
+ */
 function reportResult(
   output: JsonObject,
   ctx: FileContext,
@@ -312,7 +447,7 @@ function reportResult(
   const report = reportFor(output, ctx, native);
   renderReport(report, ctx);
   const hasFindings = report.visible.length > 0;
-  const value = result(
+  const reportOutcome = result(
     hasFindings ? 20 : 0,
     hasFindings ? "advisory" : "pass",
     hasFindings ? "findings-reported" : "completed-clean",
@@ -320,8 +455,8 @@ function reportResult(
     1,
     true,
   );
-  value.binary = ctx.binary;
-  value.findings = report.visible.slice(0, 20).map((finding) => ({
+  reportOutcome.binary = ctx.binary;
+  reportOutcome.findings = report.visible.slice(0, 20).map((finding) => ({
     code: finding.code,
     message: `[${finding.severity}] ${finding.message}`,
     target:
@@ -329,13 +464,21 @@ function reportResult(
         ? `${ctx.path}:${finding.line}`
         : ctx.path,
   }));
-  value.omittedFindings = report.aboveFloor - value.findings.length;
-  return value;
+  reportOutcome.omittedFindings =
+    report.aboveFloor - reportOutcome.findings.length;
+  return reportOutcome;
 }
 
+/** Read the first supplied diagnostic field. An absent or non-text value leaves the message empty for the caller. */
 function diagnosticMessage(row: JsonObject): string {
   return text(row.message ?? row.detail ?? row.reason ?? row.error);
 }
+/**
+ * Find the analyzer's project configuration failure across supported reply shapes.
+ *
+ * @param output - decoded analyzer reply containing configuration and diagnostics
+ * @returns the specific configuration error text, or an empty string
+ */
 function configError(output: JsonObject): string {
   const config = object(output.config);
   if (config.schemaOk === false)
@@ -354,13 +497,22 @@ function configError(output: JsonObject): string {
   return "";
 }
 
-function array(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
+/** Treat an absent or malformed ignore list as supplying no evidence that Gruff skipped this file. */
+function array(candidateEntries: unknown): unknown[] {
+  return Array.isArray(candidateEntries) ? candidateEntries : [];
 }
-function ignoreDetail(value: unknown): string {
-  const row = object(value);
+/** Read the first supplied ignore detail so the caller can prefer an entry that explains why the file was skipped. */
+function ignoreDetail(ignoreEntry: unknown): string {
+  const row = object(ignoreEntry);
   return text(first(row.pattern, row.source, row.reason));
 }
+/**
+ * Attribute an ignore record to the file requested by this hook.
+ *
+ * @param output - decoded analyzer reply that may include ignored paths
+ * @param ctx - relative and absolute target spellings used for matching
+ * @returns the reason for this file's ignore status, or an empty string
+ */
 function ignoredBy(output: JsonObject, ctx: FileContext): string {
   const values = array(object(output.ignored).paths);
   const matches = values.filter((value) =>
@@ -379,8 +531,15 @@ function ignoredBy(output: JsonObject, ctx: FileContext): string {
   return `${text(row.source) || "config"}${row.pattern ? " " + text(row.pattern) : ""}`;
 }
 
+/**
+ * Explain a scoped-out file without treating it as a failed analyzer invocation.
+ *
+ * @param ctx - ignored file and analyzer used for the query
+ * @param reason - matched ignore rule or fallback explanation
+ * @returns completed coverage with an analysis-not-applicable notice
+ */
 function ignoredResult(ctx: FileContext, reason: string): FileResult {
-  const value = result(
+  const ignoredOutcome = result(
     20,
     "advisory",
     "findings-reported",
@@ -392,13 +551,21 @@ function ignoredResult(ctx: FileContext, reason: string): FileResult {
     1,
     true,
   );
-  value.binary = ctx.binary;
+  ignoredOutcome.binary = ctx.binary;
   (ctx.managed ? process.stderr : process.stdout).write(
     `gruff-code-quality: skipped ${ctx.binary} ${ctx.path} - ignored by ${reason}; out of scope\n`,
   );
-  return value;
+  return ignoredOutcome;
 }
 
+/**
+ * Require the negotiated result shape before using the analyzer's outcome.
+ *
+ * @param output - decoded analyzer response, or null for unreadable output
+ * @param version - protocol version selected during capability discovery
+ * @param status - child process exit status reported alongside the reply
+ * @returns true when this version and status admit the reply shape
+ */
 function validateContract(
   output: JsonObject | null,
   version: string,
@@ -416,6 +583,12 @@ function validateContract(
   return validV2Result(output);
 }
 
+/**
+ * Require v2 coverage and diagnostics before a completed result can be accepted.
+ *
+ * @param output - candidate v2 reply envelope
+ * @returns true when findings, diagnostics, configuration and analysis count have the expected types
+ */
 function validV2Result(output: JsonObject): boolean {
   const count = object(output.run).analysedFiles;
   return (
@@ -452,6 +625,16 @@ function failedAnalysis(
   );
 }
 
+/**
+ * Choose the process failure before reading diagnostic fields from the result.
+ *
+ * @param reply - captured analyzer process status and streams
+ * @param output - decoded payload when available
+ * @param ctx - file and analyzer context for feedback
+ * @param version - protocol revision that defines accepted process statuses
+ * @param args - arguments needed for a reproducible retry instruction
+ * @returns the process or protocol failure, or null to validate reply contents
+ */
 function contractFailure(
   reply: AnalyzerReply,
   output: JsonObject | null,
@@ -479,6 +662,14 @@ function contractFailure(
     return invalidContractReply(reply, ctx, args);
   return null;
 }
+/**
+ * Distinguish analyzer exit with a diagnostic from an unreadable success response.
+ *
+ * @param reply - captured result that failed protocol validation
+ * @param ctx - current file and analyzer context
+ * @param args - invocation arguments retained for retry guidance
+ * @returns the incomplete or unavailable result supported by the process evidence
+ */
 function invalidContractReply(
   reply: AnalyzerReply,
   ctx: FileContext,
@@ -499,6 +690,13 @@ function invalidContractReply(
   );
 }
 
+/**
+ * Prefer the fatal config diagnostic exposed by the negotiated version.
+ *
+ * @param output - decoded analyzer reply with its configuration evidence
+ * @param version - protocol revision selected for this exchange
+ * @returns config error text or an empty string when none applies
+ */
 function contractConfigError(output: JsonObject, version: string): string {
   if (version !== "gruff.hook.v2" || object(output.config).schemaOk === false)
     return configError(output);
@@ -508,6 +706,16 @@ function contractConfigError(output: JsonObject, version: string): string {
     ) ?? {},
   );
 }
+/**
+ * Reject a reply that cannot establish file coverage even if its envelope is readable.
+ *
+ * @param output - validated analyzer reply envelope
+ * @param reply - process status and diagnostic stream associated with the envelope
+ * @param ctx - file and analyzer whose coverage is being decided
+ * @param version - negotiated protocol revision
+ * @param args - arguments that can be shown for a retry
+ * @returns an incomplete or unavailable result, or null when findings can be reported
+ */
 function contractContentFailure(
   output: JsonObject,
   reply: AnalyzerReply,
@@ -529,8 +737,16 @@ function contractContentFailure(
     );
   return null;
 }
+/**
+ * Relay nonfatal v2 diagnostics after the file outcome has been selected.
+ *
+ * @param fileResult - decided file outcome to which diagnostics may be attributed
+ * @param output - decoded analyzer response with diagnostic rows
+ * @param ctx - file, analyzer and mode-specific diagnostic channel
+ * @returns nothing after relaying diagnostics and retaining eligible rows
+ */
 function addDiagnostics(
-  value: FileResult,
+  fileResult: FileResult,
   output: JsonObject,
   ctx: FileContext,
 ): void {
@@ -540,18 +756,26 @@ function addDiagnostics(
       `gruff-code-quality: ${ctx.binary} diagnostic [${row.severity}] ${text(row.type) || "diagnostic"}: ${text(row.message)}\n`,
     );
     if (row.severity !== "warning") continue;
-    value.findings.push({
+    fileResult.findings.push({
       code: "analyzer-diagnostic",
       message: `[warning] ${text(row.type) || "diagnostic"}: ${text(row.message)}`,
       target: ctx.path,
     });
-    value.priority = 20;
-    value.outcome = "advisory";
-    value.reason = "findings-reported";
+    fileResult.priority = 20;
+    fileResult.outcome = "advisory";
+    fileResult.reason = "findings-reported";
   }
-  value.omittedFindings += Math.max(0, value.findings.length - 20);
-  value.findings = value.findings.slice(0, 20);
+  fileResult.omittedFindings += Math.max(0, fileResult.findings.length - 20);
+  fileResult.findings = fileResult.findings.slice(0, 20);
 }
+/**
+ * Run the negotiated hook contract and preserve failures that prevent trusting its findings.
+ *
+ * @param ctx - resolved analyzer, requested file and its scope
+ * @param version - protocol revision advertised by the analyzer
+ * @param changedRangesFlag - optional native flag for the current edit's changed lines
+ * @returns the verified file outcome or a diagnostic that explains missing coverage
+ */
 async function contractResult(
   ctx: FileContext,
   version: string,
@@ -590,9 +814,9 @@ async function contractResult(
       "coverage-incomplete",
       60,
     );
-  const value = reportResult(output, ctx, Boolean(changedRangesFlag));
-  if (version === "gruff.hook.v2") addDiagnostics(value, output, ctx);
-  return value;
+  const fileResult = reportResult(output, ctx, Boolean(changedRangesFlag));
+  if (version === "gruff.hook.v2") addDiagnostics(fileResult, output, ctx);
+  return fileResult;
 }
 
 /** Remember which config root owns the notice so another edit can shorten the same setup failure. */
@@ -633,7 +857,9 @@ function discoveryFailure(
       path,
       target.root,
       "analyzer-wrapper-unsupported",
-      `${setting || binary} selects an unsupported wrapper. Use a standard npm shim or a directly launchable analyzer.`,
+      setting === "hooks.gruff-code-quality.binaries.ts"
+        ? `${setting} selects an unsupported wrapper. Set it to node_modules/.bin/gruff-ts or remove the override to use discovery.`
+        : `${setting || binary} selects an unsupported wrapper. Use a standard npm shim or a directly launchable analyzer.`,
     );
   const lang = binary.slice(6);
   const message = setting
@@ -642,6 +868,13 @@ function discoveryFailure(
   return setupFailure(path, target.root, "analyzer-binary-missing", message);
 }
 
+/**
+ * Resolve the owning install, analyzer config and executable before launching any scan.
+ *
+ * @param root - project root accepting the edited file
+ * @param path - eligible project-relative file selected for inspection
+ * @returns a ready analyzer target with command, or an actionable setup result
+ */
 function prepareFile(
   root: string,
   path: string,
@@ -651,6 +884,7 @@ function prepareFile(
       binary: string;
       target: { root: string; path: string; config: string };
       command: AnalyzerCommand;
+      setting: string | undefined;
     } {
   const binary = variant(path);
   const owner = ownerRoot(root, path);
@@ -679,7 +913,7 @@ function prepareFile(
   const found = discoverAnalyzer(root, owner, target.root, binary);
   if (!found.command)
     return discoveryFailure(root, path, binary, target, found);
-  return { binary, target, command: found.command };
+  return { binary, target, command: found.command, setting: found.setting };
 }
 
 /** Count a proven no-change as complete without recording a verified analyzer exchange. */
@@ -711,7 +945,44 @@ function unscannedResult(ranges: EditRanges, path: string): FileResult | null {
   return null;
 }
 
-/** A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures. */
+/** Validate the cached probe for each edit. Two languages can select the same command in one project. */
+function checkCapabilities(
+  ctx: FileContext,
+  caps: Capabilities,
+  setting: string | undefined,
+): FileResult | Extract<Capabilities, { version: string }> {
+  if ("error" in caps) {
+    if (caps.error === "analyzer-timeout")
+      return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
+    if (caps.error === "analyzer-capability-unsupported")
+      return setupFailure(ctx.path, ctx.target, caps.error, caps.message);
+    return failure(ctx, caps.error, caps.message);
+  }
+  if (!caps.analyzerName || caps.analyzerName === ctx.binary) return caps;
+  const version = caps.analyzerVersion ? " " + caps.analyzerVersion : "";
+  const selection = setting
+    ? `${setting} selects ${ctx.command.path}, which`
+    : ctx.command.path;
+  return setupFailure(
+    ctx.path,
+    ctx.target,
+    "analyzer-language-mismatch",
+    `${selection} reports ${caps.analyzerName}${version}. Select ${ctx.binary} for ${ctx.path}.`,
+  );
+}
+
+/**
+ * A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures.
+ *
+ * @param request - normalized provider event that may carry edit-specific scope
+ * @param root - project root used to resolve the edited path
+ * @param path - one eligible relative source path
+ * @param count - number of named files affecting attribution
+ * @param allowCached - whether staged ranges can be used before the first commit
+ * @param managed - whether provider feedback uses a managed reply
+ * @param cache - capability replies retained for other files in this request
+ * @returns coverage and findings for a verified scan, or an explanation when the file could not be checked
+ */
 export async function inspectFile(
   request: EditRequest,
   root: string,
@@ -743,14 +1014,9 @@ export async function inspectFile(
     ranges: ranges.text,
     managed,
   };
-  const caps = await capabilities(command, target.root, binary, cache);
-  if ("error" in caps) {
-    if (caps.error === "analyzer-timeout")
-      return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
-    if (caps.error === "analyzer-capability-unsupported")
-      return setupFailure(path, target.root, caps.error, caps.message);
-    return failure(ctx, caps.error, caps.message);
-  }
+  const probe = await capabilities(command, target.root, binary, cache);
+  const caps = checkCapabilities(ctx, probe, selected.setting);
+  if ("outcome" in caps) return caps;
   return contractResult(
     ctx,
     caps.version,
@@ -758,10 +1024,21 @@ export async function inspectFile(
   );
 }
 
-/** Direct callers receive legacy prose without turning missing analysis into a clean result. */
-export function renderDirectFailure(value: FileResult, path: string): void {
-  if (value.completed || !value.findings[0]) return;
-  const finding = value.findings[0];
+/**
+ * Direct callers receive legacy prose without turning missing analysis into a clean result.
+ *
+ * The delivery contract keeps an incomplete result distinct from a completed scan.
+ *
+ * @param fileResult - outcome from which the first actionable diagnostic is selected
+ * @param path - edited path to name for a direct caller
+ * @returns nothing after writing any applicable diagnostic
+ */
+export function renderDirectFailure(
+  fileResult: FileResult,
+  path: string,
+): void {
+  if (fileResult.completed || !fileResult.findings[0]) return;
+  const finding = fileResult.findings[0];
   if (finding.code === "analyzer-config-missing") return;
   if (finding.code === "analyzer-config-invalid") {
     const binary = variant(path);

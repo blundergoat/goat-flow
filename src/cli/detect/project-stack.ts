@@ -1,7 +1,7 @@
 /**
  * Works out what a project is built from, its languages, frameworks, and the test, lint, build, and format commands it already has.
  *
- * This runs the moment a user selects a project, and it is what pre-fills the Setup form instead of asking them to type it all in.
+ * Project facts and readiness checks use this full scan. The dashboard prefills its Setup form with a bounded scan in server/setup-detect.ts.
  *
  * Detection reads what is actually in the repository rather than trusting configuration, so:
  * - a dependency present only in devDependencies does not make its language look like something the project ships
@@ -13,7 +13,6 @@ import {
   PROJECT_STACK_JAVA_MANIFEST_PATHS,
   PROJECT_STACK_NODE_FRAMEWORKS,
   PROJECT_STACK_ROOT_PYTHON_FILES,
-  PROJECT_STACK_SETUP_FRAMEWORK_MARKERS,
   PROJECT_STACK_SUBDIRECTORY_PYTHON_GLOBS,
 } from "./project-stack-data.js";
 import {
@@ -34,58 +33,6 @@ interface DetectorResult {
   lintCommand?: string | null;
   formatCommand?: string | null;
 }
-
-/** Setup-view command slots derived from the canonical stack detector. */
-interface SetupCommandSlots {
-  test: string;
-  lint: string;
-  build: string;
-  format: string;
-}
-
-/** Setup-view stack summary consumed by the dashboard setup route. */
-interface SetupStackSummary {
-  languages: string[];
-  frameworks: string[];
-  commands: SetupCommandSlots;
-}
-
-/** Display labels for canonical stack language ids shown in the setup UI. */
-const SETUP_LANGUAGE_LABELS: Record<string, string> = {
-  javascript: "JavaScript",
-  typescript: "TypeScript",
-  php: "PHP",
-  python: "Python",
-  go: "Go",
-  rust: "Rust",
-  ruby: "Ruby",
-  java: "Java",
-  csharp: "C#",
-  bash: "Bash",
-  swift: "Swift",
-  kotlin: "Kotlin",
-  markdown: "Markdown",
-  blade: "Blade",
-  jinja: "Jinja",
-  twig: "Twig",
-  erb: "ERB",
-};
-
-/** Framework labels that map directly from canonical stack language ids. */
-const STACK_LANGUAGE_FRAMEWORK_LABELS: Record<string, string> = {
-  react: "React",
-  vue: "Vue",
-  angular: "Angular",
-  svelte: "Svelte",
-  express: "Express",
-  django: "Django",
-  fastapi: "FastAPI",
-  laravel: "Laravel",
-  symfony: "Symfony",
-  rails: "Rails",
-  spring: "Spring",
-  blazor: "Blazor",
-};
 
 /** Check if an npm script command is a placeholder (npm init default) */
 function isPlaceholderScript(cmd: string): boolean {
@@ -158,13 +105,6 @@ function addLanguageIfMissing(languages: string[], language: string): void {
   }
 }
 
-/** Add a setup display label once without disturbing existing order. */
-function addSetupLabelIfMissing(labels: string[], label: string): void {
-  if (labels.includes(label) === false) {
-    labels.push(label);
-  }
-}
-
 /** Detect whether any package in a candidate set is present in a dependency map. */
 function hasAnyDependency(
   deps: Record<string, string>,
@@ -209,7 +149,7 @@ function collectNodeLanguages(
 }
 
 /**
- * Turn the repository-root `package.json` into the languages and commands setup reports.
+ * Read languages and workflow commands from the root `package.json`.
  *
  * Use for the root manifest only; monorepo subdirectory manifests are detected separately.
  *
@@ -614,83 +554,4 @@ export function detectStack(fs: ReadonlyFS): StackInfo {
   );
   const sourceFileCount = countSourceFiles(fs);
   return { ...stack, sourceFileCount, signals };
-}
-
-/** Convert canonical stack command fields into setup-view command slots. */
-function buildSetupCommands(stack: {
-  testCommand: string | null;
-  lintCommand: string | null;
-  buildCommand: string | null;
-  formatCommand: string | null;
-}): SetupCommandSlots {
-  return {
-    test: stack.testCommand ?? "",
-    lint: stack.lintCommand ?? "",
-    build: stack.buildCommand ?? "",
-    format: stack.formatCommand ?? "",
-  };
-}
-
-/** Convert canonical stack language ids into setup-view display labels. */
-function buildSetupLanguages(stackLanguages: readonly string[]): string[] {
-  const labels: string[] = [];
-  for (const language of stackLanguages) {
-    const display = SETUP_LANGUAGE_LABELS[language];
-    if (display) addSetupLabelIfMissing(labels, display);
-  }
-  return labels;
-}
-
-/** Check whether any file in a candidate list contains one of the given markers. */
-function hasFrameworkMarker(
-  fs: ReadonlyFS,
-  files: readonly string[],
-  markers: readonly string[],
-): boolean {
-  return files.some((file) => {
-    const content = fs.readFile(file);
-    const haystack =
-      content ??
-      (() => {
-        const json = fs.readJson(file);
-        return json === null ? null : JSON.stringify(json);
-      })();
-    if (haystack === null) return false;
-    const normalized = haystack.toLowerCase();
-    return markers.some((marker) => normalized.includes(marker.toLowerCase()));
-  });
-}
-
-/** Build setup-view framework labels from canonical stack languages plus a few
- *  extra framework markers not represented as distinct stack language ids. */
-function buildSetupFrameworks(
-  fs: ReadonlyFS,
-  stackLanguages: readonly string[],
-): string[] {
-  const frameworks: string[] = [];
-  for (const language of stackLanguages) {
-    const display = STACK_LANGUAGE_FRAMEWORK_LABELS[language];
-    if (display) addSetupLabelIfMissing(frameworks, display);
-  }
-  for (const detector of PROJECT_STACK_SETUP_FRAMEWORK_MARKERS) {
-    if (hasFrameworkMarker(fs, detector.files, detector.markers)) {
-      addSetupLabelIfMissing(frameworks, detector.name);
-    }
-  }
-  return frameworks;
-}
-
-/**
- * Build the setup-view stack summary from the canonical detector output.
- *
- * @param fs Read-only project filesystem abstraction.
- * @returns Dashboard-friendly labels and command slots derived from `detectStack`.
- */
-export function detectSetupStack(fs: ReadonlyFS): SetupStackSummary {
-  const stack = detectStack(fs);
-  return {
-    languages: buildSetupLanguages(stack.languages),
-    frameworks: buildSetupFrameworks(fs, stack.languages),
-    commands: buildSetupCommands(stack),
-  };
 }

@@ -1,6 +1,6 @@
 ---
 category: agent-evidence-claims
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-11
 ---
 
 **Scope:** What counts as citable evidence - mechanism claims need a read source, absence and exact-count claims need untruncated searches, and gitignored paths are never durable anchors. Final verification claims are [agent-gate-claims.md](agent-gate-claims.md). Reading the request and retrieving memory is [agent-behavior.md](agent-behavior.md); using tools and the environment is [agent-tooling.md](agent-tooling.md); skill-trial evidence is [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -149,7 +149,7 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 **Decision changed:** Before asking the user to approve a change to generated hook registrations, read the generator and its freeze comments, then list only the providers and files the change can legally reach.
 **Trigger phase:** SCOPE
 **Caught at:** ACT
-**Incident count:** 2 | **Latest occurrence:** 2026-11-15
+**Incident count:** 3 | **Latest occurrence:** 2026-12-11
 
 **Prevention:** A decision record and an allowlist sent for approval describe what the code will do. Read the function that emits the bytes before writing either. For hook registrations, check which providers ADR-053 freezes, and confirm the reach with the generated contract diff, not with the template file names. Evidence anchors: `src/cli/server/agent-hook-command.ts` (search: `LEGACY_REGISTRATION_RECOGNITION_FRAGMENT`), `src/cli/server/agent-hook-command.ts` (search: `provider-project-first`), `.goat-flow/learning-loop/decisions/ADR-066-gruff-edit-scope-from-edited-file.md` (search: `narrowed to Claude's registration`).
 
@@ -158,6 +158,8 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 **Root cause:** The request was written from the measured incident and the file names that mention the bootstrap, without reading the generator that owns those bytes. The accepted decisions that constrain it were found only while editing.
 
 **Recurrence 2026-11-15:** Replacing inline hook source left Base64 Windows fields on the old bootstrap; Gruff exposed 12 stale previews. Refresh encoded fields from the managed desired-state contract, then check every encoded mirror. `src/cli/server/agent-hook-command.ts` (search: `windowsPowerShellHookCommand`), `workflow/hooks/agent-config/managed-hook-desired-state.json` (search: `commandWindows`).
+
+**Recurrence 2026-12-11:** A draft decision record on upgrade approval said install refuses changed official files until the owner approves them in the dashboard. It was written from the preview's wording without reading the install authority code. Review found that `--force` and `--force-managed` replace those files from the CLI, and only a policy change refuses force (`src/cli/installer/apply.ts`, search: `Force cannot approve this change`). Read the function that grants authority before describing what install permits.
 
 ---
 
@@ -171,3 +173,14 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 **Prevention:** Print each hit with enough surrounding text to show what matched, and check it against the defect the scan targets before it reaches a report. When a pattern matches by file name, anchor it to a path boundary, so a `docs/` file cannot pass for a bucket with the same name.
 
 **What happened:** A scan for learning-loop citations of their own bucket matched any path ending in the bucket's file name. Its only hit that predated the change under review was reported to the user as a dangling self-citation in `footguns/skill-authoring.md`, and the user approved a fix. Reading the line showed a citation of a different file, `docs/skill-authoring.md` (search: `Decide First`), whose heading still exists.
+
+## Lesson: A commit named for a file is not its state when the incident happened
+
+**Status:** active | **Created:** 2026-12-11 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Before comparing a project's files with a release, compare the tree at the last commit before the incident, not at a commit a transcript names for one of the files.
+**Trigger phase:** READ
+**Caught at:** VERIFY
+
+**Prevention:** Resolve the revision first, for example with `git rev-list -1 --before=<incident date> HEAD`, then list every file in question at that revision and diff the whole list against the release. A transcript line that says a file was last changed in one commit describes only the files it printed; other files in the same folder may have later commits. Report the result as counts of matching and differing files, and name the revision each side came from.
+
+**What happened:** An upgrade transcript from a consumer project printed one commit as the last change to two retired hook scripts. At that commit all seven retired scripts had the same git blobs as the `v1.16.0` release (`git ls-tree -r v1.16.0 -- workflow/hooks`), so the result was reported to the user and written into a plan as seven unmodified release copies. A recheck at the last commit before the upgrade found four matching and three edited by a later commit on the same day. The plan had already gained a requirement built on the wrong count and had to be reworded.

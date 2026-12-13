@@ -8,7 +8,12 @@ import { spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 
-/** Keep analyzers and scanners with the running hook when its launcher is responsible for stopping them. */
+/**
+ * Keep analyzers and scanners with the running hook when its launcher is responsible for stopping them.
+ *
+ * @param environment - hook environment indicating whether the parent controls helper lifetime
+ * @returns true when the helper may own a separately supervised process group
+ */
 export function detachHookHelper(environment: NodeJS.ProcessEnv): boolean {
   return (
     process.platform !== "win32" &&
@@ -20,6 +25,7 @@ export function detachHookHelper(environment: NodeJS.ProcessEnv): boolean {
  * Find the Windows process-tree tool in the host's system directory.
  *
  * @returns The tool path, or null if Windows paths are missing or relative and cleanup falls back to the hook process.
+ * @param environment - host environment containing the Windows directory setting
  */
 export function windowsTaskkillExecutablePath(
   environment: NodeJS.ProcessEnv,
@@ -68,6 +74,8 @@ function readHookProcessChildren(
 /**
  * Find the workers and separate process groups started by a hook that needs to stop.
  *
+ * Spawns a bounded process listing to find workers created by the hook.
+ *
  * @returns The hook and its known descendants. With no usable process list, only the hook ID is known.
  */
 function findHookProcessTree(hookProcessId: number) {
@@ -105,6 +113,14 @@ function findHookProcessTree(hookProcessId: number) {
 /**
  * Stop a hook and its workers after cancellation, timeout, or excess output.
  * A shared-group helper can terminate its subtree without signalling the running hook's group.
+ *
+ * Signals the child and its workers or spawns the host's process-tree tool.
+ *
+ * @param hookProcess - started child whose owned workers must also stop
+ * @param hostPlatform - platform that decides how descendants and groups are terminated
+ * @param environment - child environment used to resolve the platform tool
+ * @param ownsProcessGroup - whether the hook leads a process group this caller may signal
+ * @returns nothing after attempting process-tree termination
  */
 export function stopHookProcessTree(
   hookProcess: ChildProcess,

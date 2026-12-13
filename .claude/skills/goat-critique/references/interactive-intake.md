@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # goat-critique Planning Intake
 
@@ -28,7 +28,7 @@ When the request names an existing plan, check it before asking anything. This i
 - Recompute stated totals from their parts.
 - Compare dated facts and named dependencies with today's date and the plan folder.
 
-Report each stale fact with its evidence and leave correct facts alone. When the user requests no questions, list open choices and stop, unless the request already asks for updates and no blocking choice remains; then hand the corrections to goat-plan with the open choices listed. Otherwise, ask about stale facts with the same question shape. If the request did not ask for updates, also ask whether to apply them. The named plan's files are the only update target.
+Report each stale fact with its evidence and leave correct facts alone. When the user requests no questions, list open choices and stop, unless the request already asks for updates and no blocking choice remains; then hand the corrections to goat-plan with the open choices listed. Otherwise, ask about stale facts with the same question shape. If writes are forbidden, do not ask to apply corrections. Otherwise, if the request did not ask for updates, ask whether to apply them. The named plan's files are the only update target.
 
 ## Hand Off to goat-plan
 
@@ -40,11 +40,9 @@ When the answers settle the plan, load goat-plan and give it:
 - each still-open choice, marked open;
 - the write authority the request already carries, plus any update the user's reply explicitly approved.
 
-goat-plan selects the mode from that authority:
+goat-plan selects the mode in Step 0. A named destination alone grants no write authority.
 
-- **Writes forbidden:** Read-Only Analysis, even with a named destination.
-- **A new plan with a named destination and write authority:** File-Write mode at that destination.
-- **An existing plan:** Named-File Update of the checked files when the request asks for updates or the user's reply explicitly approves them; otherwise Read-Only Analysis, with the corrected text presented inline.
-- **Otherwise:** Read-Only Analysis, with the plan presented inline.
+- For an existing plan, hand off a read-only audit for reconciliation (Mode R). Use Named-File Update only for requested edits or corrections the user explicitly approves, limited to the named files.
+- For a new plan without write authority, request an inline plan (Mode 2). With write authority, use File-Write and honour any named destination.
 
 Answers to choice questions never widen authority; only an explicit approval in the user's reply adds an update. A plan-only request stops after the plan is delivered, and nothing is implemented.

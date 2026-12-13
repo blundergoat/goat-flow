@@ -1,12 +1,7 @@
 /**
  * Pin goat-qa's authority to run a target project's existing checks without writing tests or fixing code.
- * Live behaviour is proven by registered skill trials, not by these checks.
- *
- * Users rely on QA reports that carry real results, so these contracts cover:
- * - the skill, its output reference and shared authority
- * - dispatcher routing and public descriptions
- * - the skill-set decision record
- * - the scenario-file reference: its two file layouts and the rules for approval and reporting
+ * Check that the skill, dispatcher, public descriptions and decision record agree on that authority.
+ * Check the scenario templates and approval rules in each installed copy. Registered skill trials exercise live behavior.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -87,6 +82,31 @@ describe("goat-qa existing-test execution", () => {
           /checkout branch, commit and working-tree state before the first project check/u,
         ],
         skillPath,
+      );
+    });
+  });
+
+  it("runs a named check alone without inventing a diff or claiming coverage", () => {
+    assertForEachTarget(QA_ROOTS, (root) => {
+      const intake = readMarkdownSection(`${root}/SKILL.md`, "Step 0 - Intake");
+      assert.match(
+        intake,
+        /named checks only[^\n]+Existing Checks[^\n]+skip Phases 1-3/iu,
+        root,
+      );
+      const checks = readMarkdownSection(
+        `${root}/references/execution.md`,
+        "Existing Checks",
+      );
+      assert.match(
+        checks,
+        /named checks only[^\n]+requested checks[^\n]+required/iu,
+        root,
+      );
+      assert.match(
+        readProjectFile(`${root}/references/output-templates.md`),
+        /named checks only[^\n]+Existing-Test Results[^\n]+Verification Integrity[^\n]+no coverage/iu,
+        root,
       );
     });
   });
@@ -289,17 +309,26 @@ describe("goat-qa execution authority outside the skill", () => {
     });
   });
 
-  it("routes existing-test runs and fix verification to QA and failures to goat-debug", () => {
-    // QA's row owns running existing tests and verifying a claimed fix; goat-debug keeps bugs and failures.
+  it("keeps an approved debug implementation on D4 before ordinary fix replay", () => {
+    const continuation = /approved D3 plan[^\n]+`\/goat-debug` D4/u;
     assertForEachTarget(DISPATCHER_PATHS, (dispatcherPath) => {
       const routeMap = readMarkdownSection(dispatcherPath, "Route Map");
       assertMatchesAll(
         routeMap,
         [
+          continuation,
           /\| Testing gaps, coverage, verification planning, existing-test runs, verify a fix \| `\/goat-qa` \|/u,
           /\| Bug, failure, unexpected behaviour \| `\/goat-debug` \|/u,
         ],
         dispatcherPath,
+      );
+    });
+    assertForEachTarget(QA_ROOTS, (root) => {
+      const intake = readMarkdownSection(`${root}/SKILL.md`, "Step 0 - Intake");
+      assert.match(intake, continuation, root);
+      assert.ok(
+        intake.search(continuation) < intake.indexOf("Fix Replay mode"),
+        root,
       );
     });
   });
@@ -390,6 +419,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /Replay\*\* those steps on the current code, following Browser Checks when the original failure was browser-visible/u,
           /record what you observe against the recorded original failure/u,
           /`verified` only when the replay shows the expected result and those checks pass/u,
+          /requested revision[^\n]+`unverified`[^\n]+equivalence/u,
           /No recorded reproduction:\*\* report the claim `unverified` and ask for the steps/u,
           /Never write a reproduction and present it as the original/u,
         ],
@@ -503,6 +533,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /- Recorded reproduction: \[source and steps, or `none recorded`\]/u,
           /\| Step \| Expected \| Recorded original \| Observed now \| Evidence \|/u,
           /\[verified \| failed \| unverified\]/u,
+          /requested revision[^\n]+tested checkout/u,
           /## Refuted Candidates/u,
         ],
         templatesPath,
@@ -511,7 +542,6 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
   });
 
   it("documents an owned headless browser and plan-evidence screenshots in the playbooks", () => {
-    // Both the source playbooks and the installed copies are what agents read.
     assertForEachTarget(PLAYBOOK_ROOTS, (playbookRoot) => {
       const browserPath = `${playbookRoot}/browser-use.md`;
       assertMatchesAll(
@@ -521,10 +551,15 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /No running browser is not a blocker when a Chrome or Chromium binary exists and the task approves browser control/u,
           /Pair each newly launched instance with its own session or daemon name; this is not a way around a timeout on the same browser/u,
           /Record the instance.s PID when you launch it and stop it by that PID when done/u,
-          /run the stop as its own command, apart from the launch, and bracket one character/u,
           /read element text with `textContent`/u,
           /stub it so any handler error aborts the request/u,
         ],
+        browserPath,
+      );
+      // A command-line pattern can match an unrelated browser even when the agent recorded its own browser's PID.
+      assert.doesNotMatch(
+        readProjectFile(browserPath),
+        /\bpkill\s+-f\b/u,
         browserPath,
       );
       const capturePath = `${playbookRoot}/page-capture.md`;
@@ -594,10 +629,44 @@ describe("goat-qa scenario files", () => {
           /^## The agent can test$/mu,
           /^## Skipped: covered or low value$/mu,
           /## `SCENARIOS_TESTED\.md`/u,
+          /# Manual test results:[\s\S]*?^Approved: \[exact approval for this round\]$/mu,
           /\| ID \| Scenario \| Test type \| Existing coverage \| Why important \| Outcome \| Observed \|/u,
           /`✅ Pass`.*`❌ Fail`.*`🚫 Blocked`.*`➖ Not run`.*`🟡 Partial`/su,
           /Every table cell holds 15 words or fewer/u,
+          // Only re-tests get a number. The first report must remain available at the name the tester already shared.
+          /Never overwrite a results file: the first test run writes `SCENARIOS_TESTED\.md`, and each later run writes the next free name, `SCENARIOS_TESTED_r2\.md`, then `SCENARIOS_TESTED_r3\.md`/u,
+          // A tester approves rows only after reading how each one will run, so the setup note and steps sit between the two tables.
+          /^\| S1 \|[^\n]*\n\n### Setup\n\n(?:- [^:\n]+: \[[^\n]+\]\n)+\n### S1: \[short title\]\n\n1\. \[Action\]\. Expected: \[result\]\.\n[\s\S]*?\n## Skipped: covered or low value$/mu,
         ],
+        referencePath,
+      );
+    });
+  });
+
+  it("states what the setup note and steps hold, and keeps questions and a key out of the plan file", () => {
+    // Testers paste the plan directly into an issue. Setup belongs with the steps, while unresolved questions stay in chat.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const referencePath = `${qaRoot}/references/scenario-files.md`;
+      const content = readProjectFile(referencePath);
+      assertMatchesAll(
+        content,
+        [
+          /^- Build: \[build or revision to confirm\]$/mu,
+          /^- Browser: \[starting state\]$/mu,
+          /^- Account: \[account or role\]$/mu,
+          /^- Start: \[where to open\]$/mu,
+          /^- Data: \[what to use\]$/mu,
+          /^- Record: \[what to capture\]$/mu,
+          /Under `### Setup`, write one labelled bullet per item\. Use 15 words or fewer per bullet, including the label\. Leave out an item no row needs\./u,
+          /Each step gives the action, then the expected result/u,
+          /Two rows on one feature share one section, headed with both IDs/u,
+          /no key, and no questions or doubts, which go in the chat reply/u,
+        ],
+        referencePath,
+      );
+      assert.doesNotMatch(
+        content,
+        /The plan file takes no notes under a table/u,
         referencePath,
       );
     });

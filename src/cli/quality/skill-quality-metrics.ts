@@ -9,6 +9,7 @@
  * The heuristics are deliberately conservative (calibrated against the in-tree `.claude/skills` corpus) to keep false positives low; they are
  * advisory tips, not hard deductions, where noted.
  */
+import { maskNonRenderedMarkdown } from "../rendered-markdown.js";
 import { compilePatternList, type QualityConfig } from "./quality-config.js";
 import {
   countHeadings,
@@ -420,6 +421,28 @@ const gateQuality: MetricScorer = (input) => {
   );
 };
 
+/** Credit an explicit proof request or a gate with checklist items. Ignore examples in code fences. */
+function hasEvidenceRequirement(content: string): boolean {
+  const listItem = /^\s*(?:[-*+]|\d+[.)])\s+(?=\S)/u;
+  const proofRequest =
+    /(?:^|[.!?-]\s+)(?:cite|attach|record|show|provide)\b[^.!?]*\b(?:source anchor|code references|observed (?:check|outcome)|check result|command output|test results?)\b/iu;
+  let inGate = false;
+  for (const line of maskNonRenderedMarkdown(content).split("\n")) {
+    if (/^ {0,3}#{1,6}\s/u.test(line)) {
+      inGate =
+        /^ {0,3}#{1,6}\s+(?:Verification(?: Gate)?|Proof Gate|(?:\w+ )?Quality Gate)\s*$/iu.test(
+          line,
+        );
+      continue;
+    }
+    if (inGate && listItem.test(line)) return true;
+    if (/\b(?:Proof Gate|evidence(?: is)? required)\b/iu.test(line))
+      return true;
+    if (proofRequest.test(line.replace(listItem, ""))) return true;
+  }
+  return false;
+}
+
 /**
  * Scores whether claims in the artifact can be checked: tagged evidence, a gate, and stable anchors.
  * Semantic anchors count rather than line numbers, because a line reference goes stale on the next edit and cannot be re-verified later.
@@ -435,9 +458,7 @@ const evidenceTestability: MetricScorer = (input) => {
   const hasEvidenceTag =
     /\b(?:OBSERVED|INFERRED)\b/i.test(content) ||
     /\bevidence[_-]quality\b/i.test(content);
-  const hasEvidenceGate =
-    /\bProof Gate\b/i.test(content) ||
-    /\bevidence\b.*\brequired\b/i.test(content);
+  const hasEvidenceGate = hasEvidenceRequirement(content);
   const hasSemanticAnchors =
     /\(search:\s*"[^"]+"\)/i.test(content) || /search:.*`[^`]+`/i.test(content);
 

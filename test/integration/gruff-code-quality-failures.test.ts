@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -18,6 +20,7 @@ import {
   decodeHookResultOutput,
 } from "../../workflow/hooks/hook-provider-adapters.mjs";
 import {
+  CLEAN_GRUFF_CONTRACT_ENVELOPE,
   cleanupHookTestDirs,
   makeEditedGruffContractProject,
   makeRoot,
@@ -338,6 +341,133 @@ function discoverOnWindows(root: string): {
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
+
+for (const contractVersion of ["gruff.hook.v1", "gruff.hook.v2"]) {
+  // Both languages share one command and config root. The TypeScript edit sorts first and populates the probe cache.
+  it(`rejects a cached TypeScript analyzer before scanning Python with ${contractVersion}`, () => {
+    const root = makeRoot();
+    const selected = "tools/shared.mjs";
+    mkdirSync(join(root, "tools"));
+    mkdirSync(join(root, ".goat-flow"));
+    writeFileSync(
+      join(root, ".goat-flow/config.yaml"),
+      JSON.stringify({
+        hooks: {
+          "gruff-code-quality": { binaries: { ts: selected, py: selected } },
+        },
+      }),
+    );
+    writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
+    writeFileSync(join(root, ".gruff-py.yaml"), "rules: {}\n");
+    writeFileSync(join(root, "a.ts"), "const value = 1;\n");
+    writeFileSync(join(root, "z.py"), "value = 1\n");
+    const analyzer = { name: "gruff-ts", version: "0.5.0" };
+    const clean =
+      contractVersion === "gruff.hook.v1"
+        ? CLEAN_GRUFF_CONTRACT_ENVELOPE
+        : v2GruffEnvelope();
+    writeFileSync(
+      join(root, selected),
+      `
+import { appendFileSync } from "node:fs";
+const probe = process.argv.includes("--capabilities");
+const file = process.argv.at(-1);
+appendFileSync("calls.log", (probe ? "probe" : file) + "\\n");
+const reply = ${clean};
+if (reply.run) {
+  reply.run.paths = [file];
+  reply.run.analysedFiles = file.endsWith(".py") ? 0 : 1;
+}
+console.log(JSON.stringify(probe ? ${JSON.stringify({ contractVersion, analyzer, flags: {} })} : reply));
+`,
+    );
+    chmodSync(join(root, selected), 0o755);
+
+    const result = evaluate(
+      root,
+      {
+        tool_name: "multi_replace_file_content",
+        tool_input: { edits: [{ file_path: "a.ts" }, { file_path: "z.py" }] },
+      },
+      { GRUFF_TS_BIN: "", GRUFF_PY_BIN: "" },
+    );
+    assert.equal(result.outcome, "unavailable", JSON.stringify(result));
+    assert.equal(result.reasonCode, "hook-unavailable", JSON.stringify(result));
+    assert.deepEqual(result.coverage, {
+      status: "partial",
+      attemptedUnits: 2,
+      completedUnits: 1,
+      skippedUnits: 1,
+    });
+    assert.equal(result.findings.length, 1);
+    const [finding] = result.findings;
+    assert.equal(finding.target, "z.py");
+    assert.equal(finding.code, "analyzer-language-mismatch");
+    for (const detail of [
+      "gruff-ts",
+      "gruff-py",
+      analyzer.version,
+      join(root, selected),
+      "hooks.gruff-code-quality.binaries.py",
+    ])
+      assert.ok(finding.message.includes(detail), finding.message);
+    assert.equal(
+      readFileSync(join(root, "calls.log"), "utf8"),
+      "probe\na.ts\n",
+    );
+  });
+}
+
+// Fixture purpose: writes both launchers and an npm shim. The hook must honour the owner's explicit path before considering a fallback.
+it("honours an explicit legacy shell path and resolves the public npm shim after migration", () => {
+  const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+  const packagePath = "node_modules/@blundergoat/gruff-ts";
+  const legacy = packagePath + "/bin/gruff-ts";
+  const publicBin = "node_modules/.bin/gruff-ts";
+  mkdirSync(join(root, packagePath, "bin"), { recursive: true });
+  writeFileSync(
+    join(root, packagePath, "package.json"),
+    JSON.stringify({
+      name: "@blundergoat/gruff-ts",
+      bin: { "gruff-ts": "bin/gruff-ts.mjs" },
+    }),
+  );
+  copyFileSync(join(root, publicBin), join(root, legacy + ".mjs"));
+  writeFileSync(
+    join(root, legacy),
+    "#!/bin/sh\necho explicit-shell >&2\nexit 9\n",
+  );
+  chmodSync(join(root, legacy), 0o755);
+  const shim = join(root, publicBin + ".cmd");
+  writeFileSync(
+    shim,
+    '@node.exe "%dp0%\\..\\@blundergoat\\gruff-ts\\bin\\gruff-ts.mjs" %*\r\n',
+  );
+  chmodSync(shim, 0o755);
+
+  configureBinary(root, legacy);
+  assert.equal(discoverOnWindows(root).reason, "unsupported-wrapper");
+  const result = evaluate(root, sampleGruffEditPayload(), { GRUFF_TS_BIN: "" });
+  assert.equal(result.outcome, "unavailable");
+  const [finding] = result.findings;
+  if (process.platform === "win32") {
+    assert.equal(finding.code, "analyzer-wrapper-unsupported");
+    assert.ok(finding.message.includes("hooks.gruff-code-quality.binaries.ts"));
+    assert.ok(finding.message.includes(publicBin));
+  } else {
+    assert.match(finding.message, /explicit-shell/u);
+  }
+
+  // npm also writes an extensionless shell shim beside the Windows command.
+  writeFileSync(join(root, publicBin), "#!/bin/sh\nexit 9\n");
+  configureBinary(root, publicBin);
+  assert.equal(discoverOnWindows(root).command?.path, shim);
+  if (process.platform === "win32")
+    assert.equal(
+      evaluate(root, sampleGruffEditPayload(), { GRUFF_TS_BIN: "" }).outcome,
+      "pass",
+    );
+});
 
 it("resolves a configured Windows executable suffix within its owning install", () => {
   const root = makeRoot();

@@ -34,6 +34,13 @@ export interface CapturedHookProcessResult {
  * Wait for a started hook so the agent can receive a decision or see why the check did not finish.
  * Use the default output budget for agent replies or pass a larger budget for an analyzer report.
  *
+ * Caller options can link parent cancellation to child shutdown and identify a process group the supervisor can terminate.
+ *
+ * @param hookProcess - already-started native hook or helper to supervise
+ * @param hookEnvironment - child environment carrying the managed output and ownership settings
+ * @param launchTimeout - maximum runtime in milliseconds
+ * @param hostPlatform - platform used to stop the process tree
+ * @param shouldCaptureResult - whether to keep child output for the caller
  * @returns Captured output and failure details. A null status means there is no completed exit code to trust.
  */
 export function captureHookProcessUntilDeadline(

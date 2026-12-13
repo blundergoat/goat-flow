@@ -42,6 +42,19 @@ import {
 } from "./gruff-code-quality-smoke.helpers.js";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
+
+// The shared v2 fixtures describe TypeScript. Keep the Python probe and scan tied to the same analyzer and edited file.
+const V2_PROBE = JSON.parse(V2_GRUFF_CAPABILITIES);
+const PYTHON_ANALYZER = { ...V2_PROBE.analyzer, name: "gruff-py" };
+const PYTHON_CAPABILITIES = JSON.stringify({
+  ...V2_PROBE,
+  analyzer: PYTHON_ANALYZER,
+});
+const PYTHON_RUN = {
+  ...JSON.parse(v2GruffEnvelope()).run,
+  paths: ["src/sample.py"],
+};
+
 const GRUFF_HOOK_COPY_ENTRIES = [
   {
     label: "workflow",
@@ -402,6 +415,8 @@ describe("gruff-code-quality hook", () => {
     writeContractGruffBinary(
       root,
       v2GruffEnvelope({
+        analyzer: PYTHON_ANALYZER,
+        run: PYTHON_RUN,
         findings: [
           {
             ruleId: "security.shell-injection",
@@ -414,7 +429,10 @@ describe("gruff-code-quality hook", () => {
         ],
         suppressed: { count: 2 },
       }),
-      { capabilities: V2_GRUFF_CAPABILITIES, binaryName: "gruff-py" },
+      {
+        capabilities: PYTHON_CAPABILITIES,
+        binaryName: "gruff-py",
+      },
     );
     writeFileSync(join(root, ".gruff-py.yaml"), "rules: {}\n");
     mkdirSync(join(root, "src"), { recursive: true });
@@ -903,13 +921,15 @@ describe("gruff-code-quality hook", () => {
     writeContractGruffBinary(
       root,
       v2GruffEnvelope({
+        analyzer: PYTHON_ANALYZER,
+        run: { ...PYTHON_RUN, analysedFiles: 0 },
         config: {
           schemaOk: false,
           error: "Unknown threshold size.file-length",
         },
       }),
       {
-        capabilities: V2_GRUFF_CAPABILITIES,
+        capabilities: PYTHON_CAPABILITIES,
         exitStatus: 2,
         binaryName: "gruff-py",
       },

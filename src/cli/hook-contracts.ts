@@ -74,8 +74,10 @@ export interface HookProviderHostEvidence {
   limitations: readonly string[];
   /** Absent when no current-runtime capture is available; never infer delivery from the row. */
   capture?: HookProviderHostCapture;
-  /** Earlier delivery on runtime bytes that no longer apply to this row. */
+  /** Most recent earlier delivery, used when no current capture is available. */
   historicalCapture?: HookProviderHostCapture;
+  /** Original observation when a later capture is itself historical. Retained for provenance only. */
+  originalCapture?: HookProviderHostCapture;
 }
 
 /** Versioned evidence record for one provider, mode, event, and canonical tool combination. */

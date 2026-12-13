@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.20.0"
+goat-flow-reference-version: "1.21.0"
 ---
 # Project Security Policy Template
 
@@ -92,7 +92,7 @@ Require an authoritative clause or control source, framework name and version, j
 
 The applicable-control inventory follows the skill's Exhaustive inventory gate (Step 0); emit one row per applicable control.
 
-Map every supplied control—including those `not-applicable`—to evidence and one disposition: `compliant`, `partially-compliant`, `non-compliant`, `not-assessed`, or `not-applicable`, with rationale. Separate interpretation from evidence, cite the clause, and MUST NOT claim certification or legal compliance.
+Map every supplied control - including those `not-applicable` - to evidence and one disposition: `compliant`, `partially-compliant`, `non-compliant`, `not-assessed`, or `not-applicable`, with rationale. Separate interpretation from evidence, cite the clause, and MUST NOT claim certification or legal compliance.
 
 Every disposition except `not-assessed` requires current `OBSERVED` evidence at applicable control authority, bound to exact assessed authority/snapshot and affected scope/deployment; `partially-compliant` needs observed satisfied portions and observed gap; `non-compliant` needs observed gap. Mismatched/unresolved/inferred satisfaction/gap/applicability/snapshot/scope is `not-assessed`, `coverage-degraded`; MUST NOT recommend clearance.
 

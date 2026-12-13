@@ -1,15 +1,225 @@
 /**
- * Test helpers that check the feedback deadline of the hook launcher shipped in the npm package.
- *
- * Use them from the packed-install tests after the package archive has been extracted:
- * - `installPackedCanaryBytes` copies the packed launcher and its Gruff dependencies into a disposable consumer project.
- * - `runPackedDeadlineCanary` runs a deliberately stalled analyzer and captures the timeout message a Codex user would see.
+ * Install a packed candidate and verify its public API in an isolated consumer.
+ * The deadline canary separately copies the archived hook and runs a stalled analyzer.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import fs, {
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import ts from "typescript";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+
+/**
+ * Spawn npm using its native JavaScript entry on Windows, where command shims require a shell.
+ * Side effects: writes a tarball or installs it in a disposable consumer.
+ *
+ * @param cwd - checkout for pack or empty consumer for install
+ * @param args - npm arguments including the operation and destination
+ * @returns npm stdout after a successful command
+ */
+export function runPackageNpm(cwd: string, args: string[]): string {
+  const windows = process.platform === "win32";
+  const npmCli = join(
+    dirname(process.execPath),
+    "node_modules",
+    "npm",
+    "bin",
+    "npm-cli.js",
+  );
+  const result = spawnSync(
+    windows ? process.execPath : "npm",
+    windows ? [npmCli, ...args] : args,
+    {
+      cwd,
+      encoding: "utf8",
+      timeout: 120_000,
+    },
+  );
+  assert.equal(
+    result.status,
+    0,
+    result.error?.message || result.stderr || result.stdout,
+  );
+  return result.stdout;
+}
+
+/** Resolve links before checking that a package, entry point or dependency stays inside its expected directory. */
+function assertConsumerPath(root: string, path: string): void {
+  const rel = relative(realpathSync(root), realpathSync(path));
+  assert.ok(
+    !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep),
+    path,
+  );
+}
+
+/**
+ * Install the tarball into an empty project and check the inventory npm actually delivered.
+ * Invariant: the bin, entry point and runtime dependencies must resolve inside this consumer.
+ * Side effects: writes a package manifest and runs npm install in the disposable directory.
+ *
+ * @param consumer - temporary directory outside the checkout
+ * @param candidate - tarball and file inventory returned by npm pack
+ * @returns real package root and launch path for the restricted CLI probe
+ */
+export function installPackedCandidate(
+  consumer: string,
+  { archive, files }: { archive: string; files: string[] },
+) {
+  writeFileSync(
+    join(consumer, "package.json"),
+    JSON.stringify({ private: true }),
+  );
+  runPackageNpm(consumer, [
+    "install",
+    "--ignore-scripts",
+    "--omit=optional",
+    "--dry-run=false",
+    "--no-audit",
+    "--no-fund",
+    archive,
+  ]);
+  const modules = join(consumer, "node_modules");
+  const packedPackageRoot = join(modules, "@blundergoat", "goat-flow");
+  assertConsumerPath(consumer, packedPackageRoot);
+  const manifestPath = join(packedPackageRoot, "package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const entry = join(packedPackageRoot, manifest.bin["goat-flow"]);
+  assertConsumerPath(packedPackageRoot, entry);
+  const bin = join(
+    modules,
+    ".bin",
+    process.platform === "win32" ? "goat-flow.cmd" : "goat-flow",
+  );
+  assertConsumerPath(consumer, bin);
+  // Windows launches the declared target directly under the process guard, without a command shell.
+  if (process.platform !== "win32")
+    assert.equal(realpathSync(bin), realpathSync(entry));
+  else
+    assert.ok(
+      readFileSync(bin, "utf8")
+        .replaceAll("\\", "/")
+        .includes(manifest.bin["goat-flow"]),
+    );
+  const installed = fs
+    .readdirSync(packedPackageRoot, { recursive: true, withFileTypes: true })
+    .filter((file) => file.isFile())
+    .map((file) =>
+      relative(packedPackageRoot, join(file.parentPath, file.name))
+        .split(sep)
+        .join("/"),
+    )
+    .filter((path) => !path.startsWith("node_modules/"));
+  assert.deepEqual(installed.sort(), files.sort());
+  const resolveFromPackage = createRequire(manifestPath).resolve;
+  assertConsumerPath(
+    packedPackageRoot,
+    createRequire(join(consumer, "package.json")).resolve(
+      "@blundergoat/goat-flow",
+    ),
+  );
+  for (const dependency of Object.keys(manifest.dependencies)) {
+    assertConsumerPath(consumer, resolveFromPackage(dependency));
+  }
+  return {
+    packedPackageRoot,
+    packedCliLaunchPath: process.platform === "win32" ? entry : bin,
+  };
+}
+
+/**
+ * Compile both consumer module formats with the repository compiler, then run their emitted JS.
+ * Invariant: only TypeScript's standard library may resolve outside the installed package.
+ * Side effects: writes fixtures and compiled output, then spawns Node twice.
+ *
+ * @param consumer - directory containing only the installed package and its dependencies
+ * @param packageRoot - package whose declarations must supply the public types
+ * @param environment - restricted environment used for the installed CLI
+ */
+export function verifyInstalledLibrary(
+  consumer: string,
+  packageRoot: string,
+  environment: NodeJS.ProcessEnv,
+): void {
+  const name = "@blundergoat/goat-flow";
+  const types = `
+    import type {
+      AgentId, AgentProfile, ProjectFacts, AgentFacts, SharedFacts, StackInfo, ReadonlyFS, CLIOptions
+    } from "${name}";
+    type PublicTypes = [AgentId, AgentProfile, ProjectFacts, AgentFacts, SharedFacts, StackInfo, ReadonlyFS, CLIOptions];
+    type Signature = (root: string, options?: { boundedReads?: boolean }) => ReadonlyFS;
+  `;
+  const check = `
+    const read: Signature = createFS;
+    const result: ReadonlyFS = createFS(".", { boundedReads: true });
+    if (result.readFile("input.txt") !== "installed consumer") throw new Error("createFS read failed");
+  `;
+  const esm = join(consumer, "consumer.mts");
+  const commonjs = join(consumer, "consumer.cts");
+  writeFileSync(join(consumer, "input.txt"), "installed consumer");
+  writeFileSync(esm, `${types} import { createFS } from "${name}"; ${check}`);
+  writeFileSync(
+    commonjs,
+    `${types}
+    async function run() {
+      const { createFS } = await import("${name}");
+      ${check}
+    }
+    void run();
+  `,
+  );
+  // A program built directly from the fixture files cannot inherit checkout tsconfig paths or ambient types.
+  const program = ts.createProgram([esm, commonjs], {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    target: ts.ScriptTarget.ES2022,
+    strict: true,
+    skipLibCheck: false,
+    types: [],
+    lib: ["lib.es2022.d.ts"],
+    noEmitOnError: true,
+  });
+  const result = program.emit();
+  assert.equal(
+    result.emitSkipped,
+    false,
+    ts.formatDiagnostics(result.diagnostics, {
+      getCanonicalFileName: (name) => name,
+      getCurrentDirectory: () => consumer,
+      getNewLine: () => "\n",
+    }),
+  );
+  const declarations = program
+    .getSourceFiles()
+    .filter(
+      (file) =>
+        file.isDeclarationFile && !program.isSourceFileDefaultLibrary(file),
+    )
+    .map((file) => {
+      assertConsumerPath(packageRoot, file.fileName);
+      return relative(packageRoot, file.fileName).split(sep).join("/");
+    });
+  assert.deepEqual(declarations.sort(), [
+    "dist/cli/facts/fs.d.ts",
+    "dist/cli/index.d.ts",
+    "dist/cli/types.d.ts",
+  ]);
+  for (const file of ["consumer.mjs", "consumer.cjs"]) {
+    const run = spawnSync(process.execPath, [file], {
+      cwd: consumer,
+      env: environment,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(run.status, 0, run.stderr || run.stdout);
+  }
+}
 
 /** Deadline the packed Codex Gruff launcher enforces; tests check it stays below Codex's own timeout so the user still sees feedback. */
 export const CODEX_GRUFF_LAUNCHER_DEADLINE_MS = 75_000;

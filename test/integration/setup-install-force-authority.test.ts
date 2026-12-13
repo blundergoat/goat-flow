@@ -18,8 +18,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import {
+  dispatchCommand,
+  promptMenuCommand,
+} from "../../src/cli/cli-handlers.js";
+import { parseCLIArgs } from "../../src/cli/cli-parser.js";
 
 import {
+  PROJECT_ROOT,
   makeTempProject,
   recordStaleBaselineHashes,
   runCliInstaller,
@@ -128,6 +134,61 @@ function authorityFor(rows: PreviewRow[], path: string): string {
 }
 
 describe("install force authority", () => {
+  for (const answer of ["", "No", "Yes"]) {
+    it(`menu install limits ${answer || "Return"} to the stated managed conflicts`, async (t) => {
+      const target = conflictedTarget();
+      const config = join(target.projectPath, NON_REPLACEABLE_USER_PATH);
+      const originalConfig = readFileSync(config);
+      const answers = ["2", target.projectPath, "codex", answer];
+      const questions: string[] = [];
+      t.mock.method(console, "log", () => {});
+      const options = await promptMenuCommand(parseCLIArgs(["menu"]), {
+        /** Record the menu prompt and return the next scripted answer. */
+        async question(prompt) {
+          questions.push(prompt);
+          const next = answers.shift();
+          assert.ok(next !== undefined, `Unexpected prompt: ${prompt}`);
+          return next;
+        },
+      });
+      assert.equal(
+        questions.at(-1),
+        "Replace all conflicting managed files and discard their local edits? [y/N] ",
+      );
+      assert.equal(options.command, "install");
+      assert.equal(options.projectPath, target.projectPath);
+      assert.equal(options.agent, "codex");
+
+      if (answer === "Yes") {
+        await dispatchCommand(options);
+      } else {
+        await assert.rejects(dispatchCommand(options), /--force-path/u);
+      }
+      for (const [path, template] of [
+        [FIRST_CONFLICT_PATH, "quality-readme.md"],
+        [SECOND_CONFLICT_PATH, "review-readme.md"],
+      ] as const) {
+        const expected =
+          answer === "Yes"
+            ? readFileSync(
+                join(PROJECT_ROOT, "workflow/setup/reference", template),
+                "utf8",
+              )
+            : target.localBytes;
+        assert.equal(
+          readFileSync(join(target.projectPath, path), "utf8"),
+          expected,
+          path,
+        );
+      }
+      assert.equal(
+        readFileSync(join(target.projectPath, USER_OWNED_PATH), "utf8"),
+        target.userOwnedBytes,
+      );
+      assert.deepEqual(readFileSync(config), originalConfig);
+    });
+  }
+
   it("withholds every conflict when no authority is supplied", () => {
     const target = conflictedTarget();
 

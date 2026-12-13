@@ -1,8 +1,14 @@
 /** Attribute only changed source lines, keeping a failed Git query distinct from no repository. */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { git, object, type EditRequest } from "./scope.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
+import {
+  git,
+  hasRepositoryMarker,
+  object,
+  type EditRequest,
+} from "./scope.mjs";
 
+/** New-side lines attributed to a single edit, or the reason no line range could be established. */
 export interface EditRanges {
   text: string;
   status: "ready" | "whole-file" | "none" | "clean" | "missing" | "failed";
@@ -29,6 +35,12 @@ export function wholeFile(path: string): string {
   }
 }
 
+/**
+ * Convert Git hunk headers into intervals on the new side of the patch.
+ *
+ * @param diff - unified diff retaining source line offsets
+ * @returns comma-separated added or changed line intervals, excluding zero-line hunks
+ */
 function hunkRanges(diff: string): string {
   return [
     ...diff.matchAll(/^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@/gmu),
@@ -46,6 +58,12 @@ function hasDeletedLines(diff: string): boolean {
   return /^@@ -[0-9]+(?:,[1-9][0-9]*)? \+[0-9]+,0 @@/mu.test(diff);
 }
 
+/**
+ * Read compatible range fields from the provider's tool arguments.
+ *
+ * @param request - normalized edit event containing provider-specific arguments
+ * @returns serialized ranges supplied by the tool, or an empty string
+ */
 function payloadRanges(request: EditRequest): string {
   const call = object(request.payload.toolCall);
   return [
@@ -75,6 +93,14 @@ function payloadRanges(request: EditRequest): string {
     .join(",");
 }
 
+/**
+ * Attribute one file's patch section without borrowing hunks from another section.
+ *
+ * @param request - edit event retaining patch-bearing arguments
+ * @param path - project-relative path expected in the patch section
+ * @param absolute - scan target used to count lines for a newly added file
+ * @returns new-side ranges, a recognized deletion, or null when later evidence must supply scope
+ */
 function patchRanges(
   request: EditRequest,
   path: string,
@@ -113,13 +139,24 @@ function deletionOnlyPatch(section: string): boolean {
   );
 }
 
+/** Inclusive new-side line interval used for serialized edit attribution. */
 interface LineRange {
   start: number;
   end: number;
 }
 
-function validCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+/**
+ * Reject fractional or unsafe line counts before using them to calculate patch intervals.
+ *
+ * @param candidateCount - untrusted count or offset from a structured hunk
+ * @returns true when the candidate is a nonnegative safe integer
+ */
+function validCount(candidateCount: unknown): candidateCount is number {
+  return (
+    typeof candidateCount === "number" &&
+    Number.isSafeInteger(candidateCount) &&
+    candidateCount >= 0
+  );
 }
 
 /** Unchanged context advances both sides of a hunk. Only additions extend an edited range. */
@@ -151,6 +188,13 @@ function addedLines(lines: unknown[], start: number, ranges: LineRange[]) {
   return { addedSide: line - start, originalSide: oldCount };
 }
 
+/**
+ * Validate a structured patch hunk before assigning any of its ranges to the edit.
+ *
+ * @param entry - untrusted structured hunk reported by the provider
+ * @param ranges - receiver for valid new-side changed lines
+ * @returns true when the hunk shape and recorded counts agree
+ */
 function appendHunk(entry: unknown, ranges: LineRange[]): boolean {
   const { newStart, newLines, oldLines, lines } = object(entry);
   if (
@@ -189,13 +233,20 @@ function replacementRange(absolute: string, inserted: string): string | null {
   } catch {
     return null;
   }
-  const at = source.indexOf(inserted);
-  if (at < 0 || at !== source.lastIndexOf(inserted)) return null;
-  const start = source.slice(0, at).split("\n").length;
+  const insertionOffset = source.indexOf(inserted);
+  if (insertionOffset < 0 || insertionOffset !== source.lastIndexOf(inserted))
+    return null;
+  const start = source.slice(0, insertionOffset).split("\n").length;
   const length = inserted.replace(/\n$/u, "").split("\n").length;
   return `${start}-${start + length - 1}`;
 }
 
+/**
+ * Require a Claude file event before assigning its tool response special attribution authority.
+ *
+ * @param request - event containing tool name and any provider hint
+ * @returns true for a recognized Claude Edit or Write completion
+ */
 function isClaudeFileEdit(request: EditRequest): boolean {
   const provider = process.env.GOAT_FLOW_HOOK_PROVIDER;
   const claude = provider
@@ -208,6 +259,14 @@ function isClaudeFileEdit(request: EditRequest): boolean {
   );
 }
 
+/**
+ * Bind Claude's supplied patch evidence to the exact file named by the tool.
+ *
+ * @param request - normalized provider event and original arguments
+ * @param root - project root that resolves the provider path
+ * @param absolute - selected physical file whose ranges are requested
+ * @returns the current edit's exact ranges, or null when the event cannot prove them
+ */
 function claudeRanges(
   request: EditRequest,
   root: string,
@@ -241,6 +300,15 @@ function claudeLineResult(text: string, removedLines = false): EditRanges {
   return { text, status: text ? "ready" : "none", fromClaudeEvent: true };
 }
 
+/**
+ * Prefer structured patch evidence, with whole-file attribution for a newly created file.
+ *
+ * @param tool - Claude file tool that produced the response
+ * @param input - original edit parameters for the fallback replacement lookup
+ * @param response - raw provider response including patch hunks when present
+ * @param absolute - edited file used for whole-file or fallback matching
+ * @returns new-side scope or null if the current edit cannot be proven
+ */
 function claudeEditLines(
   tool: string,
   input: Record<string, unknown>,
@@ -267,29 +335,26 @@ function claudeEditLines(
   return replacement === null ? null : claudeLineResult(replacement);
 }
 
+/**
+ * Allow whole-file checking only after ruling out a failed lookup inside a repository.
+ *
+ * @param directory - nearest existing directory queried for a Git root
+ * @param absolute - file to count when the checkout has no Git metadata
+ * @returns whole-file or empty scope, or a failed status when a repository marker exists
+ */
 function noRepository(directory: string, absolute: string): EditRanges {
-  for (
-    let current = directory;
-    current.length > 0;
-    current = dirname(current)
-  ) {
-    if (
-      existsSync(join(current, ".git/HEAD")) ||
-      (() => {
-        try {
-          return statSync(join(current, ".git")).isFile();
-        } catch {
-          return false;
-        }
-      })()
-    )
-      return { text: "", status: "failed" };
-    if (dirname(current) === current) break;
-  }
+  if (hasRepositoryMarker(directory)) return { text: "", status: "failed" };
   const text = wholeFile(absolute);
   return { text, status: text ? "whole-file" : "none" };
 }
 
+/**
+ * Include both sides of a rename so Git can preserve a rename-only edit.
+ *
+ * @param root - Git checkout supplying the HEAD comparison
+ * @param path - new spelling of the Git-relative target
+ * @returns the captured diff query or null when the rename lookup failed
+ */
 function headDiff(root: string, path: string) {
   const options = ["diff", "--no-ext-diff", "--no-textconv", "--find-renames"];
   const names = git(root, [
@@ -320,6 +385,13 @@ function headDiff(root: string, path: string) {
     path,
   ]);
 }
+/**
+ * Distinguish a clean comparison from deleted lines, metadata-only edits and missing evidence.
+ *
+ * @param diff - completed Git query with unified diff output when successful
+ * @param hasHead - whether an empty result was compared with a real commit
+ * @returns new-side scope or a status explaining why it is unavailable
+ */
 function diffRanges(
   diff: ReturnType<typeof git> | null,
   hasHead: boolean,
@@ -343,6 +415,14 @@ function diffRanges(
   return { text, status: "none" };
 }
 
+/**
+ * Use one HEAD comparison when possible and staged ranges only under the unborn-branch policy.
+ *
+ * @param root - repository that owns the tracked path
+ * @param path - Git-relative path named by the current edit
+ * @param allowCached - whether an unborn branch may fall back to the staged diff
+ * @returns scoped new-side ranges, clean or no-line status, or a failed Git result
+ */
 function trackedRanges(
   root: string,
   path: string,
@@ -362,6 +442,15 @@ function trackedRanges(
     );
   return diffRanges(diff, false);
 }
+/**
+ * Distinguish tracked edits, staged deletions and newly untracked files before computing ranges.
+ *
+ * @param root - Git root reported for the target's directory
+ * @param directory - nearest existing directory used to recover Git's prefix
+ * @param absolute - file whose changed lines are being attributed
+ * @param allowCached - whether unborn-branch attribution may consult the staged diff
+ * @returns range evidence or a status identifying failed or inapplicable scope
+ */
 function repositoryRanges(
   root: string,
   directory: string,
@@ -398,6 +487,13 @@ function repositoryRanges(
   }
   return trackedRanges(root, path, allowCached);
 }
+/**
+ * Use Git's owning root to avoid attributing another checkout's changes to the edit.
+ *
+ * @param absolute - file path whose nearest repository is queried
+ * @param allowCached - whether a staged diff may provide scope before the first commit
+ * @returns Git-attributed ranges or the outside-Git fallback result
+ */
 function gitRanges(absolute: string, allowCached: boolean): EditRanges {
   let directory = dirname(absolute);
   while (!existsSync(directory) && dirname(directory) !== directory)
@@ -413,7 +509,16 @@ function gitRanges(absolute: string, allowCached: boolean): EditRanges {
   );
 }
 
-/** Flat provider ranges apply to one file only; multi-file edits derive each file's own Git range. */
+/**
+ * Flat provider ranges apply to one file only; multi-file edits derive each file's own Git range.
+ *
+ * @param request - edit event carrying provider paths and any new-side ranges
+ * @param root - project from which the edit path is resolved
+ * @param path - selected repository-relative file
+ * @param count - number of named targets that determines whether flat ranges are attributable
+ * @param allowCached - whether staged lines may be used when there is no HEAD
+ * @returns the most specific proven ranges and their scope status
+ */
 export function changedRanges(
   request: EditRequest,
   root: string,

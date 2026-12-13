@@ -18,6 +18,8 @@ import {
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { getPackageVersion, getTemplatePath } from "../../src/cli/paths.js";
+import { parseCLIArgs } from "../../src/cli/cli-parser.js";
+import { reviewUpgrade } from "../../src/cli/upgrade-review.js";
 import {
   canonicalManagedInstallStateBytes,
   type ManagedInstallStateV2,
@@ -108,6 +110,42 @@ function apply(root: string, ...flags: string[]): string {
 }
 
 describe("decisions guide ownership transfer", () => {
+  for (const location of [GUIDE, LEGACY_GUIDE]) {
+    it(`withholds upgrade approval for a custom inherited guide at ${location}`, () => {
+      const root = inheritedTarget(CUSTOM_GUIDE, true, location);
+      writeFileSync(
+        join(root, ".goat-flow/config.yaml"),
+        'version: "1.17.0"\n',
+      );
+      const options = parseCLIArgs(["upgrade", root]);
+      const { preview } = reviewUpgrade(options);
+      assert.equal(preview.verdict, "blocked");
+      assert.equal(preview.reviewId, null);
+      assert.equal(preview.confirmationQuestion, null);
+      assert.ok(preview.kept.some((file) => file.path === GUIDE));
+      assert.ok(!preview.changes.some((file) => file.path === GUIDE));
+      const warning = preview.attention.find((item) => item.path === GUIDE);
+      assert.equal(warning?.kind, "blocker");
+      assert.ok(warning.message.includes(`--force-path ${GUIDE}`));
+      assert.equal(readFileSync(join(root, location), "utf8"), CUSTOM_GUIDE);
+      apply(root, "--force-path", GUIDE);
+      assert.equal(reviewUpgrade(options).preview.verdict, "current");
+    });
+  }
+
+  it("allows a reviewed refresh of an exact released guide without an edit warning", () => {
+    const root = inheritedTarget(RELEASED_GUIDE, true);
+    writeFileSync(join(root, ".goat-flow/config.yaml"), 'version: "1.17.0"\n');
+    const { preview } = reviewUpgrade(parseCLIArgs(["upgrade", root]));
+    assert.equal(preview.verdict, "approval-needed");
+    assert.ok(
+      preview.changes.some(
+        (file) => file.path === GUIDE && file.action === "replace",
+      ),
+    );
+    assert.ok(!preview.attention.some((item) => item.path === GUIDE));
+  });
+
   it("refreshes the exact released guide missing from legacy history", () => {
     assert.equal(
       createHash("sha256").update(RELEASED_GUIDE).digest("hex"),

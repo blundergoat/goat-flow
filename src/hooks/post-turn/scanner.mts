@@ -5,16 +5,11 @@ import {
   closeSync,
   fstatSync,
   lstatSync,
-  mkdtempSync,
   openSync,
-  readdirSync,
   readFileSync,
   readSync,
-  rmSync,
   type Stats,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { credentialAssignmentFamilies } from "./assignments.mjs";
 import {
   recordPostTurnResultFinding,
@@ -24,6 +19,9 @@ import {
   clearStopReentryState,
   finishCoverageGap,
   finishInfrastructureFailure,
+  stagedCopyTimeoutMs,
+  stagedBlobIds,
+  withStagedCopy,
 } from "./recovery.mjs";
 
 // Bounds each Git path list below the Windows command-line limit.
@@ -47,10 +45,6 @@ const KEY_DATA_NEAR_HEADER =
   /(?:(?<![A-Za-z0-9+/])|(?<=\\[nr]|`[nr]|%0[AaDd]|\\u000[AaDd]|\\x0[AaDd]|\\01[25]))(?:(?=[A-Za-z0-9+/]*[a-z])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[0-9])(?=M[A-P]|b3Blbn|[lx])[A-Za-z0-9+/]{32,}|Proc-Type: 4,ENCRYPTED)/u;
 // Lines after a bare header in a compiled program that may still hold its key data, enough to pass several PGP "Comment:" lines.
 const KEY_BODY_SEARCH_RUNS = 8;
-// Temp-folder prefix for private staged copies, also used to find copies a killed Stop left behind.
-const STAGED_COPY_PREFIX = "goat-flow-staged-blob-";
-// A staged copy must be at least this old to be treated as left by a killed Stop, since a live scan normally finishes within its budget.
-const STALE_STAGED_COPY_MS = 3_600_000;
 // One line of binary text worth checking: a run of at least 20 bytes between newlines or NUL bytes.
 // Shorter runs cannot hold a finding, because the shortest detectable secret (an AWS access key) is 20 characters.
 const BINARY_TEXT_RUN = /[^\n\0]{20,}/gu;
@@ -99,6 +93,7 @@ const ENV_ASSIGNMENT_FILE =
 type FileClass =
   "scannable" | "oversized" | "binary" | "unavailable" | "symlink";
 
+/** Work and finding counters for one repository scan, including the evidence needed to report incomplete coverage. */
 interface ScanState {
   context: PostTurnContext;
   maxFileBytes: number;
@@ -120,9 +115,17 @@ interface ScanState {
   fileSizes: Map<string, number>;
 }
 
-function numericSetting(value: string | undefined, fallback: number) {
-  return value !== undefined && /^(0|[1-9][0-9]*)$/u.test(value)
-    ? Number(value)
+/**
+ * Accept decimal settings that use the scanner's normal integer spelling.
+ *
+ * @param configuredLimit - value from the scanner's environment
+ * @param fallback - effective budget when the setting is missing or malformed
+ * @returns the configured nonnegative count or the fallback
+ */
+function numericSetting(configuredLimit: string | undefined, fallback: number) {
+  return configuredLimit !== undefined &&
+    /^(0|[1-9][0-9]*)$/u.test(configuredLimit)
+    ? Number(configuredLimit)
     : fallback;
 }
 
@@ -176,7 +179,11 @@ function budgetCheck(state: ScanState): boolean {
   return !state.isBailed;
 }
 
-// Run Git with fixed output settings; a failed or oversized result becomes the named incomplete reason.
+/**
+ * Run Git with fixed output settings; a failed or oversized result becomes the named incomplete reason.
+ *
+ * Spawns Git with a bounded stdout buffer.
+ */
 function runGit(state: ScanState, args: string[], failureReason: string) {
   const result = spawnSync("git", args, {
     maxBuffer: GIT_OUTPUT_LIMIT_BYTES,
@@ -229,6 +236,12 @@ function collectPaths(
     : decodePathList(state, output, isChangeInventory);
 }
 
+/**
+ * Keep batches of Git path arguments below the command-line budget.
+ *
+ * @param paths - paths to pass literally to Git
+ * @returns ordered batches within the configured path count
+ */
 function chunksOf(paths: string[]): string[][] {
   const chunks: string[][] = [];
   for (let index = 0; index < paths.length; index += CHUNK_SIZE)
@@ -289,14 +302,17 @@ function gateScannableFiles(state: ScanState, paths: string[]) {
 
 // Keep documented placeholder values usable in examples and setup screens.
 function isPlaceholderToken(token: string): boolean {
-  const value = token.toLowerCase();
+  const lowercaseToken = token.toLowerCase();
   if (
-    value === "" ||
-    value === "akiaiosfodnn7example" ||
-    value === "asiaiosfodnn7example"
+    lowercaseToken === "" ||
+    lowercaseToken === "akiaiosfodnn7example" ||
+    lowercaseToken === "asiaiosfodnn7example"
   )
     return true;
-  return PLACEHOLDER_ALL_X.test(value) || PLACEHOLDER_MARKER.test(value);
+  return (
+    PLACEHOLDER_ALL_X.test(lowercaseToken) ||
+    PLACEHOLDER_MARKER.test(lowercaseToken)
+  );
 }
 
 // Admit only config-shaped files to generic credential-assignment checks.
@@ -307,7 +323,11 @@ function isEnvAssignmentFile(path: string): boolean {
   );
 }
 
-// Emit one finding per family and path without repeating user guidance.
+/**
+ * Emit one finding per family and path without repeating user guidance.
+ *
+ * The finding fingerprint keeps each affected path and family unique within the scan.
+ */
 function reportFinding(state: ScanState, path: string, family: string) {
   const fingerprint = `${path}|${family}`;
   if (state.reported.has(fingerprint)) return;
@@ -487,6 +507,7 @@ function diffDestination(header: string): string | null {
   return decoded.replace(/^b\//u, "");
 }
 
+/** Path and line-range state used while scanning one file's added diff content. */
 interface DiffSection {
   path: string;
   isScanningFile: boolean;
@@ -647,6 +668,12 @@ function admitWholeFile(state: ScanState, path: string, scope: string) {
   return false;
 }
 
+/**
+ * Start one repository scan with the active Stop request and its configured budgets.
+ *
+ * @param context - request state that receives coverage, findings and recovery outcomes
+ * @returns independent inventory, deduplication and budget state for the repository
+ */
 function createScanState(context: PostTurnContext): ScanState {
   const environment = context.environment;
   return {
@@ -772,6 +799,20 @@ interface BinaryTextView {
   isLabelEarlier: boolean;
   keyHeaderRunsLeft: number;
   isProgram: boolean;
+}
+
+/**
+ * Begin one reading of the byte stream before its first chunk identifies the file kind.
+ *
+ * @returns independent state for raw, even-position, or odd-position text
+ */
+function emptyBinaryTextView(): BinaryTextView {
+  return {
+    pending: "",
+    isLabelEarlier: false,
+    keyHeaderRunsLeft: 0,
+    isProgram: false,
+  };
 }
 
 /**
@@ -964,10 +1005,10 @@ function utf16Views(
     const before = index > 0 ? (bytes[index - 1] as number) : previousByte;
     const after = index + 1 < bytes.length ? (bytes[index + 1] as number) : -1;
     // Only a non-NUL byte with a NUL neighbour is a UTF-16 character; anything else becomes a separator.
-    const value = byte !== 0 && (before === 0 || after === 0) ? byte : 0;
+    const decodedByte = byte !== 0 && (before === 0 || after === 0) ? byte : 0;
     // Even file positions carry UTF-16LE text that starts on an even byte, or UTF-16BE text that starts one byte later.
-    if ((offset + index) % 2 === 0) evenBytes[evenLength++] = value;
-    else oddBytes[oddLength++] = value;
+    if ((offset + index) % 2 === 0) evenBytes[evenLength++] = decodedByte;
+    else oddBytes[oddLength++] = decodedByte;
   }
   return [
     evenBytes.toString("latin1", 0, evenLength),
@@ -984,24 +1025,9 @@ function utf16Views(
  * @returns feed and finish steps that report false when the time budget ran out
  */
 function createBinaryTextScan(state: ScanState, path: string) {
-  const raw: BinaryTextView = {
-    pending: "",
-    isLabelEarlier: false,
-    keyHeaderRunsLeft: 0,
-    isProgram: false,
-  };
-  const even: BinaryTextView = {
-    pending: "",
-    isLabelEarlier: false,
-    keyHeaderRunsLeft: 0,
-    isProgram: false,
-  };
-  const odd: BinaryTextView = {
-    pending: "",
-    isLabelEarlier: false,
-    keyHeaderRunsLeft: 0,
-    isProgram: false,
-  };
+  const raw = emptyBinaryTextView();
+  const even = emptyBinaryTextView();
+  const odd = emptyBinaryTextView();
   let isFirstChunk = true;
   // The last byte of each chunk waits for the next chunk, because its UTF-16 status depends on the byte after it.
   let heldBytes: Buffer = Buffer.alloc(0);
@@ -1021,6 +1047,12 @@ function createBinaryTextScan(state: ScanState, path: string) {
     );
   };
   return {
+    /**
+     * Check a chunk using each binary text view while retaining any character that crosses chunks.
+     *
+     * @param bytes - next consecutive block from the same open file
+     * @returns true while the scan remains within its time budget
+     */
     feed(bytes: Buffer): boolean {
       // The first chunk starts the file, so its leading bytes tell whether this is a compiled program.
       if (isFirstChunk) {
@@ -1036,6 +1068,11 @@ function createBinaryTextScan(state: ScanState, path: string) {
         scanUtf16(block, false)
       );
     },
+    /**
+     * Flush the final pending byte and any unterminated text lines before accepting coverage.
+     *
+     * @returns false when the budget prevents the final text from being checked
+     */
     finish(): boolean {
       // The held last byte of the file has no byte after it, so it is judged here.
       if (!scanUtf16(heldBytes, true)) return false;
@@ -1053,21 +1090,19 @@ function createBinaryTextScan(state: ScanState, path: string) {
  * Copy one staged blob to a private temp file and scan it there, so an asset the user staged is checked whatever its size.
  * Example: the user staged a 300 MiB scene export; an in-memory Git read would fail and block every Stop.
  *
+ * Spawns Git to write the staged blob to a private descriptor and scans it before cleanup.
+ *
  * @param state - scan state that records findings, failures and the time budget
  * @param path - repository path named in any finding the user sees
  * @param blob - staged blob id from the index; never empty
  * @returns false when the copy failed or the budget ran out, which leaves the turn blocked
  */
 function scanStagedBlob(state: ScanState, path: string, blob: string): boolean {
-  let directory: string | null = null;
   try {
-    removeStaleStagedCopies(state);
-    directory = mkdtempSync(join(tmpdir(), STAGED_COPY_PREFIX));
-    const descriptor = openSync(join(directory, "blob"), "w+", 0o600);
-    try {
+    return withStagedCopy(state.maxSeconds, (descriptor) => {
       const copied = spawnSync("git", ["cat-file", "blob", blob], {
         stdio: ["ignore", descriptor, "pipe"],
-        timeout: remainingBudgetMs(state),
+        timeout: stagedCopyTimeoutMs(state.context, state.maxSeconds),
         windowsHide: true,
       });
       // The copy ran past the scan budget, for example a multi-gigabyte asset on a slow disk; the turn stays blocked.
@@ -1092,65 +1127,11 @@ function scanStagedBlob(state: ScanState, path: string, blob: string): boolean {
         total += count;
       }
       return textScan.finish();
-    } finally {
-      closeSync(descriptor);
-    }
+    });
   } catch {
-    // Example: the temp folder is full or read-only, so the staged copy stays unchecked and the turn stays blocked.
+    // A temp directory or staged copy the scanner cannot read leaves the turn blocked.
     markScanIncomplete(state, "command", "Git binary blob read failed");
     return false;
-  } finally {
-    // Only a created temp folder needs removing.
-    if (directory !== null) removeStagedCopy(directory);
-  }
-}
-
-/**
- * Milliseconds left in the scan budget, used to stop a slow staged copy; at least 1 so Node applies the limit.
- *
- * @param state - scan state that holds the budget and the hook start time
- * @returns remaining budget in milliseconds; 1 when the budget is already spent
- */
-function remainingBudgetMs(state: ScanState): number {
-  const elapsedMs = performance.now() - state.context.startedAt;
-  return Math.max(1, Math.floor(state.maxSeconds * 1000 - elapsedMs));
-}
-
-/**
- * Delete private staged copies that an earlier Stop left behind when it was killed mid-scan, for example by a provider timeout.
- *
- * A copy counts as stale only when it is at least an hour old and older than twice this session's scan budget.
- * A parallel session's live copy is therefore left alone unless that session runs with a far longer budget.
- *
- * @param state - scan state that holds the budget used to judge staleness
- */
-function removeStaleStagedCopies(state: ScanState): void {
-  const staleAfterMs = Math.max(STALE_STAGED_COPY_MS, state.maxSeconds * 2000);
-  // Every leftover copy folder in the temp directory is checked; other files are ignored.
-  for (const name of readdirSync(tmpdir())) {
-    // Only folders this hook created are candidates.
-    if (!name.startsWith(STAGED_COPY_PREFIX)) continue;
-    const folder = join(tmpdir(), name);
-    const stats = lstatSync(folder, { throwIfNoEntry: false });
-    // A folder already removed by another Stop, or still young enough to be a live scan, is left alone.
-    if (stats?.isDirectory() && Date.now() - stats.mtimeMs > staleAfterMs)
-      removeStagedCopy(folder);
-  }
-}
-
-/**
- * Delete one private staged-copy folder, whether just scanned or left by an earlier Stop; if that fails, warn the user on stderr where it was left.
- *
- * @param directory - temp folder made for one staged blob; never empty
- */
-function removeStagedCopy(directory: string): void {
-  try {
-    rmSync(directory, { recursive: true, force: true });
-  } catch {
-    // Example: antivirus briefly locks the file on Windows; the scan result stands, but the user is told where the copy remains.
-    process.stderr.write(
-      `post-turn-safety: could not remove the temporary staged copy in ${directory}; delete it manually.\n`,
-    );
   }
 }
 
@@ -1224,33 +1205,15 @@ function digestBinaryFile(state: ScanState, path: string): string | null {
   }
 }
 
-// Map each gap path to its staged blob id, one Git call per batch; null means the index was unreadable or a path is unmerged.
-function stagedBlobIds(paths: string[]): Map<string, string> | null {
-  const blobs = new Map<string, string>();
-  for (const chunk of chunksOf(paths)) {
-    const result = spawnSync(
-      "git",
-      ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...chunk],
-      { maxBuffer: GIT_OUTPUT_LIMIT_BYTES, windowsHide: true },
-    );
-    if (result.error || result.status !== 0) return null;
-    for (const record of result.stdout.toString("utf8").split("\0")) {
-      if (record === "") continue;
-      // Example record: "100644 <blob> 0\tmodels/a.glb"; a conflict stage leaves the staged bytes ambiguous.
-      const fields = record.match(/^[0-7]+ ([0-9a-f]+) ([0-3])\t(.*)$/su);
-      if (fields === null || fields[2] !== "0") return null;
-      blobs.set(fields[3] as string, fields[1] as string);
-    }
-  }
-  return blobs;
-}
-
-// Identify every binary gap by root, path, message, worktree digest and staged blob; null keeps the turn blocked.
+/**
+ * Identify every binary gap by root, path, message, worktree digest and staged blob; null keeps the turn blocked.
+ *
+ * Stable, sorted entries keep order changes from altering the gap fingerprint.
+ */
 function binaryGapIdentity(state: ScanState, root: string): string | null {
   if (state.findings > 0 || !hasOnlyBinaryGaps(state)) return null;
-  const blobs = stagedBlobIds([
-    ...new Set(state.coverageGaps.map((gap) => gap.path)),
-  ]);
+  const paths = [...new Set(state.coverageGaps.map((gap) => gap.path))];
+  const blobs = stagedBlobIds(chunksOf(paths), GIT_OUTPUT_LIMIT_BYTES);
   if (blobs === null) return null;
   const entries: string[] = [];
   for (const gap of state.coverageGaps) {
@@ -1317,7 +1280,11 @@ function finishScan(state: ScanState, root: string, variant: string): number {
   return 0;
 }
 
-// Exit 128 means no first commit; other failures leave baseline status unknown.
+/**
+ * Exit 128 means no first commit; other failures leave baseline status unknown.
+ *
+ * Spawns Git to distinguish an unborn branch from an unavailable baseline.
+ */
 function inspectHead(state: ScanState): boolean {
   const head = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
     stdio: "ignore",
@@ -1330,6 +1297,12 @@ function inspectHead(state: ScanState): boolean {
 
 // Collect worktree, staged and non-ignored untracked paths; later inventories stop once the path set is untrustworthy.
 function collectInventories(state: ScanState, hasHead: boolean) {
+  /**
+   * Leave subsequent inventories empty once a prior Git query made coverage unreliable.
+   *
+   * @param args - literal arguments for the next path inventory query
+   * @returns paths from that query or an empty list once scanning has bailed
+   */
   const collect = (args: string[]) =>
     hasBailed(state) ? [] : collectPaths(state, args);
   // Worktree inventory runs first so later staged deduplication knows what was scanned.
@@ -1356,7 +1329,13 @@ function collectInventories(state: ScanState, hasHead: boolean) {
   return { worktreePaths, cachedPaths, untrackedPaths };
 }
 
-/** Scan tracked, staged and non-ignored untracked changes from the entered Git root and return the Stop status. */
+/**
+ * Scan tracked, staged and non-ignored untracked changes from the entered Git root and return the Stop status.
+ *
+ * @param context - current Stop request that owns the scan limits and eventual findings
+ * @param root - selected Git repository whose changes may be committed
+ * @returns the Stop exit status, including the bounded incomplete replay outcome when applicable
+ */
 export function scanChangedContent(
   context: PostTurnContext,
   root: string,

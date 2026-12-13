@@ -41,10 +41,7 @@ import {
 import { makeCurrentQualityReport } from "../fixtures/quality-report.js";
 import { makeQualityScoreRationale } from "../fixtures/quality-score-rationale.js";
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
-import {
-  loadQualityHistory,
-  loadQualityHistoryWindow,
-} from "../../src/cli/quality/history.js";
+import { loadQualityHistory } from "../../src/cli/quality/history.js";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 const CLI_PATH = join(PROJECT_ROOT, "src", "cli", "cli.ts");
@@ -189,24 +186,16 @@ describe("retained quality evidence admission", () => {
       join(fixture.root, ".goat-flow/logs/quality", `${mismatchedId}.json`),
       fixture.priorBytes,
     );
-    for (const history of [
-      loadQualityHistory(fixture.root),
-      loadQualityHistoryWindow(fixture.root, { agent: "codex", limit: 20 }),
-    ]) {
-      assert.ok(
-        history.entries.every((entry) => entry.agent === entry.report.agent),
-      );
-      assert.ok(
-        history.warnings.some((warning) =>
-          warning.includes("report agent does not match filename agent"),
-        ),
-      );
-    }
+    const history = loadQualityHistory(fixture.root);
     assert.ok(
-      loadQualityHistory(fixture.root).entries.some(
-        (entry) => entry.path === validPath,
+      history.entries.every((entry) => entry.agent === entry.report.agent),
+    );
+    assert.ok(
+      history.warnings.some((warning) =>
+        warning.includes("report agent does not match filename agent"),
       ),
     );
+    assert.ok(history.entries.some((entry) => entry.path === validPath));
     const saved = JSON.parse(
       readFileSync(
         saveFixReport(fixture, [

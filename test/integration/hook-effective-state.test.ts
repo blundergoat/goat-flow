@@ -40,6 +40,7 @@ import {
   type HookAgentState,
   type HookState,
 } from "../../src/cli/server/hook-registrar.js";
+import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import {
@@ -214,9 +215,29 @@ function claudeHookState(projectPath: string, hookId: string): HookAgentState {
   return requiredHook(readAllHookStates(projectPath), hookId).agents.claude;
 }
 
-/** Return Codex's state for one hook so Windows replay assertions use its exact registration. */
+/** Return Codex's state for one hook so replay assertions use the host's exact registration. */
 function codexHookState(projectPath: string, hookId: string): HookAgentState {
   return requiredHook(readAllHookStates(projectPath), hookId).agents.codex;
+}
+
+/** Check saved Codex proof in isolation and the status users see with the actual delivery captures. */
+function assertCodexProof(
+  projectPath: string,
+  hookId: string,
+  expected: "scenario-unverified" | "effective",
+) {
+  const localGate = hookSupportGateAfterLocalProof(
+    projectPath,
+    "codex",
+    hookId,
+    "scenario-unverified",
+  );
+  assert.equal(localGate, expected, hookId);
+  assert.deepEqual(
+    codexHookState(projectPath, hookId).effectiveState,
+    { status: "provider-capture-earlier-build", severity: "neutral" },
+    hookId,
+  );
 }
 
 /**
@@ -323,53 +344,37 @@ describe("effective hook state", () => {
       adapterVersion: "1",
       launcherDeadlineMs: 25_000,
     });
-    // Hooks shows Claude as verified on an earlier build until delivery is recorded on the updated runtime.
+    // Claude delivery is recorded on the current runtime, so only the project's own scenario proof remains before effective.
     assert.equal(
       claudeProviderEvidence?.effectiveSupportGate,
-      "provider-capture-earlier-build",
+      "scenario-unverified",
     );
-    // Missing Antigravity evidence fails the undelivered-result contract.
+    // The Windows and WSL Gruff captures both predate the edit queue change.
     assert.equal(
       antigravityProviderEvidence?.effectiveSupportGate,
-      "result-undelivered",
+      "provider-capture-earlier-build",
     );
   });
 
   it("keeps Codex provider support gates stable as time advances", (testContext) => {
-    const denySpec = getHookSpec("deny-dangerous");
-    const gruffSpec = getHookSpec("gruff-code-quality");
-    const postTurnSpec = getHookSpec("post-turn-safety");
-    assert.ok(denySpec);
-    assert.ok(gruffSpec);
-    assert.ok(postTurnSpec);
-    const denyCodexEvidence = denySpec.providerEvidence?.codex;
-    const gruffCodexEvidence = gruffSpec.providerEvidence?.codex;
-    const postTurnCodexEvidence = postTurnSpec.providerEvidence?.codex;
-    assert.ok(denyCodexEvidence);
-    assert.ok(gruffCodexEvidence);
-    assert.ok(postTurnCodexEvidence);
-
     testContext.mock.timers.enable({
       apis: ["Date"],
       now: new Date("2026-09-22T00:00:00Z"),
     });
     for (const now of ["2026-09-22T00:00:00Z", "2036-09-22T00:00:00Z"]) {
       testContext.mock.timers.setTime(new Date(now).getTime());
-      // Every Codex capture stays stale in both years, so advancing the clock alone never restores support.
-      for (const [hookId, evidence, expected] of [
-        ["deny-dangerous", denyCodexEvidence, "provider-capture-stale"],
-        [
-          "deny-git-mutations",
-          getHookSpec("deny-git-mutations")?.providerEvidence?.codex,
-          "provider-capture-stale",
-        ],
-        ["gruff-code-quality", gruffCodexEvidence, "provider-capture-stale"],
-        ["post-turn-safety", postTurnCodexEvidence, "provider-capture-stale"],
+      for (const [hookId, expectedGate] of [
+        ["deny-dangerous", "provider-capture-earlier-build"],
+        ["deny-git-mutations", "provider-capture-earlier-build"],
+        ["milestone-timing", "provider-capture-earlier-build"],
+        ["gruff-code-quality", "provider-capture-earlier-build"],
+        ["post-turn-safety", "provider-capture-earlier-build"],
       ] as const) {
+        const evidence = getHookSpec(hookId)?.providerEvidence.codex;
         assert.ok(evidence, `${hookId} at ${now}`);
         assert.equal(
           currentHookProviderSupportGate(evidence),
-          expected,
+          expectedGate,
           `${evidence.identity} at ${now}`,
         );
       }
@@ -800,9 +805,9 @@ describe("effective hook state", () => {
     assert.match(terminalCoverageLine ?? "", /WARNING/u);
     assert.match(markdownReport, /## Effective Hook Coverage: WARNING/u);
     assert.match(terminalReport, /deny-dangerous\/codex:/u);
-    // After syncing a Codex project, audit still reports stale delivery evidence. There is no local repair command for this warning.
-    assert.match(terminalReport, /provider capture stale/u);
-    assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 0);
+    assert.match(terminalReport, /verified on an earlier build/u);
+    assert.match(terminalReport, /post-turn-safety\/codex:.*not registered/u);
+    assert.equal(auditReport.hookCoverage.summary.verifiedEarlier, 2);
     assert.equal(auditDenyState.repairCommand, null);
     assert.equal(readFileSync(settingsPath, "utf-8"), settingsBeforeAudit);
   });
@@ -878,19 +883,19 @@ describe("effective hook state", () => {
       readAllHookStates(projectPath),
       "post-turn-safety",
     );
-    const antigravityState = postTurnHook.agents.antigravity;
+    const copilotState = postTurnHook.agents.copilot;
 
-    assert.equal(antigravityState.supported, false);
-    assert.equal(antigravityState.installed, false);
-    assert.deepEqual(antigravityState.effectiveState, {
+    assert.equal(copilotState.supported, false);
+    assert.equal(copilotState.installed, false);
+    assert.deepEqual(copilotState.effectiveState, {
       status: "provider-capture-absent",
       severity: "warning",
     });
     assert.match(
-      antigravityState.reason ?? "",
-      /Stop-hook delivery is unverified/u,
+      copilotState.reason ?? "",
+      /agentStop delivery is unverified/u,
     );
-    assert.equal(antigravityState.repairCommand, null);
+    assert.equal(copilotState.repairCommand, null);
   });
 
   // The explicit policy proof now reaches the same generated command the selected agent invokes.
@@ -915,10 +920,10 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["blocked", "blocked", "allowed"],
     );
-    // Passing the local deny scenarios leaves the earlier-build state in place until Claude delivery is reviewed on the current runtime.
+    // Claude delivery is reviewed on the current runtime, so passing the local deny scenarios makes the hook effective here.
     assert.deepEqual(
       claudeHookState(projectPath, "deny-dangerous").effectiveState,
-      { status: "provider-capture-earlier-build", severity: "neutral" },
+      { status: "effective", severity: "success" },
     );
   });
 
@@ -999,16 +1004,18 @@ describe("effective hook state", () => {
   });
 
   it(
-    "replays Codex deny scenarios through the Windows override",
-    { skip: process.platform !== "win32" },
+    process.platform === "win32"
+      ? "replays Codex deny scenarios through the Windows override"
+      : "replays Codex deny scenarios through the registered command",
     (testContext) => {
-      // Exercise the Windows command after the historical capture date, then advance the clock.
+      // Replay after the historical capture date, then advance the clock.
       testContext.mock.timers.enable({
         apis: ["Date"],
         now: new Date("2036-10-21T00:00:00.000Z"),
       });
       const projectPath = createCodexProject();
       syncHookStates(projectPath);
+      assertCodexProof(projectPath, "deny-dangerous", "scenario-unverified");
 
       const report = verifyManagedDenyHook({
         projectPath,
@@ -1023,15 +1030,14 @@ describe("effective hook state", () => {
         report.scenarios.map((scenario) => scenario.observed),
         ["blocked", "blocked", "allowed"],
       );
-      assert.deepEqual(
-        codexHookState(projectPath, "deny-dangerous").effectiveState,
-        { status: "provider-capture-stale", severity: "warning" },
+      assertCodexProof(projectPath, "deny-dangerous", "effective");
+      assertCodexProof(
+        projectPath,
+        "deny-git-mutations",
+        "scenario-unverified",
       );
       testContext.mock.timers.tick(365 * 24 * 60 * 60 * 1000);
-      assert.deepEqual(
-        codexHookState(projectPath, "deny-dangerous").effectiveState,
-        { status: "provider-capture-stale", severity: "warning" },
-      );
+      assertCodexProof(projectPath, "deny-dangerous", "effective");
     },
   );
 
@@ -1076,8 +1082,8 @@ describe("effective hook state", () => {
     );
   });
 
-  // Writes a merge conflict in a disposable Git project, then verifies Stop locally without clearing the provider delivery gap.
-  it("replays Codex Stop results without expiring provider proof or clearing a stale capture", (testContext) => {
+  // Writes a merge conflict in a disposable Git project, then verifies Stop locally after both hosts delivered the finding.
+  it("replays Codex Stop results without expiring provider proof and requires local verification", (testContext) => {
     testContext.mock.timers.enable({
       apis: ["Date"],
       now: new Date("2036-10-17T00:00:00.001Z"),
@@ -1093,10 +1099,7 @@ describe("effective hook state", () => {
     );
     syncHookStates(projectPath);
 
-    assert.equal(
-      codexHookState(projectPath, "post-turn-safety").effectiveState.status,
-      "provider-capture-stale",
-    );
+    assertCodexProof(projectPath, "post-turn-safety", "scenario-unverified");
     const report = verifyManagedConfiguredHook({
       projectPath,
       agent: "codex",
@@ -1109,10 +1112,7 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["finding", "incomplete"],
     );
-    assert.deepEqual(
-      codexHookState(projectPath, "post-turn-safety").effectiveState,
-      { status: "provider-capture-stale", severity: "warning" },
-    );
+    assertCodexProof(projectPath, "post-turn-safety", "effective");
   });
 
   // An edited source without a Gruff config is unavailable and malformed input is incomplete, while a non-source edit stays quiet.

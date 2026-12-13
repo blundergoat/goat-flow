@@ -23,16 +23,19 @@ import { captureHookProcessUntilDeadline } from "../hook-supervisor.mjs";
 import { detachHookHelper } from "../process-tree.mjs";
 import { beneath, object, ownerSettings } from "./scope.mjs";
 
+/** A resolved analyzer launch with the original path retained for diagnostics and retries. */
 export interface AnalyzerCommand {
   executable: string;
   args: string[];
   path: string;
 }
+/** The selected launch command or a reason the hook must report it as unavailable. */
 export interface AnalyzerDiscovery {
   command: AnalyzerCommand | null;
   reason: string;
   setting?: string;
 }
+/** Bounded process output and the conditions that prevent treating it as a completed analysis. */
 export interface AnalyzerReply {
   status: number | null;
   stdout: string;
@@ -40,8 +43,14 @@ export interface AnalyzerReply {
   timedOut: boolean;
   invalid: boolean;
 }
+/** The protocol features negotiated with one analyzer, or the diagnostic that prevented a scan. */
 export type Capabilities =
-  | { version: string; changedRangesFlag?: string }
+  | {
+      version: string;
+      changedRangesFlag?: string;
+      analyzerName?: string;
+      analyzerVersion?: string;
+    }
   | {
       error:
         | "analyzer-capability-unsupported"
@@ -50,6 +59,12 @@ export type Capabilities =
       message: string;
     };
 
+/**
+ * Admit only runnable files so a directory or inaccessible path cannot satisfy discovery.
+ *
+ * @param path - candidate analyzer path before wrapper classification
+ * @returns true when a file exists and the current process may execute it
+ */
 function executableFile(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
@@ -71,12 +86,13 @@ function interpreterPrefix(path: string): string {
   }
 }
 
-/** Gruff's npm package publishes a shell shim around its TypeScript CLI; call that CLI directly. */
+/** Older gruff-ts packages declare a shell launcher. Only that layout needs a direct TypeScript invocation on Windows. */
 function packagedGruffCommand(
   entry: string,
   path: string,
 ): AnalyzerCommand | null {
   const packageRoot = dirname(dirname(entry));
+  if (entry !== join(packageRoot, "bin", "gruff-ts")) return null;
   const manifest = join(packageRoot, "package.json");
   if (!existsSync(manifest)) return null;
   const metadata = object(JSON.parse(readFileSync(manifest, "utf8")));
@@ -84,7 +100,8 @@ function packagedGruffCommand(
   const declared = object(metadata.bin)["gruff-ts"];
   if (
     typeof declared !== "string" ||
-    realpathSync(resolve(packageRoot, declared)) !== realpathSync(entry)
+    resolve(packageRoot, declared) !== entry ||
+    !/^#![^\r\n]*\b(?:ba)?sh\b/u.test(interpreterPrefix(entry))
   )
     return null;
   const cli = join(packageRoot, "src/cli.ts");
@@ -126,6 +143,12 @@ function npmCommand(path: string): AnalyzerCommand | null {
   return null;
 }
 
+/**
+ * Identify scripts the hook can start with the current Node process.
+ *
+ * @param path - resolved candidate checked by its filename or interpreter line
+ * @returns true when the file has a Node script extension or a Node shebang
+ */
 function nodeProgram(path: string): boolean {
   return (
     [".js", ".mjs", ".cjs"].includes(extname(path)) ||
@@ -135,7 +158,13 @@ function nodeProgram(path: string): boolean {
   );
 }
 
-/** Standard npm shims identify one script; other Windows batch wrappers stay unsupported. */
+/**
+ * Standard npm shims identify one script; other Windows batch wrappers stay unsupported.
+ *
+ * @param path - discovered executable or package-manager shim
+ * @param platform - host whose executable and wrapper conventions apply
+ * @returns the physical program and argument prefix, or null when it cannot be launched safely
+ */
 export function analyzerCommand(
   path: string,
   platform: NodeJS.Platform = process.platform,
@@ -159,8 +188,15 @@ export function analyzerCommand(
   }
 }
 
-function configPath(owner: string, value: string): string | null {
-  const path = value.replaceAll("\\", "/").replace(/^\.\//u, "");
+/**
+ * Resolve the configured spelling before checking the executable's physical containment.
+ *
+ * @param owner - goat-flow install that owns the binary setting
+ * @param configuredPath - relative spelling supplied for this analyzer
+ * @returns an absolute candidate path, or null for an empty, absolute, or traversing setting
+ */
+function configPath(owner: string, configuredPath: string): string | null {
+  const path = configuredPath.replaceAll("\\", "/").replace(/^\.\//u, "");
   if (
     !path ||
     /^(?:\/|~|[A-Za-z]:)/u.test(path) ||
@@ -170,6 +206,13 @@ function configPath(owner: string, value: string): string | null {
   return resolve(owner, path);
 }
 
+/**
+ * Distinguish a missing executable from a wrapper the hook cannot launch.
+ *
+ * @param path - one binary candidate in the discovery order
+ * @param platform - host whose wrapper formats are recognized
+ * @returns the launch command or the missing or unsupported reason for this candidate
+ */
 function discoveryAt(
   path: string,
   platform: NodeJS.Platform,
@@ -209,6 +252,11 @@ function configuredAnalyzer(
   return unavailable;
 }
 
+/**
+ * Resolve the home-based analyzer search without requiring a POSIX home setting on Windows.
+ *
+ * @returns HOME, then USERPROFILE, or an empty string when neither is set
+ */
 function userHome(): string {
   return process.env.HOME || process.env.USERPROFILE || "";
 }
@@ -229,7 +277,16 @@ function discoverInDirectory(
   return unsupported;
 }
 
-/** An explicit but unusable override ends discovery; it never silently selects another binary. */
+/**
+ * An explicit but unusable override ends discovery; it never silently selects another binary.
+ *
+ * @param root - project root where the hook entry point began
+ * @param owner - goat-flow install that owns the edited path
+ * @param target - nearest analyzer config directory
+ * @param binary - language-specific command name
+ * @param platform - host used to choose executable suffixes
+ * @returns the first usable command or an unavailable reason and any owning setting
+ */
 export function discoverAnalyzer(
   root: string,
   owner: string,
@@ -270,19 +327,32 @@ export function discoverAnalyzer(
   return { command: null, reason: "missing" };
 }
 
+/**
+ * Give a language-specific timeout precedence over the shared hook setting.
+ *
+ * @param binary - Gruff command name whose suffix selects the environment variable
+ * @returns the configured positive whole seconds, or 60 for an absent or invalid setting
+ */
 export function timeoutSeconds(binary: string): number {
-  const value =
+  const configuredSeconds =
     process.env[`GRUFF_${binary.slice(6).toUpperCase()}_TIMEOUT_SECONDS`] ||
     process.env.GRUFF_CODE_QUALITY_TIMEOUT_SECONDS ||
     "60";
-  return /^[0-9]+$/u.test(value) && Number(value) >= 1 ? Number(value) : 60;
+  return /^[0-9]+$/u.test(configuredSeconds) && Number(configuredSeconds) >= 1
+    ? Number(configuredSeconds)
+    : 60;
 }
 
 /**
  * Run one Gruff request so the edit hook can show findings or explain why analysis stopped.
  *
+ * Spawns an analyzer child process and captures output under a deadline and byte limit.
+ *
  * @param args - Arguments for this request. An empty list adds nothing to the analyzer command's saved arguments.
  * @returns Analyzer output and failure details. A null status means no exit code, and empty diagnostics mean no error text was captured.
+ * @param command - resolved executable and its package-loader arguments
+ * @param root - analyzer config directory used as the child process working directory
+ * @param binary - language-specific command name used to pick the timeout
  */
 export async function invokeAnalyzer(
   command: AnalyzerCommand,
@@ -325,18 +395,33 @@ export async function invokeAnalyzer(
   };
 }
 
+/**
+ * Decode analyzer output before validating its protocol fields.
+ *
+ * @param text - captured standard output from one analyzer invocation
+ * @returns the decoded JSON object, or null for invalid JSON or a non-object value
+ */
 export function parseReply(text: string): Record<string, unknown> | null {
   try {
-    const value: unknown = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? object(value)
+    const parsedReply: unknown = JSON.parse(text);
+    return parsedReply &&
+      typeof parsedReply === "object" &&
+      !Array.isArray(parsedReply)
+      ? object(parsedReply)
       : null;
   } catch {
     return null;
   }
 }
 
-/** Format the selected executable and literal arguments for a retry from the same analyzer root. */
+/**
+ * Format the selected executable and literal arguments for a retry from the same analyzer root.
+ *
+ * @param command - selected command whose original path is shown to the user
+ * @param args - arguments for the same analyzer request
+ * @param root - directory the retry must use to retain the same config
+ * @returns a retry instruction with arguments escaped for the host shell
+ */
 export function rerunAnalyzer(
   command: AnalyzerCommand,
   args: string[],
@@ -371,22 +456,38 @@ function advertisedCapabilities(
     Array.isArray(parsed.flags)
   )
     return null;
-  return advertisedRanges(version, parsed);
+  return {
+    version,
+    ...advertisedRanges(parsed),
+    ...advertisedIdentity(parsed),
+  };
+}
+
+/** Older analyzers can support the protocol without reporting a name or package version. */
+function advertisedIdentity(parsed: Record<string, unknown>) {
+  const { name, version: packageVersion } = object(parsed.analyzer);
+  return {
+    ...(typeof name === "string" && name.trim()
+      ? { analyzerName: name.trim() }
+      : {}),
+    ...(typeof packageVersion === "string" && packageVersion.trim()
+      ? { analyzerVersion: packageVersion.trim() }
+      : {}),
+  };
 }
 
 /** Trust a native range flag only when the advertised support and spelling agree. */
-function advertisedRanges(
-  version: string,
-  parsed: Record<string, unknown>,
-): Capabilities {
+function advertisedRanges(parsed: Record<string, unknown>): {
+  changedRangesFlag?: string;
+} {
   const flag = object(parsed.flags).changedRanges;
   if (
     object(parsed.supports).changedRanges === true &&
     typeof flag === "string" &&
     /^--[a-z][a-z0-9-]*$/u.test(flag)
   )
-    return { version, changedRangesFlag: flag };
-  return { version };
+    return { changedRangesFlag: flag };
+  return {};
 }
 
 /** Interpret the probe exit before trusting stdout. Only a missing subcommand calls for an analyzer upgrade. */
@@ -447,11 +548,11 @@ export async function capabilities(
   if (known) return known;
   const args = ["hook", "--capabilities", "--format", "json"];
   const reply = await invokeAnalyzer(command, args, root, binary);
-  const value = parseCapabilities(
+  const capabilities = parseCapabilities(
     reply,
     binary,
     rerunAnalyzer(command, args, root),
   );
-  cache.set(key, value);
-  return value;
+  cache.set(key, capabilities);
+  return capabilities;
 }

@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { load } from "js-yaml";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import {
   migrateGitHookChoice,
   prepareHookConfig,
@@ -51,6 +52,31 @@ function writeProjectGruffPy(root: string): string {
 }
 
 describe("config writer", () => {
+  for (const [name, original, expected] of [
+    ["missing", null, getPackageVersion()],
+    ["empty", "", undefined],
+    ["historical", 'version: "1.8.0" # original release\n', "1.8.0"],
+  ] as const) {
+    it(`uses the correct version for ${name} config during sync and direct saves`, () => {
+      withTempProject((root) => {
+        const path = join(root, ".goat-flow/config.yaml");
+        if (original !== null) writeFileSync(path, original);
+        const prepared = prepareHookConfig(original);
+        setHookEnabled(root, "post-turn-safety", true);
+        const saved = readFileSync(path, "utf8");
+        assert.equal(
+          (load(prepared) as { version?: string }).version,
+          expected,
+        );
+        assert.equal((load(saved) as { version?: string }).version, expected);
+        if (original) {
+          assert.ok(prepared.includes(original));
+          assert.ok(saved.includes(original));
+        }
+      });
+    });
+  }
+
   it("refuses ambiguous policy choices before preparing or saving a toggle", () => {
     withTempProject((root) => {
       const path = join(root, ".goat-flow/config.yaml");

@@ -21,6 +21,7 @@ import {
   stripPolicyShellQuotesForPathScan,
 } from "../policy-words.mjs";
 
+/** Quote and escape state used to recover one Windows file operand without changing unrelated shell text. */
 interface WindowsPathWord {
   text: string;
   singleQuoted: boolean;
@@ -28,6 +29,13 @@ interface WindowsPathWord {
   escaped: boolean;
 }
 
+/**
+ * Track quotes before deciding where a Windows operand ends.
+ *
+ * @param state - quote state for the word in progress
+ * @param character - character in the candidate operand
+ * @returns true when the character updates the shell quoting state
+ */
 function consumesWindowsQuote(
   state: WindowsPathWord,
   character: string,
@@ -43,6 +51,13 @@ function consumesWindowsQuote(
   return false;
 }
 
+/**
+ * Keep escaped whitespace and quoted separators in the current Windows path.
+ *
+ * @param state - word text and quote state accumulated so far
+ * @param character - next character from the shell segment
+ * @returns true when this character belongs to the current word
+ */
 function consumesWindowsWordCharacter(
   state: WindowsPathWord,
   character: string,
@@ -68,7 +83,12 @@ function consumesWindowsWordCharacter(
   return true;
 }
 
-/** Add a slash-normalized view only for drive-rooted or UNC Windows operands. */
+/**
+ * Add a slash-normalized view only for drive-rooted or UNC Windows operands.
+ *
+ * @param input - shell text that may name a Windows path
+ * @returns a supplementary scan view with recognized Windows separators normalized
+ */
 export function windowsPathScanView(input: string): string {
   const words: string[] = [];
   const state: WindowsPathWord = {
@@ -104,6 +124,12 @@ const jqDataOptions = new Map([
   ["--indent", { offsets: [1], width: 2 }],
 ]);
 
+/**
+ * Count an option bundle before treating a following word as query text.
+ *
+ * @param word - short option bundle before the first query argument
+ * @returns the number of words consumed, or null when the option names a filter file
+ */
 function jqShortOptionWidth(word: string): number | null {
   const bundle = word.slice(1);
   const optionIndex = bundle.search(/[fL]/u);
@@ -112,25 +138,38 @@ function jqShortOptionWidth(word: string): number | null {
   return option === "L" && optionIndex === bundle.length - 1 ? 2 : 1;
 }
 
+/**
+ * Keep a filter read from disk under path inspection instead of treating it as query text.
+ *
+ * @param word - jq option at the current argument offset
+ * @returns true when the option obtains the filter from a file
+ */
 function isJqFilterFileOption(word: string): boolean {
   return (
     word === "-f" || word === "--from-file" || word.startsWith("--from-file=")
   );
 }
 
+/**
+ * Exclude only query text and option arguments whose interpretation is known.
+ *
+ * @param words - decoded jq arguments including the executable
+ * @param start - index of the first jq argument
+ * @returns word indices proven to be query data rather than paths
+ */
 function jqQueryData(words: readonly string[], start: number): Set<number> {
-  const data = new Set<number>();
+  const queryIndices = new Set<number>();
   for (let index = start; index < words.length;) {
     const word = words[index] ?? "";
     if (word === "--") {
-      data.add(index + 1);
+      queryIndices.add(index + 1);
       break;
     }
     if (isJqFilterFileOption(word)) break;
     const dataOption = jqDataOptions.get(word);
     if (dataOption) {
       // File-valued options exempt their variable name, but keep their file protected.
-      dataOption.offsets.forEach((offset) => data.add(index + offset));
+      dataOption.offsets.forEach((offset) => queryIndices.add(index + offset));
       index += dataOption.width;
       continue;
     }
@@ -145,14 +184,21 @@ function jqQueryData(words: readonly string[], start: number): Set<number> {
       continue;
     }
     if (!word.startsWith("-")) {
-      data.add(index);
+      queryIndices.add(index);
       break;
     }
     index++;
   }
-  return data;
+  return queryIndices;
 }
 
+/**
+ * Scope query exemptions to the actual jq or yq invocation.
+ *
+ * @param words - decoded shell words that may include wrappers
+ * @param commandVerb - normalized command name used to find the interpreter
+ * @returns indices proven to be query data, or an empty set when the command cannot be attributed
+ */
 function queryDataIndices(
   words: readonly string[],
   commandVerb: string,
@@ -174,12 +220,18 @@ function queryDataIndices(
   return new Set();
 }
 
-/** Recognize key-file extensions while excluding only proven jq/yq query data. */
+/**
+ * Recognize key-file extensions while excluding only proven jq/yq query data.
+ *
+ * @param input - candidate path and command text
+ * @param commandVerb - normalized query-tool name when one was established
+ * @returns true when an unexempted operand names a private key file
+ */
 export function keyMaterialPathTouch(input: string, commandVerb = ""): boolean {
   const words = splitPolicyShellWords(input);
-  const data = queryDataIndices(words, commandVerb);
+  const queryIndices = queryDataIndices(words, commandVerb);
   return words.some((word, index) => {
-    if (data.has(index)) return false;
+    if (queryIndices.has(index)) return false;
     let candidate = word.slice(word.indexOf("=") + 1);
     candidate = candidate.slice(candidate.indexOf(":") + 1);
     const base = asciiLowerCase(
@@ -190,6 +242,12 @@ export function keyMaterialPathTouch(input: string, commandVerb = ""): boolean {
   });
 }
 
+/**
+ * Allow the example environment file to be read while retaining redirections that may write it.
+ *
+ * @param input - shell text before checking credential-file names
+ * @returns the scan view with recognized read-only example paths masked
+ */
 function maskEnvExamples(input: string): string {
   return input
     .replace(
@@ -212,17 +270,23 @@ const secretStorePatterns = [
 /** Remove only proven query arguments before scanning credential paths; file-valued options remain inspectable. */
 function pathInputWithoutQueryData(input: string, commandVerb: string): string {
   const words = splitPolicyShellWords(input);
-  const data = queryDataIndices(words, commandVerb);
-  return data.size === 0
+  const queryIndices = queryDataIndices(words, commandVerb);
+  return queryIndices.size === 0
     ? input
     : joinPolicyShellWords(
-        words.filter((_, index) => !data.has(index)),
+        words.filter((_, index) => !queryIndices.has(index)),
         0,
         "argv",
       );
 }
 
-/** Recognize credential stores and filenames outside proven query data; ordinary secrets routes and providers remain readable. */
+/**
+ * Recognize credential stores and filenames outside proven query data; ordinary secrets routes and providers remain readable.
+ *
+ * @param input - candidate command or path for credential-store inspection
+ * @param commandVerb - normalized command name used to interpret query arguments
+ * @returns true when a protected file operand remains after the known data exclusions
+ */
 export function isSecretPathTouch(input: string, commandVerb = ""): boolean {
   const paths = pathInputWithoutQueryData(input, commandVerb);
   let candidate = /['"\\<]/u.test(paths)
@@ -245,13 +309,22 @@ export function isSecretPathTouch(input: string, commandVerb = ""): boolean {
   );
 }
 
-/** Split curl form attributes or file lists, preserving delimiters inside double quotes. */
-export function splitCurlFormParts(value: string, delimiter: string): string[] {
+/**
+ * Split curl form attributes or file lists, preserving delimiters inside double quotes.
+ *
+ * @param formText - curl form operand before attributes or files are separated
+ * @param delimiter - single separator used by the current form grammar
+ * @returns ordered parts with delimiters inside quotes retained
+ */
+export function splitCurlFormParts(
+  formText: string,
+  delimiter: string,
+): string[] {
   const parts: string[] = [];
   let part = "";
   let quoted = false;
   let escaped = false;
-  for (const character of value) {
+  for (const character of formText) {
     if (escaped) {
       part += character;
       escaped = false;
@@ -270,9 +343,17 @@ export function splitCurlFormParts(value: string, delimiter: string): string[] {
   return parts;
 }
 
-/** Check upload files and headers=@file attributes, including headers on literal form fields. */
-export function curlFormFilesTouchSecret(value: string): boolean {
-  const parts = splitCurlFormParts(value.slice(value.indexOf("=") + 1), ";");
+/**
+ * Check upload files and headers=@file attributes, including headers on literal form fields.
+ *
+ * @param formArgument - form option operand containing field data and optional upload attributes
+ * @returns true when curl would use a protected file as form input
+ */
+export function curlFormFilesTouchSecret(formArgument: string): boolean {
+  const parts = splitCurlFormParts(
+    formArgument.slice(formArgument.indexOf("=") + 1),
+    ";",
+  );
   const files = parts[0] ?? "";
   if (
     (files.startsWith("@") || files.startsWith("<")) &&
@@ -290,25 +371,31 @@ export function curlFormFilesTouchSecret(value: string): boolean {
   });
 }
 
-/** Interpret one curl option value using that option's file-reference grammar. */
+/**
+ * Interpret one curl option value using that option's file-reference grammar.
+ *
+ * @param kind - file option's grammar category
+ * @param optionOperand - literal operand parsed from the curl argument list
+ * @returns true when the option opens a protected file
+ */
 export function curlFileReferenceTouchesSecret(
   kind: string,
-  value: string,
+  optionOperand: string,
 ): boolean {
   let file: string;
   switch (kind) {
     case "data":
-      if (!value.startsWith("@")) return false;
-      file = value.slice(1);
+      if (!optionOperand.startsWith("@")) return false;
+      file = optionOperand.slice(1);
       break;
     case "data-urlencode":
-      if (!value.includes("@")) return false;
-      file = value.slice(value.indexOf("@") + 1);
+      if (!optionOperand.includes("@")) return false;
+      file = optionOperand.slice(optionOperand.indexOf("@") + 1);
       break;
     case "form":
-      return curlFormFilesTouchSecret(value);
+      return curlFormFilesTouchSecret(optionOperand);
     case "direct":
-      file = value;
+      file = optionOperand;
       break;
     default:
       return false;
@@ -335,12 +422,20 @@ const curlFileOptions = new Map([
 ]);
 const curlShortFileOptions = new Set(["-d", "-H", "-F", "-T", "-K"]);
 
+/** A curl argument that can reference a file, with its grammar and operand width. */
 interface CurlFileOption {
   kind: string;
   value: string;
   consumesNext: boolean;
 }
 
+/**
+ * Keep attached and separate curl option operands under the same file grammar.
+ *
+ * @param word - current option token
+ * @param next - following token when the option takes a separate operand
+ * @returns the recognized file option, or null when another rule owns the word
+ */
 function readCurlFileOption(word: string, next: string): CurlFileOption | null {
   const separateKind = curlFileOptions.get(word);
   if (separateKind)
@@ -360,7 +455,12 @@ function readCurlFileOption(word: string, next: string): CurlFileOption | null {
   return null;
 }
 
-/** Check curl's file-reading options; null requires caller refusal because normalization is unresolved. */
+/**
+ * Check curl's file-reading options; null requires caller refusal because normalization is unresolved.
+ *
+ * @param command - shell segment to normalize to curl and its arguments
+ * @returns true for a protected file, false for no protected file, or null when normalization cannot resolve the command
+ */
 export function curlFileOperandsTouchSecret(command: string): boolean | null {
   const normalized = normalizePolicyCommandCandidate(command);
   if (normalized === null) return null;
@@ -370,6 +470,12 @@ export function curlFileOperandsTouchSecret(command: string): boolean | null {
   return curlWordsTouchSecret(words);
 }
 
+/**
+ * Inspect only curl words whose options admit file operands.
+ *
+ * @param words - normalized curl command followed by decoded arguments
+ * @returns true when any recognized option opens a protected path
+ */
 function curlWordsTouchSecret(words: readonly string[]): boolean {
   for (let index = 1; index < words.length; index++) {
     const word = words[index] ?? "";
@@ -387,12 +493,23 @@ function curlWordsTouchSecret(words: readonly string[]): boolean {
 
 const searchCommands = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
 
-/** Recognize the search commands whose pattern arguments are data rather than file operands. */
+/**
+ * Recognize the search commands whose pattern arguments are data rather than file operands.
+ *
+ * @param verb - normalized basename of the inspected search command
+ * @returns true for a search grammar that distinguishes patterns from file operands
+ */
 export function isSearchCommandVerb(verb: string): boolean {
   return searchCommands.has(verb.slice(verb.lastIndexOf("/") + 1));
 }
 
-/** Reuse the matching prepared Git context; null leaves the command under generic path scanning. */
+/**
+ * Reuse the matching prepared Git context; null leaves the command under generic path scanning.
+ *
+ * @param command - normalized candidate that may contain a search tool or Git log
+ * @param git - prepared Git context when the enclosing stage has one
+ * @returns recognized search command text, or null to retain generic path inspection
+ */
 export function secretSearchCommandCandidate(
   command: string,
   git: GitCommandContext | null,
@@ -411,12 +528,24 @@ export function secretSearchCommandCandidate(
 
 const gitLogSearchOptions = new Set(["-S", "-G", "--grep"]);
 
+/**
+ * Exclude Git log search text while tracking next-word operands.
+ *
+ * @param word - decoded Git log argument before the path delimiter
+ * @returns number of words consumed by the search option, or zero for another argument
+ */
 function gitLogSearchWidth(word: string): number {
   if (gitLogSearchOptions.has(word)) return 2;
   return /^(?:-[SG].+|--grep=.*)$/su.test(word) ? 1 : 0;
 }
 
-/** Remove only log-search values; retain global options and every path after --. */
+/**
+ * Remove only log-search values; retain global options and every path after --.
+ *
+ * @param command - normalized Git stage before filtering literal search data
+ * @param git - matching prepared Git invocation when available
+ * @returns the stage with log search operands removed, or null if context does not establish that interpretation
+ */
 export function gitLogCandidateWithoutSearchValues(
   command: string,
   git: GitCommandContext,
@@ -456,28 +585,49 @@ const searchValueOptions = new Set(
   ),
 );
 
-/** Identify a separate option value so it cannot be mistaken for a searched filename. */
+/**
+ * Identify a separate option value so it cannot be mistaken for a searched filename.
+ *
+ * @param option - search option before a possible separate operand
+ * @returns true when the following token belongs to that option
+ */
 export function searchOptionConsumesValue(option: string): boolean {
   return searchValueOptions.has(option);
 }
 
-/** Protect a search pattern read from a file, including attached option values. */
+/**
+ * Protect a search pattern read from a file, including attached option values.
+ *
+ * @param option - search option whose operand might load a pattern file
+ * @param patternSource - pathname supplied as the option's operand
+ * @returns true when the option reads its pattern from a protected file
+ */
 export function searchPatternFileTouchesSecret(
   option: string,
-  value: string,
+  patternSource: string,
 ): boolean {
-  if (option === "-f" || option === "--file") return isSecretPathTouch(value);
+  if (option === "-f" || option === "--file")
+    return isSecretPathTouch(patternSource);
   if (option.startsWith("-f") && option.length > 2)
     return isSecretPathTouch(option.slice(2));
   return option.startsWith("--file=") && isSecretPathTouch(option.slice(7));
 }
 
+/** A recognized search option's width and effect on pattern or protected-file attribution. */
 interface SearchOption {
   width: number;
   patternSeen: boolean;
   touchesSecret: boolean;
 }
 
+/**
+ * Interpret search patterns, file options and their operand widths before scanning paths.
+ *
+ * @param word - current search argument
+ * @param next - following token for a possible separate operand
+ * @param patternSeen - whether the search pattern was already supplied
+ * @returns the recognized option and its effect, or null for an ordinary argument
+ */
 function searchOption(
   word: string,
   next: string,
@@ -508,6 +658,7 @@ function searchOption(
     : null;
 }
 
+/** Read an option and its possible value together so the protected-path check knows which arguments are filenames. */
 function searchOptionAt(
   words: readonly string[],
   index: number,
@@ -516,6 +667,12 @@ function searchOptionAt(
   return searchOption(words[index] ?? "", words[index + 1] ?? "", patternSeen);
 }
 
+/**
+ * Apply the search tool's operand ordering before checking each filename.
+ *
+ * @param words - normalized search command followed by decoded arguments
+ * @returns true when a file operand or pattern-file option reaches a protected path
+ */
 function searchWordsTouchSecret(words: readonly string[]): boolean {
   let patternSeen = false;
   let afterOptions = false;
@@ -542,7 +699,12 @@ function searchWordsTouchSecret(words: readonly string[]): boolean {
   return false;
 }
 
-/** Exclude actual search patterns and option data; null requires refusal for unresolved normalization. */
+/**
+ * Exclude actual search patterns and option data; null requires refusal for unresolved normalization.
+ *
+ * @param command - original search stage before executable normalization
+ * @returns whether a protected file is read, or null if normalization cannot establish the command
+ */
 export function searchFileOperandsTouchSecret(command: string): boolean | null {
   const normalized = normalizePolicyCommandCandidate(command);
   if (normalized === null) return null;
@@ -550,6 +712,14 @@ export function searchFileOperandsTouchSecret(command: string): boolean | null {
   return isSearchCommandVerb(words[0] ?? "") && searchWordsTouchSecret(words);
 }
 
+/**
+ * Check whether a status request explicitly asks to display a stored credential.
+ *
+ * @param words - decoded GitHub CLI arguments
+ * @param topic - index of the auth topic
+ * @param subcommand - index of the status subcommand
+ * @returns true when the status arguments request token output
+ */
 function ghStatusShowsToken(
   words: readonly string[],
   topic: number,
@@ -564,7 +734,12 @@ function ghStatusShowsToken(
   return false;
 }
 
-/** Detect explicit stored-token output; preserve ordinary status/help and unresolved normalization. */
+/**
+ * Detect explicit stored-token output; preserve ordinary status/help and unresolved normalization.
+ *
+ * @param command - shell segment that may request stored GitHub authentication material
+ * @returns whether it explicitly discloses a token, or null when normalization was unresolved
+ */
 export function isGhTokenDisclosure(command: string): boolean | null {
   const normalized = normalizeGitPolicyCandidate(command);
   if (normalized === null) return null;
@@ -576,6 +751,12 @@ export function isGhTokenDisclosure(command: string): boolean | null {
   return ghAuthShowsToken(splitPolicyShellWords(stripped));
 }
 
+/**
+ * Distinguish GitHub authentication output from ordinary status and help.
+ *
+ * @param words - normalized GitHub CLI invocation and decoded arguments
+ * @returns true for an auth operation that reveals a stored token
+ */
 function ghAuthShowsToken(words: readonly string[]): boolean {
   const topic = ghSkipOptionsIndex(words, 1);
   if (asciiLowerCase(words[topic] ?? "") !== "auth") return false;
@@ -594,7 +775,12 @@ function ghAuthShowsToken(words: readonly string[]): boolean {
   }
 }
 
-/** Check the prepared Git invocation for credential output without reading the credential store. */
+/**
+ * Check the prepared Git invocation for credential output without reading the credential store.
+ *
+ * @param git - prepared Git stage from the enclosing policy evaluator
+ * @returns true for a Git invocation that writes credential material to its output
+ */
 export function isGitCredentialDisclosure(git: GitCommandContext): boolean {
   const [command, action] = git.commandWords;
   if (command === "credential") return action === "fill";
@@ -604,6 +790,7 @@ export function isGitCredentialDisclosure(git: GitCommandContext): boolean {
   );
 }
 
+/** Accumulates ordinary arguments and file-opening redirect targets while preserving shell quoting. */
 interface SecretRedirectionState {
   words: string[];
   redirects: string[];
@@ -613,6 +800,13 @@ interface SecretRedirectionState {
   redirect: 0 | 1 | 2;
 }
 
+/**
+ * Consume quoted path text before operators can change redirect attribution.
+ *
+ * @param state - current word, escape, and quote state
+ * @param character - current shell character; empty marks the end
+ * @returns true for consumed text, false for unquoted grammar, or null when no complete word remains
+ */
 function consumeSecretQuote(
   state: SecretRedirectionState,
   character: string,
@@ -641,6 +835,13 @@ function consumeSecretQuote(
   return false;
 }
 
+/**
+ * Retain the completed word under its current argument or redirect role.
+ *
+ * @param state - scanner holding the buffered word and pending redirect
+ * @param character - boundary token used to recognize a descriptor
+ * @returns nothing after updating the arguments or redirect list
+ */
 function flushSecretWord(
   state: SecretRedirectionState,
   character: string,
@@ -657,6 +858,12 @@ function flushSecretWord(
   state.redirect = 0;
 }
 
+/**
+ * Recognize file redirects separately from redirections whose input remains shell data.
+ *
+ * @param rest - unconsumed shell text starting at the proposed redirect
+ * @returns operator width and kind, or null for a construct requiring full evaluation
+ */
 function secretRedirectWidth(
   rest: string,
 ): { width: number; kind: 1 | 2 } | null {
@@ -667,6 +874,14 @@ function secretRedirectWidth(
   return { width: 1, kind: 1 };
 }
 
+/**
+ * Flush the preceding word and account for redirects at this delimiter.
+ *
+ * @param state - scanner whose pending redirect and operands are updated
+ * @param input - complete shell text for operator lookahead
+ * @param index - current unquoted delimiter offset
+ * @returns the number of characters consumed, or null when the boundary needs full policy evaluation
+ */
 function consumeSecretBoundary(
   state: SecretRedirectionState,
   input: string,
@@ -684,7 +899,12 @@ function consumeSecretBoundary(
   return /[|&;]/u.test(character) ? null : 1;
 }
 
-/** Split file-opening redirects from arguments; null keeps compound or malformed syntax under full policy evaluation. */
+/**
+ * Split file-opening redirects from arguments; null keeps compound or malformed syntax under full policy evaluation.
+ *
+ * @param input - shell text before path policy attributes file operands
+ * @returns argument words and file redirects, or null when attribution would be unsafe
+ */
 export function splitSecretRedirections(
   input: string,
 ): { words: string[]; redirects: string[] } | null {
@@ -714,6 +934,14 @@ export function splitSecretRedirections(
     : { words: state.words, redirects: state.redirects };
 }
 
+/**
+ * Recover wrapper operand boundaries even when normalized shell text was joined.
+ *
+ * @param original - source words that still include the wrapper
+ * @param output - decoded words of its normalized command
+ * @param normalized - normalized executable text used for fallback matching
+ * @returns length of the wrapper prefix before the literal output command
+ */
 function literalPrefixLength(
   original: readonly string[],
   output: readonly string[],
@@ -731,7 +959,12 @@ function literalPrefixLength(
   );
 }
 
-/** Exempt proven echo/printf data while retaining wrapper file operands and normalized redirects. */
+/**
+ * Exempt proven echo/printf data while retaining wrapper file operands and normalized redirects.
+ *
+ * @param command - shell segment that may only display literal text
+ * @returns retained wrapper operands and redirects, or null when the literal output case cannot be proven
+ */
 export function literalOutputPrefixCandidate(command: string): string | null {
   const normalized = normalizePolicyCommandCandidate(command);
   if (normalized === null) return null;
@@ -761,6 +994,7 @@ function spaceTerminatedWords(words: readonly string[]): string {
   return words.length === 0 ? " " : words.map((word) => `${word} `).join("");
 }
 
+/** Original and normalized scan views with the command-specific facts needed for secret-path attribution. */
 interface SecretTextScan {
   text: string;
   touches: boolean;
@@ -795,6 +1029,7 @@ async function credentialDisclosureDenial(
   command: string,
   options: GitCommandOptions,
 ): Promise<{ denial: PolicyDenial | null; git: GitCommandContext | null }> {
+  /** Carry the credential warning to the provider and end Git inspection for this request. */
   const secret = (reason: string) => ({
     denial: { scope: "secret", reason },
     git: null,

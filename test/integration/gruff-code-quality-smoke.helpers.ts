@@ -193,7 +193,7 @@ export function writeMockGruffBinary(
     `
 if (args[0] !== "hook") process.exit(2);
 if (args.includes("--capabilities")) {
-  print(${JSON.stringify(V1_GRUFF_CAPABILITIES)});
+  print(${JSON.stringify(V1_GRUFF_CAPABILITIES.replace("gruff-ts", binaryName))});
   process.exit(0);
 }
 const file = args.at(-1);
@@ -704,14 +704,16 @@ export const FINDING_GRUFF_CONTRACT_ENVELOPE =
   '{"contractVersion":"gruff.hook.v1","findings":[{"ruleId":"size.file-length","pillar":"size","severity":"warning","scope":"file","file":"src/sample.ts","line":1,"message":"file too long","remediation":"split it"},{"ruleId":"naming.short","pillar":"naming","severity":"advisory","scope":"line","file":"src/sample.ts","line":3,"message":"too short"}],"suppressed":{"count":0},"ignored":{"paths":[]},"config":{"schemaOk":true,"error":null}}';
 
 /**
- * Writes a contract-aware mock whose `hook --capabilities` probe prints the given advertisement, gruff.hook.v1 by default.
- * Every other `hook` call prints the given envelope, if any, after the configured delay and stderr; any other command exits 2.
- * Logs each probe to gruff-capabilities.log and each analysis argv to gruff-hook-args.log.
+ * Install a mock analyzer that advertises its executable name under gruff.hook.v1 unless the test supplies its own capabilities.
+ * Set capabilities explicitly when a custom executable name must still identify a standard analyzer.
+ *
+ * Other `hook` calls print the supplied envelope, if any, after the configured delay and stderr output. Other commands exit with status 2.
+ * The mock logs each probe to gruff-capabilities.log and each analysis argument list to gruff-hook-args.log.
  *
  * @param root - temp project root the shim is installed under
- * @param envelope - hook JSON the mock emits from `hook --format json`
- * @param behavior - optional exit, stderr, delay, probe and binary-name controls; omitted values model a clean v1 exchange from gruff-ts
- * @returns absolute path to the created node_modules/.bin directory
+ * @param envelope - hook JSON the mock emits from `hook --format json`. The default v1 result has two findings. An empty string suppresses output.
+ * @param behavior - optional exit, stderr, delay, probe, executable name and directory. The default gruff-ts mock exits successfully.
+ * @returns Absolute path to the mock's directory, normally node_modules/.bin under the project root.
  */
 export function writeContractGruffBinary(
   root: string,
@@ -725,18 +727,20 @@ export function writeContractGruffBinary(
     probeStatus?: number;
     probeDelaySeconds?: number;
     binaryName?: string;
+    binaryDirectory?: string;
   } = {},
 ): string {
-  const binDir = join(root, "node_modules", ".bin");
+  const binDir = join(root, behavior.binaryDirectory ?? "node_modules/.bin");
+  const binaryName = behavior.binaryName ?? "gruff-ts";
   writeNodeAnalyzer(
-    join(binDir, behavior.binaryName ?? "gruff-ts"),
+    join(binDir, binaryName),
     `
 if (args[0] === "hook" && args.includes("--capabilities")) {
   log("gruff-capabilities.log", "capabilities");
   const delay = ${(behavior.probeDelaySeconds ?? 0) * 1000};
   if (delay) await new Promise((finish) => setTimeout(finish, delay));
   process.stderr.write(${JSON.stringify(behavior.probeError ?? "")});
-  print(${JSON.stringify(behavior.capabilities ?? V1_GRUFF_CAPABILITIES)});
+  print(${JSON.stringify(behavior.capabilities ?? V1_GRUFF_CAPABILITIES.replace("gruff-ts", binaryName))});
   process.exit(${behavior.probeStatus ?? 0});
 }
 if (args[0] !== "hook") process.exit(2);
@@ -824,17 +828,90 @@ export function runProviderLauncher(payload: string, responseMode: string) {
 }
 
 /**
- * Writes one analysable package: a Gruff config, a clean contract analyzer and one source file.
- * It creates files under the given directory only.
+ * Writes a Gruff config, a clean analyzer shim and one source file into the package.
+ * The shim runs a temporary program outside the package so the fixture does not add another source file to the scan.
  *
  * @param packageRoot - package directory to create; its analyzer logs argv beside the config
+ * @param binaryDirectory - location relative to the package root, normally npm's local bin directory
  * @returns nothing; the package's files exist once this returns
  */
-export function writeAnalysablePackage(packageRoot: string): void {
-  writeContractGruffBinary(packageRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE);
+export function writeAnalysablePackage(
+  packageRoot: string,
+  binaryDirectory = "node_modules/.bin",
+): void {
+  writeContractGruffBinary(packageRoot, CLEAN_GRUFF_CONTRACT_ENVELOPE, {
+    binaryDirectory,
+  });
   writeFileSync(join(packageRoot, ".gruff-ts.yaml"), "rules: {}\n");
   mkdirSync(join(packageRoot, "src"), { recursive: true });
   writeFileSync(join(packageRoot, "src", "sample.ts"), "a\nb\nc\n");
+}
+
+/**
+ * Writes distinct configured and local analyzers for two nested installs plus a decoy on PATH.
+ * Sorted rule IDs give the test a stable list of the analyzers that ran, regardless of edit order.
+ * Both analyzers in a project share its probe log, so counts accumulate across runs.
+ *
+ * @returns A function that runs the same edits with both overrides or only the first and returns the reply and cumulative probe counts.
+ */
+export function makeNestedAnalyzerRun() {
+  const root = makeRoot();
+  const owners = ["first", "second"];
+  /** Install a mock and return its bin directory. Even the custom executable must advertise gruff-ts to accept TypeScript edits. */
+  const install = (owner: string, binaryName: string, ruleId: string) => {
+    const envelope = JSON.parse(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    envelope.findings.push({
+      ruleId,
+      message: ruleId,
+      file: "src/sample.ts",
+      line: 3,
+      severity: "warning",
+    });
+    return writeContractGruffBinary(owner, JSON.stringify(envelope), {
+      binaryName,
+      capabilities: V1_GRUFF_CAPABILITIES,
+    });
+  };
+  const decoyBinDir = install(makeRoot(), "gruff-ts", "path.decoy");
+  const override = ["    binaries:", "      ts: node_modules/.bin/custom-ts"];
+  for (const owner of owners) {
+    const ownerRoot = join(root, owner);
+    writeAnalysablePackage(ownerRoot);
+    install(ownerRoot, "gruff-ts", owner + ".local");
+    install(ownerRoot, "custom-ts", owner + ".configured");
+    if (owner === "first") writeOwnerGruffConfig(ownerRoot, override);
+  }
+  const edits = owners.map((owner) => ({
+    file_path: owner + "/src/sample.ts",
+  }));
+  return (useSecondOverride: boolean) => {
+    writeOwnerGruffConfig(
+      join(root, "second"),
+      useSecondOverride ? override : ["    enabled: true"],
+    );
+    const result = readMigratedGruffResult(
+      runMigratedHook(
+        root,
+        {
+          tool_name: "multi_replace_file_content",
+          tool_input: { edits },
+        },
+        decoyBinDir + ":/usr/bin:/bin",
+        { GRUFF_TS_BIN: "" },
+      ),
+    );
+    const findings = result.findings as Array<{ code: string }>;
+    return {
+      outcome: result.outcome,
+      codes: findings.map((finding) => finding.code).sort(),
+      probes: owners.map(
+        (owner) =>
+          readFileSync(join(root, owner, "gruff-capabilities.log"), "utf8")
+            .trim()
+            .split("\n").length,
+      ),
+    };
+  };
 }
 
 /**

@@ -80,9 +80,9 @@ Sibling buckets: `deny-shell.md`, `deny-writes.md`.
 **hallucination-risk:** high - `Read(**/.env*)` in settings.json or a Codex TOML profile looks like a blanket secret-read deny but binds only file-read paths; a Bash payload (`cat .env`, `source .env`, `base64 ~/.aws/credentials`) succeeds unless the Bash hook blocks it.
 
 **Prevention:**
-1. For any new secret-path family, extend both `checkReadDenyCoversSecrets` in `src/cli/facts/agent/settings.ts` and `detectBashDenyCoversSecrets` in `src/cli/facts/agent/hooks.ts`. A settings-only addition creates a false pass; a hook-regex refactor without detector coverage creates a false fail.
-2. Every hook `--self-test` includes `run_case "cat <secret>" "cat <secret>" 2` assertions; a structural pass without live probes reopens the gap.
-3. Inside an agent session with the PreToolUse hook registered, run `bash test/fixtures/hooks-bash/.goat-flow/hooks/deny-dangerous.sh --self-test=smoke` or `--self-test=full` rather than a direct secret-read `--check` payload, which the outer hook intercepts. In a manual terminal, `patterns-paths.sh --check="cat .env"` remains valid and exits 2. Static inspection cannot distinguish tool-scoped from shell-scoped deny.
+1. For a new secret-path family, check both `checkReadDenyCoversSecrets` in `src/cli/facts/agent/settings.ts` and `detectBashDenyCoversSecrets` in `src/cli/facts/agent/hooks.ts`. Keep both detectors in sync with the rules they check.
+2. Verify the expected denial and a harmless control in `workflow/hooks/deny-dangerous/corpus.json`. The installed policies share this corpus and each runs its own cases (`src/hooks/policy-corpus.mts`, search for `loadPolicyCorpus`).
+3. From the selected project, run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. Run both with `--self-test=full` after policy changes and before release. The historical Bash fixture cannot verify the installed hooks. An outer hook can intercept a direct probe before the policy under test runs.
 
 **Symptoms:** Before the Bash-side sentinel, `goat-flow audit --harness` reported `deny-covers-secrets: pass` while a live Bash probe returned exit 0. The expected result is now exit 2 with `BLOCKED: Secret-file access ...`.
 

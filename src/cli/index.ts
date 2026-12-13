@@ -1,9 +1,7 @@
 /**
- * The programmatic entry point for using goat-flow as a library rather than a command.
- *
- * Re-exports the stable audit, prompt, config, and utility APIs that tests and external consumers are allowed to depend on.
- *
- * Anything absent from this barrel is internal and may move between releases, so importing around it is what breaks on upgrade.
+ * The goat-flow package root exports createFS and the public types below.
+ * Import from the root so consumers can use the declarations shipped with npm.
+ * Internal module paths may change between releases.
  */
 
 export type {

@@ -1,6 +1,6 @@
 ---
 category: review-feedback
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-13
 ---
 
 **Scope:** Weighing human and multi-agent critique - why synthesis is the expensive half, not applying findings before verifying them, and what repeated review rounds still miss. Automated reviewer output is [review-bot-evidence.md](review-bot-evidence.md).
@@ -135,3 +135,15 @@ last_reviewed: 2026-12-07
 **What happened:** Another agent reported that a retried upgrade replaces the install backup when its receipt is unreadable. A reproduction confirmed it. A guard that stopped the upgrade, five tests, a guide sentence and a changelog clause were then built, reviewed and verified. Only when the maintainer asked what the backup held did the report say that it holds the installer's own records and no project content, and that a receipt is lost only through damage. The maintainer rejected the change: nobody would understand the stop or care about the backup. The backup module in `src/cli/local-state-migration.ts` (search: `function earlierAttemptBackup`) was restored unchanged.
 
 **Root cause:** I took "reproduced" to mean "worth fixing", and described the loss as the only copy of the records without saying what the records were for.
+
+## Lesson: A passing suite refutes a review suspicion only when a test builds the suspected state
+
+**Status:** active | **Created:** 2026-12-13 | **Evidence:** OBSERVED
+**Decision changed:** Before marking a review suspicion refuted because tests pass, name the test that builds the suspected state. If none does, reproduce the state or leave the suspicion unresolved.
+**Trigger phase:** VERIFY
+
+**Prevention:** A green suite proves only the states its tests build. Before refuting a suspicion from passing tests, find the test whose setup matches the suspected state and check that it runs the step in question. If no test does both, build the state in a throwaway project and run the command, or record the suspicion as unresolved with the missing proof.
+
+**What happened:** While reviewing the project upgrade command, I suspected that moving install records out of the legacy folder changes what the review lists, so the recheck after the move would reject a review the user had just confirmed. The upgrade suites passed and I recorded the suspicion as refuted. Two other reviewers reported the same defect. A throwaway project with current files and its records in the legacy folder reproduced it: the confirmed upgrade failed with `Review the upgrade again. Files changed during admission.` The tests that applied an upgrade with legacy records all started from an earlier release, and the one test with current files stopped at a blocked preview. The review now reads a moved record where it currently is (`src/cli/upgrade-preview.ts`, search: `function generatedSource`), and a test builds the state and applies it (`test/integration/upgrade-review.test.ts`, search: `lists only the move when current records sit in the legacy folder`).
+
+**Root cause:** I treated "the owning suite passes" as evidence about a state the suite never creates.

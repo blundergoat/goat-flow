@@ -73,40 +73,6 @@
     { "tool": "packer", "paths": ["packer.json"], "globs": ["**/*.pkr.hcl"] },
     { "tool": "aws-cdk", "paths": ["cdk.json"], "globs": [] }
   ],
-  "setupFrameworkMarkers": [
-    { "name": "Next.js", "files": ["package.json"], "markers": ["\"next\""] },
-    { "name": "Nuxt", "files": ["package.json"], "markers": ["\"nuxt\""] },
-    { "name": "Remix", "files": ["package.json"], "markers": ["\"@remix-run/"] },
-    { "name": "Astro", "files": ["package.json"], "markers": ["\"astro\""] },
-    { "name": "Laravel", "files": ["composer.json"], "markers": ["laravel/framework"] },
-    { "name": "Symfony", "files": ["composer.json"], "markers": ["symfony/framework-bundle"] },
-    {
-      "name": "Django",
-      "files": ["requirements.txt", "pyproject.toml"],
-      "markers": ["django"]
-    },
-    {
-      "name": "FastAPI",
-      "files": ["requirements.txt", "pyproject.toml"],
-      "markers": ["fastapi"]
-    },
-    {
-      "name": "Flask",
-      "files": ["requirements.txt", "pyproject.toml"],
-      "markers": ["flask"]
-    },
-    { "name": "Rails", "files": ["Gemfile"], "markers": ["rails"] },
-    { "name": "Spring Boot", "files": ["pom.xml", "build.gradle", "build.gradle.kts"], "markers": ["spring-boot"] },
-    {
-      "name": "Actix",
-      "files": ["Cargo.toml"],
-      "markers": ["actix-web"]
-    },
-    { "name": "Gin", "files": ["go.mod"], "markers": ["gin-gonic"] },
-    { "name": "Echo", "files": ["go.mod"], "markers": ["labstack/echo"] },
-    { "name": "Phoenix", "files": ["mix.exs"], "markers": ["phoenix"] },
-    { "name": "Flutter", "files": ["pubspec.yaml"], "markers": ["flutter"] }
-  ],
   "rootPythonFiles": ["pyproject.toml", "setup.py", "requirements.txt", "setup.cfg"],
   "subdirPythonGlobs": ["*/pyproject.toml", "*/requirements.txt"],
   "javaManifestPaths": ["pom.xml", "build.gradle", "build.gradle.kts"],

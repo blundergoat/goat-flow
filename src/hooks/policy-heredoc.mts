@@ -22,12 +22,22 @@ const inertConsumers = new Set(
   ).split(" "),
 );
 
-/** Classify one normalized basename; interpreter-language behavior remains outside shell policy. */
+/**
+ * Classify one normalized basename; interpreter-language behavior remains outside shell policy.
+ *
+ * @param firstWord - normalized consumer basename at the executable position
+ * @returns true if the recognized command reads heredoc data without evaluating it
+ */
 export function isInertHeredocConsumer(firstWord: string): boolean {
   return inertConsumers.has(firstWord);
 }
 
-/** Trust stdin only for the three existing Goat Flow data commands, after caller normalization. */
+/**
+ * Trust stdin only for the three existing Goat Flow data commands, after caller normalization.
+ *
+ * @param command - normalized shell segment that contains the Goat Flow invocation
+ * @returns true for a recognized data command whose stdin is inert
+ */
 export function goatFlowCliConsumesHeredocData(command: string): boolean {
   const separator = command.search(/[ \t\r\n\v\f]/u);
   const word = separator < 0 ? command : command.slice(0, separator);
@@ -94,6 +104,7 @@ export function heredocCommandListIsInert(opener: string): boolean {
 type HeredocFrame =
   "'" | "$'" | '"' | "\x60" | "$(" | "<(" | "(" | "((" | "a(" | "${" | "$[";
 
+/** A delimiter and opener already accepted as heredoc syntax, used to mask its body. */
 interface ConfirmedHeredoc {
   delimiter: string;
   stripTabs: boolean;
@@ -101,6 +112,7 @@ interface ConfirmedHeredoc {
   depth: number;
 }
 
+/** Tracks shell quoting and pending heredocs while deciding which text can execute. */
 interface HeredocScan {
   input: string;
   index: number;
@@ -423,6 +435,7 @@ function findConfirmedQuotedHeredocs(
   return confirmed;
 }
 
+/** State for joining executable pipeline continuations without touching quoted data. */
 interface PipelineLineScan {
   syntax: HeredocScan;
   pendingPipe: boolean;
@@ -467,6 +480,9 @@ function scanPipelineLineCharacter(state: PipelineLineScan): HeredocStep {
 /**
  * Join executable pipeline continuations while preserving heredoc bodies and quoted text.
  * Comments on joined lines are removed; unresolved body or syntax boundaries return null for a policy refusal.
+ *
+ * @param input - shell command text before continuation processing
+ * @returns joined executable lines with bodies preserved, or null when parsing cannot establish them
  */
 export function joinPolicyPipelineLines(input: string): string | null {
   if (!/\|&?[ \t]*(?:#[^\n]*)?\n/u.test(input)) return input;
@@ -511,6 +527,7 @@ const singleQuotedOpener = /(<<-?)[ \t\n\v\f\r]*'([^']+)'/u;
 const doubleQuotedOpener = /(<<-?)[ \t\n\v\f\r]*"([^"]+)"/u;
 const oddTrailingBackslashes = /(?:^|[^\\])(?:\\\\)*\\$/u;
 
+/** A confirmed literal data span and the delimiters that bound it. */
 interface HeredocBody {
   delimiter: string;
   stripTabs: boolean;

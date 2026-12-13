@@ -183,6 +183,30 @@ describe("audit build: all scopes pass on healthy project", () => {
 });
 
 describe("audit build: goat-flow gitignore exceptions", () => {
+  for (const state of ["missing", "stale"]) {
+    it(`previews a ${state} gitignore before advising an approved repair`, () => {
+      const result = goatFlowGitignoreCheck.run(
+        makeCtx({
+          fs: stubFS({
+            exists: () => state === "stale",
+            readFile: () => (state === "stale" ? "*\n" : null),
+          }),
+        }),
+      );
+      assertExists(result);
+      const advice = result.howToFix ?? "";
+      assert.ok(
+        advice.includes(
+          `npx @blundergoat/goat-flow@${AUDIT_VERSION} install . --agent <id> --dry-run`,
+        ),
+        advice,
+      );
+      assert.match(advice, /approval.*--force-path \.goat-flow\/\.gitignore/u);
+      assert.doesNotMatch(advice, /overwrites|git add|--force-managed/u);
+      if (state === "stale") assert.match(advice, /local-preserved/u);
+    });
+  }
+
   it("fails when committed log directories and README anchors stay ignored", () => {
     const result = goatFlowGitignoreCheck.run(
       makeCtx({

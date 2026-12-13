@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-12
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -48,12 +48,17 @@ last_reviewed: 2026-12-08
 ## Lesson: Gruff hook compatibility probes need real configs and wrapper PATH
 
 **Status:** active | **Created:** 2026-05-28
+**Incident count:** 2 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** When testing `gruff-code-quality.sh` against sibling Gruff implementations, copy or reference each project's real `.gruff-*.yaml`, keep the normal `PATH` while prefixing local Gruff binaries, and run both direct `analyse --format json` schema probes and hook-shaped probes with changed ranges. Evidence anchors: `src/hooks/gruff/analyzer.mts` (search: `discoverAnalyzer`), `test/integration/gruff-code-quality-smoke.test.ts` (search: `changed line finding`).
 
 **What happened:** Hook-shaped probes against `/home/devgoat/projects/gruff-workspace/gruff-go`, `gruff-php`, `gruff-py`, and `gruff-rs` failed or printed nothing for reasons unrelated to JSON compatibility: placeholder `.gruff-*.yaml` files such as `rules: {}` were invalid for several analyzers, and the Rust probe replaced `PATH` with only Gruff directories plus `/usr/bin:/bin`, hiding `cargo` from `gruff-rs/bin/gruff-rs`.
 
 **Root cause:** Sibling Gruff CLIs were treated as interchangeable binaries, skipping two runtime surfaces the hook contract includes: schema-bearing project config files and wrapper-script dependencies inherited from the caller's `PATH`.
+
+**Recurrence 2026-12-12:** The first launcher fixtures omitted `flags`, so the probe rejected them before it could report an analyzer identity. An empty `tsx` stub also let Node reject the private CLI under `node_modules` before the launcher control could run. Keep the protocol fields required by `advertisedCapabilities` in `src/hooks/gruff/analyzer.mts` and load the installed `tsx` in `test/integration/gruff-code-quality-quiet-feedback.test.ts` (search: `import.meta.resolve("tsx")`). Run the shell and identity-free controls against the original runtime before judging a regression.
+
+Run ESLint on the hook sources before a live capture. The focused tests covered the corrected fixtures, but ESLint then flagged five functions over the complexity limit. Simplifying them changed the generated files, so the Windows and WSL delivery checks both had to run again.
 
 ## Lesson: Gruff doc comments can expose hidden complexity warnings
 
@@ -129,7 +134,7 @@ last_reviewed: 2026-12-08
 
 **Status:** active | **Created:** 2026-05-30 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 5 | **Latest occurrence:** 2026-09-12
+**Incident count:** 7 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** For helpers that write files, mutate fixtures, or run subprocesses, name the side effect in plain maintainer language (`Writes`, `Spawns`, `filesystem`) instead of a generic purpose sentence, and do not swap that verb for a synonym later. If the finding remains, read the installed rule before another rewrite. After a large docs batch, check the full rule delta, not only the original docs cluster. Evidence anchors: `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`), `test/integration/setup-install.helpers.ts` (search: `Run the Node writer`), `CHANGELOG.md` (search: `gruff-ts cleanup follow-up`).
 
@@ -137,10 +142,14 @@ last_reviewed: 2026-12-08
 
 **Root cause:** Purpose comments on side-effecting helpers lacked the analyzer-recognised side-effect language; a human-useful sentence is not enough when the helper mutates filesystem state or runs a subprocess.
 
-**Recurrence 2026-08-06:** The Windows discovery comment described its purpose and fallback but not the `where.exe` process side effect; naming that action cleared three findings.
-**Recurrence 2026-08-27:** A new audit helper said it "launches one bounded child process", but Gruff still reported `docs.missing-side-effect-doc` until the contract read `Side effect: spawns one bounded child process`. `src/cli/audit/check-agent-deny-runtime.ts` (search: `function spawnConfiguredHookProbe`).
-**Recurrence 2026-08-29:** Changing a fixture helper's sentence from `writes` to `creates` introduced `docs.missing-side-effect-doc` although the sentence still described the file operation; restoring the filesystem verb returned the five-path identity comparison to zero introduced findings. `test/integration/setup-install.test.ts` (search: `Side effect: writes and marks one analyzer fixture executable`).
-**Recurrence 2026-09-12:** The publisher fixture comment said "Replay" without naming its file writes or subprocesses. The installed `hasSideEffectMarker` rule confirmed the missing vocabulary; a sentence naming both effects removed that introduced documentation finding, and the same 27 focused cases still passed. `test/integration/preflight-progress.test.ts` (search: `runs each published syntax command against a valid control and a later malformed file`), `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasSideEffectMarker`).
+**Incident ledger:**
+
+- **Recurrence 2026-08-06:** The Windows discovery comment described its purpose and fallback but not the `where.exe` process side effect; naming that action cleared three findings.
+- **Recurrence 2026-08-27:** A new audit helper said it "launches one bounded child process", but Gruff still reported `docs.missing-side-effect-doc` until the contract read `Side effect: spawns one bounded child process`. `src/cli/audit/check-agent-deny-runtime.ts` (search: `function spawnConfiguredHookProbe`).
+- **Recurrence 2026-08-29:** Changing a fixture helper's sentence from `writes` to `creates` introduced `docs.missing-side-effect-doc` although the sentence still described the file operation; restoring the filesystem verb returned the five-path identity comparison to zero introduced findings. `test/integration/setup-install.test.ts` (search: `Side effect: writes and marks one analyzer fixture executable`).
+- **Recurrence 2026-09-12:** The publisher fixture comment said "Replay" without naming its file writes or subprocesses. The installed `hasSideEffectMarker` rule confirmed the missing vocabulary; a sentence naming both effects removed that introduced documentation finding, and the same 27 focused cases still passed. `test/integration/preflight-progress.test.ts` (search: `runs each published syntax command against a valid control and a later malformed file`), `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasSideEffectMarker`).
+- **Recurrence 2026-12-12:** Clarifying when a reminder fires dropped the file write from `src/hooks/milestone-timing-advice.ts` (search: `selectTimingMilestone`). The revised replay comment also left out the subprocess and cleanup in `test/integration/hook-command-spawn-matrix.helpers.ts` (search: `runWithFileStreams`). Naming both effects restored the clean 13-file Gruff baseline.
+- **Recurrence 2026-12-12 (nested analyzer fixtures):** Gruff flagged two comments in `test/integration/gruff-code-quality-smoke.helpers.ts`. `writeAnalysablePackage` (search: `function writeAnalysablePackage`) writes files both inside the package and in a temporary directory. `makeNestedAnalyzerRun` (search: `function makeNestedAnalyzerRun`) sorts rule IDs so the list stays stable across edit orders. Describing both details cleared the findings on the four files checked that day.
 
 ---
 
@@ -151,7 +160,7 @@ last_reviewed: 2026-12-08
 **Decision changed:** Before rewording a comment, or moving, renaming or deleting a symbol, grep the learning loop for that exact string or name; a cited comment or symbol is a durable artifact, not free text.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 9 | **Latest occurrence:** 2026-12-08
+**Incident count:** 10 | **Latest occurrence:** 2026-12-12
 
 **Prevention:** Before rewording a comment or moving, renaming or deleting a symbol, search the learning loop for the file's path to list every anchor it cites; matching is case-sensitive. Keep a cited substring intact and add analyzer vocabulary in a second sentence, or repoint the citing entry in the same change. Run `stats --check` or the harness audit after any batch that rewrites comments or moves code, not only the targeted Gruff rerun. Evidence anchors: `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`), `.goat-flow/learning-loop/lessons/verification-gruff.md` (search: `Gruff side-effect comments must name the side effect`).
 
@@ -169,6 +178,7 @@ last_reviewed: 2026-12-08
 - **Recurrence 2026-10-14 (removed test title):** Folding the retired plan-guard upgrade case into one Claude upgrade test removed a test title that `lessons/verification-preflight.md` cited. The edited installer suites passed on Node 20.11.0 and 24.21.0, then preflight failed the same two rows. The anchor now cites `test/integration/setup-install-migrations.test.ts` (search: `upgrades a legacy Claude project`). Before removing tests, search the learning loop for every title the removal list names.
 - **Recurrence 2026-10-14 (removed assertion message):** Deleting the round-trip test's embedded preflight was checked against its helper name and test title, but two lessons cited one of its assertion messages, and `stats --check` failed on both. Their anchors now cite `scripts/preflight-checks.sh` (search: `lint_output=$(npx eslint`) and (search: `code-map.md scripts list matches filesystem`). Search the learning loop for every string literal a deleted block contains, not only its names and titles.
 - **Recurrence 2026-12-08 (replaced playbook command):** Rewriting a shipped playbook's run command removed a line that a lesson recurrence written earlier the same day cited. The owning suites passed, then `stats --check` failed with `stale-ref`. The anchor now cites `workflow/skills/playbooks/manual-test-gif.md` (search: `manual-test-gif-capture.py`). A shipped playbook's commands are cited text too: search the learning loop for the playbook's path before replacing one.
+- **Recurrence 2026-12-12:** The isolated npm install test ran successfully, but shortening the archive variable name broke the Windows archive lesson’s reference. `stats --check` reported `stale-ref`. Restoring `packedArchivePath` kept the evidence in `test/integration/packaged-hook-install.test.ts` (search: `basename(packedArchivePath)`). Search for references to the test file before renaming local variables in its helpers.
 
 ---
 

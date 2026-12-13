@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
+/** The code, message and repository target retained for Stop feedback. */
 export interface PostTurnFinding {
   code: string;
   message: string;
   target: string;
 }
 
+/** The live and staging paths for one scanner-owned replay record. */
 export interface PostTurnStatePaths {
   relativeDirectory: string;
   directory: string;
@@ -16,6 +18,7 @@ export interface PostTurnStatePaths {
   tempPath: string;
 }
 
+/** Request-scoped Stop identity, coverage, and findings shared by the scanner and its result adapter. */
 export interface PostTurnContext {
   environment: NodeJS.ProcessEnv;
   startedAt: number;
@@ -39,7 +42,15 @@ export interface PostTurnContext {
   statePaths: PostTurnStatePaths | null;
 }
 
-/** Retain the first twenty model-visible findings; the scanner owns the total detected count. */
+/**
+ * Retain the first twenty model-visible findings; the scanner owns the total detected count.
+ *
+ * @param context - current Stop request, including managed mode and retained findings
+ * @param code - stable finding code used by the result consumer
+ * @param message - reader-facing explanation
+ * @param target - relative path or named scan target
+ * @returns nothing; adds the finding in managed mode when there is room
+ */
 export function recordPostTurnResultFinding(
   context: PostTurnContext,
   code: string,
@@ -68,6 +79,13 @@ function endedReplay(context: PostTurnContext) {
   return null;
 }
 
+/**
+ * Translate the scanner status and recovery flags into provider-visible coverage and disposition.
+ *
+ * @param context - current Stop request with scanner evidence
+ * @param scannerStatus - exit status returned by the scanner
+ * @returns the decision and coverage fields for the managed envelope
+ */
 function resolvePostTurnOutcome(
   context: PostTurnContext,
   scannerStatus: number,
@@ -100,6 +118,12 @@ function resolvePostTurnOutcome(
   return { outcome, reasonCode, coverageStatus, completedUnits, detail };
 }
 
+/**
+ * Identify the provider, adapter and hook version that produced the Stop result.
+ *
+ * @param context - Stop state carrying environment metadata and the hook version
+ * @returns execution identity and elapsed time for the managed envelope
+ */
 function postTurnExecution(context: PostTurnContext) {
   const provider = context.environment.GOAT_FLOW_HOOK_PROVIDER ?? "claude";
   const event = context.environment.GOAT_FLOW_HOOK_EVENT ?? "turn-stop";
@@ -119,7 +143,13 @@ function postTurnExecution(context: PostTurnContext) {
   };
 }
 
-/** Emit the existing neutral Stop contract without promoting missing coverage to a clean result. */
+/**
+ * Emit the existing neutral Stop contract without promoting missing coverage to a clean result.
+ *
+ * @param context - managed Stop state with coverage and retained findings
+ * @param scannerStatus - scanner status to translate to the neutral result
+ * @returns the exit status used after emitting the managed result
+ */
 export async function emitPostTurnHookResult(
   context: PostTurnContext,
   scannerStatus: number,
@@ -177,7 +207,13 @@ export async function emitPostTurnHookResult(
   return 0;
 }
 
-/** Preserve direct scanner status; managed callers receive one neutral result and transport success. */
+/**
+ * Preserve direct scanner status; managed callers receive one neutral result and transport success.
+ *
+ * @param context - Stop state used to decide whether a managed envelope is due
+ * @param scanner - callback that runs the actual scan and reports a status
+ * @returns the direct status or the managed response's transport status
+ */
 export async function finishPostTurnScan(
   context: PostTurnContext,
   scanner: (context: PostTurnContext) => number | Promise<number>,
@@ -188,23 +224,34 @@ export async function finishPostTurnScan(
     : status;
 }
 
-/** Refuse unsupported options before reading provider input or scanning a project. */
+/**
+ * Refuse unsupported options before reading provider input or scanning a project.
+ *
+ * @returns nothing after writing valid invocation options to stderr
+ */
 export function printPostTurnUsage(): void {
   process.stderr.write("Usage: post-turn-safety.mjs [--self-test]\n");
 }
 
 const stopPayloadLimitExceeded = new Error("payload exceeds 1048576 bytes");
 
+/**
+ * Collect original provider input under the Stop payload limit.
+ *
+ * @param input - stream carrying the Stop event
+ * @returns decoded input, or an empty string for a direct invocation without a payload
+ * @throws when the stream fails or the payload exceeds the byte limit
+ */
 async function readStopPayload(input: NodeJS.ReadableStream): Promise<string> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of input) {
-    const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    bytes += value.length;
+    const chunkBytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    bytes += chunkBytes.length;
     if (bytes > 1048576) {
       throw stopPayloadLimitExceeded;
     }
-    chunks.push(value);
+    chunks.push(chunkBytes);
   }
   const text = new TextDecoder("utf-8", {
     fatal: true,
@@ -216,15 +263,25 @@ async function readStopPayload(input: NodeJS.ReadableStream): Promise<string> {
   return payload;
 }
 
+/** The provider fields needed to identify the Stop session and whether it is a re-entry. */
 interface StopPayload {
   session_id: string;
   stop_hook_active: boolean;
   hook_event_name?: "Stop";
 }
 
-function isStopPayload(value: unknown): value is StopPayload {
-  if (value === null || typeof value !== "object") return false;
-  const fields = value as Record<string, unknown>;
+/**
+ * Require the identity and re-entry fields needed for bounded scanner recovery.
+ *
+ * @param candidatePayload - decoded provider input before any session identity is retained
+ * @returns true when a bounded session ID and Stop continuation flag are present
+ */
+function isStopPayload(
+  candidatePayload: unknown,
+): candidatePayload is StopPayload {
+  if (candidatePayload === null || typeof candidatePayload !== "object")
+    return false;
+  const fields = candidatePayload as Record<string, unknown>;
   return (
     typeof fields.session_id === "string" &&
     fields.session_id.length >= 1 &&
@@ -234,7 +291,13 @@ function isStopPayload(value: unknown): value is StopPayload {
   );
 }
 
-/** Validate bounded Stop bytes and retain only a session fingerprint and continuation flag. */
+/**
+ * Validate bounded Stop bytes and retain only a session fingerprint and continuation flag.
+ *
+ * @param context - Stop state that will receive the validated session facts or a safe failure reason
+ * @param input - provider stream, defaulting to the hook's stdin
+ * @returns true for valid input or a direct invocation with no payload; false for invalid or oversized input
+ */
 export async function readStopContext(
   context: PostTurnContext,
   input: NodeJS.ReadableStream = process.stdin,
@@ -243,12 +306,12 @@ export async function readStopContext(
     const payload = await readStopPayload(input);
     if (payload === "") return true;
     context.stopPayloadPresent = true;
-    const value: unknown = JSON.parse(payload);
-    if (!isStopPayload(value)) throw new Error("invalid Stop fields");
+    const parsedPayload: unknown = JSON.parse(payload);
+    if (!isStopPayload(parsedPayload)) throw new Error("invalid Stop fields");
     context.sessionFingerprint = createHash("sha256")
-      .update(value.session_id)
+      .update(parsedPayload.session_id)
       .digest("hex");
-    context.stopHookActive = value.stop_hook_active;
+    context.stopHookActive = parsedPayload.stop_hook_active;
     return true;
   } catch (error) {
     context.stopPayloadError =
@@ -259,7 +322,12 @@ export async function readStopContext(
   }
 }
 
-/** A non-Git root may own legacy scanner state only when its native managed installation is regular. */
+/**
+ * A non-Git root may own legacy scanner state only when its native managed installation is regular.
+ *
+ * @param context - Stop state that must already contain a valid session fingerprint
+ * @returns the physical managed root if eligible for scanner recovery, or null
+ */
 export function resolveStopReentryRootWithoutGit(
   context: PostTurnContext,
 ): string | null {
@@ -283,7 +351,13 @@ export function resolveStopReentryRootWithoutGit(
   }
 }
 
-/** Keep scanner state in its existing ignored location, keyed by a bounded validated fingerprint. */
+/**
+ * Keep scanner state in its existing ignored location, keyed by a bounded validated fingerprint.
+ *
+ * @param context - validated Stop identity whose scanner state paths will be set
+ * @param root - project that owns the local scratchpad
+ * @returns the live and staging paths installed in context
+ */
 export function setStopStatePaths(
   context: PostTurnContext,
   root: string,
@@ -301,7 +375,12 @@ export function setStopStatePaths(
   return context.statePaths;
 }
 
-/** Report the host's actual permission bits; unreadable state never grants a recovery allowance. */
+/**
+ * Report the host's actual permission bits; unreadable state never grants a recovery allowance.
+ *
+ * @param path - scanner-owned record whose mode must be checked
+ * @returns the octal permission bits, or null when the entry cannot be inspected
+ */
 export function readStopStateMode(path: string): string | null {
   try {
     return (lstatSync(path).mode & 0o777).toString(8);

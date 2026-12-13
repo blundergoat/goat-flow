@@ -1,10 +1,9 @@
 /**
- * Exercises the standalone-playbook contract exposed through `goat-flow audit`, plus the shipped playbook text and browser-tool installers.
+ * Check how goat-flow audit reports malformed playbooks in an installed project.
+ * The fixtures isolate one defect at a time and expect no finding for a valid installation.
  *
- * - Use these fixtures when authors change playbook shape or registration rules.
- * - Negative cases prove users receive a precise failure before malformed guidance reaches an installed project.
- * - The healthy case proves the audit check reports nothing when every registered playbook is compliant.
- * - The last suite runs every bash block in the source playbooks through both policy hooks, so an agent pasting one is not refused.
+ * Other tests check the shipped instructions and browser installers.
+ * Both policy hooks classify Bash examples from top-level playbooks without executing the examples.
  */
 import { describe, it } from "node:test";
 import {
@@ -29,6 +28,7 @@ import { dirname, join } from "node:path";
 import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
+import { readMarkdownSection } from "../contract/skill-hardening.helpers.js";
 import { makeCtx, stubFS } from "../fixtures/projects/index.js";
 import { assertExists } from "../helpers/assert-exists.js";
 
@@ -65,7 +65,7 @@ const HOOK_PROBE_REQUIRED_PHRASES = [
   "route the same shapes through the stdin probe above",
 ] as const;
 
-/** Per-provider results; one documented exit code would be wrong for two of the three event shapes. */
+/** Copilot and Antigravity report denials in JSON and exit successfully. Claude signals denial with exit code 2. */
 const HOOK_PROVIDER_ATTRIBUTION_ROWS = [
   "| Claude | `tool_name` | exits `2`, `BLOCKED:` message on stderr |",
   "| Copilot | `toolName` | exits `0`, deny JSON on stdout |",
@@ -134,9 +134,10 @@ ${tableRows.join("\n")}
 }
 
 /**
- * Read the registration command exactly as users receive it in one playbook.
- * @param playbookPath - shipped playbook path; empty is never a valid source
- * @returns Bash command text; never empty because a missing block fails here
+ * Extract the Bash command from the hook registration instructions so the test runs what readers copy.
+ *
+ * @param playbookPath - path to the source or installed hook policy playbook
+ * @returns the command text, which must be present and nonempty
  */
 function readRegistrationCommand(playbookPath: string): string {
   const playbookText = readFileSync(join(process.cwd(), playbookPath), "utf8");
@@ -153,10 +154,12 @@ function readRegistrationCommand(playbookPath: string): string {
 }
 
 /**
- * Spawns the copied command inside an isolated project shaped like a user's checkout.
- * @param playbookPath - shipped command source; empty cannot identify user guidance
- * @param registrationFiles - project files; empty models no supported registration surface
- * @returns exit and output; either output stream may be empty for a quiet result
+ * Writes the supplied files to a temporary project and spawns Bash there to check the documented registration command.
+ * The temporary project is removed even if the command fails.
+ *
+ * @param playbookPath - playbook whose command runs in the temporary project
+ * @param registrationFiles - paths and contents to create, or an empty object to test a project without supported files
+ * @returns the exit status and both output streams, either of which may be empty
  */
 function runRegistrationCommand(
   playbookPath: string,
@@ -183,7 +186,7 @@ function runRegistrationCommand(
       },
     );
 
-    // A null status means Bash could not start, so the user's proof never ran.
+    // If Bash fails to start or stops on a signal, -1 distinguishes a missing exit code from the expected exit 1 for missing files.
     const exitStatus = registrationRun.status ?? -1;
     return {
       exitStatus,
@@ -196,10 +199,11 @@ function runRegistrationCommand(
 }
 
 /**
- * Run one user-shaped fixture against canonical and installed playbook commands.
- * @param registrationFiles - project files; empty proves the no-registration path
- * @param assertResult - receives each result; output may be empty on failed proof
- * @returns nothing; assertion failures identify the shipped playbook being checked
+ * Check the same registration scenario against the source and installed copies of the hook policy playbook.
+ *
+ * @param registrationFiles - project files, or an empty object to test the missing configuration error
+ * @param assertResult - checks each result and receives the playbook path for failure messages
+ * @returns nothing. A failed assertion stops the check at the failing copy
  */
 function assertRegistrationCommandForEachPlaybook(
   registrationFiles: Readonly<Record<string, string>>,
@@ -208,7 +212,6 @@ function assertRegistrationCommandForEachPlaybook(
     playbookPath: string,
   ) => void,
 ): void {
-  // Every shipped copy must produce the same user-visible registration result.
   for (const playbookPath of hookPolicyPlaybookPaths) {
     const registrationResult = runRegistrationCommand(
       playbookPath,
@@ -333,14 +336,33 @@ describe("standalone playbook audit contract", () => {
   });
 
   it("supplies a runnable stdin probe and conditions the direct examples", () => {
-    // Collecting every gap first names all missing guidance at once, rather than only the first mirror to fail.
+    // Report missing probe instructions together across both copies. The troubleshooting checks fail on the first mismatch.
     const gaps = hookPolicyPlaybookPaths.flatMap((playbookPath) => {
       const raw = readFileSync(join(process.cwd(), playbookPath), "utf8");
       const guidance = raw.replace(/\s+/gu, " ");
       const fencedSections = raw
         .split("```")
         .filter((_section, index) => index % 2 === 1);
-      const runnableProbe = fencedSections.some((section) =>
+      const troubleshooting = readMarkdownSection(
+        playbookPath,
+        "Troubleshooting",
+      );
+      assert.match(
+        troubleshooting,
+        /Copilot[^`|\n]*`permissionDecision`/u,
+        playbookPath,
+      );
+      assert.match(
+        troubleshooting,
+        /Antigravity[^`|\n]*`decision`/u,
+        playbookPath,
+      );
+      assert.doesNotMatch(
+        troubleshooting,
+        /\| Denied case exits `0`/u,
+        playbookPath,
+      );
+      const hasFencedProbe = fencedSections.some((section) =>
         section.includes(HOOK_STDIN_PROBE_COMMAND),
       );
       return [
@@ -350,7 +372,7 @@ describe("standalone playbook audit contract", () => {
         ...HOOK_PROVIDER_ATTRIBUTION_ROWS.filter(
           (row) => !guidance.includes(row),
         ),
-        ...(runnableProbe
+        ...(hasFencedProbe
           ? []
           : ["the stdin probe must sit in a runnable code block"]),
       ].map((detail) => `${playbookPath}: ${detail}`);
@@ -628,7 +650,18 @@ describe("skill playbook safety and evidence contracts", () => {
     );
     assert.match(content, /Python-stdin harness/u, playbookPath);
     assert.match(content, /Legacy commands/u, playbookPath);
-    assert.match(content, /capture_screenshot\(\)/u, playbookPath);
+    assert.match(
+      content,
+      /capture_screenshot\(\w+, full=True\)/u,
+      playbookPath,
+    );
+    assert.doesNotMatch(content, /capture_screenshot\(\)/u, playbookPath);
+    const fallback = readMarkdownSection(
+      playbookPath,
+      "Fallback When No Playwright Path Is Available",
+    );
+    assert.match(fallback, /console error count/iu, playbookPath);
+    assert.doesNotMatch(fallback, /HAR export|Console export/u, playbookPath);
   };
 
   it("keeps the source browser playbook version-matched", () => {

@@ -1,6 +1,6 @@
 ---
 category: agent-host-processes
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-11
 ---
 
 **Scope:** Running host processes and driving live clients - probes and stops that hit only their target, capture deadlines that stop the child, pinned client binaries with updaters off, screen-checked input, terminal hosts that must exit, Windows permission changes made from WSL, and exact hash and byte checks of copied files. Other tool and environment use is [agent-tooling.md](agent-tooling.md).
@@ -148,3 +148,18 @@ last_reviewed: 2026-11-30
 **What happened:** While preparing a client copy for a capture on Windows, a chained command's `icacls.exe` call failed, so its write and rename tests ran against an unprotected folder and renamed the copy. The same command then tried the copy's `--version` and `--help` before the user had approved any launch, one of them without the update switch. Neither started, only because the rename had moved the file. A later baseline probe renamed the copy again.
 
 **Root cause:** The command chained the change, its tests and a client start without stopping on failure, and the first rule was judged by what it refused rather than what it still allowed.
+
+---
+
+## Lesson: Wait for the person to say they are ready before showing a dialog they must refuse
+
+**Status:** active | **Created:** 2026-12-11 | **Evidence:** OBSERVED
+**Decision changed:** Before a run that shows the user a dialog they are meant to cancel, ask whether they are ready and wait for the answer.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** When a check needs the person to cancel or ignore a system dialog, get an explicit "ready" in its own turn, restate which button to press, and only then start the run. Record an unexpected answer as its own result, and ask what happened before retrying.
+
+**What happened:** While testing a Windows Hello approval route, the agent wrote "click Cancel" and started the run in the same turn. The dialog appeared seconds later, and the owner entered their PIN, twice in a row, so both runs returned `Verified`. After the owner answered a separate question confirming they were ready to cancel, the next run returned `Canceled`.
+
+**Root cause:** The instruction and the dialog arrived together, so the dialog interrupted the reading, and a familiar dialog invites its usual answer. Evidence: `.goat-flow/learning-loop/decisions/ADR-077-approve-a-project-upgrade-with-windows-hello.md` (search: `The owner entered their PIN on two dialogs they had been asked to cancel`).
