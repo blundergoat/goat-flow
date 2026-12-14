@@ -191,9 +191,10 @@ Timing receipts are milestone-local plan state. The embedded receipt, not the lo
 | `project.remove` | legacy (not emitted) | `dashboard-session-trace` | server | Historical removed-project count | No removed path list | Backward-compatible validation of older local event logs |
 | `project.switch` | existing | `dashboard-session-trace` | server | Readiness state and project identity metadata | No config or file body | Selected-target diagnosis |
 | `hook.verify` | new in 1.14.0 | `hooks-runtime-evidence` | cli | Hook id, scenario group/id, agent, framework version, expected/observed state, verdict, evidence level, duration, and reason code | No command operand, stdout, stderr, or external-agent delivery claim | Checkout-local effective-hook status and diagnosis |
+| `hook.registration` | new in 1.22.0 | `hook-registration` | cli, server | Operation id, entry point, action, outcome (`changed` when at least one settings file was written, including same-byte or permission-only rewrites), optional review digest, optional toggle hook id, and bounded per-settings write status, before/after SHA-256 states, and hook/field/move changes | No raw commands, arguments, settings bodies, credentials, raw errors, reusable approvals, or personal identifiers | Checkout-local hook registration change diagnosis; never proves approval or identifies a person |
 | `plan.time` | new in 1.15.0 | `plans-time` | cli | Action, category, receipt state, segment count, and finalized raw-second total | No milestone body, work descriptions, prompts, commands, or source content | Timing-transition diagnosis; never Actual validation |
 
-M01 timing adds `plan.time`; route/checkpoint/promotion event families and all other runtime event families remain **deferred**. Every future producer must add its exact event kind, producer, actor, bounded payload, redaction rule, consumer, and focused validation before extending `EvidenceEventKind`.
+M01 timing adds `plan.time` and hook-registration history adds `hook.registration`; route/checkpoint/promotion event families and all other runtime event families remain **deferred**. Every future producer must add its exact event kind, producer, actor, bounded payload, redaction rule, consumer, and focused validation before extending `EvidenceEventKind`.
 
 ### Evidence Depth and Tool Trust
 
