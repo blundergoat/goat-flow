@@ -448,7 +448,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /Mask real user or production data, and any credentials, passwords, tokens, session IDs, auth headers, or one-time codes \(or do not capture pages showing real user or production data or secrets\)/u,
           /Recapture if cropped too tightly, unreadable, or over-masked/u,
           /keep only a reviewed capture at its final path/u,
-          /a `meta\.json` in the run folder with target, full sanitized page URL \(scheme, host, and path, without credentials, tokens, or session IDs\)/u,
+          /a `meta\.json` in the run folder with target, full sanitized page URL \(scheme, host, and path, redacting sensitive path or query values and removing credentials, tokens, or session IDs\)/u,
           /never overwrite or delete an existing capture/u,
         ],
         referencePath,
@@ -483,6 +483,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /Never print personal data, credentials, or one-time codes/u,
           /even for seeded accounts/u,
           /strip tokens, session IDs, or credentials from any recorded URL/u,
+          /Redact sensitive path or query values in every saved or reported URL/u,
           /Do not mask or block out non-secret synthetic or seeded test data/u,
           /Ask before a step that really sends, publishes, or pays/u,
         ],
@@ -750,8 +751,9 @@ describe("goat-qa scenario files", () => {
       assertMatchesAll(
         afterApproval,
         [
-          /When only a subset of a shared section is approved \(such as `S2` alone from `### S2 and S3`\), run only setup, numbered, and restoration steps tagged for an approved row \(or untagged all-row setup in a plan that uses bracketed row tags\) and skip every step tagged solely for unapproved rows/u,
-          /If a previously saved plan has no bracketed row tags anywhere, or has a shared section, setup item, or restoration step whose row ownership is missing or unclear for the approved rows, stop and ask the tester to clarify before running any ambiguous step/u,
+          /When only a subset of a shared section is approved \(such as `S2` alone from `### S2 and S3`\), run only setup, numbered, and restoration steps tagged for an approved row \(or setup and restoration that clearly apply to every row\) and skip every step tagged solely for unapproved rows/u,
+          /In a saved plan, a single-row section needs no bracketed tags/u,
+          /If ownership of a shared step, setup item, or restoration step is unclear, ask the tester before running that step/u,
         ],
         referencePath,
       );

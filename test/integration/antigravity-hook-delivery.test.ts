@@ -360,7 +360,7 @@ if (control.mode === "pause") {
   const posixBin = join(binDir, "gruff-ts");
   writeFileSync(
     posixBin,
-    `#!/usr/bin/env node\nimport ${JSON.stringify("./gruff-driver.mjs")};\n`,
+    `#!/usr/bin/env node\nimport("./gruff-driver.mjs").catch((error) => { console.error(error); process.exitCode = 1; });\n`,
   );
   chmodSync(posixBin, 0o755);
   if (process.platform === "win32") {
@@ -663,7 +663,7 @@ function assertInstalledGruffLauncherFailures(options: {
     controlFile,
     JSON.stringify({
       mode: "pause",
-      readyFile,
+      readyFile: readyFile + ".timeout",
       callsLog,
       targetFile: "tracked.ts",
     }),
@@ -671,7 +671,11 @@ function assertInstalledGruffLauncherFailures(options: {
   const timedOut = invokeSync(
     "PreInvocation",
     { conversationId: "conv-timeout" },
-    { GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: "700" },
+    { GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: "3000" },
+  );
+  assert.ok(
+    existsSync(readyFile + ".timeout"),
+    "deadline fired before analysis started",
   );
   const timedOutMsg = systemMessage(timedOut.reply);
   assert.match(timedOutMsg, /gruff-code-quality: UNAVAILABLE/u);
@@ -785,6 +789,32 @@ function assertQueueRecoveryEdgeCases(options: {
   assert.match(damagedMsg, /gruff-code-quality: INCOMPLETE/u);
   assert.match(damagedMsg, /incomplete-edit-queue/u);
   assert.deepEqual(readdirSync(queue), []);
+
+  for (const entries of [
+    [],
+    [{ path: "unrelated.ts", createdAt: Date.now() }],
+  ]) {
+    writeFileSync(
+      join(
+        queue,
+        convHash + "-999999-11111111-1111-1111-1111-111111111111.claim.json",
+      ),
+      JSON.stringify({
+        v: 1,
+        pid: 999999,
+        createdAt: Date.now(),
+        paths: [tracked],
+        entries,
+        missedEdits: 0,
+        expiredEdits: 0,
+      }),
+    );
+    const damaged = invokeSync("PreInvocation", {
+      conversationId: "conv-live",
+    });
+    assert.match(systemMessage(damaged.reply), /incomplete-edit-queue/u);
+    assert.deepEqual(readdirSync(queue), []);
+  }
 
   // A dead claim whose internal createdAt exceeds 10 minutes retires its paths even if file mtime is fresh.
   writeFileSync(
@@ -984,33 +1014,27 @@ function assertAntigravityStopOutcomes(
   assert.doesNotMatch(changed.stderr, /conflict\.txt/u);
   rmSync(secretPath, { force: true });
 
-  // Incomplete coverage on retry (fresh gap and unchanged binary reentry) remains visibly distinct from clean completion.
-  const binaryPath = join(root, "unscanned.bin");
+  // A limited result ends with a diagnostic, even when the host would otherwise allow a continuation.
+  const binaryPath = join(root, "checked.bin");
   writeFileSync(binaryPath, Buffer.from([0, 1, 2, 3, 255]));
-  const freshGapRetry = stop(1);
-  assert.deepEqual(freshGapRetry.reply, { decision: "allow" });
-  assert.match(
-    freshGapRetry.stderr,
-    /ending Stop after continuation limit reached with unresolved result; no clean scan was recorded\./u,
-  );
-  assert.match(freshGapRetry.stderr, /post-turn-safety: INCOMPLETE/u);
-  assert.match(freshGapRetry.stderr, /unscanned\.bin/u);
-
-  const binaryConversation = { conversationId: "test-binary-reentry" };
-  const initialGap = stop(0, binaryConversation);
-  assert.equal(initialGap.reply?.decision, "continue");
-  assert.match(
-    String(initialGap.reply?.reason ?? ""),
-    /post-turn-safety: INCOMPLETE/u,
-  );
-  const unchangedGapRetry = stop(1, binaryConversation);
-  assert.deepEqual(unchangedGapRetry.reply, { decision: "allow" });
-  assert.match(
-    unchangedGapRetry.stderr,
-    /ending Stop after continuation limit reached with unresolved result; no clean scan was recorded\./u,
-  );
-  assert.match(unchangedGapRetry.stderr, /post-turn-safety: INCOMPLETE/u);
-  assert.match(unchangedGapRetry.stderr, /unscanned\.bin/u);
+  for (const [label, limited] of [
+    ["initial", stop(0)],
+    ["retry", stop(1)],
+    ["cancelled", stop(0, { terminationReason: "USER_CANCELED" })],
+    ["error", stop(0, { terminationReason: "ERROR" })],
+  ] as const) {
+    assert.deepEqual(limited.reply, { decision: "allow" }, label);
+    assert.match(
+      limited.stderr,
+      /1 binary file checked for embedded secrets.*Full text coverage unavailable/u,
+      label,
+    );
+    assert.doesNotMatch(
+      limited.stderr,
+      /unscanned|not scanned|reentry/u,
+      label,
+    );
+  }
   rmSync(binaryPath, { force: true });
 
   // Clean retries and clean cancelled/errored turns stay completely quiet.

@@ -24,7 +24,10 @@ import { spawnSync } from "node:child_process";
 
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
-import { tailEvidenceEvents } from "../../src/cli/evidence/envelope.js";
+import {
+  validateEvidenceEnvelope,
+  type EvidenceEnvelope,
+} from "../../src/cli/evidence/envelope.js";
 import { listHookSpecs } from "../../src/cli/server/hooks-registry.js";
 import type { AgentProfile } from "../../src/cli/types.js";
 import {
@@ -102,7 +105,9 @@ function snapshotProject(
     }
     into.set(
       relativePath,
-      createHash("sha256").update(readFileSync(absolutePath)).digest("hex"),
+      DAILY_EVENT_LOG_PATTERN.test(relativePath)
+        ? readFileSync(absolutePath).toString("base64")
+        : createHash("sha256").update(readFileSync(absolutePath)).digest("hex"),
     );
   }
   return into;
@@ -125,7 +130,25 @@ function snapshotDelta(
     .filter(([path, content]) => before.get(path) !== content)
     .map(([path]) => path);
   const deleted = [...before.keys()].filter((path) => !after.has(path));
-  return { written: written.sort(), deleted: deleted.sort() };
+  const logs = written.filter((path) => DAILY_EVENT_LOG_PATTERN.test(path));
+  if (logs.length > 0) {
+    assert.equal(logs.length, 1, "expected one daily log append");
+    const path = logs[0]!;
+    const prior = Buffer.from(before.get(path) ?? "", "base64");
+    const current = Buffer.from(after.get(path)!, "base64");
+    assert.deepEqual(current.subarray(0, prior.length), prior, path);
+    const appended = current.subarray(prior.length).toString("utf8");
+    assert.match(appended, /^[^\r\n]+\n$/u, path);
+    const event = JSON.parse(appended) as EvidenceEnvelope;
+    assert.equal(event.event_kind, "hook.registration", path);
+    assert.deepEqual(validateEvidenceEnvelope(event), [], path);
+  }
+  return {
+    written: written
+      .filter((path) => !DAILY_EVENT_LOG_PATTERN.test(path))
+      .sort(),
+    deleted: deleted.sort(),
+  };
 }
 
 /**
@@ -338,31 +361,6 @@ const DAILY_EVENT_LOG_PATTERN =
   /^\.goat-flow\/logs\/events\/\d{4}-\d{2}-\d{2}\.jsonl$/u;
 
 /**
- * Separate daily hook-registration event log appends from managed setup writes so write-set proofs
- * keep strict checks on every installed file while validating expected registration history writes.
- */
-function splitRegistrationEventLogDelta(
-  projectPath: string,
-  delta: SnapshotDelta,
-): SnapshotDelta {
-  const eventLogs = delta.written.filter((path) =>
-    DAILY_EVENT_LOG_PATTERN.test(path),
-  );
-  if (eventLogs.length > 0) {
-    assert.ok(
-      tailEvidenceEvents(projectPath, 50, "hook.registration").length > 0,
-      `unexpected write to ${eventLogs.join(", ")} without a valid hook.registration event`,
-    );
-  }
-  return {
-    written: delta.written.filter(
-      (path) => !DAILY_EVENT_LOG_PATTERN.test(path),
-    ),
-    deleted: delta.deleted,
-  };
-}
-
-/**
  * Assert one CLI operation repeated with identical arguments changes nothing outside local event logs the second time.
  *
  * @param projectPath - disposable target the operation runs against
@@ -377,10 +375,7 @@ function assertRepeatIsNoOp(
   runCliStep(`${label} (first run)`, ...args);
   const beforeRepeat = snapshotProject(projectPath);
   runCliStep(`${label} (repeat run)`, ...args);
-  const delta = splitRegistrationEventLogDelta(
-    projectPath,
-    snapshotDelta(beforeRepeat, snapshotProject(projectPath)),
-  );
+  const delta = snapshotDelta(beforeRepeat, snapshotProject(projectPath));
   assert.deepEqual(
     delta,
     { written: [], deleted: [] },
@@ -430,10 +425,7 @@ describe("install write set", () => {
     const install = ["install", project, "--agent", "claude"];
     runCliStep("first install after sync", ...install);
     const installed = snapshotProject(project);
-    const delta = splitRegistrationEventLogDelta(
-      project,
-      snapshotDelta(synced, installed),
-    );
+    const delta = snapshotDelta(synced, installed);
     assert.ok(delta.written.length > 0);
     assert.deepEqual(
       delta.written.filter((path) => !preview.has(path)),
@@ -441,16 +433,10 @@ describe("install write set", () => {
     );
     assert.deepEqual(delta.deleted, []);
     runCliStep("repeat install after sync", ...install);
-    assert.deepEqual(
-      splitRegistrationEventLogDelta(
-        project,
-        snapshotDelta(installed, snapshotProject(project)),
-      ),
-      {
-        written: [],
-        deleted: [],
-      },
-    );
+    assert.deepEqual(snapshotDelta(installed, snapshotProject(project)), {
+      written: [],
+      deleted: [],
+    });
   });
 
   it("codex previews a migration hidden by an inactive canonical profile", () => {
@@ -503,10 +489,7 @@ extends = ":workspace"
       "--agent",
       "codex",
     );
-    const delta = splitRegistrationEventLogDelta(
-      projectPath,
-      snapshotDelta(beforeApply, snapshotProject(projectPath)),
-    );
+    const delta = snapshotDelta(beforeApply, snapshotProject(projectPath));
     assert.deepEqual(delta, {
       written: [codexProfile.settingsFile],
       deleted: [],
@@ -542,10 +525,7 @@ extends = ":workspace"
         agentProfile.id,
       );
 
-      const delta = splitRegistrationEventLogDelta(
-        projectPath,
-        snapshotDelta(before, snapshotProject(projectPath)),
-      );
+      const delta = snapshotDelta(before, snapshotProject(projectPath));
       // A vacuous pass would hide a preview that simply lists nothing.
       assert.ok(
         delta.written.length > 0,
@@ -578,10 +558,7 @@ extends = ":workspace"
       const beforeSync = snapshotProject(projectPath);
       runCliStep(`${agentProfile.id} hooks sync`, "hooks", "sync", projectPath);
       assert.deepEqual(
-        splitRegistrationEventLogDelta(
-          projectPath,
-          snapshotDelta(beforeSync, snapshotProject(projectPath)),
-        ),
+        snapshotDelta(beforeSync, snapshotProject(projectPath)),
         { written: [], deleted: [] },
         `${agentProfile.id} sync must leave the converged target unchanged`,
       );
@@ -616,10 +593,7 @@ extends = ":workspace"
         agentProfile.id,
       );
       assert.deepEqual(
-        splitRegistrationEventLogDelta(
-          projectPath,
-          snapshotDelta(beforeDisabledInstall, snapshotProject(projectPath)),
-        ),
+        snapshotDelta(beforeDisabledInstall, snapshotProject(projectPath)),
         { written: [], deleted: [] },
         `${agentProfile.id} install must not rewrite a disabled hook state`,
       );

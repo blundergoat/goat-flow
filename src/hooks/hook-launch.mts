@@ -642,6 +642,8 @@ function writeDeliveredHookOutput(
   delivery: Extract<NativeHookDelivery, { state: "delivered" }>,
   context: ManagedStopContext | null = null,
 ): number {
+  // A completed binary check already carries an allow reply and its only warning on stderr.
+  // Only a requested continuation needs the cancellation, error or retry-limit explanation.
   if (delivery.stderr.length > 0) process.stderr.write(delivery.stderr);
   if (context?.provider === "antigravity" && context.suppressContinuation) {
     const reply = JSON.parse(delivery.stdout) as {

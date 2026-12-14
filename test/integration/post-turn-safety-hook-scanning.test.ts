@@ -290,12 +290,15 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
     });
   });
 
-  // Fixture: writes one untracked binary file, which the scanner cannot scan as text.
-  // Reporting it as clean would tell a user their tree was checked when it was not.
-  it("reports an unscannable untracked binary file as incomplete", () => {
+  it("warns on limited coverage for an untracked binary", () => {
     withTempRepo((root) => {
       writeFile(root, "binary.dat", Buffer.from([0, 1, 2]));
-      assertIncompleteScan(root);
+      const result = runHook(root);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(
+        String(result.stderr),
+        /1 binary file checked.*Full text coverage unavailable/u,
+      );
     });
   });
 
@@ -784,7 +787,7 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
     });
 
     // Writes an untracked file whose only NUL byte lies beyond the first 32 KiB, so the scanner must still call it binary.
-    it("reports a binary gap when the first NUL byte follows the first 32 KiB", () => {
+    it("warns after checking a binary when the first NUL byte follows the first 32 KiB", () => {
       withTempRepo((root) => {
         writeFile(
           root,
@@ -798,8 +801,8 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
 
         assertScannerResult(
           root,
-          2,
-          /binary untracked path not scanned in bundle\.dat/u,
+          0,
+          /1 binary file checked for embedded secrets/u,
         );
       });
     });

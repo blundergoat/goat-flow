@@ -1,6 +1,6 @@
 ---
 category: cli-contracts
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-15
 ---
 
 **Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, path-argument shapes, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
@@ -311,3 +311,14 @@ array without changing the plan's effort state.
 **Recurrence 2026-12-09:** I changed a Git error inside a repository from "non-Git workspace" to a failed Git check. Configured scan roots share that result, so a broken child repository lost its name from the message, and the repair told the user to run Git in the project root, where it only prints "not a git repository".
 
 **Fix and evidence:** `src/cli/quality/quality-command.ts` (search: `assertFrameworkModeTarget`) owns the refusal. `test/integration/quality-history-ownership.test.ts` (search: `passes saved peer claims through the CLI prompt entrypoint`) now writes the framework's package name, matching its report. `src/cli/prompt/compose-quality-static-sections.ts` (search: `Persist the JSON report only as`) names the report section and no saver; `test/unit/quality-report-contract.test.ts` (search: `staged variant still names the bounded saver`) fails on any saver mention. `src/cli/server/hook-registrar.ts` (search: `SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX`) names the scan root; `test/unit/hook-registrar-surfaces.test.ts` (search: `names the configured scan root whose Git check failed`) covers it.
+
+## Lesson: Select the CLI output format in renderer tests
+
+**Created:** 2026-12-15
+**Decision changed:** Pass `--format text` when a child process test asserts terminal wording.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Check how the CLI selects its output when stdout is piped. In `src/cli/cli-parser.ts` (search: `parseFormatArg`), a terminal defaults to text and a pipe defaults to JSON.
+
+**Evidence:** In `test/integration/hook-effective-state.helpers.ts` (search: `verifyCodexMismatchAcrossRenderers`), I asserted the command mismatch warning against captured JSON. Requesting text exercised the intended renderer and kept the JSON assertion separate.

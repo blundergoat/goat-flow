@@ -1,5 +1,5 @@
 /**
- * Preserve the scanner's evidence for ending an unchanged Stop replay.
+ * Keep recovery state for repeated infrastructure failures only.
  * Launcher-managed infrastructure failures stay blocked at this layer.
  * Use private temporary files when checking staged blobs, and clean up copies left by terminated scans.
  */
@@ -231,52 +231,6 @@ export function finishInfrastructureFailure(
   return 2;
 }
 
-/** Block a new or changed binary-only coverage gap; the same session's active replay of unchanged bytes ends incomplete.
- *
- * The record stays after a release, so duplicate callbacks in the cycle also end; a fresh turn rewrites it and blocks again.
- * Side effects: writes the session record under `.goat-flow/scratchpad/` and prints the release or unavailable-state warning.
- *
- * @param context - Stop context; without a payload session nothing is recorded and the turn blocks
- * @param root - scanned repository root that owns the record
- * @param identity - builds the gap identity on demand; null means the bytes could not be identified, so the turn blocks
- * @returns 0 when the unchanged replay ends, otherwise 2 to keep the turn blocked
- */
-export function finishCoverageGap(
-  context: PostTurnContext,
-  root: string,
-  identity: () => string | null,
-): number {
-  if (!context.stopPayloadPresent || context.sessionFingerprint === "")
-    return 2;
-  const gapIdentity = identity();
-  if (gapIdentity === null) {
-    clearStopReentryState(context, root);
-    context.detail = "Binary coverage-gap identity unavailable";
-    process.stderr.write(
-      "post-turn-safety: binary coverage-gap identity unavailable; keeping the turn blocked.\n",
-    );
-    return 2;
-  }
-  const failure = hashStopFailure(gapIdentity);
-  if (failure === null) {
-    process.stderr.write(STATE_UNAVAILABLE_MESSAGE);
-    return 2;
-  }
-  if (
-    context.stopHookActive &&
-    stopReentryStateMatches(context, root, failure)
-  ) {
-    context.coverageGapReentryEnded = true;
-    process.stderr.write(
-      "post-turn-safety: ending repeated Stop after unchanged coverage gap; no clean scan was recorded.\n",
-    );
-    return 0;
-  }
-  if (!writeStopReentryState(context, root, failure))
-    process.stderr.write(STATE_UNAVAILABLE_MESSAGE);
-  return 2;
-}
-
 /**
  * An unavailable Git root may use exact-repeat state only under a verified managed installation.
  *
@@ -372,30 +326,17 @@ function isBoundedOwnerStats(stats: Stats | undefined): stats is Stats {
 }
 
 /**
- * Inspect an existing private staging root without creating or mutating it.
- *
- * @returns verified private staging root path, or null when absent or unsafe
- */
-function inspectExistingStagingRoot(): string | null {
-  if (ownerId === undefined) return null;
-  const root = stagedCopyRootPath();
-  const stats = lstatSync(root, { throwIfNoEntry: false });
-  return isSafeOwnedDirectory(stats, true) ? root : null;
-}
-
-/**
  * Create or verify the private staging root inside OS temp storage before allocating a staged copy.
  *
  * Creates the staging root directory and updates its filesystem permissions to `0o700` when absent or broader.
  *
- * @returns verified private staging root path and active owner identity
+ * @param root - primary or fallback per-user staging directory
  * @throws {Error} when owner identity is unavailable or the staging root is redirected or owned by another user
  */
-function ensurePrivateStagingRoot(): { root: string; ownerUid: number | null } {
+function ensurePrivateStagingRoot(root: string): void {
   if (ownerId === undefined) {
     throw new Error("Host user identity is unavailable for staged copy root.");
   }
-  const root = stagedCopyRootPath();
   const existing = lstatSync(root, { throwIfNoEntry: false });
   if (existing === undefined) {
     try {
@@ -417,7 +358,6 @@ function ensurePrivateStagingRoot(): { root: string; ownerUid: number | null } {
       );
     }
   }
-  return { root, ownerUid: ownerId };
 }
 
 /** Parse a JSON text payload only when it decodes to a plain object record. */
@@ -555,15 +495,19 @@ function isProvenAbandonedStagedCopy(
  * Legacy or unrelated top-level temp folders, unexpected files, and live processes are always preserved.
  * Side effects: unlinks verified abandoned staged copy files and removes their empty directories.
  *
+ * @param stagingRoot - per-user root to inspect without creating it
  * @param maxSeconds - scan budget in seconds, used to bound stale age thresholds
  * @returns nothing after checking every candidate inside the private staging root
  */
-function removeStaleStagedCopies(maxSeconds: number): void {
-  const stagingRoot = inspectExistingStagingRoot();
-  if (stagingRoot === null) return;
+function removeStaleStagedCopies(
+  stagingRoot: string,
+  maxSeconds: number,
+): void {
   const staleAfterMs = Math.max(STALE_STAGED_COPY_MS, maxSeconds * 2000);
   let names: string[];
   try {
+    const stats = lstatSync(stagingRoot, { throwIfNoEntry: false });
+    if (!isSafeOwnedDirectory(stats, true)) return;
     names = readdirSync(stagingRoot);
   } catch {
     return;
@@ -605,6 +549,7 @@ function unlinkExpectedStagedFile(path: string): boolean {
 function removeOwnedStagedCopy(directory: string): void {
   try {
     const dirStats = lstatSync(directory, { throwIfNoEntry: false });
+    if (dirStats === undefined) return;
     if (
       isSafeOwnedDirectory(dirStats, true) &&
       unlinkExpectedStagedFile(join(directory, STAGED_COPY_BLOB_FILE)) &&
@@ -613,8 +558,16 @@ function removeOwnedStagedCopy(directory: string): void {
       rmdirSync(directory);
       return;
     }
-  } catch {
-    /* Fall through to the warning below so the caller's scan outcome stays intact. */
+  } catch (error) {
+    // Another sweeper may have already removed the entire allocation.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      try {
+        if (lstatSync(directory, { throwIfNoEntry: false }) === undefined)
+          return;
+      } catch {
+        // If the directory cannot be inspected, report the cleanup failure.
+      }
+    }
   }
   // Example: antivirus briefly locks the file on Windows or unexpected contents appeared; keep the scan result and warn safely.
   process.stderr.write(
@@ -623,13 +576,10 @@ function removeOwnedStagedCopy(directory: string): void {
 }
 
 /**
- * Allocate one private staged-copy directory inside the per-user staging root, falling back to an
- * isolated one-off temp directory if a shared temp root is unsafe or owned by another local user.
+ * Sweep both private roots so an interrupted fallback is recoverable even after the primary root becomes usable.
+ * Warn on fallback and create only one private allocation for this scan.
  *
- * Mutates the filesystem by sweeping proven abandoned copies (when the primary root is safe)
- * and creating one `0o700` allocation directory; writes a stderr warning on fallback.
- *
- * @param maxSeconds - scan budget in seconds, used to age abandoned copies inside the primary root
+ * @param maxSeconds - scan budget in seconds, used to age abandoned copies
  * @returns allocated private directory path and active host owner identity
  * @throws {Error} when host user identity is unavailable or neither the primary root nor temp fallback can be created
  */
@@ -640,16 +590,20 @@ function allocatePrivateStagedDirectory(maxSeconds: number): {
   if (ownerId === undefined) {
     throw new Error("Host user identity is unavailable for staged copy root.");
   }
+  const primary = stagedCopyRootPath();
+  const fallback = primary + "-fallback";
+  removeStaleStagedCopies(primary, maxSeconds);
+  removeStaleStagedCopies(fallback, maxSeconds);
   let directory: string;
   try {
-    removeStaleStagedCopies(maxSeconds);
-    const { root: stagingRoot } = ensurePrivateStagingRoot();
-    directory = mkdtempSync(join(stagingRoot, STAGED_COPY_ENTRY_PREFIX));
+    ensurePrivateStagingRoot(primary);
+    directory = mkdtempSync(join(primary, STAGED_COPY_ENTRY_PREFIX));
   } catch {
     process.stderr.write(
-      `post-turn-safety: private staged copy root ${stagedCopyRootPath()} is unavailable or unsafe; falling back to an isolated temporary directory and skipping stale-copy sweep.\n`,
+      `post-turn-safety: private staged copy root ${primary} is unavailable or unsafe. Using a separate private staging root.\n`,
     );
-    directory = mkdtempSync(join(tmpdir(), `${STAGED_COPY_ROOT_PREFIX}-`));
+    ensurePrivateStagingRoot(fallback);
+    directory = mkdtempSync(join(fallback, STAGED_COPY_ENTRY_PREFIX));
   }
   if (process.platform !== "win32") chmodSync(directory, 0o700);
   return { directory, ownerUid: ownerId };

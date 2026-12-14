@@ -434,6 +434,7 @@ export type HookResultReasonCode =
   | "completed-clean"
   | "bounded-reentry-ended"
   | "coverage-gap-reentry-ended"
+  | "binary-checks-completed"
   | "policy-blocked"
   | "findings-reported"
   | "coverage-incomplete"
@@ -522,6 +523,8 @@ export interface HookResultEnvelope {
   findings: HookResultFinding[];
   execution: HookResultExecution;
   summary?: HookFindingSummary;
+  /** Distinct checked paths across repositories, counted before truncating the diagnostic list. */
+  binaryFilesChecked?: number;
 }
 
 /**
@@ -631,6 +634,57 @@ export function validateHookResultEnvelope(
   return validationMessages;
 }
 
+/** Invariant: one diagnostic per limited repository up to the cap, with at least one file per repository.
+ *
+ * @param result - result with validated coverage and findings
+ * @returns true when every limited repository has a diagnostic, up to the shared cap
+ */
+function hasBinaryCheckEvidence(result: HookResultEnvelope): boolean {
+  const { binaryFilesChecked, coverage, findings } = result;
+  return (
+    typeof binaryFilesChecked === "number" &&
+    Number.isSafeInteger(binaryFilesChecked) &&
+    binaryFilesChecked >= coverage.skippedUnits &&
+    coverage.skippedUnits > 0 &&
+    coverage.completedUnits + coverage.skippedUnits ===
+      coverage.attemptedUnits &&
+    coverage.status === (coverage.completedUnits === 0 ? "none" : "partial") &&
+    findings.length ===
+      Math.min(coverage.skippedUnits, HOOK_RESULT_FINDING_LIMIT) &&
+    findings.every((finding) => finding.code === "binary-checked")
+  );
+}
+
+// A failed capture or recovery attempt cannot establish a completed binary check.
+function hasUnfinishedExecution(execution: HookResultExecution): boolean {
+  return (
+    execution.failureClass !== undefined ||
+    execution.recovery !== undefined ||
+    execution.output?.failureStage !== undefined ||
+    execution.childOutput?.failureStage !== undefined
+  );
+}
+
+/** Refuse limited delivery when a failure, omitted hazard or another hook contradicts the check.
+ *
+ * @param result - neutral hook result including any binary completion evidence
+ * @returns a diagnostic for contradictory evidence, otherwise null
+ */
+function binaryCheckFailureReason(result: HookResultEnvelope): string | null {
+  if (result.reasonCode !== "binary-checks-completed")
+    return result.binaryFilesChecked === undefined
+      ? null
+      : "unexpected binary check count";
+  return result.hookId === "post-turn-safety" &&
+    result.event === "turn-stop" &&
+    result.outcome === "incomplete" &&
+    result.summary === undefined &&
+    !hasUnfinishedExecution(result.execution) &&
+    hasBinaryCheckEvidence(result)
+    ? null
+    : "binary checks require a verified incomplete Stop without findings or recovery";
+}
+
 /** Keep an ended binary-gap replay incomplete and outside the infrastructure allowance, as the runtime decoder does.
  *
  * @param hookResult - Neutral result; any other reason code passes this check unchanged.
@@ -663,7 +717,8 @@ function hookResultMetadataFailureReason(
   return (
     stopRecoveryMetadataFailureReason(hookResult) ??
     hookOutputMetadataFailureReason(hookResult) ??
-    findingSummaryFailureReason(hookResult)
+    findingSummaryFailureReason(hookResult) ??
+    binaryCheckFailureReason(hookResult)
   );
 }
 

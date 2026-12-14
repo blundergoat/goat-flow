@@ -793,7 +793,7 @@ process.stdout.write(JSON.stringify({ contractVersion: "gruff.hook.v1", findings
   const posixBin = join(binDir, "gruff-ts");
   writeFileSync(
     posixBin,
-    `#!/usr/bin/env node\nimport ${JSON.stringify("./gruff-driver.mjs")};\n`,
+    `#!/usr/bin/env node\nimport("./gruff-driver.mjs").catch((error) => { console.error(error); process.exitCode = 1; });\n`,
   );
   chmodSync(posixBin, 0o755);
   if (process.platform === "win32") {
@@ -1072,6 +1072,11 @@ test("Antigravity Gruff preserves both queue warnings under truncation and retai
   assert.ok(r6Codes.includes("incomplete-edit-queue"), r6Codes.join(","));
   assert.ok(r6Codes.includes("expired-edit-queue"), r6Codes.join(","));
 
+  assert.equal(
+    readdirSync(queue).some((name) => name.startsWith(r6Hash)),
+    false,
+  );
+
   // R-003: a broken stdout pipe prevents completeClaim() so the claimed batch stays recoverable on disk.
   const r3Hash = hashOf("conv-r3");
   writeFileSync(
@@ -1095,7 +1100,9 @@ test("Antigravity Gruff preserves both queue warnings under truncation and retai
     brokenStdoutChild.once("close", () => resolveClose()),
   );
   assert.ok(
-    readdirSync(queue).some((name) => name.endsWith(".claim.json")),
+    readdirSync(queue).some(
+      (name) => name.startsWith(r3Hash + "-") && name.endsWith(".claim.json"),
+    ),
     "failed stdout emit must preserve .claim.json on disk for recovery",
   );
 });

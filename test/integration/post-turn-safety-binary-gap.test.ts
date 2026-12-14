@@ -1,8 +1,8 @@
 /**
- * Real-Git regressions for secrets and stale identities behind binary coverage-gap releases.
+ * Real-Git regressions for limited binary checks, including unstable or unreadable files.
  *
  * Most cases stop the same fixture session more than once, the way an agent retries after a blocked Stop.
- * A secret must block every replay, and a binary that changes identity must not inherit an earlier release.
+ * A secret must block every replay, and each invocation must check the current bytes again.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -395,14 +395,14 @@ describe("binary coverage gaps cannot release secrets", () => {
     });
   }
 
-  it("clears an old record when a forced-binary text view has no binary identity", () => {
+  it("blocks forced-binary text even after a successful binary check", () => {
     withTempRepo((root) => {
       writeFile(root, ".gitattributes", "settings.env -diff\n");
       writeFile(root, "settings.env", "MODE=baseline\n");
       commitAll(root, "add forced binary baseline");
       writeFile(root, "settings.env", BINARY_GLB_HEADER);
-      assert.equal(runStop(root, false).status, 2);
-      assert.equal(replayRecords(root).length, 1);
+      assert.equal(runStop(root, false).status, 0);
+      assert.deepEqual(replayRecords(root), []);
 
       // The agent turns the file back into text: Git still calls it binary, but it has no NUL byte to identify it.
       writeFile(root, "settings.env", "MODE=changed\n");
@@ -410,7 +410,7 @@ describe("binary coverage gaps cannot release secrets", () => {
       assert.equal(unavailable.status, 2, unavailable.stderr);
       assert.match(
         String(unavailable.stderr),
-        /binary coverage-gap identity unavailable/u,
+        /binary check could not finish/u,
       );
       assert.doesNotMatch(
         String(unavailable.stderr),
@@ -418,9 +418,44 @@ describe("binary coverage gaps cannot release secrets", () => {
       );
       assert.deepEqual(replayRecords(root), []);
 
-      // A real binary again has to block once on its own before the unchanged retry may release it.
       writeFile(root, "settings.env", BINARY_GLB_HEADER);
-      assert.equal(runStop(root, true).status, 2);
+      assert.equal(runStop(root, true).status, 0);
+    });
+  });
+
+  // The child writes to the working file while Git copies its staged bytes, after the first read has finished.
+  it("blocks a working file changed while the staged copy is read", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      runGit(root, ["add", "scene.glb"]);
+      writeFile(
+        root,
+        "during-stage.mjs",
+        `import cp from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const spawn = cp.spawnSync;
+cp.spawnSync = (command, args, options) => {
+  if (command === "git" && args[0] === "cat-file") appendFileSync("scene.glb", "changed");
+  return spawn(command, args, options);
+};
+syncBuiltinESMExports();
+`,
+      );
+      const result = runStop(root, false, {
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, "--import=./during-stage.mjs"]
+          .filter(Boolean)
+          .join(" "),
+      });
+      assert.ok(
+        statSync(join(root, "scene.glb")).size > BINARY_GLB_HEADER.length,
+      );
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        String(result.stderr),
+        /scene\.glb.*Retry when it is stable and readable/u,
+      );
+      assert.doesNotMatch(String(result.stderr), /No action required/u);
       assert.equal(runStop(root, true).status, 0);
     });
   });
@@ -433,14 +468,11 @@ describe("binary coverage gaps cannot release secrets", () => {
     it(`rejects ${operation} even when the size and bytes stay unchanged`, () => {
       withTempRepo((root) => {
         writeFile(root, "settings.env", BINARY_GLB_HEADER);
-        assert.equal(runStop(root, false).status, 2);
+        assert.equal(runStop(root, false).status, 0);
         withScannerFileFault(operation, (environment) => {
           const result = runStop(root, true, environment);
           assert.equal(result.status, 2, result.stderr);
-          assert.match(
-            String(result.stderr),
-            /binary coverage-gap identity unavailable/u,
-          );
+          assert.match(String(result.stderr), /binary check could not finish/u);
           assert.deepEqual(replayRecords(root), []);
         });
       });
@@ -463,15 +495,16 @@ function largeBinary(tail: string): Buffer {
 }
 
 describe("large binary gaps are scanned, not stuck", () => {
-  it("releases a clean staged binary over 256 MiB after one block", () => {
+  it("warns immediately for a checked staged binary over 256 MiB", () => {
     withTempRepo((root) => {
       // The user staged a large asset, such as an exported 3D scene, with nothing secret inside.
       writeFile(root, "scene.glb", largeBinary(""));
       runGit(root, ["add", "scene.glb"]);
-      assert.equal(runStop(root, false).status, 2);
-      // An unchanged retry may end the turn, because both copies were fully scanned.
+      assert.equal(runStop(root, false).status, 0);
+      // A retry must also finish with a warning.
       const retry = runStop(root, true);
       assert.equal(retry.status, 0, retry.stderr);
+      assert.match(String(retry.stderr), /Full text coverage unavailable/u);
     });
   });
 
@@ -500,9 +533,8 @@ describe("large binary gaps are scanned, not stuck", () => {
         `${PROGRAM_START}${TEST_PRIVATE_KEY_HEADER}\0usage: ssh-tool [options] destination\0${"9292758453063D803DD603D5E777D788".repeat(2)}\n`,
       );
       const first = runStop(root, false);
-      assert.equal(first.status, 2, first.stderr);
+      assert.equal(first.status, 0, first.stderr);
       assert.doesNotMatch(String(first.stderr), /blocked private key block/u);
-      // Header text alone in a compiled program is not key material, so the unchanged retry may end the turn.
       assert.equal(runStop(root, true).status, 0);
     });
   });
@@ -516,9 +548,8 @@ describe("large binary gaps are scanned, not stuck", () => {
         `${PROGRAM_START}error: expected ${TEST_PRIVATE_KEY_HEADER} at the start of the key file, found something else\n`,
       );
       const first = runStop(root, false);
-      assert.equal(first.status, 2, first.stderr);
+      assert.equal(first.status, 0, first.stderr);
       assert.doesNotMatch(String(first.stderr), /blocked private key block/u);
-      // No key data follows the header on its line or on a later one, so the unchanged retry may end the turn.
       assert.equal(runStop(root, true).status, 0);
     });
   });
@@ -538,9 +569,8 @@ describe("large binary gaps are scanned, not stuck", () => {
       withTempRepo((root) => {
         writeFile(root, "key-tool", content);
         const first = runStop(root, false);
-        assert.equal(first.status, 2, first.stderr);
+        assert.equal(first.status, 0, first.stderr);
         assert.doesNotMatch(String(first.stderr), /blocked private key block/u);
-        // Neither row holds text that begins like an encoded key where the scanner looks, so the unchanged retry may end the turn.
         assert.equal(runStop(root, true).status, 0);
       });
     });
@@ -572,9 +602,8 @@ describe("large binary gaps are scanned, not stuck", () => {
           ]),
         );
         const first = runStop(root, false);
-        assert.equal(first.status, 2, first.stderr);
+        assert.equal(first.status, 0, first.stderr);
         assert.doesNotMatch(String(first.stderr), /blocked private key block/u);
-        // Header text alone in a compiled program is not key material, so the unchanged retry may end the turn.
         assert.equal(runStop(root, true).status, 0);
       });
     });
@@ -589,9 +618,8 @@ describe("large binary gaps are scanned, not stuck", () => {
       ).join("");
       writeFile(root, "libexample.so", `\0${interleaved}\n`);
       const first = runStop(root, false);
-      assert.equal(first.status, 2, first.stderr);
+      assert.equal(first.status, 0, first.stderr);
       assert.doesNotMatch(String(first.stderr), /blocked GitHub token/u);
-      // Without a real finding, the unchanged retry may end the turn as for any clean binary.
       assert.equal(runStop(root, true).status, 0);
     });
   });
@@ -602,7 +630,7 @@ describe("large binary gaps are scanned, not stuck", () => {
       writeFile(root, "labels.bin", `\0${"TOKEN".repeat(209_715)}\n`);
       const started = performance.now();
       const result = runStop(root, false);
-      assert.equal(result.status, 2, result.stderr);
+      assert.equal(result.status, 0, result.stderr);
       assert.doesNotMatch(String(result.stderr), /budget/u);
       assert.ok(performance.now() - started < 15_000, "the Stop took too long");
     });
@@ -717,7 +745,7 @@ withStagedCopy(30, (descriptor) => {
         // Before aging, the dead-PID allocation is still young and must stay untouched.
         writeFile(root, "scene.glb", BINARY_GLB_HEADER);
         runGit(root, ["add", "scene.glb"]);
-        assert.equal(runStop(root, false, environment).status, 2);
+        assert.equal(runStop(root, false, environment).status, 0);
         assert.equal(
           existsSync(abandonedCopy),
           true,
@@ -788,11 +816,11 @@ withStagedCopy(30, (descriptor) => {
           "completed Stop must remove its own staged copy immediately",
         );
 
-        // Replacing the staged binary with clean bytes still cleans up immediately and releases on replay.
+        // Replacing the staged binary with clean bytes still cleans up immediately without another Stop.
         writeFile(root, "staged-secret.bin", BINARY_GLB_HEADER);
         runGit(root, ["add", "staged-secret.bin"]);
         const cleanFirst = runStop(root, false, environment);
-        assert.equal(cleanFirst.status, 2, cleanFirst.stderr);
+        assert.equal(cleanFirst.status, 0, cleanFirst.stderr);
         assert.doesNotMatch(String(cleanFirst.stderr), /blocked API token/u);
         assert.equal(runStop(root, true, environment).status, 0);
         assert.deepEqual(readdirSync(stagingRoot).sort(), [
@@ -819,7 +847,7 @@ withStagedCopy(30, (descriptor) => {
           "--input-type=module",
           "-e",
           `import assert from "node:assert/strict";
-import { closeSync, existsSync, readdirSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
 
@@ -838,6 +866,14 @@ assert.throws(
 );
 assert.throws(() => closeSync(failedDescriptor), { code: "EBADF" });
 assert.deepEqual(readdirSync(stagingRoot), []);
+
+// Simulate another sweeper completing first on a host that permits unlinking open files.
+if (process.platform !== "win32") {
+  withStagedCopy(30, () => {
+    rmSync(join(stagingRoot, readdirSync(stagingRoot)[0]), { recursive: true });
+    return true;
+  });
+}
 
 // Cleanup failure: unexpected sibling blocks rmdirSync, yet the scan outcome stays true and extra.txt survives.
 let blockedCopyDir = "";
@@ -862,8 +898,13 @@ assert.equal(existsSync(join(blockedCopyDir, "extra.txt")), true);`,
         /inspect it and remove only staged-copy files \(blob, owner\.json\) while preserving any unrelated files/u,
       );
       assert.doesNotMatch(String(child.stderr), /delete it manually/u);
+      assert.equal(
+        child.stderr.match(/could not remove the temporary staged copy/gu)
+          ?.length,
+        1,
+      );
 
-      // Blocked primary staging root falls back to an isolated temporary directory, skips sweep, and cleans up.
+      // An interrupted fallback allocation stays recoverable when the primary root is blocked.
       const blockedScratch = mkdtempSync(
         join(tmpdir(), "goat-flow-staged-fallback-"),
       );
@@ -875,6 +916,25 @@ assert.equal(existsSync(join(blockedCopyDir, "extra.txt")), true);`,
           TMP: blockedScratch,
           TEMP: blockedScratch,
         };
+        const fallbackRoot = blockedRoot + "-fallback";
+        const interrupted = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            "import { withStagedCopy } from " +
+              JSON.stringify(GENERATED_RECOVERY_MODULE_URL) +
+              "; withStagedCopy(30, () => process.exit(3));",
+          ],
+          { env: { ...process.env, ...fallbackEnv }, encoding: "utf8" },
+        );
+        assert.equal(interrupted.status, 3, interrupted.stderr);
+        const [abandoned] = readdirSync(fallbackRoot);
+        assert.ok(abandoned);
+        ageOwnedStagedCopy(
+          join(fallbackRoot, abandoned),
+          new Date(Date.now() - 2 * 3_600_000),
+        );
         const fallbackChild = spawnSync(
           process.execPath,
           [
@@ -894,12 +954,11 @@ assert.equal(ok, true);`,
         assert.equal(fallbackChild.status, 0, fallbackChild.stderr);
         assert.match(
           String(fallbackChild.stderr),
-          /falling back to an isolated temporary directory and skipping stale-copy sweep/u,
+          /Using a separate private staging root/u,
         );
         assert.equal(existsSync(blockedRoot), true);
-        assert.deepEqual(readdirSync(blockedScratch), [
-          blockedRoot.slice(blockedScratch.length + 1),
-        ]);
+        assert.deepEqual(readdirSync(fallbackRoot), []);
+        assert.equal(readdirSync(blockedScratch).length, 2);
       } finally {
         rmSync(blockedScratch, { recursive: true, force: true });
       }

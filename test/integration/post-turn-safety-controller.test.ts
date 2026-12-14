@@ -295,7 +295,8 @@ console.log(JSON.stringify({
           completedUnits: 1,
           skippedUnits: 1,
         });
-        assert.equal(envelope.findings[0].target, "gruff-php/binary.dat");
+        assert.equal(envelope.findings[0].target, "gruff-php");
+        assert.equal(envelope.binaryFilesChecked, 1);
       },
     );
   });
@@ -608,11 +609,17 @@ console.log(JSON.stringify({
     withTempController(
       ["gruff-go", "gruff-php"],
       (controllerRoot, childRoots) => {
+        // Both roots block. The first also has enough distinct coverage gaps to fill the entire reply.
+        writeFile(
+          childRoots["gruff-go"],
+          "notes.txt",
+          "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n",
+        );
         for (let index = 0; index < 20; index += 1) {
           writeFile(
             childRoots["gruff-go"],
-            `binary-${index}.dat`,
-            Buffer.from([0, 98, 105, 110, index, 10]),
+            `large-${index}.txt`,
+            "x".repeat(129),
           );
         }
         writeFile(
@@ -624,21 +631,19 @@ console.log(JSON.stringify({
         const envelope = assertManagedEnvelope(
           runHook(
             controllerRoot,
-            MANAGED_STOP_ENV,
+            {
+              ...MANAGED_STOP_ENV,
+              GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES: "128",
+            },
             buildStopPayload("controller-capped-block", false),
           ),
         );
 
         assert.equal(envelope.outcome, "block");
-        assert.ok(envelope.findings.length <= 20);
-        assert.equal(
-          envelope.findings.some(
-            (finding: { target: string }) =>
-              finding.target === "gruff-php/.env",
-          ),
-          true,
-          "the finding that caused the block must survive the cap",
-        );
+        assert.equal(envelope.findings.length, 20);
+        assert.equal(envelope.findings[0].target, "gruff-go/notes.txt");
+        assert.equal(envelope.findings[1].target, "gruff-php/.env");
+        assert.equal(envelope.findings.at(-1).code, "coverage-gap");
       },
     );
   });
@@ -723,8 +728,8 @@ console.log(JSON.stringify({
   });
 });
 
-describe("post-turn-safety hook: controller binary coverage gaps", () => {
-  // A GLB header: its NUL bytes make each child report the asset as an unscannable binary.
+describe("post-turn-safety hook: controller binary checks", () => {
+  // A GLB header: its NUL bytes make each child report the asset as a binary.
   const glbBytes = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
   // Require a managed envelope so replay assertions cannot mistake an empty successful exit for a clean result.
   const managedStop = (
@@ -740,7 +745,7 @@ describe("post-turn-safety hook: controller binary coverage gaps", () => {
       ),
     );
 
-  it("ends a controller replay only when every non-pass root is an unchanged binary gap", () => {
+  it("warns when each root passes or completes its binary checks", () => {
     withTempController(["clean", "assets"], (controllerRoot, childRoots) => {
       writeFile(childRoots.assets as string, "asset.glb", glbBytes);
       const envelopes = [false, true, true].map((isActive) =>
@@ -749,14 +754,15 @@ describe("post-turn-safety hook: controller binary coverage gaps", () => {
       assert.deepEqual(
         envelopes.map((envelope) => envelope.reasonCode),
         [
-          "coverage-incomplete",
-          "coverage-gap-reentry-ended",
-          "coverage-gap-reentry-ended",
+          "binary-checks-completed",
+          "binary-checks-completed",
+          "binary-checks-completed",
         ],
       );
       // Every Stop in the replay reports the same partial coverage: two units tried, one skipped.
       for (const [stop, envelope] of envelopes.entries()) {
         assert.equal(envelope.outcome, "incomplete", `stop ${stop}`);
+        assert.equal(envelope.binaryFilesChecked, 1, `stop ${stop}`);
         assert.deepEqual(
           envelope.coverage,
           {
@@ -778,21 +784,47 @@ describe("post-turn-safety hook: controller binary coverage gaps", () => {
       );
       assert.deepEqual(
         direct.map((result) => result.status),
-        [2, 0],
+        [0, 0],
         String(direct[1]?.stderr),
       );
       assert.match(
         String(direct[1]?.stderr),
-        /assets\/asset\.glb: binary untracked path not scanned/u,
-      );
-      assert.match(
-        String(direct[1]?.stderr),
-        /ending repeated Stop after unchanged coverage gap/u,
+        /1 binary file checked for embedded secrets/u,
       );
     });
   });
 
-  it("reports a sibling binary gap and requires its own block after repairing the finding", () => {
+  // Spawns a disposable controller whose child claims a pass while retaining its finding, without a provider validator.
+  it("rejects a contradictory pass beside a completed binary check", () => {
+    withTempController(["assets", "broken"], (controllerRoot, childRoots) => {
+      writeFile(childRoots.assets as string, "asset.glb", glbBytes);
+      writeFile(
+        childRoots.broken as string,
+        "settings.env",
+        `API_KEY=${TEST_API_TOKEN}\n`,
+      );
+      installPostTurnHook(
+        controllerRoot,
+        `const write = process.stdout.write.bind(process.stdout);
+         process.stdout.write = (chunk) => write(String(chunk)
+           .replace('"outcome":"block"', '"outcome":"pass"')
+           .replace('"reasonCode":"policy-blocked"', '"reasonCode":"completed-clean"'));`,
+      );
+      const direct = spawnSync(
+        process.execPath,
+        [join(controllerRoot, ".goat-flow/hooks/post-turn-safety.mjs")],
+        { cwd: controllerRoot, encoding: "utf8", input: "" },
+      );
+      assert.equal(direct.status, 2, direct.stderr);
+      assert.match(
+        direct.stderr,
+        /broken: Child safety scan did not return a valid result/u,
+      );
+      assert.doesNotMatch(direct.stderr, /No action required/u);
+    });
+  });
+
+  it("prioritises a sibling finding and warns only after repair", () => {
     withTempController(["assets", "blocked"], (controllerRoot, childRoots) => {
       writeFile(childRoots.assets as string, "asset.glb", glbBytes);
       writeFile(
@@ -803,28 +835,22 @@ describe("post-turn-safety hook: controller binary coverage gaps", () => {
       const blocked = managedStop(controllerRoot, "controller-sibling", false);
       assert.equal(blocked.outcome, "block");
       assert.equal(blocked.findings[0].target, "blocked/settings.env");
-      // The user must also see the binary asset in the other root listed, not only the token that caused the block.
+      // The other root retains its limited diagnostics without implying overall success.
       assert.ok(
         blocked.findings.some(
           (finding: { target: string; code: string }) =>
-            finding.target === "assets/asset.glb" &&
-            finding.code === "coverage-gap",
+            finding.target === "assets" && finding.code === "binary-checked",
         ),
       );
-      // The agent fixes the token; the binary must now block once on its own before an unchanged retry may release it.
       writeFile(childRoots.blocked as string, "settings.env", "MODE=local\n");
       assert.equal(
         managedStop(controllerRoot, "controller-sibling", true).reasonCode,
-        "coverage-incomplete",
-      );
-      assert.equal(
-        managedStop(controllerRoot, "controller-sibling", true).reasonCode,
-        "coverage-gap-reentry-ended",
+        "binary-checks-completed",
       );
     });
   });
 
-  it("keeps the controller blocking when another root has a finding or the root set changes", () => {
+  it("rescans added roots and counts identical paths separately across repositories", () => {
     withTempController(["first", "second"], (controllerRoot, childRoots) => {
       writeFile(childRoots.first as string, "asset.glb", glbBytes);
       managedStop(controllerRoot, "controller-mixed", false);
@@ -837,18 +863,24 @@ describe("post-turn-safety hook: controller binary coverage gaps", () => {
       assert.equal(blocked.outcome, "block");
       assert.equal(blocked.reasonCode, "policy-blocked");
 
-      // A newly configured root has no replay record, so its gap blocks the whole aggregate once.
+      // A second asset with the same relative path belongs to a different repository.
       writeFile(childRoots.second as string, "settings.env", "MODE=local\n");
       createCommittedRepo(join(controllerRoot, "third"));
-      writeFile(join(controllerRoot, "third"), "model.glb", glbBytes);
+      writeFile(join(controllerRoot, "third"), "asset.glb", glbBytes);
       writePostTurnScanRoots(controllerRoot, ["first", "second", "third"]);
       const changed = managedStop(controllerRoot, "controller-mixed", true);
       assert.equal(changed.outcome, "incomplete");
-      assert.equal(changed.reasonCode, "coverage-incomplete");
-      assert.equal(
-        managedStop(controllerRoot, "controller-mixed", true).reasonCode,
-        "coverage-gap-reentry-ended",
+      assert.equal(changed.reasonCode, "binary-checks-completed");
+      assert.equal(changed.binaryFilesChecked, 2);
+      writeFile(
+        childRoots.second as string,
+        "large.txt",
+        "x".repeat(1_048_577),
       );
+      const mixed = managedStop(controllerRoot, "controller-mixed", false);
+      assert.equal(mixed.reasonCode, "coverage-incomplete");
+      assert.equal(mixed.binaryFilesChecked, undefined);
+      assert.equal(mixed.findings[0].target, "second/large.txt");
     });
   });
 });

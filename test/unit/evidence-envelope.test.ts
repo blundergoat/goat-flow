@@ -747,6 +747,10 @@ describe("EvidenceEnvelope", () => {
     it("rejects contradictory moved, updated, and added row changes on append and tail", () => {
       const contradictoryRows = [
         {
+          label: "object with no callable string conversion",
+          change: { ...validFile.changes[0], change: { toString: null } },
+        },
+        {
           label: "moved row with moved: false and non-empty fields",
           change: {
             hook_id: "deny-dangerous",
@@ -882,6 +886,41 @@ describe("EvidenceEnvelope", () => {
           "hook.registration",
         ).at(-1)?.payload?.files as Array<Record<string, unknown>>;
         assert.deepEqual(formatFiles[0]?.changes, []);
+
+        // A named definition and the event wrapper both affect whether Antigravity can run the command.
+        const stop = {
+          command:
+            "node .goat-flow/hooks/run-hook.mjs post-turn-safety.mjs post-turn",
+        };
+        const direct = { Stop: [stop] };
+        const repaired = JSON.stringify({ "post-turn-safety": direct });
+        for (const before of [
+          { "renamed-managed-policy": direct },
+          { "post-turn-safety": { Stop: [{ hooks: [stop] }] } },
+        ]) {
+          writeFileSync(agPath, JSON.stringify(before));
+          const tracker = new HookRegistrationTracker();
+          tracker.captureBefore(root, ".agents/hooks.json");
+          writeFileSync(agPath, repaired);
+          tracker.markWritten(root, ".agents/hooks.json", repaired);
+          tracker.freezeAfter(root);
+          tracker.finalizeAndRecord(root, {
+            actor: "cli",
+            entryPoint: "hooks-cli",
+            action: "sync",
+            failed: false,
+          });
+          const files = tailEvidenceEvents(root, 1, "hook.registration")[0]
+            ?.payload?.files as Array<Record<string, unknown>>;
+          assert.deepEqual(files[0]?.changes, [
+            {
+              hook_id: "post-turn-safety",
+              change: "updated",
+              fields: ["other"],
+              moved: false,
+            },
+          ]);
+        }
 
         // 3. Removing a preceding legacy duplicate shifts the canonical command from rank 1 to 0 without reporting a command edit.
         const claudePath = join(root, ".claude", "settings.json");

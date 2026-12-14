@@ -809,3 +809,36 @@ test("readNativeManagedStopContext classifies Antigravity initial, retry, cancel
     assert.equal(context?.suppressionReason, expected.suppressionReason, label);
   }
 });
+
+test("Antigravity Gruff rejects premature close and passes BOM-prefixed JSON to the same decoder", async () => {
+  const { readAntigravityGruffContext } =
+    await import("../../workflow/hooks/hook-launch-runtime.mjs");
+  const { parseEditRequest } =
+    await import("../../workflow/hooks/gruff/scope.mjs");
+  const mode = "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000";
+  const truncated = new Readable({
+    /** Deliver valid bytes and close without EOF. Returns nothing. */
+    read() {
+      this.push('{"hookEventName":"PreInvocation"}');
+      this.destroy();
+    },
+  });
+  const closed = await readAntigravityGruffContext(mode, truncated, 500);
+  assert.equal(closed.phase, "unknown");
+  assert.equal(closed.readFailure.code, "input-invalid");
+  assert.match(closed.readFailure.reason, /could not be read/u);
+  assert.equal(truncated.listenerCount("close"), 0);
+
+  const bom = Buffer.from('\uFEFF{"hookEventName":"PreInvocation"}');
+  const context = await readAntigravityGruffContext(
+    mode,
+    Readable.from([bom]),
+    500,
+  );
+  assert.equal(context.phase, "pre-invocation");
+  assert.deepEqual(context.acceptedInput, bom);
+  assert.equal(
+    parseEditRequest(context.acceptedInput).payload.hookEventName,
+    "PreInvocation",
+  );
+});

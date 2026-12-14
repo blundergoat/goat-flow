@@ -25,7 +25,7 @@ const maxNoticeFilesPerOwner = 20;
 const pendingMarker = /^([a-f0-9]{64})-[a-f0-9-]{36}\.json$/u;
 const activeClaim = /^([a-f0-9]{64})-([0-9]+)-[a-f0-9-]{36}\.claim\.json$/u;
 const claimingMarker =
-  /^([a-f0-9]{64})-([0-9]+)(?:-([0-9]{10,16}))?-[a-f0-9-]{36}\.claiming$/u;
+  /^([a-f0-9]{64})-([0-9]+)(?:-([0-9]{10,16}))?-[a-f0-9-]{36}(?:\.([a-f0-9-]{36}))?\.claiming$/u;
 const expiredNotice = /^([a-f0-9]{64})(?:-[a-f0-9-]{36})?\.expired\.json$/u;
 const stagingTemp = /^[a-f0-9-]{36}\.tmp$/u;
 
@@ -62,6 +62,7 @@ type BatchCollection = {
 type SweepContext = {
   directory: string;
   myHash: string;
+  batchId: string;
   now: number;
   batch: BatchCollection;
 };
@@ -191,20 +192,21 @@ function writeAtomicFile(
  *
  * Mutates the filesystem by moving `filePath` to a new owner-preserving `.claiming` file inside `directory`.
  *
- * @param directory - queue directory containing `filePath`
+ * @param context - sweep whose own inputs share a publication ID
  * @param filePath - existing queue file to take ownership of
  * @param ownerHash - SHA-256 conversation hash preserved in the claimed filename
  * @returns the renamed `.claiming` path, or null if another invocation claimed it first
  * @throws when rename fails for a reason other than `ENOENT`
  */
 function claimFile(
-  directory: string,
+  context: SweepContext,
   filePath: string,
   ownerHash: string,
 ): string | null {
+  const batchSuffix = ownerHash === context.myHash ? "." + context.batchId : "";
   const claimedPath = join(
-    directory,
-    `${ownerHash}-${process.pid}-${Date.now()}-${randomUUID()}.claiming`,
+    context.directory,
+    `${ownerHash}-${process.pid}-${Date.now()}-${randomUUID()}${batchSuffix}.claiming`,
   );
   try {
     renameSync(filePath, claimedPath);
@@ -249,16 +251,19 @@ function asRecordObject(parsed: unknown): Record<string, unknown> | null {
 }
 
 /** Validate optional per-path timestamp entries stored alongside `paths` in a claim record. */
-function parseTimedEntries(raw: unknown): TimedPathEntry[] | undefined | null {
+function parseTimedEntries(
+  raw: unknown,
+  paths: readonly string[],
+): TimedPathEntry[] | undefined | null {
   if (raw === undefined) return undefined;
-  if (!Array.isArray(raw)) return null;
+  if (!Array.isArray(raw) || raw.length !== paths.length) return null;
   const entries: TimedPathEntry[] = [];
   for (const rawEntry of raw) {
     const entry = asRecordObject(rawEntry);
     if (
       !entry ||
       typeof entry.path !== "string" ||
-      entry.path.length === 0 ||
+      entry.path !== paths[entries.length] ||
       typeof entry.createdAt !== "number" ||
       !Number.isFinite(entry.createdAt)
     )
@@ -294,7 +299,8 @@ function parseClaimRecord(parsed: unknown): ClaimRecord | null {
   const candidate = asRecordObject(parsed);
   if (!candidate || candidate.v !== 1 || !hasValidClaimCoreFields(candidate))
     return null;
-  const entries = parseTimedEntries(candidate.entries);
+  const paths = candidate.paths as string[];
+  const entries = parseTimedEntries(candidate.entries, paths);
   const expiredNoticeUpdatedAt = parseOptionalFiniteNumber(
     candidate.expiredNoticeUpdatedAt,
   );
@@ -303,7 +309,7 @@ function parseClaimRecord(parsed: unknown): ClaimRecord | null {
     v: 1,
     pid: candidate.pid as number,
     createdAt: candidate.createdAt as number,
-    paths: candidate.paths as string[],
+    paths,
     ...(entries !== undefined ? { entries } : {}),
     missedEdits: candidate.missedEdits as number,
     expiredEdits: candidate.expiredEdits as number,
@@ -355,41 +361,50 @@ function addBatchExpired(
       : Math.max(batch.expiredNoticeUpdatedAt, updatedAt);
 }
 
-/** Count existing expiry notice files owned by one conversation hash to bound queue growth. */
-function ownerNoticeFileCount(directory: string, ownerHash: string): number {
-  let count = 0;
-  for (const name of readdirSync(directory)) {
-    if (expiredNotice.exec(name)?.[1] === ownerHash) count += 1;
-  }
-  return count;
-}
-
 /**
- * Persist one immutable hashed expiry notice for another conversation without storing paths or raw IDs.
- * Concurrent sweeps write distinct files (capped per owner) so counts are never overwritten or deleted by stale pruning.
- *
- * Writes `<ownerHash>-<uuid>.expired.json` atomically in `directory`.
+ * At the file limit, take exclusive ownership of one notice before folding in the new count.
+ * A concurrent reader may already have taken it. Never overwrite an unclaimed notice.
  */
 function recordExpiredNotice(
-  directory: string,
+  context: SweepContext,
   ownerHash: string,
   addedCount: number,
   updatedAt: number,
-  now: number,
 ): void {
+  const { directory, now } = context;
   if (addedCount <= 0 || now - updatedAt > expiredNoticeRetentionMs) return;
-  if (ownerNoticeFileCount(directory, ownerHash) >= maxNoticeFilesPerOwner)
-    return;
+  const names = readdirSync(directory).filter(
+    (name) => expiredNotice.exec(name)?.[1] === ownerHash,
+  );
   const record: ExpiredNoticeRecord = {
     v: 1,
     count: Math.min(maxExpiredNoticeCount, addedCount),
     updatedAt,
   };
+  let replaced: string | null = null;
+  if (names.length >= maxNoticeFilesPerOwner) {
+    for (const name of names) {
+      const path = join(directory, name);
+      if (!singleRegularFile(path)) continue;
+      replaced = claimFile(context, path, ownerHash);
+      if (!replaced) continue;
+      const prior = parseExpiredNotice(readBoundedJson(replaced));
+      if (prior && now - prior.updatedAt <= expiredNoticeRetentionMs) {
+        record.count = Math.min(
+          maxExpiredNoticeCount,
+          record.count + prior.count,
+        );
+        record.updatedAt = Math.max(record.updatedAt, prior.updatedAt);
+      }
+      break;
+    }
+  }
   writeAtomicFile(
     directory,
-    `${ownerHash}-${randomUUID()}.expired.json`,
+    ownerHash + "-" + randomUUID() + ".expired.json",
     JSON.stringify(record),
   );
+  if (replaced) safeUnlink(replaced);
 }
 
 /** Partition a claim's paths and notices against the 10-minute path expiry and 24-hour notice retention bounds. */
@@ -452,37 +467,53 @@ function serializeBoundedClaim(
   expiredNoticeUpdatedAt: number | null,
   now: number,
 ): { serialized: string; keptPaths: string[]; boundedMissed: number } {
-  const kept = [...entries];
-  let boundedMissed = missedEdits;
-  /** Encode the current claim fields as JSON so callers can test serialized byte length. */
-  const encode = () => {
+  // Stop before serializing a prefix whose raw paths alone exceed the budget.
+  let high = 0;
+  let bytes = 0;
+  for (const entry of entries) {
+    bytes += 2 * Buffer.byteLength(entry.path);
+    if (bytes > maxMarkerBytes) break;
+    high += 1;
+  }
+  let low = 0;
+  let result = {
+    serialized: "",
+    keptPaths: [] as string[],
+    boundedMissed: missedEdits,
+  };
+  while (low <= high) {
+    const count =
+      low === 0 && high === entries.length
+        ? high
+        : Math.floor((low + high) / 2);
+    const kept = entries.slice(0, count);
     const createdAt =
-      kept.length > 0
-        ? Math.min(...kept.map((entry) => entry.createdAt))
-        : (expiredNoticeUpdatedAt ?? now);
+      count === 0
+        ? (expiredNoticeUpdatedAt ?? now)
+        : Math.min(...kept.map((entry) => entry.createdAt));
     const payload: ClaimRecord = {
       v: 1,
       pid,
       createdAt,
       paths: kept.map((entry) => entry.path),
       entries: kept,
-      missedEdits: boundedMissed,
+      missedEdits: missedEdits + entries.length - count,
       expiredEdits,
       ...(expiredNoticeUpdatedAt !== null ? { expiredNoticeUpdatedAt } : {}),
     };
-    return JSON.stringify(payload);
-  };
-  let serialized = encode();
-  while (Buffer.byteLength(serialized) > maxMarkerBytes && kept.length > 0) {
-    kept.pop();
-    boundedMissed += 1;
-    serialized = encode();
+    const serialized = JSON.stringify(payload);
+    if (Buffer.byteLength(serialized) > maxMarkerBytes) {
+      high = count - 1;
+    } else {
+      result = {
+        serialized,
+        keptPaths: payload.paths,
+        boundedMissed: payload.missedEdits,
+      };
+      low = count + 1;
+    }
   }
-  return {
-    serialized,
-    keptPaths: kept.map((item) => item.path),
-    boundedMissed,
-  };
+  return result;
 }
 
 /**
@@ -500,13 +531,7 @@ function retireExpiredEntry(
     addBatchExpired(context.batch, 1, context.now);
     return;
   }
-  recordExpiredNotice(
-    context.directory,
-    ownerHash,
-    1,
-    context.now,
-    context.now,
-  );
+  recordExpiredNotice(context, ownerHash, 1, context.now);
   safeUnlink(claimedPath);
 }
 
@@ -523,7 +548,7 @@ function consumePendingFile(
 ): void {
   const expired = context.now - mtimeMs > expiryMs;
   if (!expired && ownerHash !== context.myHash) return;
-  const claimedPath = claimFile(context.directory, filePath, ownerHash);
+  const claimedPath = claimFile(context, filePath, ownerHash);
   if (!claimedPath) return;
   if (expired) {
     retireExpiredEntry(context, claimedPath, ownerHash);
@@ -592,13 +617,7 @@ function retireSiblingClaimRecord(
 ): void {
   const part = partitionClaimEntries(record, context.now);
   if (part.expiredPathCount > 0) {
-    recordExpiredNotice(
-      context.directory,
-      ownerHash,
-      part.expiredPathCount,
-      context.now,
-      context.now,
-    );
+    recordExpiredNotice(context, ownerHash, part.expiredPathCount, context.now);
   }
   const hasFreshPaths = part.freshEntries.length > 0;
   const hasLiveMissed = record.missedEdits > 0 && !mtimeExpired;
@@ -620,21 +639,14 @@ function retireSiblingClaimRecord(
     return;
   }
   if (record.missedEdits > 0) {
-    recordExpiredNotice(
-      context.directory,
-      ownerHash,
-      record.missedEdits,
-      context.now,
-      context.now,
-    );
+    recordExpiredNotice(context, ownerHash, record.missedEdits, context.now);
   }
   if (part.survivingNoticeAt !== undefined) {
     recordExpiredNotice(
-      context.directory,
+      context,
       ownerHash,
       part.survivingExpiredEdits,
       part.survivingNoticeAt,
-      context.now,
     );
   }
   safeUnlink(claimedPath);
@@ -656,13 +668,7 @@ function handleExpiredClaimingNotice(
     addBatchExpired(context.batch, notice.count, notice.updatedAt);
     return;
   }
-  recordExpiredNotice(
-    context.directory,
-    ownerHash,
-    notice.count,
-    notice.updatedAt,
-    context.now,
-  );
+  recordExpiredNotice(context, ownerHash, notice.count, notice.updatedAt);
   safeUnlink(claimedPath);
 }
 
@@ -681,11 +687,7 @@ function consumeSiblingDeadClaim(
   )
     return;
   if (!entry.isClaimJson && !mtimeExpired) return;
-  const claimedPath = claimFile(
-    context.directory,
-    entry.filePath,
-    entry.ownerHash,
-  );
+  const claimedPath = claimFile(context, entry.filePath, entry.ownerHash);
   if (!claimedPath) return;
   const parsed = readBoundedJson(claimedPath);
   const claimRecord = parseClaimRecord(parsed);
@@ -722,11 +724,7 @@ function consumeAbandonedClaim(
     consumeSiblingDeadClaim(context, entry, mtimeExpired);
     return;
   }
-  const claimedPath = claimFile(
-    context.directory,
-    entry.filePath,
-    entry.ownerHash,
-  );
+  const claimedPath = claimFile(context, entry.filePath, entry.ownerHash);
   if (!claimedPath) return;
   const parsed = readBoundedJson(claimedPath);
   const claimRecord = parseClaimRecord(parsed);
@@ -765,23 +763,17 @@ function consumeExpiredNotice(
   ownerHash: string,
 ): void {
   if (context.now - mtimeMs > expiredNoticeRetentionMs) {
-    const claimedPath = claimFile(context.directory, filePath, ownerHash);
+    const claimedPath = claimFile(context, filePath, ownerHash);
     if (!claimedPath) return;
     const notice = parseExpiredNotice(readBoundedJson(claimedPath));
     if (notice && context.now - notice.updatedAt <= expiredNoticeRetentionMs) {
-      recordExpiredNotice(
-        context.directory,
-        ownerHash,
-        notice.count,
-        notice.updatedAt,
-        context.now,
-      );
+      recordExpiredNotice(context, ownerHash, notice.count, notice.updatedAt);
     }
     safeUnlink(claimedPath);
     return;
   }
   if (ownerHash !== context.myHash) return;
-  const claimedPath = claimFile(context.directory, filePath, ownerHash);
+  const claimedPath = claimFile(context, filePath, ownerHash);
   if (!claimedPath) return;
   context.batch.claimedFiles.push(claimedPath);
   const notice = parseExpiredNotice(readBoundedJson(claimedPath));
@@ -811,7 +803,7 @@ function publishBatchClaim(context: SweepContext): PublishedClaim {
     context.batch.expiredNoticeUpdatedAt,
     context.now,
   );
-  const claimName = `${context.myHash}-${process.pid}-${randomUUID()}.claim.json`;
+  const claimName = `${context.myHash}-${process.pid}-${context.batchId}.claim.json`;
   const claimPath = writeAtomicFile(context.directory, claimName, serialized);
   for (const claimedPath of context.batch.claimedFiles) safeUnlink(claimedPath);
   return {
@@ -898,6 +890,31 @@ function sweepQueueEntry(context: SweepContext, name: string): void {
 }
 
 /**
+ * A crash after publication can leave the inputs beside their complete claim.
+ * Retire those inputs before any worker can rename the claim for recovery. Legacy staging
+ * files have no batch ID and remain independently recoverable.
+ */
+function removePublishedInputs(
+  directory: string,
+  names: readonly string[],
+): void {
+  const validated = new Set<string>();
+  for (const name of names) {
+    const match = claimingMarker.exec(name);
+    if (!match?.[1] || !match[2] || !match[4]) continue;
+    const claim = join(
+      directory,
+      match[1] + "-" + match[2] + "-" + match[4] + ".claim.json",
+    );
+    if (!validated.has(claim)) {
+      if (!parseClaimRecord(readBoundedJson(claim))) continue;
+      validated.add(claim);
+    }
+    safeUnlink(join(directory, name));
+  }
+}
+
+/**
  * Claim pending edits, recover dead claims, and collect expiry notices for this conversation into one active claim.
  *
  * Mutates queue records inside `directory` by renaming, publishing, and pruning files.
@@ -907,6 +924,7 @@ function takePaths(directory: string, myHash: string): PublishedClaim | null {
   const context: SweepContext = {
     directory,
     myHash,
+    batchId: randomUUID(),
     now,
     batch: {
       pathTimes: new Map<string, number>(),
@@ -916,7 +934,13 @@ function takePaths(directory: string, myHash: string): PublishedClaim | null {
       claimedFiles: [],
     },
   };
-  for (const name of readdirSync(directory)) sweepQueueEntry(context, name);
+  const names = readdirSync(directory);
+  removePublishedInputs(directory, names);
+  // Reclaim stale notices before sibling edits compete for a limited number of slots.
+  for (const name of names)
+    if (expiredNotice.test(name)) sweepQueueEntry(context, name);
+  for (const name of names)
+    if (!expiredNotice.test(name)) sweepQueueEntry(context, name);
   const { pathTimes, missedEdits, expiredEdits, claimedFiles } = context.batch;
   if (pathTimes.size + missedEdits + expiredEdits === 0) {
     for (const claimedPath of claimedFiles) safeUnlink(claimedPath);

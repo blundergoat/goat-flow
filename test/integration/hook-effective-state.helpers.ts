@@ -5,9 +5,11 @@
  * owning integration test file stays under the repository size threshold without reducing coverage.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { renderAuditSummary } from "../../src/cli/prompt/compose-quality-common.js";
 import { runAudit } from "../../src/cli/audit/audit.js";
 import {
   renderAuditJson,
@@ -288,6 +290,31 @@ export function verifyCodexMismatchAcrossRenderers(
   });
   assert.equal(readFileSync(hooksPath, "utf-8"), wrappedJson);
 
+  const list = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      join(import.meta.dirname, "../../src/cli/cli.ts"),
+      "hooks",
+      "list",
+      projectPath,
+      "--format",
+      "text",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(
+    list.stdout,
+    /codex: registered row differs from managed command .*review local edits before Sync/u,
+  );
+  const quality = renderAuditSummary(wrappedReport);
+  assert.match(
+    quality,
+    /codex: WARNING - registered row differs from managed command/u,
+  );
+  assert.match(quality, /Review local edits before running Sync/u);
   const wrappedText = stripAnsi(renderAuditText(wrappedReport));
   const wrappedMarkdown = renderAuditMarkdown(wrappedReport);
   const wrappedParsedJson = JSON.parse(renderAuditJson(wrappedReport)) as {

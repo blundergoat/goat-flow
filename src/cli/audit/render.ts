@@ -121,11 +121,11 @@ const COMMAND_MISMATCH_DEFAULT_REASON =
  * without altering JSON fields or exposing raw launcher bytes.
  *
  * @param agentState - one agent's hook coverage row from the audit report
- * @returns displayed label and repair summary shared by terminal and Markdown renderers
+ * @returns display text for audit, quality and the hook list, flagging commands that would replace local edits
  */
-function hookCoverageRowDisplay(
+export function hookCoverageRowDisplay(
   agentState: AuditHookCoverageReport["hooks"][number]["agents"][AgentId],
-): { label: string; summary: string } {
+): { label: string; summary: string; reviewBeforeSync: boolean } {
   // An existing managed row whose command differs must not read like an absent registration.
   if (
     agentState.effectiveState.status === "not-registered" &&
@@ -139,11 +139,13 @@ function hookCoverageRowDisplay(
         : agentState.repairSummary;
     return {
       label: "registered row differs from managed command",
+      reviewBeforeSync: agentState.repairCommand !== null,
       summary: `Existing managed registration does not match the current contract: ${mismatchReason} ${nextGuidance}`,
     };
   }
   return {
     label: agentState.effectiveStateLabel,
+    reviewBeforeSync: false,
     summary: agentState.repairSummary,
   };
 }

@@ -773,7 +773,7 @@ returns a pretty JSON array. Event records are checkout-local runtime continuity
 not committed project knowledge.
 
 Admitted hook registration operations (`hooks sync`, `hooks enable`, `hooks disable`,
-`install`, `upgrade`, and the dashboard Hooks routes) append one metadata-only
+`install`, `upgrade`, and the dashboard Hooks and Upgrade routes) append one metadata-only
 `hook.registration` event after verification and claim release settle. Each record
 captures the operation identifier, actor (`cli` or `server`), entry point, action,
 outcome (`changed` when at least one settings file was written, including same-byte

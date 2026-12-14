@@ -9,10 +9,8 @@
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   renameSync,
@@ -712,10 +710,11 @@ describe("post-turn-safety hook: secret and marker detection", () => {
   });
 });
 
-// A GLB header: its NUL bytes make the scanner report each asset as an unscannable binary.
+// The NUL bytes in this GLB header select the binary check even for an untracked file.
 const GLB_BYTES = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
 const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
-const GAP_RELEASE = /ending repeated Stop after unchanged coverage gap/u;
+const BINARY_WARNING =
+  /binary files? checked for embedded secrets\. No findings\. Full text coverage unavailable\. No action required\./u;
 const SCRATCHPAD = ".goat-flow/scratchpad";
 
 /** Run Stop callbacks in order and require each listed exit status.
@@ -753,95 +752,107 @@ function stateRecords(root: string, prefix = "post-turn-safety-reentry-v1-") {
   return readdirSync(directory).filter((name) => name.startsWith(prefix));
 }
 
-describe("unchanged binary coverage gap", () => {
-  it("ends the active replay of unchanged untracked binaries with a warning and keeps coverage incomplete", () => {
+describe("limited binary coverage", () => {
+  const managed = {
+    GOAT_FLOW_HOOK_PROVIDER: "codex",
+    GOAT_FLOW_HOOK_EVENT: "turn-stop",
+    GOAT_FLOW_HOOK_PROVIDER_MODE: "managed",
+    GOAT_FLOW_HOOK_ADAPTER_VERSION: "1",
+    GOAT_FLOW_HOOK_RESULT_PROTOCOL: "goat-flow.hook-result.v1",
+  };
+
+  it("reports completed checks without claiming full repository coverage", () => {
     withTempRepo((root) => {
       writeFile(root, "models/a.glb", GLB_BYTES);
       writeFile(root, "models/b.glb", GLB_BYTES);
-      const [initial, replay] = assertStops(root, [false, true], [2, 0]);
-      assert.doesNotMatch(initial?.stderr ?? "", GAP_RELEASE);
-      assert.match(replay?.stderr ?? "", GAP_RELEASE);
-      assert.match(replay?.stderr ?? "", /binary untracked path not scanned/u);
-      const managed = {
-        GOAT_FLOW_HOOK_PROVIDER: "codex",
-        GOAT_FLOW_HOOK_EVENT: "turn-stop",
-        GOAT_FLOW_HOOK_PROVIDER_MODE: "managed",
-        GOAT_FLOW_HOOK_ADAPTER_VERSION: "1",
-        GOAT_FLOW_HOOK_RESULT_PROTOCOL: "goat-flow.hook-result.v1",
-      };
-      const [output] = assertStops(root, [true], [0], "binary-gap", managed);
+      const replies = assertStops(root, [false, true, false], [0, 0, 0]);
+      const warning =
+        "post-turn-safety: 2 binary files checked for embedded secrets. No findings. Full text coverage unavailable. No action required.\n";
+      assert.deepEqual(
+        replies.map((result) => result.stderr),
+        [warning, warning, warning],
+      );
+      const [output] = assertStops(root, [false], [0], "binary-gap", managed);
       const envelope = JSON.parse(output?.stdout ?? "");
       assert.equal(envelope.outcome, "incomplete");
-      assert.equal(envelope.reasonCode, "coverage-gap-reentry-ended");
+      assert.equal(envelope.reasonCode, "binary-checks-completed");
+      assert.equal(envelope.binaryFilesChecked, 2);
       assert.deepEqual(Object.values(envelope.coverage), ["none", 1, 0, 1]);
-      const targets = ["models/a.glb", "models/b.glb"];
-      assert.deepEqual(
-        envelope.findings.map((finding: { target: string }) => finding.target),
-        targets,
-      );
+      assert.equal(envelope.findings.length, 1);
+      assert.match(envelope.findings[0].message, /2 GLB/u);
       assert.equal(envelope.execution.failureClass, undefined);
       assert.equal(envelope.execution.recovery, undefined);
-    });
-  });
-
-  it("ends every duplicate active callback in the same cycle and blocks again on a fresh turn", () => {
-    withTempRepo((root) => {
-      writeFile(root, "asset.glb", GLB_BYTES);
-      const flags = [false, true, true, true, false, true];
-      const results = assertStops(root, flags, [2, 0, 0, 0, 2, 0]);
-      assert.doesNotMatch(results[4]?.stderr ?? "", GAP_RELEASE);
-    });
-  });
-
-  it("blocks a same-size binary rewrite even when its mtime is restored", () => {
-    withTempRepo((root) => {
-      writeFile(root, "asset.glb", GLB_BYTES);
-      assertStops(root, [false], [2]);
-      const path = join(root, "asset.glb");
-      const { atime, mtime } = statSync(path);
-      writeFileSync(path, Buffer.from([103, 108, 84, 70, 3, 0, 0, 0]));
-      utimesSync(path, atime, mtime);
-      // The rewrite blocks and records the new bytes, so the next replay of those bytes ends.
-      assertStops(root, [true, true], [2, 0]);
-    });
-  });
-
-  it("blocks when a binary gap is added, removed or renamed, and passes once every gap is gone", () => {
-    withTempRepo((root) => {
-      writeFile(root, "a.glb", GLB_BYTES);
-      writeFile(root, "b.glb", GLB_BYTES);
-      assertStops(root, [false], [2]);
-      writeFile(root, "c.glb", GLB_BYTES);
-      assertStops(root, [true, true], [2, 0]);
-      rmSync(join(root, "c.glb"));
-      assertStops(root, [true, true], [2, 0]);
-      renameSync(join(root, "b.glb"), join(root, "d.glb"));
-      assertStops(root, [true, true], [2, 0]);
-      for (const name of ["a.glb", "d.glb"]) rmSync(join(root, name));
-      const [clean] = assertStops(root, [true], [0]);
-      assert.doesNotMatch(clean?.stderr ?? "", /incomplete|repeated Stop/u);
       assert.deepEqual(stateRecords(root), []);
     });
   });
 
-  it("uses staged bytes for identity when the index and worktree differ", () => {
+  it("counts all paths and retains a later finding beyond the diagnostic cap", () => {
     withTempRepo((root) => {
-      writeFile(root, "asset.glb", GLB_BYTES);
-      commitAll(root, "add asset");
-      const edited = Buffer.from([103, 108, 84, 70, 3, 0, 0, 0]);
-      writeFile(root, "asset.glb", edited);
-      runGit(root, ["add", "asset.glb"]);
-      const [initial] = assertStops(root, [false], [2]);
-      assert.match(initial?.stderr ?? "", /binary changed path not scanned/u);
-      // Stage different bytes, then restore the worktree copy, so only the index changed.
-      writeFile(root, "asset.glb", Buffer.from([103, 108, 84, 70, 4, 0, 0, 0]));
-      runGit(root, ["add", "asset.glb"]);
-      writeFile(root, "asset.glb", edited);
-      assertStops(root, [true, true], [2, 0]);
+      for (let i = 0; i < 24; i++)
+        writeFile(root, `image-${i}.webp`, GLB_BYTES);
+      const [initial] = assertStops(root, [false], [0], "many", managed);
+      assert.equal(JSON.parse(initial?.stdout ?? "").binaryFilesChecked, 24);
+      writeFile(root, "z.txt", CONFLICT_TEXT);
+      const [changed] = assertStops(root, [true], [0], "many", managed);
+      const result = JSON.parse(changed?.stdout ?? "");
+      assert.equal(result.outcome, "block");
+      assert.equal(result.findings[0].target, "z.txt");
+      assert.equal(result.binaryFilesChecked, undefined);
     });
   });
 
-  it("never releases a real finding beside a binary gap, before or after a release", () => {
+  it("rescans a same-size rewrite even when its mtime is restored", () => {
+    withTempRepo((root) => {
+      const name = "asset.glb";
+      const hazardous = Buffer.from(`\0API_KEY=${TEST_API_TOKEN}\n`);
+      writeFile(root, name, Buffer.alloc(hazardous.length));
+      assertStops(root, [false], [0]);
+      const path = join(root, name);
+      const { atime, mtime } = statSync(path);
+      writeFileSync(path, hazardous);
+      utimesSync(path, atime, mtime);
+      const [retry, fresh] = assertStops(root, [true, false], [2, 2]);
+      assert.match(retry.stderr, /blocked API token/u);
+      assert.match(fresh.stderr, /blocked API token/u);
+    });
+  });
+
+  it("tracks additions, removals and renames and passes quietly once all binaries are gone", () => {
+    withTempRepo((root) => {
+      writeFile(root, "a.glb", GLB_BYTES);
+      writeFile(root, "b.glb", GLB_BYTES);
+      assertStops(root, [false], [0]);
+      writeFile(root, "c.glb", GLB_BYTES);
+      assert.match(assertStops(root, [true], [0])[0].stderr, /3 binary files/u);
+      rmSync(join(root, "c.glb"));
+      renameSync(join(root, "b.glb"), join(root, "d.glb"));
+      assert.match(assertStops(root, [true], [0])[0].stderr, /2 binary files/u);
+      for (const name of ["a.glb", "d.glb"]) rmSync(join(root, name));
+      assert.equal(assertStops(root, [true], [0])[0].stderr, "");
+      assert.deepEqual(stateRecords(root), []);
+    });
+  });
+
+  it("checks both copies once per path and blocks a new staged-only secret", () => {
+    withTempRepo((root) => {
+      writeFile(root, "asset.glb", GLB_BYTES);
+      runGit(root, ["add", "asset.glb"]);
+      const edited = Buffer.from([103, 108, 84, 70, 3, 0, 0, 0]);
+      writeFile(root, "asset.glb", edited);
+      assert.match(
+        assertStops(root, [false], [0])[0].stderr,
+        /1 binary file checked/u,
+      );
+      writeFile(root, "asset.glb", `\0API_KEY=${TEST_API_TOKEN}\n`);
+      runGit(root, ["add", "asset.glb"]);
+      writeFile(root, "asset.glb", edited);
+      const [retry, fresh] = assertStops(root, [true, false], [2, 2]);
+      assert.match(retry.stderr, /blocked API token/u);
+      assert.match(fresh.stderr, /blocked API token/u);
+    });
+  });
+
+  it("blocks a real finding beside a binary before and after a warning", () => {
     withTempRepo((root) => {
       writeFile(root, "asset.glb", GLB_BYTES);
       writeFile(root, "conflict.txt", CONFLICT_TEXT);
@@ -850,13 +861,13 @@ describe("unchanged binary coverage gap", () => {
       for (const [stop, result] of conflictStops.entries())
         assert.match(result.stderr, /merge conflict marker/u, `stop ${stop}`);
       rmSync(join(root, "conflict.txt"));
-      assertStops(root, [true, true], [2, 0]);
+      assertStops(root, [true, true], [0, 0]);
       writeFile(root, "conflict.txt", CONFLICT_TEXT);
       const restoredStops = assertStops(root, [true, true], [2, 2]);
       // Restoring the marker blocks both Stops again, and the binary gap may not release them.
       for (const [stop, result] of restoredStops.entries()) {
         assert.match(result.stderr, /merge conflict marker/u, `stop ${stop}`);
-        assert.doesNotMatch(result.stderr, GAP_RELEASE, `stop ${stop}`);
+        assert.doesNotMatch(result.stderr, BINARY_WARNING, `stop ${stop}`);
       }
     });
   });
@@ -890,32 +901,19 @@ describe("unchanged binary coverage gap", () => {
     });
   });
 
-  it("keeps blocking on a new session, a missing payload or unsafe state", () => {
+  it("warns across sessions and direct runs but rejects malformed input", () => {
     withTempRepo((root) => {
       writeFile(root, "asset.glb", GLB_BYTES);
-      assertStops(root, [false], [2]);
-      assertStops(root, [true], [2], "other-session");
-      const recordsBefore = stateRecords(root);
-      assert.equal(recordsBefore.length, 2);
-      for (const payload of [undefined, undefined, "not JSON"])
-        assert.equal(runHook(root, {}, payload).status, 2, `${payload}`);
-      assert.deepEqual(stateRecords(root), recordsBefore);
-      // A directory where the record belongs is unsafe state.
-      const key = createHash("sha256").update("unsafe").digest("hex");
-      const record = `post-turn-safety-reentry-v1-${key.slice(0, 32)}.state`;
-      mkdirSync(join(root, SCRATCHPAD, record));
-      const unsafeStops = assertStops(root, [false, true], [2, 2], "unsafe");
-      // Unsafe saved state blocks every Stop and says the repeat state is unavailable.
-      for (const [stop, result] of unsafeStops.entries())
-        assert.match(
-          result.stderr,
-          /repeated-Stop state unavailable/u,
-          `stop ${stop}`,
-        );
+      assertStops(root, [false], [0]);
+      assertStops(root, [true], [0], "other-session");
+      assert.match(String(runHook(root).stderr), BINARY_WARNING);
+      assert.equal(runHook(root, {}, "not JSON").status, 2);
+      assert.deepEqual(stateRecords(root), []);
     });
   });
 
-  it("ends the registered Claude legacy and Codex managed replays without spending the infrastructure allowance", () => {
+  // Writes and stages the reported mix in a disposable repository, then spawns the launcher across turns.
+  it("warns once per registered Claude and Codex Stop without spending infrastructure retries", () => {
     withTempRepo((root) => {
       writeFile(root, ".gitignore", ".goat-flow/\n");
       commitAll(root, "ignore local hook state");
@@ -929,11 +927,11 @@ describe("unchanged binary coverage gap", () => {
       );
       const hooks = join(root, ".goat-flow/hooks");
       /** Spawns the Stop hook once in the given mode through the launcher, as a first stop or a repeated one. */
-      const launch = (mode: string, isActive: boolean) => {
+      const launch = (mode: string, isActive: boolean, turn = "turn") => {
         // Each mode uses its own session so one replay record cannot serve the other.
         const payload = {
           session_id: mode,
-          turn_id: "turn",
+          turn_id: turn,
           hook_event_name: "Stop",
           stop_hook_active: isActive,
         };
@@ -956,21 +954,41 @@ describe("unchanged binary coverage gap", () => {
       const legacyText = legacy.map((result) => result.stderr).join("\n");
       assert.deepEqual(
         legacy.map((result) => result.status),
-        [2, 0, 0],
+        [0, 0, 0],
         legacyText,
       );
-      assert.match(legacy[2]?.stderr ?? "", GAP_RELEASE);
+      assert.match(legacy[2]?.stderr ?? "", BINARY_WARNING);
 
       const codexMode =
         "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
-      const codex = [false, true, true].map((flag) => launch(codexMode, flag));
-      const replies = codex.map((result) => JSON.parse(result.stdout));
-      assert.equal(replies[0].decision, "block");
-      for (const reply of replies.slice(1))
-        assert.deepEqual(reply, {
-          systemMessage:
-            "post-turn-safety: coverage-gap-reentry-ended; no clean scan was recorded; coverage none. Unscanned binary paths: 1.",
-        });
+      rmSync(join(root, "asset.glb"));
+      const assets = [
+        ...Array.from({ length: 12 }, (_, i) => `landscapes/${i}.webp`),
+        "fonts/Inter-latin.woff2",
+        "fonts/JetBrainsMono.woff2",
+        "tech-team-avatar.png",
+      ];
+      for (const name of assets) writeFile(root, name, GLB_BYTES);
+      runGit(root, ["add", ...assets]);
+      const [details] = assertStops(root, [false], [0], "details", managed);
+      const breakdown = JSON.parse(details.stdout).findings[0].message;
+      assert.match(breakdown, /12 WebP/u);
+      assert.match(breakdown, /2 WOFF2/u);
+      assert.match(breakdown, /1 PNG/u);
+      const replies = [
+        launch(codexMode, false),
+        launch(codexMode, true),
+        launch(codexMode, false, "next"),
+      ].map((result) => {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stderr, "");
+        return JSON.parse(result.stdout);
+      });
+      const warning = {
+        systemMessage:
+          "15 binary files checked for embedded secrets. No findings. Full text coverage unavailable. No action required.",
+      };
+      assert.deepEqual(replies, [warning, warning, warning]);
       assert.deepEqual(
         stateRecords(root, "post-turn-launcher-recovery-v1-"),
         [],

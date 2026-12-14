@@ -2,19 +2,18 @@
 // goat-flow-hook-version: 1.21.0
 /** Scan the turn's committable changes for high-confidence secrets, literal credential assignments and conflict markers. */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, } from "node:fs";
 import { credentialAssignmentFamilies } from "./assignments.mjs";
-import { recordPostTurnResultFinding, } from "./context.mjs";
-import { clearStopReentryState, finishCoverageGap, finishInfrastructureFailure, stagedCopyTimeoutMs, stagedBlobIds, withStagedCopy, } from "./recovery.mjs";
+import { binaryCheckWarning, recordBinaryChecks, recordPostTurnResultFinding, } from "./context.mjs";
+import { clearStopReentryState, finishInfrastructureFailure, stagedCopyTimeoutMs, stagedBlobIds, withStagedCopy, } from "./recovery.mjs";
 // Bounds each Git path list below the Windows command-line limit.
 const CHUNK_SIZE = 64;
 // Cap: a larger Git stream ends the scan incomplete instead of exhausting hook memory.
 const GIT_OUTPUT_LIMIT_BYTES = 268_435_456;
 // Cap: enough leading bytes to tell oversized text from binary without reading the whole file.
 const BINARY_PROBE_BYTES = 32_768;
-// Read size for binary digests; the scan time budget, not a byte cap, bounds large assets.
-const DIGEST_CHUNK_BYTES = 1_048_576;
+// Read size for binary checks. The scan time budget, not a byte cap, bounds large assets.
+const BINARY_CHUNK_BYTES = 1_048_576;
 // Longest unbroken binary run held in memory; a longer run is scanned, then trimmed to its tail.
 const BINARY_LINE_WINDOW_CHARS = 1_048_576;
 // Tail kept after a trim; longer than any detector needs, so a token cut by the trim still matches.
@@ -30,8 +29,6 @@ const KEY_BODY_SEARCH_RUNS = 8;
 // One line of binary text worth checking: a run of at least 20 bytes between newlines or NUL bytes.
 // Shorter runs cannot hold a finding, because the shortest detectable secret (an AWS access key) is 20 characters.
 const BINARY_TEXT_RUN = /[^\n\0]{20,}/gu;
-// The numstat inventory and whole-file admission name the only gaps an unchanged replay may end.
-const BINARY_GAP_MESSAGE = /^binary (changed|untracked|unborn worktree) path not scanned$/u;
 // Global patterns: every match on a line is checked, so a placeholder earlier on the line cannot hide a real token.
 const AWS_TOKEN = /(AKIA|ASIA)[A-Z0-9]{16}/gu;
 const GITHUB_TOKEN = /gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}/gu;
@@ -89,15 +86,17 @@ function markScanIncomplete(state, kind, reason) {
 function markCoverageGap(state, path, message) {
     const key = `${path}|${message}`;
     // Staged and worktree views of one path should give the user one gap message.
-    if (state.coverageGapReported.has(key))
+    if (state.coverageGaps.has(key))
         return;
-    state.coverageGapReported.add(key);
-    state.coverageGaps.push({ path, message });
-    const detail = message.startsWith("oversized")
+    const oversized = message.startsWith("oversized");
+    const detail = oversized
         ? `${message} in ${path} (${state.fileSizes.get(path)} bytes; limit ${state.maxFileBytes}; review the file and raise GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES if appropriate)`
-        : `${message} in ${path}`;
-    state.coverageGapMessages.push(detail);
-    recordPostTurnResultFinding(state.context, "coverage-gap", message.startsWith("oversized") ? detail : message, path);
+        : `${path}: ${message}`;
+    state.coverageGaps.set(key, {
+        path,
+        message: oversized ? detail : message,
+        detail,
+    });
 }
 // Report whether the user's configured scan time has run out, without changing the scan result.
 function isBudgetSpent(state) {
@@ -435,11 +434,11 @@ function scanDiffStream(state, stream) {
             scanLine(state, section.path, line.slice(1));
     }
 }
-// Record binary changed paths, which have no added text hunks, as explicit coverage gaps.
+// Git provides no added text hunks for these paths. Check each distinct file after text scanning.
 function recordBinaryPaths(state, inventory) {
     for (const record of inventory.toString("utf8").split("\0")) {
         if (record.startsWith("-\t-\t"))
-            markCoverageGap(state, record.slice(4), "binary changed path not scanned");
+            state.binaryPaths.add(record.slice(4));
     }
 }
 // Stream one worktree or staged path batch with pinned prefixes so personal Git settings cannot change attribution.
@@ -517,7 +516,7 @@ function admitWholeFile(state, path, scope) {
     if (fileClass === "oversized")
         markCoverageGap(state, path, `oversized ${scope} text not scanned`);
     else if (fileClass === "binary")
-        markCoverageGap(state, path, `binary ${scope} path not scanned`);
+        state.binaryPaths.add(path);
     else if (fileClass === "unavailable")
         markCoverageGap(state, path, `${scope} path unavailable`);
     return false;
@@ -543,9 +542,8 @@ function createScanState(context) {
         pendingFiles: 0,
         incompleteKind: "",
         incompleteReason: "",
-        coverageGapMessages: [],
-        coverageGapReported: new Set(),
-        coverageGaps: [],
+        binaryPaths: new Set(),
+        coverageGaps: new Map(),
         diffFilesDone: 0,
         fileClasses: new Map(),
         fileSizes: new Map(),
@@ -598,9 +596,12 @@ function reportIncompleteScan(state) {
         process.stderr.write(`post-turn-safety: scan incomplete, ${Math.max(state.pendingFiles, 1)} file(s) unscanned (budget ${state.maxSeconds}s exceeded; raise GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS to scan more).\n`);
     else if (state.isBailed)
         process.stderr.write(`post-turn-safety: scan incomplete (${state.incompleteReason}).\n`);
-    // Every skipped declared path gets a concise relative-path explanation for the user.
-    for (const message of state.coverageGapMessages)
-        process.stderr.write(`post-turn-safety: scan incomplete (${message}).\n`);
+    // Record gaps after hazards so a long list of skipped files cannot displace the blocking finding.
+    for (const { path, message, detail } of state.coverageGaps.values()) {
+        recordPostTurnResultFinding(state.context, "coverage-gap", message, path);
+        if (!state.context.managedResultMode)
+            process.stderr.write(`post-turn-safety: scan incomplete. ${detail}\n`);
+    }
 }
 /**
  * Begin one reading of the byte stream before its first chunk identifies the file kind.
@@ -716,7 +717,7 @@ function scanBinaryRun(state, path, view, run, isLabelEarlier) {
 }
 /**
  * Scan one chunk of a binary text view line by line, keeping an unfinished line for the next chunk.
- * Used while a skipped binary file is checked for secrets before an unchanged Stop retry may end the agent's turn.
+ * Used for both the working file and its staged copy.
  *
  * @param state - scan state that records findings and the time budget
  * @param path - repository path named in any finding the user sees
@@ -882,17 +883,9 @@ function scanStagedBlob(state, path, blob) {
                 markScanIncomplete(state, "command", "Git binary blob read failed");
                 return false;
             }
-            const textScan = createBinaryTextScan(state, path);
-            const buffer = Buffer.alloc(DIGEST_CHUNK_BYTES);
-            let total = 0;
-            // Read the copy chunk by chunk, so memory stays small however large the staged asset is.
-            for (let count = readSync(descriptor, buffer, 0, buffer.length, 0); count > 0; count = readSync(descriptor, buffer, 0, buffer.length, total)) {
-                // A spent budget leaves part of the staged copy unread, so the turn stays blocked.
-                if (!budgetCheck(state) || !textScan.feed(buffer.subarray(0, count)))
-                    return false;
-                total += count;
-            }
-            return textScan.finish();
+            // A staged copy may be plain text even when the working file is binary.
+            const result = scanBinaryDescriptor(state, path, descriptor);
+            return result !== null && result.total === fstatSync(descriptor).size;
         });
     }
     catch {
@@ -901,7 +894,7 @@ function scanStagedBlob(state, path, blob) {
         return false;
     }
 }
-// A changed path or descriptor cannot inherit an earlier replay's identity, even when its bytes and size match.
+// A file replaced or touched during the read cannot support a completed check.
 function isSameBinaryFile(before, after) {
     return (after.isFile() &&
         after.size === before.size &&
@@ -910,21 +903,18 @@ function isSameBinaryFile(before, after) {
         after.mtimeMs === before.mtimeMs &&
         after.ctimeMs === before.ctimeMs);
 }
-// Scan and hash one open file without retaining the entire asset; null means its complete bytes could not be checked.
-function digestBinaryDescriptor(state, path, descriptor) {
-    const digest = createHash("sha256");
-    const buffer = Buffer.alloc(DIGEST_CHUNK_BYTES);
+// Scan one open file in chunks. A null result means the check could not finish.
+function scanBinaryDescriptor(state, path, descriptor) {
+    const buffer = Buffer.alloc(BINARY_CHUNK_BYTES);
     const textScan = createBinaryTextScan(state, path);
     let total = 0;
     let hasNulByte = false;
-    // Hash and scan the file chunk by chunk, so memory stays small however large the asset is.
     for (let count = readSync(descriptor, buffer, 0, buffer.length, 0); count > 0; count = readSync(descriptor, buffer, 0, buffer.length, total)) {
-        // A spent budget means the file was not fully checked, so it gets no identity and the turn stays blocked.
+        // A partial read cannot support a completed check.
         if (!budgetCheck(state))
             return null;
         const bytes = buffer.subarray(0, count);
         hasNulByte ||= bytes.includes(0);
-        digest.update(bytes);
         total += count;
         // The text scan also ran out of budget part-way through this chunk.
         if (!textScan.feed(bytes))
@@ -933,100 +923,115 @@ function digestBinaryDescriptor(state, path, descriptor) {
     // The final unfinished lines could not be checked in time.
     if (!textScan.finish())
         return null;
-    return { hash: digest.digest("hex"), total, hasNulByte };
+    return { total, hasNulByte };
 }
-// Scan and digest the same stable gap bytes; null leaves the identity unavailable and the turn blocked.
-function digestBinaryFile(state, path) {
+// Retain the working file's identity until all working and staged reads have finished.
+function scanWorkingBinary(state, path) {
     try {
         const before = lstatSync(path);
         if (!before.isFile())
             return null;
         const descriptor = openSync(path, "r");
-        let result;
         try {
             if (!isSameBinaryFile(before, fstatSync(descriptor)))
                 return null;
-            result = digestBinaryDescriptor(state, path, descriptor);
+            const result = scanBinaryDescriptor(state, path, descriptor);
+            // Git also reports suppressed text diffs as binary. Only a real NUL byte qualifies.
+            return result?.total === before.size && result.hasNulByte ? before : null;
         }
         finally {
             closeSync(descriptor);
         }
-        if (result === null ||
-            result.total !== before.size ||
-            !isSameBinaryFile(before, lstatSync(path)))
-            return null;
-        // Git also reports `-diff` text as binary; without a NUL byte the file keeps blocking every Stop.
-        return result.hasNulByte ? result.hash : null;
     }
     catch {
         // A vanished or unreadable file has no trustworthy identity, so the turn stays blocked.
         return null;
     }
 }
-/**
- * Identify every binary gap by root, path, message, worktree digest and staged blob; null keeps the turn blocked.
- *
- * Stable, sorted entries keep order changes from altering the gap fingerprint.
- */
-function binaryGapIdentity(state, root) {
-    if (state.findings > 0 || !hasOnlyBinaryGaps(state))
-        return null;
-    const paths = [...new Set(state.coverageGaps.map((gap) => gap.path))];
-    const blobs = stagedBlobIds(chunksOf(paths), GIT_OUTPUT_LIMIT_BYTES);
-    if (blobs === null)
-        return null;
-    const entries = [];
-    for (const gap of state.coverageGaps) {
-        const digest = digestBinaryFile(state, gap.path);
-        if (digest === null)
-            return null;
-        // An untracked binary has no index entry, recorded as "-" so staging it later changes the identity.
-        const blob = blobs.get(gap.path) ?? "-";
-        // The staged copy is what a commit would publish, so it is scanned in full even when the worktree copy is clean.
-        if (blob !== "-" && !scanStagedBlob(state, gap.path, blob))
-            return null;
-        entries.push(JSON.stringify([gap.path, gap.message, digest, blob]));
+// A file can change or disappear while the scanner reads its staged copy or another file.
+function workingBinaryIsStable(path, before) {
+    try {
+        return isSameBinaryFile(before, lstatSync(path));
     }
-    return ["coverage-gap:v1", root, ...entries.sort()].join("\n");
+    catch {
+        return false;
+    }
 }
-// True when the finished scan skipped only binary files; an unfinished scan or any other gap is never eligible for replay release.
-function hasOnlyBinaryGaps(state) {
-    return (!state.isBailed &&
-        state.coverageGaps.length > 0 &&
-        state.coverageGaps.every((gap) => BINARY_GAP_MESSAGE.test(gap.message)));
+// A check applies to this invocation only. Never infer completion from Git classification or a previous Stop.
+function checkBinaryFiles(state) {
+    const paths = [...state.binaryPaths];
+    const batches = chunksOf(paths);
+    const blobs = stagedBlobIds(batches, GIT_OUTPUT_LIMIT_BYTES);
+    if (blobs === null) {
+        markCoverageGap(state, "project", "could not identify staged binary files");
+        return;
+    }
+    const checked = [];
+    for (const path of paths) {
+        const blob = blobs.get(path);
+        const before = scanWorkingBinary(state, path);
+        if (before === null ||
+            (blob !== undefined && !scanStagedBlob(state, path, blob))) {
+            markCoverageGap(state, path, "binary check could not finish");
+            return;
+        }
+        checked.push({ path, before });
+    }
+    // Confirm both views at the end, including files read early in a long batch.
+    const current = stagedBlobIds(batches, GIT_OUTPUT_LIMIT_BYTES);
+    if (current === null) {
+        markCoverageGap(state, "project", "could not verify staged binary files");
+        return;
+    }
+    const unstable = checked.find(({ path, before }) => current.get(path) !== blobs.get(path) ||
+        !workingBinaryIsStable(path, before));
+    if (unstable) {
+        markCoverageGap(state, unstable.path, "binary check could not finish. The file changed or became unavailable. Retry when it is stable and readable.");
+        return;
+    }
+    if (!budgetCheck(state) || state.findings > 0)
+        return;
+    recordBinaryChecks(state.context, state.binaryPaths);
 }
-// Turn the scan state into the Stop status; findings always block, and only command failures or unchanged binary gaps may end a repeated Stop.
-function finishScan(state, root, variant) {
-    // Binary classification is only a coverage warning; both committable views must be checked before any release.
-    const gapIdentity = binaryGapIdentity(state, root);
+// Finish any eligible binary checks before recording the coverage and findings for this Stop.
+function recordScanCoverage(state) {
     const context = state.context;
+    if (state.binaryPaths.size > 0 &&
+        state.findings === 0 &&
+        !state.isBailed &&
+        state.coverageGaps.size === 0)
+        checkBinaryFiles(state);
     context.detectedFindings = state.findings;
     context.incomplete = state.isBailed;
-    context.coverageGap = state.coverageGapMessages.length > 0;
+    context.coverageGap =
+        state.coverageGaps.size > 0 || state.binaryPaths.size > 0;
     if (state.incompleteReason !== "")
         context.detail = state.incompleteReason;
     reportIncompleteScan(state);
+}
+// A finding or unfinished scan always takes precedence over limited binary coverage.
+function finishScan(state, root, variant) {
+    recordScanCoverage(state);
+    const context = state.context;
+    // Only a command failure with no findings or content gaps can use infrastructure recovery.
+    if (state.incompleteKind === "command" &&
+        state.findings === 0 &&
+        !context.coverageGap)
+        return finishInfrastructureFailure(context, root, `${variant}:${state.incompleteReason}`);
+    clearStopReentryState(context, root);
     if (state.findings > 0) {
-        clearStopReentryState(context, root);
         // The cap hides duplicate detail, then reports how many user actions remain.
         if (state.findings > state.maxFindings)
             process.stderr.write(`post-turn-safety: ${state.findings - state.maxFindings} additional finding(s) hidden by output cap.\n`);
         process.stderr.write("post-turn-safety: fix or remove the flagged changed content before stopping.\n");
         return 2;
     }
-    // Only stable binary gaps with no high-confidence secret may end an unchanged replay; all other gaps remain blocking.
-    if (hasOnlyBinaryGaps(state))
-        return finishCoverageGap(context, root, () => gapIdentity);
-    // Every other incomplete content coverage blocks each Stop replay, even when unchanged.
-    if (context.coverageGap ||
-        (state.isBailed && state.incompleteKind !== "command")) {
-        clearStopReentryState(context, root);
-        return 2;
+    if (context.binaryFilesChecked !== undefined) {
+        if (!context.managedResultMode)
+            process.stderr.write(`post-turn-safety: ${binaryCheckWarning(context.binaryFilesChecked)}\n`);
+        return 0;
     }
-    if (state.isBailed)
-        return finishInfrastructureFailure(context, root, `${variant}:${state.incompleteReason}`);
-    clearStopReentryState(context, root);
-    return 0;
+    return context.coverageGap || state.isBailed ? 2 : 0;
 }
 /**
  * Exit 128 means no first commit; other failures leave baseline status unknown.
@@ -1087,7 +1092,7 @@ export function scanChangedContent(context, root) {
     // With no changes, clear old recovery state and let the user finish without scan batches.
     if (!hasBailed(state) &&
         changedCount === 0 &&
-        state.coverageGapMessages.length === 0) {
+        state.coverageGaps.size === 0) {
         clearStopReentryState(context, root);
         return 0;
     }

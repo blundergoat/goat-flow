@@ -245,11 +245,11 @@ const NON_MOVABLE_CHANGE_KINDS = new Set(["added", "removed"]);
 
 /** Check that row change kind, moved flag, and changed-field list do not contradict each other. */
 function rowChangeCoherenceErrors(
+  change: string,
   entry: Record<string, unknown>,
   prefix: string,
 ): string[] {
   const hasFields = Array.isArray(entry.fields) && entry.fields.length > 0;
-  const change = String(entry.change);
   const errors: string[] = [];
   if (change === "moved" && entry.moved !== true) {
     errors.push(`${prefix} change=moved requires moved=true`);
@@ -279,23 +279,20 @@ function validateRowChange(entry: unknown, prefix: string): string[] {
   if (typeof entry.hook_id !== "string" || !SLUG_PATTERN.test(entry.hook_id)) {
     errors.push(`${prefix}.hook_id must be a bounded lowercase slug`);
   }
+  if (typeof entry.moved !== "boolean") {
+    errors.push(`${prefix}.moved must be a boolean`);
+  }
+  const fieldErrors = validateFieldList(entry.fields, prefix);
+  errors.push(...fieldErrors);
   if (
     typeof entry.change !== "string" ||
     !VALID_CHANGE_KINDS.has(entry.change)
   ) {
     errors.push(`${prefix}.change must be added, removed, updated, or moved`);
+  } else if (fieldErrors.length === 0) {
+    errors.push(...rowChangeCoherenceErrors(entry.change, entry, prefix));
   }
-  if (typeof entry.moved !== "boolean") {
-    errors.push(`${prefix}.moved must be a boolean`);
-  }
-  const fieldErrors = validateFieldList(entry.fields, prefix);
-  return [
-    ...errors,
-    ...fieldErrors,
-    ...(fieldErrors.length === 0
-      ? rowChangeCoherenceErrors(entry, prefix)
-      : []),
-  ];
+  return errors;
 }
 
 /** Check whether a `same-byte-rewrite` entry preserves identical present digests and zero row changes. */
@@ -379,7 +376,7 @@ function validateFileOutcomeConsistency(
   // Untouched or uncertain files cannot claim attributed registration changes on behalf of this operation.
   if (hasChanges && forbidsAttributedChanges(entry)) {
     errors.push(
-      `${prefix}.changes must be empty when write_status is ${String(entry.write_status)} and before_state is ${String(entry.before_state)}`,
+      `${prefix}.changes must be empty for an uncertain baseline or an unattributed write`,
     );
   }
   // A written file must end present with bytes that differ from a known present pre-state.

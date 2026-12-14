@@ -428,6 +428,121 @@ describe("hook provider adapters", () => {
     assert.match(parsed.reason, /bounded reentry ended/u);
   });
 
+  // Vary one field of a valid Stop at a time so contradictory evidence cannot release a block.
+  it("warns only for confirmed binary checks without overriding sibling hooks", () => {
+    const limited: HookResultEnvelope = {
+      ...providerHookResult("codex", "turn-stop", "incomplete"),
+      hookId: "post-turn-safety",
+      reasonCode: "binary-checks-completed",
+      binaryFilesChecked: 25,
+      findings: [
+        { code: "binary-checked", message: "25 WebP", target: "assets" },
+      ],
+    };
+    for (const provider of ["codex", "claude"] as const) {
+      const result = {
+        ...limited,
+        execution: { ...limited.execution, provider },
+      };
+      const reply = adaptHookResultForProvider(
+        decodeFixtureResult(result),
+        provider,
+        "turn-stop",
+      );
+      assert.deepEqual(
+        JSON.parse(reply.stdout ?? ""),
+        {
+          systemMessage:
+            "25 binary files checked for embedded secrets. No findings. Full text coverage unavailable. No action required.",
+        },
+        provider,
+      );
+    }
+    assert.deepEqual(validateHookResultEnvelope(limited), []);
+    // A controller can have more limited roots than it can list. The verified count still covers every file.
+    const capped = {
+      ...limited,
+      coverage: { ...limited.coverage, attemptedUnits: 22, skippedUnits: 21 },
+      findings: Array.from(
+        { length: HOOK_RESULT_FINDING_LIMIT },
+        (_, index) => ({
+          code: "binary-checked",
+          message: "Checked for embedded secrets",
+          target: `assets-${index}`,
+        }),
+      ),
+    };
+    const warning = adaptHookResultForProvider(
+      decodeFixtureResult(capped),
+      "codex",
+      "turn-stop",
+    );
+    assert.match(
+      JSON.parse(warning.stdout ?? "").systemMessage,
+      /^25 binary files checked/u,
+    );
+    assert.deepEqual(validateHookResultEnvelope(capped), []);
+    for (const [label, changes] of [
+      ["missing count", { binaryFilesChecked: undefined }],
+      ["zero", { binaryFilesChecked: 0 }],
+      ["fewer files than limited roots", { ...capped, binaryFilesChecked: 20 }],
+      ["wrong event", { event: "pre-tool" }],
+      ["other hook", { hookId: "other" }],
+      ["other result", { reasonCode: "coverage-incomplete" }],
+      ["pass", { outcome: "pass" }],
+      [
+        "negative completed repository count",
+        {
+          coverage: {
+            ...limited.coverage,
+            attemptedUnits: 0,
+            completedUnits: -1,
+          },
+        },
+      ],
+      [
+        "complete",
+        {
+          coverage: {
+            status: "complete",
+            attemptedUnits: 1,
+            completedUnits: 1,
+            skippedUnits: 0,
+          },
+        },
+      ],
+      ["hazard", { findings: [{ code: "safety-hazard", message: "blocked" }] }],
+      ["missing evidence", { findings: [] }],
+      [
+        "omitted finding",
+        {
+          summary: {
+            detectedFindings: 2,
+            envelopeOmittedFindings: 1,
+            presentationOmittedFindings: 0,
+          },
+        },
+      ],
+      [
+        "infrastructure",
+        { execution: { ...limited.execution, failureClass: "infrastructure" } },
+      ],
+    ] as const) {
+      const invalid = { ...limited, ...changes } as HookResultEnvelope;
+      assert.equal(
+        decodeHookResultOutput(JSON.stringify(invalid)).state,
+        "invalid",
+        label,
+      );
+      assert.ok(validateHookResultEnvelope(invalid).length > 0, label);
+      assert.equal(
+        adaptHookResultForProvider(invalid, "codex", "turn-stop").state,
+        "invalid",
+        label,
+      );
+    }
+  });
+
   // An unchanged binary gap ends its replay with a visible warning that cannot override another hook's block.
   it("delivers the coverage-gap terminal warning as a Codex system message without continue false", () => {
     const gapFinding = {
@@ -458,7 +573,7 @@ describe("hook provider adapters", () => {
         JSON.parse(providerOutput.stdout ?? ""),
         {
           systemMessage:
-            "post-turn-safety: coverage-gap-reentry-ended; no clean scan was recorded; coverage none. Unscanned binary paths: 2.",
+            "Full text coverage unavailable for 2 binary files. This check remains incomplete.",
         },
         `${providerIdentifier}`,
       );
@@ -472,6 +587,32 @@ describe("hook provider adapters", () => {
         `${providerIdentifier}`,
       );
     }
+  });
+
+  // Earlier scanners reported one row per file and did not transmit a total beyond the cap.
+  it("qualifies the file count when a legacy binary replay fills the diagnostic limit", () => {
+    const result: HookResultEnvelope = {
+      ...providerHookResult("codex", "turn-stop", "incomplete"),
+      hookId: "post-turn-safety",
+      reasonCode: "coverage-gap-reentry-ended",
+      findings: Array.from(
+        { length: HOOK_RESULT_FINDING_LIMIT },
+        (_, index) => ({
+          code: "coverage-gap",
+          message: "binary changed path not scanned",
+          target: `asset-${index}.webp`,
+        }),
+      ),
+    };
+    const reply = adaptHookResultForProvider(
+      decodeFixtureResult(result),
+      "codex",
+      "turn-stop",
+    );
+    assert.match(
+      JSON.parse(reply.stdout ?? "").systemMessage,
+      /at least 20 binary files/u,
+    );
   });
 
   // Hosts without a Stop registration keep the ordinary block, so no support claim changes.

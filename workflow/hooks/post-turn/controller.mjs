@@ -7,12 +7,12 @@
  * The agent receives the combined result for those roots within one time budget.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detachHookHelper } from "../process-tree.mjs";
+import { binaryCheckWarning } from "./context.mjs";
 import { clearStopReentryState } from "./recovery.mjs";
 const resultSchema = "goat-flow.hook-result.v1";
 const allowedOutcomes = new Set([
@@ -23,11 +23,7 @@ const allowedOutcomes = new Set([
     "unavailable",
 ]);
 const allowedCoverage = new Set(["complete", "partial", "none"]);
-// Terminal child reasons that may end a controller replay, mapped to the unchanged cause the warning names.
-const TERMINAL_REPLAY_CAUSES = {
-    "bounded-reentry-ended": "infrastructure failure",
-    "coverage-gap-reentry-ended": "coverage gap",
-};
+const terminalReasons = ["bounded-reentry-ended", "binary-checks-completed"];
 /** Require an object before reading result fields that support the child scanner's findings and coverage. */
 function isRecord(candidateRecord) {
     return (candidateRecord !== null &&
@@ -101,6 +97,41 @@ function isThisHookDecision(decision) {
         decision.event === "turn-stop" &&
         allowedOutcomes.has(decision.outcome) &&
         typeof decision.reasonCode === "string");
+}
+// A limited child accounts for exactly one repository, regardless of how many paths it checked.
+function hasCompletedBinaryChecks(child) {
+    return (child.outcome === "incomplete" &&
+        child.coverage.status === "none" &&
+        child.coverage.skippedUnits === 1 &&
+        Number.isSafeInteger(child.binaryFilesChecked) &&
+        (child.binaryFilesChecked ?? 0) > 0 &&
+        child.findings.length === 1 &&
+        child.findings[0]?.code === "binary-checked");
+}
+// A child with a failed capture or recovery state cannot certify a completed check.
+function hasChildFailure(child) {
+    const { execution } = child;
+    return (execution.failureClass !== undefined ||
+        execution.recovery !== undefined ||
+        (isRecord(execution.output) &&
+            execution.output.failureStage !== undefined) ||
+        (isRecord(execution.childOutput) &&
+            execution.childOutput.failureStage !== undefined));
+}
+// A contradictory pass must not let another root's binary warning end the whole workspace's Stop.
+function childDecisionIsConsistent(child) {
+    const limited = child.reasonCode === "binary-checks-completed";
+    if (!limited && child.outcome !== "pass")
+        return child.binaryFilesChecked === undefined;
+    if (child.summary !== undefined || hasChildFailure(child))
+        return false;
+    if (limited)
+        return hasCompletedBinaryChecks(child);
+    return (child.reasonCode === "completed-clean" &&
+        child.coverage.status === "complete" &&
+        child.coverage.completedUnits === 1 &&
+        child.findings.length === 0 &&
+        child.binaryFilesChecked === undefined);
 }
 // Accept only the expected scanner contract before a child can contribute coverage or findings.
 function isValidChildResult(childReply, identity) {
@@ -360,7 +391,8 @@ function childResultFrom(execution, identity) {
         result =
             execution.status === 0 &&
                 !execution.hasInvalidUtf8Output &&
-                isValidChildResult(parsed, identity)
+                isValidChildResult(parsed, identity) &&
+                childDecisionIsConsistent(parsed)
                 ? parsed
                 : syntheticResult(identity, "hook-unavailable", "Child safety scan did not return a valid result");
     }
@@ -402,7 +434,7 @@ function aggregateDecision(childResults) {
         return { outcome: "pass", reasonCode: "completed-clean" };
     // Remaining incomplete or advisory children keep their non-clean outcome; a terminal reason survives only when every one shares it.
     const outcome = outcomes.includes("incomplete") ? "incomplete" : "advisory";
-    const sharedTerminalReason = Object.keys(TERMINAL_REPLAY_CAUSES).find((terminalReason) => nonPassResults.every((child) => child.result.outcome === "incomplete" &&
+    const sharedTerminalReason = terminalReasons.find((terminalReason) => nonPassResults.every((child) => child.result.outcome === "incomplete" &&
         child.result.reasonCode === terminalReason));
     let reasonCode = "coverage-incomplete";
     if (sharedTerminalReason !== undefined)
@@ -437,7 +469,10 @@ function childOutputSummary(childResults, runtime) {
  */
 function aggregateFindings(childResults, outcome) {
     const collected = childResults.flatMap((child) => child.result.findings.map((finding) => ({
-        isDecisive: child.result.outcome === outcome,
+        // A blocking root can also report coverage gaps. Keep hazards from every root ahead of those gaps.
+        isDecisive: child.result.outcome === outcome &&
+            finding.code !== "binary-checked" &&
+            (outcome !== "block" || finding.code !== "coverage-gap"),
         finding: {
             code: finding.code,
             message: finding.message,
@@ -484,6 +519,7 @@ function aggregateResult(childResults, settings) {
         nonPassResults.every((child) => ["incomplete", "unavailable"].includes(child.result.outcome) &&
             child.result.execution.failureClass === "infrastructure");
     const { findings, summary } = aggregateFindings(childResults, outcome);
+    const binaryFilesChecked = childResults.reduce((total, child) => total + (child.result.binaryFilesChecked ?? 0), 0);
     const childOutput = childOutputSummary(childResults, settings.managed?.runtime);
     return {
         schema: resultSchema,
@@ -492,6 +528,7 @@ function aggregateResult(childResults, settings) {
         outcome,
         coverage: { status: coverageStatus, ...coverage },
         reasonCode,
+        ...(reasonCode === "binary-checks-completed" ? { binaryFilesChecked } : {}),
         findings,
         ...(outcome === "block" ? { summary } : {}),
         execution: {
@@ -513,17 +550,20 @@ function aggregateResult(childResults, settings) {
  *
  * The direct-result contract prints each retained target and returns a status independent of provider encoding.
  */
-function reportDirectResult(outcome, reasonCode, findings) {
+function reportDirectResult(result) {
+    const { outcome, reasonCode, findings, binaryFilesChecked } = result;
     // Complete clean legacy coverage ends without a terminal warning.
     if (outcome === "pass")
         return 0;
+    if (binaryFilesChecked !== undefined) {
+        process.stderr.write(`post-turn-safety: ${binaryCheckWarning(binaryFilesChecked)}\n`);
+        return 0;
+    }
     for (const finding of findings)
         process.stderr.write(`post-turn-safety: ${finding.target}: ${finding.message}\n`);
     // End a terminal replay here because this legacy host has no structured-result adapter.
-    // The unchanged child failure or binary gap remains incomplete; the warning names which one ended the replay.
-    const terminalCause = TERMINAL_REPLAY_CAUSES[reasonCode];
-    if (terminalCause !== undefined) {
-        process.stderr.write(`post-turn-safety: ending repeated Stop after unchanged ${terminalCause}; no clean scan was recorded.\n`);
+    if (reasonCode === "bounded-reentry-ended") {
+        process.stderr.write(`post-turn-safety: ending repeated Stop after unchanged infrastructure failure; no clean scan was recorded.\n`);
         return 0;
     }
     // A known hazard needs content repair; other non-clean outcomes keep their incomplete-scan explanation.
@@ -538,7 +578,7 @@ function reportDirectResult(outcome, reasonCode, findings) {
  * The coverage contract refuses the whole list before scanning if any declared root cannot be verified.
  *
  * @param options - selected controller root, starting environment and validated Stop identity
- * @returns the aggregate status and output, with any roots whose bounded replay must be reset
+ * @returns the aggregate status and output
  */
 export async function runControllerProgram(options) {
     const settings = await controllerSettings(options);
@@ -563,24 +603,15 @@ export async function runControllerProgram(options) {
             result: await scanControllerChild(settings, scanUnit),
         });
     const aggregate = aggregateResult(childResults, settings);
-    // A sibling finding must not pre-arm a binary release; after that finding is fixed, the gap must block once itself.
-    const resetCoverageGapRoots = aggregate.outcome === "block"
-        ? scanUnits
-            .filter((_, index) => childResults[index]?.result.findings.some((finding) => finding.code === "coverage-gap" &&
-            finding.message.startsWith("binary ")))
-            .map((unit) => unit.root)
-        : [];
     // Managed callers receive one structured aggregate for the provider adapter.
     if (settings.managed !== null)
         return {
             status: 0,
             stdout: `${JSON.stringify(settings.managed.runtime.compactHookResultEnvelope(aggregate))}\n`,
-            resetCoverageGapRoots,
         };
     return {
-        status: reportDirectResult(aggregate.outcome, aggregate.reasonCode, aggregate.findings),
+        status: reportDirectResult(aggregate),
         stdout: "",
-        resetCoverageGapRoots,
     };
 }
 /**
@@ -632,16 +663,6 @@ export async function runControllerChildScans(context) {
     }
     if (run.status === 3)
         return 3;
-    // Children hash the parent's fingerprint as their session id, so clear only that derived session's regular owned record.
-    const childContext = {
-        ...context,
-        sessionFingerprint: createHash("sha256")
-            .update(context.sessionFingerprint)
-            .digest("hex"),
-        statePaths: null,
-    };
-    for (const root of run.resetCoverageGapRoots ?? [])
-        clearStopReentryState(childContext, root);
     // Once child scope is established, stale single-root failure state cannot affect this topology.
     clearStopReentryState(context, controllerRoot);
     if (run.stdout !== "")

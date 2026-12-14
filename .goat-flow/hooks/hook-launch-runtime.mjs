@@ -82,6 +82,7 @@ function readBoundedInputDetailed(inputStream, maxBytes, timeoutMs) {
       inputStream.removeListener("data", receiveInput);
       inputStream.removeListener("end", endInput);
       inputStream.removeListener("error", failInput);
+      inputStream.removeListener("close", failInput);
       // A rejected input must not leave the launcher waiting for more host bytes.
       if (bytes === null) inputStream.destroy?.();
       resolveInput(bytes === null ? { bytes: null, error } : { bytes, error: null });
@@ -104,6 +105,7 @@ function readBoundedInputDetailed(inputStream, maxBytes, timeoutMs) {
     inputStream.on("data", receiveInput);
     inputStream.once("end", endInput);
     inputStream.once("error", failInput);
+    inputStream.once("close", failInput);
   });
 }
 

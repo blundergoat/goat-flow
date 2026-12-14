@@ -393,6 +393,8 @@ function endAntigravityStop(reason) {
 }
 /** Write one translated provider reply and return its host status, preserving unresolved Antigravity Stop results when continuation is suppressed. */
 function writeDeliveredHookOutput(delivery, context = null) {
+    // A completed binary check already carries an allow reply and its only warning on stderr.
+    // Only a requested continuation needs the cancellation, error or retry-limit explanation.
     if (delivery.stderr.length > 0)
         process.stderr.write(delivery.stderr);
     if (context?.provider === "antigravity" && context.suppressContinuation) {

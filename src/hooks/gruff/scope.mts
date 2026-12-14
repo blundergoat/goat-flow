@@ -133,10 +133,7 @@ function collectPaths(pathPayload: unknown): string[] {
  * @throws when the input is invalid UTF-8, malformed JSON, or a top-level non-object
  */
 export function parseEditRequest(bytes: Uint8Array): EditRequest {
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const decoded: unknown = JSON.parse(text);
   if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded))
     throw new Error("Edit payload must be an object");

@@ -55,6 +55,8 @@ interface ExtractedManagedRow {
   event: string;
   matcher: string;
   rank: number;
+  sectionName: string | undefined;
+  grouped: boolean;
   sectionEnabled: unknown;
   row: AgentHookJsonObject;
 }
@@ -65,6 +67,7 @@ function extractEventManagedRows(
   eventEntries: readonly unknown[],
   specs: readonly HookSpec[],
   rankByEvent: Map<string, number>,
+  sectionName?: string,
   sectionEnabled: unknown = ABSENT_ENABLED,
 ): ExtractedManagedRow[] {
   const rows: ExtractedManagedRow[] = [];
@@ -84,6 +87,8 @@ function extractEventManagedRows(
         event: eventName,
         matcher,
         rank: managedRank,
+        sectionName,
+        grouped: Array.isArray(entry.hooks),
         sectionEnabled,
         row: candidate,
       });
@@ -102,16 +107,28 @@ function appendRows(
   for (const row of source) target.push(row);
 }
 
+/** Antigravity uses top-level definition IDs, so even a definition named "hooks" belongs to the document root. */
+function providerHookRoot(
+  agent: AgentId,
+  parsed: unknown,
+): AgentHookJsonObject | null {
+  if (!isAgentHookJsonObject(parsed)) return null;
+  if (agent !== "antigravity" && isAgentHookJsonObject(parsed.hooks))
+    return parsed.hooks;
+  return parsed;
+}
+
 /**
  * Extract managed hook rows from a parsed provider config JSON without modifying it.
- * Supports nested matcher groups (Claude/Codex), flat event arrays (Copilot), and named hook sections (Antigravity).
+ * Keep Antigravity definition names and wrapper shape because either can prevent delivery even when command bytes match.
  */
 function extractManagedRows(
+  agent: AgentId,
   parsed: unknown,
   specs: readonly HookSpec[],
 ): ExtractedManagedRow[] {
-  if (!isAgentHookJsonObject(parsed)) return [];
-  const root = isAgentHookJsonObject(parsed.hooks) ? parsed.hooks : parsed;
+  const root = providerHookRoot(agent, parsed);
+  if (!root) return [];
   const rankByEvent = new Map<string, number>();
   const rows: ExtractedManagedRow[] = [];
   // Inspect each lifecycle event array directly or inside an Antigravity named hook section.
@@ -134,6 +151,7 @@ function extractManagedRows(
             nestedEntries,
             specs,
             rankByEvent,
+            agent === "antigravity" ? key : undefined,
             sectionEnabled,
           ),
         );
@@ -167,7 +185,11 @@ function diffRowFields(
   const fields = new Set<HookRegistrationFieldName>();
   if (before.event !== after.event) fields.add("event");
   if (before.matcher !== after.matcher) fields.add("matcher");
-  if (!isDeepStrictEqual(before.sectionEnabled, after.sectionEnabled)) {
+  if (
+    before.sectionName !== after.sectionName ||
+    before.grouped !== after.grouped ||
+    !isDeepStrictEqual(before.sectionEnabled, after.sectionEnabled)
+  ) {
     fields.add("other");
   }
   const allKeys = new Set([
@@ -194,6 +216,8 @@ function isContentManagedRowMatch(
   return (
     left.event === right.event &&
     left.matcher === right.matcher &&
+    left.sectionName === right.sectionName &&
+    left.grouped === right.grouped &&
     isDeepStrictEqual(left.sectionEnabled, right.sectionEnabled) &&
     isDeepStrictEqual(left.row, right.row)
   );
@@ -328,11 +352,13 @@ function classifyHookTransition(
  * Invariant: pure JSON whitespace, key-ordering, or unrelated user-row differences yield an empty list;
  * unparseable JSON returns null so callers mark the comparison uncertain instead of guessing.
  *
+ * @param agent - owner of the provider-specific settings layout
  * @param beforeText - settings text before the write, or null when absent
  * @param afterText - settings text after the write, or null when absent
  * @returns sorted bounded row changes, or null when either non-null snapshot cannot be parsed as JSON
  */
 function diffProviderHookRegistrations(
+  agent: AgentId,
   beforeText: string | null,
   afterText: string | null,
 ): HookRegistrationRowChange[] | null {
@@ -346,8 +372,12 @@ function diffProviderHookRegistrations(
   }
   // Include retired hook tombstones so pruning legacy rows is attributed cleanly in history.
   const specs = [...listHookSpecs(), ...REMOVED_HOOK_TOMBSTONES];
-  const beforeById = groupRowsByHookId(extractManagedRows(beforeParsed, specs));
-  const afterById = groupRowsByHookId(extractManagedRows(afterParsed, specs));
+  const beforeById = groupRowsByHookId(
+    extractManagedRows(agent, beforeParsed, specs),
+  );
+  const afterById = groupRowsByHookId(
+    extractManagedRows(agent, afterParsed, specs),
+  );
   const hookIds = [
     ...new Set([...beforeById.keys(), ...afterById.keys()]),
   ].sort();
@@ -466,6 +496,7 @@ function buildFrozenObservation(
     return { ...base, write_status: "same-byte-rewrite", changes: [] };
   }
   const rowChanges = diffProviderHookRegistrations(
+    entry.agent,
     entry.beforeText,
     after.text,
   );

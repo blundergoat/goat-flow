@@ -607,7 +607,11 @@ describe("host-specific hook provider captures", () => {
           "hook-launch.mjs",
           "hook-launch-runtime.mjs",
           "hook-provider-adapters.mjs",
+          "post-turn-safety.mjs",
+          "post-turn/context.mjs",
+          "post-turn/controller.mjs",
           "post-turn/recovery.mjs",
+          "post-turn/scanner.mjs",
         ],
         row.caseId,
       );
