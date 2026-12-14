@@ -202,6 +202,27 @@ function appendFixRecord(lines: string[], record: QualityFixView): void {
 }
 
 /**
+ * Build the empty-history prompt command using caller-supplied filters and required placeholders.
+ * Keeps `<project>` instead of `.` so the advice stays truthful when the selected project is not cwd,
+ * keeps `--agent <id>` when no agent filter was supplied because `quality` requires `--agent`,
+ * and omits unspecified optional mode flags rather than inventing one.
+ *
+ * @param agent - selected agent filter, or null when omitted
+ * @param qualityMode - selected quality mode filter, or null when omitted
+ * @returns CLI prompt command carrying supplied filters and required placeholders
+ */
+function formatEmptyHistoryPromptCommand(
+  agent: AgentId | null,
+  qualityMode: QualityMode | null,
+): string {
+  // Preserve an explicit agent or show the required `<id>` placeholder without inventing a provider.
+  const parts = ["goat-flow quality <project>", `--agent ${agent ?? "<id>"}`];
+  // Preserve the caller's explicit mode filter without inventing one when omitted.
+  if (qualityMode) parts.push(`--mode ${qualityMode}`);
+  return parts.join(" ");
+}
+
+/**
  * Render quality-history rows for CLI text output.
  *
  * @param rows - Rows returned by `buildQualityHistoryRows`.
@@ -223,9 +244,13 @@ export function renderQualityHistoryText(
     const modeScope = options.qualityMode
       ? ` in ${options.qualityMode} mode`
       : "";
+    const promptCommand = formatEmptyHistoryPromptCommand(
+      options.agent,
+      options.qualityMode,
+    );
     return [
       `No saved quality history${scope}${modeScope}.`,
-      "Generate a prompt with `goat-flow quality . --agent <id>`; the agent writes its report directly to `.goat-flow/logs/quality/`.",
+      `Generate a prompt for the selected project with \`${promptCommand}\` and follow the prompt's save instructions.`,
     ].join("\n");
   }
 

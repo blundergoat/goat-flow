@@ -130,14 +130,14 @@ const observations = {
 } as const;
 
 /**
- * Record one reviewed Claude Code 2.1.346 delivery on the current hook runtime.
+ * Record one reviewed Claude Code 2.1.346 delivery; Stop rows stay historical after `post-turn/recovery.mjs` changed.
  *
  * @param host - operating system that executed the project hooks
  * @param purpose - behavior exercised, distinguishing a timing reminder from a policy decision on the same event
  * @param capturedAt - UTC timestamp when the provider's output stream ended
  * @param artifactSha256 - digest of the capture record together with the hook entries copied from the provider's session transcript
  * @param approvalPacketSha256 - digest binding the approved scope, prompt, fixture settings, session id and runtime inventory
- * @returns one verified host observation; the caller adds the case id and any earlier receipt for the same event
+ * @returns one verified or historical host observation; the caller adds the case id and any earlier receipt for the same event
  */
 export function claudeDelivery(
   host: HookProviderHostEvidence["host"],
@@ -156,6 +156,49 @@ export function claudeDelivery(
   // Only the two edit sessions needed their Write to run without an approval prompt.
   const permissionMode =
     purpose === "gruff" || purpose === "stop" ? "acceptEdits" : "default";
+  const receipt: Receipt = {
+    providerVersion: "2.1.346",
+    providerMode: `claude -p --output-format stream-json, ${permissionMode} permission mode, project settings only, sonnet`,
+    hookVersion: "1.21.0",
+    adapterVersion: "1",
+    configurationSource: "project",
+    configurationPath: ".claude/settings.json",
+    trustState: "trusted",
+    capturedAt,
+    supportOutcome: "supported",
+    observedPayloadFields: [],
+    responseChannels: [...responseChannels],
+    resultDelivery: "delivered",
+    timeoutBehavior: "not-tested",
+    continuationBehavior: "continued",
+    modelResultVisibility: "visible",
+    nodeVersion: host === "windows" ? "24.9.0" : "22.22.1",
+    artifactSha256,
+    approvalPacketSha256,
+    producer:
+      "Claude Code stream-json output and session transcript hook entries",
+    runtimeSha256: RUNTIME_SHA256_DECEMBER_13,
+  };
+  const baseLimitations = [
+    "Print mode with project settings only, in a project trusted through Claude Code's own dialog before the session.",
+    deliveryNote,
+    "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
+  ];
+  if (purpose === "stop") {
+    return {
+      host,
+      provider: "claude",
+      canonicalEvent,
+      providerEventName,
+      verification: "incomplete",
+      summary,
+      limitations: [
+        ...baseLimitations,
+        "The staged-copy cleanup fix changed post-turn/recovery.mjs after this delivery.",
+      ],
+      historicalCapture: receipt,
+    };
+  }
   return {
     host,
     provider: "claude",
@@ -163,34 +206,8 @@ export function claudeDelivery(
     providerEventName,
     verification: "verified",
     summary,
-    limitations: [
-      "Print mode with project settings only, in a project trusted through Claude Code's own dialog before the session.",
-      deliveryNote,
-      "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-    ],
-    capture: {
-      providerVersion: "2.1.346",
-      providerMode: `claude -p --output-format stream-json, ${permissionMode} permission mode, project settings only, sonnet`,
-      hookVersion: "1.21.0",
-      adapterVersion: "1",
-      configurationSource: "project",
-      configurationPath: ".claude/settings.json",
-      trustState: "trusted",
-      capturedAt,
-      supportOutcome: "supported",
-      observedPayloadFields: [],
-      responseChannels: [...responseChannels],
-      resultDelivery: "delivered",
-      timeoutBehavior: "not-tested",
-      continuationBehavior: "continued",
-      modelResultVisibility: "visible",
-      nodeVersion: host === "windows" ? "24.9.0" : "22.22.1",
-      artifactSha256,
-      approvalPacketSha256,
-      producer:
-        "Claude Code stream-json output and session transcript hook entries",
-      runtimeSha256: RUNTIME_SHA256_DECEMBER_13,
-    },
+    limitations: baseLimitations,
+    capture: receipt,
   };
 }
 

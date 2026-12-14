@@ -20,6 +20,7 @@ import { CLIError } from "./cli-error.js";
 import { pathWriteClaimInspectCommand } from "./claims-command.js";
 import type { ParsedCLI } from "./cli-types.js";
 import { pinnedGoatFlowCommand } from "./advised-command.js";
+import { HookRegistrationTracker } from "./evidence/hook-registration.js";
 import { createFS } from "./facts/fs.js";
 import {
   migrateClaudePermissions,
@@ -877,6 +878,7 @@ function runClaimedManagedInstall(
   agent: AgentId,
   authority: ManagedSetupAuthority,
   initialPreview: ManagedSetupPreview,
+  registrationTracker: HookRegistrationTracker,
 ): Promise<string | null> {
   const installPreview = revalidateManagedInstallPreview(
     options,
@@ -892,6 +894,14 @@ function runClaimedManagedInstall(
     options.projectPath,
     installPreview,
   );
+  // Capture admitted registration configs under claims before applyInstaller mutates any provider file.
+  for (const file of installPreview.files) {
+    registrationTracker.captureBefore(options.projectPath, file.path);
+  }
+  const selectedHookConfig = getAgentProfile(agent).hookConfigFile;
+  if (selectedHookConfig) {
+    registrationTracker.captureBefore(options.projectPath, selectedHookConfig);
+  }
   // Modes are read before apply, which rewrites unchanged files with its own modes.
   const modesBefore = observeInstallFileModes(
     options.projectPath,
@@ -907,6 +917,7 @@ function runClaimedManagedInstall(
   applyInstaller({
     projectPath: options.projectPath,
     agent,
+    registrationTracker,
     preservePaths: installPreview.files
       .filter((file) => file.state === "local-preserved")
       .map((file) => file.path),
@@ -1076,6 +1087,69 @@ function saveInstallStateBeforeUpgrade(
 }
 
 /**
+ * Run a claimed install transaction while recording one best-effort `hook.registration` event after claim release.
+ *
+ * @throws {Error} rethrows any install, verification, or claim-release error after recording the failed outcome
+ */
+async function executeClaimedInstallWithHistory(
+  options: ParsedCLI,
+  selectedAgent: AgentId,
+  authority: ManagedSetupAuthority,
+  installPreview: ManagedSetupPreview,
+): Promise<string | null> {
+  const claims = acquireManagedInstallClaims(
+    options.projectPath,
+    installPreview,
+  );
+  const registrationTracker = new HookRegistrationTracker();
+  let didTransactionFail = false;
+  let installSummary: string | null = null;
+  let failure: Error | null = null;
+  try {
+    installSummary = await runClaimedManagedInstall(
+      options,
+      selectedAgent,
+      authority,
+      installPreview,
+      registrationTracker,
+    );
+    didTransactionFail = installSummary === null;
+  } catch (error) {
+    // A failed installer or verification keeps its original error; later claim cleanup must not hide it from the user.
+    didTransactionFail = true;
+    failure = error instanceof Error ? error : new Error(String(error));
+  } finally {
+    // Freeze post-install registration observations while claims are still held.
+    if (registrationTracker.hasTrackedFiles()) {
+      registrationTracker.freezeAfter(options.projectPath);
+    }
+    try {
+      releaseManagedInstallClaims(claims, didTransactionFail);
+    } catch (releaseError) {
+      didTransactionFail = true;
+      failure =
+        releaseError instanceof Error
+          ? releaseError
+          : new Error(String(releaseError));
+    }
+  }
+  // Emit one non-fatal history record after verification and claim cleanup settle.
+  if (registrationTracker.hasTrackedFiles()) {
+    registrationTracker.finalizeAndRecord(options.projectPath, {
+      actor: "cli",
+      entryPoint: "install-cli",
+      action: "install",
+      failed: didTransactionFail,
+      onWarning: (message) => {
+        console.error(message);
+      },
+    });
+  }
+  if (failure !== null) throw failure;
+  return installSummary;
+}
+
+/**
  * Complete ordinary installation after the user selects an agent and any required policy review is resolved.
  * Preview, file authority and write claims still govern every installed file and its verified receipt.
  *
@@ -1146,27 +1220,12 @@ async function installManagedFiles(
     );
   }
 
-  const claims = acquireManagedInstallClaims(
-    options.projectPath,
+  const installSummary = await executeClaimedInstallWithHistory(
+    options,
+    selectedAgent,
+    authority,
     installPreview,
   );
-  let didTransactionFail = false;
-  let installSummary: string | null;
-  try {
-    installSummary = await runClaimedManagedInstall(
-      options,
-      selectedAgent,
-      authority,
-      installPreview,
-    );
-    didTransactionFail = installSummary === null;
-  } catch (error) {
-    // A failed installer or verification keeps its original error; later claim cleanup must not hide it from the user.
-    didTransactionFail = true;
-    throw error;
-  } finally {
-    releaseManagedInstallClaims(claims, didTransactionFail);
-  }
   // Failed claim release throws before verified completion can be printed.
   emitInstallSummary(installSummary);
 }

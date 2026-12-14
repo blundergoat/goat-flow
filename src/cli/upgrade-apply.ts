@@ -4,9 +4,14 @@
  * If an agent fails, the retry message identifies which agents already have verified receipts.
  */
 import { pinnedGoatFlowCommand } from "./advised-command.js";
+import { getAgentProfile } from "./agents/registry.js";
 import { CLIError } from "./cli-error.js";
 import type { ParsedCLI } from "./cli-types.js";
 import { loadConfig } from "./config/reader.js";
+import {
+  HookRegistrationTracker,
+  type HookRegistrationContext,
+} from "./evidence/hook-registration.js";
 import { createFS } from "./facts/fs.js";
 import { applyInstaller } from "./installer/apply.js";
 import { transformInstallerFile } from "./installer/atomic-files.js";
@@ -34,6 +39,33 @@ import {
 } from "./upgrade-review.js";
 
 /**
+ * Record and confirm one upgraded agent's verified receipt before moving to the next agent.
+ *
+ * @throws {Error} when installed files differ from expected templates or no fresh receipt was saved
+ */
+function verifyUpgradedAgentReceipt(
+  projectPath: string,
+  agent: UpgradeReview["installs"][number]["agent"],
+  targetVersion: string,
+): void {
+  const mismatch = recordManagedInstallAfterVerification(projectPath, agent);
+  if (mismatch.length) {
+    throw new Error(
+      `Managed files differ for ${agent}: ${mismatch.join(", ")}`,
+    );
+  }
+  const history = readManagedInstallStateFacade(projectPath);
+  const hasReceipt = Boolean(
+    history.state?.receipts.some(
+      (row) => row.agent === agent && row.goatFlowVersion === targetVersion,
+    ),
+  );
+  if (!hasReceipt || history.staleReceiptAgents.includes(agent)) {
+    throw new Error(`No verified ${targetVersion} receipt for ${agent}.`);
+  }
+}
+
+/**
  * Install each enrolled agent and publish the project version only after all receipts and indexes are written.
  *
  * @param review - the upgrade rechecked while holding the destination claims
@@ -45,6 +77,7 @@ function installReviewedAgents(
   review: UpgradeReview,
   completed: string[],
   retained: string[],
+  registrationTracker?: HookRegistrationTracker,
 ): void {
   const { projectPath, savedVersion, targetVersion } = review.preview;
   const receiptsOnly = onlyRepairsInstallReceipts(review.preview);
@@ -60,6 +93,7 @@ function installReviewedAgents(
         agent,
         upgrade: review,
         hasManagedAdmission: true,
+        ...(registrationTracker ? { registrationTracker } : {}),
         retirementPaths: files
           .filter((file) => file.action === "remove")
           .map((file) => file.path),
@@ -72,19 +106,7 @@ function installReviewedAgents(
         },
         diagnostic: () => {},
       });
-    const mismatch = recordManagedInstallAfterVerification(projectPath, agent);
-    if (mismatch.length)
-      throw new Error(
-        `Managed files differ for ${agent}: ${mismatch.join(", ")}`,
-      );
-    const history = readManagedInstallStateFacade(projectPath);
-    if (
-      !history.state?.receipts.some(
-        (row) => row.agent === agent && row.goatFlowVersion === targetVersion,
-      ) ||
-      history.staleReceiptAgents.includes(agent)
-    )
-      throw new Error(`No verified ${targetVersion} receipt for ${agent}.`);
+    verifyUpgradedAgentReceipt(projectPath, agent, targetVersion);
     completed.push(agent);
   }
   if (receiptsOnly) return;
@@ -118,10 +140,42 @@ function installUnlessMoveFinished(
   moved: boolean,
   completed: string[],
   retained: string[],
+  registrationTracker: HookRegistrationTracker,
 ): void {
   if (moved && reviewUpgrade(options).preview.verdict === "current") return;
   underUpgradeClaims(options, review, (current) => {
-    installReviewedAgents(current, completed, retained);
+    const receiptsOnly = onlyRepairsInstallReceipts(current.preview);
+    if (!receiptsOnly) {
+      // Deduplicate shared provider hook configs across enrolled agents before any nested install writes.
+      for (const install of current.installs) {
+        const hookConfig = getAgentProfile(install.agent).hookConfigFile;
+        if (hookConfig) {
+          registrationTracker.captureBefore(
+            current.preview.projectPath,
+            hookConfig,
+          );
+        }
+        for (const file of install.files) {
+          registrationTracker.captureBefore(
+            current.preview.projectPath,
+            file.path,
+          );
+        }
+      }
+    }
+    try {
+      installReviewedAgents(
+        current,
+        completed,
+        retained,
+        receiptsOnly ? undefined : registrationTracker,
+      );
+    } finally {
+      // Freeze post-upgrade observations while write claims are still held.
+      if (!receiptsOnly) {
+        registrationTracker.freezeAfter(current.preview.projectPath);
+      }
+    }
   });
 }
 
@@ -133,17 +187,80 @@ function completionMessage(version: string, completed: string[]): string {
     : `Moved the legacy state folders. The goat-flow ${version} files were already current.`;
 }
 
+/** Format a partial or failed upgrade error so retry guidance names verified and remaining agents. */
+function buildUpgradeFailureError(
+  projectPath: string,
+  agents: UpgradePreview["agents"],
+  completed: readonly string[],
+  retained: readonly string[],
+  error: unknown,
+): CLIError {
+  // Earlier agents may already have written files. Keep their verified receipts and request a new review of the remaining work.
+  const incomplete = agents
+    .filter((item) => !completed.includes(item.agent))
+    .map((item) => item.agent);
+  return new CLIError(
+    [
+      `Review and retry with ${pinnedGoatFlowCommand(`upgrade ${quoteManagedInstallProjectArgument(projectPath)}`)}.`,
+      error instanceof Error ? error.message : String(error),
+      `Verified files: ${completed.join(", ") || "none"}. Incomplete: ${incomplete.join(", ") || "check project version"}.`,
+      ...retained,
+    ].join("\n"),
+    1,
+  );
+}
+
+/**
+ * Verify the post-upgrade preview reads current; throws naming the first remaining change otherwise.
+ *
+ * @throws {Error} when the post-upgrade preview still reports remaining changes or attention items
+ */
+function assertPostUpgradeCurrent(after: UpgradePreview): void {
+  if (after.verdict === "current") return;
+  const remaining =
+    after.attention[0]?.message ??
+    after.changes.find((file) => file.action !== "regenerate")?.path ??
+    "check install records";
+  throw new Error(`Remaining changes: ${remaining}`);
+}
+
+/** Emit one best-effort upgrade registration record after claims settle when registration work was admitted. */
+function finalizeUpgradeRegistration(
+  registrationTracker: HookRegistrationTracker,
+  projectPath: string,
+  confirmed: string,
+  failed: boolean,
+  registrationContext?: HookRegistrationContext,
+): void {
+  if (!registrationTracker.hasTrackedFiles()) return;
+  const recordOptions: Parameters<
+    HookRegistrationTracker["finalizeAndRecord"]
+  >[1] = {
+    actor: registrationContext?.actor ?? "cli",
+    entryPoint: registrationContext?.entryPoint ?? "upgrade-cli",
+    action: "upgrade",
+    failed,
+    reviewIdentity: confirmed,
+  };
+  if (registrationContext?.onWarning) {
+    recordOptions.onWarning = registrationContext.onWarning;
+  }
+  registrationTracker.finalizeAndRecord(projectPath, recordOptions);
+}
+
 /**
  * Apply the confirmed review and check that a second preview has no outstanding work.
  *
  * @param options - project selection
  * @param confirmed - review ID explicitly confirmed for this invocation
+ * @param registrationContext - caller-derived actor, entry point, and warning sink for local event history
  * @returns release, verified installations and any retained local files
  * @throws CLIError on a stale confirmation, active claim or incomplete installation
  */
 export function applyUpgrade(
   options: ParsedCLI,
   confirmed: string,
+  registrationContext?: HookRegistrationContext,
 ): {
   version: string;
   completed: string[];
@@ -156,20 +273,33 @@ export function applyUpgrade(
   const { projectPath, savedVersion, targetVersion, agents } = review.preview;
   const completed: string[] = [];
   const retained: string[] = [];
+  const registrationTracker = new HookRegistrationTracker();
+  let thrown: CLIError | null = null;
+  let successResult: {
+    version: string;
+    completed: string[];
+    retained: string[];
+    agents: UpgradePreview["agents"];
+    message: string;
+  } | null = null;
   try {
     // The old claim namespace must be empty and moved before the current writer can claim paths.
     const moved = migrateLegacyLocalState(projectPath, () => {
       if (savedVersion !== targetVersion)
         stageLegacyInstallBackup(projectPath, savedVersion);
     });
-    installUnlessMoveFinished(options, review, moved, completed, retained);
+    installUnlessMoveFinished(
+      options,
+      review,
+      moved,
+      completed,
+      retained,
+      registrationTracker,
+    );
     // A receipt verifies one agent's files. Only a fresh project preview also checks shared settings and pending migrations.
     const after = reviewUpgrade(options).preview;
-    if (after.verdict !== "current")
-      throw new Error(
-        `Remaining changes: ${after.attention[0]?.message ?? after.changes.find((file) => file.action !== "regenerate")?.path ?? "check install records"}`,
-      );
-    return {
+    assertPostUpgradeCurrent(after);
+    successResult = {
       version: targetVersion,
       completed,
       retained,
@@ -177,18 +307,25 @@ export function applyUpgrade(
       message: completionMessage(targetVersion, completed),
     };
   } catch (error) {
-    // Earlier agents may already have written files. Keep their verified receipts and request a new review of the remaining work.
-    const incomplete = agents
-      .filter((item) => !completed.includes(item.agent))
-      .map((item) => item.agent);
-    throw new CLIError(
-      [
-        `Review and retry with ${pinnedGoatFlowCommand(`upgrade ${quoteManagedInstallProjectArgument(projectPath)}`)}.`,
-        error instanceof Error ? error.message : String(error),
-        `Verified files: ${completed.join(", ") || "none"}. Incomplete: ${incomplete.join(", ") || "check project version"}.`,
-        ...retained,
-      ].join("\n"),
-      1,
+    thrown = buildUpgradeFailureError(
+      projectPath,
+      agents,
+      completed,
+      retained,
+      error,
     );
   }
+  // Emit one non-fatal history record after claims settle; move-only and receipts-only upgrades emit zero events.
+  finalizeUpgradeRegistration(
+    registrationTracker,
+    projectPath,
+    confirmed,
+    thrown !== null,
+    registrationContext,
+  );
+  if (thrown) throw thrown;
+  if (!successResult) {
+    throw new CLIError("Upgrade did not produce a verified result.", 1);
+  }
+  return successResult;
 }

@@ -180,7 +180,13 @@ export async function handleUpgradeCommand(options: ParsedCLI): Promise<void> {
   const confirmedReviewId =
     options.confirmedUpgrade ?? (await requestConfirmation(options));
   if (!confirmedReviewId) return;
-  const result = applyUpgrade(options, confirmedReviewId);
+  const result = applyUpgrade(options, confirmedReviewId, {
+    actor: "cli",
+    entryPoint: "upgrade-cli",
+    onWarning: (message) => {
+      console.error(message);
+    },
+  });
   writeOutput(
     options,
     options.format === "json"

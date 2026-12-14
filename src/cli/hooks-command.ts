@@ -201,7 +201,13 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
         return;
       case "sync":
         renderHooksResult(options, {
-          hooks: syncHookStates(options.projectPath),
+          hooks: syncHookStates(options.projectPath, undefined, {
+            actor: "cli",
+            entryPoint: "hooks-cli",
+            onWarning: (message) => {
+              console.error(message);
+            },
+          }),
         });
         return;
       case "enable":
@@ -212,6 +218,14 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
             requireHookId(options),
             options.hookSubcommand === "enable",
             options.projectPath,
+            undefined,
+            {
+              actor: "cli",
+              entryPoint: "hooks-cli",
+              onWarning: (message) => {
+                console.error(message);
+              },
+            },
           ),
         );
         return;

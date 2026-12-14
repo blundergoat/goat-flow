@@ -391,7 +391,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:turn-stop",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -434,6 +434,23 @@ const HOOKS: HookSpec[] = [
 ];
 
 const HOOKS_BY_IDENTIFIER = new Map(HOOKS.map((hook) => [hook.id, hook]));
+
+/** Retired hook identities recognized only for tombstone cleanup and registration-history diffs, never returned by `listHookSpecs`. */
+export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
+  {
+    id: "plan-checkbox-guard",
+    displayName: "Removed plan checkbox guard",
+    description:
+      "Legacy cleanup tombstone for stale plan checkbox guard installs.",
+    event: "Stop",
+    matcher: "",
+    scriptFiles: ["plan-checkbox-guard.sh"],
+    primaryScript: "plan-checkbox-guard.sh",
+    togglable: false,
+    defaultEnabled: false,
+    requiresConfirmDialog: false,
+  },
+];
 
 /**
  * Read the reviewed provider support gate without imposing a calendar deadline.

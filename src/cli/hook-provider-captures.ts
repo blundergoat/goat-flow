@@ -464,7 +464,7 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         "2873540ef672803268c10cbc6131292f4d0929995388201e9a08035e4e109467",
         "02a48feaefbb0c9e1a812b5714e8c74a75cffcaf8cd89a0ea923e0c7fc4e12b2",
       ),
-      historicalCapture: {
+      originalCapture: {
         providerVersion: "2.1.330",
         providerMode:
           "interactive CLI, manual permission mode, project settings only",
@@ -746,7 +746,7 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
         "81de852a2da9dcc067afaf9fa7b95deebe4632d169c9b4cf0800cdc7826afd5a",
         "ca8b41bba4ac9d6561249838b11cf7f6d3873383070e09927f84f5ec59fb3ecb",
       ),
-      historicalCapture: {
+      originalCapture: {
         providerVersion: "2.1.330",
         providerMode:
           "interactive CLI, manual permission mode, project settings only",

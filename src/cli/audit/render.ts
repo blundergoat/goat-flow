@@ -3,6 +3,7 @@
  * Use this file when output wording or machine-readable audit fields change.
  * Enforcement output keeps status beside proof strength so runner comparisons remain honest.
  */
+import type { AgentId } from "../types.js";
 import type {
   AgentEnforcementCapability,
   EnforcementCapabilityStatus,
@@ -111,6 +112,42 @@ function hookStateBadge(effectiveState: HookEffectiveState): string {
   return `${DIM}DISABLED${RESET}`;
 }
 
+const COMMAND_MISMATCH_DEFAULT_REASON =
+  "The registered launcher or provider response contract is stale.";
+
+/**
+ * Choose the displayed status label and repair detail for one hook coverage row.
+ * Distinguishes an existing managed row whose command differs from a missing registration
+ * without altering JSON fields or exposing raw launcher bytes.
+ *
+ * @param agentState - one agent's hook coverage row from the audit report
+ * @returns displayed label and repair summary shared by terminal and Markdown renderers
+ */
+function hookCoverageRowDisplay(
+  agentState: AuditHookCoverageReport["hooks"][number]["agents"][AgentId],
+): { label: string; summary: string } {
+  // An existing managed row whose command differs must not read like an absent registration.
+  if (
+    agentState.effectiveState.status === "not-registered" &&
+    agentState.registrationIssue === "command-or-response-mismatch"
+  ) {
+    const mismatchReason = agentState.reason ?? COMMAND_MISMATCH_DEFAULT_REASON;
+    // Offer Sync review guidance only when Sync is actually an available next command.
+    const nextGuidance =
+      agentState.repairCommand !== null
+        ? "Review local edits before running Sync to replace the managed command."
+        : agentState.repairSummary;
+    return {
+      label: "registered row differs from managed command",
+      summary: `Existing managed registration does not match the current contract: ${mismatchReason} ${nextGuidance}`,
+    };
+  }
+  return {
+    label: agentState.effectiveStateLabel,
+    summary: agentState.repairSummary,
+  };
+}
+
 /** Render coverage per agent because shared files cannot prove shared provider support. */
 function renderHookCoverage(hookCoverage: AuditHookCoverageReport): string {
   // Unjudged coverage says why, rather than printing a zero count that reads as a pass.
@@ -125,12 +162,13 @@ function renderHookCoverage(hookCoverage: AuditHookCoverageReport): string {
     // Only agents selected by this audit belong in its terminal coverage section.
     for (const agentId of hookCoverage.selectedAgents) {
       const agentState = hook.agents[agentId];
+      const display = hookCoverageRowDisplay(agentState);
       lines.push(
-        `  ${hook.id}/${agentId}: ${hookStateBadge(agentState.effectiveState)} ${agentState.effectiveStateLabel}`,
+        `  ${hook.id}/${agentId}: ${hookStateBadge(agentState.effectiveState)} ${display.label}`,
       );
       // The first broken link carries one non-mutating next action where a command exists.
       if (agentState.effectiveState.status !== "effective") {
-        lines.push(`    ${DIM}${agentState.repairSummary}${RESET}`);
+        lines.push(`    ${DIM}${display.summary}${RESET}`);
         // Exact local repairs are copyable; provider evidence gaps intentionally have no invented command.
         if (agentState.repairCommand !== null) {
           lines.push(`    ${CYAN}-> ${agentState.repairCommand}${RESET}`);
@@ -416,12 +454,13 @@ function renderMdHookCoverage(
     // The audit filter decides which agent rows belong in this Markdown result.
     for (const agentId of hookCoverage.selectedAgents) {
       const agentState = hook.agents[agentId];
+      const display = hookCoverageRowDisplay(agentState);
       lines.push(
-        `- **${hook.id}/${agentId}: ${agentState.effectiveState.severity.toUpperCase()}** - ${agentState.effectiveStateLabel}`,
+        `- **${hook.id}/${agentId}: ${agentState.effectiveState.severity.toUpperCase()}** - ${display.label}`,
       );
-      // Non-effective states retain their registry-owned repair wording.
+      // Non-effective states retain their registry-owned or mismatch-specific repair wording.
       if (agentState.effectiveState.status !== "effective") {
-        lines.push(`  - ${agentState.repairSummary}`);
+        lines.push(`  - ${display.summary}`);
         // Provider evidence gaps have no local command, while setup drift has an exact sync or verify command.
         if (agentState.repairCommand !== null) {
           lines.push(`  - *Next:* \`${agentState.repairCommand}\``);

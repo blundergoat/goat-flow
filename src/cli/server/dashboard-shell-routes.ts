@@ -183,7 +183,13 @@ async function handleUpgradeRequest(
         return true;
       }
       const { applyUpgrade } = await import("../upgrade-apply.js");
-      const result = applyUpgrade(options, body.reviewId);
+      const result = applyUpgrade(options, body.reviewId, {
+        actor: "server",
+        entryPoint: "dashboard-upgrade",
+        onWarning: (message) => {
+          console.warn(message);
+        },
+      });
       ctx.jsonResponse(res, 200, {
         ...result,
         hooks: readAllHookStates(project),
@@ -253,7 +259,13 @@ async function handleHookCollectionRequest(
         return true;
       }
       ctx.jsonResponse(res, 200, {
-        hooks: syncHookStates(projectPath, decoded.value),
+        hooks: syncHookStates(projectPath, decoded.value, {
+          actor: "server",
+          entryPoint: "dashboard-hooks",
+          onWarning: (message) => {
+            console.warn(message);
+          },
+        }),
       });
     } else {
       ctx.jsonResponse(res, 200, { hooks: readAllHookStates(projectPath) });
@@ -317,6 +329,13 @@ async function handleHooksRequest(
       decoded.value.enabled,
       projectPath,
       decoded.value,
+      {
+        actor: "server",
+        entryPoint: "dashboard-hooks",
+        onWarning: (message) => {
+          console.warn(message);
+        },
+      },
     );
     ctx.jsonResponse(res, 200, { hook, hooks: readAllHookStates(projectPath) });
   } catch (err) {

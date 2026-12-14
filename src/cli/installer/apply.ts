@@ -75,6 +75,10 @@ import {
   RENAMED_PLAYBOOKS,
   retiredPathCallerFiles,
 } from "../retired-paths.js";
+import {
+  agentForHookConfigPath,
+  type HookRegistrationTracker,
+} from "../evidence/hook-registration.js";
 import { createFS } from "../facts/fs.js";
 import { hashFile } from "../managed-setup-write-set.js";
 
@@ -94,6 +98,8 @@ export interface InstallerApplyOptions {
   /** Edited retired files `--force-path` named, each with the bytes the preview showed; a later change keeps the file. */
   forcedRetirements?: readonly { path: string; sha256: string }[];
   reviewedRuntimePaths?: readonly string[];
+  /** Shared outer tracker collecting observed hook registration writes without emitting nested events. */
+  registrationTracker?: HookRegistrationTracker;
   output?: (message: string) => void;
   diagnostic?: (message: string) => void;
 }
@@ -142,6 +148,40 @@ function containsManagedRegistration(settingsNode: unknown): boolean {
   return Object.values(settingsNode).some(containsManagedRegistration);
 }
 
+/**
+ * Atomically write one migrated hook config and record the write outside the mutation error path.
+ * @throws {Error} rethrows write errors after marking the destination uncertain
+ */
+function writeTrackedRegistrationFile(
+  project: string,
+  path: string,
+  next: string,
+  tracker?: HookRegistrationTracker,
+): void {
+  try {
+    writeInstallerFile(project, path, next);
+  } catch (error) {
+    tracker?.markWriteUncertain(path);
+    throw error;
+  }
+  tracker?.recordCompletedWrite(project, path, next);
+}
+
+/** Read an existing provider hook config if it is eligible for in-place registration migration. */
+function readMigratableRegistration(
+  project: string,
+  path: string,
+  selectedHook: string | null,
+): { content: string; parsed: object } | null {
+  const destination = installerDestination(project, path);
+  if (!lstatSync(destination, { throwIfNoEntry: false })) return null;
+  const content = readFileSync(destination, "utf8");
+  const parsed = readRegistrationObject(content, selectedHook, path);
+  if (parsed === null || (selectedHook && !containsManagedRegistration(parsed)))
+    return null;
+  return { content, parsed };
+}
+
 /** Preserve unknown or malformed user JSON; public verification reports unusable registrations. */
 function migrateRegistration(
   project: string,
@@ -149,26 +189,27 @@ function migrateRegistration(
   selectedHook: string | null,
   preserved: ReadonlySet<string>,
   diagnostic: (message: string) => void = console.error,
+  tracker?: HookRegistrationTracker,
 ): boolean {
   const path = agent.hookConfigFile;
   if (!path || preserved.has(path)) return false;
-  const destination = installerDestination(project, path);
-  if (!lstatSync(destination, { throwIfNoEntry: false })) return false;
-  const content = readFileSync(destination, "utf8");
-  const parsed = readRegistrationObject(content, selectedHook, path);
-  if (parsed === null) return false;
-  if (selectedHook && !containsManagedRegistration(parsed)) return false;
+  const existing = readMigratableRegistration(project, path, selectedHook);
+  if (!existing) return false;
+  tracker?.captureBefore(project, path);
   const next = updatedRegistration(
     project,
     agent,
     selectedHook,
-    content,
+    existing.content,
     diagnostic,
   );
   // The registrar reprints the whole file. When no value changed, keep the owner's formatting: the review listed this file as kept.
-  if (next === content || isDeepStrictEqual(JSON.parse(next), parsed))
+  if (
+    next === existing.content ||
+    isDeepStrictEqual(JSON.parse(next), existing.parsed)
+  )
     return false;
-  writeInstallerFile(project, path, next);
+  writeTrackedRegistrationFile(project, path, next, tracker);
   return true;
 }
 
@@ -218,6 +259,44 @@ function isUnsupportedHook(agent: AgentProfile, hookId: string): boolean {
       agent.id
     ],
   );
+}
+
+/**
+ * Copy one validated template while capturing hook config bytes outside the copy error path.
+ * @throws {Error} rethrows copy errors after marking any tracked hook config uncertain
+ */
+function copyTrackedInstallerFile(
+  project: string,
+  destination: string,
+  sourcePath: string,
+  options: {
+    createOnly: boolean;
+    mode: number;
+    tracker?: HookRegistrationTracker;
+  },
+): void {
+  const isHookConfig = agentForHookConfigPath(destination) !== null;
+  let preReadBytes: Buffer | null = null;
+  if (isHookConfig) {
+    options.tracker?.captureBefore(project, destination);
+    try {
+      preReadBytes = readFileSync(sourcePath);
+    } catch {
+      preReadBytes = null;
+    }
+  }
+  try {
+    copyInstallerFile(project, destination, sourcePath, {
+      createOnly: options.createOnly,
+      mode: options.mode,
+    });
+  } catch (error) {
+    if (isHookConfig) options.tracker?.markWriteUncertain(destination);
+    throw error;
+  }
+  if (isHookConfig) {
+    options.tracker?.recordCompletedWrite(project, destination, preReadBytes);
+  }
 }
 
 /**
@@ -278,10 +357,12 @@ export function applyInstaller(options: InstallerApplyOptions): void {
       throw new Error(
         `missing installer template: ${sourcePath}. Manifest/template drift detected.`,
       );
-    const mode = templateMode(source, destination);
-    copyInstallerFile(project, destination, sourcePath, {
+    copyTrackedInstallerFile(project, destination, sourcePath, {
       createOnly: isUserOwned && !replaceable.has(destination),
-      mode,
+      mode: templateMode(source, destination),
+      ...(options.registrationTracker
+        ? { tracker: options.registrationTracker }
+        : {}),
     });
     copied += 1;
     output(`  ✓ ${destination}`);
@@ -306,7 +387,14 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   // An existing hook config keeps its other content but can still have its registrations rewritten; say so after its "exists" line.
   if (
     profile.hooks_dir &&
-    migrateRegistration(project, agent, null, preserved, options.diagnostic)
+    migrateRegistration(
+      project,
+      agent,
+      null,
+      preserved,
+      options.diagnostic,
+      options.registrationTracker,
+    )
   )
     output(`  ✓ ${agent.hookConfigFile} (hook registrations updated in place)`);
   removed += finishRuntimeRetirement(options, retirement.files, output);
@@ -372,7 +460,7 @@ function installHookFiles(
   const project = options.projectPath;
   if (profile.hooks_dir) {
     // Protect Git mutations for enrolled providers before replacing shared policy files.
-    protectEnrolledPolicies(project, preserved);
+    protectEnrolledPolicies(project, preserved, options.registrationTracker);
     copyManifestTemplates(manifest, copy, true);
     const hookConfig = profile.hook_config_file;
     if (hookConfig && hookConfig !== profile.settings)
@@ -747,6 +835,45 @@ function installSettings(
   }
 }
 
+/**
+ * Migrate Claude permissions while recording the exact transformed text outside the write error path.
+ * @throws {Error} rethrows transform errors after marking the tracked file uncertain
+ */
+function migrateTrackedClaudeSettings(
+  options: InstallerApplyOptions,
+  settingsPath: string,
+  retireLegacy: boolean,
+  diagnostic: (message: string) => void,
+  output: (message: string) => void,
+): void {
+  const project = options.projectPath;
+  options.registrationTracker?.captureBefore(project, settingsPath);
+  let transformedText: string | null = null;
+  let changed = false;
+  try {
+    changed = transformInstallerFile(project, settingsPath, (content) => {
+      const next = migrateClaudePermissions(content, diagnostic, {
+        retireLegacy,
+        reviewedUpgrade: options.upgrade !== undefined,
+      });
+      transformedText = next;
+      return next;
+    });
+  } catch (error) {
+    options.registrationTracker?.markWriteUncertain(settingsPath);
+    throw error;
+  }
+  if (!changed) return;
+  options.registrationTracker?.recordCompletedWrite(
+    project,
+    settingsPath,
+    transformedText,
+  );
+  output(
+    `  ✓ ${settingsPath} (migrated: stale or superseded permission rules)`,
+  );
+}
+
 /** Repair one provider's saved permissions without changing unrelated settings. */
 function migrateProviderSettings(
   options: InstallerApplyOptions,
@@ -766,18 +893,15 @@ function migrateProviderSettings(
     )
       output(`  ✓ ${settingsPath} (migrated: Codex permission profile)`);
   }
-  if (
-    options.agent === "claude" &&
-    transformInstallerFile(project, settingsPath, (content) =>
-      migrateClaudePermissions(content, diagnostic, {
-        retireLegacy,
-        reviewedUpgrade: options.upgrade !== undefined,
-      }),
-    )
-  )
-    output(
-      `  ✓ ${settingsPath} (migrated: stale or superseded permission rules)`,
+  if (options.agent === "claude") {
+    migrateTrackedClaudeSettings(
+      options,
+      settingsPath,
+      retireLegacy,
+      diagnostic,
+      output,
     );
+  }
 }
 
 /** Apply provider support, saved choices and scan-root admission to one registration. */
@@ -1075,6 +1199,7 @@ function prepareProjectAnchors(
 function protectEnrolledPolicies(
   project: string,
   preserved: ReadonlySet<string>,
+  tracker?: HookRegistrationTracker,
 ): void {
   for (const installedAgent of getAgentProfiles()) {
     if (installedAgent.hookConfigFile)
@@ -1083,6 +1208,8 @@ function protectEnrolledPolicies(
         installedAgent,
         "deny-git-mutations",
         preserved,
+        console.error,
+        tracker,
       );
   }
 }
