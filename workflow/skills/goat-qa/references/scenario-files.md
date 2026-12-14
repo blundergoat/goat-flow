@@ -96,7 +96,7 @@ When the Standard Scope-Size Gate applies, rank the slice and continue: the appr
 1. Write the `Approved` line as the plan file's last line: the rows and any time limit. A later session tests from that line, and a plan file without one is not approved.
 2. Test only approved rows, Must before Should, following `references/execution.md` → Browser Checks and `references/manual-testing.md`.
 3. After a row fails, test every row that does not depend on it. Mark each dependent row `Blocked` with the reason.
-4. Take one screenshot for each failed row tested in a browser, under Screenshot Evidence, and name it in the chat reply. Take no others unless asked.
+4. Take one full-viewport screenshot for each failed row tested in a browser, under `references/execution.md` → Screenshot Evidence, and name it with its full sanitized page URL in `SCENARIOS_TESTED.md` and the chat reply. Take no others unless asked.
 5. Write `SCENARIOS_TESTED.md`, or its next numbered name when an earlier run's file exists. Give the time testing took in the chat reply only.
 
 ## `SCENARIOS_TESTED.md`
@@ -130,7 +130,7 @@ Approved: [exact approval for this round]
 - Steps: [what was done]
 - Expected: [value]
 - Observed: [value]
-- Evidence: [output line, or screenshot name]
+- Evidence: [output line, or screenshot name - page URL]
 
 ## A person must test (about [N or low-high] min)
 
@@ -143,7 +143,7 @@ Approved: [exact approval for this round]
 Test data restored: [what was restored | nothing was changed]
 ```
 
-An approved row keeps its ID and scenario wording. `Test type` keeps `New` or `Regression` alone, because `Outcome` carries the proof that was used. `Observed` says what the agent saw, so a Pass shows its evidence; a row that did not run takes `-`. `A person must test` repeats the plan's heading and items. Write `None` under `Failures and findings` when there is neither. Each row takes one outcome, followed by the proof surface or the reason:
+An approved row keeps its ID and scenario wording. `Test type` keeps `New` or `Regression` alone, because `Outcome` carries the proof that was used. `Observed` says what the agent saw, so a Pass shows its evidence; a row that did not run takes `-`. Pair every screenshot named anywhere in `SCENARIOS_TESTED.md` (failed-row `Evidence`, `Failures and findings`, or any extra requested capture) with the full tested page URL beside it (scheme, host, and path, stripped of credentials, tokens, or session IDs). Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar. `A person must test` repeats the plan's heading and items. Write `None` under `Failures and findings` when there is neither. Each row takes one outcome, followed by the proof surface or the reason:
 
 - `✅ Pass` - the approved check ran and matched the expected result.
 - `❌ Fail` - it ran and did not match. Give steps, expected, observed and evidence under the table.
