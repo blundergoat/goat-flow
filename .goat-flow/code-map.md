@@ -179,9 +179,11 @@ src/hooks/
 │   ├── recovery.mts            = scanner-owned exact-repeat state and early Git-root failure handling
 │   └── scanner.mts             = committable change inventory, whole-file gates, token, assignment and conflict detection, coverage and budget
 ├── milestone-timing.mts         = context-only pre-tool timing evaluator
+├── milestone-timing-advice.ts   = reminder-episode selection and once-per-episode advice state
 ├── milestone-timing-state.mts   = checkout/session selections, receipt parsing and episode markers
 ├── gruff-code-quality.mts       = native Gruff entrypoint
 ├── gruff/                       = per-file ownership, changed ranges, native analyzers and feedback
+│   ├── antigravity.mts         = deferred Antigravity edit queue, active claim leases, and expiry notices
 │   ├── scope.mts               = provider payload and edited-file owner/config selection
 │   ├── ranges.mts              = provider/patch/Git ranges with explicit missing-repository handling
 │   ├── analyzer.mts            = standard executable discovery, npm shim resolution and bounded child execution

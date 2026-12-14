@@ -328,7 +328,7 @@ export const denyCoversSecrets = {
         `Add direct literal secret-path blocking to the Bash deny hook for ${uncoveredScript.join(", ")}: block cat/source/base64/etc. on .env, .ssh, .aws, credential stores, *.key, *.pem, *.pfx.`,
       );
       fixes.push(
-        `${uncoveredScript.join(", ")}: add an is_secret_path_touch (or equivalent) check in the Bash deny hook. Script-only agents have no file-read deny surface; the Bash hook is the only enforcement layer.`,
+        `${uncoveredScript.join(", ")}: sync the shipped native secret-path rule in .goat-flow/hooks/deny-dangerous.mjs (checkSecretSegment / isSecretPathTouch in patterns-paths.mjs) or add equivalent secret-path blocking in the deny hook. Script-only agents have no file-read deny surface; the deny hook is the only enforcement layer.`,
       );
     }
     return fail(findings, recs, fixes, details);
