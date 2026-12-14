@@ -155,11 +155,19 @@ const ALLOWED_FILE_KEYS = new Set([
 ]);
 const ALLOWED_CHANGE_KEYS = new Set(["hook_id", "change", "fields", "moved"]);
 
-const AGENT_BY_HOOK_CONFIG_PATH = new Map<string, AgentId>(
-  Object.values(PROFILES).flatMap((profile) =>
-    profile.hookConfigFile ? [[profile.hookConfigFile, profile.id]] : [],
-  ),
-);
+let agentByHookConfigPathCache: Map<string, AgentId> | null = null;
+
+/** Build and cache the hook-config path lookup lazily so evidence imports never resolve profiles at load time. */
+function getAgentByHookConfigPath(): Map<string, AgentId> {
+  if (agentByHookConfigPathCache === null) {
+    agentByHookConfigPathCache = new Map<string, AgentId>(
+      Object.values(PROFILES).flatMap((profile) =>
+        profile.hookConfigFile ? [[profile.hookConfigFile, profile.id]] : [],
+      ),
+    );
+  }
+  return agentByHookConfigPathCache;
+}
 
 /**
  * Resolve the owning agent for a known provider hook config path.
@@ -168,7 +176,7 @@ const AGENT_BY_HOOK_CONFIG_PATH = new Map<string, AgentId>(
  * @returns owning AgentId, or null when the path is not a provider hook registration file
  */
 export function agentForHookConfigPath(relativePath: string): AgentId | null {
-  return AGENT_BY_HOOK_CONFIG_PATH.get(relativePath) ?? null;
+  return getAgentByHookConfigPath().get(relativePath) ?? null;
 }
 
 /** Narrow an unknown value to a plain non-array JSON object. */
@@ -233,6 +241,31 @@ function validateFieldList(fields: unknown, prefix: string): string[] {
   return [];
 }
 
+const NON_MOVABLE_CHANGE_KINDS = new Set(["added", "removed"]);
+
+/** Check that row change kind, moved flag, and changed-field list do not contradict each other. */
+function rowChangeCoherenceErrors(
+  entry: Record<string, unknown>,
+  prefix: string,
+): string[] {
+  const hasFields = Array.isArray(entry.fields) && entry.fields.length > 0;
+  const change = String(entry.change);
+  const errors: string[] = [];
+  if (change === "moved" && entry.moved !== true) {
+    errors.push(`${prefix} change=moved requires moved=true`);
+  }
+  if (NON_MOVABLE_CHANGE_KINDS.has(change) && entry.moved === true) {
+    errors.push(`${prefix} change=${change} cannot set moved=true`);
+  }
+  if (change === "updated" && !hasFields) {
+    errors.push(`${prefix}.fields must be non-empty when change=updated`);
+  }
+  if (change !== "updated" && hasFields) {
+    errors.push(`${prefix}.fields must be empty when change=${change}`);
+  }
+  return errors;
+}
+
 /**
  * Validate one bounded row-change entry so event history stays free of raw commands or unbounded keys.
  *
@@ -255,7 +288,14 @@ function validateRowChange(entry: unknown, prefix: string): string[] {
   if (typeof entry.moved !== "boolean") {
     errors.push(`${prefix}.moved must be a boolean`);
   }
-  return [...errors, ...validateFieldList(entry.fields, prefix)];
+  const fieldErrors = validateFieldList(entry.fields, prefix);
+  return [
+    ...errors,
+    ...fieldErrors,
+    ...(fieldErrors.length === 0
+      ? rowChangeCoherenceErrors(entry, prefix)
+      : []),
+  ];
 }
 
 /** Check whether a `same-byte-rewrite` entry preserves identical present digests and zero row changes. */
@@ -376,9 +416,7 @@ function validateFileObservation(
   if (!isPlainRecord(entry)) return [`${prefix} must be an object`];
   const errors = unexpectedKeyErrors(entry, ALLOWED_FILE_KEYS, prefix);
   const expectedAgent =
-    typeof entry.path === "string"
-      ? AGENT_BY_HOOK_CONFIG_PATH.get(entry.path)
-      : undefined;
+    typeof entry.path === "string" ? agentForHookConfigPath(entry.path) : null;
   if (!expectedAgent) {
     errors.push(`${prefix}.path must be a known provider hook config path`);
   } else if (entry.agent !== expectedAgent) {

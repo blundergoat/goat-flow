@@ -544,9 +544,9 @@ function allocatePrivateStagedDirectory(maxSeconds) {
     if (ownerId === undefined) {
         throw new Error("Host user identity is unavailable for staged copy root.");
     }
-    removeStaleStagedCopies(maxSeconds);
     let directory;
     try {
+        removeStaleStagedCopies(maxSeconds);
         const { root: stagingRoot } = ensurePrivateStagingRoot();
         directory = mkdtempSync(join(stagingRoot, STAGED_COPY_ENTRY_PREFIX));
     }

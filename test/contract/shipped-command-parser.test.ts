@@ -31,7 +31,7 @@ const QUOTED_OUTPUT_PATTERN = /^goat-flow\s+v\d+\.\d+/u;
 const PLACEHOLDER_PATTERN =
   /\{[A-Za-z0-9._|-]+\}|\[[^\]]+\]|(?:\s|^)\.\.\.(?:\s|$)|<[A-Za-z0-9._|-]+>/u;
 const PLACEHOLDER_TOKEN_PATTERN = /\{[A-Za-z0-9._|-]+\}|<[A-Za-z0-9._|-]+>/gu;
-const SHELL_EXPRESSION_PATTERN = /&&|\|\||[|;]|[<>]|\$\(|\$[A-Za-z_]|\\\s*$/u;
+const SHELL_EXPRESSION_PATTERN = /&&|\|\||[|;&]|[<>]|\$\(|\$[A-Za-z_]|\\\s*$/u;
 
 type InvocationKind = "inline" | "fenced";
 type DeferralReason =

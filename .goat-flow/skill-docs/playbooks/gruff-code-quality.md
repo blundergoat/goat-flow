@@ -267,13 +267,13 @@ Before claiming gruff work is done:
 
 ## Edit Hook Feedback
 
-Read the `gruff-code-quality` reply after each edit. In Antigravity, `PostToolUse` queues successful edits for the next `PreInvocation` in that conversation (10-minute expiry). If feedback is missing, run Gruff directly before claiming verification; hook summaries never replace a full rerun.
+Read the `gruff-code-quality` reply after each edit. Antigravity queues edits for the next `PreInvocation` under an active claim (2-minute lease; interrupted claims recover next call, or emit `incomplete-edit-queue` if damaged). Paths expire after 10 minutes with a 24-hour owner-only `expired-edit-queue` notice. If missing/incomplete, run Gruff directly; hook summaries never replace reruns.
 
 | Result | Meaning | Action |
 |---|---|---|
 | Silent scan | No applicable source, no reportable findings or no changed lines (unchanged, deleted or renamed file) | Verify coverage before continuing |
 | `ADVISORY` | Findings show `path:line` or plain path for file/project findings; capped replies note omitted count. Binary, empty/unreadable new, or ignored files may emit `analysis-not-applicable`. | Fix findings your edit caused and report the rest; notices need no action. |
-| `INCOMPLETE` | Supported source not fully analysed: outside owning install (`edited-path-outside-project`), Git failure, timeout, unreadable output, or zero files analysed | Do not call the edit checked. Run the analyzer directly and report the gap. |
+| `INCOMPLETE` | Supported source not fully analysed: outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output, or zero files | Do not call the edit checked. Run the analyzer directly and report the gap. |
 | `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope (repeated session advice shortens). Ask before installing software. |
 
 What decides one file's result:

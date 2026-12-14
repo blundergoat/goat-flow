@@ -47,12 +47,15 @@ function sha256(content: string | Uint8Array): string {
   return createHash("sha256").update(content).digest("hex");
 }
 
+const ABSENT_ENABLED = Symbol("absent-enabled");
+
 /** Normalized snapshot of one managed hook registration inside a provider JSON document. */
 interface ExtractedManagedRow {
   hookId: string;
   event: string;
   matcher: string;
   rank: number;
+  sectionEnabled: unknown;
   row: AgentHookJsonObject;
 }
 
@@ -62,6 +65,7 @@ function extractEventManagedRows(
   eventEntries: readonly unknown[],
   specs: readonly HookSpec[],
   rankByEvent: Map<string, number>,
+  sectionEnabled: unknown = ABSENT_ENABLED,
 ): ExtractedManagedRow[] {
   const rows: ExtractedManagedRow[] = [];
   let managedRank = rankByEvent.get(eventName) ?? 0;
@@ -80,6 +84,7 @@ function extractEventManagedRows(
         event: eventName,
         matcher,
         rank: managedRank,
+        sectionEnabled,
         row: candidate,
       });
       managedRank += 1;
@@ -87,6 +92,14 @@ function extractEventManagedRows(
   }
   rankByEvent.set(eventName, managedRank);
   return rows;
+}
+
+/** Append extracted rows without argument-spread limits so large arrays never throw RangeError during freezeAfter. */
+function appendRows(
+  target: ExtractedManagedRow[],
+  source: readonly ExtractedManagedRow[],
+): void {
+  for (const row of source) target.push(row);
 }
 
 /**
@@ -104,18 +117,24 @@ function extractManagedRows(
   // Inspect each lifecycle event array directly or inside an Antigravity named hook section.
   for (const [key, entry] of Object.entries(root)) {
     if (Array.isArray(entry)) {
-      rows.push(...extractEventManagedRows(key, entry, specs, rankByEvent));
+      appendRows(rows, extractEventManagedRows(key, entry, specs, rankByEvent));
       continue;
     }
     if (!isAgentHookJsonObject(entry)) continue;
+    // Preserve absent vs false on Antigravity hook definitions so enabled repairs are recorded as changes.
+    const sectionEnabled = Object.hasOwn(entry, "enabled")
+      ? entry.enabled
+      : ABSENT_ENABLED;
     for (const [nestedEvent, nestedEntries] of Object.entries(entry)) {
       if (Array.isArray(nestedEntries)) {
-        rows.push(
-          ...extractEventManagedRows(
+        appendRows(
+          rows,
+          extractEventManagedRows(
             nestedEvent,
             nestedEntries,
             specs,
             rankByEvent,
+            sectionEnabled,
           ),
         );
       }
@@ -148,6 +167,9 @@ function diffRowFields(
   const fields = new Set<HookRegistrationFieldName>();
   if (before.event !== after.event) fields.add("event");
   if (before.matcher !== after.matcher) fields.add("matcher");
+  if (!isDeepStrictEqual(before.sectionEnabled, after.sectionEnabled)) {
+    fields.add("other");
+  }
   const allKeys = new Set([
     ...Object.keys(before.row),
     ...Object.keys(after.row),
@@ -164,17 +186,25 @@ function diffRowFields(
   return [...fields].sort();
 }
 
-/** Return whether two extracted rows for the same hook are identical in event, matcher, rank, and fields. */
-function isExactManagedRowMatch(
+/** Return whether two extracted rows for the same hook match in event, matcher, section enabled state, and row content. */
+function isContentManagedRowMatch(
   left: ExtractedManagedRow,
   right: ExtractedManagedRow,
 ): boolean {
   return (
     left.event === right.event &&
     left.matcher === right.matcher &&
-    left.rank === right.rank &&
+    isDeepStrictEqual(left.sectionEnabled, right.sectionEnabled) &&
     isDeepStrictEqual(left.row, right.row)
   );
+}
+
+/** Return whether two extracted rows for the same hook are identical in event, matcher, rank, enabled state, and fields. */
+function isExactManagedRowMatch(
+  left: ExtractedManagedRow,
+  right: ExtractedManagedRow,
+): boolean {
+  return left.rank === right.rank && isContentManagedRowMatch(left, right);
 }
 
 /** Pair unmatched pre/post rows for one hook, preferring exact (event, matcher) matches before positional fallback. */
@@ -207,6 +237,28 @@ function pairUnmatchedManagedRows(
   return pairs;
 }
 
+/** Remove rows from `unmatchedNext` that match `prevRows` by predicate, returning still-unmatched previous rows and match count. */
+function consumeMatchingRows(
+  prevRows: readonly ExtractedManagedRow[],
+  unmatchedNext: ExtractedManagedRow[],
+  matches: (left: ExtractedManagedRow, right: ExtractedManagedRow) => boolean,
+): { remaining: ExtractedManagedRow[]; matchedCount: number } {
+  const remaining: ExtractedManagedRow[] = [];
+  let matchedCount = 0;
+  for (const prevRow of prevRows) {
+    const matchIndex = unmatchedNext.findIndex((candidate) =>
+      matches(prevRow, candidate),
+    );
+    if (matchIndex >= 0) {
+      unmatchedNext.splice(matchIndex, 1);
+      matchedCount += 1;
+    } else {
+      remaining.push(prevRow);
+    }
+  }
+  return { remaining, matchedCount };
+}
+
 /**
  * Compare all present pre/post managed rows for one hook ID, aggregating field edits and rank moves across every row.
  * Invariant: identical rows across every occurrence return null so formatting-only writes emit no change.
@@ -217,18 +269,21 @@ function classifyMultiRowTransition(
   next: readonly ExtractedManagedRow[],
 ): HookRegistrationRowChange | null {
   const unmatchedNext = [...next];
-  const unmatchedPrev: ExtractedManagedRow[] = [];
-  for (const prevRow of prev) {
-    const identicalIndex = unmatchedNext.findIndex((candidate) =>
-      isExactManagedRowMatch(prevRow, candidate),
-    );
-    if (identicalIndex >= 0) unmatchedNext.splice(identicalIndex, 1);
-    else unmatchedPrev.push(prevRow);
-  }
+  const afterExact = consumeMatchingRows(
+    prev,
+    unmatchedNext,
+    isExactManagedRowMatch,
+  );
+  // Match unchanged command content within the same event/matcher even when a preceding removal shifted its rank.
+  const afterShifted = consumeMatchingRows(
+    afterExact.remaining,
+    unmatchedNext,
+    isContentManagedRowMatch,
+  );
+  let moved = afterShifted.matchedCount > 0;
   const fields = new Set<HookRegistrationFieldName>();
-  let moved = false;
   for (const [prevRow, nextRow] of pairUnmatchedManagedRows(
-    unmatchedPrev,
+    afterShifted.remaining,
     unmatchedNext,
   )) {
     for (const field of diffRowFields(prevRow, nextRow)) fields.add(field);

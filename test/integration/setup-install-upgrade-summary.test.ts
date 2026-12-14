@@ -603,11 +603,18 @@ require("node:module").syncBuiltinESMExports();\n`,
       "install dry-run",
     );
 
+    const rawBeforeFresh = readRawEventLines(freshProject);
     const freshInstall = runCliInstaller(freshProject, "--agent", "codex");
     assert.equal(
       freshInstall.status,
       0,
       freshInstall.stderr || freshInstall.stdout,
+    );
+    const rawAfterFresh = readRawEventLines(freshProject);
+    assert.equal(
+      rawAfterFresh.length,
+      rawBeforeFresh.length + 1,
+      "fresh install must append exactly one raw event log line",
     );
     const freshEvents = tailEvidenceEvents(
       freshProject,
@@ -616,6 +623,7 @@ require("node:module").syncBuiltinESMExports();\n`,
     );
     assert.equal(freshEvents.length, 1);
     const freshEvent = freshEvents[0];
+    assert.deepEqual(JSON.parse(rawAfterFresh.at(-1) ?? "{}"), freshEvent);
     assert.equal(freshEvent?.actor, "cli");
     assert.equal(freshEvent?.producer, "hook-registration");
     assert.equal(freshEvent?.payload?.entry_point, "install-cli");
@@ -668,6 +676,7 @@ require("node:module").syncBuiltinESMExports();\n`,
       `${JSON.stringify(claudeSettings, null, 2)}\n`,
     );
     const claudeBeforeSha = sha256File(claudeSettingsPath);
+    const rawBeforePeer = readRawEventLines(peerProject);
     const beforePeerCount = tailEvidenceEvents(
       peerProject,
       20,
@@ -680,9 +689,21 @@ require("node:module").syncBuiltinESMExports();\n`,
       0,
       codexPeerInstall.stderr || codexPeerInstall.stdout,
     );
+    const rawAfterPeer = readRawEventLines(peerProject);
+    assert.equal(
+      rawAfterPeer.length,
+      rawBeforePeer.length + 1,
+      "peer install must append exactly one raw event log line",
+    );
+    assert.deepEqual(
+      rawAfterPeer.slice(0, rawBeforePeer.length),
+      rawBeforePeer,
+      "peer install must keep prior raw event log lines intact",
+    );
     const peerEvents = tailEvidenceEvents(peerProject, 20, "hook.registration");
     assert.equal(peerEvents.length, beforePeerCount + 1);
     const peerEvent = peerEvents.at(-1);
+    assert.deepEqual(JSON.parse(rawAfterPeer.at(-1) ?? "{}"), peerEvent);
     assert.equal(peerEvent?.actor, "cli");
     assert.equal(peerEvent?.payload?.action, "install");
     assert.equal(peerEvent?.payload?.outcome, "changed");
@@ -715,6 +736,5 @@ require("node:module").syncBuiltinESMExports();\n`,
     assert.equal(codexRow.before_state, "missing");
     assert.equal(codexRow.after_state, "present");
     assert.equal(codexRow.write_status, "written");
-    assert.ok(readRawEventLines(peerProject).length >= peerEvents.length);
   });
 });

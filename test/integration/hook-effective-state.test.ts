@@ -318,10 +318,10 @@ describe("effective hook state", () => {
       adapterVersion: "1",
       launcherDeadlineMs: 25_000,
     });
-    // Claude delivery is recorded on the current runtime, so only the project's own scenario proof remains before effective.
+    // Claude's December 13 captures predate shared hook launcher updates, so the registry reports earlier-build delivery.
     assert.equal(
       claudeProviderEvidence?.effectiveSupportGate,
-      "scenario-unverified",
+      "provider-capture-earlier-build",
     );
     // The Windows and WSL Gruff captures both predate the edit queue change.
     assert.equal(
@@ -873,7 +873,8 @@ describe("effective hook state", () => {
   });
 
   // The explicit policy proof now reaches the same generated command the selected agent invokes.
-  it("replays deny scenarios through the exact configured command", () => {
+  it("replays deny scenarios through the exact configured command", (t) => {
+    assumeReviewedClaudeHooks(t);
     const projectPath = createClaudeProject();
     syncHookStates(projectPath);
 
@@ -894,7 +895,7 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["blocked", "blocked", "allowed"],
     );
-    // Claude delivery is reviewed on the current runtime, so passing the local deny scenarios makes the hook effective here.
+    // With the fixture's assumed current Claude delivery gate, passing the local deny scenarios makes the hook effective here.
     assert.deepEqual(
       claudeHookState(projectPath, "deny-dangerous").effectiveState,
       { status: "effective", severity: "success" },

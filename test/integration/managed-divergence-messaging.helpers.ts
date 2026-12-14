@@ -248,6 +248,7 @@ export function verifyRegistrationPartialReleaseAndUnreadableFailures(
     );
     syncBuiltinESMExports();
     writeFileSync(codexPath, "{}\n");
+    const codexBeforeReleaseFailSha = sha256File(codexPath);
     assert.throws(
       () => syncHookStates(projectPath),
       (error: unknown) =>
@@ -263,7 +264,17 @@ export function verifyRegistrationPartialReleaseAndUnreadableFailures(
       "hook.registration",
     );
     assert.equal(afterReleaseFail.length, countBeforeReleaseFail + 1);
-    assert.equal(afterReleaseFail.at(-1)?.payload?.outcome, "failed");
+    const releaseFailEvent = afterReleaseFail.at(-1);
+    assert.equal(releaseFailEvent?.payload?.outcome, "failed");
+    const releaseFailFiles = releaseFailEvent?.payload?.files as Array<
+      Record<string, unknown>
+    >;
+    const releaseFailCodex = releaseFailFiles.find(
+      (file) => file.path === ".codex/hooks.json",
+    );
+    assert.equal(releaseFailCodex?.write_status, "written");
+    assert.equal(releaseFailCodex?.before_sha256, codexBeforeReleaseFailSha);
+    assert.equal(releaseFailCodex?.after_sha256, sha256File(codexPath));
 
     // 3. Unreadable post-write result (symlink replacement before freeze) records unknown state and failed outcome.
     if (process.platform !== "win32") {

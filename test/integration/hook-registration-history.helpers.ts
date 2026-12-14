@@ -22,6 +22,8 @@ import {
 import {
   recordEvidenceEvent,
   tailEvidenceEvents,
+  validateEvidenceEnvelope,
+  type EvidenceEnvelope,
 } from "../../src/cli/evidence/envelope.js";
 
 const DEVGOAT_DECODER =
@@ -167,23 +169,22 @@ function appendedEventLogLines(
     .sort();
   const appended: string[] = [];
   for (const logPath of logPaths) {
-    const beforeText =
+    const beforeBuf =
       before[logPath] !== undefined
-        ? Buffer.from(before[logPath], "base64").toString("utf8")
-        : "";
+        ? Buffer.from(before[logPath], "base64")
+        : Buffer.alloc(0);
     assert.notEqual(
       after[logPath],
       undefined,
       `${label}: existing event log ${logPath} must not be deleted`,
     );
-    const afterText = Buffer.from(after[logPath] ?? "", "base64").toString(
-      "utf8",
-    );
+    const afterBuf = Buffer.from(after[logPath] ?? "", "base64");
     assert.ok(
-      afterText.startsWith(beforeText),
+      afterBuf.length >= beforeBuf.length &&
+        afterBuf.subarray(0, beforeBuf.length).equals(beforeBuf),
       `${label}: existing bytes in ${logPath} must remain append-only`,
     );
-    const delta = afterText.slice(beforeText.length);
+    const delta = afterBuf.subarray(beforeBuf.length).toString("utf8");
     for (const line of delta.split(/\r?\n/u)) {
       if (line.trim().length > 0) appended.push(line);
     }
@@ -247,6 +248,44 @@ export function readRawEventLines(root: string): string[] {
 }
 
 /**
+ * Read raw byte contents of every daily JSONL event log under one project root so callers can verify byte-for-byte prefix preservation.
+ * Invariant: sorted `YYYY-MM-DD.jsonl` filenames map directly to exact raw disk byte buffers.
+ */
+function readEventLogBuffers(root: string): Record<string, Buffer> {
+  const dir = join(root, ".goat-flow/logs/events");
+  if (!existsSync(dir)) return {};
+  return Object.fromEntries(
+    readdirSync(dir)
+      .filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/u.test(name))
+      .sort()
+      .map((name) => [name, readFileSync(join(dir, name))]),
+  );
+}
+
+/**
+ * Assert every daily event log present in `before` survived intact as an exact byte prefix in `root`.
+ */
+function assertEventLogPrefixesPreserved(
+  root: string,
+  before: Record<string, Buffer>,
+  label: string,
+): void {
+  const after = readEventLogBuffers(root);
+  for (const [name, beforeBuf] of Object.entries(before)) {
+    const afterBuf = after[name];
+    assert.ok(
+      afterBuf !== undefined,
+      `${label}: pre-existing event log ${name} must not be deleted`,
+    );
+    assert.ok(
+      afterBuf.length >= beforeBuf.length &&
+        afterBuf.subarray(0, beforeBuf.length).equals(beforeBuf),
+      `${label}: pre-existing bytes in ${name} must remain unchanged`,
+    );
+  }
+}
+
+/**
  * Assert that an operation appended zero bytes across every daily event log file.
  */
 export function assertNoEventLogGrowth(
@@ -277,6 +316,43 @@ export interface DashboardRegistrationTestDeps {
     relativePath: string,
     content: string,
   ) => Promise<unknown>;
+}
+
+/**
+ * Confirm any newly appended raw target log lines after an audit read are valid `audit.run` envelopes,
+ * never malformed records or `hook.registration` entries.
+ * Invariant: pre-existing lines stay append-only and every appended line validates cleanly as `audit.run`.
+ *
+ * @param targetPath - selected project root whose daily event logs are checked
+ * @param previousLines - raw JSONL lines captured before the audit read
+ * @param step - readable step label for assertion diagnostics
+ * @returns updated raw JSONL lines after verification
+ */
+function assertOnlyAuditRunAppended(
+  targetPath: string,
+  previousLines: readonly string[],
+  step: string,
+): string[] {
+  const rawLinesAfter = readRawEventLines(targetPath);
+  assert.deepEqual(
+    rawLinesAfter.slice(0, previousLines.length),
+    previousLines,
+    `${step}: pre-existing target log lines must remain append-only`,
+  );
+  for (const appendedLine of rawLinesAfter.slice(previousLines.length)) {
+    const parsed = JSON.parse(appendedLine) as EvidenceEnvelope;
+    assert.deepEqual(
+      validateEvidenceEnvelope(parsed),
+      [],
+      `${step}: target log must not append malformed envelopes`,
+    );
+    assert.equal(
+      parsed.event_kind,
+      "audit.run",
+      `${step}: target may append only audit.run, not ${parsed.event_kind}`,
+    );
+  }
+  return rawLinesAfter;
 }
 
 /**
@@ -327,15 +403,12 @@ export async function verifyDashboardCodexPreservation(
     const targetHooksPath = join(targetPath, ".codex/hooks.json");
     const targetShaBefore = sha256File(targetHooksPath);
     const siblingShaBefore = sha256File(siblingHooksPath);
-    const targetRegBefore = tailEvidenceEvents(
-      targetPath,
-      50,
-      "hook.registration",
-    ).length;
+    let targetOffsetsBefore = readEventLogOffsets(targetPath);
+    let targetRawLinesBefore = readRawEventLines(targetPath);
     const siblingOffsetsBefore = readEventLogOffsets(deps.dashboardProjectPath);
 
-    /** Assert target/sibling hooks and registration history stayed unchanged after one step. */
-    const assertBothUnchanged = (step: string): void => {
+    /** Assert target/sibling hooks and registration history stayed unchanged after one step (optionally allowing valid `audit.run` appends). */
+    const assertBothUnchanged = (step: string, allowAuditRun = false): void => {
       assert.equal(
         sha256File(targetHooksPath),
         targetShaBefore,
@@ -346,11 +419,20 @@ export async function verifyDashboardCodexPreservation(
         siblingShaBefore,
         `${step}: sibling`,
       );
-      assert.equal(
-        tailEvidenceEvents(targetPath, 50, "hook.registration").length,
-        targetRegBefore,
-        `${step}: target must emit zero hook.registration events`,
-      );
+      if (allowAuditRun) {
+        targetRawLinesBefore = assertOnlyAuditRunAppended(
+          targetPath,
+          targetRawLinesBefore,
+          step,
+        );
+        targetOffsetsBefore = readEventLogOffsets(targetPath);
+      } else {
+        assertNoEventLogGrowth(
+          targetPath,
+          targetOffsetsBefore,
+          `${step}: target logs`,
+        );
+      }
       assertNoEventLogGrowth(
         deps.dashboardProjectPath,
         siblingOffsetsBefore,
@@ -366,7 +448,7 @@ export async function verifyDashboardCodexPreservation(
       ).res.status,
       200,
     );
-    assertBothUnchanged("GET /api/audit");
+    assertBothUnchanged("GET /api/audit", true);
 
     assert.equal((await deps.fetchJson(endpoint)).res.status, 200);
     assertBothUnchanged("GET /api/hooks");
@@ -528,17 +610,23 @@ export async function verifyDashboardAndCliSyncHistory(
 
     const hooksPath = join(targetPath, ".codex/hooks.json");
     writeWrappedFiveHookCodexFixture(hooksPath);
-    recordEvidenceEvent({
+    const seedAppend = recordEvidenceEvent({
       producer: "hooks-runtime-evidence",
       eventType: "hook.verify",
       actor: "cli",
       projectRoot: targetPath,
       payload: { hook_id: "deny-dangerous", agent: "codex", verdict: "pass" },
     });
+    assert.equal(
+      seedAppend.ok,
+      true,
+      `seed hook.verify append must succeed: ${seedAppend.error ?? ""}`,
+    );
 
     const wrappedSha = sha256File(hooksPath);
     const siblingShaBefore = sha256File(siblingHooksPath);
     const siblingEventsBefore = readEventLogOffsets(deps.dashboardProjectPath);
+    const targetLogsBeforeSync = readEventLogBuffers(targetPath);
     const targetRegBefore = tailEvidenceEvents(
       targetPath,
       50,
@@ -557,6 +645,11 @@ export async function verifyDashboardAndCliSyncHistory(
     assert.deepEqual(
       readEventLogOffsets(deps.dashboardProjectPath),
       siblingEventsBefore,
+    );
+    assertEventLogPrefixesPreserved(
+      targetPath,
+      targetLogsBeforeSync,
+      "dashboard Sync",
     );
 
     const afterDashboard = tailEvidenceEvents(
@@ -610,6 +703,11 @@ export async function verifyDashboardAndCliSyncHistory(
       { cwd: deps.projectPath, encoding: "utf8", timeout: 30_000 },
     );
     assert.equal(sha256File(hooksPath), exactSha);
+    assertEventLogPrefixesPreserved(
+      targetPath,
+      targetLogsBeforeSync,
+      "repeat CLI Sync",
+    );
     const afterRepeatCli = tailEvidenceEvents(
       targetPath,
       50,

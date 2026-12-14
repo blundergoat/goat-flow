@@ -460,10 +460,13 @@ function invocationAdvice(root: string, input: PreToolInput): string | null {
   if (
     input.hookEventName !== "PreInvocation" ||
     typeof input.conversationId !== "string" ||
-    !input.cwd ||
-    escapesCheckout(relative(root, realpathSync(input.cwd)))
+    typeof input.cwd !== "string" ||
+    !input.cwd
   )
     return null;
+  const cwd = checkedDirectory(root, resolve(input.cwd));
+  // Working from a nested repository or linked worktree must not spend the outer project's reminder.
+  if (!isCheckoutWorkPath(root, cwd)) return null;
   return claimTimingAdvice(root, "antigravity", input.conversationId);
 }
 

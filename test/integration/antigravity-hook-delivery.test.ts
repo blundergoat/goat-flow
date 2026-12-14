@@ -1,12 +1,15 @@
 /** Replay the exact AGY registration in a disposable Git project, including both halves of deferred Gruff feedback. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
-  realpathSync,
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -14,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { agentHookSpawnDescriptor } from "../../src/cli/hook-spawn-descriptor.js";
 import { verifyManagedConfiguredHook } from "../../src/cli/hooks-configured-runtime-evidence.js";
 import {
@@ -37,15 +41,12 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   );
 
   /**
-   * Run the registered handler in a child process that reads and writes the disposable project.
+   * Run the registered handler in a child process with arbitrary raw stdin bytes.
    * Keep an empty stdout stream as null so the test can distinguish silence from Gruff's required {} acknowledgement.
    * Only tool events store their command inside a matcher group.
+   * Side effects: spawns the configured hook command, which reads and writes disposable files inside `root`.
    */
-  function invoke(
-    id: string,
-    event: string,
-    extra: Record<string, unknown> = {},
-  ) {
+  function invokeRaw(id: string, event: string, rawInput: string) {
     const entry = config[id][event][0];
     const command =
       event === "PostToolUse" ? entry.hooks[0].command : entry.command;
@@ -54,12 +55,7 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
     const result = spawnSync(probe.command, probe.args, {
       cwd: directory,
       windowsVerbatimArguments: probe.windowsVerbatimArguments,
-      input: JSON.stringify({
-        hookEventName: event,
-        conversationId: "test-one",
-        cwd: root,
-        ...extra,
-      }),
+      input: rawInput,
       encoding: "utf8",
     });
     assert.equal(result.status, 0, result.stderr);
@@ -67,6 +63,24 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
       reply: result.stdout === "" ? null : JSON.parse(result.stdout),
       stderr: result.stderr,
     };
+  }
+
+  /** Run the registered handler with one JSON hook event for the disposable project. */
+  function invoke(
+    id: string,
+    event: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    return invokeRaw(
+      id,
+      event,
+      JSON.stringify({
+        hookEventName: event,
+        conversationId: "test-one",
+        cwd: root,
+        ...extra,
+      }),
+    );
   }
   /** A quiet timing hook sends no bytes. Gruff must acknowledge an edit with a JSON object. */
   const timing = () => invoke("milestone-timing", "PreInvocation").reply;
@@ -161,13 +175,7 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
     assert.deepEqual(gruff("test-one"), {}, label);
   }
 
-  invoke("gruff-code-quality", "PostToolUse", {
-    toolCall: { name: "edit_file", args: { Path: join(root, "expired.ts") } },
-  });
-  const expired = new Date(Date.now() - 11 * 60_000);
-  utimesSync(join(queue, readdirSync(queue)[0]), expired, expired);
-  assert.deepEqual(gruff("test-one"), {});
-  assert.deepEqual(readdirSync(queue), []);
+  assertAntigravityGruffExpiryOutcomes(root, queue, invoke, gruff);
 
   // A file in place of the queue blocks both writing and reading. Neither failure means the tool event was malformed.
   rmSync(queue, { recursive: true });
@@ -183,34 +191,839 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   assert.equal(readFileSync(queue, "utf8"), "unrelated file");
   rmSync(queue);
 
-  const path = join(root, "conflict.txt");
-  writeFileSync(path, "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> trial\n");
+  assertAntigravityStopOutcomes(root, invoke, invokeRaw);
+  assertInstalledHookProof(root, hooks);
+});
+
+/**
+ * Verify 10-minute expiry behaviour across both sweep orders, expired plus fresh edits, empty queues and notice retention bounds.
+ *
+ * Side effects: writes, ages and consumes queue markers and expiry notices inside `queue`.
+ */
+function assertAntigravityGruffExpiryOutcomes(
+  root: string,
+  queue: string,
+  invoke: (
+    id: string,
+    event: string,
+    extra?: Record<string, unknown>,
+  ) => { reply: Record<string, unknown> | null; stderr: string },
+  gruff: (conversationId: string) => Record<string, unknown>,
+) {
+  const elevenMinutesAgo = new Date(Date.now() - 11 * 60_000);
+
+  // 1. Owner sweeps its own expired edit first: stale paths are retired, owner receives one INCOMPLETE notice.
+  invoke("gruff-code-quality", "PostToolUse", {
+    toolCall: { name: "edit_file", args: { Path: join(root, "expired.ts") } },
+  });
+  utimesSync(
+    join(queue, readdirSync(queue)[0]!),
+    elevenMinutesAgo,
+    elevenMinutesAgo,
+  );
+  const ownerExpiredReply = gruff("test-one") as {
+    injectSteps?: Array<{ systemMessage: { systemMessage: string } }>;
+  };
+  const ownerExpiredText =
+    ownerExpiredReply.injectSteps?.[0]?.systemMessage.systemMessage ?? "";
+  assert.match(ownerExpiredText, /gruff-code-quality: INCOMPLETE/u);
+  assert.match(ownerExpiredText, /expired-edit-queue/u);
+  assert.doesNotMatch(ownerExpiredText, /expired\.ts|unrelated\.ts/u);
+  assert.deepEqual(readdirSync(queue), []);
+  assert.deepEqual(gruff("test-one"), {});
+
+  // 2. Sibling conversation sweeps first: sibling stays quiet without disclosure; owner still receives its one notice.
+  invoke("gruff-code-quality", "PostToolUse", {
+    toolCall: {
+      name: "edit_file",
+      args: { Path: join(root, "expired-sibling.ts") },
+    },
+  });
+  utimesSync(
+    join(queue, readdirSync(queue)[0]!),
+    elevenMinutesAgo,
+    elevenMinutesAgo,
+  );
+  assert.deepEqual(gruff("test-two"), {});
+  const noticeFiles = readdirSync(queue);
+  assert.equal(noticeFiles.length, 1);
+  assert.match(
+    noticeFiles[0]!,
+    /^[a-f0-9]{64}(?:-[a-f0-9-]{36})?\.expired\.json$/u,
+  );
+  const noticeText = readFileSync(join(queue, noticeFiles[0]!), "utf8");
+  assert.doesNotMatch(noticeText, /test-one|expired-sibling\.ts/u);
+  const ownerAfterSiblingReply = gruff("test-one") as {
+    injectSteps?: Array<{ systemMessage: { systemMessage: string } }>;
+  };
+  const ownerAfterSiblingText =
+    ownerAfterSiblingReply.injectSteps?.[0]?.systemMessage.systemMessage ?? "";
+  assert.match(ownerAfterSiblingText, /gruff-code-quality: INCOMPLETE/u);
+  assert.match(ownerAfterSiblingText, /expired-edit-queue/u);
+  assert.doesNotMatch(
+    ownerAfterSiblingText,
+    /expired-sibling\.ts|unrelated\.ts/u,
+  );
+  assert.deepEqual(readdirSync(queue), []);
+  assert.deepEqual(gruff("test-one"), {});
+
+  // 3. Expired and fresh edits together: owner gets both the expiry warning and the fresh path without unrelated edits.
+  invoke("gruff-code-quality", "PostToolUse", {
+    toolCall: { name: "edit_file", args: { Path: join(root, "stale.ts") } },
+  });
+  utimesSync(
+    join(queue, readdirSync(queue)[0]!),
+    elevenMinutesAgo,
+    elevenMinutesAgo,
+  );
+  invoke("gruff-code-quality", "PostToolUse", {
+    toolCall: { name: "edit_file", args: { Path: join(root, "fresh.ts") } },
+  });
+  const combinedReply = gruff("test-one") as {
+    injectSteps?: Array<{ systemMessage: { systemMessage: string } }>;
+  };
+  const combinedText =
+    combinedReply.injectSteps?.[0]?.systemMessage.systemMessage ?? "";
+  assert.match(combinedText, /expired-edit-queue/u);
+  assert.match(combinedText, /fresh\.ts/u);
+  assert.doesNotMatch(combinedText, /stale\.ts|unrelated\.ts/u);
+  assert.deepEqual(readdirSync(queue), []);
+
+  // 4. Actually empty queue stays quiet for every conversation, and >24h uncollected notices are pruned.
+  assert.deepEqual(gruff("test-one"), {});
+  assert.deepEqual(gruff("test-two"), {});
+  const oldNoticeHash = createHash("sha256")
+    .update("abandoned-conv")
+    .digest("hex");
+  const oldNoticePath = join(queue, `${oldNoticeHash}.expired.json`);
+  writeFileSync(
+    oldNoticePath,
+    JSON.stringify({
+      v: 1,
+      count: 1,
+      updatedAt: Date.now() - 25 * 60 * 60_000,
+    }),
+  );
+  const twentyFiveHoursAgo = new Date(Date.now() - 25 * 60 * 60_000);
+  utimesSync(oldNoticePath, twentyFiveHoursAgo, twentyFiveHoursAgo);
+  assert.deepEqual(gruff("test-two"), {});
+  assert.deepEqual(readdirSync(queue), []);
+}
+
+/**
+ * Create a controllable fake gruff-ts analyzer under `root/node_modules/.bin` that pauses or returns findings.
+ *
+ * Writes `gruff-driver.mjs` and executable `gruff-ts` wrapper scripts inside `root` and updates their file mode.
+ *
+ * @param root - disposable fixture checkout where the fake analyzer is installed
+ * @param controlFile - JSON control file path read by the fake analyzer on each hook invocation
+ * @returns nothing once the executable scripts have been written
+ */
+function writeControllableGruffAnalyzer(
+  root: string,
+  controlFile: string,
+): void {
+  const binDir = join(root, "node_modules", ".bin");
+  mkdirSync(binDir, { recursive: true });
+  const driver = join(binDir, "gruff-driver.mjs");
+  const source = `
+import { appendFileSync, chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args[0] === "hook" && args.includes("--capabilities")) {
+  process.stdout.write(JSON.stringify({ contractVersion: "gruff.hook.v1", flags: {}, supports: {} }) + "\\n");
+  process.exit(0);
+}
+if (args[0] !== "hook") process.exit(2);
+const control = JSON.parse(readFileSync(${JSON.stringify(controlFile)}, "utf8"));
+appendFileSync(control.callsLog, "call\\n");
+if (control.mode === "pause") {
+  const readyTmp = control.readyFile + "." + process.pid + ".tmp";
+  writeFileSync(readyTmp, String(process.pid));
+  renameSync(readyTmp, control.readyFile);
+  setInterval(() => {}, 1000);
+} else {
+  if (control.lockQueueDir) chmodSync(control.lockQueueDir, 0o500);
+  process.stdout.write(JSON.stringify({
+    contractVersion: "gruff.hook.v1",
+    findings: [{
+      ruleId: "docs.missing-exported-function-doc",
+      severity: "warning",
+      message: "Exported function is missing documentation",
+      file: control.targetFile,
+      line: 1
+    }]
+  }) + "\\n");
+  process.exit(0);
+}
+`;
+  writeFileSync(driver, source);
+  const posixBin = join(binDir, "gruff-ts");
+  writeFileSync(
+    posixBin,
+    `#!/usr/bin/env node\nimport ${JSON.stringify("./gruff-driver.mjs")};\n`,
+  );
+  chmodSync(posixBin, 0o755);
+  if (process.platform === "win32") {
+    writeFileSync(
+      join(binDir, "gruff-ts.cmd"),
+      `@echo off\r\n"${process.execPath}" "${driver}" %*\r\n`,
+    );
+  }
+}
+
+/**
+ * Parse a strictly positive integer PID or fail the test immediately so cleanup never signals PID 0 or negative process groups.
+ */
+function parsePositivePid(raw: string | number, label: string): number {
+  const pid = typeof raw === "number" ? raw : Number(raw.trim());
+  assert.ok(Number.isSafeInteger(pid) && pid > 0, `invalid ${label}: ${raw}`);
+  return pid;
+}
+
+/**
+ * Wait briefly for killed test child PIDs to be reaped and remove them from `trackedPids` so teardown never signals a recycled PID.
+ */
+async function reapKilledPids(
+  pids: readonly number[],
+  trackedPids: Set<number>,
+): Promise<void> {
+  for (const pid of pids) {
+    const reapDeadline = Date.now() + 2000;
+    while (Date.now() < reapDeadline) {
+      try {
+        process.kill(pid, 0);
+        await delay(25);
+      } catch {
+        break;
+      }
+    }
+    trackedPids.delete(pid);
+  }
+}
+
+/**
+ * Fixture purpose: pause an active Antigravity Gruff claim mid-analysis, test live overlap, SIGKILL recovery, legacy markers and finalisation failures.
+ *
+ * Creates a disposable Git fixture, spawns and terminates hook child processes, writes and removes queue records, and toggles queue directory permissions during finalisation testing.
+ */
+it("recovers interrupted Antigravity Gruff claims without duplicating a live owner and preserves legacy markers", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "goat-AGY-claim-")));
+  const queue = join(root, ".goat-flow", "state", "gruff-antigravity");
+  const trackedPids = new Set<number>();
+  let pausedChildRef: ReturnType<typeof spawn> | null = null;
+  t.after(() => {
+    for (const pid of trackedPids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* process already exited */
+      }
+    }
+    try {
+      pausedChildRef?.kill("SIGKILL");
+    } catch {
+      /* process already exited */
+    }
+    try {
+      chmodSync(queue, 0o700);
+    } catch {
+      /* queue may already be removed or not created */
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  assert.equal(spawnSync("git", ["init", "-q", root]).status, 0);
+  writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
+  const tracked = join(root, "tracked.ts");
+  writeFileSync(tracked, "export function demo() { return 1; }\n");
+  const directory = join(root, ".agents");
+  mkdirSync(directory);
+  writeFileSync(join(directory, "hooks.json"), "{}");
+  applyHookState("gruff-code-quality", true, root);
+  const config = JSON.parse(
+    readFileSync(join(directory, "hooks.json"), "utf8"),
+  );
+  const controlFile = join(root, "analyzer-control.json");
+  const readyFile = join(root, "analyzer-ready.flag");
+  const callsLog = join(root, "analyzer-calls.log");
+  writeControllableGruffAnalyzer(root, controlFile);
+
+  /** Build a spawn descriptor for the registered Antigravity Gruff event command. */
+  const probeFor = (event: "PostToolUse" | "PreInvocation") => {
+    const entry = config["gruff-code-quality"][event][0];
+    const command: string =
+      event === "PostToolUse" ? entry.hooks[0].command : entry.command;
+    return agentHookSpawnDescriptor({ form: "shell", command });
+  };
+  /**
+   * Run one registered Gruff hook event synchronously and return its parsed stdout reply and stderr.
+   * Side effects: spawns the hook command against `root`, mutating the disposable queue.
+   */
+  const invokeSync = (
+    event: "PostToolUse" | "PreInvocation",
+    extra: Record<string, unknown>,
+    envExtra?: Record<string, string>,
+  ) => {
+    const probe = probeFor(event);
+    const result = spawnSync(probe.command, probe.args, {
+      cwd: directory,
+      windowsVerbatimArguments: probe.windowsVerbatimArguments,
+      env: envExtra ? { ...process.env, ...envExtra } : process.env,
+      input: JSON.stringify({ hookEventName: event, cwd: root, ...extra }),
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return {
+      reply: result.stdout === "" ? null : JSON.parse(result.stdout),
+      stderr: result.stderr,
+    };
+  };
+
+  // 1. Enqueue tracked.ts; verify freshly written marker keeps rollback-compatible legacy format.
+  assert.deepEqual(
+    invokeSync("PostToolUse", {
+      conversationId: "conv-live",
+      toolCall: { name: "edit_file", args: { Path: tracked } },
+    }).reply,
+    {},
+  );
+  const pendingFiles = readdirSync(queue);
+  assert.equal(pendingFiles.length, 1);
+  assert.match(pendingFiles[0]!, /^[a-f0-9]{64}-[a-f0-9-]{36}\.json$/u);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(queue, pendingFiles[0]!), "utf8")),
+    [tracked],
+  );
+
+  // 2. Start PreInvocation #1 in pause mode so it holds an active claim while analysis runs.
+  writeFileSync(
+    controlFile,
+    JSON.stringify({
+      mode: "pause",
+      readyFile,
+      callsLog,
+      targetFile: "tracked.ts",
+    }),
+  );
+  const preProbe = probeFor("PreInvocation");
+  const pausedChild = spawn(preProbe.command, preProbe.args, {
+    cwd: directory,
+    windowsVerbatimArguments: preProbe.windowsVerbatimArguments,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  pausedChildRef = pausedChild;
+  pausedChild.stdin.end(
+    JSON.stringify({
+      hookEventName: "PreInvocation",
+      conversationId: "conv-live",
+      cwd: root,
+    }),
+  );
+  const deadline = Date.now() + 8000;
+  while (!existsSync(readyFile) && Date.now() < deadline) await delay(50);
+  assert.ok(existsSync(readyFile), "paused analyzer never started");
+  const pausedAnalyzerPid = parsePositivePid(
+    readFileSync(readyFile, "utf8"),
+    "paused analyzer PID",
+  );
+  trackedPids.add(pausedAnalyzerPid);
+
+  // Inspect active claim on disk while owner #1 is alive: unique, bounded, no raw ID or edit content.
+  const activeFiles = readdirSync(queue);
+  assert.equal(activeFiles.length, 1);
+  const activeMatch =
+    /^([a-f0-9]{64})-([0-9]+)-[a-f0-9-]{36}\.claim\.json$/u.exec(
+      activeFiles[0]!,
+    );
+  assert.ok(activeMatch, `unexpected active claim name: ${activeFiles[0]}`);
+  const claimOwnerPid = parsePositivePid(activeMatch[2]!, "claim owner PID");
+  trackedPids.add(claimOwnerPid);
+  const activeClaimText = readFileSync(join(queue, activeFiles[0]!), "utf8");
+  assert.doesNotMatch(activeClaimText, /conv-live|export function demo/u);
+
+  // 3. Overlapping PreInvocation #2 while owner #1 is alive must NOT duplicate analysis.
+  assert.deepEqual(
+    invokeSync("PreInvocation", { conversationId: "conv-live" }).reply,
+    {},
+  );
+  assert.equal(
+    readFileSync(callsLog, "utf8").trim().split("\n").length,
+    1,
+    "live overlap must not invoke analyzer a second time",
+  );
+
+  // 4. Interrupt claim owner #1 directly with SIGKILL before emit() / finalisation, then stop its paused analyzer.
+  const childClosed = new Promise<void>((resolveClose) =>
+    pausedChild.once("close", () => resolveClose()),
+  );
+  try {
+    process.kill(claimOwnerPid, "SIGKILL");
+  } catch {
+    /* already exited */
+  }
+  try {
+    process.kill(pausedAnalyzerPid, "SIGKILL");
+  } catch {
+    /* already exited */
+  }
+  await childClosed;
+  await reapKilledPids([claimOwnerPid, pausedAnalyzerPid], trackedPids);
+  pausedChildRef = null;
+  assert.ok(
+    existsSync(join(queue, activeFiles[0]!)),
+    "interrupted claim must remain on disk for recovery",
+  );
+  // A sibling conversation must stay quiet and leave the fresh abandoned claim untouched for its owner.
+  assert.deepEqual(
+    invokeSync("PreInvocation", { conversationId: "conv-other" }).reply,
+    {},
+  );
+  assert.ok(
+    existsSync(join(queue, activeFiles[0]!)),
+    "sibling invocation must not steal another conversation's fresh dead claim",
+  );
+
+  // 5. Next PreInvocation #3 recovers the abandoned claim, delivers the finding and clears the queue.
+  writeFileSync(
+    controlFile,
+    JSON.stringify({
+      mode: "finding",
+      readyFile,
+      callsLog,
+      targetFile: "tracked.ts",
+    }),
+  );
+  const recovered = invokeSync("PreInvocation", {
+    conversationId: "conv-live",
+  });
+  const recoveredMsg =
+    recovered.reply.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
+  assert.match(recoveredMsg, /docs\.missing-exported-function-doc/u);
+  assert.equal(readFileSync(callsLog, "utf8").trim().split("\n").length, 2);
+  assert.deepEqual(readdirSync(queue), []);
+  // Single delivery after recovery: repeat stays quiet.
+  assert.deepEqual(
+    invokeSync("PreInvocation", { conversationId: "conv-live" }).reply,
+    {},
+  );
+
+  assertInstalledGruffLauncherFailures({
+    queue,
+    tracked,
+    controlFile,
+    readyFile,
+    callsLog,
+    invokeSync,
+  });
+
+  assertQueueRecoveryEdgeCases({
+    queue,
+    tracked,
+    controlFile,
+    readyFile,
+    callsLog,
+    invokeSync,
+  });
+});
+
+/**
+ * Compare installed PreInvocation, PostToolUse and unknown-event launcher failure replies, including post-timeout M13 claim recovery.
+ *
+ * Writes analyzer control state and spawns the installed Antigravity Gruff hook commands against the disposable queue.
+ */
+function assertInstalledGruffLauncherFailures(options: {
+  queue: string;
+  tracked: string;
+  controlFile: string;
+  readyFile: string;
+  callsLog: string;
+  invokeSync: (
+    event: "PostToolUse" | "PreInvocation",
+    extra: Record<string, unknown>,
+    envExtra?: Record<string, string>,
+  ) => { reply: Record<string, unknown> | null; stderr: string };
+}): void {
+  const { queue, tracked, controlFile, readyFile, callsLog, invokeSync } =
+    options;
+  /** Extract the first injected Antigravity system message string from a hook reply. */
+  const systemMessage = (reply: Record<string, unknown> | null) =>
+    (
+      reply?.injectSteps as
+        Array<{ systemMessage?: { systemMessage?: string } }> | undefined
+    )?.[0]?.systemMessage?.systemMessage ?? "";
+
+  // Real installed launcher timeout during analysis delivers UNAVAILABLE [execution-timeout] and leaves M13 claim recoverable.
+  assert.deepEqual(
+    invokeSync("PostToolUse", {
+      conversationId: "conv-timeout",
+      toolCall: { name: "edit_file", args: { Path: tracked } },
+    }).reply,
+    {},
+  );
+  writeFileSync(
+    controlFile,
+    JSON.stringify({
+      mode: "pause",
+      readyFile,
+      callsLog,
+      targetFile: "tracked.ts",
+    }),
+  );
+  const timedOut = invokeSync(
+    "PreInvocation",
+    { conversationId: "conv-timeout" },
+    { GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: "700" },
+  );
+  const timedOutMsg = systemMessage(timedOut.reply);
+  assert.match(timedOutMsg, /gruff-code-quality: UNAVAILABLE/u);
+  assert.match(timedOutMsg, /execution-timeout/u);
+  assert.match(timedOutMsg, /hook exceeded its deadline/u);
+  assert.doesNotMatch(timedOutMsg, /Antigravity PostToolUse cannot deliver/u);
+  const leftClaims = readdirSync(queue);
+  assert.equal(leftClaims.length, 1);
+  assert.match(
+    leftClaims[0]!,
+    /^[a-f0-9]{64}-[0-9]+-[a-f0-9-]{36}\.claim\.json$/u,
+  );
+
+  // Subsequent PreInvocation recovers the claim left by the timed-out invocation and delivers the real finding.
+  writeFileSync(
+    controlFile,
+    JSON.stringify({
+      mode: "finding",
+      readyFile,
+      callsLog,
+      targetFile: "tracked.ts",
+    }),
+  );
+  const afterTimeout = invokeSync("PreInvocation", {
+    conversationId: "conv-timeout",
+  });
+  assert.match(
+    systemMessage(afterTimeout.reply),
+    /docs\.missing-exported-function-doc/u,
+  );
+  assert.deepEqual(readdirSync(queue), []);
+
+  // Paired installed startup failure separates PreInvocation model context, PostToolUse {} ack, and unknown-phase silence.
+  const badTimeoutEnv = { GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS: "invalid" };
+  const preFail = invokeSync(
+    "PreInvocation",
+    { conversationId: "conv-timeout" },
+    badTimeoutEnv,
+  );
+  assert.match(
+    systemMessage(preFail.reply),
+    /gruff-code-quality: UNAVAILABLE.*hook timeout configuration is invalid/su,
+  );
+  const postFail = invokeSync(
+    "PostToolUse",
+    {
+      conversationId: "conv-timeout",
+      toolCall: { name: "edit_file", args: { Path: tracked } },
+    },
+    badTimeoutEnv,
+  );
+  assert.deepEqual(postFail.reply, {});
+  assert.match(
+    postFail.stderr,
+    /hook unavailable \[hook-unavailable\]: hook timeout configuration is invalid/u,
+  );
+  assert.doesNotMatch(
+    postFail.stderr,
+    /Antigravity PostToolUse cannot deliver/u,
+  );
+  const unknownFail = invokeSync(
+    "PreInvocation",
+    { hookEventName: "Other", conversationId: "conv-timeout" },
+    badTimeoutEnv,
+  );
+  assert.equal(unknownFail.reply, null);
+  assert.match(
+    unknownFail.stderr,
+    /hook timeout configuration is invalid.*event phase unavailable/u,
+  );
+}
+
+/**
+ * Exercise damaged claims, expired createdAt records, abandoned staging files, legacy pending markers and finalisation failures.
+ *
+ * Writes synthetic queue files, updates control settings, temporarily locks queue permissions on POSIX, and invokes the hook command.
+ */
+function assertQueueRecoveryEdgeCases(options: {
+  queue: string;
+  tracked: string;
+  controlFile: string;
+  readyFile: string;
+  callsLog: string;
+  invokeSync: (
+    event: "PostToolUse" | "PreInvocation",
+    extra: Record<string, unknown>,
+    envExtra?: Record<string, string>,
+  ) => { reply: Record<string, unknown> | null; stderr: string };
+}): void {
+  const { queue, tracked, controlFile, readyFile, callsLog, invokeSync } =
+    options;
+  /** Extract the first injected Antigravity system message string from a hook reply. */
+  const systemMessage = (reply: Record<string, unknown> | null) =>
+    (
+      reply?.injectSteps as
+        Array<{ systemMessage?: { systemMessage?: string } }> | undefined
+    )?.[0]?.systemMessage?.systemMessage ?? "";
+
+  // 6. Damaged abandoned claim, expired createdAt claim, and abandoned .claiming staging records behave safely.
+  const convHash = createHash("sha256").update("conv-live").digest("hex");
+  writeFileSync(
+    join(
+      queue,
+      `${convHash}-999999-11111111-1111-1111-1111-111111111111.claim.json`,
+    ),
+    "{",
+  );
+  const damagedMsg = systemMessage(
+    invokeSync("PreInvocation", { conversationId: "conv-live" }).reply,
+  );
+  assert.match(damagedMsg, /gruff-code-quality: INCOMPLETE/u);
+  assert.match(damagedMsg, /incomplete-edit-queue/u);
+  assert.deepEqual(readdirSync(queue), []);
+
+  // A dead claim whose internal createdAt exceeds 10 minutes retires its paths even if file mtime is fresh.
+  writeFileSync(
+    join(
+      queue,
+      `${convHash}-999999-33333333-3333-3333-3333-333333333333.claim.json`,
+    ),
+    JSON.stringify({
+      v: 1,
+      pid: 999999,
+      createdAt: Date.now() - 11 * 60_000,
+      paths: [tracked],
+      missedEdits: 0,
+      expiredEdits: 0,
+    }),
+  );
+  const expiredClaimMsg = systemMessage(
+    invokeSync("PreInvocation", { conversationId: "conv-live" }).reply,
+  );
+  assert.match(expiredClaimMsg, /gruff-code-quality: INCOMPLETE/u);
+  assert.match(expiredClaimMsg, /expired-edit-queue/u);
+  assert.doesNotMatch(expiredClaimMsg, /tracked\.ts/u);
+  assert.deepEqual(readdirSync(queue), []);
+
+  // An abandoned .claiming file left by a crash before .claim.json publication still recovers its paths.
+  writeFileSync(
+    join(
+      queue,
+      `${convHash}-999999-44444444-4444-4444-4444-444444444444.claiming`,
+    ),
+    JSON.stringify([tracked]),
+  );
+  assert.match(
+    systemMessage(
+      invokeSync("PreInvocation", { conversationId: "conv-live" }).reply,
+    ),
+    /docs\.missing-exported-function-doc/u,
+  );
+  assert.deepEqual(readdirSync(queue), []);
+
+  // 7. Legacy pending marker written directly on disk works seamlessly.
+  writeFileSync(
+    join(queue, `${convHash}-22222222-2222-2222-2222-222222222222.json`),
+    JSON.stringify([tracked]),
+  );
+  assert.match(
+    systemMessage(
+      invokeSync("PreInvocation", { conversationId: "conv-live" }).reply,
+    ),
+    /docs\.missing-exported-function-doc/u,
+  );
+  assert.deepEqual(readdirSync(queue), []);
+
+  // 8. Finalisation failure (POSIX read-only queue during cleanup) preserves emitted findings and warns on stderr.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    invokeSync("PostToolUse", {
+      conversationId: "conv-live",
+      toolCall: { name: "edit_file", args: { Path: tracked } },
+    });
+    writeFileSync(
+      controlFile,
+      JSON.stringify({
+        mode: "finding",
+        readyFile,
+        callsLog,
+        targetFile: "tracked.ts",
+        lockQueueDir: queue,
+      }),
+    );
+    try {
+      const finFail = invokeSync("PreInvocation", {
+        conversationId: "conv-live",
+      });
+      assert.match(
+        systemMessage(finFail.reply),
+        /docs\.missing-exported-function-doc/u,
+      );
+      assert.match(finFail.stderr, /could not finalize edit claim/u);
+    } finally {
+      chmodSync(queue, 0o700);
+    }
+    assert.equal(readdirSync(queue).length, 1);
+  }
+}
+
+/**
+ * Replay Stop events to verify initial, retry, invalid-input, changed-finding, incomplete-retry, error, cancellation and repair outcomes.
+ *
+ * Side effects: writes and removes temporary fixture files inside `root` while spawning the registered Stop hook.
+ */
+function assertAntigravityStopOutcomes(
+  root: string,
+  invoke: (
+    id: string,
+    event: string,
+    extra?: Record<string, unknown>,
+  ) => { reply: Record<string, unknown> | null; stderr: string },
+  invokeRaw: (
+    id: string,
+    event: string,
+    rawInput: string,
+  ) => { reply: Record<string, unknown> | null; stderr: string },
+) {
   /** Return the Stop decision and diagnostics for the initial call or a retry. */
-  const stop = (executionNum: number) =>
+  const stop = (executionNum: number, extra: Record<string, unknown> = {}) =>
     invoke("post-turn-safety", "Stop", {
       executionNum,
       continuationActive: executionNum > 0,
+      ...extra,
     });
-  const warning = stop(0);
-  assert.equal(warning.reply.decision, "continue");
-  assert.match(warning.reply.reason, /conflict\.txt/u);
-  const repeated = stop(1);
-  assert.equal(repeated.reply.decision, "allow");
-  assert.match(repeated.stderr, /conflict\.txt/u);
-  for (const terminationReason of ["USER_CANCELED", "ERROR"]) {
-    const cancelled = invoke("post-turn-safety", "Stop", {
-      executionNum: 0,
-      continuationActive: false,
-      terminationReason,
-    });
-    assert.deepEqual(cancelled.reply, { decision: "allow" });
-    assert.match(cancelled.stderr, /conflict\.txt/u);
-  }
-  writeFileSync(path, "left\nright\n");
-  assert.deepEqual(stop(1), { reply: { decision: "allow" }, stderr: "" });
 
-  assertInstalledHookProof(root, hooks);
-});
+  // Invalid initial Stop input must remain explicitly unavailable without assuming cancellation or a spent retry.
+  for (const [label, invalid] of [
+    ["malformed JSON", invokeRaw("post-turn-safety", "Stop", "{")],
+    [
+      "wrong hook event",
+      invoke("post-turn-safety", "Stop", {
+        hookEventName: "PostToolUse",
+        executionNum: 0,
+        continuationActive: false,
+      }),
+    ],
+  ] as const) {
+    assert.deepEqual(invalid.reply, { decision: "allow" }, label);
+    assert.match(
+      invalid.stderr,
+      /post-turn-safety: UNAVAILABLE \[input-invalid\]/u,
+      label,
+    );
+    assert.match(
+      invalid.stderr,
+      /initial Stop input could not be validated; no clean scan was recorded\./u,
+      label,
+    );
+    assert.doesNotMatch(
+      invalid.stderr,
+      /USER_CANCELED|host error|continuation limit reached/u,
+      label,
+    );
+  }
+
+  const conflictPath = join(root, "conflict.txt");
+  writeFileSync(
+    conflictPath,
+    "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> trial\n",
+  );
+  const warning = stop(0);
+  assert.equal(warning.reply?.decision, "continue");
+  assert.match(String(warning.reply?.reason ?? ""), /conflict\.txt/u);
+
+  // Repeated finding on retry enforces the one-continuation ceiling while naming the unresolved finding.
+  const repeated = stop(1);
+  assert.deepEqual(repeated.reply, { decision: "allow" });
+  assert.match(
+    repeated.stderr,
+    /ending Stop after continuation limit reached with unresolved result; no clean scan was recorded\./u,
+  );
+  assert.match(repeated.stderr, /post-turn-safety: BLOCK/u);
+  assert.match(repeated.stderr, /conflict\.txt/u);
+  assert.doesNotMatch(repeated.stderr, /USER_CANCELED|host error/u);
+
+  // Cancellation and host error never resume the loop and stay distinguishable from retry exhaustion.
+  for (const [terminationReason, expectedPhrase, forbiddenPhrase] of [
+    [
+      "USER_CANCELED",
+      /ending Stop after user cancellation \(USER_CANCELED\) with unresolved result; no clean scan was recorded\./u,
+      /host error|continuation limit reached/u,
+    ],
+    [
+      "ERROR",
+      /ending Stop after host error \(ERROR\) with unresolved result; no clean scan was recorded\./u,
+      /user cancellation|continuation limit reached/u,
+    ],
+  ] as const) {
+    const ended = stop(0, { terminationReason });
+    assert.deepEqual(ended.reply, { decision: "allow" }, terminationReason);
+    assert.match(ended.stderr, expectedPhrase, terminationReason);
+    assert.match(ended.stderr, /conflict\.txt/u, terminationReason);
+    assert.doesNotMatch(ended.stderr, forbiddenPhrase, terminationReason);
+  }
+
+  // A changed finding introduced during retry keeps the latest finding visible without a second continuation.
+  writeFileSync(conflictPath, "left\nright\n");
+  const secretPath = join(root, "leaked.env");
+  writeFileSync(
+    secretPath,
+    "AWS_ACCESS_KEY_ID=" + "AKIA" + "1234567890ABCDEF\n",
+  );
+  const changed = stop(1);
+  assert.deepEqual(changed.reply, { decision: "allow" });
+  assert.match(
+    changed.stderr,
+    /ending Stop after continuation limit reached with unresolved result; no clean scan was recorded\./u,
+  );
+  assert.match(changed.stderr, /post-turn-safety: BLOCK/u);
+  assert.match(changed.stderr, /leaked\.env/u);
+  assert.doesNotMatch(changed.stderr, /conflict\.txt/u);
+  rmSync(secretPath, { force: true });
+
+  // Incomplete coverage on retry (fresh gap and unchanged binary reentry) remains visibly distinct from clean completion.
+  const binaryPath = join(root, "unscanned.bin");
+  writeFileSync(binaryPath, Buffer.from([0, 1, 2, 3, 255]));
+  const freshGapRetry = stop(1);
+  assert.deepEqual(freshGapRetry.reply, { decision: "allow" });
+  assert.match(
+    freshGapRetry.stderr,
+    /ending Stop after continuation limit reached with unresolved result; no clean scan was recorded\./u,
+  );
+  assert.match(freshGapRetry.stderr, /post-turn-safety: INCOMPLETE/u);
+  assert.match(freshGapRetry.stderr, /unscanned\.bin/u);
+
+  const binaryConversation = { conversationId: "test-binary-reentry" };
+  const initialGap = stop(0, binaryConversation);
+  assert.equal(initialGap.reply?.decision, "continue");
+  assert.match(
+    String(initialGap.reply?.reason ?? ""),
+    /post-turn-safety: INCOMPLETE/u,
+  );
+  const unchangedGapRetry = stop(1, binaryConversation);
+  assert.deepEqual(unchangedGapRetry.reply, { decision: "allow" });
+  assert.match(
+    unchangedGapRetry.stderr,
+    /ending Stop after continuation limit reached with unresolved result; no clean scan was recorded\./u,
+  );
+  assert.match(unchangedGapRetry.stderr, /post-turn-safety: INCOMPLETE/u);
+  assert.match(unchangedGapRetry.stderr, /unscanned\.bin/u);
+  rmSync(binaryPath, { force: true });
+
+  // Clean retries and clean cancelled/errored turns stay completely quiet.
+  assert.deepEqual(stop(1), { reply: { decision: "allow" }, stderr: "" });
+  assert.deepEqual(stop(0, { terminationReason: "USER_CANCELED" }), {
+    reply: { decision: "allow" },
+    stderr: "",
+  });
+  assert.deepEqual(stop(0, { terminationReason: "ERROR" }), {
+    reply: { decision: "allow" },
+    stderr: "",
+  });
+}
 
 /** Replay installed handlers and check saved proof independently of live delivery captures. */
 function assertInstalledHookProof(root: string, hooks: readonly string[]) {

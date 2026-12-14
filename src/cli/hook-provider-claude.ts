@@ -130,14 +130,14 @@ const observations = {
 } as const;
 
 /**
- * Record one reviewed Claude Code 2.1.346 delivery; Stop rows stay historical after `post-turn/recovery.mjs` changed.
+ * Record one reviewed Claude Code 2.1.346 delivery as historical after shared launcher runtime updates.
  *
  * @param host - operating system that executed the project hooks
  * @param purpose - behavior exercised, distinguishing a timing reminder from a policy decision on the same event
  * @param capturedAt - UTC timestamp when the provider's output stream ended
  * @param artifactSha256 - digest of the capture record together with the hook entries copied from the provider's session transcript
  * @param approvalPacketSha256 - digest binding the approved scope, prompt, fixture settings, session id and runtime inventory
- * @returns one verified or historical host observation; the caller adds the case id and any earlier receipt for the same event
+ * @returns one historical host observation; the caller adds the case id and any earlier receipt for the same event
  */
 export function claudeDelivery(
   host: HookProviderHostEvidence["host"],
@@ -179,35 +179,28 @@ export function claudeDelivery(
       "Claude Code stream-json output and session transcript hook entries",
     runtimeSha256: RUNTIME_SHA256_DECEMBER_13,
   };
-  const baseLimitations = [
-    "Print mode with project settings only, in a project trusted through Claude Code's own dialog before the session.",
-    deliveryNote,
-    "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
-  ];
-  if (purpose === "stop") {
-    return {
-      host,
-      provider: "claude",
-      canonicalEvent,
-      providerEventName,
-      verification: "incomplete",
-      summary,
-      limitations: [
-        ...baseLimitations,
-        "The staged-copy cleanup fix changed post-turn/recovery.mjs after this delivery.",
-      ],
-      historicalCapture: receipt,
-    };
-  }
+  const runtimeChangeNote =
+    purpose === "stop"
+      ? "The staged-copy cleanup fix and shared hook launcher updates changed post-turn/recovery.mjs and the shared runtime after this delivery."
+      : purpose === "gruff"
+        ? "The Gruff queue recovery and shared hook launcher updates changed gruff-code-quality.mjs and the shared runtime after this delivery."
+        : purpose === "timing"
+          ? "The checkout timing and shared hook launcher updates changed milestone-timing-state.mjs and the shared runtime after this delivery."
+          : "The shared hook launcher runtime changed after this delivery.";
   return {
     host,
     provider: "claude",
     canonicalEvent,
     providerEventName,
-    verification: "verified",
+    verification: "incomplete",
     summary,
-    limitations: baseLimitations,
-    capture: receipt,
+    limitations: [
+      "Print mode with project settings only, in a project trusted through Claude Code's own dialog before the session.",
+      deliveryNote,
+      "Raw hook stdin was not retained. Input field coverage and forced timeouts were untested.",
+      runtimeChangeNote,
+    ],
+    historicalCapture: receipt,
   };
 }
 

@@ -82,6 +82,7 @@ Assessed: [revision identity]
 ## Gap Analysis
 ### Undertested Risks  <!-- Matrix Blocking and High-value pairs -->
 | Code Change | Risk | Coverage Depth | Covered By | Gap | Proof Class |
+<!-- Unexecuted manual plans stay Coverage Depth NONE (Must test for CRITICAL); list the pending plan in Covered By / Gap without treating it as proof. -->
 
 ### Misaligned Effort  <!-- test cases that don't match code changes in this branch -->
 | Test Case | Maps to Change | Assessment | Proof Class |
@@ -169,7 +170,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 
 ## Coverage Analysis
 | File | Behaviour / Invariant | Risk | Test file | Coverage | Notes | Proof Class |
-<!-- Coverage: NONE | STRUCTURAL | PARTIAL-BEHAVIOURAL | BEHAVIOURAL -->
+<!-- Coverage: NONE | STRUCTURAL | PARTIAL-BEHAVIOURAL | BEHAVIOURAL (unexecuted manual plans stay NONE, Blocking for CRITICAL; note pending plan in Notes) -->
 
 ## Gap Report
 ### Blocking gaps  <!-- Matrix Blocking pairs; each item includes proof class -->

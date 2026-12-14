@@ -695,9 +695,11 @@ function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
     return { state: "adapted", exitCode: 0, stdout: recoveryWarning, stderr: "" };
   }
   // Unverified modes retain their established exact-repeat release while keeping the neutral result incomplete.
+  // Antigravity bounds continuation in the launcher so an incomplete retry never degrades into silent allow output.
   if (
     hookResult.outcome === "incomplete" &&
-    hookResult.reasonCode === "bounded-reentry-ended"
+    hookResult.reasonCode === "bounded-reentry-ended" &&
+    providerIdentifier !== "antigravity"
   ) {
     return adaptCleanResult(providerIdentifier, "turn-stop");
   }

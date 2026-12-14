@@ -651,4 +651,46 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
       );
     }
   });
+
+  it("requires execution for Spec Drift checked status and numeric pass=<N> in compact review examples", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {
+      const specDrift = readMarkdownSection(skillPath, "Spec Drift (opt-in)");
+      assert.match(specDrift, /Run only when selected/u, skillPath);
+      assert.match(
+        specDrift,
+        /Emit `Spec drift: checked M\[NN\]` only after running against a live milestone; `skipped` when unselected, `unavailable` without prerequisites/u,
+        skillPath,
+      );
+      assert.doesNotMatch(
+        specDrift,
+        /For live milestones emit `Spec drift: checked M\[NN\]`, otherwise `unavailable`/u,
+        skillPath,
+      );
+    });
+
+    const canonicalExamples = readProjectFile(
+      "workflow/skills/goat-review/references/examples.md",
+    );
+    const exampleTargets = [
+      "workflow/skills/goat-review/references/examples.md",
+      ".agents/skills/goat-review/references/examples.md",
+      ".claude/skills/goat-review/references/examples.md",
+      ".github/skills/goat-review/references/examples.md",
+    ];
+    assertForEachTarget(exampleTargets, (examplePath) => {
+      const content = readProjectFile(examplePath);
+      assert.equal(content, canonicalExamples, examplePath);
+      assert.match(
+        content,
+        /Gate evidence: pass=<N>, changed-code=0, pre-existing=0, infrastructure=0, unresolved=0/u,
+        examplePath,
+      );
+      assert.match(
+        content,
+        /distinct credited commands \(`pass=<N>`\)/u,
+        examplePath,
+      );
+      assert.doesNotMatch(content, /pass=<commands>/u, examplePath);
+    });
+  });
 });

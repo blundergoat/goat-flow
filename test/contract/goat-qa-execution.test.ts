@@ -445,6 +445,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /actual pixel dimensions for `<width>x<height>`/u,
           /draw crisp, bold, high-contrast, non-overlapping highlight boxes and short legible labels/u,
           /Do not mask or block out non-secret synthetic or seeded test data/u,
+          /Mask real user or production data, and any credentials, passwords, tokens, session IDs, auth headers, or one-time codes \(or do not capture pages showing real user or production data or secrets\)/u,
           /Recapture if cropped too tightly, unreadable, or over-masked/u,
           /keep only a reviewed capture at its final path/u,
           /a `meta\.json` in the run folder with target, full sanitized page URL \(scheme, host, and path, without credentials, tokens, or session IDs\)/u,
@@ -648,7 +649,7 @@ describe("goat-qa scenario files", () => {
           /# Manual test results:[\s\S]*?^Approved: \[exact approval for this round\]$/mu,
           /\| ID \| Scenario \| Test type \| Existing coverage \| Why important \| Outcome \| Observed \|/u,
           /^- Evidence: \[output line, or screenshot name - page URL\]$/mu,
-          /Pair every screenshot named anywhere in `SCENARIOS_TESTED\.md`[^\n]*with the full tested page URL beside it \(scheme, host, and path, stripped of credentials, tokens, or session IDs\)/u,
+          /Pair every screenshot named anywhere in `SCENARIOS_TESTED\.md`[^\n]*with the full sanitized tested page URL beside it \(scheme, host, and path, redacting sensitive path or query values and stripped of credentials, tokens, or session IDs\)/u,
           /Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar/u,
           /`✅ Pass`.*`❌ Fail`.*`🚫 Blocked`.*`➖ Not run`.*`🟡 Partial`/su,
           /Every table cell holds 15 words or fewer/u,
@@ -706,6 +707,51 @@ describe("goat-qa scenario files", () => {
           /Never report a narrower check as Pass/u,
           /A narrower check you can run in its place may take a row; that row ends `Partial` at best/u,
           /rank the slice and continue: the approval stop replaces the gate's confirmation/u,
+        ],
+        referencePath,
+      );
+    });
+  });
+
+  it("attributes every shared step, setup and restoration item to row IDs and stops before unclear legacy plans", () => {
+    // A later session approving S2 alone from a shared S2-and-S3 section must know which steps are authorized without guessing.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const referencePath = `${qaRoot}/references/scenario-files.md`;
+      const beforeApproval = readMarkdownSection(
+        referencePath,
+        "Before Approval",
+      );
+      const planSection = readMarkdownSection(
+        referencePath,
+        "`SCENARIOS_PLAN.md`",
+      );
+      const afterApproval = readMarkdownSection(
+        referencePath,
+        "After Approval",
+      );
+
+      assertMatchesAll(
+        beforeApproval,
+        [
+          /An unexecuted written plan is not `Already covered`/u,
+          /credit a documented prior run only for the named behaviour it actually exercised; never infer coverage of untested sibling behaviour/u,
+        ],
+        referencePath,
+      );
+      assertMatchesAll(
+        planSection,
+        [
+          /When a setup or restoration item applies only to specific rows, tag it with those row IDs \(such as `\[S2, S3\]` or `\[S3\]`\) within the 15-word limit; untagged items apply to every row/u,
+          /In a shared section, prefix every numbered step \(including shared setup and restoration steps\) with its applicable row IDs in brackets, such as `\[S2\]`, `\[S3\]`, or `\[S2, S3\]`, so any approved row can run on its own/u,
+          /Approving one row never requires running an unapproved row's setup or restoration/u,
+        ],
+        referencePath,
+      );
+      assertMatchesAll(
+        afterApproval,
+        [
+          /When only a subset of a shared section is approved \(such as `S2` alone from `### S2 and S3`\), run only setup, numbered, and restoration steps tagged for an approved row \(or untagged all-row setup in a plan that uses bracketed row tags\) and skip every step tagged solely for unapproved rows/u,
+          /If a previously saved plan has no bracketed row tags anywhere, or has a shared section, setup item, or restoration step whose row ownership is missing or unclear for the approved rows, stop and ask the tester to clarify before running any ambiguous step/u,
         ],
         referencePath,
       );

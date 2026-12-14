@@ -174,7 +174,132 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   releaseTimingMilestone(root, "claude", payload.session_id);
   assert.equal(nextReminder(), null);
   assert.equal(readFileSync(milestone, "utf8"), finalized);
+
+  assertAntigravityCheckoutIsolation({
+    root,
+    other,
+    nested,
+    milestone,
+    cleanMilestone,
+    selectTimingMilestone,
+    preToolTimingAdvice,
+    releaseTimingMilestone,
+  });
 });
+
+/**
+ * Verify Antigravity PreInvocation ignores nested Git repos and linked worktrees while preserving one-time parent reminders across missing and paused episodes.
+ *
+ * Writes worktree and subdirectory fixtures inside `root`, transitions the test milestone receipt, and inspects saved selection and marker files.
+ */
+function assertAntigravityCheckoutIsolation(options: {
+  root: string;
+  other: string;
+  nested: string;
+  milestone: string;
+  cleanMilestone: string;
+  selectTimingMilestone: (
+    root: string,
+    provider: "claude" | "codex" | "antigravity",
+    session: string,
+    milestone: string,
+  ) => void;
+  preToolTimingAdvice: (
+    root: string,
+    provider: "claude" | "codex" | "antigravity",
+    input: { hookEventName?: string; cwd?: string; conversationId?: string },
+  ) => string | null;
+  releaseTimingMilestone: (
+    root: string,
+    provider: "claude" | "codex" | "antigravity",
+    session: string,
+  ) => void;
+}): void {
+  const {
+    root,
+    other,
+    nested,
+    milestone,
+    cleanMilestone,
+    selectTimingMilestone,
+    preToolTimingAdvice,
+    releaseTimingMilestone,
+  } = options;
+  const nestedSubdir = join(nested, "sub");
+  mkdirSync(nestedSubdir, { recursive: true });
+  const worktreeChild = join(root, "linked-worktree");
+  const worktreeSubdir = join(worktreeChild, "pkg");
+  mkdirSync(worktreeSubdir, { recursive: true });
+  writeFileSync(
+    join(worktreeChild, ".git"),
+    "gitdir: ../.git/worktrees/linked-worktree\n",
+  );
+  const ordinarySubdir = join(root, "packages", "app");
+  mkdirSync(ordinarySubdir, { recursive: true });
+
+  writeFileSync(milestone, cleanMilestone);
+  const conversationId = "antigravity-nested-scope";
+  selectTimingMilestone(root, "antigravity", conversationId, milestone);
+  const stateDir = join(root, ".goat-flow", "state", "milestone-timing");
+  /** Count sent-reminder markers currently saved in the project timing state directory. */
+  const sentMarkers = () =>
+    readdirSync(stateDir).filter((name) => name.endsWith(".sent"));
+  const beforeMarkers = sentMarkers().length;
+  /** Invoke Antigravity PreInvocation advice for one working directory or conversation override. */
+  const probe = (cwd: string, session = conversationId) =>
+    preToolTimingAdvice(root, "antigravity", {
+      hookEventName: "PreInvocation",
+      cwd,
+      conversationId: session,
+    });
+
+  // Missing-receipt episode: nested repo, linked worktree (.git file), outside, missing, file cwd, and other session stay quiet without spending the marker.
+  for (const blockedCwd of [
+    nested,
+    nestedSubdir,
+    worktreeChild,
+    worktreeSubdir,
+    other,
+    join(root, "missing-dir"),
+    milestone,
+  ]) {
+    assert.equal(
+      probe(blockedCwd),
+      null,
+      `directory must not spend parent reminder: ${blockedCwd}`,
+    );
+  }
+  assert.equal(probe(root, "unrelated-session"), null);
+  assert.equal(sentMarkers().length, beforeMarkers);
+
+  // First eligible parent call in an ordinary subdirectory receives the missing-episode reminder once.
+  const beforeMissingRead = readFileSync(milestone, "utf8");
+  assert.match(probe(ordinarySubdir) ?? "", /M01-clock/u);
+  assert.equal(sentMarkers().length, beforeMarkers + 1);
+  assert.equal(probe(root), null);
+  assert.equal(readFileSync(milestone, "utf8"), beforeMissingRead);
+
+  // Active clock stays quiet; paused episode again ignores nested repo and linked worktree before reminding parent once.
+  applyPlanTimeTransition(milestone, { action: "start", category: "product" });
+  assert.equal(probe(root), null);
+  applyPlanTimeTransition(milestone, {
+    action: "stop",
+    finalize: false,
+    discardOpen: false,
+    confirmLongSpan: false,
+  });
+  const pausedBeforeRead = readFileSync(milestone, "utf8");
+  assert.equal(probe(nested), null);
+  assert.equal(probe(worktreeChild), null);
+  assert.equal(sentMarkers().length, beforeMarkers + 1);
+  assert.match(probe(root) ?? "", /plans time start/u);
+  assert.equal(sentMarkers().length, beforeMarkers + 2);
+  assert.equal(probe(ordinarySubdir), null);
+  assert.equal(readFileSync(milestone, "utf8"), pausedBeforeRead);
+
+  releaseTimingMilestone(root, "antigravity", conversationId);
+  assert.equal(probe(root), null);
+}
 
 /**
  * macOS temp folders and linked project folders reach a checkout through a link. The CLI must save the selection in the physical checkout.

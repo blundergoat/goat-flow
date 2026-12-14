@@ -292,17 +292,15 @@ describe("host-specific hook provider captures", () => {
       "incomplete",
       "provider-capture-earlier-build",
     ] as const;
-    // Current delivery on both hosts leaves only the project's own scenario proof between the hook and effective.
-    const CURRENT = ["verified", "scenario-unverified"] as const;
     const expectedHookEvidence = [
       ["copilot", "deny-dangerous", "C7", EARLIER_BUILD],
       ["copilot", "deny-git-mutations", "C7", EARLIER_BUILD],
       ["copilot", "gruff-code-quality", "C8", EARLIER_BUILD],
-      ["claude", "deny-dangerous", "C1", CURRENT],
-      ["claude", "deny-git-mutations", "C1", CURRENT],
-      ["claude", "milestone-timing", "C27", CURRENT],
-      ["claude", "milestone-timing", "C28", CURRENT],
-      ["claude", "gruff-code-quality", "C2", CURRENT],
+      ["claude", "deny-dangerous", "C1", EARLIER_BUILD],
+      ["claude", "deny-git-mutations", "C1", EARLIER_BUILD],
+      ["claude", "milestone-timing", "C27", EARLIER_BUILD],
+      ["claude", "milestone-timing", "C28", EARLIER_BUILD],
+      ["claude", "gruff-code-quality", "C2", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C3", EARLIER_BUILD],
       ["codex", "deny-dangerous", "C4", EARLIER_BUILD],
       ["codex", "deny-git-mutations", "C4", EARLIER_BUILD],
@@ -310,9 +308,9 @@ describe("host-specific hook provider captures", () => {
       ["codex", "milestone-timing", "C26", EARLIER_BUILD],
       ["codex", "gruff-code-quality", "C5", EARLIER_BUILD],
       ["codex", "post-turn-safety", "C6", EARLIER_BUILD],
-      ["claude", "deny-dangerous", "C10", CURRENT],
-      ["claude", "deny-git-mutations", "C10", CURRENT],
-      ["claude", "gruff-code-quality", "C11", CURRENT],
+      ["claude", "deny-dangerous", "C10", EARLIER_BUILD],
+      ["claude", "deny-git-mutations", "C10", EARLIER_BUILD],
+      ["claude", "gruff-code-quality", "C11", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C12", EARLIER_BUILD],
       ["codex", "deny-dangerous", "C13", EARLIER_BUILD],
       ["codex", "deny-git-mutations", "C13", EARLIER_BUILD],
@@ -534,28 +532,44 @@ describe("host-specific hook provider captures", () => {
     }
   });
 
-  it("attests current Claude delivery on both hosts and keeps each November receipt", () => {
-    // Policy and Gruff December sessions still match the current runtime; November sessions stay as earlier deliveries.
+  it("reports December Claude policy and Gruff deliveries as earlier builds and keeps each November receipt", () => {
+    // Shared launcher runtime changes made December sessions historical; November sessions stay as original deliveries.
     for (const caseId of ["C1", "C2", "C10", "C11"]) {
       const row = HOOK_PROVIDER_HOST_EVIDENCE.find(
         (capture) => capture.caseId === caseId,
       );
-      assert.equal(row?.verification, "verified", caseId);
-      const { capture, historicalCapture } = row;
-      assert.ok(capture && historicalCapture, caseId);
-      assert.equal(capture.providerVersion, "2.1.346", caseId);
-      assert.equal(capture.trustState, "trusted", caseId);
-      assert.equal(historicalCapture.providerVersion, "2.1.330", caseId);
+      assert.equal(row?.verification, "incomplete", caseId);
+      assert.equal(row?.capture, undefined, caseId);
+      const { historicalCapture, originalCapture } = row;
+      assert.ok(historicalCapture && originalCapture, caseId);
+      assert.equal(historicalCapture.providerVersion, "2.1.346", caseId);
+      assert.equal(historicalCapture.trustState, "trusted", caseId);
+      assert.equal(originalCapture.providerVersion, "2.1.330", caseId);
       assert.notEqual(
-        capture.artifactSha256,
         historicalCapture.artifactSha256,
+        originalCapture.artifactSha256,
         caseId,
       );
-      // The November inventory no longer matches the runtime, so it can only ever describe an earlier build.
+      // The shared launcher modules changed after December 13, so these receipts describe an earlier build.
+      assert.deepEqual(
+        filesChangedSinceCapture(historicalCapture, [
+          "run-hook.mjs",
+          "hook-launch.mjs",
+          "hook-launch-runtime.mjs",
+          "hook-provider-adapters.mjs",
+        ]),
+        [
+          "run-hook.mjs",
+          "hook-launch.mjs",
+          "hook-launch-runtime.mjs",
+          "hook-provider-adapters.mjs",
+        ],
+        caseId,
+      );
       assert.notDeepEqual(
         filesChangedSinceCapture(
-          historicalCapture,
-          Object.keys(capture.runtimeSha256),
+          originalCapture,
+          Object.keys(historicalCapture.runtimeSha256),
         ),
         [],
         caseId,
@@ -588,7 +602,13 @@ describe("host-specific hook provider captures", () => {
       assert.equal(originalCapture.providerVersion, "2.1.330", row.caseId);
       assert.deepEqual(
         filesChangedSinceCapture(historicalCapture, hook.scriptFiles),
-        ["post-turn/recovery.mjs"],
+        [
+          "run-hook.mjs",
+          "hook-launch.mjs",
+          "hook-launch-runtime.mjs",
+          "hook-provider-adapters.mjs",
+          "post-turn/recovery.mjs",
+        ],
         row.caseId,
       );
     }
@@ -683,6 +703,10 @@ describe("host-specific hook provider captures", () => {
       "antigravity/gruff-code-quality: windows+wsl",
       "antigravity/milestone-timing: windows+wsl",
       "antigravity/post-turn-safety: windows+wsl",
+      "claude/deny-dangerous: windows+wsl",
+      "claude/deny-git-mutations: windows+wsl",
+      "claude/gruff-code-quality: windows+wsl",
+      "claude/milestone-timing: windows+wsl",
       "claude/post-turn-safety: windows+wsl",
       "codex/deny-dangerous: windows+wsl",
       "codex/deny-git-mutations: windows+wsl",
@@ -693,7 +717,7 @@ describe("host-specific hook provider captures", () => {
       "copilot/deny-git-mutations: windows+wsl",
       "copilot/gruff-code-quality: windows+wsl",
     ]);
-    // A current capture outranks the earlier receipt kept on the same row, so Claude reports its December sessions.
+    // Claude rows retain their December deliveries as historicalCapture and November deliveries as originalCapture.
     const claude = getHookSpec("deny-dangerous")?.providerEvidence?.claude;
     assert.ok(claude);
     assert.deepEqual(earlierBuildDelivery(claude), [

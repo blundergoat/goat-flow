@@ -1091,4 +1091,23 @@ describe("execution-loop template parity", () => {
     assert.deepEqual(missingPhrases, []);
     assert.match(template, /\(search: `Rationalisations to reject`\)/u);
   });
+
+  for (const bucket of ["footguns", "patterns"] as const) {
+    it(`aligns ${bucket} bucket-split guidance with content-audit checks`, () => {
+      const [src, mirror] = [
+        `workflow/setup/reference/${bucket}-readme.md`,
+        `.goat-flow/learning-loop/${bucket}/README.md`,
+      ].map((rel) => readFileSync(resolve(PROJECT_ROOT, rel), "utf-8"));
+      const seq =
+        /goat-flow index[\s\S]+goat-flow stats --check[\s\S]+goat-flow audit \. --check-content/u;
+      const cite =
+        /supported inbound semantic citations[\s\S]+not those inbound citations[\s\S]+grep[^.\n]+moved entry titles/iu;
+      const stale =
+        /let `stats --check` find any anchor that pointed at a moved entry/u;
+      assert.equal(mirror, src);
+      assert.match(src, seq);
+      assert.match(src, cite);
+      assert.doesNotMatch(src, stale);
+    });
+  }
 });

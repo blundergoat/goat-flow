@@ -391,19 +391,41 @@ describe("hook provider adapters", () => {
   });
 
   // One exact repeated infrastructure failure may end the user's provider loop without becoming a clean scan.
+  // Antigravity retains continue at the adapter boundary so the launcher emits an explicit incomplete diagnostic on stderr.
   it("ends a bounded Stop re-entry while retaining its incomplete result", () => {
-    const boundedReentryResult: HookResultEnvelope = {
-      ...providerHookResult("codex", "turn-stop", "incomplete"),
+    for (const [providerIdentifier, expectedStdout] of [
+      ["codex", ""],
+      ["claude", ""],
+      ["copilot", '{"decision":"allow"}\n'],
+    ] as const) {
+      const boundedReentryResult: HookResultEnvelope = {
+        ...providerHookResult(providerIdentifier, "turn-stop", "incomplete"),
+        reasonCode: "bounded-reentry-ended",
+      };
+      const providerOutput = adaptHookResultForProvider(
+        decodeFixtureResult(boundedReentryResult),
+        providerIdentifier,
+        "turn-stop",
+      );
+
+      assert.equal(providerOutput.state, "adapted", providerIdentifier);
+      assert.equal(providerOutput.stdout, expectedStdout, providerIdentifier);
+    }
+
+    const antigravityBounded: HookResultEnvelope = {
+      ...providerHookResult("antigravity", "turn-stop", "incomplete"),
       reasonCode: "bounded-reentry-ended",
     };
-    const providerOutput = adaptHookResultForProvider(
-      decodeFixtureResult(boundedReentryResult),
-      "codex",
+    const antigravityOutput = adaptHookResultForProvider(
+      decodeFixtureResult(antigravityBounded),
+      "antigravity",
       "turn-stop",
     );
-
-    assert.equal(providerOutput.state, "adapted");
-    assert.equal(providerOutput.stdout, "");
+    assert.equal(antigravityOutput.state, "adapted");
+    const parsed = JSON.parse(antigravityOutput.stdout ?? "");
+    assert.equal(parsed.decision, "continue");
+    assert.match(parsed.reason, /fixture-hook: INCOMPLETE/u);
+    assert.match(parsed.reason, /bounded reentry ended/u);
   });
 
   // An unchanged binary gap ends its replay with a visible warning that cannot override another hook's block.

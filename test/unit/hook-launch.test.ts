@@ -23,11 +23,13 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { Readable } from "node:stream";
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import {
   hookScriptContainmentFailure,
   hookScriptShapeFailure,
   prepareHookLaunchRuntime,
+  readNativeManagedStopContext,
   runNativeHookProcessUntilDeadline,
 } from "../../workflow/hooks/hook-launch.mjs";
 
@@ -702,5 +704,108 @@ test("native policy choices report a missing reader or invalid reader API withou
     assert.equal(unrelated.status, 0, unrelated.stderr);
     assert.equal(unrelated.stdout, "continue\n");
     assert.equal(unrelated.stderr, "");
+  }
+});
+
+// Fixture purpose: verify Antigravity Stop context parsing preserves distinct suppression causes and marks invalid input separately.
+test("readNativeManagedStopContext classifies Antigravity initial, retry, cancellation, error, and invalid inputs", async (t) => {
+  const { root } = fixture(t);
+  const mode =
+    "antigravity:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
+  const cases = [
+    [
+      "valid initial",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 0,
+        continuationActive: false,
+        terminationReason: "NO_TOOL_CALL",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: false,
+        suppressionReason: undefined,
+      },
+    ],
+    [
+      "user canceled",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 0,
+        continuationActive: false,
+        terminationReason: "USER_CANCELED",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: true,
+        suppressionReason: "user-canceled",
+      },
+    ],
+    [
+      "host error",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 0,
+        continuationActive: false,
+        terminationReason: "ERROR",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: true,
+        suppressionReason: "host-error",
+      },
+    ],
+    [
+      "continuation retry",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 1,
+        continuationActive: true,
+        terminationReason: "NO_TOOL_CALL",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: true,
+        suppressionReason: "continuation-limit-reached",
+      },
+    ],
+    [
+      "malformed JSON",
+      "{",
+      {
+        state: "invalid",
+        suppressContinuation: undefined,
+        suppressionReason: undefined,
+      },
+    ],
+    [
+      "empty stdin",
+      "",
+      {
+        state: "invalid",
+        suppressContinuation: undefined,
+        suppressionReason: undefined,
+      },
+    ],
+  ] as const;
+
+  for (const [label, payload, expected] of cases) {
+    const context = await readNativeManagedStopContext(
+      mode,
+      root,
+      Readable.from([payload]),
+    );
+    assert.equal(context?.state, expected.state, label);
+    assert.equal(context?.provider, "antigravity", label);
+    assert.equal(
+      context?.suppressContinuation,
+      expected.suppressContinuation,
+      label,
+    );
+    assert.equal(context?.suppressionReason, expected.suppressionReason, label);
   }
 });

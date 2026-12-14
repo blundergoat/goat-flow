@@ -158,7 +158,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -213,7 +213,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&
@@ -273,7 +273,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: CLAUDE_TIMING_HOST_EVIDENCE,
       },
       codex: {
@@ -324,7 +324,7 @@ const HOOKS: HookSpec[] = [
     providerEvidence: {
       claude: {
         identity: "hook-provider-adapter.v1:claude:post-tool",
-        effectiveSupportGate: "scenario-unverified",
+        effectiveSupportGate: "provider-capture-earlier-build",
         hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
           (capture) =>
             capture.provider === "claude" &&

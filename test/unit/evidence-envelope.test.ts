@@ -32,6 +32,7 @@ import type {
   EvidenceEventKind,
 } from "../../src/cli/evidence/envelope.js";
 import { redactEvidenceText } from "../../src/cli/evidence/redaction.js";
+import { HookRegistrationTracker } from "../../src/cli/evidence/hook-registration.js";
 import { runConcurrentQualityWorkers } from "../helpers/concurrent-quality-workers.js";
 
 /**
@@ -591,12 +592,19 @@ describe("EvidenceEnvelope", () => {
           validEnvelope({}, { outcome: "unchanged" }),
         ],
         [
-          "changed outcome with unknown write",
+          "changed outcome with unknown write alongside a valid write",
           validEnvelope(
             {},
             {
               outcome: "changed",
-              files: [{ ...validFile, write_status: "unknown", changes: [] }],
+              files: [
+                {
+                  ...validFile,
+                  path: ".claude/settings.json",
+                  agent: "claude",
+                },
+                { ...validFile, write_status: "unknown", changes: [] },
+              ],
             },
           ),
         ],
@@ -731,6 +739,195 @@ describe("EvidenceEnvelope", () => {
           ),
           "oversized payload fixture must trip the 16 KiB byte budget directly",
         );
+      });
+    });
+
+    // Fixture purpose: confirm schema validation, append, and tailing reject row changes whose `change`, `moved`, and `fields` contradict each other.
+    // Side effects: writes disposable daily JSONL files inside a temp directory removed by cleanup.
+    it("rejects contradictory moved, updated, and added row changes on append and tail", () => {
+      const contradictoryRows = [
+        {
+          label: "moved row with moved: false and non-empty fields",
+          change: {
+            hook_id: "deny-dangerous",
+            change: "moved",
+            fields: ["command"],
+            moved: false,
+          },
+        },
+        {
+          label: "updated row with empty fields",
+          change: {
+            hook_id: "deny-dangerous",
+            change: "updated",
+            fields: [],
+            moved: false,
+          },
+        },
+        {
+          label: "added row with moved: true",
+          change: {
+            hook_id: "deny-dangerous",
+            change: "added",
+            fields: [],
+            moved: true,
+          },
+        },
+      ] as const;
+
+      withTempProject((root) => {
+        const eventsDir = join(root, ".goat-flow", "logs", "events");
+        mkdirSync(eventsDir, { recursive: true });
+        const logPath = join(eventsDir, "2026-12-14.jsonl");
+        for (const { label, change } of contradictoryRows) {
+          const candidate = validEnvelope(
+            {},
+            { files: [{ ...validFile, changes: [change] }] },
+          );
+          assert.ok(validateEvidenceEnvelope(candidate).length > 0, label);
+          assert.equal(
+            appendEvidenceEnvelope(root, candidate, {
+              onWarning: () => undefined,
+            }).ok,
+            false,
+            label,
+          );
+          writeFileSync(logPath, `${JSON.stringify(candidate)}\n`, "utf-8");
+          assert.deepEqual(
+            tailEvidenceEvents(root, 10, "hook.registration"),
+            [],
+            label,
+          );
+        }
+      });
+    });
+
+    // Fixture purpose: verify Antigravity enabled toggles produce row changes, formatting-only rewrites stay quiet,
+    // and removing a preceding duplicate reports a rank move without inventing a command edit.
+    // Side effects: writes disposable provider hook config files and event logs inside a temp directory removed by cleanup.
+    it("records Antigravity enabled toggles and shifted duplicate removals without false command edits", () => {
+      withTempProject((root) => {
+        mkdirSync(join(root, ".agents"), { recursive: true });
+        mkdirSync(join(root, ".claude"), { recursive: true });
+        const agPath = join(root, ".agents", "hooks.json");
+        const agCmd =
+          "node .goat-flow/hooks/run-hook.mjs deny-dangerous.mjs antigravity:policy:goat-flow.hook-result.v1:pre-tool:1:25000";
+        /**
+         * Serialize one Antigravity hook config fixture with controlled `enabled` flag and indentation.
+         *
+         * @param enabled - value written to the `deny-dangerous.enabled` toggle
+         * @param pretty - whether to format JSON with 2-space indentation or compact single-line output
+         * @returns newline-terminated JSON text for `.agents/hooks.json`
+         */
+        const agDoc = (enabled: boolean, pretty: boolean): string =>
+          JSON.stringify(
+            {
+              "deny-dangerous": {
+                enabled,
+                PreToolUse: [{ hooks: [{ command: agCmd }] }],
+              },
+            },
+            null,
+            pretty ? 2 : 0,
+          ) + "\n";
+
+        // 1. Toggling Antigravity enabled: false -> true emits an updated row change on "other".
+        writeFileSync(agPath, agDoc(false, true), "utf-8");
+        const toggleTracker = new HookRegistrationTracker();
+        toggleTracker.captureBefore(root, ".agents/hooks.json");
+        const enabledJson = agDoc(true, true);
+        writeFileSync(agPath, enabledJson, "utf-8");
+        toggleTracker.markWritten(root, ".agents/hooks.json", enabledJson);
+        toggleTracker.freezeAfter(root);
+        toggleTracker.finalizeAndRecord(root, {
+          actor: "cli",
+          entryPoint: "hooks-cli",
+          action: "sync",
+          failed: false,
+        });
+        const toggleFiles = tailEvidenceEvents(
+          root,
+          10,
+          "hook.registration",
+        ).at(-1)?.payload?.files as Array<Record<string, unknown>>;
+        assert.deepEqual(toggleFiles[0]?.changes, [
+          {
+            hook_id: "deny-dangerous",
+            change: "updated",
+            fields: ["other"],
+            moved: false,
+          },
+        ]);
+
+        // 2. Formatting-only rewrite with unchanged enabled flag emits zero row changes.
+        const formatTracker = new HookRegistrationTracker();
+        formatTracker.captureBefore(root, ".agents/hooks.json");
+        const compactEnabledJson = agDoc(true, false);
+        writeFileSync(agPath, compactEnabledJson, "utf-8");
+        formatTracker.markWritten(
+          root,
+          ".agents/hooks.json",
+          compactEnabledJson,
+        );
+        formatTracker.freezeAfter(root);
+        formatTracker.finalizeAndRecord(root, {
+          actor: "cli",
+          entryPoint: "hooks-cli",
+          action: "sync",
+          failed: false,
+        });
+        const formatFiles = tailEvidenceEvents(
+          root,
+          10,
+          "hook.registration",
+        ).at(-1)?.payload?.files as Array<Record<string, unknown>>;
+        assert.deepEqual(formatFiles[0]?.changes, []);
+
+        // 3. Removing a preceding legacy duplicate shifts the canonical command from rank 1 to 0 without reporting a command edit.
+        const claudePath = join(root, ".claude", "settings.json");
+        const legacyStop = "bash .goat-flow/hooks/post-turn-safety.sh";
+        const canonicalStop =
+          "node .goat-flow/hooks/run-hook.mjs post-turn-safety.mjs post-turn";
+        writeFileSync(
+          claudePath,
+          JSON.stringify({
+            hooks: {
+              Stop: [
+                { hooks: [{ type: "command", command: legacyStop }] },
+                { hooks: [{ type: "command", command: canonicalStop }] },
+              ],
+            },
+          }) + "\n",
+          "utf-8",
+        );
+        const dedupTracker = new HookRegistrationTracker();
+        dedupTracker.captureBefore(root, ".claude/settings.json");
+        const dedupJson =
+          JSON.stringify({
+            hooks: {
+              Stop: [{ hooks: [{ type: "command", command: canonicalStop }] }],
+            },
+          }) + "\n";
+        writeFileSync(claudePath, dedupJson, "utf-8");
+        dedupTracker.markWritten(root, ".claude/settings.json", dedupJson);
+        dedupTracker.freezeAfter(root);
+        dedupTracker.finalizeAndRecord(root, {
+          actor: "cli",
+          entryPoint: "hooks-cli",
+          action: "sync",
+          failed: false,
+        });
+        const dedupFiles = tailEvidenceEvents(root, 10, "hook.registration").at(
+          -1,
+        )?.payload?.files as Array<Record<string, unknown>>;
+        assert.deepEqual(dedupFiles[0]?.changes, [
+          {
+            hook_id: "post-turn-safety",
+            change: "updated",
+            fields: ["other"],
+            moved: true,
+          },
+        ]);
       });
     });
   });

@@ -1038,8 +1038,10 @@ function isLocalWorkCall(root, workdir, input) {
   return !SHELL_TOOLS.has(input.tool_name ?? "") || isWorkCommand(tool.command ?? tool.cmd);
 }
 function invocationAdvice(root, input) {
-  if (input.hookEventName !== "PreInvocation" || typeof input.conversationId !== "string" || !input.cwd || escapesCheckout(relative(root, realpathSync(input.cwd))))
+  if (input.hookEventName !== "PreInvocation" || typeof input.conversationId !== "string" || typeof input.cwd !== "string" || !input.cwd)
     return null;
+  const cwd = checkedDirectory(root, resolve(input.cwd));
+  if (!isCheckoutWorkPath(root, cwd)) return null;
   return claimTimingAdvice(root, "antigravity", input.conversationId);
 }
 function preToolTimingAdvice(root, provider, input) {

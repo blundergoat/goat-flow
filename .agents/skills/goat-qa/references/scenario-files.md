@@ -20,7 +20,7 @@ Read this reference when the request asks for manual test scenarios to approve, 
 
 1. Run Phases 1 and 2 without asking whether to continue to Phase 3: the approval stop replaces that question. Existing automated checks may run under `references/execution.md`. Send no request to the site, open no page and change no data until rows are approved.
 2. Read the pull request or issue for the developer's own test notes. With none, proceed.
-3. List a scenario only when existing coverage does not already prove it. Leave out a check the developer's notes show was already run, as `Already covered`. Keep it only for a named behaviour that run did not exercise, and write the row to test that behaviour. "Not independently observed" and "no evidence kept" are not gaps.
+3. List a scenario only when existing coverage does not already prove it. Leave out a check the developer's notes show was already run, as `Already covered`. Keep it only for a named behaviour that run did not exercise, and write the row to test that behaviour. "Not independently observed" and "no evidence kept" are not gaps. An unexecuted written plan is not `Already covered`; credit a documented prior run only for the named behaviour it actually exercised; never infer coverage of untested sibling behaviour.
 4. For every row, state what covers it today and how the developer ran it, or that the developer did not test it.
 5. Put a scenario you cannot run, such as one needing a credential or access you lack, under `A person must test`. Keep it out of the table. A narrower check you can run in its place may take a row; that row ends `Partial` at best, and names the check it stands in for by ID, such as `P1`.
 6. Write `SCENARIOS_PLAN.md`, then stop. End the chat reply with these, in order:
@@ -74,8 +74,8 @@ Approved: [S1, S3 on YYYY-MM-DD, limit 10 min]
 
 Setup and steps:
 
-- Under `### Setup`, write one labelled bullet per item. Use 15 words or fewer per bullet, including the label. Leave out an item no row needs.
-- Each row under `The agent can test` gets a `### S1: [short title]` section, in table order, with numbered steps. Each step gives the action, then the expected result. Two rows on one feature share one section, headed with both IDs, such as `### S2 and S3: [feature]`.
+- Under `### Setup`, write one labelled bullet per item. Use 15 words or fewer per bullet, including the label. Leave out an item no row needs. When a setup or restoration item applies only to specific rows, tag it with those row IDs (such as `[S2, S3]` or `[S3]`) within the 15-word limit; untagged items apply to every row.
+- Each row under `The agent can test` gets a `### S1: [short title]` section, in table order, with numbered steps. Each step gives the action, then the expected result. Two rows on one feature share one section, headed with both IDs, such as `### S2 and S3: [feature]`. In a shared section, prefix every numbered step (including shared setup and restoration steps) with its applicable row IDs in brackets, such as `[S2]`, `[S3]`, or `[S2, S3]`, so any approved row can run on its own. Approving one row never requires running an unapproved row's setup or restoration.
 - Steps follow `references/manual-testing.md` → Steps for Human Testers and Sensitive Data. Items under `A person must test` stay one line each.
 
 Column values:
@@ -94,7 +94,7 @@ When the Standard Scope-Size Gate applies, rank the slice and continue: the appr
 ## After Approval
 
 1. Write the `Approved` line as the plan file's last line: the rows and any time limit. A later session tests from that line, and a plan file without one is not approved.
-2. Test only approved rows, Must before Should, following `references/execution.md` → Browser Checks and `references/manual-testing.md`.
+2. Test only approved rows, Must before Should, following `references/execution.md` → Browser Checks and `references/manual-testing.md`. When only a subset of a shared section is approved (such as `S2` alone from `### S2 and S3`), run only setup, numbered, and restoration steps tagged for an approved row (or untagged all-row setup in a plan that uses bracketed row tags) and skip every step tagged solely for unapproved rows. If a previously saved plan has no bracketed row tags anywhere, or has a shared section, setup item, or restoration step whose row ownership is missing or unclear for the approved rows, stop and ask the tester to clarify before running any ambiguous step.
 3. After a row fails, test every row that does not depend on it. Mark each dependent row `Blocked` with the reason.
 4. Take one full-viewport screenshot for each failed row tested in a browser, under `references/execution.md` → Screenshot Evidence, and name it with its full sanitized page URL in `SCENARIOS_TESTED.md` and the chat reply. Take no others unless asked.
 5. Write `SCENARIOS_TESTED.md`, or its next numbered name when an earlier run's file exists. Give the time testing took in the chat reply only.
@@ -143,7 +143,7 @@ Approved: [exact approval for this round]
 Test data restored: [what was restored | nothing was changed]
 ```
 
-An approved row keeps its ID and scenario wording. `Test type` keeps `New` or `Regression` alone, because `Outcome` carries the proof that was used. `Observed` says what the agent saw, so a Pass shows its evidence; a row that did not run takes `-`. Pair every screenshot named anywhere in `SCENARIOS_TESTED.md` (failed-row `Evidence`, `Failures and findings`, or any extra requested capture) with the full tested page URL beside it (scheme, host, and path, stripped of credentials, tokens, or session IDs). Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar. `A person must test` repeats the plan's heading and items. Write `None` under `Failures and findings` when there is neither. Each row takes one outcome, followed by the proof surface or the reason:
+An approved row keeps its ID and scenario wording. `Test type` keeps `New` or `Regression` alone, because `Outcome` carries the proof that was used. `Observed` says what the agent saw, so a Pass shows its evidence; a row that did not run takes `-`. Pair every screenshot named anywhere in `SCENARIOS_TESTED.md` (failed-row `Evidence`, `Failures and findings`, or any extra requested capture) with the full sanitized tested page URL beside it (scheme, host, and path, redacting sensitive path or query values and stripped of credentials, tokens, or session IDs). Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar. `A person must test` repeats the plan's heading and items. Write `None` under `Failures and findings` when there is neither. Each row takes one outcome, followed by the proof surface or the reason:
 
 - `✅ Pass` - the approved check ran and matched the expected result.
 - `❌ Fail` - it ran and did not match. Give steps, expected, observed and evidence under the table.

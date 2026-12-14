@@ -92,11 +92,15 @@ export function validateMixedPolicyApprovalGuidance(
     issues.push(`missing ${heading} subsection`);
     return issues;
   }
-  const nextSection = markdown.indexOf("\n## ", sectionStart + heading.length);
+  const afterHeading = markdown.slice(sectionStart + heading.length);
+  const nextHeadingMatch = /\n#{1,3} /u.exec(afterHeading);
   const section =
-    nextSection === -1
+    nextHeadingMatch === null
       ? markdown.slice(sectionStart)
-      : markdown.slice(sectionStart, nextSection);
+      : markdown.slice(
+          sectionStart,
+          sectionStart + heading.length + nextHeadingMatch.index,
+        );
 
   if (
     !/Dashboard Sync or toggles[\s\S]*explicit policy consent[\s\S]*replacement consent separately/iu.test(
@@ -152,11 +156,16 @@ export function assertSecretReadPreventionContract(projectRoot: string): void {
     `${denySecretsPath} should preserve historical Bash citations outside the active Prevention steps`,
   );
 
-  // Negative control in memory: restoring the retired Bash smoke fixture must fail with specific diagnostics.
-  const regressed = content.replace(
-    "From the selected project, run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`.",
-    "Inside an agent session, run `bash test/fixtures/hooks-bash/.goat-flow/hooks/deny-dangerous.sh --self-test=smoke`.",
-  );
+  // Negative control in memory: replacing both Node smoke command spans with the retired Bash smoke fixture must fail regardless of surrounding prose.
+  const regressed = content
+    .replace(
+      "`node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke`",
+      "`bash test/fixtures/hooks-bash/.goat-flow/hooks/deny-dangerous.sh --self-test=smoke`",
+    )
+    .replace(
+      "`node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`",
+      "`bash test/fixtures/hooks-bash/.goat-flow/hooks/deny-git-mutations.sh --self-test=smoke`",
+    );
   assert.notEqual(
     regressed,
     content,
@@ -224,6 +233,26 @@ export function assertMixedPolicyApprovalContract(
   assert.ok(
     issues.some((issue) => issue.includes("stale review ID")),
     `Expected missing stale review ID diagnostic, got: ${issues.join("; ")}`,
+  );
+
+  // Sibling subsection control: wording placed under a following ### heading must not satisfy ### Test mixed policy choices.
+  const siblingLeaked = [
+    baseline.slice(0, sectionStart),
+    "### Test mixed policy choices\n\n",
+    "Dashboard Sync or toggles require explicit policy consent and replacement consent separately.\n\n",
+    "Ordinary CLI and direct installation refuse pending review including force.\n\n",
+    "### Sibling mixed-policy note\n\n",
+    "Project upgrade via `goat-flow upgrade` uses one confirmation with explicit yes, plus Cancel and stale review ID controls.\n\n",
+    baseline.slice(boundaryStart),
+  ].join("");
+  const siblingIssues = validateMixedPolicyApprovalGuidance(siblingLeaked);
+  assert.ok(
+    siblingIssues.some((issue) => issue.includes("goat-flow upgrade")),
+    `Expected sibling-heading isolation to miss upgrade guidance, got: ${siblingIssues.join("; ")}`,
+  );
+  assert.ok(
+    siblingIssues.some((issue) => issue.includes("stale review ID")),
+    `Expected sibling-heading isolation to miss Cancel/stale review ID guidance, got: ${siblingIssues.join("; ")}`,
   );
 }
 

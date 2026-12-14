@@ -277,6 +277,16 @@ async function emit(
   await writeGruffEnvelope(envelope, summary);
 }
 
+/** Write one complete envelope to stdout and await its callback before callers finalize claims. */
+function writeStdout(text: string): Promise<void> {
+  return new Promise((resolveWrite, rejectWrite) => {
+    process.stdout.write(text, (error) => {
+      if (error) rejectWrite(error);
+      else resolveWrite();
+    });
+  });
+}
+
 /** Write one managed hook result, retaining finding counts when a large batch needs shorter detail. */
 async function writeGruffEnvelope(
   envelope: object,
@@ -284,7 +294,7 @@ async function writeGruffEnvelope(
 ): Promise<void> {
   const output = JSON.stringify(envelope) + "\n";
   if (Buffer.byteLength(output) <= HOOK_RESULT_ENVELOPE_LIMIT_BYTES) {
-    process.stdout.write(output);
+    await writeStdout(output);
     return;
   }
   // Compact the complete batch before the launcher decodes it. The provider has a separate reply limit.
@@ -293,7 +303,7 @@ async function writeGruffEnvelope(
   )) as {
     compactHookResultEnvelope(result: object): object;
   };
-  process.stdout.write(
+  await writeStdout(
     JSON.stringify(
       runtime.compactHookResultEnvelope({ ...envelope, summary }),
     ) + "\n",
@@ -398,30 +408,24 @@ function prepareReplyFindings(
 }
 
 /**
- * Check the files this install can reach and report any remaining coverage gaps in the same reply.
+ * Build bounded coverage-gap findings from outside-project paths, missing queue records, and expired edits.
  *
- * Each selected path contributes to the coverage contract even when its Git range could not be resolved.
+ * The ordering contract caps outside-project targets at 20 and places missing-queue and expired-queue notices ahead of per-path gaps so at least one queue gap always survives reply truncation.
  *
- * @param selection - Files to count toward coverage, including any whose Git lookup failed.
- * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
- * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
+ * @param unscannedPaths - files outside this install's coverage boundary
+ * @param missedEdits - queued edits whose path scope could not be read
+ * @param expiredEdits - queued edits retired after the 10-minute expiry window
+ * @returns the ordered coverage findings and count of outside-project paths omitted by the 20-item cap
  */
-async function inspectSelectedFiles(
-  root: string,
-  request: EditRequest,
-  selection: PathSelection,
+function buildCoverageFindings(
   unscannedPaths: string[],
   missedEdits: number,
-): Promise<void> {
-  const { paths, namedCount, gitFailures } = selection;
-  const analyzerCapabilities = new Map<string, Capabilities>();
-  const skipped = unscannedPaths.length + missedEdits;
-  let overallResult = skipped
-    ? result(60, "incomplete", "coverage-incomplete")
-    : result(-1, "pass", "completed-clean");
-  let completedFiles = 0;
-  // Only a verified analyzer run can confirm that Gruff is working for this project.
-  let lastVerifiedAnalyzer = "";
+  expiredEdits: number,
+): {
+  coverageFindings: Finding[];
+  omittedCoverage: number;
+  leadingCoverageCount: number;
+} {
   const coverageFindings: Finding[] = unscannedPaths
     .slice(0, 20)
     .map((target) => ({
@@ -430,16 +434,65 @@ async function inspectSelectedFiles(
         "The edited source file is outside the selected project, so Gruff did not analyse it",
       target: target.replaceAll("\\", "/"),
     }));
-  let omitted = unscannedPaths.length - coverageFindings.length;
-  if (missedEdits)
+  const omittedCoverage = unscannedPaths.length - coverageFindings.length;
+  let queueWarnings = 0;
+  if (expiredEdits) {
+    queueWarnings += 1;
+    coverageFindings.unshift({
+      code: "expired-edit-queue",
+      message:
+        "Queued edits expired after 10 minutes before Gruff checked them. Run Gruff directly to cover missed edits.",
+      target: "project",
+    });
+  }
+  if (missedEdits) {
+    queueWarnings += 1;
     coverageFindings.unshift({
       code: "incomplete-edit-queue",
       message:
         "Gruff could not read all edited paths. Run the project checks to cover the missing edits.",
       target: "project",
     });
-  // Keep one coverage warning visible while giving analyzer findings priority over the other missed files.
-  const findings = coverageFindings.slice(0, 1);
+  }
+  return {
+    coverageFindings,
+    omittedCoverage,
+    leadingCoverageCount: Math.max(1, queueWarnings),
+  };
+}
+
+/**
+ * Check the files this install can reach and report any remaining coverage gaps in the same reply.
+ *
+ * Each selected path contributes to the coverage contract even when its Git range could not be resolved.
+ *
+ * @param selection - Files to count toward coverage, including any whose Git lookup failed.
+ * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
+ * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
+ * @param expiredEdits - Queued edits retired after the 10-minute expiry window before Gruff checked them.
+ */
+async function inspectSelectedFiles(
+  root: string,
+  request: EditRequest,
+  selection: PathSelection,
+  unscannedPaths: string[],
+  missedEdits: number,
+  expiredEdits = 0,
+): Promise<void> {
+  const { paths, namedCount, gitFailures } = selection;
+  const analyzerCapabilities = new Map<string, Capabilities>();
+  const skipped = unscannedPaths.length + missedEdits + expiredEdits;
+  let overallResult = skipped
+    ? result(60, "incomplete", "coverage-incomplete")
+    : result(-1, "pass", "completed-clean");
+  let completedFiles = 0;
+  // Only a verified analyzer run can confirm that Gruff is working for this project.
+  let lastVerifiedAnalyzer = "";
+  const { coverageFindings, omittedCoverage, leadingCoverageCount } =
+    buildCoverageFindings(unscannedPaths, missedEdits, expiredEdits);
+  let omitted = omittedCoverage;
+  // Keep both queue-level warnings (missing and expired edits) ahead of analyzer findings so neither is lost to the 20-item cap.
+  const findings = coverageFindings.slice(0, leadingCoverageCount);
   const setupRoots = new Map<Finding, string>();
   // A failed ignore check leaves this file unscanned even when the agent supplied ranges.
   function inspectPath(path: string): FileResult | Promise<FileResult> {
@@ -479,7 +532,7 @@ async function inspectSelectedFiles(
   }
   // Publish a health signal only when this edit verified an analyzer.
   if (lastVerifiedAnalyzer) announceHealth(root, request, lastVerifiedAnalyzer);
-  findings.push(...coverageFindings.slice(1));
+  findings.push(...coverageFindings.slice(leadingCoverageCount));
   prepareReplyFindings(
     root,
     request.session,
@@ -505,6 +558,8 @@ async function inspectSelectedFiles(
 async function evaluate(): Promise<void> {
   let request: EditRequest;
   let missedEdits = 0;
+  let expiredEdits = 0;
+  let completeClaim: (() => void) | undefined;
   try {
     request = parseEditRequest(readFileSync(0));
   } catch {
@@ -537,14 +592,19 @@ async function evaluate(): Promise<void> {
     if (!scanRequest) return emit(result(0, "pass", "completed-clean"));
     request = scanRequest;
     missedEdits = scanRequest.missedEdits;
+    expiredEdits = scanRequest.expiredEdits;
+    completeClaim = scanRequest.completeClaim;
   }
-  return inspectEdit(request, missedEdits);
+  // Keep the active Antigravity claim on disk until emit() finishes so an interruption stays recoverable.
+  await inspectEdit(request, missedEdits, expiredEdits);
+  completeClaim?.();
 }
 
 /** Check the files identified by one tool event or by a batch of queued Antigravity edits. */
 async function inspectEdit(
   request: EditRequest,
   missedEdits: number,
+  expiredEdits = 0,
 ): Promise<void> {
   // An event without a tool name cannot tell Gruff whether the agent made an edit.
   if (!request.tool) {
@@ -556,14 +616,15 @@ async function inspectEdit(
     return;
   }
   const root = entryRoot();
-  // A missing queue entry cannot identify this conversation's files. Do not fall back to all dirty files in the checkout.
-  if (missedEdits && !request.paths.length)
+  // A missing or expired queue entry cannot identify this conversation's files. Do not fall back to all dirty files in the checkout.
+  if ((missedEdits || expiredEdits) && !request.paths.length)
     return inspectSelectedFiles(
       root,
       request,
       { paths: [], failed: false },
       [],
       missedEdits,
+      expiredEdits,
     );
   const selection = selectedPaths(root, request);
   // A failed Git lookup leaves coverage unknown, even if Gruff found no file to scan.
@@ -582,6 +643,7 @@ async function inspectEdit(
     selection,
     unattributedPaths(root, request),
     missedEdits,
+    expiredEdits,
   );
 }
 

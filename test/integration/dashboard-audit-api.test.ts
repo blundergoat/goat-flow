@@ -407,7 +407,8 @@ describe("dashboard /api/audit", () => {
     const hooksPayload = expectRecord(hooksResponse.body, "Hooks response");
 
     assert.equal(dashboardReport.status, "pass");
-    assert.equal(auditCoverage.status, "warning");
+    // All five Claude hooks currently rest on earlier-build captures (neutral), so hookCoverage passes without warnings.
+    assert.equal(auditCoverage.status, "pass");
     assert.deepEqual(auditCoverage.hooks, hooksPayload.hooks);
   });
 
@@ -860,7 +861,9 @@ describe("dashboard guarded hook actions", () => {
 
   const registrationDeps = {
     getBaseUrl: () => baseUrl,
-    dashboardProjectPath: DASHBOARD_PROJECT_PATH,
+    get dashboardProjectPath() {
+      return DASHBOARD_PROJECT_PATH;
+    },
     projectPath: PROJECT_PATH,
     expectRecord,
     fetchJson,

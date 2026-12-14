@@ -758,6 +758,16 @@ withStagedCopy(30, (descriptor) => {
           "aged allocation containing unexpected files must survive cleanup",
         );
         assert.equal(
+          existsSync(join(unexpectedCopy, "blob")),
+          true,
+          "staged blob inside unexpected-content allocation must remain intact",
+        );
+        assert.equal(
+          existsSync(join(unexpectedCopy, "owner.json")),
+          true,
+          "owner marker inside unexpected-content allocation must remain intact",
+        );
+        assert.equal(
           existsSync(corruptOwner),
           true,
           "aged allocation with corrupt owner metadata must survive cleanup",
