@@ -5,18 +5,22 @@
  * A secret must block every replay, and a binary that changes identity must not inherit an earlier release.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   TEST_API_TOKEN,
   TEST_GITHUB_TOKEN,
@@ -94,6 +98,82 @@ function replayRecords(root: string) {
         name.startsWith("post-turn-safety-reentry-v1-"),
       )
     : [];
+}
+
+const GENERATED_RECOVERY_MODULE_URL = pathToFileURL(
+  join(process.cwd(), "workflow/hooks/post-turn/recovery.mjs"),
+).href;
+
+/** Resolve the host-specific private staging root inside an isolated temporary directory. */
+function expectedPrivateStagingRoot(scratchRoot: string): string {
+  const uid = process.getuid?.();
+  const folderName =
+    uid === undefined
+      ? "goat-flow-post-turn-staged-v1"
+      : `goat-flow-post-turn-staged-v1-${String(uid)}`;
+  return join(scratchRoot, folderName);
+}
+
+/**
+ * Age a staged-copy directory and its owner metadata timestamps back by two hours.
+ *
+ * Writes the backdated `owner.json` marker and updates file and directory timestamps on disk.
+ */
+function ageOwnedStagedCopy(copyDir: string, agedTimestamp: Date): void {
+  const ownerPath = join(copyDir, "owner.json");
+  const marker = JSON.parse(readFileSync(ownerPath, "utf8")) as {
+    schema: string;
+    pid: number;
+    createdAt: number;
+    ownerUid: number | null;
+  };
+  marker.createdAt = agedTimestamp.getTime();
+  writeFileSync(ownerPath, `${JSON.stringify(marker)}\n`, { mode: 0o600 });
+  utimesSync(ownerPath, agedTimestamp, agedTimestamp);
+  const blobPath = join(copyDir, "blob");
+  if (existsSync(blobPath)) {
+    utimesSync(blobPath, agedTimestamp, agedTimestamp);
+  }
+  utimesSync(copyDir, agedTimestamp, agedTimestamp);
+}
+
+/**
+ * Create an owned staged-copy control fixture inside the private staging root.
+ *
+ * Creates the control directory, writes `owner.json`, `blob`, and any extra sibling file on disk, and sets their timestamps.
+ */
+function seedOwnedControlCopy(
+  stagingRoot: string,
+  name: string,
+  ownerPid: number,
+  agedTimestamp: Date,
+  extraFileName?: string,
+): string {
+  const copyDir = join(stagingRoot, name);
+  mkdirSync(copyDir, { mode: 0o700 });
+  const ownerPath = join(copyDir, "owner.json");
+  const blobPath = join(copyDir, "blob");
+  const ownerUid = process.getuid?.() ?? null;
+  writeFileSync(
+    ownerPath,
+    `${JSON.stringify({
+      schema: "goat-flow.staged-blob-copy.v1",
+      pid: ownerPid,
+      createdAt: agedTimestamp.getTime(),
+      ownerUid,
+    })}\n`,
+    { mode: 0o600 },
+  );
+  writeFileSync(blobPath, "control staged copy\n", { mode: 0o600 });
+  utimesSync(ownerPath, agedTimestamp, agedTimestamp);
+  utimesSync(blobPath, agedTimestamp, agedTimestamp);
+  if (extraFileName !== undefined) {
+    const extraPath = join(copyDir, extraFileName);
+    writeFileSync(extraPath, "unexpected sibling file\n");
+    utimesSync(extraPath, agedTimestamp, agedTimestamp);
+  }
+  utimesSync(copyDir, agedTimestamp, agedTimestamp);
+  return copyDir;
 }
 
 describe("binary coverage gaps cannot release secrets", () => {
@@ -528,24 +608,293 @@ describe("large binary gaps are scanned, not stuck", () => {
     });
   });
 
+  // Spawns a killed child and writes disposable temp controls; invariant: Stop must never delete unrelated, legacy, live, or unexpected folders and always reclaims only proven aged abandoned copies while scanning staged bytes.
   it("removes staged copies left behind by a killed earlier Stop", () => {
     withTempRepo((root) => {
       const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-sweep-"));
       try {
-        // An earlier hook was killed mid-scan (for example by a provider timeout), so its private copy stayed in the temp folder.
-        const stale = join(scratch, "goat-flow-staged-blob-stale");
-        mkdirSync(stale);
-        writeFileSync(join(stale, "blob"), "stale staged copy\n");
+        const environment = { TMPDIR: scratch, TMP: scratch, TEMP: scratch };
         const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000);
-        utimesSync(stale, twoHoursAgo, twoHoursAgo);
+
+        // Allocate a real staged copy via the generated runtime and kill the child mid-scan.
+        const killedChild = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import { writeSync } from "node:fs";
+import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
+withStagedCopy(30, (descriptor) => {
+  writeSync(descriptor, "abandoned staged blob\\n");
+  process.kill(process.pid, "SIGKILL");
+  return true;
+});`,
+          ],
+          { env: { ...process.env, ...environment }, encoding: "utf8" },
+        );
+        if (process.platform === "win32") {
+          assert.notEqual(killedChild.status, 0, killedChild.stderr);
+        } else {
+          assert.equal(killedChild.signal, "SIGKILL", killedChild.stderr);
+        }
+
+        const stagingRoot = expectedPrivateStagingRoot(scratch);
+        assert.equal(
+          existsSync(stagingRoot),
+          true,
+          "killed scan must leave the dedicated private staging root",
+        );
+        const createdCopies = readdirSync(stagingRoot);
+        assert.equal(createdCopies.length, 1);
+        const abandonedName = createdCopies[0] as string;
+        assert.match(abandonedName, /^copy-/u);
+        const abandonedCopy = join(stagingRoot, abandonedName);
+        const abandonedOwner = join(abandonedCopy, "owner.json");
+        const abandonedBlob = join(abandonedCopy, "blob");
+        assert.deepEqual(readdirSync(abandonedCopy).sort(), [
+          "blob",
+          "owner.json",
+        ]);
+        if (process.platform !== "win32") {
+          assert.equal(statSync(stagingRoot).mode & 0o777, 0o700);
+          assert.equal(statSync(abandonedCopy).mode & 0o777, 0o700);
+          assert.equal(statSync(abandonedOwner).mode & 0o777, 0o600);
+          assert.equal(statSync(abandonedBlob).mode & 0o777, 0o600);
+        }
+        const deadPid = (
+          JSON.parse(readFileSync(abandonedOwner, "utf8")) as { pid: number }
+        ).pid;
+
+        // Negative controls: unrelated temp dir, legacy folder, live owner, unexpected extra file, and corrupt marker.
+        const unrelated = join(scratch, "goat-flow-staged-blob-unrelated");
+        const unrelatedFile = join(unrelated, "user-notes.txt");
+        mkdirSync(unrelated);
+        writeFileSync(unrelatedFile, "unrelated tool data\n");
+        utimesSync(unrelated, twoHoursAgo, twoHoursAgo);
+
+        const legacyStale = join(scratch, "goat-flow-staged-blob-stale");
+        mkdirSync(legacyStale);
+        writeFileSync(join(legacyStale, "blob"), "legacy staged copy\n");
+        utimesSync(legacyStale, twoHoursAgo, twoHoursAgo);
+
+        const liveCopy = seedOwnedControlCopy(
+          stagingRoot,
+          "copy-live-owner",
+          process.pid,
+          twoHoursAgo,
+        );
+        const unexpectedCopy = seedOwnedControlCopy(
+          stagingRoot,
+          "copy-unexpected-extra",
+          deadPid,
+          twoHoursAgo,
+          "extra.txt",
+        );
+        const corruptCopy = join(stagingRoot, "copy-corrupt-marker");
+        mkdirSync(corruptCopy, { mode: 0o700 });
+        const corruptOwner = join(corruptCopy, "owner.json");
+        writeFileSync(corruptOwner, "{not valid json\n", { mode: 0o600 });
+        utimesSync(corruptOwner, twoHoursAgo, twoHoursAgo);
+        utimesSync(corruptCopy, twoHoursAgo, twoHoursAgo);
+
+        // Non-positive createdAt must be rejected as an invalid marker and preserved.
+        const zeroCreatedCopy = join(stagingRoot, "copy-zero-created-at");
+        mkdirSync(zeroCreatedCopy, { mode: 0o700 });
+        const zeroCreatedOwner = join(zeroCreatedCopy, "owner.json");
+        writeFileSync(
+          zeroCreatedOwner,
+          `${JSON.stringify({
+            schema: "goat-flow.staged-blob-copy.v1",
+            pid: deadPid,
+            createdAt: 0,
+            ownerUid: process.getuid?.() ?? null,
+          })}\n`,
+          { mode: 0o600 },
+        );
+        utimesSync(zeroCreatedOwner, twoHoursAgo, twoHoursAgo);
+        utimesSync(zeroCreatedCopy, twoHoursAgo, twoHoursAgo);
+
+        // Before aging, the dead-PID allocation is still young and must stay untouched.
         writeFile(root, "scene.glb", BINARY_GLB_HEADER);
         runGit(root, ["add", "scene.glb"]);
-        const environment = { TMPDIR: scratch, TMP: scratch, TEMP: scratch };
         assert.equal(runStop(root, false, environment).status, 2);
-        assert.equal(existsSync(stale), false);
+        assert.equal(
+          existsSync(abandonedCopy),
+          true,
+          "young abandoned copy must stay until stale age elapses",
+        );
+
+        // Once aged past the stale limit, a real Stop reclaims only the proven abandoned copy while scanning staged content.
+        ageOwnedStagedCopy(abandonedCopy, twoHoursAgo);
+        writeFile(root, "staged-secret.bin", `API_KEY=${TEST_API_TOKEN}\0\n`);
+        runGit(root, ["add", "staged-secret.bin"]);
+        const secretStop = runStop(root, false, environment);
+        assert.equal(secretStop.status, 2, secretStop.stderr);
+        assert.match(String(secretStop.stderr), /blocked API token/u);
+        assert.equal(
+          existsSync(abandonedCopy),
+          false,
+          "aged abandoned owned copy must be reclaimed",
+        );
+        assert.equal(
+          existsSync(unrelated),
+          true,
+          "unrelated directory must survive staged-copy cleanup",
+        );
+        assert.equal(existsSync(unrelatedFile), true);
+        assert.equal(
+          existsSync(legacyStale),
+          true,
+          "legacy unowned folder must survive staged-copy cleanup",
+        );
+        assert.equal(
+          existsSync(liveCopy),
+          true,
+          "aged allocation owned by a live process must survive cleanup",
+        );
+        assert.equal(
+          existsSync(join(unexpectedCopy, "extra.txt")),
+          true,
+          "aged allocation containing unexpected files must survive cleanup",
+        );
+        assert.equal(
+          existsSync(corruptOwner),
+          true,
+          "aged allocation with corrupt owner metadata must survive cleanup",
+        );
+        assert.equal(
+          existsSync(zeroCreatedOwner),
+          true,
+          "aged allocation with non-positive createdAt must survive cleanup",
+        );
+        assert.deepEqual(
+          readdirSync(stagingRoot).sort(),
+          [
+            "copy-corrupt-marker",
+            "copy-live-owner",
+            "copy-unexpected-extra",
+            "copy-zero-created-at",
+          ],
+          "completed Stop must remove its own staged copy immediately",
+        );
+
+        // Replacing the staged binary with clean bytes still cleans up immediately and releases on replay.
+        writeFile(root, "staged-secret.bin", BINARY_GLB_HEADER);
+        runGit(root, ["add", "staged-secret.bin"]);
+        const cleanFirst = runStop(root, false, environment);
+        assert.equal(cleanFirst.status, 2, cleanFirst.stderr);
+        assert.doesNotMatch(String(cleanFirst.stderr), /blocked API token/u);
+        assert.equal(runStop(root, true, environment).status, 0);
+        assert.deepEqual(readdirSync(stagingRoot).sort(), [
+          "copy-corrupt-marker",
+          "copy-live-owner",
+          "copy-unexpected-extra",
+          "copy-zero-created-at",
+        ]);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
     });
+  });
+
+  // Spawns a child process in a disposable temp directory to verify withStagedCopy descriptor closing and non-recursive cleanup failures without mutating parent env vars.
+  it("closes descriptors on failed scans and keeps scan outcome when cleanup fails", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-lifecycle-"));
+    try {
+      const environment = { TMPDIR: scratch, TMP: scratch, TEMP: scratch };
+      const stagingRoot = expectedPrivateStagingRoot(scratch);
+      const child = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import assert from "node:assert/strict";
+import { closeSync, existsSync, readdirSync, writeFileSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
+
+const stagingRoot = ${JSON.stringify(stagingRoot)};
+
+// Failed scan: descriptor is closed and own allocation is removed before the error propagates.
+let failedDescriptor = -1;
+assert.throws(
+  () =>
+    withStagedCopy(30, (descriptor) => {
+      failedDescriptor = descriptor;
+      writeSync(descriptor, "failed staged scan\\n");
+      throw new Error("simulated staged scan failure");
+    }),
+  /simulated staged scan failure/u,
+);
+assert.throws(() => closeSync(failedDescriptor), { code: "EBADF" });
+assert.deepEqual(readdirSync(stagingRoot), []);
+
+// Cleanup failure: unexpected sibling blocks rmdirSync, yet the scan outcome stays true and extra.txt survives.
+let blockedCopyDir = "";
+const outcome = withStagedCopy(30, (descriptor) => {
+  writeSync(descriptor, "retained scan outcome\\n");
+  const entries = readdirSync(stagingRoot);
+  assert.equal(entries.length, 1);
+  blockedCopyDir = join(stagingRoot, entries[0]);
+  writeFileSync(join(blockedCopyDir, "extra.txt"), "keep me\\n");
+  return true;
+});
+assert.equal(outcome, true);
+assert.equal(existsSync(join(blockedCopyDir, "blob")), false);
+assert.equal(existsSync(join(blockedCopyDir, "owner.json")), false);
+assert.equal(existsSync(join(blockedCopyDir, "extra.txt")), true);`,
+        ],
+        { env: { ...process.env, ...environment }, encoding: "utf8" },
+      );
+      assert.equal(child.status, 0, child.stderr);
+      assert.match(
+        String(child.stderr),
+        /inspect it and remove only staged-copy files \(blob, owner\.json\) while preserving any unrelated files/u,
+      );
+      assert.doesNotMatch(String(child.stderr), /delete it manually/u);
+
+      // Blocked primary staging root falls back to an isolated temporary directory, skips sweep, and cleans up.
+      const blockedScratch = mkdtempSync(
+        join(tmpdir(), "goat-flow-staged-fallback-"),
+      );
+      try {
+        const blockedRoot = expectedPrivateStagingRoot(blockedScratch);
+        writeFileSync(blockedRoot, "pre-existing blocker file\n");
+        const fallbackEnv = {
+          TMPDIR: blockedScratch,
+          TMP: blockedScratch,
+          TEMP: blockedScratch,
+        };
+        const fallbackChild = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import assert from "node:assert/strict";
+import { writeSync } from "node:fs";
+import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
+const ok = withStagedCopy(30, (descriptor) => {
+  writeSync(descriptor, "fallback staged blob\\n");
+  return true;
+});
+assert.equal(ok, true);`,
+          ],
+          { env: { ...process.env, ...fallbackEnv }, encoding: "utf8" },
+        );
+        assert.equal(fallbackChild.status, 0, fallbackChild.stderr);
+        assert.match(
+          String(fallbackChild.stderr),
+          /falling back to an isolated temporary directory and skipping stale-copy sweep/u,
+        );
+        assert.equal(existsSync(blockedRoot), true);
+        assert.deepEqual(readdirSync(blockedScratch), [
+          blockedRoot.slice(blockedScratch.length + 1),
+        ]);
+      } finally {
+        rmSync(blockedScratch, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });

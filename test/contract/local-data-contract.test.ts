@@ -39,6 +39,7 @@ const DOCUMENTED_EVENT_KINDS = {
   "project.remove": "project.remove",
   "project.switch": "project.switch",
   "hook.verify": "hook.verify",
+  "hook.registration": "hook.registration",
   "plan.time": "plan.time",
 } satisfies Record<EvidenceEventKind, EvidenceEventKind>;
 

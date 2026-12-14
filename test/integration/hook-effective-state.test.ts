@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it, type TestContext } from "node:test";
+import { after, describe, it } from "node:test";
 
 import { runAudit } from "../../src/cli/audit/audit.js";
 import {
@@ -52,40 +52,14 @@ import {
 import { verifyManagedDenyHook } from "../../src/cli/hooks-runtime-evidence.js";
 import { verifyManagedConfiguredHook } from "../../src/cli/hooks-configured-runtime-evidence.js";
 import { countOwnedCommandRows } from "../unit/hook-registrar.helpers.js";
+import {
+  assumeReviewedClaudeHooks,
+  verifyAbsentVsModifiedCodexRows,
+  verifyCodexMismatchAcrossRenderers,
+  type ClaudeHookSettingsFixture,
+} from "./hook-effective-state.helpers.js";
 
 const disposableProjects: string[] = [];
-
-/**
- * Assume current Claude delivery while testing what the Hooks page shows for a local install.
- *
- * @param hookIds - Hooks to mark as reviewed. Omit for both policy hooks, or pass an empty list to leave evidence untouched.
- */
-function assumeReviewedClaudeHooks(
-  testContext: TestContext,
-  hookIds = ["deny-dangerous", "deny-git-mutations"],
-): void {
-  // Give only the selected rows a reviewed delivery gate, then restore them so other tests still see release evidence.
-  for (const hookId of hookIds) {
-    const evidence = getHookSpec(hookId)?.providerEvidence.claude;
-    assert.ok(evidence);
-    const previous = evidence.effectiveSupportGate;
-    evidence.effectiveSupportGate = "scenario-unverified";
-    testContext.after(() => {
-      evidence.effectiveSupportGate = previous;
-    });
-  }
-}
-
-/** Minimal Claude settings shape used only to move or alter managed fixture entries. */
-interface ClaudeHookSettingsFixture {
-  hooks: Record<
-    string,
-    Array<{
-      matcher?: string;
-      hooks?: Array<{ command?: string; args?: string[]; timeout?: number }>;
-    }>
-  >;
-}
 
 /**
  * Find the managed deny-dangerous row; the Git policy shares its Bash matcher, so position cannot identify it.
@@ -1180,4 +1154,20 @@ it("does not present malformed policy config as a trusted disabled state", () =>
     () => readAllHookStates(root),
     /configuration is invalid or unavailable/,
   );
+});
+
+describe("Codex launcher mismatch diagnostics across audit renderers", () => {
+  const codexDriftDeps = {
+    createCodexProject,
+    initializeDisposableGitProject,
+    requiredHook,
+  };
+
+  it("distinguishes existing mismatched rows from missing registrations without leaking raw commands", () => {
+    verifyCodexMismatchAcrossRenderers(codexDriftDeps);
+  });
+
+  it("separates absent Codex rows from changed commandWindows overrides and changed operands", () => {
+    verifyAbsentVsModifiedCodexRows(codexDriftDeps);
+  });
 });

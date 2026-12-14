@@ -303,7 +303,7 @@ describe("host-specific hook provider captures", () => {
       ["claude", "milestone-timing", "C27", CURRENT],
       ["claude", "milestone-timing", "C28", CURRENT],
       ["claude", "gruff-code-quality", "C2", CURRENT],
-      ["claude", "post-turn-safety", "C3", CURRENT],
+      ["claude", "post-turn-safety", "C3", EARLIER_BUILD],
       ["codex", "deny-dangerous", "C4", EARLIER_BUILD],
       ["codex", "deny-git-mutations", "C4", EARLIER_BUILD],
       ["codex", "milestone-timing", "C25", EARLIER_BUILD],
@@ -313,7 +313,7 @@ describe("host-specific hook provider captures", () => {
       ["claude", "deny-dangerous", "C10", CURRENT],
       ["claude", "deny-git-mutations", "C10", CURRENT],
       ["claude", "gruff-code-quality", "C11", CURRENT],
-      ["claude", "post-turn-safety", "C12", CURRENT],
+      ["claude", "post-turn-safety", "C12", EARLIER_BUILD],
       ["codex", "deny-dangerous", "C13", EARLIER_BUILD],
       ["codex", "deny-git-mutations", "C13", EARLIER_BUILD],
       ["codex", "gruff-code-quality", "C14", EARLIER_BUILD],
@@ -423,8 +423,8 @@ describe("host-specific hook provider captures", () => {
   it("keeps renewed Stop versions separate from earlier event captures", () => {
     // A Stop result must stay tied to its own event, even when the same agent also ran a policy hook.
     for (const [caseId, provider, host, version, verification] of [
-      ["C3", "claude", "windows", "2.1.346", "verified"],
-      ["C12", "claude", "wsl", "2.1.346", "verified"],
+      ["C3", "claude", "windows", "2.1.346", "incomplete"],
+      ["C12", "claude", "wsl", "2.1.346", "incomplete"],
       ["C15", "codex", "wsl", "0.177.1", "incomplete"],
     ] as const) {
       const stop = getHookSpec("post-turn-safety")?.providerEvidence?.[
@@ -535,8 +535,8 @@ describe("host-specific hook provider captures", () => {
   });
 
   it("attests current Claude delivery on both hosts and keeps each November receipt", () => {
-    // The December sessions ran the current runtime; the November sessions stay as the earlier delivery for the same event.
-    for (const caseId of ["C1", "C2", "C3", "C10", "C11", "C12"]) {
+    // Policy and Gruff December sessions still match the current runtime; November sessions stay as earlier deliveries.
+    for (const caseId of ["C1", "C2", "C10", "C11"]) {
       const row = HOOK_PROVIDER_HOST_EVIDENCE.find(
         (capture) => capture.caseId === caseId,
       );
@@ -559,6 +559,37 @@ describe("host-specific hook provider captures", () => {
         ),
         [],
         caseId,
+      );
+    }
+  });
+
+  it("reports the December Claude Stop deliveries as earlier builds and keeps November receipts", () => {
+    const hook = getHookSpec("post-turn-safety");
+    const evidence = hook?.providerEvidence?.claude;
+    assert.ok(hook && evidence);
+    assert.deepEqual(earlierBuildDelivery(evidence), [
+      {
+        host: "windows",
+        providerVersion: "2.1.346",
+        capturedAt: "2026-12-13T07:01:59.695Z",
+      },
+      {
+        host: "wsl",
+        providerVersion: "2.1.346",
+        capturedAt: "2026-12-13T06:57:35.256Z",
+      },
+    ]);
+    for (const row of evidence.hostCaptures ?? []) {
+      assert.equal(row.verification, "incomplete", row.caseId);
+      assert.equal(row.capture, undefined, row.caseId);
+      const { historicalCapture, originalCapture } = row;
+      assert.ok(historicalCapture && originalCapture, row.caseId);
+      assert.equal(historicalCapture.providerVersion, "2.1.346", row.caseId);
+      assert.equal(originalCapture.providerVersion, "2.1.330", row.caseId);
+      assert.deepEqual(
+        filesChangedSinceCapture(historicalCapture, hook.scriptFiles),
+        ["post-turn/recovery.mjs"],
+        row.caseId,
       );
     }
   });
@@ -652,6 +683,7 @@ describe("host-specific hook provider captures", () => {
       "antigravity/gruff-code-quality: windows+wsl",
       "antigravity/milestone-timing: windows+wsl",
       "antigravity/post-turn-safety: windows+wsl",
+      "claude/post-turn-safety: windows+wsl",
       "codex/deny-dangerous: windows+wsl",
       "codex/deny-git-mutations: windows+wsl",
       "codex/gruff-code-quality: windows+wsl",

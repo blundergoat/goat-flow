@@ -26,6 +26,13 @@ import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { AGENT_CHECKS } from "../../src/cli/audit/check-agent-setup.js";
 import { HARNESS_CHECKS } from "../../src/cli/audit/harness/index.js";
 import type { AuditReport } from "../../src/cli/audit/types.js";
+import {
+  assertBrowserPlaybookRouting,
+  assertIndexFirstRetrievalTemplate,
+  assertMixedPolicyApprovalContract,
+  assertProviderNeutralIgnoredSearch,
+  assertSecretReadPreventionContract,
+} from "./command-phrases.helpers.js";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 
@@ -355,6 +362,14 @@ describe("bounded hook verification guidance", () => {
       readFileSync(resolve(PROJECT_ROOT, hookPolicyPlaybookPaths[1]), "utf-8"),
       "hook-policy playbooks must remain byte-identical",
     );
+  });
+
+  it("requires installed Node smoke commands in deny-secrets Prevention, rejects retired Bash fixtures in memory, and preserves historical citations", () => {
+    assertSecretReadPreventionContract(PROJECT_ROOT);
+  });
+
+  it("checks mixed-policy approval paths in both hook-policy playbooks and rejects former dashboard-only advice in memory", () => {
+    assertMixedPolicyApprovalContract(PROJECT_ROOT, hookPolicyPlaybookPaths);
   });
 });
 
@@ -1007,75 +1022,18 @@ describe("setup-facing learning-loop retrieval", () => {
   for (const relativePath of agentTemplatePaths) {
     // Covers retrieval order: every agent must be told to read the INDEX before grepping buckets.
     it(`uses the canonical INDEX-first sequence in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
-      assert.match(content, /Use INDEX-first retrieval/u, relativePath);
-      assert.match(
-        content,
-        /learning-loop\/\{footguns,lessons,patterns\}\/INDEX\.md/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /Open source entries only on candidate hits/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /grep bucket files only after the INDEX pass or on a known retrieval miss/u,
-        relativePath,
-      );
-      assert.doesNotMatch(content, /Use grep-first retrieval/u, relativePath);
+      assertIndexFirstRetrievalTemplate(PROJECT_ROOT, relativePath);
     });
   }
 
   // Check browser discovery and ignored-state retrieval in each agent’s instructions so these rules do not depend on the provider.
   for (const relativePath of allInstructionPaths) {
     it(`routes browser syntax through the detected playbook branch in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
-      assert.match(
-        content,
-        /command -v browser-use \|\| command -v browser-use-python/u,
-        relativePath,
-      );
-      assert.match(content, /browser-use --help/u, relativePath);
-      assert.match(
-        content,
-        /\.goat-flow\/skill-docs\/playbooks\/browser-use\.md/u,
-        relativePath,
-      );
-      assert.doesNotMatch(
-        content,
-        /browser-use open\/state\/screenshot/u,
-        relativePath,
-      );
+      assertBrowserPlaybookRouting(PROJECT_ROOT, relativePath);
     });
 
     it(`keeps ignored-state search semantics provider-neutral in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
-      assert.match(
-        content,
-        /\.goat-flow\/learning-loop\/decisions\/INDEX\.md/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /gitignore-aware search tools \(including ripgrep defaults, `git grep`, and harness search shims\) omit ignored local state/u,
-        relativePath,
-      );
-      assert.doesNotMatch(
-        content,
-        /Claude Code's session grep shim/u,
-        relativePath,
-      );
+      assertProviderNeutralIgnoredSearch(PROJECT_ROOT, relativePath);
     });
   }
 

@@ -90,6 +90,8 @@ const CURRENT_EVENT_KINDS = {
   "project.remove": "project.remove",
   "project.switch": "project.switch",
   "hook.verify": "hook.verify",
+  "hook.registration": "hook.registration",
+  "plan.time": "plan.time",
 } satisfies Record<EvidenceEventKind, EvidenceEventKind>;
 
 const FORBIDDEN_RAW_PAYLOAD_KEYS = [
@@ -475,6 +477,261 @@ describe("EvidenceEnvelope", () => {
 
       assert.equal(result.ok, false);
       assert.equal(readFileSync(victimPath, "utf-8"), "keep\n");
+    });
+  });
+
+  describe("hook.registration schema validation", () => {
+    const validFile = {
+      path: ".codex/hooks.json",
+      agent: "codex",
+      write_status: "written",
+      before_state: "present",
+      after_state: "present",
+      before_sha256: "a".repeat(64),
+      after_sha256: "b".repeat(64),
+      changes: [
+        {
+          hook_id: "deny-dangerous",
+          change: "updated",
+          fields: ["command"],
+          moved: true,
+        },
+      ],
+    };
+
+    /**
+     * Build a baseline valid `hook.registration` envelope with optional top-level or payload overrides.
+     *
+     * @param overrides - optional envelope fields overriding producer, actor, or project_path
+     * @param payloadOverrides - optional payload fields overriding action, outcome, files, or extra keys
+     * @returns candidate `EvidenceEnvelope` for schema validation tests
+     */
+    const validEnvelope = (
+      overrides: Partial<EvidenceEnvelope> = {},
+      payloadOverrides: Record<string, unknown> = {},
+    ): EvidenceEnvelope =>
+      createEvidenceEnvelope({
+        producer: "hook-registration",
+        eventType: "hook.registration",
+        actor: "cli",
+        projectRoot: PROJECT_ROOT,
+        timestamp: "2026-12-14T02:45:00.000Z",
+        payload: {
+          operation_id: "op-12345678",
+          entry_point: "hooks-cli",
+          action: "sync",
+          outcome: "changed",
+          review_digest: "c".repeat(64),
+          files: [validFile],
+          ...payloadOverrides,
+        } as EvidenceEnvelope["payload"],
+        ...overrides,
+      });
+
+    it("accepts bounded hook.registration envelopes and preserves historical hook.verify and plan.time records", () => {
+      assert.deepEqual(
+        validateEvidenceEnvelope(validEnvelope(), frameworkPathExists),
+        [],
+      );
+      withTempProject((root) => {
+        const verify = createEvidenceEnvelope({
+          producer: "hooks-runtime-evidence",
+          eventType: "hook.verify",
+          actor: "cli",
+          projectRoot: root,
+          timestamp: "2026-12-14T02:40:00.000Z",
+          payload: { hook_id: "deny-dangerous", verdict: "pass" },
+        });
+        const timing = createEvidenceEnvelope({
+          producer: "plans-time",
+          eventType: "plan.time",
+          actor: "cli",
+          projectRoot: root,
+          timestamp: "2026-12-14T02:41:00.000Z",
+          payload: { action: "start", category: "product" },
+        });
+        const reg = validEnvelope({ project_path: root });
+        assert.equal(appendEvidenceEnvelope(root, verify).ok, true);
+        assert.equal(appendEvidenceEnvelope(root, timing).ok, true);
+        assert.equal(appendEvidenceEnvelope(root, reg).ok, true);
+
+        const tailed = tailEvidenceEvents(root, 10);
+        assert.deepEqual(
+          tailed.map((entry) => entry.event_kind),
+          ["hook.verify", "plan.time", "hook.registration"],
+        );
+      });
+    });
+
+    // Fixture purpose: exercise every rejected hook.registration mutation (bad producer, actor, keys, paths,
+    // digests, outcome mismatches, and oversized arrays) through validation, append, and JSONL tailing.
+    // Side effects: writes temporary daily JSONL files inside a disposable temp directory removed by cleanup.
+    it("rejects unsafe keys, invalid actors, raw commands, bad outcomes, and oversized payloads on both append and read", () => {
+      const invalidCases: Array<[string, EvidenceEnvelope]> = [
+        ["wrong producer", validEnvelope({ producer: "other-producer" })],
+        ["dashboard actor disallowed", validEnvelope({ actor: "dashboard" })],
+        [
+          "unexpected raw command key",
+          validEnvelope({}, { raw_command: "node -e ..." }),
+        ],
+        [
+          "arbitrary host path",
+          validEnvelope({}, { files: [{ ...validFile, path: "/etc/passwd" }] }),
+        ],
+        [
+          "mismatched agent for path",
+          validEnvelope({}, { files: [{ ...validFile, agent: "claude" }] }),
+        ],
+        [
+          "missing digest when present",
+          validEnvelope({}, { files: [{ ...validFile, after_sha256: null }] }),
+        ],
+        [
+          "unchanged outcome with written file",
+          validEnvelope({}, { outcome: "unchanged" }),
+        ],
+        [
+          "changed outcome with unknown write",
+          validEnvelope(
+            {},
+            {
+              outcome: "changed",
+              files: [{ ...validFile, write_status: "unknown", changes: [] }],
+            },
+          ),
+        ],
+        [
+          "same-byte-rewrite with different digests",
+          validEnvelope(
+            {},
+            {
+              files: [
+                {
+                  ...validFile,
+                  write_status: "same-byte-rewrite",
+                  changes: [],
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "written with identical present digests",
+          validEnvelope(
+            {},
+            {
+              files: [
+                {
+                  ...validFile,
+                  write_status: "written",
+                  after_sha256: validFile.before_sha256,
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "written with missing after_state",
+          validEnvelope(
+            {},
+            {
+              files: [
+                {
+                  ...validFile,
+                  write_status: "written",
+                  after_state: "missing",
+                  after_sha256: null,
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "failed unknown write with attributed changes",
+          validEnvelope(
+            {},
+            {
+              outcome: "failed",
+              files: [
+                {
+                  ...validFile,
+                  write_status: "unknown",
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "unknown before_state with attributed changes",
+          validEnvelope(
+            {},
+            {
+              outcome: "failed",
+              files: [
+                {
+                  ...validFile,
+                  before_state: "unknown",
+                  before_sha256: null,
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "too many files (>16)",
+          validEnvelope(
+            {},
+            {
+              files: Array.from({ length: 17 }, () => validFile),
+            },
+          ),
+        ],
+        [
+          "oversized payload (>16 KiB byte budget)",
+          validEnvelope(
+            {},
+            {
+              files: Array.from({ length: 16 }, () => ({
+                ...validFile,
+                changes: Array.from({ length: 32 }, (_, index) => ({
+                  hook_id: `hook-entry-${String(index).padStart(2, "0")}`,
+                  change: "updated",
+                  fields: ["command", "commandWindows", "timeout"],
+                  moved: false,
+                })),
+              })),
+            },
+          ),
+        ],
+      ];
+
+      withTempProject((root) => {
+        const eventsDir = join(root, ".goat-flow", "logs", "events");
+        mkdirSync(eventsDir, { recursive: true });
+        const logPath = join(eventsDir, "2026-12-14.jsonl");
+        for (const [label, candidate] of invalidCases) {
+          const errors = validateEvidenceEnvelope(candidate);
+          assert.ok(errors.length > 0, `expected error for ${label}`);
+          const append = appendEvidenceEnvelope(root, candidate, {
+            onWarning: () => undefined,
+          });
+          assert.equal(append.ok, false, `append must refuse ${label}`);
+          writeFileSync(logPath, `${JSON.stringify(candidate)}\n`, "utf-8");
+          assert.deepEqual(
+            tailEvidenceEvents(root, 10, "hook.registration"),
+            [],
+            `tail must ignore invalid ${label}`,
+          );
+        }
+        const oversizedCase = invalidCases.at(-1)?.[1];
+        assert.ok(oversizedCase);
+        assert.ok(
+          validateEvidenceEnvelope(oversizedCase).some((message) =>
+            message.includes("exceeds 16384 byte budget"),
+          ),
+          "oversized payload fixture must trip the 16 KiB byte budget directly",
+        );
+      });
     });
   });
 });

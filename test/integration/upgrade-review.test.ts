@@ -1,5 +1,6 @@
 /** Exercise project upgrade decisions that depend on local records, registered hooks and the files present in a checkout. */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -12,6 +13,7 @@ import {
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
+import { tailEvidenceEvents } from "../../src/cli/evidence/envelope.js";
 import { reviewedHookConfig } from "../../src/cli/installer/config.js";
 import { managedPolicyRuntimeIdentity } from "../../src/cli/server/hook-runtime-proof.js";
 import {
@@ -28,6 +30,12 @@ import {
   runUpgrade,
   upgradeJson,
 } from "./setup-install.helpers.js";
+import {
+  assertNoEventLogGrowth,
+  readEventLogOffsets,
+  readRawEventLines,
+  sha256File,
+} from "./hook-registration-history.helpers.js";
 
 const STATE_DIRECTORY = ".goat-flow/state/install";
 const LEGACY_STATE_DIRECTORY = ".goat-flow/install-state";
@@ -75,7 +83,9 @@ describe("project upgrade review", () => {
       managedPolicyRuntimeIdentity(project, "claude", "deny-dangerous");
     const before = policyIdentity();
     assert.ok(before);
+    const offsetsBefore = readEventLogOffsets(project);
     applyUpgrade(options, preview.reviewId);
+    assertNoEventLogGrowth(project, offsetsBefore, "receipt-only upgrade");
     assert.equal(policyIdentity(), before);
     assert.ok(
       readManagedInstallStateFacade(project).state?.receipts[0].files.some(
@@ -258,7 +268,9 @@ describe("project upgrade review", () => {
       `${LEGACY_STATE_DIRECTORY}/ moves to ${STATE_DIRECTORY}/`,
     ]);
     assert.match(preview.confirmationQuestion ?? "", /^Move only/u);
+    const offsetsBefore = readEventLogOffsets(project);
     const applied = applyUpgrade(options, preview.reviewId);
+    assertNoEventLogGrowth(project, offsetsBefore, "move-only upgrade");
     assert.deepEqual(applied.completed, []);
     assert.equal(existsSync(join(project, LEGACY_STATE_DIRECTORY)), false);
     assert.equal(reviewUpgrade(options).preview.verdict, "current");
@@ -413,6 +425,97 @@ describe("project upgrade review", () => {
         "deny-dangerous"
       ],
       true,
+    );
+  });
+
+  /**
+   * Fixture purpose: verify multi-agent reviewed upgrade emits one parent `hook.registration`
+   * event covering all enrolled providers with hashed `review_digest`, while preview emits zero.
+   *
+   * Side effects: creates a temporary project, writes edited `.codex/hooks.json`, installs Claude and Codex, and runs upgrade.
+   */
+  it("records one parent hook.registration event across agents with hashed review_digest and zero on preview", () => {
+    const project = makeTempProject();
+    const claudeInstall = runCliInstaller(project, "--agent", "claude");
+    assert.equal(
+      claudeInstall.status,
+      0,
+      claudeInstall.stderr || claudeInstall.stdout,
+    );
+    const codexInstall = runCliInstaller(project, "--agent", "codex");
+    assert.equal(
+      codexInstall.status,
+      0,
+      codexInstall.stderr || codexInstall.stdout,
+    );
+
+    const claudePath = join(project, ".claude/settings.json");
+    const codexPath = join(project, ".codex/hooks.json");
+    const codexDoc = JSON.parse(readFileSync(codexPath, "utf8")) as {
+      hooks: { PreToolUse: Array<{ hooks?: Array<{ command?: string }> }> };
+    };
+    // Remove deny-git-mutations from Codex so upgrade repairs Codex registrations while keeping Claude tracked.
+    codexDoc.hooks.PreToolUse = codexDoc.hooks.PreToolUse.filter(
+      (group) =>
+        !(group.hooks ?? []).some((row) =>
+          (row.command ?? "").includes("deny-git-mutations"),
+        ),
+    );
+    writeFileSync(codexPath, `${JSON.stringify(codexDoc, null, 2)}\n`);
+    const codexBeforeSha = sha256File(codexPath);
+    const claudeBeforeSha = sha256File(claudePath);
+    const offsetsBeforePreview = readEventLogOffsets(project);
+    const regBefore = tailEvidenceEvents(
+      project,
+      20,
+      "hook.registration",
+    ).length;
+
+    const options = parseCLIArgs(["upgrade", project]);
+    const { preview } = reviewUpgrade(options);
+    assert.equal(preview.verdict, "approval-needed");
+    assert.ok(preview.reviewId);
+    assertNoEventLogGrowth(project, offsetsBeforePreview, "upgrade preview");
+
+    applyUpgrade(options, preview.reviewId, {
+      actor: "server",
+      entryPoint: "dashboard-upgrade",
+    });
+    const after = tailEvidenceEvents(project, 20, "hook.registration");
+    assert.equal(after.length, regBefore + 1);
+    const parent = after.at(-1);
+    assert.equal(parent?.actor, "server");
+    assert.equal(parent?.producer, "hook-registration");
+    assert.equal(parent?.payload?.entry_point, "dashboard-upgrade");
+    assert.equal(parent?.payload?.action, "upgrade");
+    assert.equal(parent?.payload?.outcome, "changed");
+    assert.equal(
+      parent?.payload?.review_digest,
+      createHash("sha256").update(preview.reviewId).digest("hex"),
+    );
+    const rawLines = readRawEventLines(project).join("\n");
+    assert.ok(
+      !rawLines.includes(preview.reviewId),
+      "reusable reviewId must never appear in raw event logs",
+    );
+    const files = parent?.payload?.files as Array<Record<string, unknown>>;
+    assert.deepEqual(
+      files.map((file) => file.path),
+      [".claude/settings.json", ".codex/hooks.json"],
+    );
+    const claudeRow = files[0];
+    const codexRow = files[1];
+    assert.equal(claudeRow?.write_status, "not-written");
+    assert.equal(claudeRow?.before_sha256, claudeBeforeSha);
+    assert.equal(claudeRow?.after_sha256, claudeBeforeSha);
+    assert.equal(codexRow?.write_status, "written");
+    assert.equal(codexRow?.before_sha256, codexBeforeSha);
+    assert.equal(codexRow?.after_sha256, sha256File(codexPath));
+    assert.ok(
+      (codexRow?.changes as Array<{ hook_id: string; change: string }>).some(
+        (change) =>
+          change.hook_id === "deny-git-mutations" && change.change === "added",
+      ),
     );
   });
 });

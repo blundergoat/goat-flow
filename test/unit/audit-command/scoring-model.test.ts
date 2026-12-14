@@ -376,9 +376,9 @@ describe("Audit scoring model", () => {
     const hooks = scope.checks.find((c) => c.id === "hooks-registered")!;
     assert.deepEqual(hooks.details?.verification?.[0], {
       agent: "claude",
-      reason: "hook registrations and files are in sync",
-      expected: "registration and file state match",
-      actual: "in sync",
+      reason: "post-turn hook registration and file presence match",
+      expected: "post-turn registration and file presence match",
+      actual: "neither registered nor present",
     });
 
     const recovery = scope.checks.find((c) => c.id === "session-logs")!;
@@ -921,5 +921,101 @@ describe("Audit scoring model", () => {
     assert.equal(concerns.constraints.status, "fail");
     assert.equal(concerns.constraints.advisoryFail, 1);
     assert.equal(concerns.constraints.advisoryAcknowledged, 0);
+  });
+
+  // Structural presence matrix: hooks-registered checks post-turn registration vs file presence only,
+  // preserving check ID, integrity scoring, and both-absent success without claiming all hooks are in sync.
+  it("evaluates all four post-turn presence combinations with scoped wording and preserved scoring", () => {
+    const cases = [
+      {
+        label: "registered and present",
+        postTurnRegistered: true,
+        postTurnExists: true,
+        expectedStatus: "pass" as const,
+        expectedConcernStatus: "pass" as const,
+        expectedActual: "registered and file present",
+      },
+      {
+        label: "both absent",
+        postTurnRegistered: false,
+        postTurnExists: false,
+        expectedStatus: "pass" as const,
+        expectedConcernStatus: "pass" as const,
+        expectedActual: "neither registered nor present",
+      },
+      {
+        label: "registered without file",
+        postTurnRegistered: true,
+        postTurnExists: false,
+        expectedStatus: "fail" as const,
+        expectedConcernStatus: "fail" as const,
+        expectedActual: "registered without file",
+      },
+      {
+        label: "file present without registration",
+        postTurnRegistered: false,
+        postTurnExists: true,
+        expectedStatus: "fail" as const,
+        expectedConcernStatus: "fail" as const,
+        expectedActual: "file present, registration missing",
+      },
+    ];
+    const baseFacts = makeCtx().facts;
+    const evidenceFiles: Record<string, string> = {
+      ".goat-flow/skill-docs/skill-preamble.md": RATIONALISATIONS_PREAMBLE,
+      [INSTRUCTION_FILES.claude]: completeInstruction("CLAUDE.md"),
+    };
+
+    for (const scenario of cases) {
+      const hooks = {
+        ...stubAgentFacts().hooks,
+        postTurnRegistered: scenario.postTurnRegistered,
+        postTurnExists: scenario.postTurnExists,
+      } satisfies AgentFacts["hooks"];
+      const ctx = makeCtx({
+        agents: [stubAgentFacts({ hooks })],
+        facts: {
+          ...baseFacts,
+          shared: {
+            ...baseFacts.shared,
+            gitCommitInstructions: {
+              exists: true,
+              path: "docs/coding-standards/git-commit-message.md",
+              requiredPath: "docs/coding-standards/git-commit-message.md",
+              misplacedPaths: [],
+            },
+          },
+        },
+        fs: stubFS({ readFile: (path) => evidenceFiles[path] ?? null }),
+      });
+      const { scope, concerns } = computeHarness(ctx);
+      const check = scope.checks.find((c) => c.id === "hooks-registered");
+
+      assert.ok(check, `missing hooks-registered check for ${scenario.label}`);
+      assert.equal(check.id, "hooks-registered", scenario.label);
+      assert.equal(check.type, "integrity", scenario.label);
+      assert.equal(check.status, scenario.expectedStatus, scenario.label);
+      assert.equal(
+        concerns.verification.status,
+        scenario.expectedConcernStatus,
+        scenario.label,
+      );
+      assert.match(check.name, /post-turn/iu, scenario.label);
+      assert.match(
+        check.details?.verification?.[0]?.reason ?? "",
+        /post-turn/iu,
+        scenario.label,
+      );
+      assert.doesNotMatch(
+        concerns.verification.findings.join("\n"),
+        /Hook registrations and files are in sync/u,
+        scenario.label,
+      );
+      assert.equal(
+        check.details?.verification?.[0]?.actual,
+        scenario.expectedActual,
+        scenario.label,
+      );
+    }
   });
 });
