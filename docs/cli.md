@@ -772,6 +772,21 @@ Read the newest local evidence-envelope events from
 returns a pretty JSON array. Event records are checkout-local runtime continuity,
 not committed project knowledge.
 
+Admitted hook registration operations (`hooks sync`, `hooks enable`, `hooks disable`,
+`install`, `upgrade`, and the dashboard Hooks routes) append one metadata-only
+`hook.registration` event after verification and claim release settle. Each record
+captures the operation identifier, actor (`cli` or `server`), entry point, action,
+outcome (`changed` when at least one settings file was written, including same-byte
+or permission-only rewrites; `unchanged` when no tracked settings file was written;
+or `failed`), optional SHA-256 digest of a reviewed confirmation or upgrade ID, and
+per-settings-file `write_status`, before/after SHA-256 hashes, and bounded
+hook/field/order `changes` (which separate file writes from managed-hook row diffs)
+without raw commands, arguments, settings bodies, or reusable approvals. Read-only
+queries, previews, refusals, move-only repairs, and receipt-only repairs append no
+`hook.registration` event. Logging is best-effort: missing history cannot rule out a
+crash, unwritable log directory, or external edit, and a local record cannot prove
+human approval or identify a person.
+
 ```bash
 npx @blundergoat/goat-flow@latest events tail . --limit 20
 npx @blundergoat/goat-flow@latest events tail . --limit 50 --format json
@@ -983,11 +998,11 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for the two policy hooks and Gruff (`PostToolUse`) in Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop and milestone reminders in Codex CLI and Antigravity.
+The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for the two policy hooks and Gruff (`PostToolUse`) in Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop in Claude Code, Codex CLI and Antigravity, and to milestone reminders in Codex CLI and Antigravity.
 
 Windows and WSL sessions confirmed delivery before the hook files last changed. The status lists each host, agent version and capture date. No action is needed in your project. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
-Claude Code 2.1.346 delivered both policy reasons, Gruff findings, a Stop repair request and milestone reminders on Windows and WSL with the current hook files. Each enabled Claude hook shows "scenario unverified" until your project records its own check. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust; the hooks then show "effective".
+Claude Code 2.1.346 delivered both policy reasons, Gruff findings, a Stop repair request and milestone reminders on Windows and WSL. The two Stop captures predate the staged-copy isolation change in `post-turn/recovery.mjs`, so Stop shows "verified on an earlier build". Each enabled policy, Gruff and timing hook in Claude shows "scenario unverified" until your project records its own check. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust; those current hooks then show "effective".
 
 Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL before the current runtime changes. Local verification checks the installed handlers. Only fresh live captures can confirm delivery on the current build. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
 
