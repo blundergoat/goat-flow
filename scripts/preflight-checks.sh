@@ -1367,6 +1367,11 @@ const files = [
       "observability.md",
       "page-capture.md",
       "release-notes.md",
+      "semgrep.md",
+      "gitleaks.md",
+      "security-regression-testing.md",
+      "passive-runtime-evidence.md",
+      "actionlint.md",
       "skill-playbook-authoring-sync.md",
       "test-selection.md",
       "writing-agent-facing-instructions.md",
@@ -2390,6 +2395,31 @@ if cmp -s workflow/skills/playbooks/manual-test-gif.md .goat-flow/skill-docs/pla
     pass "manual-test-gif.md: template and installed copy match"
 else
     fail "manual-test-gif.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/semgrep.md .goat-flow/skill-docs/playbooks/semgrep.md; then
+    pass "semgrep.md: template and installed copy match"
+else
+    fail "semgrep.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/gitleaks.md .goat-flow/skill-docs/playbooks/gitleaks.md; then
+    pass "gitleaks.md: template and installed copy match"
+else
+    fail "gitleaks.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/security-regression-testing.md .goat-flow/skill-docs/playbooks/security-regression-testing.md; then
+    pass "security-regression-testing.md: template and installed copy match"
+else
+    fail "security-regression-testing.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/passive-runtime-evidence.md .goat-flow/skill-docs/playbooks/passive-runtime-evidence.md; then
+    pass "passive-runtime-evidence.md: template and installed copy match"
+else
+    fail "passive-runtime-evidence.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/actionlint.md .goat-flow/skill-docs/playbooks/actionlint.md; then
+    pass "actionlint.md: template and installed copy match"
+else
+    fail "actionlint.md: template and installed copy differ or a copy is missing"
 fi
 # The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
 if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then

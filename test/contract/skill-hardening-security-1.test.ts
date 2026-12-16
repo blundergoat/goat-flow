@@ -108,6 +108,88 @@ describe("skill hardening contracts: security (1/2)", () => {
     });
   });
 
+  it("routes scanner evidence through its playbook and keeps every scanner out of Proportional Quick", () => {
+    const playbook = ".goat-flow/skill-docs/playbooks/semgrep.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      // The agent needs the playbook before it offers a scan, and equally before it reads a report somebody else produced.
+      assertMatchesAll(
+        route,
+        [
+          /before proposing.*scan/iu,
+          /importing.*report/iu,
+          /Proportional Quick.*none/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes secret scans of files and history through the Gitleaks playbook and keeps them out of Proportional Quick", () => {
+    const playbook = ".goat-flow/skill-docs/playbooks/gitleaks.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [
+          /before proposing.*secret scan.*history/iu,
+          /importing.*report/iu,
+          /Proportional Quick.*none/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes runtime captures the owner already produced through the passive playbook without starting a crawl or active scan", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      // A ZAP baseline scan crawls the target first, so the route must stop the agent producing new traffic, not only reading it.
+      assertMatchesAll(
+        route,
+        [
+          /before reviewing.*HAR.*ZAP report/iu,
+          /already produced/iu,
+          /never start a crawl or active scan/iu,
+          /Proportional Quick.*none/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes proof-of-fix tests for verified findings through the regression playbook and keeps assessments report-only", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/security-regression-testing.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Output Format")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      // Every retained lead carries a proof-of-fix field, but writing that test changes the project, so it waits until the user asks for fixes.
+      assertMatchesAll(
+        route,
+        [
+          /proof-of-fix/iu,
+          /verified finding/iu,
+          /only when the user separately asks/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
   it("admits an early target read only for trusted explicit-component Quick scans", () => {
     assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
       const intake = readMarkdownSection(skillPath, "Step 0 - Intake");

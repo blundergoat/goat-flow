@@ -30,6 +30,7 @@
     "src/dashboard/dashboard-terminal-runtime.ts",
     "src/dashboard/dashboard-terminal.ts"
   ],
+  "ignoreFiles": ["test/fixtures/security/semgrep/*.ts"],
   "ignoreIssues": {
     "test/**": ["exports", "types"]
   },

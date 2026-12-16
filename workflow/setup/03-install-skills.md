@@ -55,6 +55,11 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` from `workflow/skills/playbooks/manual-test-gif-capture.py` - the recorder script that playbook runs
 - `.goat-flow/skill-docs/playbooks/page-capture.md` from `workflow/skills/playbooks/page-capture.md` - batch page capture reference for multi-page browser evidence workflows
 - `.goat-flow/skill-docs/playbooks/release-notes.md` from `workflow/skills/playbooks/release-notes.md` - per-release narrative discipline derived from the changelog source of truth
+- `.goat-flow/skill-docs/playbooks/semgrep.md` from `workflow/skills/playbooks/semgrep.md` - local Semgrep scans, imported reports and lead review for goat-security
+- `.goat-flow/skill-docs/playbooks/gitleaks.md` from `workflow/skills/playbooks/gitleaks.md` - local Gitleaks secret scans of files and history, imported reports and lead review for goat-security
+- `.goat-flow/skill-docs/playbooks/security-regression-testing.md` from `workflow/skills/playbooks/security-regression-testing.md` - proof-of-fix tests for verified security findings: synthetic roles and tenants, permitted and denied outcomes for goat-security
+- `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md` from `workflow/skills/playbooks/passive-runtime-evidence.md` - reading runtime captures and ZAP reports the owner already produced, without crawling or active scans for goat-security
+- `.goat-flow/skill-docs/playbooks/actionlint.md` from `workflow/skills/playbooks/actionlint.md` - checking GitHub Actions workflow files with optional actionlint, or by hand without it
 - `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` from `workflow/skills/playbooks/skill-playbook-authoring-sync.md` - built-in playbook shape, source/install enrollment, discovery, and verification contract
 - `.goat-flow/skill-docs/playbooks/test-selection.md` from `workflow/skills/playbooks/test-selection.md` - value-led test selection, placement, disposition, and mutation-handoff discipline
 - `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` from `workflow/skills/playbooks/writing-agent-facing-instructions.md` - authoring discipline for agent-read documents: skills, playbooks, shared preamble/conventions, instruction files, hook messages, and README discovery rows
@@ -127,6 +132,11 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` exists
 - [ ] `.goat-flow/skill-docs/playbooks/page-capture.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/release-notes.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/semgrep.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/gitleaks.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/security-regression-testing.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/actionlint.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/test-selection.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` exists

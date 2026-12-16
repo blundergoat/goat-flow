@@ -36,6 +36,7 @@ import {
   type PlansSubcommand,
   type PlansTimeAction,
   type QualitySubcommand,
+  type SecurityRequest,
   type SkillSubcommand,
 } from "./cli-types.js";
 import { parseDiagnosticsPositionals } from "./diagnostics-command-parser.js";
@@ -53,6 +54,7 @@ import {
   resolveOutputPath,
 } from "./cli-parser-positionals.js";
 import { buildReviewCLIFields } from "./review-command-parser.js";
+import { parseSecurityRequest } from "./security-command-parser.js";
 import {
   buildSkillCLIFields,
   parseSkillPositionals,
@@ -75,6 +77,19 @@ const LEARN_ARG_OPTIONS = {
   evidence: { type: "string", multiple: true },
   search: { type: "string", multiple: true },
   "evidence-kind": { type: "string" },
+} as const;
+
+/**
+ * Flags for local scanner evidence.
+ *
+ * None of them carries a command line, a scanner option or a rule path, so a request cannot widen what a scan may do.
+ */
+const SECURITY_ARG_OPTIONS = {
+  scanner: { type: "string" },
+  scope: { type: "string", multiple: true },
+  history: { type: "boolean" },
+  authorize: { type: "string" },
+  input: { type: "string" },
 } as const;
 
 /** Every token accepted by strict `parseArgs`; command validators below still own placement and combinations. */
@@ -121,6 +136,7 @@ const CLI_ARG_OPTIONS = {
   "marker-sha256": { type: "string" },
   "confirm-abandoned": { type: "boolean", default: false },
   ...LEARN_ARG_OPTIONS,
+  ...SECURITY_ARG_OPTIONS,
   finalize: { type: "boolean", default: false },
   "discard-open": { type: "boolean", default: false },
   "confirm-long-span": { type: "boolean", default: false },
@@ -272,6 +288,7 @@ const INFORMATIONAL_POSITIONALS: Partial<Record<Command, string[]>> = {
   plans: ["export", "."],
   recall: ["."],
   review: ["validate"],
+  security: ["tools"],
 };
 /** Choose real positionals unless the CLI will stop after rendering information. */
 function selectCommandPositionals(
@@ -325,6 +342,15 @@ function validateCommonFlags(command: Command, values: ParsedArgValues): void {
     "--no-audit-details",
     parsedFlag(values, "no-audit-details"),
   );
+  // The shared parser recognises these flags on any command. Reject misplaced ones here so an input or approval cannot be silently ignored.
+  for (const flag of Object.keys(SECURITY_ARG_OPTIONS)) {
+    rejectFlagOutsideCommand(
+      command,
+      "security",
+      `--${flag}`,
+      values[flag] !== undefined,
+    );
+  }
   // Recall is read-only and owns stricter output choices than the shared parser can express.
   if (command === "recall") {
     // Writing recall results to a file would violate the command's read-only user contract.
@@ -958,7 +984,23 @@ interface CommandProjectPaths {
   diagnostics: string;
   skill: string;
   learn: string;
+  security: string;
 }
+
+/**
+ * Commands whose first words name an action, so their project comes later and each parser resolves its own path.
+ * For `plans` that path is a plan artifact rather than a project; for `hooks` a hook id can come before it.
+ */
+const ACTION_FIRST_COMMANDS = [
+  "claims",
+  "events",
+  "hooks",
+  "plans",
+  "diagnostics",
+  "skill",
+  "learn",
+  "security",
+] as const;
 
 /** Select the absolute project path owned by the command the developer invoked. */
 function selectCommandProjectPath(
@@ -967,22 +1009,9 @@ function selectCommandProjectPath(
 ): string {
   // Review input files stay relative to the invoking directory; evidence comes from the separately selected project.
   if (command === "review") return paths.review ?? paths.quality;
-  // Claim actions place the selected project after their explicit inspect/recover subcommand.
-  if (command === "claims") return paths.claims;
-  // An events path follows `tail`, so it differs from the default first-position path used by simple commands.
-  if (command === "events") return paths.events;
-  // Hook actions can carry a hook id before the project, so their parser owns the selected path.
-  if (command === "hooks") return paths.hooks;
-  // Plan commands point at plan artifacts rather than a normal project positional.
-  if (command === "plans") return paths.plans;
-  // Diagnostic subcommands parse their own optional project after the diagnostic name.
-  if (command === "diagnostics") return paths.diagnostics;
-  // Skill authoring and diagnosis accept different positional shapes, so they keep their resolved path.
-  if (command === "skill") return paths.skill;
-  // Learning authoring places the project after `new`, so its namespace supplies the write target.
-  if (command === "learn") return paths.learn;
+  const owner = ACTION_FIRST_COMMANDS.find((name) => name === command);
   // Simple commands and quality's default route use the first project positional, or the current directory when it is absent.
-  return paths.quality;
+  return owner === undefined ? paths.quality : paths[owner];
 }
 
 /** Read claim positionals only for the claim namespace; other commands keep their resolved project path. */
@@ -1020,6 +1049,34 @@ function parseOptionalLearnPositionals(
   return command === "learn"
     ? parseLearnPositionals(commandPositionals)
     : { learnSubcommand: null, projectPath: fallbackProjectPath };
+}
+
+/**
+ * Parse the scanner request only for `security`; other commands keep their project path and no request.
+ * Help and version requests stop before dispatch, so they are not asked for the flags a real request needs.
+ */
+function parseOptionalSecurityRequest(
+  command: Command,
+  commandPositionals: string[],
+  values: ParsedArgValues,
+  fallbackProjectPath: string,
+): { request: SecurityRequest | null; projectPath: string } {
+  if (
+    command !== "security" ||
+    parsedFlag(values, "help") ||
+    parsedFlag(values, "version")
+  ) {
+    return { request: null, projectPath: fallbackProjectPath };
+  }
+  return parseSecurityRequest(commandPositionals, {
+    scanner: parsedString(values, "scanner"),
+    scope: parsedStringList(values, "scope"),
+    history: parsedFlag(values, "history"),
+    authorize: parsedString(values, "authorize"),
+    input: parsedString(values, "input"),
+    output: parsedString(values, "output"),
+    format: parsedString(values, "format"),
+  });
 }
 
 /**
@@ -1086,12 +1143,14 @@ function parsePrimaryPositionals(
 }
 
 /**
- * Parse option tokens and turn a missing or ambiguous value of a listed option into a usage error.
- * Other option-parsing failures propagate unchanged.
+ * Security scripts use exit 1 for incomplete evidence, so every option error on that route must exit 2.
+ * Other commands keep their existing handling of unrecognised options.
  *
- * @throws CLIError with exit 2 when Node rejects the value of --max-active, --band-quantiles, --project or --expected-version
+ * @param command - route selected before parsing options
+ * @param filteredArgs - argument tokens left after command selection
+ * @throws CLIError with exit 2 for invalid security options or a missing or ambiguous value on a listed flag
  */
-function parseCLITokens(filteredArgs: string[]) {
+function parseCLITokens(command: Command, filteredArgs: string[]) {
   try {
     return parseArgs({
       args: filteredArgs,
@@ -1099,14 +1158,16 @@ function parseCLITokens(filteredArgs: string[]) {
       allowPositionals: true,
       strict: true,
     });
-    // A value flag such as --project without its argument needs a usage error before input or target files are read.
   } catch (error) {
-    // Normalize the supported value-option failures to the same usage exit code as the command parsers.
+    if (!(error instanceof TypeError) || !("code" in error)) throw error;
     if (
-      error instanceof TypeError &&
-      "code" in error &&
+      command === "security" &&
+      String(error.code).startsWith("ERR_PARSE_ARGS_")
+    )
+      throw new CLIError(error.message, 2);
+    if (
       error.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" &&
-      /'--(?:max-active|band-quantiles|project|expected-version)\b/u.test(
+      /'--(?:max-active|band-quantiles|project|expected-version|scanner|scope|authorize|input)\b/u.test(
         error.message,
       )
     ) {
@@ -1152,7 +1213,7 @@ function upgradeConfirmation(
 export function parseCLIArgs(argv: string[]): ParsedCLI {
   const { command, filteredArgs } = parseCommand(argv);
 
-  const { values, positionals } = parseCLITokens(filteredArgs);
+  const { values, positionals } = parseCLITokens(command, filteredArgs);
   const parsedValues = values as ParsedArgValues;
   const commandPositionals = selectCommandPositionals(
     command,
@@ -1216,6 +1277,12 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     commandPositionals,
     qualityPositionals.projectPath,
   );
+  const security = parseOptionalSecurityRequest(
+    command,
+    commandPositionals,
+    parsedValues,
+    qualityPositionals.projectPath,
+  );
   const projectPath = selectCommandProjectPath(command, {
     review: reviewProjectPath,
     quality: qualityPositionals.projectPath,
@@ -1226,6 +1293,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     diagnostics: diagnosticsPositionals.projectPath,
     skill: skillPositionals.projectPath,
     learn: learnPositionals.projectPath,
+    security: security.projectPath,
   });
   const skillFields = buildSkillCLIFields(
     command,
@@ -1315,6 +1383,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     ...learnFields,
     recallPaths,
     diagnosticsSubcommand: diagnosticsPositionals.diagnosticsSubcommand,
+    securityRequest: security.request,
     includeAll: parsedFlag(parsedValues, "all"),
     isDevMode: parsedFlag(parsedValues, "dev"),
     showHelp: parsedFlag(parsedValues, "help"),

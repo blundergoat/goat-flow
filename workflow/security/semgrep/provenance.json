@@ -1,0 +1,14 @@
+{
+  "source": "goat-flow",
+  "version": "1",
+  "license": "MIT",
+  "sha256": "204217b4998d93e2682f0364717ed6886e4924ceddf5b263a6c162794856a8bf",
+  "ruleIds": [
+    "goat-flow.command-injection.typescript",
+    "goat-flow.command-injection.python",
+    "goat-flow.command-injection.php"
+  ],
+  "languages": ["typescript", "python", "php"],
+  "origin": "Written for goat-flow. No rule or message was copied from the Semgrep registry.",
+  "weakness": "CWE-78"
+}

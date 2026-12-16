@@ -1,0 +1,226 @@
+/**
+ * Protects how a history scan reads a repository: which Git files it binds to the approval and what the sanitised copy keeps.
+ *
+ * Each case builds a small repository with Git. The copy must let Git read every commit while leaving the project's own
+ * configuration, hooks and attributes behind, because those can name programs for Git to start.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+
+import {
+  copyHistory,
+  HISTORY_LIMITS,
+  selectHistory,
+} from "../../src/cli/security/git-history.js";
+import { commitHistoryProbe } from "../helpers/security-fake-gitleaks.js";
+import { makePrivateFolder } from "../helpers/security-fake-scanner.js";
+
+const folders: string[] = [];
+
+/** Register a disposable folder so the suite removes it even when its case fails. */
+function disposable(folder: string): string {
+  folders.push(folder);
+  return folder;
+}
+
+after(() => {
+  for (const folder of folders)
+    rmSync(folder, { recursive: true, force: true });
+});
+
+/** Make a repository whose second commit removed the probe, and return its path and the commit that added it. */
+function makeRepository(): { root: string; added: string } {
+  const root = disposable(makePrivateFolder("history"));
+  return { root, added: commitHistoryProbe(root) };
+}
+
+/**
+ * List commits in a sanitised copy with no user or system Git configuration.
+ * Side effects: starts Git once; `log` reads the copy and writes nothing.
+ */
+function commitsIn(repository: string): string[] {
+  const result = spawnSync(
+    "git",
+    ["-C", repository, "log", "--all", "--format=%H"],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim().split("\n");
+}
+
+describe("history selection", () => {
+  it("counts unique loose and packed refs against one limit", () => {
+    const { root, added } = makeRepository();
+    const packed = join(root, ".git", "packed-refs");
+    writeFileSync(
+      packed,
+      `${added} refs/heads/main\n${added} refs/tags/v1\n^${added}\n`,
+    );
+    assert.equal(selectHistory(root).refCount, 2);
+    writeFileSync(packed, `${added} refs/tags/@scope/package@1\n`);
+    assert.throws(() => selectHistory(root), /Unsupported packed ref name/u);
+    const tags = Array.from(
+      { length: HISTORY_LIMITS.refs },
+      (_, index) => `${added} refs/tags/v${index}\n`,
+    );
+    writeFileSync(packed, tags.join(""));
+    assert.throws(() => selectHistory(root), /more than .* refs/u);
+  });
+
+  it("binds the refs and object files, and changes when history moves", () => {
+    const { root, added } = makeRepository();
+    const first = selectHistory(root);
+    assert.equal(first.head, "ref: refs/heads/main");
+    assert.equal(first.refs.length, 1);
+    assert.equal(first.refs[0]?.name, "refs/heads/main");
+    assert.ok(first.objects.length > 0);
+    assert.equal(first.shallow, false);
+    assert.equal(selectHistory(root).digest, first.digest);
+    assert.notEqual(first.refs[0]?.id, added);
+    writeFileSync(join(root, "later.txt"), "later\n");
+    const git = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+    for (const args of [
+      ["add", "later.txt"],
+      [
+        "-c",
+        "user.name=probe",
+        "-c",
+        "user.email=probe@example.invalid",
+        "commit",
+        "-qm",
+        "later",
+      ],
+    ])
+      spawnSync("git", ["-C", root, ...args], {
+        env: { PATH: process.env.PATH, ...git },
+      });
+    assert.notEqual(selectHistory(root).digest, first.digest);
+  });
+
+  it("refuses repositories whose objects or settings live elsewhere", () => {
+    const linked = disposable(makePrivateFolder("linked"));
+    writeFileSync(join(linked, ".git"), "gitdir: /somewhere/else\n");
+    assert.throws(() => selectHistory(linked), /own \.git folder/u);
+    const borrowed = makeRepository().root;
+    writeFileSync(
+      join(borrowed, ".git", "objects", "info", "alternates"),
+      "/somewhere/else/objects\n",
+    );
+    assert.throws(() => selectHistory(borrowed), /another repository/u);
+    const extended = makeRepository().root;
+    const config = join(extended, ".git", "config");
+    writeFileSync(
+      config,
+      `${readFileSync(config, "utf8")}[extensions]\n\tobjectFormat = sha256\n`,
+    );
+    assert.throws(() => selectHistory(extended), /format extensions/u);
+    const plain = disposable(makePrivateFolder("plain"));
+    assert.throws(() => selectHistory(plain), /\.git folder/u);
+  });
+
+  it("marks a shallow clone, whose older history is missing", () => {
+    const { root } = makeRepository();
+    writeFileSync(join(root, ".git", "shallow"), `${"b".repeat(40)}\n`);
+    assert.equal(selectHistory(root).shallow, true);
+  });
+});
+
+describe("sanitised history copy", () => {
+  it("keeps every commit and leaves configuration, hooks and attributes behind", () => {
+    const { root, added } = makeRepository();
+    const git = join(root, ".git");
+    writeFileSync(
+      join(git, "config"),
+      `${readFileSync(join(git, "config"), "utf8")}[core]\n\tfsmonitor = CANARY-PROGRAM\n`,
+    );
+    mkdirSync(join(git, "info"), { recursive: true });
+    writeFileSync(join(git, "info", "attributes"), "* -diff CANARY\n");
+    writeFileSync(join(git, "hooks", "post-checkout"), "CANARY-HOOK\n");
+    const selection = selectHistory(root);
+    const copy = join(disposable(makePrivateFolder("copy")), "repo");
+    copyHistory(root, selection, copy);
+    assert.deepEqual(readdirSync(copy).sort(), [
+      "HEAD",
+      "config",
+      "info",
+      "objects",
+      "refs",
+    ]);
+    assert.doesNotMatch(
+      readFileSync(join(copy, "config"), "utf8"),
+      /CANARY|fsmonitor/u,
+    );
+    assert.equal(existsSync(join(copy, "hooks")), false);
+    // The copy's only attributes are goat-flow's own; the project's info/attributes stays behind.
+    assert.deepEqual(readdirSync(join(copy, "info")), ["attributes"]);
+    assert.equal(
+      readFileSync(join(copy, "info", "attributes"), "utf8"),
+      "* diff\n",
+    );
+    assert.ok(commitsIn(copy).includes(added));
+    assert.equal(commitsIn(copy).length, 2);
+  });
+
+  // A committed `* binary` line would hide the probe from `git log -p`, which is what Gitleaks reads in a history scan.
+  it("shows Git every change even when a committed .gitattributes marks files as binary", () => {
+    const { root } = makeRepository();
+    // Git reads a bare repository's attributes from HEAD, so this commit would otherwise hide every earlier change too.
+    writeFileSync(join(root, ".gitattributes"), "* binary\n");
+    const env = {
+      PATH: process.env.PATH,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+    };
+    for (const args of [
+      ["add", ".gitattributes"],
+      [
+        "-c",
+        "user.name=probe",
+        "-c",
+        "user.email=probe@example.invalid",
+        "commit",
+        "-qm",
+        "mark everything binary",
+      ],
+    ])
+      spawnSync("git", ["-C", root, ...args], { env });
+    const copy = join(disposable(makePrivateFolder("copy")), "repo");
+    copyHistory(root, selectHistory(root), copy);
+    const patches = spawnSync(
+      "git",
+      ["-C", copy, "log", "-p", "-U0", "--all"],
+      { encoding: "utf8", env },
+    );
+    assert.equal(patches.status, 0, patches.stderr);
+    assert.doesNotMatch(patches.stdout, /^Binary files/mu);
+    assert.match(patches.stdout, /^\+TOKEN=CANARY-HISTORY-TOKEN$/mu);
+  });
+
+  it("refuses to copy history that changed after it was selected", () => {
+    const { root } = makeRepository();
+    const selection = selectHistory(root);
+    writeFileSync(
+      join(root, ".git", "refs", "heads", "main"),
+      `${"c".repeat(40)}\n`,
+    );
+    const copy = join(disposable(makePrivateFolder("copy")), "repo");
+    assert.throws(() => copyHistory(root, selection, copy), /changed/u);
+  });
+});

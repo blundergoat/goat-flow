@@ -403,6 +403,58 @@ const COMMAND_HELP_CATALOG = {
       "goat-flow redact --output .goat-flow/logs/sessions/YYYY-MM-DD-HHMM-handoff-rand5.md",
     ],
   },
+  security: {
+    command: "security",
+    visibility: "advanced",
+    summary:
+      "Preview, run, import, save or compare local scanner evidence as JSON. Incomplete evidence exits 1; usage errors and refusals exit 2.",
+    usage: [
+      "goat-flow security tools [path]",
+      "goat-flow security preview [path] --scanner semgrep|gitleaks --scope <path>",
+      "goat-flow security preview [path] --scanner gitleaks --history",
+      "goat-flow security run [path] --scanner semgrep|gitleaks --scope <path>|--history --authorize <digest>",
+      "goat-flow security import [path] --scanner semgrep|gitleaks --input <file|->",
+      "goat-flow security report [path] --input <file|-> --output <file>",
+      "goat-flow security compare [path]",
+    ],
+    subcommands: [
+      [
+        "tools",
+        "Show the installed scanners and sandbox without starting them.",
+      ],
+      [
+        "preview",
+        "Show the scope, counts, exclusions, planned command and preview digest.",
+      ],
+      ["run", "Run one approved scan offline in a Linux sandbox."],
+      ["import", "Read a Semgrep or Gitleaks JSON report as unverified leads."],
+      ["report", "Save reviewed leads as one new Markdown file."],
+      [
+        "compare",
+        "Show which leads in saved reports a later equivalent scan still lists.",
+      ],
+    ],
+    flags: [
+      ["--scanner <name>", "Choose semgrep or gitleaks."],
+      ["--scope <path>", "Scan one file or folder; repeat for more."],
+      [
+        "--history",
+        "Gitleaks only: scan every commit instead of --scope; approved separately.",
+      ],
+      ["--authorize <digest>", "Approve the previewDigest shown by preview."],
+      ["--input <file|->", "Read a project file or standard input."],
+      [
+        "--output <file>",
+        "Create .goat-flow/logs/security/<name>.md; existing files are kept.",
+      ],
+    ],
+    examples: [
+      "goat-flow security tools .",
+      "goat-flow security preview . --scanner semgrep --scope src",
+      "goat-flow security preview . --scanner gitleaks --history",
+      "goat-flow security import . --scanner semgrep --input semgrep.json",
+    ],
+  },
   review: {
     command: "review",
     visibility: "advanced",

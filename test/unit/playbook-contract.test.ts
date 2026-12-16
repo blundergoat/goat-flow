@@ -425,6 +425,30 @@ describe("standalone playbook audit contract", () => {
     }
   });
 
+  it("registers actionlint.md and routes both workflow extensions to it", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some(
+        (playbookPath) =>
+          playbookPath === ".goat-flow/skill-docs/playbooks/actionlint.md",
+      ),
+      "actionlint.md must be registered before users can discover it",
+    );
+    for (const indexPath of [
+      "workflow/skills/playbooks/README.md",
+      ".goat-flow/skill-docs/playbooks/README.md",
+    ]) {
+      const index = readFileSync(join(process.cwd(), indexPath), "utf8");
+      const row = index
+        .split("\n")
+        .find((line) => line.startsWith("| [`actionlint.md`]"));
+      assert.ok(row, `${indexPath}: no actionlint row`);
+      assert.match(row, /\.github\/workflows\/\*\.yml/u, indexPath);
+      assert.match(row, /\.github\/workflows\/\*\.yaml/u, indexPath);
+      const optionalTools = /^## Optional tools\n([\s\S]*?)^## /mu.exec(index);
+      assert.match(optionalTools?.[1] ?? "", /^\| actionlint \|/mu, indexPath);
+    }
+  });
+
   it("registers naming-and-placement.md for audit and consumer discovery", () => {
     assert.ok(
       STANDALONE_PLAYBOOK_FILES.some(
@@ -991,6 +1015,238 @@ ${selector}`,
         /SHARED_ARTIFACT_MIRRORS[\s\S]{0,120}check-artifact-integrity\.ts/u,
         playbookPath,
       );
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("gitleaks.md")) {
+    it(`keeps separate history approval, metadata-only leads and rotation first in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const commands = [
+        ...content.matchAll(/^\s*```bash\n([\s\S]*?)^\s*```$/gmu),
+      ].map((match) => (match[1] ?? "").trim());
+      // Following the playbook never starts Gitleaks directly, and files and history each get their own preview.
+      assert.deepEqual(
+        commands.map((command) => command.split(" ").slice(0, 3).join(" ")),
+        [
+          "tools",
+          "preview",
+          "preview",
+          "run",
+          "import",
+          "report",
+          "compare",
+        ].map((action) => `goat-flow security ${action}`),
+        playbookPath,
+      );
+      assert.match(commands[1] ?? "", /--scope/u, playbookPath);
+      assert.match(commands[2] ?? "", /--history/u, playbookPath);
+      for (const rule of [
+        /Do not probe with `gitleaks version`/u,
+        /does not prove that anyone approved the scan/u,
+        /Never install or upgrade Gitleaks for the user/u,
+        /Proportional Quick assessment never runs a scanner/u,
+        /approving one never approves the other/u,
+        /Imported evidence is always `UNVERIFIED`/u,
+        /a clean result never clears code/u,
+        /never save raw scanner output/u,
+        /Never copy a credential into chat/u,
+        /Never test whether a credential works/u,
+        /Rotate or revoke the credential first/u,
+        /Rewriting Git history is a separate decision/u,
+      ])
+        assert.match(content, rule, playbookPath);
+      // A reader must learn the meaning of every result the command can print.
+      for (const state of [
+        "complete",
+        "partial",
+        "unavailable",
+        "unsupported",
+        "untrusted",
+        "withheld",
+        "failed",
+        "malformed",
+        "timed-out",
+        "cancelled",
+        "truncated",
+      ])
+        assert.ok(
+          content.includes(`\`${state}\``),
+          `${playbookPath}: ${state}`,
+        );
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("semgrep.md")) {
+    it(`keeps approval, sandboxed runs and lead-only evidence in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const commands = [
+        ...content.matchAll(/^\s*```bash\n([\s\S]*?)^\s*```$/gmu),
+      ].map((match) => (match[1] ?? "").trim());
+      // Every documented command stays inside the goat-flow actions, so following the playbook never starts Semgrep directly.
+      assert.deepEqual(
+        commands.map((command) => command.split(" ").slice(0, 3).join(" ")),
+        ["tools", "preview", "run", "import", "report", "compare"].map(
+          (action) => `goat-flow security ${action}`,
+        ),
+        playbookPath,
+      );
+      for (const rule of [
+        /Do not probe with `semgrep --version`/u,
+        /does not prove that anyone approved the scan/u,
+        /Never install or upgrade Semgrep for the user/u,
+        /Proportional Quick assessment never runs a scanner/u,
+        /Imported evidence is always `UNVERIFIED`/u,
+        /a clean result never clears code/u,
+        /never save raw scanner output/u,
+      ])
+        assert.match(content, rule, playbookPath);
+      // A reader must learn the meaning of every result the command can print.
+      for (const state of [
+        "complete",
+        "partial",
+        "unavailable",
+        "unsupported",
+        "untrusted",
+        "withheld",
+        "failed",
+        "malformed",
+        "timed-out",
+        "cancelled",
+        "truncated",
+      ])
+        assert.ok(
+          content.includes(`\`${state}\``),
+          `${playbookPath}: ${state}`,
+        );
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks(
+    "security-regression-testing.md",
+  )) {
+    it(`proves a fixed security control with synthetic permitted and denied cases in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      // The playbook shapes a project test; it never runs a scanner or a goat-flow action itself.
+      assert.doesNotMatch(content, /^\s*(?:```|~~~)/mu, playbookPath);
+      for (const rule of [
+        /test-selection\.md/u,
+        /only when the user separately asks/u,
+        /fails on the vulnerable code/u,
+        /distinct roles and tenants/u,
+        /permitted outcome and the denied outcome/u,
+        /changed no state/u,
+        /Never use a real credential/u,
+        /proves the control, not an exploit/u,
+        /cheapest trustworthy level/u,
+        /A missing scanner lead is not a regression test/u,
+        /Never stash, reset or check out files/u,
+      ])
+        assert.match(content, rule, playbookPath);
+    });
+
+    it(`keeps CI scanning opt-in, report-only and separate from a broken check in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const policy = /^## Opt-in CI checks\n([\s\S]*?)^## /mu.exec(
+        content,
+      )?.[1];
+      assert.ok(policy, `${playbookPath}: no CI policy`);
+      for (const rule of [
+        /only when the user asks/u,
+        /report-only/u,
+        /read-only token/u,
+        /full commit SHA/u,
+        /untrusted pull request/iu,
+        /no secrets/u,
+        /trusted branch/u,
+        /Never approve a goat-flow scan from CI/u,
+        /separate decision/u,
+        /broken check is not a clean scan/u,
+      ])
+        assert.match(policy, rule, playbookPath);
+    });
+  }
+
+  for (const name of ["semgrep.md", "gitleaks.md"])
+    for (const playbookPath of pairedPlaybooks(name)) {
+      it(`never reads a missing lead as a fix in ${playbookPath}`, () => {
+        const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+        assert.match(content, /goat-flow security compare \./u);
+        assert.match(content, /`not-reported` is not proof of a fix/u);
+        assert.match(content, /Keep every lead in the JSON/u);
+      });
+    }
+
+  for (const playbookPath of pairedPlaybooks("passive-runtime-evidence.md")) {
+    it(`reviews only captures the owner already produced and never starts traffic in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      // Reading a capture needs no command, and making one sends traffic to a target, so the playbook documents none.
+      assert.doesNotMatch(content, /^\s*(?:```|~~~)/mu, playbookPath);
+      for (const rule of [
+        /ZAP baseline scan runs its own spider/u,
+        /never starts a crawl, a ZAP scan, an active scan or a request replay/u,
+        /Replaying a request is active testing/u,
+        /Active-testing authorization gate/u,
+        /already produced/u,
+        /passive-read profile/u,
+        /Never copy a cookie, token, `Authorization` header or request body into chat/u,
+        /a lead until the code or configuration confirms it/u,
+        /A clean capture never clears/u,
+        /Proportional Quick reads no capture/u,
+        /production credential or a long-lived key/u,
+        /Security header values[^\n]+may be quoted/u,
+        /Record an unknown answer as unknown/u,
+      ])
+        assert.match(content, rule, playbookPath);
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("actionlint.md")) {
+    it(`checks only named workflow files with both helper programs off in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const commands = [...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu)]
+        .flatMap((match) => (match[1] ?? "").split("\n"))
+        .filter((line) => line.startsWith("actionlint "));
+      const lintRuns = commands.filter(
+        (line) => !/^actionlint -(?:version|help)$/u.test(line),
+      );
+      assert.ok(lintRuns.length > 0, `${playbookPath}: no lint command`);
+      // A plain run starts ShellCheck and Pyflakes when they are on PATH, and one without a file checks the whole repository.
+      for (const command of lintRuns)
+        assert.match(
+          command,
+          /^actionlint -shellcheck= -pyflakes= \.github\/workflows\/\S+\.ya?ml$/u,
+          playbookPath,
+        );
+      for (const rule of [
+        /command -v actionlint/u,
+        /Never install, update or remove actionlint/u,
+        /Ask separately before turning on ShellCheck or Pyflakes/u,
+        /\| 0 \|[^\n]*no problem/iu,
+        /\| 1 \|[^\n]*problem/iu,
+        /\| 2 \|[^\n]*no file was checked/iu,
+        /\| 3 \|[^\n]*no complete result/iu,
+        /\.github\/actionlint\.yaml/u,
+        /ignore[^\n]*exit status 0/iu,
+        /not a security clearance/u,
+        /action\.yml/u,
+      ])
+        assert.match(content, rule, playbookPath);
+    });
+
+    it(`reviews workflows by hand when actionlint cannot run in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const manual = /^## Manual review\n([\s\S]*?)^## /mu.exec(content)?.[1];
+      assert.ok(manual, `${playbookPath}: no manual review section`);
+      for (const rule of [
+        /missing, skipped or withheld/u,
+        /Workflow keys/u,
+        /Expressions/u,
+        /Job dependencies/u,
+        /Reusable workflow inputs/u,
+        /Never report a lint result/u,
+        /what remains unchecked/u,
+      ])
+        assert.match(manual, rule, playbookPath);
     });
   }
 

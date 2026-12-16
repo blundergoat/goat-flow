@@ -80,6 +80,10 @@ function isSlowTest(path) {
     "test/integration/hook-command-spawn-matrix.test.ts",
     "test/integration/deny-reviewed-protections.test.ts",
     "test/integration/review-validate-authority.test.ts",
+    "test/integration/security-packaged-consumer.test.ts",
+    // These suites run real sandbox processes. Each uses a separate cache so the scans never compete for a lock.
+    "test/integration/security-command.test.ts",
+    "test/integration/security-gitleaks-command.test.ts",
     "test/integration/review-validate-large-tree.test.ts",
     "test/unit/audit-harness/check-evidence-before-claims.test.ts",
   ];

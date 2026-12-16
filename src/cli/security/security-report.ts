@@ -1,0 +1,513 @@
+/**
+ * Turn a reviewed scan result into one Markdown report under `.goat-flow/logs/security/`.
+ *
+ * Every field can carry text from a project, a scanner or a reviewer, so each is validated, scrubbed and shown as inert code.
+ * Leads stay apart from findings. Only a reviewer who supplies every S-NN field can record a finding.
+ */
+import { relative, resolve, sep } from "node:path";
+
+import { writeCreateOnlyFile } from "../evidence/create-only-file.js";
+import { scrubDurableText } from "../evidence/redaction.js";
+import {
+  asRecord,
+  isScanTime,
+  leadFingerprint,
+  SCAN_LIMITS,
+  SCAN_SCHEMA,
+} from "./contract.js";
+
+/** First line of every saved report; a comparison lists any file without it as skipped. */
+export const REPORT_TITLE = "# Local scanner review";
+/** Names the exact line layout that a comparison reads back, so a later layout is never misread as this one. */
+export const REPORT_FORMAT = "goat-flow.security-report.v1";
+/** Section headings by review status; a saved lead's status is the section that holds it. */
+export const REPORT_SECTIONS = {
+  verified: "Verified findings",
+  refuted: "Refuted leads",
+  unresolved: "Unresolved leads",
+} as const;
+/** Text shown where goat-flow does not know a value. */
+export const NOT_KNOWN = "not known";
+/** The reader and writer share a limit on the final Markdown, including the trailing newline. */
+export const REPORT_BYTES = 2 * 1024 * 1024;
+/** Maximum length of a path before Markdown escaping, shared with the comparison reader. */
+export const REPORT_PATH_CHARACTERS = 1_024;
+/** Scope label for an executed history scan. An imported history report has unknown coverage. */
+export const HISTORY_SCOPE =
+  "every commit reachable from the repository's refs";
+
+const MAX_FIELD_CHARACTERS = 2_000;
+const REPORT_PATH =
+  /^\.goat-flow\/logs\/security\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.md$/u;
+const SCANNERS = ["semgrep", "gitleaks"];
+const MODES = ["files", "history"];
+const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+/** States a result can have, in the words a saved report uses. */
+export const REPORT_STATES = [
+  "complete",
+  "partial",
+  "unavailable",
+  "unsupported",
+  "withheld",
+  "failed",
+  "malformed",
+  "timed-out",
+  "cancelled",
+  "truncated",
+];
+
+// Backticks end a code span; backslashes make escapes ambiguous; the rest can hide, reorder or split displayed text.
+const ACTIVE_CHARACTER = /[`\\\p{C}\p{Zl}\p{Zp}]|[^\S ]/gu;
+
+type ReviewFields = ReadonlyArray<
+  readonly [name: string, label: string, allowed: readonly string[] | null]
+>;
+
+const FINDING_FIELDS: ReviewFields = [
+  ["anchor", "Anchor", null],
+  ["authority", "Authority", null],
+  ["asset", "Asset", null],
+  ["entryToSink", "Entry to sink", null],
+  ["trustBoundary", "Trust boundary", null],
+  ["preconditions", "Preconditions", null],
+  ["confidence", "Confidence", ["CONFIRMED", "PROBABLE"]],
+  [
+    "evidenceStatus",
+    "Evidence status",
+    ["OBSERVED", "INFERRED", "UNVERIFIED", "HUMAN-PENDING"],
+  ],
+  [
+    "exploitStatus",
+    "Exploit status",
+    ["DEMONSTRATED", "REACHABLE", "UNPROVEN", "NOT-APPLICABLE"],
+  ],
+  [
+    "findingType",
+    "Finding type",
+    ["VULNERABILITY", "MISCONFIGURATION", "CONTROL-GAP"],
+  ],
+  [
+    "riskDisposition",
+    "Risk disposition",
+    ["OPEN", "ACCEPTED-RISK", "NEEDS-DECISION"],
+  ],
+  ["severity", "Severity", ["Critical", "High", "Medium", "Low"]],
+  [
+    "proofClass",
+    "Proof class",
+    ["RUNTIME", "CONTRACT-GREP", "STATIC", "NOT-REPRODUCED"],
+  ],
+  ["evidenceNeeded", "Evidence needed", null],
+  ["blastRadius", "Blast radius", null],
+  ["remediation", "Recommended remediation", null],
+  ["proofOfFix", "Proof of fix", null],
+  ["exceptionAuthority", "Exception authority", null],
+];
+
+/** Both saving and reading a review require these fields in its section. A null list allows free text. */
+export const REVIEW_FIELDS: Record<keyof typeof REPORT_SECTIONS, ReviewFields> =
+  {
+    verified: FINDING_FIELDS,
+    refuted: [
+      ["reason", "Reason", null],
+      ["anchor", "Anchor", null],
+    ],
+    unresolved: [],
+  };
+
+/** One validated lead, ready to render in the section its reviewer chose. */
+interface ReviewedLead {
+  status: "verified" | "refuted" | "unresolved";
+  lines: string[];
+  findingId: string | null;
+}
+
+/**
+ * Escape every character that could end a code span or hide, reorder or split displayed text.
+ *
+ * @param text - scrubbed text from a project, a scanner or a reviewer
+ * @returns one line whose only backslashes start JSON string escapes
+ */
+export function escapeActive(text: string): string {
+  return text.replace(ACTIVE_CHARACTER, (character) =>
+    // Characters outside the basic range take two escapes, exactly as JSON writes them.
+    Array.from(
+      { length: character.length },
+      (_, index) =>
+        `\\u${character.charCodeAt(index).toString(16).padStart(4, "0")}`,
+    ).join(""),
+  );
+}
+
+/**
+ * Show untrusted text as one inert code span.
+ *
+ * Credentials are removed before escaping, because an escaped character could hide one from the scrubber.
+ *
+ * @param text - validated field text
+ * @returns code span on one line, marked when its characters were escaped
+ */
+function inertCode(text: string): string {
+  const scrubbed = scrubDurableText(text);
+  const escaped = escapeActive(scrubbed);
+  return escaped === scrubbed ? `\`${escaped}\`` : `\`${escaped}\` (escaped)`;
+}
+
+/**
+ * Read one required text field.
+ *
+ * @throws {Error} when the field is missing, blank, too long or outside the allowed values
+ */
+function requiredField(
+  record: Record<string, unknown> | null,
+  name: string,
+  allowed: readonly string[] | null = null,
+): string {
+  const text = record?.[name];
+  if (typeof text !== "string" || text.trim() === "")
+    throw new Error(`The report input is missing ${name}.`);
+  if (text.length > MAX_FIELD_CHARACTERS)
+    throw new Error(
+      `The report input field ${name} exceeds ${MAX_FIELD_CHARACTERS} characters.`,
+    );
+  if (allowed !== null && !allowed.includes(text))
+    throw new Error(`${name} must be one of: ${allowed.join(", ")}.`);
+  return text;
+}
+
+/** Show a digest or other optional text, or say plainly that goat-flow does not know it. */
+function optionalField(
+  record: Record<string, unknown> | null,
+  name: string,
+): string {
+  return record?.[name] === null || record?.[name] === undefined
+    ? NOT_KNOWN
+    : inertCode(requiredField(record, name));
+}
+
+/**
+ * Show the recorded result time, or `not known` when the input omits it. Saving a review never supplies a new scan time.
+ *
+ * @throws {Error} when the time is not in the form goat-flow writes
+ */
+function scanTimeField(run: Record<string, unknown> | null): string {
+  const shown = optionalField(run, "scannedAt");
+  if (shown !== NOT_KNOWN && !isScanTime(requiredField(run, "scannedAt")))
+    throw new Error(
+      "scannedAt must be a UTC time such as 2026-12-16T05:00:00.000Z.",
+    );
+  return shown;
+}
+
+/** Show a count from the result, or say that it is not known. */
+function countField(
+  record: Record<string, unknown> | null,
+  name: string,
+): string {
+  const count = record?.[name];
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+    ? String(count)
+    : NOT_KNOWN;
+}
+
+/**
+ * Render the evidence supporting a finding or a refutation.
+ *
+ * @throws {Error} when a field is missing or a confirmed finding has no observed evidence
+ */
+function reviewLines(
+  status: "verified" | "refuted",
+  review: Record<string, unknown> | null,
+): string[] {
+  const lines = REVIEW_FIELDS[status].map(
+    ([name, label, allowed]) =>
+      `- ${label}: ${inertCode(requiredField(review, name, allowed))}`,
+  );
+  if (
+    status === "verified" &&
+    review?.confidence === "CONFIRMED" &&
+    review.evidenceStatus !== "OBSERVED"
+  ) {
+    throw new Error("A CONFIRMED finding requires OBSERVED evidence.");
+  }
+  return lines;
+}
+
+/**
+ * Read the commit on this lead. An imported history report can also contain leads with no commit, which return undefined.
+ *
+ * @throws {Error} when the commit is present but is not a 40- or 64-character id
+ */
+function leadCommit(lead: Record<string, unknown> | null): string | undefined {
+  if (lead?.commit === undefined) return undefined;
+  const commit = requiredField(lead, "commit");
+  if (!COMMIT.test(commit))
+    throw new Error("A lead's commit must be a 40- or 64-character id.");
+  return commit;
+}
+
+/**
+ * Check the lead id against the scanner, rule, path and optional commit before saving the review.
+ *
+ * @throws {Error} when a field is missing or malformed, or the id does not match
+ */
+function leadIdentity(lead: Record<string, unknown> | null, scanner: string) {
+  const rule = requiredField(lead, "rule");
+  const path = requiredField(lead, "path");
+  if (path.length > REPORT_PATH_CHARACTERS)
+    throw new Error("The lead path is too long for a saved report.");
+  // Comparison recomputes the id from the saved fields. Redacting either value would make the report unreadable on the next comparison.
+  if (scrubDurableText(path) !== path || scrubDurableText(rule) !== rule)
+    throw new Error(
+      "Redaction would change a lead's rule or path. The report could not preserve its identity.",
+    );
+  const id = requiredField(lead, "id");
+  const commit = leadCommit(lead);
+  if (id !== leadFingerprint(scanner, rule, path, commit))
+    throw new Error("A lead's id does not match its rule, path and commit.");
+  return { rule, path, id, commit };
+}
+
+/**
+ * Validate one lead and render it for the section its status selects.
+ * Invariant: a lead never becomes a finding through its status alone; every S-NN field must be present.
+ *
+ * @throws {Error} when the identity, position, status or the reviewer's fields are not valid
+ */
+function reviewLead(candidate: unknown, scanner: string): ReviewedLead {
+  const lead = asRecord(candidate) ?? {};
+  const { rule, path, id, commit } = leadIdentity(lead, scanner);
+  const status = requiredField(lead, "status", [
+    "verified",
+    "refuted",
+    "unresolved",
+  ]) as ReviewedLead["status"];
+  const lines = [
+    `- Rule: ${inertCode(rule)}`,
+    `- Location: ${inertCode(path)}, lines ${countField(lead, "startLine")} to ${countField(lead, "endLine")}`,
+    ...(commit === undefined ? [] : [`- Commit: \`${commit}\``]),
+    `- Scanner severity: ${optionalField(lead, "severity")}`,
+    `- Lead identity: \`${id}\`${lead.ambiguous === true ? ", shared by several matches in this file" : ""}`,
+  ];
+  if (status === "unresolved") return { status, lines, findingId: null };
+  const review = asRecord(
+    status === "verified" ? lead.finding : lead.refutation,
+  );
+  const findingId = status === "verified" ? requiredField(review, "id") : null;
+  if (findingId !== null && !/^S-\d{2,3}$/u.test(findingId))
+    throw new Error("A finding id must look like S-01.");
+  return {
+    status,
+    findingId,
+    lines: [...lines, ...reviewLines(status, review)],
+  };
+}
+
+/** Render one review section, or nothing when no lead belongs in it. */
+function leadSection(
+  title: string,
+  note: string,
+  leads: readonly ReviewedLead[],
+): string[] {
+  if (leads.length === 0) return [];
+  return [
+    "",
+    `## ${title}`,
+    "",
+    note,
+    ...leads.flatMap((lead, index) => [
+      "",
+      `### ${lead.findingId ?? `Lead ${index + 1}`}`,
+      "",
+      ...lead.lines,
+    ]),
+  ];
+}
+
+/**
+ * Record the scope, approval and coverage that a later comparison uses to decide whether a missing lead means anything.
+ *
+ * @throws {Error} when a required scan field or a scope path cannot be represented in a saved report
+ */
+function summaryLines(
+  document: Record<string, unknown>,
+  scanner: string,
+): string[] {
+  const run = asRecord(document.run);
+  const coverage = asRecord(document.coverage);
+  const state = requiredField(document, "state", REPORT_STATES);
+  const origin = requiredField(document, "origin", ["executed", "imported"]);
+  const mode = requiredField(run, "mode", MODES);
+  const scope = Array.isArray(run?.scope) ? run.scope : [];
+  if (
+    mode === "files" &&
+    scope.some(
+      (path) =>
+        typeof path !== "string" ||
+        !path ||
+        path.length > REPORT_PATH_CHARACTERS,
+    )
+  )
+    throw new Error(
+      "The report scope needs non-empty paths of at most 1,024 characters.",
+    );
+  // A commit on an imported lead identifies that match alone. It cannot establish how much history the original scan covered.
+  let scopeText = NOT_KNOWN;
+  if (origin === "executed") {
+    if (mode === "history") scopeText = HISTORY_SCOPE;
+    else if (scope.length > 0)
+      scopeText = scope.map((path) => inertCode(String(path))).join(", ");
+  }
+  return [
+    `- Report format: \`${REPORT_FORMAT}\``,
+    `- Scanned at: ${scanTimeField(run)}`,
+    `- Evidence: \`${origin}\``,
+    `- Provenance: \`${requiredField(run, "provenance", ["AUTHORIZED-PREVIEW", "UNVERIFIED"])}\``,
+    `- State: \`${state}\``,
+    `- Conclusion: ${state === "complete" ? "evidence only" : "`coverage-degraded`"}`,
+    `- Scanner: ${scanner}, version ${optionalField(run, "version")}`,
+    `- Mode: \`${mode}\``,
+    `- Scope: ${scopeText}`,
+    `- Revision: ${optionalField(run, "revision")}`,
+    `- Source digest: ${optionalField(run, "snapshotDigest")}`,
+    `- Rules digest: ${optionalField(run, "rulesDigest")}`,
+    `- Limits digest: ${optionalField(run, "limitsDigest")}`,
+    `- Approved preview: ${optionalField(run, "previewDigest")}`,
+    `- Files selected: ${countField(coverage, "selectedFiles")}`,
+    `- Files scanned: ${countField(coverage, "scannedFiles")}`,
+    `- Files not scanned: ${countField(coverage, "unscannedFiles")}`,
+    `- Entries dropped: ${countField(coverage, "droppedEntries")}`,
+    `- Leads: ${countField(document, "leadCount")}`,
+  ];
+}
+
+/** A history rewrite cannot revoke an exposed credential. */
+function remediationLines(scanner: string): string[] {
+  if (scanner === "gitleaks")
+    return [
+      "",
+      "Rotate or revoke every credential a confirmed lead shows before anything else, and treat it as exposed: it reached a file or a commit that others may have copied.",
+      "Removing it from history is a separate decision for the repository's owner, because rewriting history changes every clone and does not withdraw copies already made.",
+    ];
+  return [];
+}
+
+/**
+ * Render one reviewed result as Markdown without writing it.
+ * Invariant: every lead in the scan must appear in the review, including any the reviewer refuted.
+ *
+ * @param candidate - JSON from `security run` or `security import`, with reviewer fields added to its leads
+ * @returns complete report text without a trailing newline
+ * @throws {Error} when the input or review is invalid, or the finished report exceeds the comparison reader's byte limit
+ */
+export function renderSecurityReport(candidate: unknown): string {
+  const document = asRecord(candidate);
+  if (document?.schemaVersion !== SCAN_SCHEMA)
+    throw new Error(`The report input must use schema ${SCAN_SCHEMA}.`);
+  const { leads } = document;
+  if (!Array.isArray(leads) || leads.length > SCAN_LIMITS.leads)
+    throw new Error(
+      `The report input must list at most ${SCAN_LIMITS.leads} leads.`,
+    );
+  // A shorter list would save a report that says the scanner found less than it did, and a later comparison would trust it.
+  if (document.leadCount !== leads.length)
+    throw new Error(
+      `The report input lists ${leads.length} leads, which does not match its leadCount. Keep every lead, and mark one that does not apply as refuted with its reason.`,
+    );
+  const scanner = requiredField(asRecord(document.run), "scanner", SCANNERS);
+  const reviewed = leads.map((lead) => reviewLead(lead, scanner));
+  const findingIds = reviewed.flatMap((lead) => lead.findingId ?? []);
+  if (new Set(findingIds).size !== findingIds.length)
+    throw new Error("Each finding needs its own S-NN id.");
+  /** Select the leads that a reviewer placed in one section. */
+  const withStatus = (status: ReviewedLead["status"]): ReviewedLead[] =>
+    reviewed.filter((lead) => lead.status === status);
+  const report = [
+    REPORT_TITLE,
+    "",
+    "A scanner lead is not a finding until a reviewer confirms it in code. This report does not clear the code.",
+    "Text marked (escaped) uses JSON string escapes for characters that could change how this page displays.",
+    "",
+    ...summaryLines(document, scanner),
+    ...remediationLines(scanner),
+    ...(reviewed.length === 0
+      ? [
+          "",
+          document.state === "complete"
+            ? "The scanner returned no leads. That does not show the code is safe."
+            : "This incomplete result contains no leads. It cannot show what a complete scan would find.",
+        ]
+      : []),
+    ...leadSection(
+      REPORT_SECTIONS.verified,
+      "A reviewer confirmed these leads in code.",
+      withStatus("verified"),
+    ),
+    ...leadSection(
+      REPORT_SECTIONS.refuted,
+      "A reviewer showed that these leads do not apply.",
+      withStatus("refuted"),
+    ),
+    ...leadSection(
+      REPORT_SECTIONS.unresolved,
+      "Nobody has confirmed or refuted these leads.",
+      withStatus("unresolved"),
+    ),
+  ];
+  const markdown = scrubDurableText(report.join("\n"));
+  // The create-only writer adds one final newline. Count it after redaction and Markdown escaping have changed the byte length.
+  if (Buffer.byteLength(markdown) + 1 > REPORT_BYTES)
+    throw new Error(
+      "The saved report would exceed 2 MiB. Shorten the review text or scan a narrower scope.",
+    );
+  return markdown;
+}
+
+/**
+ * Refuse any destination except one Markdown file in the security log folder; the writer later refuses a file that already exists.
+ *
+ * @param projectPath - absolute project path
+ * @param outputPath - absolute path the person asked for
+ * @returns nothing; returning normally means the destination is allowed
+ * @throws {Error} when the destination is another folder, another file type or an unusual name
+ */
+export function assertReportDestination(
+  projectPath: string,
+  outputPath: string,
+): void {
+  const path = relative(resolve(projectPath), resolve(outputPath))
+    .split(sep)
+    .join("/");
+  if (path.endsWith("/README.md"))
+    throw new Error(
+      ".goat-flow/logs/security/README.md is reserved for the folder guide.",
+    );
+  if (!REPORT_PATH.test(path))
+    throw new Error(
+      "Security reports are saved only as .goat-flow/logs/security/<name>.md in the selected project.",
+    );
+}
+
+/**
+ * Save one rendered report as a new file.
+ * Side effects: writes one private Markdown file and any missing parent folders to the filesystem.
+ *
+ * @param projectPath - absolute project path
+ * @param outputPath - destination already accepted by `assertReportDestination`
+ *
+ * @param report - text from `renderSecurityReport`
+ * @returns nothing; the new file exists once this returns
+ * @throws {CLIError} when the file exists, a parent folder is linked or the write fails
+ */
+export function writeSecurityReport(
+  projectPath: string,
+  outputPath: string,
+  report: string,
+): void {
+  writeCreateOnlyFile({
+    label: "security report",
+    projectPath,
+    outputPath,
+    text: report,
+  });
+}

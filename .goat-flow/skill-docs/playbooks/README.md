@@ -11,7 +11,7 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 
 ## How agents should use this directory
 
-1. When the request names a tool or discipline (browser, screenshots, bug tickets, changelog, release notes, logging/instrumentation, naming and placement, code comments, prose and writing style, or writing for agents), check this index for a matching playbook. For skill testing and hardening, load `skill-quality-testing.md` beside this README in the source tree or `../skill-quality-testing/README.md` in an installed project. Open the topical file its table names. Also check this index when the work touches a discipline's surface without naming it: editing `CHANGELOG.md`, release notes, README or `docs/` prose, PR/issue text, a learning-loop entry body, or a skill, playbook, or instruction file an agent reads.
+1. When the request names a tool or discipline (browser, screenshots, Semgrep, bug tickets, changelog, release notes, logging/instrumentation, naming and placement, code comments, prose and writing style, or writing for agents), check this index for a matching playbook. For skill testing and hardening, load `skill-quality-testing.md` beside this README in the source tree or `../skill-quality-testing/README.md` in an installed project. Open the topical file its table names. Also check this index when the work touches a discipline's surface without naming it: editing `CHANGELOG.md`, release notes, README or `docs/` prose, PR/issue text, a GitHub Actions workflow, a learning-loop entry body, or a skill, playbook, or instruction file an agent reads.
 2. Open the playbook. If it has an **Availability Check** section, run the exact `command -v <tool>` or equivalent it specifies before falling back.
 3. Only after the availability check fails AND the playbook's fallback path also fails, declare the capability unavailable.
 
@@ -30,6 +30,11 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 | [`github-bug-issues.md`](./github-bug-issues.md) | Drafting a GitHub bug description or handing investigation findings to a developer | n/a (bug reporting discipline) |
 | [`answering-review-comments.md`](./answering-review-comments.md) | Addressing automated comments on your own pull request: verify each claim, apply approved local fixes, and report a disposition per comment | n/a (review feedback) |
 | [`gruff-code-quality.md`](./gruff-code-quality.md) | Running `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, or `gruff-py`; triaging findings and verifying analyzer-driven cleanup without low-value comments or suppressions | gruff CLI family |
+| [`semgrep.md`](./semgrep.md) | Proposing a local Semgrep scan, importing a Semgrep JSON report, or reviewing and saving its leads during a security assessment | Semgrep CE through the goat-flow security command; scans run on Linux and WSL2 only |
+| [`gitleaks.md`](./gitleaks.md) | Proposing a local Gitleaks scan of files or Git history, importing a Gitleaks JSON report, or reviewing and saving its leads during a security assessment | Gitleaks 8.x through the goat-flow security command; scans run on Linux and WSL2 only |
+| [`security-regression-testing.md`](./security-regression-testing.md) | Writing a proof-of-fix test for a verified security finding after the user asks for a fix: synthetic roles and tenants, permitted and denied outcomes, no unintended state change, failing first; or planning an opt-in, report-only security scan in CI | n/a (security proof-of-fix discipline) |
+| [`passive-runtime-evidence.md`](./passive-runtime-evidence.md) | Reviewing a HAR file, proxy log, test trace or ZAP report the owner already produced during a security assessment, without starting a crawl, ZAP scan or active scan | n/a (reading existing runtime evidence) |
+| [`actionlint.md`](./actionlint.md) | Editing or reviewing a GitHub Actions workflow (`.github/workflows/*.yml` or `.github/workflows/*.yaml`), or a request that names actionlint; other YAML is out of scope | Optional `actionlint` CLI; manual review without it |
 | [`hook-policy-testing.md`](./hook-policy-testing.md) | Verifying dangerous-shell or native Git policy, paired blocked/allowed grammar, shared-runtime parity, and separate registrations after hook changes | Both policy entrypoints' `--self-test` and `--check` |
 | [`naming-and-placement.md`](./naming-and-placement.md) | Choosing or reviewing where code belongs and what symbols should be called: responsibility-first placement, truthful role/cardinality/time claims, guard legitimacy, and verification | n/a (naming and placement discipline) |
 | [`changelog.md`](./changelog.md) | Writing or editing `CHANGELOG.md`: Keep a Changelog categories, SemVer alignment, breaking-change markers and migration paths, write-at-commit vs write-at-release cadence, version-surface sync | n/a (changelog discipline) |
@@ -41,6 +46,28 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 | [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) | After the writing core identifies document-level assembly defects: duplicate representations, append seams, compound entries, parallel lists, causal order, padded triads, and chronology | n/a (structure-diagnostic discipline) |
 | [`writing-agent-facing-instructions.md`](./writing-agent-facing-instructions.md) | Creating or editing text an agent executes from: a skill, playbook, shared preamble or conventions file, instruction file, hook message, or README discovery row. Owns the two loads, pointer wording, the information ladder, completion criteria, leading words, negation, and pruning; the agent-read complement to `writing-human-facing-prose.md`'s exemption | n/a (agent-document authoring discipline) |
 | [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) | Substantive recomposition or derivation with distinct claims, or unresolved fidelity: source-visible two-way meaning review; routine corrections and unchanged prose do not automatically trigger it | n/a (fidelity discipline) |
+
+For dependency advisories and infrastructure checks, follow the project’s own review or CI process. Semgrep and Gitleaks cover source patterns and exposed credentials.
+
+## Optional tools
+
+goat-flow works without Semgrep CE, Gitleaks and actionlint. Installing or upgrading goat-flow never checks, installs or updates them, and none needs an account. Without the two scanners, goat-security still reviews code by reading it and can import a report produced elsewhere. Without actionlint, agents review workflow files by hand.
+
+Agents never install, update or remove these tools. Give the user the choices below instead.
+
+| Tool | When it matters | Supported | Install without an account |
+|---|---|---|---|
+| Semgrep CE | Local source-pattern leads during a security review | `>=1.128.0 <2.0.0`, installed by `uv` or `pipx` | `uv tool install semgrep` or `pipx install semgrep` |
+| Gitleaks | Local leaked-credential leads in files or Git history | `>=8.30.0 <9.0.0`, installed outside the project by the user or root; history scans also need a root-owned `/usr/bin/git` | A release archive from `github.com/gitleaks/gitleaks/releases`, checked against its checksums file |
+| actionlint | Mistakes in GitHub Actions workflow files | No set range, because goat-flow never runs it | A release archive from `github.com/rhysd/actionlint/releases`, checked against its checksums file |
+
+Semgrep and Gitleaks scans run only on Linux and WSL2 with `bwrap`, `prlimit` and `flock`. On macOS and Windows, preview, import and report still work.
+
+- **Install:** use the command or archive in the table, then run `goat-flow security tools .` and confirm that the tool's `state` is `available` and the sandbox is `present`. A scan needs both. That command covers the two scanners only; for actionlint, run `actionlint -version`.
+- **Update:** run `goat-flow security tools .` first. It reads the installed `version` and the `supportedVersions` this release accepts without starting the tool. To change release, pick one inside `supportedVersions`, install it with the same installer, then run the command again to confirm. For actionlint, replace it with another release and run `actionlint -version` again.
+- **Skip:** change nothing. That scanner's scans stay unavailable, and the review continues by reading code or importing a report. Without actionlint, agents follow **Manual review** in `actionlint.md`.
+
+A goat-flow upgrade can change the supported ranges; this section always shows the installed release's ranges. If an upgrade excludes the local version, the next `tools`, preview or run shows that version beside the new range. If goat-flow cannot read a version, it says compatibility is unknown and starts nothing.
 
 ## Adding a new playbook
 

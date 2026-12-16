@@ -1,0 +1,92 @@
+# Command-injection leads for goat-flow's `security run --scanner semgrep`.
+# Written for goat-flow and released under its MIT licence. Nothing here comes from the Semgrep registry.
+# After any edit, update the digest in provenance.json; a mismatch withholds every scan.
+rules:
+  - id: goat-flow.command-injection.typescript
+    languages: [typescript]
+    severity: ERROR
+    message: A shell command is built from a value that is not a fixed string.
+    metadata:
+      cwe: "CWE-78"
+      license: MIT
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      import { exec } from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import { exec } from "node:child_process";
+                      ...
+              - pattern: exec($COMMAND, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      import { execSync } from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import { execSync } from "node:child_process";
+                      ...
+              - pattern: execSync($COMMAND, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      import * as $MODULE from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import * as $MODULE from "node:child_process";
+                      ...
+                  - pattern-inside: |
+                      import $MODULE from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import $MODULE from "node:child_process";
+                      ...
+                  - pattern-inside: |
+                      const $MODULE = require("child_process");
+                      ...
+                  - pattern-inside: |
+                      const $MODULE = require("node:child_process");
+                      ...
+              - pattern-either:
+                  - pattern: $MODULE.exec($COMMAND, ...)
+                  - pattern: $MODULE.execSync($COMMAND, ...)
+      - pattern-not: $CALL("...", ...)
+
+  - id: goat-flow.command-injection.python
+    languages: [python]
+    severity: ERROR
+    message: A shell command is built from a value that is not a fixed string.
+    metadata:
+      cwe: "CWE-78"
+      license: MIT
+    patterns:
+      - pattern-either:
+          - pattern: os.system($COMMAND)
+          - pattern: os.popen($COMMAND, ...)
+          - pattern: subprocess.getoutput($COMMAND, ...)
+          - pattern: subprocess.getstatusoutput($COMMAND, ...)
+          - pattern: subprocess.run($COMMAND, ..., shell=True, ...)
+          - pattern: subprocess.call($COMMAND, ..., shell=True, ...)
+          - pattern: subprocess.check_call($COMMAND, ..., shell=True, ...)
+          - pattern: subprocess.check_output($COMMAND, ..., shell=True, ...)
+          - pattern: subprocess.Popen($COMMAND, ..., shell=True, ...)
+      - pattern-not: $CALL("...", ...)
+
+  - id: goat-flow.command-injection.php
+    languages: [php]
+    severity: ERROR
+    message: A shell command is built from a value that is not a fixed string.
+    metadata:
+      cwe: "CWE-78"
+      license: MIT
+    patterns:
+      - pattern-either:
+          - pattern: exec($COMMAND, ...)
+          - pattern: shell_exec($COMMAND)
+          - pattern: system($COMMAND, ...)
+          - pattern: passthru($COMMAND, ...)
+          - pattern: popen($COMMAND, ...)
+      - pattern-not: $CALL("...", ...)
+      - pattern-not: $CALL("..." . escapeshellarg(...), ...)

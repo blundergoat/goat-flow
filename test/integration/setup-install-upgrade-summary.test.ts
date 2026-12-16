@@ -244,6 +244,31 @@ describe("verified install summary", () => {
     assert.doesNotMatch(closing, /Tracked files removed/u);
   });
 
+  // Setup never looks for optional scanners, so the summary says it is complete without them and names the installed guide.
+  it("points to the optional tools guide once after a verified install", () => {
+    const root = makeTempProject();
+    const install = runCliInstaller(root, "--agent", "codex");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    const closing = install.stdout.slice(install.stdout.indexOf(SUMMARY));
+    const pointers = closing
+      .split("\n")
+      .filter((line) => line.includes("Optional tools"));
+    assert.equal(pointers.length, 1, closing);
+    assert.match(pointers[0] ?? "", /goat-flow works without them/u);
+    assert.match(pointers[0] ?? "", /did not check or change/u);
+    assert.ok(
+      pointers[0]?.includes(".goat-flow/skill-docs/playbooks/README.md"),
+      closing,
+    );
+    assert.match(
+      readFileSync(
+        join(root, ".goat-flow/skill-docs/playbooks/README.md"),
+        "utf-8",
+      ),
+      /^## Optional tools$/mu,
+    );
+  });
+
   // Commits the same playbooks in a fresh Git project; a `git ls-files` gate fails on deletions nobody staged.
   it("lists tracked files the install removed and says to stage the deletions", () => {
     const root = makeTempProject();
@@ -564,7 +589,7 @@ require("node:module").syncBuiltinESMExports();\n`,
           );
         assert.doesNotMatch(
           install.stdout,
-          /Install verified for|Next steps:|Remaining review:/u,
+          /Install verified for|Next steps:|Remaining review:|Optional tools/u,
         );
         assert.equal(readFileSync(statePath, "utf-8"), oldState);
         const expectedError = {
