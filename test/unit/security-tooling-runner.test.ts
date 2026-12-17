@@ -1,7 +1,8 @@
 /**
- * Protects the rules that decide whether goat-flow may start a local scanner, and what that scanner can reach once started.
+ * Check when a reviewer may start a local scanner and what the running process can access.
  *
- * Discovery and preview cases run anywhere on Linux. Sandbox cases start real processes and name the missing control when they must skip.
+ * Use the discovery and preview cases on Linux to check the approval decision before launch.
+ * Sandbox cases start real processes and name the missing host control when they must skip.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -74,11 +75,13 @@ function preview(target: string, searchPath: string, scopes = ["src"]) {
  */
 function survivors(marker: string): string[] {
   return readdirSync("/proc").filter((id) => {
+    // Only numbered process entries can identify a worker that survived cancellation.
     if (!/^\d+$/u.test(id)) return false;
     try {
       const argv = readFileSync(`/proc/${id}/cmdline`, "utf8").split("\0");
       return argv[0] === "sleep" && argv[1] === marker;
     } catch {
+      // A worker can exit between listing its process and reading its arguments. It then contributes no match.
       return false;
     }
   });
@@ -86,6 +89,7 @@ function survivors(marker: string): string[] {
 
 /** Wait until a condition holds or two seconds pass; the caller asserts the final state. */
 async function settle(condition: () => boolean): Promise<void> {
+  // Give the operating system time to finish cleanup before reporting a worker that outlived the scan.
   for (let attempt = 0; attempt < 40 && !condition(); attempt += 1) {
     await delay(50);
   }
@@ -113,6 +117,8 @@ async function runSandboxed(
   const found = discover(target, tool.binDirectory);
   assert.ok(found.program, found.problems.join("; "));
   const command = sandboxCommand({
+    programDigests: preview(target, tool.binDirectory).preview.scanner
+      .programDigests,
     program: found.program,
     copyRoot,
     rulesPath,
@@ -123,11 +129,13 @@ async function runSandboxed(
 }
 
 after(() => {
+  // Discard temporary tools and private scan folders before another suite checks discovery.
   for (const folder of folders)
     rmSync(folder, { recursive: true, force: true });
 });
 
 describe("trusted scanner discovery", { skip: linuxSkip }, () => {
+  // Check both installation layouts so a reviewer can see the installed version without starting the scanner.
   for (const installer of ["uv", "pipx"] as const) {
     it(`reads a ${installer} installation's version from its folders`, () => {
       const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")), {
@@ -154,6 +162,7 @@ describe("trusted scanner discovery", { skip: linuxSkip }, () => {
     const tool = installFakeSemgrep(join(target, "vendor-tool"));
     const outside = disposable(makePrivateFolder("outside"));
     symlinkSync(tool.entryPath, join(outside, "semgrep"));
+    // An outside link still points to the project's own scanner, so neither search path supplies a trusted tool.
     for (const searchPath of [tool.binDirectory, outside]) {
       const found = discover(target, searchPath);
       assert.equal(found.state, "untrusted");
@@ -173,6 +182,7 @@ describe("trusted scanner discovery", { skip: linuxSkip }, () => {
     chmodSync(join(openFolder.installation, "bin"), 0o777);
     const openCore = installFakeSemgrep(disposable(makePrivateFolder("b")));
     chmodSync(openCore.corePath, 0o775);
+    // A writable installation folder or scanner binary lets someone else change the program after review.
     for (const tool of [openFolder, openCore]) {
       const found = discover(target, tool.binDirectory);
       assert.equal(found.state, "untrusted");
@@ -187,6 +197,7 @@ describe("trusted scanner discovery", { skip: linuxSkip }, () => {
       { version: "2.0.0" },
       { installer: "none" as const },
     ];
+    // An unsupported version or installation layout must explain why the tool is unavailable for a run.
     for (const options of cases) {
       const tool = installFakeSemgrep(
         disposable(makePrivateFolder("unsupported")),
@@ -251,6 +262,7 @@ describe("source selection", { skip: linuxSkip }, () => {
     const outside = disposable(makePrivateFolder("outside"));
     mkdirSync(join(outside, "child"));
     symlinkSync(outside, join(target, "linked"));
+    // Reject empty, missing, linked and out-of-project paths before offering a scan for approval.
     for (const scope of [
       "",
       "..",
@@ -266,6 +278,7 @@ describe("source selection", { skip: linuxSkip }, () => {
   // The fixture writes valid TypeScript in both excluded folders and folders named after inherited JavaScript properties.
   it("applies the same folder rules to explicit paths and directory walks", () => {
     const target = disposable(makePrivateFolder("scopes"));
+    // Give ordinary folder names and excluded locations real files so the preview must distinguish them.
     for (const name of [
       "constructor",
       "toString",
@@ -276,6 +289,7 @@ describe("source selection", { skip: linuxSkip }, () => {
       mkdirSync(join(target, name), { recursive: true });
       writeFileSync(join(target, name, "index.ts"), "export {};\n");
     }
+    // For each scanner, choosing a folder or naming its contents explicitly must yield the same coverage.
     for (const profile of ["semgrep", "gitleaks"] as const) {
       const selected = selectScanFiles(target, ["."], SCAN_LIMITS, profile);
       const direct = selectScanFiles(
@@ -386,6 +400,7 @@ describe("preview", { skip: linuxSkip }, () => {
 
   it("withholds execution on platforms without the required sandbox", () => {
     const target = disposable(makeScanTarget());
+    // On macOS and Windows the preview must explain why local execution is unavailable and withhold the run plan.
     for (const platform of ["darwin", "win32"] as const) {
       const { preview: shown, plan } = buildScanPreview({
         projectPath: target,
@@ -404,6 +419,7 @@ describe("preview", { skip: linuxSkip }, () => {
 describe("scan workspace and lock", { skip: linuxSkip }, () => {
   const missingFlock = missingSandboxTools.includes("/usr/bin/flock");
   it("refuses a second scan while one holds the lock, then frees it", (t) => {
+    // Without the host lock utility, this test cannot show that a second scan is refused while the first holds the lock.
     if (missingFlock) return t.skip("needs /usr/bin/flock");
     const target = disposable(makeScanTarget());
     const folder = disposable(makePrivateFolder("runtime"));
@@ -420,6 +436,7 @@ describe("scan workspace and lock", { skip: linuxSkip }, () => {
   });
 
   it("releases the lock when its owner dies without cleanup", async (t) => {
+    // Testing recovery after a crash requires a real lock that the operating system can release.
     if (missingFlock) return t.skip("needs /usr/bin/flock");
     const target = disposable(makeScanTarget());
     const folder = disposable(makePrivateFolder("crash"));
@@ -464,6 +481,7 @@ describe("scan workspace and lock", { skip: linuxSkip }, () => {
   });
 
   it("keeps its copy outside the target and reports one left by a crash", (t) => {
+    // Only a locked workspace can show which private copy a crashed scan left behind.
     if (missingFlock) return t.skip("needs /usr/bin/flock");
     const base = disposable(makePrivateFolder("runtime"));
     const target = disposable(makeScanTarget());
@@ -479,6 +497,7 @@ describe("scan workspace and lock", { skip: linuxSkip }, () => {
     } finally {
       lock.release();
     }
+    // Neither the project root nor a subfolder can hold the private files for a scan of that project.
     for (const inside of [target, join(target, "src")]) {
       assert.throws(() => acquireScanLock(target, inside), /outside/u);
     }
@@ -499,6 +518,7 @@ describe("scan workspace and lock", { skip: linuxSkip }, () => {
     const target = disposable(makeScanTarget());
     const parent = disposable(makePrivateFolder("cache"));
     const folder = join(parent, "goat-flow", "security");
+    // A sticky bit still lets other users create entries in a writable parent, so neither mode is safe for the scan folder.
     for (const mode of [0o777, 0o1777]) {
       chmodSync(parent, mode);
       assert.throws(() => acquireScanLock(target, folder), /writable/u);
@@ -599,6 +619,8 @@ describe("sealed execution", { skip: sandboxSkip }, () => {
     mkdirSync(join(workspace, "src"));
     const outcome = await superviseScan(
       sandboxCommand({
+        programDigests: preview(target, tool.binDirectory).preview.scanner
+          .programDigests,
         program: found.program,
         copyRoot: join(workspace, "src"),
         rulesPath: join(workspace, "rules.yml"),

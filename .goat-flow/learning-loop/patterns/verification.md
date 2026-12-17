@@ -1,6 +1,6 @@
 ---
 category: verification
-last_reviewed: 2026-11-14
+last_reviewed: 2026-12-17
 ---
 
 ## Pattern: Cross-runner quality-report triage by convergence
@@ -58,6 +58,10 @@ throw new Error("Condition X did not become true within 5 seconds");
 
 **Evidence (OBSERVED):** 2026-08-26: `stats --check` returned `status: pass` for a prose-only empty bucket while `goat-flow index` emitted `[unindexed-bucket-content]`. The split is explicit in `src/cli/stats/index-freshness.ts` (search: `const expected = formatIndex`) and `src/cli/learning-loop-index/generate.ts` (search: `unindexedContentDiagnostics`). 2026-09-05: a patterns-only rewrite regenerated `footguns/INDEX.md` from another session's uncommitted bucket edits made after the session-start status check; restoring it from HEAD was safe only because its pre-regen checksum still matched HEAD.
 
+**Evidence (OBSERVED, 2026-12-17):** Run `test/unit/playbook-contract.test.ts` after editing a playbook in both trees.
+`check:touched` and a mirror comparison accepted the matching edits to `workflow/skills/playbooks/semgrep.md` and
+`.goat-flow/skill-docs/playbooks/semgrep.md`. Only the contract test (search: `never reads a missing lead as a fix`) caught the missing warning.
+
 ## Pattern: Complexity refactors need file-level lint before closeout
 
 **Context:** Reducing complexity in a specific function.
@@ -67,6 +71,13 @@ throw new Error("Condition X did not become true within 5 seconds");
 **Evidence (OBSERVED, 2026-09-13):** Quality-report persistence regressions and typecheck passed, but preflight found complexity 12 in `src/cli/quality/schema-assessment.ts` (search: `parseAssessmentContext`) and 11 in `src/cli/quality/schema-parser.ts` (search: `parseFindingEvidence`), above the limit of 10. Extracting snapshot-context and evidence-method parsing cleared file-level ESLint; the same 72-test regression set still passed.
 
 **Evidence (OBSERVED, 2026-11-14):** A peer-context default parameter raised ESLint complexity to 11 in `src/cli/prompt/compose-quality-common.ts` (search: `renderPriorReportContext`). Moving the default into `renderOtherAgentClaims` restored the limit; all 19 prompt-contract tests passed.
+
+**Evidence (OBSERVED, 2026-12-17):** Lint all changed hook sources together before regenerating their mirrors.
+The hook tests exercised the new behavior, but ESLint measured complexity 11 against a limit of 10 in four functions.
+
+- `src/hooks/post-turn/controller.mts` in `resolveScanUnit`
+- `src/hooks/post-turn/scanner.mts` in `checkBinaryFiles`
+- `src/hooks/gruff/antigravity.mts` in `serializeBoundedClaim` and `consumeAbandonedClaim`
 
 ## Pattern: Refactors need typecheck before preflight
 

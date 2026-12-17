@@ -864,7 +864,6 @@ var WORK_TOOLS = /* @__PURE__ */ new Set([
   "Read",
   "Edit",
   "Write",
-  "MultiEdit",
   "Grep",
   "Glob",
   "Bash",

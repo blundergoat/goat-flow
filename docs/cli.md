@@ -671,7 +671,12 @@ goat-flow security compare .
 | `report` | Saves reviewed leads as one new Markdown file | no | one file under `.goat-flow/logs/security/` |
 | `compare` | Shows which leads in saved reports a later equivalent scan still lists | no | no |
 
-`--scope` names one file or folder and can be repeated. `--history`, for Gitleaks only, scans every commit reachable from the repository's refs instead. A files scan and a history scan have different digests, so each needs its own approval. `--input` takes a file inside the project, or `-` for standard input.
+Use `--scope` once per file or folder. To scan Git history with Gitleaks, use `--history` instead.
+It covers commits reachable from refs or HEAD, including changes made during merges.
+Preview withholds a history scan if there are no commits. A detached HEAD can still identify a commit even when there are no branches.
+File and history scans have different digests and need separate approvals.
+
+For `--input`, pass a file inside the project or `-` for standard input.
 
 Relative `--input` paths start at the selected project. An `--output` path containing a slash starts at your current directory unless it is absolute. When running `report` from elsewhere, use an absolute output path inside the project's `.goat-flow/logs/security/` folder.
 
@@ -694,14 +699,19 @@ Gitleaks history scans and imports drop leads whose paths contain spaces or non-
 
 **Exit codes.** `run` and `import` exit 0 for complete evidence, with or without leads, and 1 for incomplete evidence. A refusal or usage error exits 2. `tools`, `preview` and `compare` exit 0 when they can describe the state, including a withheld scan or a skipped report.
 
-A change to the files, history, scope, scanner, rules, limits or private scan folder changes the digest, so preview and approve the scan again. An imported report is always marked `UNVERIFIED`, because goat-flow did not see the scan. `report` needs every lead the scan returned, so mark one that does not apply as `refuted` instead of deleting it.
+**When to approve again.** Changes to the files, history, scope, scanner, rules, limits or private scan folder change the digest.
+Run `preview` again and approve the new digest. The sandbox uses private copies of the programs listed under `programDigests`.
+If a copy differs from the approved bytes, goat-flow withholds the run.
+
+**Saving a review.** Imported reports are marked `UNVERIFIED` because goat-flow did not observe the scan.
+Keep every lead when you run `report`. Mark a lead that does not apply as `refuted` with a reason and an evidence anchor.
 
 **Comparing saved reports.** `compare` reads every scanner report in `.goat-flow/logs/security/` and keeps nothing between calls. Each saved report can be up to 2 MiB. The folder can hold up to 200 `.md` files for comparison, including notes and assessments. Only the reserved folder guide `README.md` is exempt. Each lead gets a `presence`, a `reason` and, under `sightings`, every review it has had.
 
 | `presence` | Meaning |
 |---|---|
 | `reported` | The newest scan of this kind still lists it |
-| `not-reported` | A later scan did the same work, finished it and no longer lists it |
+| `not-reported` | A later scan with the same settings finished without this lead. Equal file counts cannot prove it checked the same path. |
 | `possibly-moved` | That later scan lists the same rule in a new place. `movedTo` shows the path, or the commit for a history scan |
 | `ambiguous` | Several matches shared one identity, so none can be followed |
 | `not-compared` | No later scan did the same work, the later one read fewer files, or the lead is in a report without a scan time |

@@ -152,7 +152,7 @@
             "powershell": "exit 0"
           }
         ],
-        "matcher": "Read|Edit|Write|MultiEdit|Glob|Grep|Bash"
+        "matcher": "Read|Edit|Write|Glob|Grep|Bash"
       }
     ],
     "Stop": [

@@ -103,6 +103,7 @@ console.log(JSON.stringify({
   file: isGitTopLevel(${JSON.stringify(join(childRoots.child, "README.md"))}),
 }));
 `;
+      // An alias can identify the same Git root only when the host supplies reliable directory identity.
       for (const [withoutIdentity, expectedAlias] of [
         ["0", true],
         ["1", false],
@@ -197,6 +198,7 @@ console.log(JSON.stringify({
     });
   });
 
+  // Run the same configured projects through each scanner variant to compare what the controller reports.
   for (const scannerVariant of POST_TURN_SCANNER_VARIANTS) {
     it(`aggregates clean configured repositories with the ${scannerVariant.displayName}`, () => {
       withTempController(["gruff-go", "gruff-php"], (controllerRoot) => {
@@ -533,6 +535,7 @@ console.log(JSON.stringify({
   it("scans roots written with valid YAML hexadecimal and Unicode escapes", () => {
     withTempController(["gruff-go"], (controllerRoot, childRoots) => {
       writeFile(childRoots["gruff-go"], ".env", `API_KEY=${TEST_API_TOKEN}\n`);
+      // Each valid YAML spelling must reach the same project and report its finding at Stop.
       for (const root of [
         '"\\x67ruff-go"',
         '"\\U00000067ruff-go"',
@@ -615,6 +618,7 @@ console.log(JSON.stringify({
           "notes.txt",
           "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n",
         );
+        // Fill the reply with coverage gaps in the first project to test whether the second project's blocking finding still appears.
         for (let index = 0; index < 20; index += 1) {
           writeFile(
             childRoots["gruff-go"],
@@ -795,6 +799,48 @@ describe("post-turn-safety hook: controller binary checks", () => {
   });
 
   // Spawns a disposable controller whose child claims a pass while retaining its finding, without a provider validator.
+  it("keeps a sibling command failure recoverable beside a completed binary check", () => {
+    withTempController(["assets", "broken"], (controllerRoot, childRoots) => {
+      writeFile(childRoots.assets as string, "asset.glb", glbBytes);
+      // Fail Git only inside the broken child. The asset scan uses the real Git command.
+      const preload = join(controllerRoot, "fail-one-root.mjs");
+      writeFile(
+        controllerRoot,
+        "fail-one-root.mjs",
+        `
+        import cp from "node:child_process";
+        import { basename } from "node:path";
+        import { syncBuiltinESMExports } from "node:module";
+        const run = cp.spawnSync;
+        if (basename(process.cwd()) === "broken") {
+          cp.spawnSync = (command, args, options) =>
+            command === "git" && args[0] === "diff"
+              ? { status: 70, stdout: "", stderr: "failed" }
+              : run(command, args, options);
+          syncBuiltinESMExports();
+        }
+      `,
+      );
+      const env = {
+        ...MANAGED_STOP_ENV,
+        NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+      };
+      /** Return the controller envelope for the initial Stop or its active retry. */
+      const stop = (active: boolean) =>
+        assertManagedEnvelope(
+          runHook(controllerRoot, env, buildStopPayload("mixed-retry", active)),
+        );
+      const first = stop(false);
+      assert.equal(first.reasonCode, "coverage-incomplete");
+      assert.equal(first.execution.failureClass, "infrastructure");
+      assert.ok(first.findings.some((item) => item.code === "binary-checked"));
+      const terminal = stop(true);
+      assert.equal(terminal.reasonCode, "bounded-reentry-ended");
+      assert.equal(terminal.outcome, "incomplete");
+      assert.equal(terminal.binaryFilesChecked, undefined);
+    });
+  });
+
   it("rejects a contradictory pass beside a completed binary check", () => {
     withTempController(["assets", "broken"], (controllerRoot, childRoots) => {
       writeFile(childRoots.assets as string, "asset.glb", glbBytes);
@@ -867,8 +913,14 @@ describe("post-turn-safety hook: controller binary checks", () => {
       writeFile(childRoots.second as string, "settings.env", "MODE=local\n");
       createCommittedRepo(join(controllerRoot, "third"));
       writeFile(join(controllerRoot, "third"), "asset.glb", glbBytes);
-      writePostTurnScanRoots(controllerRoot, ["first", "second", "third"]);
+      writePostTurnScanRoots(controllerRoot, [
+        "first",
+        "second",
+        "third",
+        "./first",
+      ]);
       const changed = managedStop(controllerRoot, "controller-mixed", true);
+      assert.equal(changed.coverage.attemptedUnits, 3);
       assert.equal(changed.outcome, "incomplete");
       assert.equal(changed.reasonCode, "binary-checks-completed");
       assert.equal(changed.binaryFilesChecked, 2);

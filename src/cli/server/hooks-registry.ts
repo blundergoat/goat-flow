@@ -255,7 +255,7 @@ const HOOKS: HookSpec[] = [
     description:
       "Remind Claude, Codex or Antigravity to start or resume the clock before work. Select a milestone for each session with goat-flow plans time select. The reminder never starts the clock.",
     event: "PreToolUse",
-    matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+    matcher: "Read|Edit|Write|Glob|Grep|Bash",
     scriptFiles: [
       ...NATIVE_LAUNCH_RUNTIME_FILES,
       "milestone-timing.mjs",
@@ -453,11 +453,10 @@ export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
 ];
 
 /**
- * Read the reviewed provider support gate without imposing a calendar deadline.
- * Use when setup, audit, or the dashboard reads one provider support gate.
+ * Give setup, audit and the Hooks page the reviewed support status for this provider and event.
  *
  * @param providerEvidence - registry proof for the provider and event under review
- * @returns the explicit support gate; elapsed time never upgrades or invalidates provider proof
+ * @returns the recorded status, which stays in force until the evidence is reviewed again
  */
 export function currentHookProviderSupportGate(
   providerEvidence: HookProviderRegistryEvidence,
@@ -473,23 +472,23 @@ export interface HookEarlierDeliveryReceipt {
 }
 
 /**
- * List the receipts that back a "verified on an earlier build" report for one provider and event.
- * Use when the Hooks page or audit names where and when delivery was last seen, and when a test checks a reviewed earlier-build gate.
+ * Show where the agent received a hook result on an earlier build.
+ * Audit and the Hooks page need trusted evidence of supported delivery for every recorded host.
  *
  * @param providerEvidence - registry proof for the provider and event under review
- * @returns one receipt per recorded host in registry order; null when no host is recorded, or when any host is on security hold or lacks a
- *   trusted, supported and delivered receipt, because one unproven host leaves the claim unsupported
+ * @returns receipts in registry order, or null if there are no hosts or any host is on hold or lacks proof of delivery
  */
 export function earlierBuildDelivery(
   providerEvidence: HookProviderRegistryEvidence,
 ): HookEarlierDeliveryReceipt[] | null {
   const receipts: HookEarlierDeliveryReceipt[] = [];
+  // Check every recorded host before showing a delivery claim. Missing host data leaves the Hooks page without evidence.
   for (const row of providerEvidence.hostCaptures ?? []) {
-    // A host on security hold has its evidence withdrawn, so whatever its earlier capture recorded proves nothing for now.
+    // A security hold withdraws that host's evidence even if an earlier build delivered the result.
     if (row.verification === "security-hold") return null;
     // A current capture proves at least as much as an earlier one, so either backs the claim for its host.
     const receipt = row.capture ?? row.historicalCapture;
-    // A host never captured, or captured without a trusted delivered result, leaves the whole row unproven.
+    // A missing or untrusted receipt on one host prevents a delivery claim for the whole provider and event.
     if (
       receipt?.supportOutcome !== "supported" ||
       receipt.resultDelivery !== "delivered" ||
@@ -502,7 +501,7 @@ export function earlierBuildDelivery(
       capturedAt: receipt.capturedAt,
     });
   }
-  // A provider and event with no recorded host has nothing that could have proven delivery.
+  // With no recorded hosts, there is no earlier delivery to show.
   return receipts.length > 0 ? receipts : null;
 }
 

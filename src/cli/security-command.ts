@@ -1,7 +1,7 @@
 /**
  * Runs the six `goat-flow security` actions for Semgrep and Gitleaks and prints their JSON.
  *
- * Only `run` starts a program, only `report` writes a project file, and neither can be reached from another action.
+ * Only `run` starts a scanner. Use `report` to save a reviewed result in the project.
  * A refusal exits 2 and incomplete evidence exits 1, so a script cannot mistake either for a finished scan.
  */
 import { writeFileSync } from "node:fs";
@@ -14,6 +14,7 @@ import {
   gitleaksSandboxCommand,
   missingControls,
   openScanWorkspace,
+  ProgramCopyError,
   SANDBOX_PATHS,
   sandboxCommand,
   sandboxSelfTest,
@@ -45,6 +46,7 @@ import {
   type GitleaksPlan,
 } from "./security/gitleaks-preview.js";
 import { compareSavedReports } from "./security/report-comparison.js";
+import { assertReadableReport } from "./security/saved-reports.js";
 import {
   buildScanPreview,
   resolveTargetRoot,
@@ -76,7 +78,7 @@ const INTERRUPTS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 /** Trusted inputs for one approved scan, whichever scanner it uses. */
 type ScanPlan = SemgrepPlan | GitleaksPlan;
 
-/** How a stopped scan is reported; `exited` is absent because its output still has to be parsed. */
+/** Stopped scans have no usable output. An `exited` scan still needs the scanner's parser to decide its state. */
 const STOPPED: Readonly<
   Record<
     Exclude<ScanEnding, "exited">,
@@ -84,6 +86,10 @@ const STOPPED: Readonly<
   >
 > = {
   "not-started": ["failed", "The sandbox program could not start."],
+  "monitoring-failed": [
+    "failed",
+    "The scan stopped because its resource use could not be measured.",
+  ],
   "timed-out": ["timed-out", "The scan reached its time limit."],
   cancelled: ["cancelled", "The scan was interrupted."],
   truncated: ["truncated", "The scanner printed more than the output limit."],
@@ -119,6 +125,7 @@ function buildPreview(
   request: SecurityRequest,
 ): PreviewResult<ScanPlan> {
   const host = previewRequest(projectPath, request);
+  // With `--history`, the approval covers a Git snapshot instead of the files in the working tree.
   if (request.scanner === "gitleaks")
     return buildGitleaksPreview(host, request.history ? "history" : "files");
   return buildScanPreview(host);
@@ -142,6 +149,7 @@ function showTools(projectPath: string): void {
     schemaVersion: "goat-flow.security-tools.v1",
     scanners: [semgrep, gitleaks],
     sandbox: {
+      // An empty list means the required tools are present. `run` still checks that the host can create the sandbox.
       state: missing.length === 0 ? "present" : "missing",
       problems: missing,
       note: "A run tests the sandbox before it starts the scanner.",
@@ -150,15 +158,15 @@ function showTools(projectPath: string): void {
 }
 
 /**
- * Record the outcome of `security run`. Even a withheld run gets a result time, so check the state before assuming a scanner started.
- * Invariant: a matching digest identifies the preview, even if a busy lock later prevents the scan.
- * The result can claim `AUTHORIZED-PREVIEW` only when the project could not change the rules.
+ * Record the time of every run request, including one refused before the scanner started.
+ *
+ * A matching digest still identifies the approval when another scan holds the lock.
+ * Only a matching preview with trusted rules can earn `AUTHORIZED-PREVIEW`.
  *
  * @param preview - preview rebuilt for this run
  * @param outcome - parsed evidence, or the reason none was produced
- *
- * @param details - discarded error bytes and private copies left by earlier runs
- * @param digestMatches - whether the person's digest matched the rebuilt preview
+ * @param details - null error count when no scanner output was measured, plus any earlier copies the workspace found
+ * @param digestMatches - whether this run can cite the approved preview digest
  * @returns the run result in the shared scan schema
  */
 function executedResult(
@@ -181,6 +189,7 @@ function executedResult(
       snapshotDigest: preview.target.snapshotDigest,
       rulesDigest: preview.rules.sha256,
       limitsDigest: canonicalDigest(preview.limits),
+      // A null digest tells the reviewer that this run could not use the supplied approval.
       previewDigest: digestMatches ? preview.previewDigest : null,
       revision: preview.target.revision,
       scannedAt: new Date().toISOString(),
@@ -209,7 +218,7 @@ function withoutEvidence(
 
 /**
  * Parse Gitleaks output for the approved mode.
- * A result is never complete after Gitleaks wrote errors, or for a shallow clone, which stops before its oldest commits.
+ * Errors can hide unread files. In history mode, a shallow clone also leaves older commits unchecked.
  */
 function interpretGitleaks(
   plan: GitleaksPlan,
@@ -219,11 +228,13 @@ function interpretGitleaks(
   const parsed = parseGitleaksOutput(outcome.stdout, {
     exitCode: outcome.exitCode,
     mode: source.mode,
+    // A history match can refer to a file the user deleted long before this run.
     selectedPaths:
       source.mode === "files"
         ? new Set(source.selection.files.map((file) => file.path))
         : null,
   });
+  // Keep the original failure when the output itself was unusable.
   if (!["complete", "partial", "truncated"].includes(parsed.state))
     return parsed;
   const gaps = [
@@ -233,12 +244,14 @@ function interpretGitleaks(
           "Gitleaks reported errors, so some files or commits may not have been read.",
         ]
       : []),
+    // A shallow clone can omit older changes even when Git reports no errors.
     ...(source.mode === "history" && source.history.shallow
       ? [
           "The repository is a shallow clone, so commits before its boundary were not scanned.",
         ]
       : []),
   ];
+  // With no new gaps, keep the parser's verdict and any limits it already reported.
   if (gaps.length === 0) return parsed;
   return {
     ...parsed,
@@ -253,13 +266,16 @@ function interpretOutcome(
   plan: ScanPlan,
   outcome: SupervisedOutcome,
 ): ParsedScan {
+  // A limit or interruption can leave a plausible fragment of JSON. Report why the scan stopped and discard the fragment.
   if (outcome.ending !== "exited") {
     const [state, reason] = STOPPED[outcome.ending];
     return withoutEvidence(preview, state, [reason]);
   }
+  // Gitleaks can finish normally with matches, so its exit status needs a different interpretation from Semgrep's.
   if (plan.scanner === "gitleaks") return interpretGitleaks(plan, outcome);
   return parseSemgrepOutput(outcome.stdout, {
     exitCode: outcome.exitCode,
+    // A missing preview version cannot confirm a version reported by Semgrep.
     expectedVersion: preview.scanner.version ?? "",
     selectedPaths: new Set(plan.selection.files.map((file) => file.path)),
     ruleIds: new Set(plan.rules.ruleIds),
@@ -272,13 +288,20 @@ function interpretOutcome(
  *
  * @throws {Error} when a file, ref or object changed after the preview, or the copy cannot be written
  */
-function prepareScan(plan: ScanPlan, workspace: string): SandboxCommand {
+function prepareScan(
+  plan: ScanPlan,
+  workspace: string,
+  preview: ScanPreview,
+): SandboxCommand {
   const copyRoot = join(workspace, "src");
+  const programDigests = preview.scanner.programDigests;
+  // A Semgrep approval covers both the selected files and the rules that will read them.
   if (plan.scanner === "semgrep") {
     const rulesPath = join(workspace, "rules.yml");
     writeFileSync(rulesPath, plan.rules.content, { flag: "wx", mode: 0o600 });
     copyScanSelection(plan.targetRoot, plan.selection, copyRoot);
     return sandboxCommand({
+      programDigests,
       program: plan.program,
       copyRoot,
       rulesPath,
@@ -290,10 +313,13 @@ function prepareScan(plan: ScanPlan, workspace: string): SandboxCommand {
     });
   }
   const { source } = plan;
+  // Only a history approval lets Gitleaks read the copied Git objects.
   if (source.mode === "history")
     copyHistory(plan.targetRoot, source.history, copyRoot);
   else copyScanSelection(plan.targetRoot, source.selection, copyRoot);
   return gitleaksSandboxCommand({
+    programDigests,
+    history: source.mode === "history",
     programPath: plan.programPath,
     copyRoot,
     scannerArguments: gitleaksArguments(source.mode),
@@ -310,7 +336,7 @@ function prepareScan(plan: ScanPlan, workspace: string): SandboxCommand {
  *
  * @param workspace - private folder created for this scan
  * @param signal - aborts when the person interrupts the command
- * @returns parsed evidence and the number of scanner error bytes discarded
+ * @returns parsed evidence and discarded scanner error bytes, or a null count if the self-test stopped the scan
  */
 async function scanInWorkspace(
   preview: ScanPreview,
@@ -329,6 +355,7 @@ async function scanInWorkspace(
       scan: interpretOutcome(preview, plan, selfTest),
       discardedErrorBytes: null,
     };
+  // A failed sandbox check withholds the scan even if `security tools` found every required program.
   if (selfTest.ending !== "exited" || selfTest.exitCode !== 0)
     return {
       scan: withoutEvidence(preview, "withheld", [
@@ -337,7 +364,7 @@ async function scanInWorkspace(
       discardedErrorBytes: null,
     };
   const outcome = await superviseScan(
-    prepareScan(plan, workspace),
+    prepareScan(plan, workspace, preview),
     SCAN_LIMITS,
     signal,
   );
@@ -362,6 +389,7 @@ async function runApproved(
 ): Promise<SecurityScanResult> {
   const folder = preview.storage.privateCopy;
   const lock = acquireScanLock(plan.targetRoot, folder);
+  // If a second terminal starts a scan in the same cache, it gets a busy result without creating a copy.
   if (lock === null) {
     return executedResult(
       preview,
@@ -377,6 +405,7 @@ async function runApproved(
   const interrupt = (): void => {
     interruption.abort();
   };
+  // Ctrl+C and a closed terminal both need the same cleanup as a normal exit.
   for (const name of INTERRUPTS) process.on(name, interrupt);
   try {
     const workspace = openScanWorkspace(folder);
@@ -393,11 +422,21 @@ async function runApproved(
         { discardedErrorBytes, leftoverCopies: workspace.leftovers },
         true,
       );
+    } catch (error) {
+      // If a package update interrupted the copy, ask for fresh approval. Other failures need their own error messages.
+      if (!(error instanceof ProgramCopyError)) throw error;
+      return executedResult(
+        preview,
+        withoutEvidence(preview, "withheld", [error.message]),
+        { discardedErrorBytes: null, leftoverCopies: workspace.leftovers },
+        false,
+      );
     } finally {
       workspace.remove();
     }
   } finally {
     lock.release();
+    // Later commands in the same process must no longer send interruptions to this scan.
     for (const name of INTERRUPTS) process.off(name, interrupt);
   }
 }
@@ -424,6 +463,7 @@ async function runScan(
       unstarted,
       digestMatches,
     );
+  // Editing a selected file after preview is enough to require fresh approval.
   if (!digestMatches)
     return executedResult(
       preview,
@@ -442,21 +482,21 @@ async function runScan(
  *
  * @throws {Error} when the destination, the input or a reviewer field is not valid
  */
-function saveReport(options: ParsedCLI, input: string): void {
+async function saveReport(options: ParsedCLI, input: string): Promise<void> {
+  // An omitted destination must fail validation before the command reads any review data.
   const outputPath = options.output ?? "";
   assertReportDestination(options.projectPath, outputPath);
-  const bytes = readSuppliedBytes(options.projectPath, input, "report");
+  const bytes = await readSuppliedBytes(options.projectPath, input, "report");
   let reviewed: unknown;
   try {
     reviewed = JSON.parse(bytes.toString("utf8"));
   } catch {
+    // If a piped review ends halfway through a record, reject it before writing a report.
     throw new Error("The report input is not complete JSON.");
   }
-  writeSecurityReport(
-    options.projectPath,
-    outputPath,
-    renderSecurityReport(reviewed),
-  );
+  const report = renderSecurityReport(reviewed);
+  assertReadableReport(report);
+  writeSecurityReport(options.projectPath, outputPath, report);
   printJson({ saved: outputPath });
 }
 
@@ -465,17 +505,22 @@ function saveReport(options: ParsedCLI, input: string): void {
  *
  * @throws {Error} when the input cannot be read within the import rules
  */
-function importReport(
+async function importReport(
   projectPath: string,
   request: SecurityRequest,
-): SecurityScanResult {
-  const input = request.input ?? "";
-  if (request.scanner === "gitleaks")
-    return importGitleaksReport(projectPath, input);
-  return importSemgrepReport(projectPath, input);
+): Promise<SecurityScanResult> {
+  const bytes = await readSuppliedBytes(
+    projectPath,
+    // Only an explicit `-` requests standard input. A missing path must fail the project file check.
+    request.input ?? "",
+    "import",
+  );
+  return request.scanner === "gitleaks"
+    ? importGitleaksReport(bytes)
+    : importSemgrepReport(bytes);
 }
 
-/** Run the selected action; `run` and `import` also set the exit status from their evidence state. */
+/** Dispatch one action. For `run` and `import`, the state determines the exit status a script receives. */
 async function dispatch(
   options: ParsedCLI,
   request: SecurityRequest,
@@ -488,7 +533,8 @@ async function dispatch(
       printJson(buildPreview(options.projectPath, request).preview);
       return;
     case "report":
-      saveReport(options, request.input ?? "");
+      // As with import, omitting the input must never start reading from the terminal.
+      await saveReport(options, request.input ?? "");
       return;
     case "compare":
       printJson(compareSavedReports(resolveTargetRoot(options.projectPath)));
@@ -498,7 +544,7 @@ async function dispatch(
       const result =
         request.action === "run"
           ? await runScan(options.projectPath, request)
-          : importReport(options.projectPath, request);
+          : await importReport(options.projectPath, request);
       printJson(result);
       process.exitCode = exitCodeForState(result.state);
     }
@@ -508,16 +554,18 @@ async function dispatch(
 /**
  * Handle one parsed `goat-flow security` request.
  *
- * @param options - parsed command line; a missing security request means a caller skipped the parser
- * @returns completion after the result is printed and the exit status is set
+ * @param options - parsed command line. A missing security request triggers a usage error
+ * @returns after printing the action's result and setting any scan or import exit status
  * @throws {CLIError} with exit code 2 when the project, scope, input or destination is refused
  */
 export async function handleSecurityCommand(options: ParsedCLI): Promise<void> {
+  // A caller that skipped the security parser gets usage guidance before any action starts.
   if (options.securityRequest === null)
     throw new CLIError("Usage: goat-flow security <action> [path] [flags]", 2);
   try {
     await dispatch(options, options.securityRequest);
   } catch (error) {
+    // Keep explicit CLI errors intact. A failed report write, such as a permission denial, takes the safe message path below.
     if (error instanceof CLIError) throw error;
     // A filesystem error can name a project file, so characters that could restyle the terminal are removed first.
     const reason = error instanceof Error ? error.message : "unknown error";

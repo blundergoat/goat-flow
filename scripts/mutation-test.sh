@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# mutation-test.sh
+# Use mutation-test.sh to see whether your tests catch deliberate changes in the selected source files.
 #
 # Purpose:
 #   Runs targeted StrykerJS mutation testing outside the normal preflight gate.
@@ -26,31 +26,32 @@
 # Requirements:
 #   - node, npm
 #   - local StrykerJS install, or npx network access to download @stryker-mutator/core
+#   - Node with --test-skip-pattern for the full suite or files containing excluded cases
 
 set -euo pipefail
 
 ROOT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$ROOT_DIR" || exit 1
 
+# Show the chosen targets and report location before Stryker starts.
 info() { echo "INFO: $1"; }
+# Stop before running mutants when a selection or tool is unusable.
 fail() { echo "ERROR: $1" >&2; exit 1; }
 
-# Test files that cannot pass inside a Stryker sandbox, so they never belong in a mutation run.
-# Keep the reason with the entry: this list went stale once when suites were split into families,
-# and the split-out files silently rejoined the sandbox run.
+# The full suite skips tests that need a clean checkout or build output. Keep each exclusion with its reason when splitting test files.
 UNSAFE_TEST_PATHS=(
-    # Copy the project root and audit it; under Stryker that root holds instrumented source.
+    # Auditing the copied project would check code that Stryker has already changed.
     'test/integration/audit-drift*.test.ts'
     # Require a built dist/dashboard, which the sandbox omits along with the rest of dist.
     'test/integration/dashboard-*.test.ts'
+    'test/integration/hook-interface-outcomes.test.ts'
     # Packs an npm tarball from the project root, so it would ship instrumented source.
     'test/integration/packaged-hook-install.test.ts'
     # Asserts process-wide constraint isolation that concurrent mutant runners break.
     'test/integration/quality-constraint-isolation.test.ts'
 )
 
-# Individual cases that read the live repository or its build output instead of a fixture, so they
-# fail inside a sandbox for reasons unrelated to any mutant. Each entry names why it cannot run.
+# Skip individual cases that need the live checkout or its build output so an incomplete sandbox cannot make a mutant look caught.
 UNSAFE_TEST_CASES=(
     # Audit the live repository, which needs gitignored local state the sandbox never copies.
     'zero-entry fresh install'
@@ -63,6 +64,7 @@ UNSAFE_TEST_CASES=(
     'keeps the minimum corpus source-grounded and structurally deterministic'
 )
 
+# Build one Node test-name filter so excluded cases stay out of every mutant run.
 join_unsafe_test_cases() {
     local IFS='|'
     printf '%s' "${UNSAFE_TEST_CASES[*]}"
@@ -70,10 +72,12 @@ join_unsafe_test_cases() {
 
 SKIP_PATTERN="$(join_unsafe_test_cases)"
 
+# Print the usage text from line three onward for --help or a noninteractive run without targets.
 usage() {
     sed -n '3,${/^[^#]/q;p;}' "$0" | sed 's/^# \{0,1\}//'
 }
 
+# Offer source files, globs and CLI areas when the developer starts the script without a target.
 menu() {
     cat <<'MENU'
 Mutation test targets
@@ -89,19 +93,23 @@ Mutation test targets
 MENU
 }
 
+# Read a custom path or glob before offering a choice of tests.
 read_required() {
     local prompt=$1
     local value=""
 
     read -r -p "$prompt" value
+    # An empty answer leaves Stryker without a target, so stop at the prompt.
     [[ -n "$value" ]] || fail "No value entered"
     printf '%s\n' "$value"
 }
 
+# Let the developer choose what to change and which tests to rerun for each mutation.
 choose_mutation_target() {
     local choice=""
     local target=""
 
+    # A redirected run cannot answer the menu, so show how to supply a target on the command line.
     if [[ ! -t 0 ]]; then
         usage
         fail "Pass at least one mutate glob, or run without arguments in an interactive terminal."
@@ -148,32 +156,36 @@ choose_mutation_target() {
 
     local -a chosen_tests=()
     read -r -a chosen_tests -p "Covering test files, space separated (Enter = full mutation-safe suite): "
+    # Pressing Enter leaves any earlier --tests choices in place. With no choices, Stryker runs the full mutation-safe suite.
     if [[ ${#chosen_tests[@]} -gt 0 ]]; then
         test_patterns+=("${chosen_tests[@]}")
     fi
 }
 
-# Expand each --tests pattern against the repository so a typo fails here rather than as an
-# empty Stryker run that reports every mutant as survived.
+# Resolve the requested tests before starting Stryker so a typo cannot leave every mutant untested.
 resolve_test_files() {
     local pattern
     local -a matches=()
     local -a collected=()
 
+    # Check every requested pattern separately so one valid selection cannot hide another that matched nothing.
     for pattern in "${test_patterns[@]}"; do
         mapfile -t matches < <(find test -name '*.test.ts' -path "$pattern" | sort)
+        # Point to the unmatched pattern while the developer can still correct the command.
         [[ ${#matches[@]} -gt 0 ]] || fail "No test files match --tests pattern: $pattern"
         collected+=("${matches[@]}")
     done
 
+    # Overlapping patterns must run each test file only once per mutant.
     mapfile -t test_files < <(printf '%s\n' "${collected[@]}" | sort -u)
 }
 
-# Shell-evaluated file list for the full suite, minus every sandbox-hostile path.
+# Build the test command Stryker runs in each sandbox when the developer leaves the test selection blank.
 full_suite_selection() {
     local expression=""
     local path
 
+    # Exclude paths whose tests depend on files the sandbox omits or alters.
     for path in "${UNSAFE_TEST_PATHS[@]}"; do
         expression+=" ! -path '$path'"
     done
@@ -186,6 +198,7 @@ test_patterns=()
 test_files=()
 stryker_args=()
 
+# Keep source targets and test selections separate, then pass everything after -- to Stryker.
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help)
@@ -193,6 +206,7 @@ while [[ $# -gt 0 ]]; do
             exit 0
             ;;
         --tests)
+            # Reject an incomplete selection before Stryker can fall back to the full suite.
             [[ $# -ge 2 ]] || fail "--tests needs a test file or glob"
             test_patterns+=("$2")
             shift 2
@@ -209,10 +223,12 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# For example, starting the script with only --tests still leaves the source target to choose.
 if [[ ${#mutate_patterns[@]} -eq 0 ]]; then
     choose_mutation_target
 fi
 
+# A focused run lists the selected files. Without --tests, each mutant gets the full filtered suite.
 if [[ ${#test_patterns[@]} -gt 0 ]]; then
     resolve_test_files
     test_selection="${test_files[*]}"
@@ -222,10 +238,21 @@ else
     selection_label="full mutation-safe suite"
 fi
 
-test_command="node --import tsx --test --test-concurrency=8 --test-skip-pattern \"$SKIP_PATTERN\" $test_selection"
+# Node 20.12 can run a focused selection without a filter.
+test_filter=""
+# When Node supports the filter, apply the same exclusions to both full and focused runs.
+if node --test-skip-pattern=probe --version >/dev/null 2>&1; then
+    test_filter="--test-skip-pattern \"$SKIP_PATTERN\""
+# An older Node must stop if the run needs any of the named exclusions.
+elif [[ ${#test_files[@]} -eq 0 ]] || grep -Eq "$SKIP_PATTERN" "${test_files[@]}"; then
+    fail "This selection needs Node with --test-skip-pattern. Use Node 22 or narrow --tests to files without excluded cases."
+fi
+test_command="node --import tsx --test --test-concurrency=8 $test_filter $test_selection"
 
+# Use the project's installed Stryker version when available.
 if [[ -x node_modules/.bin/stryker ]]; then
     stryker_command=(node_modules/.bin/stryker)
+# Without a local install, npx may need network access to start the run.
 elif command -v npx >/dev/null 2>&1; then
     stryker_command=(npx --yes -p @stryker-mutator/core stryker)
 else
@@ -292,10 +319,12 @@ fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
 NODE
 
 info "Mutation targets:"
+# Show which files or globs Stryker will change inside its sandbox.
 for pattern in "${mutate_patterns[@]}"; do
     info "  $pattern"
 done
 info "Test selection: $selection_label"
+# List the resolved files for a focused run. The full suite resolves its own list inside each sandbox.
 for path in ${test_files[@]+"${test_files[@]}"}; do
     info "  $path"
 done

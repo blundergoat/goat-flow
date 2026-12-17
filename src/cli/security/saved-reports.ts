@@ -1,7 +1,7 @@
 /**
- * Read the fields `security compare` needs from Markdown files in `.goat-flow/logs/security/`.
- * The folder also holds assessments and notes. Files that lack the report structure or fail validation appear in `skipped` with a reason.
+ * Read saved reports for `security compare` from `.goat-flow/logs/security/`.
  *
+ * Notes, assessments and reports that fail validation appear in `skipped` with a reason.
  * A saved report can be edited. Check the fields used for comparison and leave unrelated prose out of the result.
  */
 import { lstatSync, readdirSync } from "node:fs";
@@ -12,6 +12,7 @@ import { readProjectTextFile } from "../project-file.js";
 import {
   isScanTime,
   leadFingerprint,
+  markRepeats,
   RULE_NAME,
   type ScanMode,
   type ScannerName,
@@ -41,7 +42,7 @@ const FIELD_LINE = /^- ([A-Z][A-Za-z -]*): (.*)$/u;
 // The writer escapes every backtick inside a value, so a value never holds the character that ends it.
 const CODE = /^`([^`]*)`( \(escaped\))?$/u;
 const LOCATION =
-  /^(`[^`]*`(?: \(escaped\))?), lines (\d{1,15}|not known) to (\d{1,15}|not known)$/u;
+  /^(`[^`]*`(?: \(escaped\))?), lines (\d{1,16}|not known) to (\d{1,16}|not known)$/u;
 const IDENTITY =
   /^`([a-f0-9]{64})`(, shared by several matches in this file)?$/u;
 
@@ -95,7 +96,12 @@ interface SkippedFile {
   reason: string;
 }
 
-/** A refusal whose fixed text is safe to show; every other error becomes one general reason. */
+/**
+ * Use this error for a report problem the comparison can explain directly.
+ *
+ * The skipped file list shows this fixed message alongside the file name.
+ * Other failures get a general reason so local paths and report text stay private.
+ */
 class ReportFormatError extends Error {}
 
 /**
@@ -105,10 +111,13 @@ class ReportFormatError extends Error {}
  */
 function labelledValues(lines: readonly string[]): Map<string, string> {
   const values = new Map<string, string>();
+  // Read the summary or a single lead separately so labels can recur in other leads.
   for (const line of lines) {
     const match = FIELD_LINE.exec(line);
+    // A reviewer can add prose without turning it into a field used for comparison.
     if (match === null) continue;
     const [, label = "", value = ""] = match;
+    // If an edit left two values for the same field, skip the report instead of guessing which to trust.
     if (values.has(label))
       throw new ReportFormatError("The report repeats a field.");
     values.set(label, value);
@@ -123,6 +132,7 @@ function labelledValues(lines: readonly string[]): Map<string, string> {
  */
 function fieldValue(values: Map<string, string>, label: string): string {
   const written = values.get(label);
+  // A missing label causes comparison to skip the report. Optional fields must explicitly say `not known`.
   if (written === undefined)
     throw new ReportFormatError("The report is missing a field.");
   return written;
@@ -135,15 +145,18 @@ function fieldValue(values: Map<string, string>, label: string): string {
  */
 function codeValue(written: string): { shown: string; original: string } {
   const match = CODE.exec(written);
+  // Refuse free text where the writer would have isolated a field in a Markdown code span.
   if (match === null)
     throw new ReportFormatError("The report has a field in another format.");
   const shown = match[1] ?? "";
+  // Decode only text marked as escaped so a literal sequence in a path keeps its original meaning.
   const original =
     match[2] === undefined
       ? shown
       : shown.replace(/\\u([0-9a-f]{4})/gu, (_, code: string) =>
           String.fromCharCode(Number.parseInt(code, 16)),
         );
+  // An edit that bypassed the writer's escaping could change how the review displays.
   if (escapeActive(original) !== shown)
     throw new ReportFormatError("The report has text that was not escaped.");
   return { shown, original };
@@ -156,6 +169,7 @@ function codeValue(written: string): { shown: string; original: string } {
  */
 function patternValue(written: string, pattern: RegExp): string {
   const { shown } = codeValue(written);
+  // If a saved digest or rule changed format, the comparison cannot rely on it to match leads.
   if (!pattern.test(shown))
     throw new ReportFormatError("The report has a value that is not allowed.");
   return shown;
@@ -168,6 +182,7 @@ function patternValue(written: string, pattern: RegExp): string {
  */
 function pathValue(written: string): { shown: string; original: string } {
   const path = codeValue(written);
+  // Skip a report with a longer path than the report writer can produce.
   if (path.original.length > REPORT_PATH_CHARACTERS)
     throw new ReportFormatError("The report has a value that is not allowed.");
   return path;
@@ -184,6 +199,7 @@ function optionalValue(
   pattern: RegExp,
 ): string | null {
   const written = fieldValue(values, label);
+  // Preserve an explicit unknown so an import cannot acquire approval details it never recorded.
   return written === NOT_KNOWN ? null : patternValue(written, pattern);
 }
 
@@ -193,8 +209,10 @@ function optionalValue(
  * @throws {ReportFormatError} when the value is not a whole number
  */
 function countValue(written: string): number | null {
+  // A missing measurement must stay distinct from a scan that read zero files.
   if (written === NOT_KNOWN) return null;
-  if (!/^\d{1,15}$/u.test(written))
+  // A rounded line number could send a reviewer to the wrong source location.
+  if (!/^\d{1,16}$/u.test(written) || !Number.isSafeInteger(Number(written)))
     throw new ReportFormatError("The report has a field in another format.");
   return Number(written);
 }
@@ -209,6 +227,7 @@ function choice<Value extends string>(
   allowed: readonly Value[],
 ): Value {
   const match = allowed.find((candidate) => candidate === written);
+  // A hand-edited status or mode must not put this report in the wrong comparison group.
   if (match === undefined)
     throw new ReportFormatError("The report has a value that is not allowed.");
   return match;
@@ -224,10 +243,12 @@ function readIdentity(
   derived: string,
 ): { ambiguous: boolean } {
   const identity = IDENTITY.exec(written);
+  // Changing a path by hand can leave the lead ID pointing to the original file.
   if (identity?.[1] !== derived)
     throw new ReportFormatError(
       "A lead's identity does not match its rule, path and commit.",
     );
+  // The saved marker preserves ambiguity even when the report includes just one of several matches.
   return { ambiguous: identity[2] !== undefined };
 }
 
@@ -240,10 +261,13 @@ function checkReviewFields(
   values: Map<string, string>,
   status: ReviewStatus,
 ): void {
+  // Check the evidence required for this decision. An unresolved lead needs no justification yet.
   for (const [, label, allowed] of REVIEW_FIELDS[status]) {
     const { original } = codeValue(fieldValue(values, label));
+    // An empty reason cannot support a reviewer's decision to refute a lead.
     if (!original.trim())
       throw new ReportFormatError("A required review field is empty.");
+    // Free text can explain a decision, but fields such as confidence must use one of the recognized labels.
     if (allowed) choice(original, allowed);
   }
 }
@@ -262,13 +286,16 @@ function readLead(
   const values = labelledValues(lines);
   const rule = patternValue(fieldValue(values, "Rule"), RULE_NAME);
   const location = LOCATION.exec(fieldValue(values, "Location"));
+  // A damaged location line leaves the reviewer without a reliable way to find the match.
   if (location === null)
     throw new ReportFormatError("The report has a field in another format.");
   const path = pathValue(location[1] ?? "");
+  // A files match can be tracked without a commit. Keep any supplied revision as part of its identity.
   const commit = values.has("Commit")
     ? patternValue(fieldValue(values, "Commit"), COMMIT)
     : undefined;
   const id = leadFingerprint(scanner, rule, path.original, commit);
+  // Only a verified finding needs a stable S-NN label for later reference.
   if (status === "verified" && !/^S-\d{2,3}$/u.test(heading))
     throw new ReportFormatError("A verified finding has no S-NN id.");
   checkReviewFields(values, status);
@@ -277,10 +304,12 @@ function readLead(
     rule,
     path: path.shown,
     commit,
+    // Keep unknown line numbers distinct from actual source positions when showing the latest sighting.
     startLine: countValue(location[2] ?? ""),
     endLine: countValue(location[3] ?? ""),
     ...readIdentity(fieldValue(values, "Lead identity"), id),
     status,
+    // Refuted and unresolved leads stay visible without receiving a finding number.
     findingId: status === "verified" ? heading : null,
   };
 }
@@ -291,11 +320,13 @@ function readLead(
  * @throws {ReportFormatError} when the heading is unknown or a lead cannot be read
  */
 function readSection(section: string, scanner: ScannerName): SavedLead[] {
+  // An empty heading cannot tell the reader whether a lead was verified, refuted or left open.
   const [title = "", ...blocks] = section.split("\n### ");
   const heading = title.split("\n", 1)[0] ?? "";
   const status = (Object.keys(REPORT_SECTIONS) as ReviewStatus[]).find(
     (candidate) => REPORT_SECTIONS[candidate] === heading,
   );
+  // A renamed section could silently change how the report classifies every lead beneath it.
   if (status === undefined)
     throw new ReportFormatError("The report has an unknown section.");
   return blocks.map((block) => {
@@ -315,11 +346,14 @@ function readScope(
   mode: ScanMode,
   origin: SavedReport["origin"],
 ): string[] {
+  // The whole-history label identifies a Git scan without naming a list of files.
   if (mode === "history" && written === HISTORY_SCOPE) return [];
+  // Imports cannot vouch for the original selection. A files report with unknown scope also lacks comparable paths.
   if (written === NOT_KNOWN && (mode === "files" || origin === "imported"))
     return [];
-  // A stray path outside a code span must not disappear and make two different scopes look identical.
+  // Read only paths written as code spans, keeping the escaped names the reviewer saw.
   const spans = written.match(/`[^`]+`(?: \(escaped\))?/gu);
+  // Stray text between paths could hide a difference between two selections.
   if (mode !== "files" || !spans || spans.join(", ") !== written)
     throw new ReportFormatError("The report has a malformed scope.");
   return spans.map((span) => pathValue(span).shown);
@@ -335,33 +369,38 @@ function readScanTime(
   origin: SavedReport["origin"],
 ): string | null {
   const time = optionalValue(values, "Scanned at", SCAN_TIME);
+  // Reject an edited or impossible date before it can change the order of saved scans.
   if (time !== null && !isScanTime(time))
     throw new ReportFormatError(
       "The report has a scan time in another format.",
     );
+  // An import time cannot establish when the original scan ran.
   return origin === "imported" ? null : time;
 }
 
 /**
  * Read the summary and review sections together. Section headings supply the review status for each lead.
  *
- * @param file - file name to show for this report
+ * @param file - name shown in the comparison, or empty when checking the report before saving it
  * @param text - complete Markdown text
  * @returns the scan facts and leads the report records
  * @throws {ReportFormatError} with a fixed reason when the format, required fields, lead count or identities fail validation
  */
 function readReport(file: string, text: string): SavedReport {
+  // A note in the same folder belongs on the skipped list, even if it mentions scanner fields.
   if (text.split("\n", 1)[0] !== REPORT_TITLE)
     throw new ReportFormatError(
       "Not a saved scanner report, such as an assessment or a note.",
     );
   const [summary = "", ...sections] = text.split("\n## ");
   const values = labelledValues(summary.split("\n"));
+  // A different report version may give the same labels a different meaning.
   if (values.get("Report format") !== `\`${REPORT_FORMAT}\``)
     throw new ReportFormatError("The report uses another format version.");
   const scannerLine = /^(semgrep|gitleaks), version (.+)$/u.exec(
     fieldValue(values, "Scanner"),
   );
+  // A broken scanner line cannot default to either tool without risking a comparison between unrelated scans.
   const scanner = choice(scannerLine?.[1] ?? "", ["semgrep", "gitleaks"]);
   const version = scannerLine?.[2] ?? NOT_KNOWN;
   /** Read one field that is always a code span and allows only the listed values. */
@@ -383,6 +422,7 @@ function readReport(file: string, text: string): SavedReport {
     provenance: named("Provenance", ["AUTHORIZED-PREVIEW", "UNVERIFIED"]),
     state: named("State", REPORT_STATES),
     scanner,
+    // Imported evidence can omit the version, so preserve that gap when displaying the scan.
     version: version === NOT_KNOWN ? null : patternValue(version, VERSION),
     mode,
     scope: readScope(fieldValue(values, "Scope"), mode, origin),
@@ -396,8 +436,21 @@ function readReport(file: string, text: string): SavedReport {
     scannedFiles: countValue(fieldValue(values, "Files scanned")),
     unscannedFiles: countValue(fieldValue(values, "Files not scanned")),
     droppedEntries: countValue(fieldValue(values, "Entries dropped")),
-    leads,
+    // Check the entire report across review sections, even if a reviewer removed the shared-identity label.
+    leads: markRepeats(leads),
   };
+}
+
+/**
+ * Refuse to save reviewed input when comparison would skip it.
+ *
+ * @param text - rendered Markdown before the create-only write
+ * @returns nothing when the report can be read
+ * @throws {ReportFormatError} when the rendered fields cannot be read back
+ */
+export function assertReadableReport(text: string): void {
+  // There is no saved file name yet. Check that comparison can read the rendered fields before creating the file.
+  readReport("", text);
 }
 
 /**
@@ -409,10 +462,13 @@ function readReport(file: string, text: string): SavedReport {
  */
 function reportNames(projectRoot: string): string[] {
   let folder = projectRoot;
+  // Inspect each parent before reading the next so a link cannot redirect the search outside this project.
   for (const name of REPORT_FOLDER) {
     folder = join(folder, name);
     const stats = lstatSync(folder, { throwIfNoEntry: false });
+    // A project that has never saved a report can legitimately have an empty history.
     if (stats === undefined) return [];
+    // A link or file in place of a folder stops comparison before any reports are read.
     if (!stats.isDirectory())
       throw new Error(
         `${REPORT_FOLDER.join("/")} must be an ordinary folder, not a link or a file.`,
@@ -421,6 +477,7 @@ function reportNames(projectRoot: string): string[] {
   const names = readdirSync(folder)
     .filter((name) => name.endsWith(".md") && name !== "README.md")
     .sort();
+  // A partial history could omit the most recent scan, so too many files stop comparison entirely.
   if (names.length > MAX_REPORTS)
     throw new Error(
       `${REPORT_FOLDER.join("/")} holds ${names.length} Markdown files. A comparison reads at most ${MAX_REPORTS}, so move older ones elsewhere and try again.`,
@@ -433,7 +490,7 @@ function reportNames(projectRoot: string): string[] {
  * Error behavior: a file that cannot be used is returned under `skipped` with a reason, and never stops the others.
  *
  * @param projectRoot - real path of the selected project
- * @returns readable reports, and the files that could not be used
+ * @returns readable reports and skipped files. An empty reports list can mean every candidate was skipped.
  * @throws {Error} when the folder is linked or holds too many files
  */
 export function loadSavedReports(projectRoot: string): {
@@ -442,6 +499,7 @@ export function loadSavedReports(projectRoot: string): {
 } {
   const reports: SavedReport[] = [];
   const skipped: SkippedFile[] = [];
+  // Handle each file independently so one damaged review cannot hide a different scan.
   for (const name of reportNames(projectRoot)) {
     const file = escapeActive(scrubDurableText(name));
     try {
@@ -450,6 +508,7 @@ export function loadSavedReports(projectRoot: string): {
         readReport(file, readProjectTextFile(projectRoot, path, REPORT_BYTES)),
       );
     } catch (error) {
+      // A reviewer may have removed a required field or moved a file mid-read. List the reason once under `skipped`.
       const reason =
         error instanceof ReportFormatError
           ? error.message

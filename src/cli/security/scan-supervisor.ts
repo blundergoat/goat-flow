@@ -16,6 +16,7 @@ const SAMPLE_MILLISECONDS = 250;
 export type ScanEnding =
   | "exited"
   | "not-started"
+  | "monitoring-failed"
   | "timed-out"
   | "cancelled"
   | "truncated"
@@ -28,6 +29,7 @@ export type ScanEnding =
  */
 export interface SupervisedOutcome {
   ending: ScanEnding;
+  /** Null means the process closed without an exit status. Check `ending` for a cancellation or a limit. */
   exitCode: number | null;
   stdout: Buffer;
   stderrBytes: number;
@@ -40,8 +42,8 @@ interface ProcessSample {
 }
 
 /**
- * Read one process from `/proc`.
- * Error behavior: returns null for a process that ended while it was being read.
+ * Read one process from `/proc` to track the scan's workers and memory.
+ * Error behavior: an unreadable process contributes no sample to this check.
  */
 function readProcess(id: string): ProcessSample | null {
   try {
@@ -53,6 +55,7 @@ function readProcess(id: string): ProcessSample | null {
       residentBytes: Number(resident) * 1024,
     };
   } catch {
+    // A short-lived worker can finish between listing and reading it. Skip this entry without interrupting the scan.
     return null;
   }
 }
@@ -64,16 +67,21 @@ function readProcess(id: string): ProcessSample | null {
  */
 function sampleTree(root: number): { processes: number; memoryBytes: number } {
   const children = new Map<number, Array<[number, number]>>();
+  // Rebuild parent links on each check because the scanner can start and finish workers during a run.
   for (const id of readdirSync("/proc")) {
     const sample = /^\d+$/u.test(id) ? readProcess(id) : null;
+    // Only readable process entries can contribute to the sandbox totals.
     if (sample === null) continue;
+    // Group workers under the process that started them so unrelated jobs stay out of the scan's limits.
     const siblings = children.get(sample.parent) ?? [];
     siblings.push([Number(id), sample.residentBytes]);
     children.set(sample.parent, siblings);
   }
   const total = { processes: 0, memoryBytes: 0 };
   const pending = [root];
+  // Follow only descendants of this scan. A separate terminal's jobs do not count against it.
   for (let parent = pending.pop(); parent !== undefined;) {
+    // Count each worker and its helpers against the same resource limits.
     for (const [id, residentBytes] of children.get(parent) ?? []) {
       total.processes += 1;
       total.memoryBytes += residentBytes;
@@ -84,10 +92,12 @@ function sampleTree(root: number): { processes: number; memoryBytes: number } {
   return total;
 }
 
-/** Name the resource ceiling a running sandbox has crossed, or return null while it stays below both. */
+/** Name the first resource limit exceeded in this sample. Null lets the scan continue, including at the exact limit. */
 function exceededResource(root: number, limits: ScanLimits): ScanEnding | null {
   const total = sampleTree(root);
+  // If both limits are exceeded together, the user sees the process limit as the reason the scan stopped.
   if (total.processes > limits.processes) return "process-limit";
+  // At exactly the memory ceiling the scan can still continue.
   return total.memoryBytes > limits.memoryBytes ? "memory-limit" : null;
 }
 
@@ -124,6 +134,7 @@ export function superviseScan(
 
     /** Record the first reason to stop and end the sandbox; later reasons describe the same shutdown. */
     const stop = (reason: ScanEnding): void => {
+      // If the user presses Ctrl+C just before the timeout, keep the result marked as cancelled.
       if (ending !== "exited") return;
       ending = reason;
       child.kill("SIGKILL");
@@ -136,9 +147,16 @@ export function superviseScan(
       stop("timed-out");
     }, limits.wallClockSeconds * 1000);
     const sampler = setInterval(() => {
-      const exceeded =
-        child.pid === undefined ? null : exceededResource(child.pid, limits);
-      if (exceeded !== null) stop(exceeded);
+      // If the program failed to start or shutdown has begun, a sample cannot change the scan result.
+      if (child.pid === undefined || ending !== "exited") return;
+      try {
+        const exceeded = exceededResource(child.pid, limits);
+        // A limit violation ends the whole scan so partial output never reaches the parser as a finished report.
+        if (exceeded !== null) stop(exceeded);
+      } catch {
+        // If the host denies access to the process list, stop the scan and report that resource use could not be measured.
+        stop("monitoring-failed");
+      }
     }, SAMPLE_MILLISECONDS);
     signal?.addEventListener("abort", cancel, { once: true });
     // A cancellation that arrived before the listener existed would otherwise be lost.
@@ -146,11 +164,13 @@ export function superviseScan(
 
     child.stdout.on("data", (chunk: Buffer) => {
       stdoutBytes += chunk.length;
+      // Once the report grows past its limit, stop without retaining the excess or using a partial document.
       if (stdoutBytes > limits.stdoutBytes) stop("truncated");
       else chunks.push(chunk);
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderrBytes += chunk.length;
+      // Excess diagnostics can stop a scan even though their text is never stored in the result.
       if (stderrBytes > limits.stderrBytes) stop("truncated");
     });
     child.once("error", () => {

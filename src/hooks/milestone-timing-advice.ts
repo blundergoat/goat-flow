@@ -45,7 +45,6 @@ const WORK_TOOLS = new Set([
   "Read",
   "Edit",
   "Write",
-  "MultiEdit",
   "Grep",
   "Glob",
   "Bash",
@@ -101,7 +100,7 @@ function escapesCheckout(relativePath: string): boolean {
  *
  * @param root - physical checkout root; a symlinked root is refused
  * @param path - directory inside the checkout to verify
- * @param create - true only when selecting a milestone; false makes a missing directory fail with ENOENT
+ * @param create - only selection creates missing folders. Other calls receive ENOENT if the timing state is absent.
  * @returns the verified directory path
  * @throws When the path leaves the checkout or a directory cannot be created or verified.
  */
@@ -119,7 +118,7 @@ function checkedDirectory(root: string, path: string, create = false): string {
       try {
         mkdirSync(current, { mode: 0o700 });
       } catch (error) {
-        // Existing directories such as `.goat-flow` raise EEXIST and are reused; any other error stops `plans time select`.
+        // Reuse an existing folder such as `.goat-flow`. A read-only checkout can prevent selection, so let other errors reach the CLI.
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       }
     }
@@ -135,7 +134,7 @@ function checkedDirectory(root: string, path: string, create = false): string {
  *
  * @param path - milestone or selection file to read
  * @param limit - largest accepted size in bytes
- * @returns the file's text; an empty file returns an empty string
+ * @returns The file text. An empty selection cannot identify a milestone, and an empty milestone has no status to trigger a reminder.
  * @throws When the file is missing, linked, too large, or replaced before reading.
  */
 function readRegularFile(path: string, limit: number): string {
@@ -219,7 +218,7 @@ export function selectTimingMilestone(
   try {
     renameSync(pendingSelectionPath, join(state, key + ".json"));
   } catch (error) {
-    // A rename onto a directory named `<session key>.json` fails (EISDIR); drop the temp file and let `plans time select` report the error.
+    // A directory named `<session key>.json` can block the rename. Discard the temporary file so `plans time select` can report the error.
     unlinkSync(pendingSelectionPath);
     throw error;
   }
@@ -261,7 +260,7 @@ export function clearTimingSelections(root: string): void {
   try {
     state = checkedDirectory(root, join(root, STATE_DIRECTORY));
   } catch (error) {
-    // A user can disable timing before selecting their first milestone.
+    // Disabling timing before the first selection leaves nothing to clear. Other errors still need to reach the caller.
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
@@ -303,7 +302,7 @@ interface PreToolInput {
  * Reads the visible Timing Receipt section of the milestone, ignoring Markdown examples.
  *
  * @param content - full milestone Markdown
- * @returns The receipt text, an empty string for an empty section, or null when there is no section.
+ * @returns The receipt text. A missing section (null) can trigger a start reminder, while an empty section stays silent.
  * @throws When multiple receipt headings make the active receipt ambiguous.
  */
 function receiptBody(content: string): string | null {
@@ -328,7 +327,7 @@ function receiptBody(content: string): string | null {
  *
  * @param content - full milestone Markdown
  * @returns A key shared by events that see the same receipt state, or null when no reminder applies.
- * @throws When the milestone has two visible Timing Receipt headings; `preToolTimingAdvice` then stays silent.
+ * @throws When multiple visible receipt headings prevent the hook from choosing a clock. The session continues without a reminder.
  */
 function receiptEpisode(content: string): string | null {
   const statuses = readRenderedMarkdownFieldValues(content, "Status");
@@ -339,7 +338,7 @@ function receiptEpisode(content: string): string | null {
   )
     return null;
   const body = receiptBody(content);
-  // A missing receipt represents a milestone whose clock has never been recorded.
+  // Without a receipt heading, the hook can suggest starting the clock. An empty heading alone does not count.
   if (body === null) return "missing";
   const warnings: string[] = [];
   const receipt = parseTimingReceiptMarkdown(body, warnings);
@@ -357,7 +356,7 @@ function receiptEpisode(content: string): string | null {
 /**
  * Checks whether a saved selection still identifies a milestone in this checkout.
  *
- * @param bytes - saved selection JSON
+ * @param bytes - saved selection JSON. An empty file cannot identify a session's milestone and fails parsing.
  * @param root - physical checkout root the selection must name
  * @returns The milestone path and selection ID, or null when the saved fields do not match the checkout.
  * @throws When the saved selection is unreadable as JSON.
@@ -428,9 +427,9 @@ function isCheckoutWorkPath(root: string, path: string): boolean {
  *
  * @param root - physical checkout root
  * @param workdir - the host's reported working directory for this tool call
- * @param input - host event; a missing tool input means only the working directory is checked
+ * @param input - host event. Without tool details, only a file tool can qualify based on the working directory alone.
  * @returns true when the call works inside this checkout on something that counts as project work
- * @throws When the working directory is missing, outside the checkout, or reached through a symlink; `preToolTimingAdvice` then stays silent.
+ * @throws When the working directory is missing, outside the checkout or reached through a symlink. The session then continues without advice.
  */
 function isLocalWorkCall(
   root: string,
@@ -440,6 +439,7 @@ function isLocalWorkCall(
   const cwd = checkedDirectory(root, resolve(workdir));
   // Working from a nested checkout must not prompt for the outer project's milestone.
   if (!isCheckoutWorkPath(root, cwd)) return false;
+  // Without tool details, a file call uses the working directory alone. A shell call still needs a recognizable command.
   const tool = input.tool_input ?? {};
   const operand = tool.file_path ?? tool.path ?? tool.workdir;
   // A tool can run here while explicitly targeting a different checkout.
@@ -455,8 +455,9 @@ function isLocalWorkCall(
   );
 }
 
-/** Check the native project conversation before inference, when no tool has been selected. */
+/** Check for a reminder when Antigravity starts a turn, before it chooses a tool. Null leaves the turn uninterrupted. */
 function invocationAdvice(root: string, input: PreToolInput): string | null {
+  // An Antigravity event without a conversation or working directory cannot identify which session to remind.
   if (
     input.hookEventName !== "PreInvocation" ||
     typeof input.conversationId !== "string" ||
@@ -485,6 +486,7 @@ export function preToolTimingAdvice(
   input: PreToolInput,
 ): string | null {
   try {
+    // Antigravity can start a turn without calling a tool, so check the conversation before the model runs.
     if (provider === "antigravity") return invocationAdvice(root, input);
     // Only supported pre-tool events with a working directory and session can produce advice.
     if (
@@ -535,7 +537,7 @@ function claimTimingAdvice(
   );
   // Opening with `wx` lets only the first eligible event claim this reminder, even if two events arrive together.
   writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
-  // If the user selected another milestone meanwhile, this reminder is dropped; the new selection gets its own marker.
+  // If the user chose another milestone during this check, drop the old reminder. The new selection has its own marker.
   if (readRegularFile(selection, 8192) !== selectedBytes) return null;
   // Single-quote the path for a POSIX shell, so a milestone name with spaces or quotes stays one argument.
   const quotedPath = "'" + path.replaceAll("'", "'\\''") + "'";

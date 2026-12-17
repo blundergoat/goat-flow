@@ -11,7 +11,7 @@ For named checks only, select the requested checks and any required by project p
 
 1. **Select** from the target project's instruction Essential Commands, `package.json` scripts, or documented runner: focused tests for the changed behaviour plus checks the project marks required. Skip optional suites unless requested; ask before a required check that is slow, networked, or credentialed. Name each check skipped.
 2. **Run** each check from the selected target's root. Use the harness root when the user selects the harness repository. Never edit, add, skip, or delete tests or application code, or change configuration to pass. Before the first check, record fingerprints for existing untracked files. Before and after each check, compare tracked status and diff. After each check, also compare the original untracked fingerprints. Stop and report any tracked change or any file from the original untracked baseline that changed or disappeared.
-3. **Record** command, directory, exit status, and unverified scope. For tests, include runner pass/fail/skip counts. A test run with zero tests or no counts is unverified. For other checks, use exit status and output.
+3. **Record** command, directory, exit status, and unverified scope. For tests, include runner pass/fail/skip counts. Record cancellations separately in `Unverified scope`. A test run with zero tests or no counts is unverified. For other checks, use exit status and output.
 4. **New failure:** stop dependent work, keep the output, and hand off to `/goat-debug`. Never fix, rerun until green, or hide skips.
 
 ## Browser Checks

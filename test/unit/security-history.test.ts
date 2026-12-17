@@ -89,6 +89,7 @@ function scan(scannedAt: string | null, changes: ScanChanges = {}): unknown {
   return {
     schemaVersion: SCAN_SCHEMA,
     evidenceUse: "lead-only",
+    // Start with a completed local scan unless the case explicitly tests imported or incomplete evidence.
     origin: changes.origin ?? "executed",
     state: changes.state ?? "complete",
     reasons: [],
@@ -100,6 +101,7 @@ function scan(scannedAt: string | null, changes: ScanChanges = {}): unknown {
       droppedEntries: 0,
       ...changes.coverage,
     },
+    // An omitted list represents a report with no leads. Its saved count must agree with the empty list.
     leadCount: (changes.leads ?? []).length,
     leads: changes.leads ?? [],
     run: {
@@ -151,6 +153,7 @@ function projectWith(reports: Record<string, unknown>): string {
   const project = makePrivateFolder("history");
   folders.push(project);
   mkdirSync(logPath(project, ""), { recursive: true });
+  // Save each scan through the real renderer so comparison reads the same records a reviewer would open.
   for (const [name, document] of Object.entries(reports))
     writeFileSync(
       logPath(project, name),
@@ -171,6 +174,7 @@ function leadAt(project: string, path: string) {
 }
 
 after(() => {
+  // Remove the saved histories so a later comparison cannot pick up another test's reports.
   for (const folder of folders)
     rmSync(folder, { recursive: true, force: true });
 });
@@ -205,7 +209,9 @@ describe("saved report comparison", () => {
     const result = compareSavedReports(project);
     const [found] = result.leads;
     assert.equal(found?.presence, "not-reported");
+    // The explanation needs both the later report's name and the limit of what its file count proves.
     assert.match(found?.reason ?? "", /second\.md/u);
+    assert.match(found?.reason ?? "", /cannot confirm.*included this path/u);
     assert.match(result.note, /not proof of a fix/u);
     assert.doesNotMatch(JSON.stringify(result), /"(?:fixed|closed|safe)"/u);
   });
@@ -253,6 +259,7 @@ describe("saved report comparison", () => {
       { run: { provenance: "UNVERIFIED", previewDigest: null } },
     ],
   ];
+  // A newer report cannot close a lead when its timing or coverage prevents a fair comparison.
   for (const [label, scannedAt, changes] of incomparable) {
     it(`leaves a lead open after ${label}`, () => {
       const project = projectWith({
@@ -282,6 +289,7 @@ describe("saved report comparison", () => {
       }),
     });
     const [empty, claimed] = compareSavedReports(project).reports;
+    // Both reports must explain why they provide no usable comparison, even when no leads were listed.
     assert.match(empty?.limitation ?? "", /no files/u);
     assert.match(claimed?.limitation ?? "", /import/u);
     assert.equal(claimed?.scannedAt, null);
@@ -343,12 +351,12 @@ describe("saved report comparison", () => {
   });
 
   it("keeps several matches that share one identity open", () => {
-    const shared = { ambiguous: true };
     const project = projectWith({
       "first.md": scan(FIRST, {
         leads: [
-          lead("src/run.ts", shared),
-          lead("src/run.ts", { ...shared, startLine: 9, endLine: 9 }),
+          lead("src/run.ts"),
+          lead("src/run.ts", { startLine: 9, endLine: 9 }),
+          lead("src/other.ts", { ambiguous: true }),
         ],
       }),
       "second.md": scan(SECOND),
@@ -357,6 +365,39 @@ describe("saved report comparison", () => {
     assert.equal(found.presence, "ambiguous");
     assert.equal(found.ambiguous, true);
     assert.equal(found.sightings.length, 2);
+    // A truncated scanner list can leave just one explicitly marked match.
+    assert.equal(leadAt(project, "src/other.ts").presence, "ambiguous");
+  });
+
+  // The fixture writes a review ending in a sensitive URL. The reader must accept the largest safe line number and reject the next integer.
+  it("reads back a scrubbed URL at the end of a review and safe 16-digit positions", () => {
+    const project = projectWith({
+      "review.md": scan(FIRST, {
+        leads: [
+          lead("src/run.ts", {
+            status: "refuted",
+            refutation: {
+              reason: "URL ends in ?token=CANARY",
+              anchor: "src/run.ts",
+            },
+            startLine: Number.MAX_SAFE_INTEGER,
+            endLine: Number.MAX_SAFE_INTEGER,
+          }),
+        ],
+      }),
+    });
+    const text = readFileSync(logPath(project, "review.md"), "utf8");
+    assert.doesNotMatch(text, /CANARY/u);
+    assert.match(text, /REDACTED:url-value/u);
+    assert.equal(
+      leadAt(project, "src/run.ts").startLine,
+      Number.MAX_SAFE_INTEGER,
+    );
+    writeFileSync(
+      logPath(project, "review.md"),
+      text.replace(String(Number.MAX_SAFE_INTEGER), "9007199254740992"),
+    );
+    assert.equal(compareSavedReports(project).skipped.length, 1);
   });
 
   it("never counts a report with the same scan time as a later scan", () => {
@@ -450,6 +491,7 @@ describe("saved report loading", () => {
       result.skipped.map((entry) => entry.file),
       ["assessment.md", "edited.md", "folder.md", "large.md", "linked.md"],
     );
+    // Every skipped file needs an explanation so the reviewer knows which evidence the comparison left out.
     for (const { file, reason } of result.skipped)
       assert.match(reason, /\S/u, file);
     assert.equal(leadAt(project, "src/run.ts").presence, "reported");
@@ -472,6 +514,7 @@ describe("saved report loading", () => {
       "- State: `complete`\n- State: `partial`",
     ],
   ];
+  // Change one field in a saved report per case to show which manual edits make its evidence unusable.
   for (const [label, from, to] of planted) {
     it(`skips a report with ${label} planted by hand`, () => {
       const project = projectWith({ "planted.md": scan(FIRST) });
@@ -539,6 +582,7 @@ describe("saved report loading", () => {
   }
 
   const marker = ["gh", "p_", "A".repeat(36)].join("");
+  // Both the path and the rule identify the lead. Reject either if redaction would change that identity.
   for (const [field, entry] of [
     ["path", lead(`src/${marker}.ts`)],
     ["rule", lead("src/run.ts", { rule: marker })],
@@ -584,6 +628,7 @@ describe("saved report loading", () => {
 
   it("refuses more reports than it can compare, so a newer one is never missed", () => {
     const project = projectWith({});
+    // Exceed the report limit by one so the command cannot silently omit a newer result.
     for (let index = 0; index < 201; index += 1)
       writeFileSync(logPath(project, `r${index}.md`), "# Other\n");
     assert.throws(() => compareSavedReports(project), /201/u);

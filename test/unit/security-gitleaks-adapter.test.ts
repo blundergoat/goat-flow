@@ -1,6 +1,8 @@
 /**
- * Check Gitleaks discovery, the arguments for each scan mode and how scanner output and imported reports become leads.
- * The parser tests inspect serialized results for `CANARY` markers from fields that must stay out of the result.
+ * Check how Gitleaks output and imported reports become leads for review.
+ *
+ * Verify discovery and the arguments used for file and history scans separately.
+ * Search the results for `CANARY` markers from fields that must stay out of reports.
  */
 import assert from "node:assert/strict";
 import { chmodSync, rmSync } from "node:fs";
@@ -34,6 +36,7 @@ function disposable(folder: string): string {
 }
 
 after(() => {
+  // Discard tool installations and test reports so subsequent runs discover only their own fixtures.
   for (const folder of folders)
     rmSync(folder, { recursive: true, force: true });
 });
@@ -101,10 +104,16 @@ describe("Gitleaks discovery", { skip: linuxOnly }, () => {
       { version: null },
     );
     assert.equal(discover(unversioned.binDirectory).state, "unsupported");
-    const old = installFakeGitleaks(disposable(makePrivateFolder("tool")), {
-      version: "8.18.4",
-    });
-    assert.equal(discover(old.binDirectory).state, "unsupported");
+    // Check the unsupported older, prerelease and next-major versions a user might have installed.
+    for (const version of ["8.18.4", "8.30.0-rc1", "9.0.0"]) {
+      const tool = installFakeGitleaks(disposable(makePrivateFolder("tool")), {
+        version,
+      });
+      const result = discover(tool.binDirectory);
+      assert.equal(result.state, "unsupported");
+      assert.equal(result.version, version);
+      assert.match(result.problems.join(" "), /outside the supported range/u);
+    }
     const shared = installFakeGitleaks(disposable(makePrivateFolder("tool")));
     chmodSync(shared.binDirectory, 0o777);
     assert.equal(discover(shared.binDirectory).state, "untrusted");
@@ -119,12 +128,22 @@ describe("Gitleaks discovery", { skip: linuxOnly }, () => {
 
 describe("Gitleaks arguments", () => {
   it("turns off target settings, inline allow comments and secret text for both modes", () => {
+    // A file scan reads a directory. Only a history scan may ask Git for commits and merge changes.
     for (const [mode, command] of [
       ["files", "dir"],
       ["history", "git"],
     ] as const) {
       const args = gitleaksArguments(mode);
       assert.equal(args[0], command);
+      assert.deepEqual(
+        args.filter((arg) => arg.startsWith("--log-opts=")),
+        mode === "history"
+          ? [
+              "--log-opts=--full-history --all --diff-filter=tuxdb --diff-merges=first-parent",
+            ]
+          : [],
+      );
+      // Both modes must apply the same reporting and redaction options even when a project supplies its own settings.
       for (const flag of [
         "--ignore-gitleaks-allow",
         "--redact=100",
@@ -183,6 +202,7 @@ describe("Gitleaks output", () => {
   });
 
   it("returns no leads for an error, an unknown flag, a missing status or broken JSON", () => {
+    // An error or missing exit status leaves no usable leads, even when the scanner printed a finding.
     for (const exitCode of [1, 2, 126, null]) {
       const parsed = parseFiles(
         [gitleaksFinding("/scan/src/app/config.ts")],
@@ -191,6 +211,7 @@ describe("Gitleaks output", () => {
       assert.equal(parsed.state, "failed");
       assert.deepEqual(parsed.leads, []);
     }
+    // A finding exit code alone cannot turn damaged output into evidence a reviewer can use.
     for (const output of ["[{", '{"findings":[]}', "CANARY-NOT-JSON"]) {
       const parsed = parseGitleaksOutput(Buffer.from(output), {
         exitCode: 3,
@@ -281,6 +302,7 @@ describe("Gitleaks report import", () => {
   });
 
   it("calls a report that is not a finding list malformed", () => {
+    // Empty input and invalid finding lists must both report a malformed import without echoing their contents.
     for (const text of ["", "{}", "[1, 2", "CANARY"]) {
       const parsed = parseGitleaksReport(Buffer.from(text));
       assert.equal(parsed.state, "malformed");

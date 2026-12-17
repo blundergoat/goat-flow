@@ -70,7 +70,7 @@ interface ReportSummary {
   scannedAt: string | null;
   revision: string | null;
   leads: number;
-  /** Why this report cannot show that a lead is gone; null when it can. */
+  /** Reason this scan cannot help establish an omission, or null when its settings can be compared with another complete scan. */
   limitation: string | null;
 }
 
@@ -106,12 +106,14 @@ interface History {
 
 /** Order text the same way on every machine, whatever its language settings. */
 function byText(left: string, right: string): number {
+  // A tie lets the caller use the next detail, such as the report name, to keep the comparison order stable.
   if (left === right) return 0;
   return left < right ? -1 : 1;
 }
 
 /** Put dated reports first, oldest to newest, then undated ones; names settle a tie. */
 function byScanTime(left: SavedReport, right: SavedReport): number {
+  // Imports without a scan time still appear in the history, after all dated reports.
   const undated =
     Number(left.scannedAt === null) - Number(right.scannedAt === null);
   return (
@@ -123,8 +125,10 @@ function byScanTime(left: SavedReport, right: SavedReport): number {
 
 /** A complete Semgrep result accounts for every file in a nonempty selection. */
 function semgrepCoverageProblem(report: SavedReport): string | null {
+  // A missing lead could be in a file Semgrep skipped, even when the scan produced usable matches elsewhere.
   if (report.unscannedFiles !== null && report.unscannedFiles > 0)
     return "Some selected files were not scanned.";
+  // Unknown counts cannot establish that Semgrep covered the full selection.
   return report.mode === "files" &&
     report.scannedFiles === report.selectedFiles &&
     report.unscannedFiles === 0
@@ -135,32 +139,42 @@ function semgrepCoverageProblem(report: SavedReport): string | null {
 /** Only Semgrep reports which files it read. For Gitleaks, unknown counts are expected even after a complete scan. */
 function coverageLimitation(report: SavedReport): string | null {
   const { selectedFiles, scannedFiles, unscannedFiles } = report;
+  // For a files scan, reviewers need both the requested scope and the size of the selection.
   if (
     report.mode === "files" &&
     (report.scope.length === 0 || selectedFiles === null)
   )
     return "The report does not identify the selected files.";
+  // Semgrep lists the files it read, so reviewers can check whether any selected files were missed.
   if (report.scanner === "semgrep") return semgrepCoverageProblem(report);
+  // Gitleaks cannot supply read counts, and a history run has no file selection to count.
   if (
     scannedFiles !== null ||
     unscannedFiles !== null ||
     (report.mode === "history" && selectedFiles !== null)
   )
     return "The file counts do not match the Gitleaks scan mode.";
+  // The counts fit the scan mode. Approval and scan details still need to match before comparing omissions.
   return null;
 }
 
-/** Explain why a report cannot show that a lead is gone, or return null when it finished everything it set out to read. */
+/** Explain why a report can show a lead but cannot establish its omission. Null means it qualifies for comparison. */
 function limitationOf(report: SavedReport): string | null {
+  // An imported lead can be reviewed even though the scan cannot be placed in time.
   if (report.origin === "imported")
     return "An import has no scan time, scope or digests.";
+  // Without an approved run and trusted rules, a missing match tells the reviewer too little.
   if (report.provenance !== "AUTHORIZED-PREVIEW")
     return "goat-flow could not vouch for this scan's approval or rules.";
+  // A partial list can preserve sightings but cannot rule out a match.
   if (report.state !== "complete") return "The scan did not complete.";
+  // An empty selection can make an unchanged lead appear to have disappeared.
   if (report.selectedFiles === 0 || report.scannedFiles === 0)
     return "The scan read no files.";
+  // A rejected entry could be the very lead the reviewer is looking for.
   if (report.droppedEntries !== 0) return "Some scanner entries were dropped.";
   const coverageProblem = coverageLimitation(report);
+  // Give the reviewer the specific coverage problem before checking whether the scan settings match.
   if (coverageProblem) return coverageProblem;
   const identity = [
     report.scannedAt,
@@ -170,6 +184,7 @@ function limitationOf(report: SavedReport): string | null {
     report.rulesDigest,
     report.limitsDigest,
   ];
+  // Without a date or a record of what ran, the report cannot establish a later omission.
   return identity.includes(null)
     ? "The report does not record when or how the scan ran."
     : null;
@@ -196,16 +211,21 @@ function equivalentPair(
   later: readonly SavedReport[],
   workDigests: History["workDigests"],
 ): { earlier: SavedReport; newest: SavedReport } | null {
-  // Entries arrive oldest first. Replacing a match keeps the latest baseline for each set of scan settings.
   const earlierByWork = new Map<string, SavedReport>();
+  // Sightings arrive oldest first, so each set of settings keeps its most recent comparable scan.
   for (const { report } of entries) {
     const work = workDigests.get(report);
+    // Reports with limited coverage still show in the history but cannot serve as the earlier scan.
     if (work !== undefined) earlierByWork.set(work, report);
   }
+  // Search newest first so a more recent comparable run takes precedence.
   for (const newest of [...later].reverse()) {
+    // A run without comparable settings cannot take the place of an approved earlier scan.
     const earlier = earlierByWork.get(workDigests.get(newest) ?? "");
+    // A match lets the reviewer compare results across code changes without mixing scan settings.
     if (earlier !== undefined) return { earlier, newest };
   }
+  // Without a comparable pair, a missing match stays open.
   return null;
 }
 
@@ -222,6 +242,7 @@ function possibleMoves(
   const moved = newest.leads.filter(
     (candidate) => candidate.rule === lead.rule && !known.has(candidate.id),
   );
+  // After a history rewrite, the same path can have a new commit ID. For a files scan, look for a new path instead.
   const places =
     newest.mode === "history"
       ? moved
@@ -238,6 +259,7 @@ function judgeAbsence(
   pair: { earlier: SavedReport; newest: SavedReport },
 ): Judgement {
   const { earlier, newest } = pair;
+  // When multiple matches share an ID, comparison cannot track the fate of any one of them.
   if (entries.some((entry) => entry.lead.ambiguous))
     return {
       presence: "ambiguous",
@@ -253,15 +275,21 @@ function judgeAbsence(
       movedTo: [],
     };
   const movedTo = possibleMoves(lead, earlier, newest);
+  // Point reviewers to the new locations without claiming the match there is the original one.
   if (movedTo.length > 0)
     return {
       presence: "possibly-moved",
       reason: `${newest.file} does not list it here, but lists the same rule in a new place.`,
       movedTo,
     };
+  // Matching settings establish an omission only. They cannot confirm that anyone fixed the underlying issue.
   return {
     presence: "not-reported",
-    reason: `${newest.file} ran the same scan later and does not list it.`,
+    reason:
+      `${newest.file} used the same scan settings later and does not list it.` +
+      (newest.mode === "files"
+        ? " File counts cannot confirm that the later scan included this path."
+        : ""),
     movedTo: [],
   };
 }
@@ -283,9 +311,11 @@ function judge(
     (entry) => entry.report.scannedAt ?? [],
   );
   const lastSeen = sightingTimes.at(-1);
+  // When every sighting is undated, reviewers cannot tell which scan came later.
   if (lastSeen === undefined)
     return open("not-compared", "Only reports without a scan time list it.");
   const firstReport = entries[0]?.report;
+  // A scan of files cannot supersede history evidence, even if the same program ran later.
   const later = history.reports.filter(
     (report) =>
       report.scanner === firstReport?.scanner &&
@@ -293,12 +323,14 @@ function judge(
       report.scannedAt !== null &&
       report.scannedAt > lastSeen,
   );
+  // If this is still the most recent evidence, keep the lead listed as reported.
   if (later.length === 0)
     return open("reported", "No later scan of this kind is saved.");
   // An undated sighting could postdate even the newest scan, so the comparison must leave this lead open.
   if (sightingTimes.length < entries.length)
     return open("not-compared", "A report without a scan time also lists it.");
   const pair = equivalentPair(entries, later, history.workDigests);
+  // For example, a narrower scope on the next run may leave no comparable scan.
   if (pair === null)
     return open(
       "not-compared",
@@ -338,7 +370,7 @@ function describeLead(
  * Invariant: this reads files only, and keeps nothing between calls.
  *
  * @param projectRoot - real path of the selected project
- * @returns the reports used, the files skipped with reasons, and one entry for each lead
+ * @returns reports, skipped files with reasons and one entry per lead. All three lists are empty when there is no report folder.
  * @throws {Error} when the report folder is linked or holds too many files
  */
 export function compareSavedReports(projectRoot: string): SecurityComparison {
@@ -351,9 +383,12 @@ export function compareSavedReports(projectRoot: string): SecurityComparison {
       .map((report) => [report, workOf(report)]),
   );
   const entriesById = new Map<string, Entry[]>();
+  // Retain sightings from incomplete runs and imports even when those reports cannot establish an omission.
   for (const report of reports) {
+    // Each match keeps its review, including conflicting judgements about the same lead.
     for (const lead of report.leads) {
       const entries = entriesById.get(lead.id);
+      // A new sighting extends the history without replacing a previous finding or refutation.
       if (entries) entries.push({ report, lead });
       else entriesById.set(lead.id, [{ report, lead }]);
     }
@@ -363,10 +398,12 @@ export function compareSavedReports(projectRoot: string): SecurityComparison {
     const newest =
       entries.filter((entry) => entry.report.scannedAt !== null).at(-1) ??
       entries.at(-1);
+    // Without a sighting there is no location or review history to show for this lead.
     return newest === undefined
       ? []
       : [describeLead(entries, newest, { reports, workDigests })];
   });
+  // For the same path and rule, reviewers see leads without a commit before those tied to a revision.
   leads.sort(
     (left, right) =>
       byText(left.path, right.path) ||

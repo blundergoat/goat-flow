@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-18
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -157,28 +157,71 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 
 **Status:** active | **Created:** 2026-08-18
 **Severity:** INTEGRATION
-**Decision changed:** Before rewording a comment, or moving, renaming or deleting a symbol, grep the learning loop for that exact string or name; a cited comment or symbol is a durable artifact, not free text.
+**Decision changed:** Search the learning loop for exact wording and symbol names before changing them. The audit checks those references.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 10 | **Latest occurrence:** 2026-12-12
+**Incident count:** 12 | **Latest occurrence:** 2026-12-18
 
-**Prevention:** Before rewording a comment or moving, renaming or deleting a symbol, search the learning loop for the file's path to list every anchor it cites; matching is case-sensitive. Keep a cited substring intact and add analyzer vocabulary in a second sentence, or repoint the citing entry in the same change. Run `stats --check` or the harness audit after any batch that rewrites comments or moves code, not only the targeted Gruff rerun. Evidence anchors: `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`), `.goat-flow/learning-loop/lessons/verification-gruff.md` (search: `Gruff side-effect comments must name the side effect`).
+**Prevention:** Search by file path too. Preserve each cited phrase, including case, or update the citation with the edit.
+Put any wording Gruff requires in a second sentence. After a comment edit or a move, run Gruff and either `stats --check` or the harness audit.
 
-**What happened:** Rewriting "Write canonical skill stubs" to "Writes canonical skill stubs" in `test/integration/audit-drift.helpers.ts` cleared `docs.missing-side-effect-doc`, passed typecheck, and then failed `test/unit/support-bundle.test.ts` ("emits clean JSON through the CLI", expected exit 0, got 1): the diagnostics bundle embeds the harness audit, whose `feedback-loop-active` check runs `stats --check`, which found this bucket citing the old wording as a search anchor. One letter in a test-helper comment failed a CLI contract three layers away.
+**What happened:** Changing “Write” to “Writes” in `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`)
+cleared `docs.missing-side-effect-doc` and passed typecheck. The CLI test then failed.
 
-**Root cause:** Comment prose and symbol locations were treated as local; the learning loop cites both as evidence anchors, so each is a cross-file contract the audit enforces.
+In `test/unit/support-bundle.test.ts`, “emits clean JSON through the CLI” expected exit 0 and got 1.
+
+**Root cause:** The support bundle includes the harness audit. Its `feedback-loop-active` check runs `stats --check`,
+which flagged a stale reference to the original wording cited in `.goat-flow/learning-loop/lessons/verification-gruff.md`
+(search: `Gruff side-effect comments must name the side effect`).
 
 **Incident ledger:**
 
-- **Recurrence 2026-09-06:** The official-hook sync retired two helper anchors and replaced three cited comments; focused tests, typecheck and the Gruff gate passed, but `stats --check` found five stale references. Search symbol names and exact cited prose before a refactor. Current owners: `src/dashboard/dashboard-app-hook-setup-fragments.ts` (search: `dashboardRunHookAction`), `src/cli/server/hook-managed-installation.ts` (search: `removeLegacyAgentHookScripts`), and `src/cli/server/hook-registrar.ts` (search: `reconcileHook`).
-- **Recurrence 2026-09-19:** Moving disabled-hook cases into `test/integration/setup-install-write-set.test.ts` (search: `keeps disabled hooks installed and inert`) to stay under Gruff's 1000-line error left a pattern entry citing the old file and case title. The repaired anchor cites the old file's own suite title: `test/integration/setup-install-migrations.test.ts` (search: `setup --apply installer upgrade migrations`). Moving code needs the same search as rewording it.
-- **Recurrence 2026-09-19 (renamed function):** Renaming the hook function that projects analyzer results passed focused tests, shellcheck and `npm test`, then failed two preflight rows on one cause: `stale-ref` from `stats --check` and `stale-semantic-anchor` from the content audit. The anchor now names `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `hook_contract_report`). A rename needs the same search.
-- **Recurrence 2026-10-03:** A comment pass lowercased "Shared report contracts", which `lessons/naming.md` cites. Step 0 had retrieved this lesson, but the phrase searches covered other headers, not this one. Evidence anchor: `src/cli/hooks-configured-runtime-evidence.ts` (search: `Shared report contracts`).
-- **Recurrence 2026-10-11 (moved constant):** Moving `VALID_STATUSES` out of `src/cli/plans-check.ts` left a `lessons/milestone-timing.md` anchor on the old file. Focused tests, `npm test` and the touched-file checks passed, then preflight failed the same two rows. The anchor now cites `src/cli/plans-check-structure.ts` (search: `export const VALID_STATUSES`). Search for a constant's name before moving it, not only before deleting or renaming it.
-- **Recurrence 2026-10-14 (removed test title):** Folding the retired plan-guard upgrade case into one Claude upgrade test removed a test title that `lessons/verification-preflight.md` cited. The edited installer suites passed on Node 20.11.0 and 24.21.0, then preflight failed the same two rows. The anchor now cites `test/integration/setup-install-migrations.test.ts` (search: `upgrades a legacy Claude project`). Before removing tests, search the learning loop for every title the removal list names.
-- **Recurrence 2026-10-14 (removed assertion message):** Deleting the round-trip test's embedded preflight was checked against its helper name and test title, but two lessons cited one of its assertion messages, and `stats --check` failed on both. Their anchors now cite `scripts/preflight-checks.sh` (search: `lint_output=$(npx eslint`) and (search: `code-map.md scripts list matches filesystem`). Search the learning loop for every string literal a deleted block contains, not only its names and titles.
-- **Recurrence 2026-12-08 (replaced playbook command):** Rewriting a shipped playbook's run command removed a line that a lesson recurrence written earlier the same day cited. The owning suites passed, then `stats --check` failed with `stale-ref`. The anchor now cites `workflow/skills/playbooks/manual-test-gif.md` (search: `manual-test-gif-capture.py`). A shipped playbook's commands are cited text too: search the learning loop for the playbook's path before replacing one.
-- **Recurrence 2026-12-12:** The isolated npm install test ran successfully, but shortening the archive variable name broke the Windows archive lesson’s reference. `stats --check` reported `stale-ref`. Restoring `packedArchivePath` kept the evidence in `test/integration/packaged-hook-install.test.ts` (search: `basename(packedArchivePath)`). Search for references to the test file before renaming local variables in its helpers.
+- **Recurrence 2026-09-06:** Official hook sync retired two helpers and changed three quoted comments.
+  Focused tests, typecheck and Gruff passed. `stats --check` found five stale references. The current owners are
+  `src/dashboard/dashboard-app-hook-setup-fragments.ts` (search: `dashboardRunHookAction`),
+  `src/cli/server/hook-managed-installation.ts` (search: `removeLegacyAgentHookScripts`) and
+  `src/cli/server/hook-registrar.ts` (search: `reconcileHook`).
+- **Recurrence 2026-09-19:** Moving disabled-hook tests to stay below Gruff's 1,000-line limit broke a pattern's file and title reference.
+  The cases now live in `test/integration/setup-install-write-set.test.ts` (search: `keeps disabled hooks installed and inert`).
+  The pattern now cites `test/integration/setup-install-migrations.test.ts` (search: `setup --apply installer upgrade migrations`).
+- **Recurrence 2026-09-19 (renamed function):** Renaming the analyzer report function passed focused tests, ShellCheck and `npm test`.
+  Two preflight rows caught the same change. Stats reported `stale-ref` and the content audit reported `stale-semantic-anchor`.
+  The reference now points to `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `hook_contract_report`).
+- **Recurrence 2026-10-03:** I read this lesson but searched other headers and lowercased a phrase `lessons/naming.md` cites in
+  `src/cli/hooks-configured-runtime-evidence.ts` (search: `Shared report contracts`).
+- **Recurrence 2026-10-11 (moved constant):** `lessons/milestone-timing.md` still pointed to `src/cli/plans-check.ts` after a move.
+  Focused tests, `npm test` and touched checks passed before the same two preflight rows failed.
+  The constant now lives in `src/cli/plans-check-structure.ts` (search: `export const VALID_STATUSES`).
+- **Recurrence 2026-10-14 (removed test title):** Combining the retired plan-guard case with the Claude upgrade test broke a title
+  cited by `lessons/verification-preflight.md`. Installer tests passed on Node 20.11.0 and 24.21.0 before both preflight rows failed.
+  Check test titles before removing cases. The lesson now cites
+   `test/integration/setup-install-migrations.test.ts` (search: `upgrades a legacy Claude project`).
+- **Recurrence 2026-10-14 (removed assertion message):** Before deleting the round-trip test's embedded preflight, I checked its helper and title.
+  `stats --check` caught two lessons citing an assertion message. Search string literals too.
+  Both now cite `scripts/preflight-checks.sh` (search: `lint_output=$(npx eslint`) and (search: `code-map.md scripts list matches filesystem`).
+- **Recurrence 2026-12-08 (replaced playbook command):** A lesson cited a command changed later that day.
+  The owning suites passed before `stats --check` reported `stale-ref`.
+  The lesson now cites `workflow/skills/playbooks/manual-test-gif.md` (search: `manual-test-gif-capture.py`).
+- **Recurrence 2026-12-12:** The isolated npm install test passed, but shortening a variable broke the Windows archive lesson.
+  `stats --check` reported `stale-ref`. Restoring the name preserved the reference to
+  `test/integration/packaged-hook-install.test.ts` (search: `basename(packedArchivePath)`).
+- **Recurrence 2026-12-18:** While adding cancellation counts to preflight, I reworded the empty-run warning.
+  The focused tests missed a broken reference in `.goat-flow/learning-loop/lessons/verification-outcomes.md` (search: `assumed a nested step ran`).
+  `stats --check` caught it. Search for the diagnostic before editing it.
+
+  The restored warning in `scripts/preflight-checks.sh` (search: `No tests found (`) now has a regression check in
+  `test/integration/preflight-test-diagnostics.test.ts` (search: `warns when a successful command reports no tests`).
+- **Recurrence 2026-12-18 (comment edits):** Shorter comments broke five references. Check the exact wording in tests and the learning loop.
+  Keep the quoted text when trimming the surrounding explanation.
+
+  - `.goat-flow/learning-loop/footguns/dashboard-terminal.md` cites `src/cli/server/terminal.ts` (search: `WebSocket close means browser detach`).
+  - `.goat-flow/learning-loop/footguns/security-scanners.md` cites `src/cli/security/gitleaks-adapter.ts` (search: `No size limit is passed either`).
+  - `test/integration/preflight-progress.test.ts` reads three headings in `scripts/preflight-checks.sh`.
+    Preserve Dependency Audit, Learning-Loop Schema and Content Drift.
+
+  Line-based edits also displaced `killSession` and `clearIdleTimer` in `src/cli/server/terminal.ts` and two guards in
+  `src/hooks/post-turn/controller.mts` (search: `isValidChildResult`) (search: `resolveScanUnit`).
+  Before writing, compare both syntax trees with comments removed, allowing only intended local renames.
 
 ---
 

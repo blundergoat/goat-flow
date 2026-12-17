@@ -14,6 +14,27 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The security testing playbook now covers optional CI scans that report leads without blocking merges and treat a failed scan as a broken check, not a clean result. goat-flow adds no CI job. [Guide](workflow/skills/playbooks/security-regression-testing.md#opt-in-ci-checks)
 - Setup now tells you that goat-flow works without Semgrep CE and Gitleaks, and points to a new Optional tools guide. The guide lists the supported versions and explains how to install, update or skip each tool, all without an account. When a scanner is missing or its version is unsupported, `goat-flow security` says what will be skipped and shows your version beside the supported range. [Guide](workflow/skills/playbooks/README.md#optional-tools)
 - Agents get a guide for checking GitHub Actions workflows before you push. It runs actionlint only if you already have it, only on the files in scope and without starting ShellCheck or Pyflakes. Without actionlint, the agent reviews the workflow by hand and says what it could not check. [Guide](workflow/skills/playbooks/actionlint.md)
+- `goat-flow events tail` shows which settings files hook registration wrote during installs, upgrades, Sync and toggles. The `hook.registration` history can have gaps and cannot prove who approved a change.
+
+### Changed
+
+- Stop lets the turn finish with a warning when all binary checks finish without findings and only full-text coverage is missing. The result stays `incomplete`. Other coverage gaps still block the turn.
+- Audit and the Hooks page flag edited launcher commands and tell you to review local changes before Sync replaces them.
+- The Hooks page labels delivery checks from earlier builds. Current Windows and WSL delivery remains unverified for Claude, Codex, Antigravity and Copilot.
+- `/goat-qa` shows the full viewport and a sanitized page URL for each failure screenshot.
+- `/goat-qa` gives unexecuted plans no coverage credit and reports cancelled tests separately from skips.
+- `/goat-review` distinguishes a spec comparison you skipped from one it could not run.
+
+### Fixed
+
+- Antigravity Gruff recovers queued edits after an interruption. If an edit expires, the conversation that made it gets a warning.
+- Stop counts each repository once and limits retries after repeated infrastructure failures, even if another repository finished its binary checks.
+- Run Sync to remove the retired `MultiEdit` trigger from existing Claude milestone reminders. New registrations already omit it.
+- For agents limited to script checks, audit now points to the native secret-path rule instead of a retired Bash helper.
+
+### Security
+
+- Stop isolates copies of staged files in a private temporary directory and cleans up only copies it owns.
 
 ## v1.21.0 - 2026-12-12
 

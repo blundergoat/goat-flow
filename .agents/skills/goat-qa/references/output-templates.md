@@ -11,6 +11,8 @@ For a PR, give its linked number, target branch and head SHA recorded at intake.
 
 For named checks only, use the identity line and Standard's Existing-Test Results, Refuted Candidates and Verification Integrity. Include skips, failures and evidence limits. Make no coverage claim and omit unrelated fields.
 
+In every test results table, list cancellations separately from skips in `Unverified scope`. Zero failures cannot establish a pass when cases were cancelled or the command exited unsuccessfully.
+
 ### Regression Guard mode
 
 ```markdown

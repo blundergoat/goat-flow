@@ -1,12 +1,10 @@
 /**
- * Compare reported and persisted hook outcomes between the CLI (`goat-flow hooks`)
- * and dashboard HTTP API (`/api/hooks`) on equivalent disposable projects.
+ * Compare what users see and what gets saved after the same hook action in the CLI and dashboard.
  *
- * Keeps the dashboard's launch project unselected as an isolation control and
- * verifies intentional consent-transport differences explicitly alongside shared
- * state convergence.
+ * Run each interface against its own disposable project and check that the dashboard's launch project stays untouched.
+ * The interfaces request consent differently, but an approved change must leave both targets in the same state.
  */
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   assert,
@@ -21,6 +19,7 @@ import {
   mkdtemp,
   PROJECT_PATH,
   rm,
+  server,
   tmpdir,
   writeProjectFile,
 } from "./dashboard-server.helpers.js";
@@ -62,7 +61,7 @@ interface NormalizedHookSummary {
 
 /** Captured stdout, stderr, and exit code from running the public source CLI hooks command. */
 interface CliHooksRun {
-  status: number | null;
+  status: number;
   stdout: string;
   stderr: string;
 }
@@ -75,38 +74,69 @@ interface EquivalentTargetPair {
 }
 
 /**
- * Spawn a synchronous child process (`spawnSync`) running `goat-flow hooks ...` through the source CLI.
- * Side effects: executes a subprocess that reads or writes files inside the supplied disposable target
- * directory; never mutates the controlling repository checkout.
+ * Run the CLI in a child process so the dashboard can keep responding during a hook change.
+ * The subprocess reads or writes files only in the disposable target supplied by the test.
  */
-function runCliHooks(args: readonly string[]): CliHooksRun {
-  const result = spawnSync(
-    process.execPath,
-    ["--import", "tsx", "src/cli/cli.ts", "hooks", ...args],
-    {
-      cwd: PROJECT_PATH,
-      encoding: "utf8",
-      timeout: 30_000,
-    },
-  );
-  return {
-    status: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-  };
+function runCliHooks(args: readonly string[]): Promise<CliHooksRun> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      ["--import", "tsx", "src/cli/cli.ts", "hooks", ...args],
+      {
+        cwd: PROJECT_PATH,
+        encoding: "utf8",
+        timeout: 30_000,
+      },
+      (error, stdout, stderr) => {
+        // Keep refusal codes for comparison with the dashboard's response.
+        const status = error ? error.code : 0;
+        // A missing executable or a signal leaves no numeric CLI verdict to compare with the dashboard.
+        if (typeof status !== "number") return reject(error);
+        resolve({ status, stdout, stderr });
+      },
+    );
+  });
 }
 
 /**
  * Run a CLI hooks command expected to exit 0 and return its parsed JSON payload.
  */
-function runCliHooksJson(args: readonly string[]): Record<string, unknown> {
-  const run = runCliHooks([...args, "--format", "json"]);
+async function runCliHooksJson(
+  args: readonly string[],
+): Promise<Record<string, unknown>> {
+  const run = await runCliHooks([...args, "--format", "json"]);
   assert.equal(
     run.status,
     0,
     `CLI hooks ${args.join(" ")} failed (exit ${run.status}): ${run.stderr || run.stdout}`,
   );
   return expectRecord(JSON.parse(run.stdout), `CLI hooks ${args.join(" ")}`);
+}
+
+/**
+ * Send one dashboard request without retrying a failed state change.
+ *
+ * @throws A transport error with the step, elapsed time and code, or the original response assertion.
+ */
+async function fetchHooks(step: string, path: string, init?: RequestInit) {
+  const started = performance.now();
+  try {
+    return await fetchJson(path, init);
+  } catch (error) {
+    // If the dashboard disconnects mid-request, report which action lost its connection. Keep assertion errors intact.
+    if (!(error instanceof TypeError) || error.message !== "fetch failed")
+      throw error;
+    const cause = error.cause as NodeJS.ErrnoException | undefined;
+    // A transport error without a recognizable code still identifies the failed step and elapsed time.
+    const code =
+      cause?.code && /^(?:E|UND_ERR_)[A-Z_]{1,40}$/u.test(cause.code)
+        ? cause.code
+        : "unknown";
+    const elapsed = Math.round(performance.now() - started);
+    throw new Error(
+      `${step}: fetch failed after ${elapsed} ms (server ${server ? "started" : "not started"}, code ${code})`,
+    );
+  }
 }
 
 /**
@@ -120,24 +150,26 @@ function snapshotProjectFiles(
   const files: Record<string, string> = {};
 
   /**
-   * Recursively collect base64 file bytes under one relative directory.
-   * Invariant: entries are visited in deterministic lexical order, omitting `.goat-flow/state/locks`
-   * and caller-excluded server state files; returns nothing.
+   * Record file contents in stable name order so a directory listing cannot change the comparison.
+   * Skip transient locks and the server files the caller excluded.
    */
   function visit(relativePath: string): void {
     const entries = readdirSync(join(projectPath, relativePath), {
       withFileTypes: true,
     }).sort((a, b) => a.name.localeCompare(b.name));
+    // Visit every entry so an extra file created by one interface cannot escape the comparison.
     for (const entry of entries) {
       const entryPath = relativePath
         ? `${relativePath}/${entry.name}`
         : entry.name;
+      // A running dashboard can hold locks or write its own state even when the user made no hook changes.
       if (
         entryPath === ".goat-flow/state/locks" ||
         ignoredPaths.has(entryPath)
       ) {
         continue;
       }
+      // Follow nested project folders and record ordinary files byte for byte, leaving other entry types out of the snapshot.
       if (entry.isDirectory()) {
         visit(entryPath);
       } else if (entry.isFile()) {
@@ -153,12 +185,12 @@ function snapshotProjectFiles(
 }
 
 /**
- * Normalize one `HookState` row for cross-target equality checks.
- * Invariant: preserves hook ID, desired enabled flag, project agent list, and every sorted agent's
- * support, registration, drift, and effective status while omitting absolute target paths.
+ * Compare the hook's enabled setting and each agent's support, registration, drift and effective status.
+ * Keep agent order stable and omit absolute paths because the two projects live in different folders.
  */
 function normalizeHookState(hook: HookState): NormalizedHookSummary {
   const normalizedAgents: Record<string, NormalizedAgentHookState> = {};
+  // A difference in agent order must not disguise whether the same agents can run the hook.
   for (const agentId of Object.keys(hook.agents).sort()) {
     const state = hook.agents[agentId as keyof HookState["agents"]];
     normalizedAgents[agentId] = {
@@ -190,9 +222,8 @@ function normalizeHookList(
 }
 
 /**
- * Normalize install-state JSON for cross-target comparison.
- * Invariant: strips volatile timestamps while preserving `schemaVersion` and every tracked
- * file's `path`, `expectedSha256`, and `provenance` sorted by path.
+ * Compare managed installations without treating different Sync times as a mismatch.
+ * Keep the schema version and each file's path, expected hash and provenance in path order.
  */
 function normalizeManagedInstallState(rawJson: string): unknown {
   const parsed = expectRecord(JSON.parse(rawJson), "managed install state");
@@ -234,9 +265,8 @@ async function seedEquivalentClaudeProject(projectPath: string): Promise<void> {
 }
 
 /**
- * Create a disposable pair of equivalent Claude targets outside the dashboard launch project.
- * Side effects: creates a temporary directory on disk, writes fixture configs and synced hooks
- * for both targets, and returns a cleanup function that deletes the temporary directory.
+ * Give the CLI and dashboard separate copies of the same Claude setup outside the launch project.
+ * Writes both configs, syncs their hooks and returns a cleanup function that deletes the temporary directory.
  */
 async function createEquivalentTargetPair(): Promise<EquivalentTargetPair> {
   const workspace = await mkdtemp(join(tmpdir(), "goat-flow-m04-parity-"));
@@ -256,10 +286,8 @@ async function createEquivalentTargetPair(): Promise<EquivalentTargetPair> {
 const CONVERGENCE_IGNORED_PATHS = new Set([".goat-flow/logs/events"]);
 
 /**
- * Assert that CLI and dashboard targets converged on identical persisted hook files.
- * Invariant: non-event file sets match exactly (CLI and dashboard record distinct actor/operation IDs
- * in `.goat-flow/logs/events`), no uninstalled agent configs are scaffolded, managed install hashes
- * match after stripping timestamps, and every other managed file matches byte-for-byte.
+ * Check that both interfaces saved the same files without creating settings for agents the user never installed.
+ * Managed hashes must match without timestamps. Compare other files byte for byte, excluding events with distinct actor and operation IDs.
  */
 function assertPersistedTargetsConverge(
   cliTarget: string,
@@ -278,6 +306,7 @@ function assertPersistedTargetsConverge(
     `${stepLabel}: persisted file sets must match across CLI and dashboard targets`,
   );
 
+  // Check every saved path for unwanted agent settings as well as differences in existing files.
   for (const relativePath of Object.keys(cliFiles)) {
     assert.equal(
       relativePath.startsWith(".codex/") ||
@@ -286,6 +315,7 @@ function assertPersistedTargetsConverge(
       false,
       `${stepLabel}: must not scaffold uninstalled agent surface ${relativePath}`,
     );
+    // Sync timestamps can differ. Compare the recorded hashes and let missing or empty JSON fail parsing on either side.
     if (relativePath === ".goat-flow/state/install/managed.json") {
       assert.deepEqual(
         normalizeManagedInstallState(
@@ -316,8 +346,9 @@ async function assertFreshListsMatch(
   dashboardTarget: string,
   stepLabel: string,
 ): Promise<{ cliHooks: HookState[]; dashboardHooks: HookState[] }> {
-  const cliBody = runCliHooksJson(["list", cliTarget]);
-  const dashboardResponse = await fetchJson(
+  const cliBody = await runCliHooksJson(["list", cliTarget]);
+  const dashboardResponse = await fetchHooks(
+    stepLabel,
     `/api/hooks?path=${encodeURIComponent(dashboardTarget)}`,
   );
   assert.equal(
@@ -370,6 +401,7 @@ describe("CLI and dashboard hook interface outcomes", () => {
   let controlBaseline: Record<string, string> = {};
 
   before(async () => {
+    // Seed a first launch with managed files so the test can detect a write to the wrong project.
     if (!existsSync(join(DASHBOARD_PROJECT_PATH, ".claude/settings.json"))) {
       await seedEquivalentClaudeProject(DASHBOARD_PROJECT_PATH);
     }
@@ -416,12 +448,13 @@ describe("CLI and dashboard hook interface outcomes", () => {
       assertControlUntouched(controlBaseline, "initial list");
 
       // Enable: require true in both responses, saved settings, and fresh lists.
-      const cliEnabledBody = runCliHooksJson([
+      const cliEnabledBody = await runCliHooksJson([
         "enable",
         GRUFF_HOOK_ID,
         pair.cliTarget,
       ]);
-      const dashboardEnabledRes = await fetchJson(
+      const dashboardEnabledRes = await fetchHooks(
+        "enable",
         `/api/hooks/${GRUFF_HOOK_ID}/toggle?path=${encodeURIComponent(pair.dashboardTarget)}`,
         { method: "POST", body: JSON.stringify({ enabled: true }) },
       );
@@ -471,12 +504,13 @@ describe("CLI and dashboard hook interface outcomes", () => {
       assertControlUntouched(controlBaseline, "after enable");
 
       // Disable: require false in both responses, saved settings, and fresh lists.
-      const cliDisabledBody = runCliHooksJson([
+      const cliDisabledBody = await runCliHooksJson([
         "disable",
         GRUFF_HOOK_ID,
         pair.cliTarget,
       ]);
-      const dashboardDisabledRes = await fetchJson(
+      const dashboardDisabledRes = await fetchHooks(
+        "disable",
         `/api/hooks/${GRUFF_HOOK_ID}/toggle?path=${encodeURIComponent(pair.dashboardTarget)}`,
         { method: "POST", body: JSON.stringify({ enabled: false }) },
       );
@@ -523,8 +557,9 @@ describe("CLI and dashboard hook interface outcomes", () => {
   it("converges on sync from equivalent saved choices and preserves reviewed state on a second sync", async () => {
     const pair = await createEquivalentTargetPair();
     try {
-      runCliHooksJson(["enable", GRUFF_HOOK_ID, pair.cliTarget]);
-      const enabledRes = await fetchJson(
+      await runCliHooksJson(["enable", GRUFF_HOOK_ID, pair.cliTarget]);
+      const enabledRes = await fetchHooks(
+        "enable before sync",
         `/api/hooks/${GRUFF_HOOK_ID}/toggle?path=${encodeURIComponent(pair.dashboardTarget)}`,
         { method: "POST", body: JSON.stringify({ enabled: true }) },
       );
@@ -535,8 +570,9 @@ describe("CLI and dashboard hook interface outcomes", () => {
         "before sync",
       );
 
-      const cliFirstSync = runCliHooksJson(["sync", pair.cliTarget]);
-      const dashboardFirstSyncRes = await fetchJson(
+      const cliFirstSync = await runCliHooksJson(["sync", pair.cliTarget]);
+      const dashboardFirstSyncRes = await fetchHooks(
+        "first sync",
         `/api/hooks?path=${encodeURIComponent(pair.dashboardTarget)}`,
         { method: "POST", body: "{}" },
       );
@@ -577,8 +613,9 @@ describe("CLI and dashboard hook interface outcomes", () => {
         "hook.registration",
       ).length;
 
-      const cliSecondSync = runCliHooksJson(["sync", pair.cliTarget]);
-      const dashboardSecondSyncRes = await fetchJson(
+      const cliSecondSync = await runCliHooksJson(["sync", pair.cliTarget]);
+      const dashboardSecondSyncRes = await fetchHooks(
+        "repeat sync",
         `/api/hooks?path=${encodeURIComponent(pair.dashboardTarget)}`,
         { method: "POST", body: "{}" },
       );
@@ -615,10 +652,11 @@ describe("CLI and dashboard hook interface outcomes", () => {
     }
   });
 
-  // Mutates the same managed shared policy file in both targets to prove both interfaces refuse unreviewed replacement without writing target or control files.
+  // The test writes the same local policy change in both targets. Neither interface may replace it without review.
   it("refuses unreviewed replacement on both targets while preserving files and deliberate consent differences", async () => {
     const pair = await createEquivalentTargetPair();
     try {
+      // Begin both attempts with the same local edit, as if the user had customized the installed hook.
       for (const target of [pair.cliTarget, pair.dashboardTarget]) {
         const modulePath = join(target, SHARED_POLICY_MODULE);
         const officialBytes = readFileSync(modulePath, "utf8");
@@ -631,7 +669,7 @@ describe("CLI and dashboard hook interface outcomes", () => {
       const dashboardBeforeRefusal = snapshotProjectFiles(pair.dashboardTarget);
 
       // CLI fails closed with exit 1 and actionable stderr naming the modified path; no override flag exists.
-      const cliRefusal = runCliHooks([
+      const cliRefusal = await runCliHooks([
         "sync",
         pair.cliTarget,
         "--format",
@@ -659,7 +697,8 @@ describe("CLI and dashboard hook interface outcomes", () => {
       );
 
       // Dashboard refuses with HTTP 409 and structured confirmation details for interactive approval.
-      const dashboardRefusalRes = await fetchJson(
+      const dashboardRefusalRes = await fetchHooks(
+        "unreviewed sync",
         `/api/hooks?path=${encodeURIComponent(pair.dashboardTarget)}`,
         { method: "POST", body: "{}" },
       );

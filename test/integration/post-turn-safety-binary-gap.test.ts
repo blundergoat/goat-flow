@@ -107,6 +107,7 @@ const GENERATED_RECOVERY_MODULE_URL = pathToFileURL(
 /** Resolve the host-specific private staging root inside an isolated temporary directory. */
 function expectedPrivateStagingRoot(scratchRoot: string): string {
   const uid = process.getuid?.();
+  // Platforms without a numeric user ID share the unsuffixed staging folder name.
   const folderName =
     uid === undefined
       ? "goat-flow-post-turn-staged-v1"
@@ -131,6 +132,7 @@ function ageOwnedStagedCopy(copyDir: string, agedTimestamp: Date): void {
   writeFileSync(ownerPath, `${JSON.stringify(marker)}\n`, { mode: 0o600 });
   utimesSync(ownerPath, agedTimestamp, agedTimestamp);
   const blobPath = join(copyDir, "blob");
+  // An interruption can leave just the owner record. Age the staged bytes only if the worker wrote them.
   if (existsSync(blobPath)) {
     utimesSync(blobPath, agedTimestamp, agedTimestamp);
   }
@@ -153,6 +155,7 @@ function seedOwnedControlCopy(
   mkdirSync(copyDir, { mode: 0o700 });
   const ownerPath = join(copyDir, "owner.json");
   const blobPath = join(copyDir, "blob");
+  // A null owner ID reproduces the marker on hosts without a numeric user ID.
   const ownerUid = process.getuid?.() ?? null;
   writeFileSync(
     ownerPath,
@@ -167,6 +170,7 @@ function seedOwnedControlCopy(
   writeFileSync(blobPath, "control staged copy\n", { mode: 0o600 });
   utimesSync(ownerPath, agedTimestamp, agedTimestamp);
   utimesSync(blobPath, agedTimestamp, agedTimestamp);
+  // An unexpected sibling file must prevent cleanup from treating the entire folder as disposable.
   if (extraFileName !== undefined) {
     const extraPath = join(copyDir, extraFileName);
     writeFileSync(extraPath, "unexpected sibling file\n");
@@ -410,7 +414,7 @@ describe("binary coverage gaps cannot release secrets", () => {
       assert.equal(unavailable.status, 2, unavailable.stderr);
       assert.match(
         String(unavailable.stderr),
-        /binary check could not finish/u,
+        /binary check could not finish for the working copy.*Git diff attributes/u,
       );
       assert.doesNotMatch(
         String(unavailable.stderr),
@@ -636,7 +640,7 @@ describe("large binary gaps are scanned, not stuck", () => {
     });
   });
 
-  // Spawns a killed child and writes disposable temp controls; invariant: Stop must never delete unrelated, legacy, live, or unexpected folders and always reclaims only proven aged abandoned copies while scanning staged bytes.
+  // A child process writes a staged copy and dies before cleanup. The next Stop must reclaim only copies it can prove were abandoned.
   it("removes staged copies left behind by a killed earlier Stop", () => {
     withTempRepo((root) => {
       const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-sweep-"));
@@ -660,6 +664,7 @@ withStagedCopy(30, (descriptor) => {
           ],
           { env: { ...process.env, ...environment }, encoding: "utf8" },
         );
+        // Windows reports a failed exit where Unix reports the kill signal. Both leave the worker's copy behind.
         if (process.platform === "win32") {
           assert.notEqual(killedChild.status, 0, killedChild.stderr);
         } else {
@@ -683,6 +688,7 @@ withStagedCopy(30, (descriptor) => {
           "blob",
           "owner.json",
         ]);
+        // Only POSIX hosts expose the owner-only permission bits used to protect staged content.
         if (process.platform !== "win32") {
           assert.equal(statSync(stagingRoot).mode & 0o777, 0o700);
           assert.equal(statSync(abandonedCopy).mode & 0o777, 0o700);
@@ -735,6 +741,7 @@ withStagedCopy(30, (descriptor) => {
             schema: "goat-flow.staged-blob-copy.v1",
             pid: deadPid,
             createdAt: 0,
+            // Keep the platform's normal owner marker so the invalid timestamp alone decides whether cleanup is safe.
             ownerUid: process.getuid?.() ?? null,
           })}\n`,
           { mode: 0o600 },
@@ -835,7 +842,7 @@ withStagedCopy(30, (descriptor) => {
     });
   });
 
-  // Spawns a child process in a disposable temp directory to verify withStagedCopy descriptor closing and non-recursive cleanup failures without mutating parent env vars.
+  // Isolate descriptor and cleanup failures in a child process so the next scan inherits the original environment.
   it("closes descriptors on failed scans and keeps scan outcome when cleanup fails", () => {
     const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-lifecycle-"));
     try {

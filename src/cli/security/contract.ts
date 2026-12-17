@@ -1,6 +1,8 @@
 /**
  * Share the limits, result states and lead identities used by previews, runs, imports and saved reports.
- * A result can contain zero or more leads. Only a reviewer who confirms a lead in code can turn it into a finding.
+ *
+ * A completed scan can return no leads. Its exit status alone cannot tell you whether the project is safe.
+ * Only a reviewer who checks a lead in the code can turn it into a finding.
  */
 import { createHash } from "node:crypto";
 
@@ -29,7 +31,7 @@ export const SCAN_SCHEMA = "goat-flow.security-scan.v1";
 /** Scanners goat-flow knows how to preview, run and import. */
 export type ScannerName = "semgrep" | "gitleaks";
 
-/** A scan reads selected files or every commit reachable from the repository's refs. */
+/** A scan reads selected files or the Git history reachable from the repository's refs and HEAD. */
 export type ScanMode = "files" | "history";
 
 /** Gitleaks supports both scan modes. */
@@ -78,7 +80,7 @@ export interface ScannerLead {
 
 /**
  * What the evidence covered.
- * Null counts mean the number is not known: an import has no selection, a history scan selects commits, and Gitleaks lists no files it read.
+ * A null count means that measurement is unknown. Imports lack a selection, history scans select commits and Gitleaks omits read counts.
  */
 export interface ScanCoverage {
   selectedFiles: number | null;
@@ -99,8 +101,9 @@ export interface ParsedScan {
 
 /**
  * Identity of one scan.
+ *
  * Imports have no scan time or digests because goat-flow did not observe the scan.
- * A run with a mismatched approval keeps the rebuilt scan details but leaves `previewDigest` null.
+ * A digest mismatch or a failed program copy leaves `previewDigest` null even when the preview details are known.
  */
 interface ScanRunIdentity {
   scanner: ScannerName;
@@ -129,9 +132,9 @@ export interface SecurityScanResult extends ParsedScan {
   /** Leads the scan returned, so a saved report can show that its reviewer kept every one. */
   leadCount: number;
   run: ScanRunIdentity;
-  /** Scanner error text that was counted and thrown away; null when nothing ran. */
+  /** Bytes of scanner error text discarded by this command. Null means the command recorded no scanner error count, as with an import. */
   discardedErrorBytes: number | null;
-  /** Private copies left by an earlier crash; empty when there is nothing to remove. */
+  /** Earlier private copies found when opening the workspace. An empty list can also mean this command never opened one. */
   leftoverCopies: readonly string[];
 }
 
@@ -139,7 +142,7 @@ export interface SecurityScanResult extends ParsedScan {
  * Report coverage for evidence that never reached a scanner document.
  *
  * @param selectedFiles - files chosen for the scan, or null when no selection exists
- * @returns coverage that counts every selected file as unscanned
+ * @returns zero scanned files, with the unscanned count left unknown if no file count was supplied
  */
 export function emptyCoverage(selectedFiles: number | null): ScanCoverage {
   return {
@@ -162,10 +165,10 @@ export function canonicalDigest(boundFields: unknown): string {
 }
 
 /**
- * Narrow untrusted JSON to a plain record.
+ * Check whether a scanner or saved report supplied an object whose fields the caller can validate.
  *
  * @param candidate - any parsed value
- * @returns the same value as a record, or null for a list, null or a primitive
+ * @returns the object to inspect, or null when the caller must reject this value as a record
  */
 export function asRecord(candidate: unknown): Record<string, unknown> | null {
   return typeof candidate === "object" &&
@@ -178,17 +181,19 @@ export function asRecord(candidate: unknown): Record<string, unknown> | null {
 /**
  * Normalise a path used only to count distinct files in an import. Ordinary spaces and non-English names count towards coverage.
  *
- * @param path - name listed by the scanner
- * @returns a relative name for counting, or null for an invalid path
+ * @param path - scanner path, including any leading `./`. An empty name cannot identify a scanned file.
+ * @returns a relative name for the coverage count, or null to exclude an unusable entry
  */
 export function importedCoveragePath(path: string): string | null {
   const name = path.startsWith("./") ? path.slice(2) : path;
+  // A path with control characters or ambiguous separators cannot count as a distinct project file.
   if (
     name.length > MAX_PATH_CHARACTERS ||
     UNSAFE_SINGLE_LINE_CHARACTER.test(name) ||
     /[\\:]/u.test(name)
   )
     return null;
+  // Reject missing names and directory shortcuts so the same file cannot inflate coverage through alternate spellings.
   return name
     .split("/")
     .every((segment) => segment !== "" && segment !== "." && segment !== "..")
@@ -200,10 +205,11 @@ export function importedCoveragePath(path: string): string | null {
  * Accept a plain project-relative path from an untrusted report or a history scan.
  *
  * @param path - path exactly as the report wrote it
- * @returns the path without a leading `./`, or null when it is absolute, climbs out or uses other characters
+ * @returns the path without a leading `./`, or null to drop a match whose path cannot be shown safely
  */
 export function importedPath(path: string): string | null {
   const name = importedCoveragePath(path);
+  // A name that cannot count toward coverage also cannot identify a lead for review.
   if (name === null) return null;
   const isPlain = name
     .split("/")
@@ -216,15 +222,19 @@ export function importedPath(path: string): string | null {
  * Mark every lead that shares its identity with another one in the same result.
  * Both parsers do this before limiting the list. A lead still has an ambiguous identity if its only duplicate falls beyond the limit.
  *
- * @param leads - validated leads in scanner order
- * @returns the same leads, with `ambiguous` set on each one whose identity repeats
+ * @param leads - validated leads in scanner order, possibly empty if the scan found no usable matches
+ * @returns the same leads in order, marking every repeated identity as ambiguous
  */
-export function markRepeats(leads: readonly ScannerLead[]): ScannerLead[] {
+export function markRepeats<Lead extends Pick<ScannerLead, "id" | "ambiguous">>(
+  leads: readonly Lead[],
+): Lead[] {
   const counts = new Map<string, number>();
+  // Count all matches before the display limit hides any duplicates.
   for (const lead of leads) counts.set(lead.id, (counts.get(lead.id) ?? 0) + 1);
   return leads.map((lead) => ({
     ...lead,
-    ambiguous: (counts.get(lead.id) ?? 0) > 1,
+    // Keep an earlier ambiguity warning even when only one match remains in this list.
+    ambiguous: lead.ambiguous || (counts.get(lead.id) ?? 0) > 1,
   }));
 }
 
@@ -246,6 +256,7 @@ export function leadFingerprint(
   path: string,
   commit?: string,
 ): string {
+  // Without a commit, reviewers can follow a match across revisions by scanner, rule and file.
   return canonicalDigest(
     commit === undefined
       ? [scanner, rule, path]
@@ -271,6 +282,7 @@ export function isScanTime(text: string): boolean {
  * @returns 0 for complete evidence, 2 for a refusal and 1 for every other incomplete result
  */
 export function exitCodeForState(state: ScanState): number {
+  // A complete scan exits successfully even when the reviewer still has leads to check.
   if (state === "complete") return 0;
   return state === "withheld" ? 2 : 1;
 }

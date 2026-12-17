@@ -29,14 +29,17 @@ const PROJECT_ROOT = resolve(import.meta.dirname, "../..");
 const fixtureProcessIds = new Set<number>();
 const fixtureTemporaryDirectories = new Set<string>();
 afterEach(() => {
+  // A failed timeout test can leave a worker behind. Stop it before another fixture starts.
   for (const pid of fixtureProcessIds) {
     try {
       process.kill(pid, "SIGKILL");
     } catch (error) {
+      // Preflight may already have stopped the worker. Only a missing process counts as successful cleanup.
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
     }
   }
   fixtureProcessIds.clear();
+  // Remove the isolated checkouts and their reports so later runs see only their own failures.
   for (const directory of fixtureTemporaryDirectories)
     rmSync(directory, { recursive: true, force: true });
   fixtureTemporaryDirectories.clear();
@@ -194,6 +197,47 @@ describe("preflight Tests failure details", () => {
     });
   }
 
+  it("warns when a successful command reports no tests", () => {
+    const captured = runTestsSection("", { test: "" }, 0);
+    assert.equal(captured.status, 0, captured.stderr);
+    assert.deepEqual(captured.rows, [
+      "ROW\tWARN\tNo tests found (?/?) - test suite needs rebuilding",
+    ]);
+  });
+
+  // The dashboard setup hook failed before any of its three cases could run.
+  const cancelled = [
+    "    not ok 1 - matches list, enable, and disable outcomes across CLI and dashboard while keeping the launch control untouched",
+    "      ---",
+    "      failureType: 'cancelledByParent'",
+    "      error: 'test did not finish before its parent and was cancelled'",
+    "      ...",
+    "not ok 1 - CLI and dashboard hook interface outcomes",
+    "  ---",
+    "  failureType: 'hookFailed'",
+    "  error: \"ENOENT: no such file or directory, open 'dist/dashboard/index.html'\"",
+    "  ...",
+    "# tests 3",
+    "# pass 0",
+    "# fail 0",
+    "# cancelled 3",
+    "# skipped 0",
+  ].join("\n");
+  // A cancelled dashboard case must fail preflight even when the test command itself exits successfully.
+  for (const exitCode of [1, 0]) {
+    it(`reports cancelled dashboard cases with zero assertion failures and exit ${exitCode}`, () => {
+      const captured = runTestsSection(cancelled, { test: "" }, exitCode);
+      assert.equal(captured.status, 1, captured.stderr);
+      assert.deepEqual(captured.rows, [
+        "ROW\tFAIL\tTests failed (0/3 failures, 3 cancelled)",
+      ]);
+      assert.match(
+        captured.details.join("\n"),
+        /dist\/dashboard\/index\.html/u,
+      );
+    });
+  }
+
   it("retains bounded raw diagnostics when the observed Windows reporter is not TAP", () => {
     const captured = runTestsSection(
       "ℹ tests 3473\nℹ pass 3350\nℹ fail 71\n✖ exits zero when run exactly as published\nSC2329: This function is never invoked.\n",
@@ -208,6 +252,10 @@ describe("preflight Tests failure details", () => {
     const captured = runTestsSection(capturedPrefixFailure);
     assert.equal(captured.status, 1, captured.stderr);
     assert.deepEqual(captured.rows, ["ROW\tFAIL\tTests failed (1/1 failures)"]);
+    const masked = runTestsSection(capturedPrefixFailure, { test: "" }, 0);
+    assert.equal(masked.status, 1, masked.stderr);
+    assert.deepEqual(masked.rows, captured.rows);
+    // Missing failure details should fail this assertion just like a summary that names the wrong test.
     assert.match(
       captured.details[0] ?? "",
       /not ok 1 - allows quoted repository evidence while the registered hook still blocks repository writes/u,
@@ -296,6 +344,7 @@ check_drift
     assert.match(result.stdout, /PASS .*compose-setup\.ts/u);
   });
 
+  // Remove each required guide in turn so the operator can identify the missing file from the failure.
   for (const path of [
     ...KNOWN_AGENT_IDS.map((agent) => `workflow/setup/agents/${agent}.md`),
     "workflow/setup/01-system-overview.md",
@@ -312,6 +361,7 @@ check_drift
     });
   }
 
+  // A setup step can disappear from discovery even when its guide still exists on disk.
   for (const [label, pattern] of [
     ["all agent guides", /\w+: "workflow\/setup\/agents\/[\w-]+\.md",/gu],
     ["one agent guide", /copilot: "workflow\/setup\/agents\/copilot\.md",/u],
@@ -335,10 +385,12 @@ check_drift
  */
 async function waitForFixtureProcessExit(processId: number): Promise<boolean> {
   const deadline = Date.now() + 1500;
+  // Allow the timeout handler to finish stopping the worker before reporting a leaked process.
   while (Date.now() <= deadline) {
     try {
       process.kill(processId, 0);
     } catch (error) {
+      // Once the operating system reports no such process, teardown can forget this worker. Other errors leave its state unknown.
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
       fixtureProcessIds.delete(processId);
       return true;
@@ -383,6 +435,7 @@ function preflightSchedulerFixture({
     links: "Markdown Links",
   };
   let overrides = "\ncache_manifest_inventory() { :; }\n";
+  // Stand in for each preflight check so the test can control when dependent jobs see a completed build.
   for (const [name, label] of Object.entries(labels)) {
     const buildReady =
       name === "typescript" ? ': > "$PREFLIGHT_BUILD_READY"' : ":";
@@ -489,6 +542,7 @@ describe("preflight parallel scheduler", () => {
     // Replay the events to measure how many checks ran at once; every start is matched by an end.
     let active = 0;
     let maximumActive = 0;
+    // Reconstruct overlap from start and finish events to check the operator's worker limit.
     for (const event of events) {
       active += event.startsWith("start ") ? 1 : -1;
       maximumActive = Math.max(maximumActive, active);
@@ -513,6 +567,7 @@ describe("preflight parallel scheduler", () => {
       "fixture links",
     ];
     let previous = -1;
+    // Even when workers finish out of sequence, the report must keep the usual checklist order.
     for (const label of reportOrder) {
       const position = result.stdout.indexOf(label);
       assert.ok(position > previous, label);
@@ -607,6 +662,7 @@ describe("preflight parallel scheduler", () => {
         stdio: "ignore",
         env: { ...process.env, PREFLIGHT_TEST_DIRECTORY: fixture.directory },
       });
+      // Only a child that started has a process ID that teardown can use.
       if (child.pid) fixtureProcessIds.add(child.pid);
       const closed = new Promise<number | null>((resolveExit, rejectExit) => {
         child.once("error", rejectExit);
@@ -614,6 +670,7 @@ describe("preflight parallel scheduler", () => {
       });
       const marker = join(fixture.directory, "descendant");
       const deadline = Date.now() + 10000;
+      // Wait for the worker's startup signal before interrupting it so the test exercises cleanup during a live check.
       while (!existsSync(marker) && Date.now() < deadline) {
         await new Promise((resolvePoll) => setTimeout(resolvePoll, 20));
       }

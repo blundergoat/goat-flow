@@ -2,11 +2,11 @@
  * Build the preview for one Gitleaks scan of selected files or of the repository's history, without starting anything.
  *
  * Files and history are separate scans with separate digests, so approving one never approves the other.
- * Gitleaks uses the rules built into the approved program; the project's own Gitleaks settings are left out and counted.
+ * Gitleaks uses its built-in rules. A files preview counts any project settings files left out of the selection.
  */
 import { realpathSync } from "node:fs";
 
-import { missingControls } from "./containment.js";
+import { missingControls, SYSTEM_GIT } from "./containment.js";
 import { SCAN_LIMITS, type GitleaksMode } from "./contract.js";
 import {
   HISTORY_LIMITS,
@@ -27,9 +27,6 @@ import {
 } from "./scan-preview.js";
 import { selectScanFiles, type ScanSelection } from "./scan-snapshot.js";
 import { programDigest, replaceableByOthers } from "./tool-discovery.js";
-
-/** The one Git a history scan may start; it must belong to root, like the rest of `/usr` the sandbox mounts. */
-const SYSTEM_GIT = "/usr/bin/git";
 
 /** What one Gitleaks scan copies: the selected files, or the repository's refs and objects. */
 type GitleaksSource =
@@ -58,10 +55,12 @@ function systemGit(): { digest: string | null; problem: string | null } {
   try {
     const path = realpathSync(SYSTEM_GIT);
     const replaceable = replaceableByOthers(path, 0);
+    // A Git executable that another user can replace cannot be part of an approved history scan.
     return replaceable === null
       ? { digest: programDigest(path), problem: null }
       : { digest: null, problem: `${replaceable}, so Git cannot be trusted.` };
   } catch {
+    // If Git is absent at its system path, the preview explains why history mode cannot run.
     return { digest: null, problem: `History scans need ${SYSTEM_GIT}.` };
   }
 }
@@ -100,10 +99,16 @@ function filesDetails(
 function historyDetails(targetRoot: string): ModeDetails {
   const history = selectHistory(targetRoot);
   const git = systemGit();
+  // List Git problems alongside missing commits so the user can address both before requesting a new preview.
+  const unmet = git.problem === null ? [] : [git.problem];
+  // A detached HEAD can still name a commit after all branches and tags have gone.
+  if (history.refCount === 0 && history.head.startsWith("ref: "))
+    unmet.push("The repository has no commits to scan.");
   return {
     target: {
       root: targetRoot,
       mode: "history",
+      // A history preview measures Git objects. An empty file scope here does not mean the repository is empty.
       scope: [],
       snapshotDigest: history.digest,
       files: null,
@@ -119,8 +124,9 @@ function historyDetails(targetRoot: string): ModeDetails {
       },
     },
     excluded: {},
+    // If Git failed inspection, the preview includes the reason and makes no claim about its contents.
     extraDigests: git.digest === null ? {} : { git: git.digest },
-    unmet: git.problem === null ? [] : [git.problem],
+    unmet,
     source: { mode: "history", history },
   };
 }
@@ -131,7 +137,7 @@ function historyDetails(targetRoot: string): ModeDetails {
  *
  * @param request - project, scopes and the host facts captured by the command
  * @param mode - `files` for the selected scopes, `history` for every commit reachable from the repository's refs
- * @returns printable preview and, when every control is present, the plan a run may use
+ * @returns a printable preview and a plan only for a runnable scan. A null plan leaves the user with the reasons execution was withheld.
  * @throws {Error} when the project, a scope or the repository is unsafe, or a limit is exceeded
  */
 export function buildGitleaksPreview(
@@ -144,6 +150,7 @@ export function buildGitleaksPreview(
       ? filesDetails(targetRoot, request.scopes)
       : historyDetails(targetRoot);
   const { program, ...scanner } = discoverGitleaks({ ...request, targetRoot });
+  // When discovery refuses a program, the preview can explain why but cannot identify approved scanner or rule bytes.
   const digest = program === null ? null : programDigest(program.programPath);
   const preview = sealPreview(
     {
@@ -151,6 +158,7 @@ export function buildGitleaksPreview(
       target: details.target,
       scanner: {
         ...scanner,
+        // Without a scanner digest there is no program set the reviewer can approve.
         programDigests:
           digest === null
             ? null
@@ -167,6 +175,7 @@ export function buildGitleaksPreview(
         license: "MIT",
         // The rules are compiled into the program, so the program's digest is the rules' digest.
         sha256: digest,
+        // The built-in rules have no separate rule or language inventory in this preview.
         ruleIds: [],
         languages: [],
         trust: "SCANNER-BUILT-IN",
@@ -185,6 +194,7 @@ export function buildGitleaksPreview(
   );
   return {
     preview,
+    // The CLI can show a blocked preview, but `run` needs both a runnable decision and a known scanner.
     plan:
       preview.decision.execution === "runnable" && program !== null
         ? {

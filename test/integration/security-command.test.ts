@@ -1,7 +1,8 @@
 /**
- * Protects the `goat-flow security` commands a reviewer types: what starts a process, what needs approval and what each exit code means.
+ * Run the real `goat-flow security` commands to check what a reviewer can do before and after approval.
  *
- * These cases launch the real CLI. The scanner is always the shell stand-in, so no installed Semgrep runs.
+ * Exercise the exit codes people and CI jobs use to distinguish invalid requests from failed scans.
+ * A shell stand-in handles scanner requests so the tests never start an installed Semgrep.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -64,6 +65,7 @@ function security(
     {
       cwd: REPOSITORY_ROOT,
       encoding: "utf8",
+      // A command without piped input gets an empty stream so it cannot wait for a reviewer to type.
       input: options.input ?? "",
       timeout: 60_000,
       env: {
@@ -113,6 +115,7 @@ function runArguments(target: string, digest: string): string[] {
 }
 
 after(() => {
+  // Discard the stand-in tools and reports created by this suite so later runs start with their own evidence.
   for (const folder of folders)
     rmSync(folder, { recursive: true, force: true });
 });
@@ -191,6 +194,7 @@ describe("security command usage", () => {
       /--history/u,
     ],
   ];
+  // Each invalid request must tell the reviewer what to change and give scripts the same usage exit code.
   for (const [label, args, message] of refused) {
     it(`refuses ${label} with exit 2`, () => {
       const result = security(args, "");
@@ -296,6 +300,7 @@ describe("security tools and preview", { skip: linuxSkip }, () => {
     const target = disposable(makeScanTarget());
     const parent = disposable(makePrivateFolder("cache"));
     chmodSync(parent, 0o1777);
+    // Reject both a cache inside the project and a shared writable parent before creating private scan files.
     for (const [cacheHome, reason] of [
       [target, /outside/u],
       [parent, /writable/u],
@@ -352,6 +357,7 @@ describe("security tools and preview", { skip: linuxSkip }, () => {
       GOAT_TEST_SPAWN_ALLOWED: "[]",
       NODE_OPTIONS: `--import=${SPAWN_GUARD}`,
     };
+    // Listing tools, previewing and comparing reports must all work without starting a scanner.
     for (const args of [
       ["tools", target],
       ["preview", target, "--scanner", "semgrep", "--scope", "src"],
@@ -361,6 +367,7 @@ describe("security tools and preview", { skip: linuxSkip }, () => {
       assert.equal(result.status, 0, result.stderr);
       // A preview writes nothing, so the private folder it names must not exist yet.
       assert.equal(existsSync(cache), false);
+      // Only preview tells the reviewer where a future approved run will copy files.
       if (args[0] === "preview")
         assert.equal(JSON.parse(result.stdout).storage.privateCopy, runtime);
     }
@@ -447,6 +454,71 @@ describe("security run", { skip: sandboxSkip }, () => {
     assertRefused(runArguments(target, fresh), "replaced program");
   });
 
+  it("refuses a program changed after approval and runs verified bytes after copying", () => {
+    const target = disposable(makeScanTarget());
+    // Changing a program before copying must stop the scan. A later edit must leave the verified private copy in use.
+    for (const timing of ["before", "after"]) {
+      const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")));
+      const digest = approvedDigest(target, tool.binDirectory);
+      // Replace the disposable entry at the copy boundary. Only the private copy may run.
+      const preload = `
+        import fs from "node:fs";
+        import { syncBuiltinESMExports } from "node:module";
+        const copy = fs.copyFileSync;
+        fs.copyFileSync = (path, ...args) => {
+          if (path !== ${JSON.stringify(tool.entryPath)}) return copy(path, ...args);
+          const replace = () => fs.writeFileSync(path, "exit 72\\n");
+          if (${timing === "before"}) replace();
+          copy(path, ...args);
+          if (${timing === "after"}) replace();
+        };
+        syncBuiltinESMExports();
+      `;
+      const result = security(runArguments(target, digest), tool.binDirectory, {
+        env: {
+          NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+        },
+      });
+      const scan = JSON.parse(result.stdout);
+      assert.equal(readFileSync(tool.entryPath, "utf8"), "exit 72\n");
+      assert.equal(
+        scan.state,
+        timing === "before" ? "withheld" : "complete",
+        result.stdout,
+      );
+      assert.equal(scan.run.previewDigest, timing === "before" ? null : digest);
+      assert.deepEqual(readdirSync(runtime), ["scan.lock"]);
+    }
+  });
+
+  it("stops the scan and cleans up if process monitoring fails", () => {
+    const target = disposable(makeScanTarget());
+    const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")), {
+      script: "sleep 5",
+    });
+    const digest = approvedDigest(target, tool.binDirectory);
+    const preload = `
+      import fs from "node:fs";
+      import { syncBuiltinESMExports } from "node:module";
+      const list = fs.readdirSync;
+      fs.readdirSync = (path, ...args) => {
+        if (path === "/proc") throw new Error("unavailable process list");
+        return list(path, ...args);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = security(runArguments(target, digest), tool.binDirectory, {
+      env: {
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+      },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    const scan = JSON.parse(result.stdout);
+    assert.equal(scan.state, "failed");
+    assert.match(scan.reasons.join(" "), /resource use/u);
+    assert.deepEqual(readdirSync(runtime), ["scan.lock"]);
+  });
+
   it("isolates concurrent caches and cleans up after a process group interrupt", async () => {
     const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")), {
       script: "sleep 43",
@@ -475,6 +547,7 @@ describe("security run", { skip: sandboxSkip }, () => {
     try {
       // The copy exists only while the first scan holds the lock. A second command must see contention only in that cache.
       for (let attempt = 0; attempt < 200; attempt += 1) {
+        // The private copy signals that the first scan holds its lock and a second request can test contention.
         if (
           existsSync(runtime) &&
           readdirSync(runtime).some((name) => name.startsWith("scan-"))
@@ -499,6 +572,7 @@ describe("security run", { skip: sandboxSkip }, () => {
       );
       assert.equal(run.status, 0, run.stderr + run.stdout);
     } finally {
+      // If the scan is still running, interrupt its process group as a user would with Ctrl+C.
       if (child.pid && child.exitCode === null)
         process.kill(-child.pid, "SIGINT");
       assert.equal(await closed, 1);
@@ -509,6 +583,42 @@ describe("security run", { skip: sandboxSkip }, () => {
 });
 
 describe("security import and report", { skip: linuxSkip }, () => {
+  it("waits for delayed writes on nonblocking stdin", async () => {
+    const target = disposable(makeScanTarget());
+    // Initializing Node's stdin stream makes the pipe nonblocking before the CLI reads it.
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--import",
+        "data:text/javascript,process.stdin.pause()",
+        CLI,
+        "security",
+        "import",
+        target,
+        "--scanner",
+        "semgrep",
+        "--input",
+        "-",
+      ],
+      { cwd: REPOSITORY_ROOT, timeout: 15_000 },
+    );
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    const done = new Promise((resolve) => child.once("close", resolve));
+    // A short first write followed by a pause exposes readers that treat EAGAIN as EOF or an error.
+    const input = JSON.stringify(semgrepDocument(["src/run.ts"]));
+    child.stdin.write(input.slice(0, 1));
+    const timer = setTimeout(() => child.stdin.end(input.slice(1)), 1000);
+    try {
+      assert.equal(await done, 0);
+      assert.equal(JSON.parse(output).state, "complete");
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it("imports from standard input and saves one new reviewed report", () => {
     const target = disposable(makeScanTarget());
     const imported = security(
@@ -527,6 +637,11 @@ describe("security import and report", { skip: linuxSkip }, () => {
     const folder = join(target, ".goat-flow", "logs", "security");
     const output = join(folder, "2026-12-15-semgrep.md");
     const args = ["report", target, "--input", "-", "--output", output];
+    const edited = JSON.parse(imported.stdout);
+    edited.run.version = "unsupported prose";
+    const refused = security(args, "", { input: JSON.stringify(edited) });
+    assert.equal(refused.status, 2);
+    assert.equal(existsSync(output), false);
     const saved = security(args, "", { input: imported.stdout });
     assert.equal(saved.status, 0, saved.stderr);
     assert.match(readFileSync(output, "utf8"), /## Unresolved leads/u);
@@ -539,6 +654,7 @@ describe("security import and report", { skip: linuxSkip }, () => {
   it("saves reports only as Markdown in the security log folder", () => {
     const target = disposable(makeScanTarget());
     mkdirSync(join(target, "docs"));
+    // A report must stay in the security log folder, use Markdown and leave the folder's README alone.
     for (const output of [
       join(target, "docs", "report.md"),
       join(target, ".goat-flow", "logs", "security", "README.md"),
@@ -606,6 +722,7 @@ describe("security import and report", { skip: linuxSkip }, () => {
       join(REPOSITORY_ROOT, "docs", "cli.md"),
       "utf8",
     ).split("**In CI.**")[1];
+    // If the CI section disappears, fail with the missing command message before starting a child process.
     const documented = /```bash\ngoat-flow security (.+) > \S+\n```/u.exec(
       guide ?? "",
     )?.[1];
@@ -631,6 +748,7 @@ describe("security import and report", { skip: linuxSkip }, () => {
       [JSON.stringify(semgrepDocument([])), 1, 0],
       ["{", 1, 0],
     ];
+    // Give the documented command each report in turn so CI can distinguish a lead from a broken import.
     for (const [content, status, leads] of cases) {
       writeFileSync(join(target, "semgrep.json"), content);
       const result = runDocumented();

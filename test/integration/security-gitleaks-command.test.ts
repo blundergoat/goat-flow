@@ -1,6 +1,8 @@
 /**
  * Exercise file and history approvals through the real CLI with a stand-in for Gitleaks.
- * The stand-in and probe files use `CANARY` markers so tests can detect those values in stdout, stderr and saved reports.
+ *
+ * Use these cases to check what a reviewer must approve again when the scan changes.
+ * The stand-in and probe files use `CANARY` markers to detect leaks in stdout, stderr and saved reports.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -104,6 +106,7 @@ function runArguments(
 }
 
 after(() => {
+  // Clean up the temporary Git histories and tools so the next run cannot reuse their approvals.
   for (const folder of folders)
     rmSync(folder, { recursive: true, force: true });
 });
@@ -131,6 +134,7 @@ describe("Gitleaks request usage", () => {
       /does not accept --history/u,
     ],
   ];
+  // Each invalid command must identify the problem and exit with the code that signals a usage error.
   for (const [label, args, message] of refusals) {
     it(`refuses ${label} with exit 2`, () => {
       const result = security(args, "");
@@ -226,6 +230,21 @@ describe("Gitleaks tools and preview", { skip: linuxSkip }, () => {
     assert.doesNotMatch(JSON.stringify(preview), /CANARY/u);
   });
 
+  it("withholds an unborn history but accepts a detached commit without branches", () => {
+    const tool = installFakeGitleaks(disposable(makePrivateFolder("tool")));
+    const target = disposable(makeSecretTarget());
+    const commit = commitHistoryProbe(target);
+    const git = join(target, ".git");
+    rmSync(join(git, "refs", "heads", "main"));
+    const unborn = previewFor(target, tool.binDirectory, "history");
+    assert.equal(unborn.decision.execution, "execution-withheld");
+    assert.match(unborn.decision.unmet.join(" "), /no commits/u);
+    writeFileSync(join(git, "HEAD"), commit + "\n");
+    const detached = previewFor(target, tool.binDirectory, "history");
+    assert.equal(detached.target.history.refs, 0);
+    assert.doesNotMatch(detached.decision.unmet.join(" "), /no commits/u);
+  });
+
   it("previews history separately, with its own digest", () => {
     const tool = installFakeGitleaks(disposable(makePrivateFolder("tool")));
     const target = disposable(makeSecretTarget());
@@ -273,6 +292,7 @@ describe("Gitleaks run", { skip: sandboxSkip }, () => {
       },
     );
     const folder = join(target, ".goat-flow", "logs", "security");
+    // Preview and approve each scan separately so the comparison uses two independently saved reports.
     for (const name of ["first.md", "second.md"]) {
       const { previewDigest } = previewFor(target, binDirectory, "files");
       const run = security(

@@ -1,8 +1,8 @@
 /**
- * Protects how Semgrep evidence becomes leads: which output is accepted, what is dropped and what a saved report may contain.
+ * Check which Semgrep results reach reviewers, what the importer drops and what a saved report may contain.
  *
  * Every hostile case uses text that a scanned project or a supplied report could control.
- * No case starts a program; the sandbox and command suites own execution.
+ * These cases parse supplied data. The sandbox and command suites cover program execution.
  */
 import assert from "node:assert/strict";
 import {
@@ -17,7 +17,10 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
 import { leadFingerprint } from "../../src/cli/security/contract.js";
-import { importSemgrepReport } from "../../src/cli/security/evidence-import.js";
+import {
+  importSemgrepReport,
+  readSuppliedBytes,
+} from "../../src/cli/security/evidence-import.js";
 import {
   loadTrustedRules,
   parseSemgrepOutput,
@@ -49,15 +52,9 @@ function parseRun(output: unknown, exitCode = 0) {
   });
 }
 
-/**
- * Save one supplied report inside a new project and import it exactly as the command does.
- * Side effects: writes a disposable project that the suite removes.
- */
+/** Import the JSON bytes the command supplies to the adapter. */
 function importDocument(document: unknown) {
-  const target = makeScanTarget();
-  folders.push(target);
-  writeFileSync(join(target, "semgrep.json"), JSON.stringify(document));
-  return importSemgrepReport(target, join(target, "semgrep.json"));
+  return importSemgrepReport(Buffer.from(JSON.stringify(document)));
 }
 
 /** Build the reviewed document a person passes to `security report`, starting from one unresolved lead. */
@@ -91,6 +88,7 @@ const FINDING = {
 };
 
 after(() => {
+  // Remove temporary reports and scanner folders after the suite so later imports start in a clean project.
   for (const folder of folders)
     rmSync(folder, { recursive: true, force: true });
 });
@@ -99,6 +97,7 @@ describe("fixed Semgrep arguments", () => {
   it("disables uploads, version checks, fixes, Git and source comments", () => {
     const argv = semgrepArguments("/scan/rules.yml", "/scan/src");
     assert.equal(argv[0], "scan");
+    // Check each option that keeps the scan local, leaves source files alone or controls what the reviewer receives.
     for (const flag of [
       "--json",
       "--metrics=off",
@@ -224,6 +223,7 @@ describe("executed output", () => {
       "partial",
     ],
   ];
+  // A scanner can return usable leads alongside errors. Check the state the reviewer sees for each partial or failed run.
   for (const [label, output, exitCode, state] of degraded) {
     it(`reports ${label} as ${state}`, () => {
       const parsed = parseRun(output, exitCode);
@@ -337,7 +337,7 @@ describe("imported reports", () => {
   });
 
   // Writes four inputs to a project and an outside folder; each looks like an ordinary path, so the importer must refuse it unopened.
-  it("refuses links, folders, outside files and oversized reports", () => {
+  it("refuses links, folders, outside files and oversized reports", async () => {
     const target = makeScanTarget();
     const outside = makePrivateFolder("outside");
     folders.push(target, outside);
@@ -345,13 +345,18 @@ describe("imported reports", () => {
     symlinkSync(join(outside, "report.json"), join(target, "linked.json"));
     mkdirSync(join(target, "folder.json"));
     writeFileSync(join(target, "big.json"), Buffer.alloc(16 * 1024 * 1024 + 1));
+    // A report must be an ordinary file within the project and fit the import limit before the CLI reads it.
     for (const path of [
       join(target, "linked.json"),
       join(target, "folder.json"),
       join(target, "big.json"),
       join(outside, "report.json"),
     ]) {
-      assert.throws(() => importSemgrepReport(target, path), /import/u, path);
+      await assert.rejects(
+        readSuppliedBytes(target, path, "import"),
+        /import/u,
+        path,
+      );
     }
   });
 });
@@ -424,6 +429,7 @@ describe("reviewed report", () => {
     ["an edited identity", { id: "0".repeat(64) }],
     ["an unknown status", { status: "cleared" }],
   ];
+  // Each incomplete or altered review needs its own failure so the reviewer can see which rule prevents saving.
   for (const [label, change] of refused) {
     it(`refuses a lead marked ${label}`, () => {
       assert.throws(() => renderSecurityReport(reviewedDocument(change)));
@@ -433,6 +439,7 @@ describe("reviewed report", () => {
   // A shorter list would be saved as fewer scanner leads, and a later comparison would then call the missing one not reported.
   it("refuses a review that left out, added or uncounted a lead", () => {
     const reviewed = reviewedDocument();
+    // An edited list can misstate which leads the scanner returned even when every remaining lead looks valid.
     for (const changed of [
       { ...reviewed, leads: [] },
       { ...reviewed, leads: [...reviewed.leads, ...reviewed.leads] },

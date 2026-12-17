@@ -1,15 +1,17 @@
 /**
  * Build the Linux sandbox that a scanner runs in, and hold the private folder and lock that one scan needs.
  *
- * The sandbox has no network, host environment, home folder or sockets. It sees system programs, its own installation and one copy of the source.
+ * Each scan gets a private home and a read-only copy of its inputs. It cannot use the host network, environment, home folder or sockets.
  * When any control is missing the scan is withheld. There is no option to run without one.
  */
 import { spawnSync } from "node:child_process";
 import {
   type Stats,
   accessSync,
+  chmodSync,
   closeSync,
   constants,
+  copyFileSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -25,6 +27,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { ScanLimits } from "./contract.js";
 import {
   isInside,
+  programDigest,
   replaceableByOthers,
   type TrustedProgram,
 } from "./tool-discovery.js";
@@ -32,6 +35,7 @@ import {
 const BWRAP = "/usr/bin/bwrap";
 const PRLIMIT = "/usr/bin/prlimit";
 const FLOCK = "/usr/bin/flock";
+export const SYSTEM_GIT = "/usr/bin/git";
 
 /** Paths the scanner sees; they are the same for every project, so neither the project's path nor the private folder's reaches its output. */
 export const SANDBOX_PATHS = {
@@ -52,6 +56,7 @@ export interface SandboxCommand {
  * Invariant: both host paths are private copies outside the project, never the project itself.
  */
 export interface SandboxRequest {
+  programDigests: Readonly<Record<string, string>> | null;
   program: TrustedProgram;
   copyRoot: string;
   rulesPath: string;
@@ -64,22 +69,26 @@ export interface SandboxRequest {
  *
  * @param platform - operating system that would run the scan
  * @param userId - user who runs goat-flow; undefined means the platform has no such identity
- * @returns reasons a scan must be withheld; an empty list means all required programs can be used
+ * @returns reasons to withhold the scan, or an empty list when the required programs pass inspection and can proceed to the sandbox test
  */
 export function missingControls(
   platform: NodeJS.Platform,
   userId: number | undefined,
 ): string[] {
+  // Local scans need Linux user and file ownership checks. Other hosts can still import a report.
   if (platform !== "linux" || userId === undefined)
     return ["Scans need a Linux or WSL2 sandbox; this platform has none."];
   const problems: string[] = [];
+  // Report every missing prerequisite together so the user can address them before previewing again.
   for (const control of [BWRAP, PRLIMIT, FLOCK]) {
     try {
       const path = realpathSync(control);
       accessSync(path, constants.X_OK);
       const replaceable = replaceableByOthers(path, 0);
+      // A working tool still blocks the scan if another account can replace it.
       if (replaceable !== null) problems.push(`${replaceable}.`);
     } catch {
+      // A missing installation or lost execute permission appears in the list of problems without stopping the other checks.
       problems.push(`${control} is missing or inaccessible.`);
     }
   }
@@ -89,6 +98,7 @@ export function missingControls(
 /** Bind system programs read-only and recreate the links that most distributions keep at the root. */
 function systemMounts(): string[] {
   const mounts = ["--ro-bind", "/usr", "/usr"];
+  // Tools may look for the same system libraries under different root paths.
   for (const name of ["bin", "lib", "lib64"])
     mounts.push("--symlink", `usr/${name}`, `/${name}`);
   // The loader cache only speeds up library lookups; the sandbox still works on a system without one.
@@ -167,18 +177,79 @@ function sealed(request: SealedCommand): SandboxCommand {
 }
 
 /**
+ * Signal that a run could not reproduce the approved program in its private workspace.
+ *
+ * A package update can change a program after preview.
+ * The command withholds the scan and asks for fresh approval without printing the underlying filesystem error.
+ */
+export class ProgramCopyError extends Error {
+  /** Keep filesystem details out of the refusal. */
+  constructor() {
+    super(
+      "The approved programs could not be copied and verified. Preview and approve the scan again.",
+    );
+  }
+}
+
+/**
+ * Mount only bytes that match the approved preview, even if a package update replaces the installation during setup.
+ * Writes one executable beside the private source copy. The workspace owns cleanup on success and on failure.
+ *
+ * @param request - private copy and the hashes bound into the approved preview
+ * @param name - program key from that preview
+ * @param source - installed program to copy
+ * @param destination - path the program must occupy inside the sandbox
+ * @returns read-only mount from the verified copy to the execution path
+ * @throws {ProgramCopyError} when copying fails or the approved bytes differ
+ */
+function programMount(
+  request: SandboxRequest | GitleaksSandboxRequest,
+  name: "entry" | "core" | "interpreter" | "gitleaks" | "git",
+  source: string,
+  destination = source,
+): readonly [string, string] {
+  const copy = join(dirname(request.copyRoot), name);
+  try {
+    // If an update replaced the program with a link, refuse the new target.
+    if (!lstatSync(source).isFile()) throw new ProgramCopyError();
+    // Changing the Python installation behind Semgrep can change what runs even when the launcher is unchanged.
+    if (
+      name === "interpreter" &&
+      "program" in request &&
+      realpathSync(join(request.program.installation, "bin", "python")) !==
+        source
+    )
+      throw new ProgramCopyError();
+    accessSync(source, constants.X_OK);
+    copyFileSync(source, copy, constants.COPYFILE_EXCL);
+    chmodSync(copy, 0o500);
+    // A missing approval hash or a changed copy prevents this program from running.
+    if (programDigest(copy) !== request.programDigests?.[name])
+      throw new ProgramCopyError();
+    return [copy, destination];
+  } catch {
+    // A package update can remove a file mid-copy. Ask for a new preview without exposing filesystem details.
+    throw new ProgramCopyError();
+  }
+}
+
+/**
  * Build the complete command for one sealed Semgrep scan.
  *
- * The scanner's own folder and its Python are mounted read-only at their real paths, because their files name each other by those paths.
+ * The scanner's folders retain their real paths. Verified executable copies overlay the files at those paths.
  *
  * @param request - trusted programs, private copies and the adapter's fixed arguments
  * @returns program and arguments ready to start without a shell
+ * @throws {ProgramCopyError} when a program differs from the approved preview
  */
 export function sandboxCommand(request: SandboxRequest): SandboxCommand {
   const { program } = request;
   const mounts = [
     [program.installation, program.installation] as const,
     ...program.interpreterMounts,
+    programMount(request, "entry", program.entryPath),
+    programMount(request, "core", program.corePath),
+    programMount(request, "interpreter", program.interpreterPath),
     [request.copyRoot, SANDBOX_PATHS.source] as const,
     [request.rulesPath, SANDBOX_PATHS.rules] as const,
   ];
@@ -213,6 +284,8 @@ export function sandboxCommand(request: SandboxRequest): SandboxCommand {
  * Invariant: the copy is a private folder or bare repository outside the project, never the project itself.
  */
 interface GitleaksSandboxRequest {
+  programDigests: Readonly<Record<string, string>> | null;
+  history: boolean;
   programPath: string;
   copyRoot: string;
   scannerArguments: readonly string[];
@@ -220,20 +293,28 @@ interface GitleaksSandboxRequest {
 }
 
 /**
- * Build the complete command for one sealed Gitleaks scan.
+ * Prepare the sandbox for a Gitleaks files or history scan.
  *
- * Gitleaks is one static program, mounted at a fixed path. A history scan starts the system Git from `/usr`,
- * so Git is told to read no system or user configuration and never to ask for a password.
+ * A history scan also mounts a verified copy of Git at its system path.
+ * Git ignores system and user settings and cannot prompt for a password.
  *
  * @param request - trusted program, private copy and the adapter's fixed arguments
  * @returns program and arguments ready to start without a shell
+ * @throws {ProgramCopyError} when a program differs from the approved preview
  */
 export function gitleaksSandboxCommand(
   request: GitleaksSandboxRequest,
 ): SandboxCommand {
   return sealed({
     mounts: [
-      [request.programPath, SANDBOX_PATHS.gitleaks],
+      programMount(
+        request,
+        "gitleaks",
+        request.programPath,
+        SANDBOX_PATHS.gitleaks,
+      ),
+      // Only history scans need a verified copy of the Git program listed in the approval.
+      ...(request.history ? [programMount(request, "git", SYSTEM_GIT)] : []),
       [request.copyRoot, SANDBOX_PATHS.source],
     ],
     environment: {
@@ -271,21 +352,26 @@ function directoryProblem(
   privateFolder: boolean,
 ): string | null {
   const userId = process.getuid?.();
+  // A link or a directory owned by someone else could redirect a private scan copy.
   if (!stats.isDirectory() || (stats.uid !== userId && stats.uid !== 0))
     return `${path} must be a directory owned by this user or root, without links.`;
+  // The folder containing source copies must be private to the account running the scan.
   if (
     privateFolder &&
     (stats.uid !== userId || (stats.mode & 0o7777) !== 0o700)
   )
     return `${path} must be a private folder owned by this user with mode 0700.`;
+  // This component passed. The caller still checks whether other users can change entries inside it.
   return null;
 }
 
 /** Inspect ancestors before their children so a linked directory stops the walk before anything below it is read. */
 function directoryChain(folder: string): string[] {
   const parents: string[] = [];
+  // Keep every parent in the check, including those above a user-selected cache location.
   for (let path = folder; ; path = dirname(path)) {
     parents.push(path);
+    // Include the filesystem root once, even for a cache directly beneath it.
     if (path === dirname(path)) break;
   }
   return parents.reverse();
@@ -303,34 +389,44 @@ export function workspaceProblem(
   targetRoot: string,
   folder: string,
 ): string | null {
+  // A cache under the project would put private scan copies back inside the selected tree.
   if (isInside(targetRoot, folder))
     return "The private scan folder must be outside the target.";
+  // Changing directories between preview and run must never redirect the copy.
   if (!isAbsolute(folder))
     return "The private scan folder needs an absolute path.";
   let writableParent: string | null = null;
+  // Check from the root down so a link cannot send the scan into another directory.
   for (const path of directoryChain(folder)) {
     let stats;
     try {
       stats = lstatSync(path, { throwIfNoEntry: false });
     } catch {
+      // If an account loses permission to inspect its cache, the preview names the directory that blocks the scan.
       return `Cannot inspect the private scan folder at ${path}.`;
     }
+    // For a new cache, the first missing name is safe to create only if other users cannot claim it in the parent.
     if (!stats) return writableParent;
     const problem = directoryProblem(path, stats, path === folder);
+    // Stop at the first unsafe directory so the preview can point to the path that needs attention.
     if (problem) return problem;
     writableParent =
       (stats.mode & 0o022) === 0 ? null : `${path} is writable by other users.`;
+    // A sticky directory can protect an existing entry. Without that protection, another user could replace it.
     if (writableParent && (stats.mode & 0o1000) === 0) return writableParent;
   }
+  // The existing cache passed all checks, so this path adds no reason to withhold the scan.
   return null;
 }
 
 /**
  * Check the open file so the test applies to the exact descriptor passed to flock.
+ *
  * @throws {Error} when the file is shared, linked elsewhere or owned by another account
  */
 function assertPrivateLock(descriptor: number): void {
   const stats = fstatSync(descriptor);
+  // A shared lock file could let a different account interfere with this user's scans.
   if (
     !stats.isFile() ||
     stats.uid !== process.getuid?.() ||
@@ -346,12 +442,10 @@ interface ScanLock {
 }
 
 /**
- * Create the approved folder and take its lock before making any scan copies.
- * Linux shares the open file description with flock, so the CLI keeps the lock after the helper exits and through interrupt cleanup.
- * The kernel releases the lock if the CLI dies.
+ * Reserve the approved cache before making any copies.
  *
- * Side effects: creates the cache and lock file if missing and starts flock once.
- * Leave the file in place so every scan locks the same inode.
+ * The CLI creates the cache and lock file if missing and starts `flock` once. Every scan locks the same file.
+ * Linux shares the open file description with `flock`, so the CLI holds the lock through cleanup and releases it on exit.
  *
  * @param targetRoot - real path of the project being scanned
  * @param folder - private cache folder from the approved preview
@@ -363,9 +457,11 @@ export function acquireScanLock(
   folder: string,
 ): ScanLock | null {
   const problem = workspaceProblem(targetRoot, folder);
+  // A cache that changed since preview can block the run before it writes anything.
   if (problem) throw new Error(problem);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const createdProblem = workspaceProblem(targetRoot, folder);
+  // Check the actual folder before using it in case another process created it first.
   if (createdProblem) throw new Error(createdProblem);
   const descriptor = openSync(
     join(folder, "scan.lock"),
@@ -378,7 +474,7 @@ export function acquireScanLock(
   let held = false;
   try {
     assertPrivateLock(descriptor);
-    // Descriptor 3 is the first slot after stdin, stdout and stderr. Only exit 75 means another scan owns the lock.
+    // Descriptor 3 is the first slot after stdin, stdout and stderr. Pass the checked file directly to flock.
     const result = spawnSync(
       FLOCK,
       ["--nonblock", "--conflict-exit-code", "75", "3"],
@@ -387,16 +483,20 @@ export function acquireScanLock(
         env: {},
       },
     );
+    // Exit 75 is the one busy signal that asks the user to wait for an existing scan.
     if (result.status === 75) return null;
+    // If the locking program cannot start, waiting for another scan would give the wrong advice.
     if (result.error || result.status !== 0)
       throw new Error("Could not acquire the scan lock with /usr/bin/flock.");
     held = true;
     return {
+      /** Let the next scan start only after this scan has cleaned up. */
       release: () => {
         closeSync(descriptor);
       },
     };
   } finally {
+    // A caller that never received a lock has no way to close the file later.
     if (!held) closeSync(descriptor);
   }
 }
@@ -413,7 +513,7 @@ interface ScanWorkspace {
  * Side effects: reads the cache directory and creates one empty folder. Cleanup removes only that folder and its contents.
  *
  * @param base - verified cache folder where this scan holds the lock
- * @returns folder for this scan, earlier leftovers and the matching cleanup
+ * @returns the new folder, cleanup for that folder only and a list that is empty when no earlier copies were found
  * @throws {Error} when the folder cannot be read or a new copy cannot be created
  */
 export function openScanWorkspace(base: string): ScanWorkspace {
@@ -424,6 +524,7 @@ export function openScanWorkspace(base: string): ScanWorkspace {
   return {
     path,
     leftovers,
+    /** Clean up this run without deleting leftovers the user may need to inspect. */
     remove: () => {
       rmSync(path, { recursive: true, force: true });
     },

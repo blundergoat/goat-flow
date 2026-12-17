@@ -1,7 +1,8 @@
 /**
- * Artifact-integrity pressure tests for the drift and factual-content audits.
- * Use these fixtures when changing skill packaging so users receive complete,
- * uniquely named workflow artifacts without stale files or retired commands.
+ * Check that audit catches missing or stale guidance in installed skills and project docs.
+ *
+ * Use these fixtures when packaging changes could leave a user with duplicate skills or retired commands.
+ * The factual checks also compare published claims with the live registry.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -60,11 +61,10 @@ function driftFindings(fixtureRoot: string) {
 }
 
 /**
- * Add retired skill and shared Markdown to an otherwise current installed fixture.
- * Use to reproduce upgrades that merged new files without pruning old user guidance;
- * writes two temporary Markdown files that the caller removes with the fixture root.
+ * Reproduce an upgrade that left retired guidance beside the current skills.
+ * Writes two temporary Markdown files that the caller removes with the fixture root.
  *
- * @param fixtureRoot - temporary project root; empty means no installed mirrors can be arranged
+ * @param fixtureRoot - disposable project where the test installs stale guidance
  */
 function writeStaleInstalledArtifacts(fixtureRoot: string): void {
   const staleSkillReference = join(
@@ -375,9 +375,7 @@ describe("checkDrift: artifact integrity", () => {
 
   // Covers dispatcher docs that drifted from the code: writes stale claims; each one must be reported.
   it("reports stale dispatcher control-flow, retrieval, and learning-loop claims", () => {
-    // Regression: docs/skills.md flattened every request into one route,
-    // attributed routed-skill retrieval to the dispatcher, and told every
-    // completed run to write durable learnings.
+    // Readers need to know who picks a route, which skill retrieves context and when a completed run needs a learning-loop entry.
     const fixtureRoot = setupFixture();
     try {
       const skillsDocPath = join(fixtureRoot, "docs", "skills.md");
@@ -451,9 +449,7 @@ describe("checkDrift: artifact integrity", () => {
 
   // Regression fixture: writes a glossary sentence carrying the old harness count, which once survived a green audit; the count is a contract.
   it("reports a stale harness count in the glossary's exact phrasing", () => {
-    // Regression: the glossary previously received only removed-command
-    // scanning, so "17 checks across 5 concerns" survived a green audit
-    // while the live registry said 18 (2026-07-16 quality reports).
+    // A glossary can list the wrong number of checks even when every command it mentions still exists.
     const fixtureRoot = setupFixture();
     try {
       const glossaryPath = join(fixtureRoot, ".goat-flow", "glossary.md");
@@ -484,11 +480,8 @@ describe("checkDrift: artifact integrity", () => {
 
   // Regression fixture: writes the same stale count adjectivally, which the earlier exact-phrase scan missed; the count is a contract.
   it("reports a stale harness count in the code map's adjectival phrasing", () => {
-    // Regression: "N advisory/integrity/metric checks across the 5 harness
-    // concerns" evaded the count regex, which required the digit directly
-    // before "checks across N concerns" (2026-07-16 quality reports).
-    // The code map keeps this line inside its fenced directory tree, where the
-    // scan skipped it and a stale 18 survived a green audit (2026-11-22 quality report).
+    // The code map puts the count in a fenced directory tree and names the check types between the number and “checks”.
+    // Audit must read both the fence and the full phrase to catch a stale count.
     const fixtureRoot = setupFixture();
     try {
       const codeMapPath = join(fixtureRoot, ".goat-flow", "code-map.md");
@@ -549,9 +542,7 @@ describe("checkDrift: artifact integrity", () => {
 
   // Regression fixture: writes the audit guide repeating the stale count, so every document carrying that contract number is covered.
   it("reports a stale harness count in the audit guide's exact phrasing", () => {
-    // Regression: docs/audit-checks.md bolds the number and describes
-    // "deterministic harness-completeness checks" without a concern-count
-    // suffix, so the earlier harness-specific regex skipped the false claim.
+    // The audit guide bolds the number and names the checks without a concern count. Readers still need the current total.
     const fixtureRoot = setupFixture();
     try {
       const guidePath = join(fixtureRoot, "docs", "audit-checks.md");
@@ -633,6 +624,50 @@ describe("checkDrift: artifact integrity", () => {
     } finally {
       rmSync(fixtureRoot, { recursive: true, force: true });
     }
+  });
+
+  // Side effects: writes migration examples and current instructions in a disposable project.
+  // Invariant: only the old reference in migration guidance is exempt. Current instructions still need working paths.
+  it("checks replacement paths and active uses of retired paths", (t) => {
+    const root = setupFixture();
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(join(root, "docs"), { recursive: true });
+    const retired = ".goat-flow/hooks/deny-dangerous/guard-runtime.sh";
+    const guide = ".goat-flow/decisions/";
+    writeFileSync(
+      join(root, "docs", "guardrails.md"),
+      [
+        "| Retired call | Use instead |",
+        "| --- | --- |",
+        `| \`${retired}\` | \`.goat-flow/hooks/missing.mjs\` |`,
+        "",
+        `Run \`${retired}\`.`,
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(root, "docs", "cli.md"),
+      [
+        `Move the guide from the old \`${guide}\` folder.`,
+        `See \`${guide}\`.`,
+      ].join("\n"),
+    );
+    const report = runFactualClaimChecks({
+      projectPath: root,
+      fs: createFS(root),
+    } as AuditContext);
+    const locations = report.findings
+      .filter(
+        (f) =>
+          f.rule === "path-ref-unresolved" &&
+          ["docs/guardrails.md", "docs/cli.md"].includes(f.path),
+      )
+      .map((f) => [f.path, f.line, f.message.split("`")[1]])
+      .sort();
+    assert.deepEqual(locations, [
+      ["docs/cli.md", 2, guide],
+      ["docs/guardrails.md", 3, ".goat-flow/hooks/missing.mjs"],
+      ["docs/guardrails.md", 5, retired],
+    ]);
   });
 
   // Writes and removes a temporary project whose doc names a transient writer marker; the claim check must not report that marker missing.

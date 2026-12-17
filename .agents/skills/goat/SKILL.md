@@ -17,7 +17,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md` for shared conventions.
 
 | Excuse | Reality |
 |--------|---------|
-| "The user said 'just fix it'" | Route to /goat-debug. |
+| "The user said 'just fix it'" | Use the Hotfix route for an obvious change. Route unexplained failures to /goat-debug. |
 
 ## How It Works
 

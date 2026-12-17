@@ -1,8 +1,8 @@
 /**
- * Find an installed Gitleaks and decide whether goat-flow may start it, without starting anything.
+ * Check Gitleaks before a user approves a scan. Discovery reads the program file without starting it.
  *
- * Gitleaks is one static Go program, so the shared Go discovery reads its version from the build record inside the file.
- * Only the patterns that find the Gitleaks version among the record's lines live here.
+ * The installed program's Go build record can identify its version through either the module or the release build flags.
+ * If neither names a version, the tools list explains why goat-flow cannot run this copy.
  */
 import {
   discoverGoProgram,
@@ -14,18 +14,17 @@ import type { DiscoveryRequest } from "./tool-discovery.js";
 
 const MINIMUM_MINOR = 30;
 const MODULE_VERSION =
-  /^mod\tgithub\.com\/zricethezav\/gitleaks\/v8\tv(8\.\d+\.\d+)\t/mu;
+  /^mod\tgithub\.com\/zricethezav\/gitleaks(?:\/v\d+)?\tv(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)\t/mu;
 const LINKED_VERSION =
-  /^build\t-ldflags=.*-X[= ]github\.com\/zricethezav\/gitleaks\/v8\/version\.Version=v?(8\.\d+\.\d+)(?=["\s]|$)/mu;
+  /^build\t-ldflags=.*-X[= ]github\.com\/zricethezav\/gitleaks(?:\/v\d+)?\/version\.Version=v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?=["\s]|$)/mu;
 
 /** What discovery learned about Gitleaks, including why it cannot be used. */
 export type GitleaksDiscovery = GoProgramDiscovery<"gitleaks">;
 
 /**
- * Find the Gitleaks version among a build record's lines.
+ * Read the module version for a `go install` build or the linker flags for a release build.
  *
- * A `go install` build names the module version. A release build names `command-line-arguments` and records the version in its
- * link flags instead, so both places are read.
+ * Return null when neither identifies a version that discovery can check.
  */
 function gitleaksVersionFrom(lines: string): string | null {
   return (
@@ -33,12 +32,13 @@ function gitleaksVersionFrom(lines: string): string | null {
   );
 }
 
-/** Gitleaks releases whose flags and report were checked: a plain 8.x release at or above 8.30.0. */
+/** Accept plain 8.x releases from 8.30.0 onward, the range supported by the current arguments and report parser. */
 const GITLEAKS: GoProgramSpec<"gitleaks"> = {
   name: "gitleaks",
   label: "Gitleaks",
   supportedVersions: ">=8.30.0 <9.0.0",
   versionFrom: gitleaksVersionFrom,
+  /** Reject release suffixes and other major versions even when the minor number looks recent enough. */
   isSupported: (version) => {
     const minor = /^8\.(\d+)\.\d+$/u.exec(version)?.[1];
     return minor !== undefined && Number(minor) >= MINIMUM_MINOR;
@@ -49,10 +49,11 @@ const GITLEAKS: GoProgramSpec<"gitleaks"> = {
  * Read the Gitleaks version a Go program records about itself.
  *
  * @param bytes - complete program file
- * @returns plain version such as `8.30.1`, or null when no record on a 16-byte boundary names one
+ * @returns recorded version including any release suffix, or null when no aligned record names one
  */
 export function readGoBuildVersion(bytes: Buffer): string | null {
   const lines = readGoModuleLines(bytes);
+  // Without a readable build record, discovery cannot establish that this version is supported.
   return lines === null ? null : gitleaksVersionFrom(lines);
 }
 
@@ -60,7 +61,7 @@ export function readGoBuildVersion(bytes: Buffer): string | null {
  * Find Gitleaks and decide whether it may be started, reading files only.
  *
  * @param request - project, PATH and user facts captured by the command
- * @returns scanner details; `program` is set only when the state is `available`
+ * @returns scanner details and a program only when available. Otherwise the preview explains what blocks the run.
  */
 export function discoverGitleaks(request: DiscoveryRequest): GitleaksDiscovery {
   return discoverGoProgram(request, GITLEAKS);

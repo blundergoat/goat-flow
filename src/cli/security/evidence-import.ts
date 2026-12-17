@@ -4,7 +4,7 @@
  * goat-flow did not run that scan, so it cannot say which files, rules or program produced the report.
  * The result is always marked `UNVERIFIED`. Nothing inside the report is opened, fetched or followed.
  */
-import { fstatSync, readSync } from "node:fs";
+import { fstatSync } from "node:fs";
 
 import { readProjectFileBytes } from "../project-file.js";
 import {
@@ -26,49 +26,50 @@ import {
   SEMGREP_VERSIONS,
 } from "./tool-discovery.js";
 
-const READ_CHUNK_BYTES = 64 * 1024;
-
 /**
  * Read standard input up to the import limit, whether it is a file, a pipe or a closed stream.
  *
  * @param maxBytes - largest accepted input
- * @returns bytes read through the end of the stream, or an empty buffer for a terminal so the command never waits for typing
+ * @returns all supplied bytes, or an empty buffer for empty input or a terminal so the command never waits for typing
  * @throws {Error} when the input is larger than the limit, or the read fails
  */
-function readStandardInput(maxBytes: number): Buffer {
-  const chunks: Buffer[] = [];
-  let total = 0;
+async function readStandardInput(maxBytes: number): Promise<Buffer> {
+  // If someone types `--input -` without a pipe, let the parser report missing evidence immediately.
   if (fstatSync(0).isCharacterDevice()) return Buffer.alloc(0);
-  for (;;) {
-    const chunk = Buffer.alloc(READ_CHUNK_BYTES);
-    const count = readSync(0, chunk, 0, chunk.length, null);
-    if (count === 0) return Buffer.concat(chunks);
-    total += count;
-    if (total > maxBytes)
+  // One bounded buffer prevents a series of small writes from retaining a full allocation for each chunk.
+  const input = Buffer.alloc(maxBytes);
+  let total = 0;
+  // Wait through pauses between writes so a slow producer can finish sending the report.
+  for await (const chunk of process.stdin) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    // Stop at the first excess byte instead of passing an incomplete report to the parser.
+    if (bytes.length > maxBytes - total)
       throw new Error(`Standard input exceeds ${maxBytes} bytes.`);
-    chunks.push(chunk.subarray(0, count));
+    total += bytes.copy(input, total);
   }
+  return input.subarray(0, total);
 }
 
 /**
  * Read the supplied bytes from standard input or one regular project file.
  *
  * @param projectRoot - selected project
- * @param input - `-` for standard input, otherwise a file inside the project
+ * @param input - `-` for standard input or a file inside the project. An empty path does not select standard input.
  * @param label - command name used in the message a person sees
- * @returns bounded input bytes
+ * @returns bounded input bytes, possibly empty if the file or stream supplied no evidence
  * @throws {Error} with a short reason when the input is missing, linked, outside the project or too large
  */
-export function readSuppliedBytes(
+export async function readSuppliedBytes(
   projectRoot: string,
   input: string,
   label: string,
-): Buffer {
+): Promise<Buffer> {
   try {
     return input === "-"
-      ? readStandardInput(IMPORT_BYTES)
+      ? await readStandardInput(IMPORT_BYTES)
       : readProjectFileBytes(projectRoot, input, IMPORT_BYTES);
   } catch {
+    // A moved report or a pipe over the limit gets the same input guidance without revealing a local path.
     throw new Error(
       `Cannot read the ${label} input. Use a regular file inside the project, or standard input, up to ${IMPORT_BYTES} bytes.`,
     );
@@ -82,6 +83,7 @@ function parseSemgrepImport(bytes: Buffer): {
 } {
   const document = readSemgrepDocument(bytes);
   const coverage = emptyCoverage(null);
+  // A blank file or interrupted export has no trustworthy version or leads.
   if (document === null) {
     const reasons = ["The report is not complete Semgrep JSON."];
     return {
@@ -90,6 +92,7 @@ function parseSemgrepImport(bytes: Buffer): {
     };
   }
   const { version } = document;
+  // Keep an unsupported version distinct from malformed JSON so users know to check the scanner release.
   if (!isSupportedSemgrepVersion(version)) {
     const reasons = [
       `The report's Semgrep version is outside the supported range ${SEMGREP_VERSIONS}.`,
@@ -100,9 +103,11 @@ function parseSemgrepImport(bytes: Buffer): {
     };
   }
   const parsed = summarizeDocument(document, {
+    /** Accept a rule name safe for review even when the original rule set is unknown. */
     acceptRule: (rule) => RULE_NAME.test(rule),
     acceptPath: importedPath,
     acceptScannedPath: importedCoveragePath,
+    // An imported list can tell us which files Semgrep reported reading, but the user's original selection is unknown.
     selectedFiles: null,
   });
   return { parsed, version };
@@ -128,6 +133,7 @@ function importedResult(
       scanner,
       mode,
       version,
+      // The supplied file is evidence of a scan elsewhere. Its location tells us nothing about that scan's scope or approval.
       scope: [],
       snapshotDigest: null,
       rulesDigest: null,
@@ -137,6 +143,7 @@ function importedResult(
       scannedAt: null,
       provenance: "UNVERIFIED",
     },
+    // The import never starts a local scanner or inspects its private workspace.
     discardedErrorBytes: null,
     leftoverCopies: [],
   };
@@ -145,20 +152,13 @@ function importedResult(
 /**
  * Import one Semgrep report as unverified leads.
  *
- * `complete` here describes the report alone: it parsed, listed scanned files and declared no problems.
+ * A `complete` import lists scanned files with no warnings, errors or dropped entries. Its origin remains unverified.
  *
- * @param projectRoot - selected project
- * @param input - `-` for standard input, otherwise a regular file inside the project
+ * @param bytes - bounded input from a file or standard input. Empty input gives a malformed result.
  * @returns the same result shape as a run, with every digest that goat-flow cannot vouch for set to null
- * @throws {Error} when the input cannot be read within the import rules
  */
-export function importSemgrepReport(
-  projectRoot: string,
-  input: string,
-): SecurityScanResult {
-  const { parsed, version } = parseSemgrepImport(
-    readSuppliedBytes(projectRoot, input, "import"),
-  );
+export function importSemgrepReport(bytes: Buffer): SecurityScanResult {
+  const { parsed, version } = parseSemgrepImport(bytes);
   return importedResult("semgrep", "files", parsed, version);
 }
 
@@ -168,18 +168,12 @@ export function importSemgrepReport(
  * A commit on any retained lead selects history mode. An empty list defaults to file mode.
  * Gitleaks supplies neither its version nor a list of files scanned, so coverage stays unknown in both modes.
  *
- * @param projectRoot - selected project
- * @param input - `-` for standard input, otherwise a regular file inside the project
+ * @param bytes - bounded input from a file or standard input. Empty input is malformed, while `[]` is a valid report.
  * @returns the same result shape as a run, with every digest that goat-flow cannot vouch for set to null
- * @throws {Error} when the input cannot be read within the import rules
  */
-export function importGitleaksReport(
-  projectRoot: string,
-  input: string,
-): SecurityScanResult {
-  const parsed = parseGitleaksReport(
-    readSuppliedBytes(projectRoot, input, "import"),
-  );
+export function importGitleaksReport(bytes: Buffer): SecurityScanResult {
+  const parsed = parseGitleaksReport(bytes);
+  // Without a retained commit, even an empty Gitleaks report is treated as a files import.
   const mode = parsed.leads.some((lead) => lead.commit !== undefined)
     ? "history"
     : "files";

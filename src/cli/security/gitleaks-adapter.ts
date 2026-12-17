@@ -1,7 +1,7 @@
 /**
- * Everything that is specific to Gitleaks: its fixed arguments and how its JSON report becomes leads.
+ * Prepare Gitleaks arguments for an approved scan and turn its JSON report into leads for review.
  *
- * A Gitleaks finding carries the secret, the matched line, the commit author, e-mail, date and message. None of them leaves this file.
+ * A Gitleaks report can include secret text, the matched line and personal details about the commit author. Keep those out of the review.
  * Only a validated rule name, path, line range and, for history, the commit id become a lead.
  */
 import { SANDBOX_PATHS } from "./containment.js";
@@ -36,18 +36,22 @@ interface GitleaksExpectations {
 }
 
 /**
- * Build the one argument list goat-flow ever gives Gitleaks.
+ * Request redacted JSON using the program's built-in rules. Skip local settings, ignore files and `gitleaks:allow` comments.
  *
- * The flags print JSON to standard output with every secret replaced, ignore `gitleaks:allow` comments and load no ignore list.
- * No `--config` is passed and neither the copy nor the sandbox supplies a Gitleaks setting, so only the program's built-in rules apply.
- * No size limit is passed either: a files selection already leaves out large files, and in history Gitleaks would skip large changes silently.
+ * No size limit is passed either. File selection already excludes large files, and a scanner limit could silently skip large changes in history.
  *
- * @param mode - `files` scans the copied files; `history` scans every commit in the copied repository
+ * @param mode - `files` scans the copied files and `history` follows commits reachable from the copied refs and HEAD
  * @returns arguments that follow the scanner program
  */
 export function gitleaksArguments(mode: GitleaksMode): string[] {
   return [
     mode === "files" ? "dir" : "git",
+    // Include changes made during merges by comparing each merge with its first parent while still walking every branch.
+    ...(mode === "history"
+      ? [
+          "--log-opts=--full-history --all --diff-filter=tuxdb --diff-merges=first-parent",
+        ]
+      : []),
     "--no-banner",
     "--no-color",
     "--log-level=error",
@@ -63,7 +67,7 @@ export function gitleaksArguments(mode: GitleaksMode): string[] {
   ];
 }
 
-/** Read a positive whole line number; null means the value is unusable. */
+/** Keep only positive line numbers that a reviewer can use without rounding. Null rules out the match. */
 function lineNumber(candidate: unknown): number | null {
   return typeof candidate === "number" &&
     Number.isSafeInteger(candidate) &&
@@ -72,12 +76,13 @@ function lineNumber(candidate: unknown): number | null {
     : null;
 }
 
-/** Read a first and last line that make sense together; null means the range is unusable. */
+/** Keep a line range the reviewer can follow. Return null when the match has no usable range. */
 function lineRange(
   entry: Record<string, unknown>,
 ): { startLine: number; endLine: number } | null {
   const startLine = lineNumber(entry.StartLine);
   const endLine = lineNumber(entry.EndLine);
+  // A missing or reversed range would send the reviewer to the wrong lines.
   if (startLine === null || endLine === null || endLine < startLine)
     return null;
   return { startLine, endLine };
@@ -99,12 +104,14 @@ function textFields(
   entry: Record<string, unknown>,
 ): { rule: string; path: string; commit: string } | null {
   const { RuleID: rule, File: path, Commit: commit = "" } = entry;
+  // A report can omit the commit for a files match. Other missing or non-text fields disqualify the entry.
   if (
     typeof rule !== "string" ||
     typeof path !== "string" ||
     typeof commit !== "string"
   )
     return null;
+  // An invalid rule label must never be copied into a saved report.
   return RULE_NAME.test(rule) ? { rule, path, commit } : null;
 }
 
@@ -113,16 +120,19 @@ function textFields(
  *
  * @param candidate - one entry of the report list
  * @param rules - checks that decide which paths and commits may be shown
- * @returns unresolved lead without the secret, match, author, e-mail, date or message
+ * @returns a lead without secret text or author details, or null to count the entry as dropped
  */
 function readLead(candidate: unknown, rules: LeadRules): ScannerLead | null {
   const entry = asRecord(candidate);
+  // Only a structured entry can identify a rule and path. Other values count toward incomplete coverage.
   const fields = entry === null ? null : textFields(entry);
+  // A bad entry should not hide other usable leads in the same scan.
   if (entry === null || fields === null) return null;
   const { rule } = fields;
   const path = rules.acceptPath(fields.path);
   const commit = rules.acceptCommit(fields.commit);
   const lines = lineRange(entry);
+  // A reviewer needs a safe path and a usable range, plus a commit for an executed history scan.
   if (path === null || commit === null || lines === null) return null;
   return {
     id: leadFingerprint("gitleaks", rule, path, commit),
@@ -133,6 +143,7 @@ function readLead(candidate: unknown, rules: LeadRules): ScannerLead | null {
     severity: "UNKNOWN",
     ambiguous: false,
     status: "unresolved",
+    // Only history matches with a known revision give the reviewer a commit to inspect.
     ...(commit === undefined ? {} : { commit }),
   };
 }
@@ -143,14 +154,15 @@ function readReport(bytes: Buffer): readonly unknown[] | null {
     const parsed: unknown = JSON.parse(bytes.toString("utf8"));
     return Array.isArray(parsed) ? parsed : null;
   } catch {
+    // An interrupted export can end midway through a match. Report malformed JSON without showing the original text.
     return null;
   }
 }
 
 /**
- * Turn a readable report into leads, coverage and an honest state.
+ * Summarize a Gitleaks report for a run or import. Gitleaks supplies no count of files read.
  *
- * Gitleaks lists no files it read, so the scanned count stays unknown and only dropped findings make the result partial.
+ * Dropped entries make the result partial. A list over the lead limit is reported as truncated.
  */
 function summarizeReport(
   report: readonly unknown[],
@@ -158,8 +170,10 @@ function summarizeReport(
   selectedFiles: number | null,
 ): ParsedScan {
   const leads: ScannerLead[] = [];
+  // Validate each match independently so a single broken entry cannot hide the rest of the report.
   for (const candidate of report) {
     const lead = readLead(candidate, rules);
+    // Rejected entries count toward coverage gaps but never reach the review list.
     if (lead !== null) leads.push(lead);
   }
   const coverage: ScanCoverage = {
@@ -175,8 +189,10 @@ function summarizeReport(
         ]
       : [];
   const isCutShort = leads.length > SCAN_LIMITS.leads;
+  // Warn when the visible list leaves out matches, even if every entry was valid.
   if (isCutShort)
     reasons.push(`Only the first ${SCAN_LIMITS.leads} leads are listed.`);
+  // With no dropped entries, an empty list can still be a complete report.
   const state = reasons.length === 0 ? "complete" : "partial";
   return {
     state: isCutShort ? "truncated" : state,
@@ -188,6 +204,7 @@ function summarizeReport(
 
 /** Keep a history commit id and drop a finding without one; a files finding must name no commit. */
 function commitRule(mode: GitleaksMode): LeadRules["acceptCommit"] {
+  // An approved files scan reads the working copy, so a match claiming a commit belongs to a different kind of evidence.
   if (mode === "files") return (commit) => (commit === "" ? undefined : null);
   return (commit) => (OBJECT_ID.test(commit) ? commit : null);
 }
@@ -199,12 +216,13 @@ function commitRule(mode: GitleaksMode): LeadRules["acceptCommit"] {
  *
  * @param output - complete standard output from the sandbox
  * @param expected - exit status, scan mode and the approved files
- * @returns leads and coverage; any other exit, or a status that contradicts the report, returns no leads
+ * @returns leads and coverage, or no leads when the exit status is missing, unexpected or inconsistent with the report
  */
 export function parseGitleaksOutput(
   output: Buffer,
   expected: GitleaksExpectations,
 ): ParsedScan {
+  // History approvals name a repository snapshot, so the number of selected files stays unknown.
   const selectedFiles = expected.selectedPaths?.size ?? null;
   /** Return an incomplete result without leads, because nothing in the output can be trusted. */
   const unusable = (state: ScanState, reason: string): ParsedScan => ({
@@ -213,12 +231,14 @@ export function parseGitleaksOutput(
     coverage: { ...emptyCoverage(selectedFiles), scannedFiles: null },
     leads: [],
   });
+  // Only the two expected exit codes let a run report evidence, even if the output happens to parse.
   if (expected.exitCode !== 0 && expected.exitCode !== LEAKS_FOUND)
     return unusable(
       "failed",
       `The scanner exited with status ${expected.exitCode ?? "unknown"}.`,
     );
   const report = readReport(output);
+  // Only an actual empty list can represent a scan with zero matches. Missing output is malformed.
   if (report === null)
     return unusable("malformed", "The scanner output was not a JSON list.");
   // Gitleaks exits 3 exactly when it reports a leak, so a mismatch means the output is not what it printed for this scan.
@@ -232,13 +252,16 @@ export function parseGitleaksOutput(
   return summarizeReport(
     report,
     {
+      // History can name files removed from the working tree. A files scan must stay within the copied selection.
       acceptPath:
         selected === null
           ? importedPath
           : (path) => {
+              // Strip only the private copy's prefix so reviewers see the project path they approved.
               const name = path.startsWith(prefix)
                 ? path.slice(prefix.length)
                 : null;
+              // A match outside the approved copy cannot appear in the review list.
               return name !== null && selected.has(name) ? name : null;
             },
       acceptCommit: commitRule(expected.mode),
@@ -252,11 +275,12 @@ export function parseGitleaksOutput(
  *
  * Paths must be plain and project-relative. Each lead keeps its own commit when supplied, so one import can contain leads with and without commits.
  *
- * @param bytes - complete supplied report
- * @returns leads and coverage with no selection, or a malformed result without leads
+ * @param bytes - complete supplied report. Supply `[]` for zero matches. An empty file is malformed.
+ * @returns unverified leads and coverage with no known selection, or a malformed result without leads
  */
 export function parseGitleaksReport(bytes: Buffer): ParsedScan {
   const report = readReport(bytes);
+  // A blank or truncated export must not appear to be a successful import with no matches.
   if (report === null)
     return {
       state: "malformed",
@@ -268,7 +292,9 @@ export function parseGitleaksReport(bytes: Buffer): ParsedScan {
     report,
     {
       acceptPath: importedPath,
+      /** Preserve valid revisions in a mixed import without requiring them on every match. */
       acceptCommit: (commit) => {
+        // An empty commit leaves this lead tied to its file alone, even if another match names a commit.
         if (commit === "") return undefined;
         return OBJECT_ID.test(commit) ? commit : null;
       },

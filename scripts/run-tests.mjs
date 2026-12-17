@@ -1,20 +1,16 @@
 #!/usr/bin/env node
-// Runs the goat-flow test suite a developer or CI job asks for, such as `npm test`, `npm run test:slow` or `npm run test:slow:ci -- --shard=2/5`.
-// It collects every .test.ts file under test/, keeps the ones the chosen mode needs, and hands them to `node --test`, exiting with its result.
+// Run the suite selected by the developer or CI job and return Node's test result.
 //
-// What each mode, and the --shard flag, gives the developer:
-// - fast (the default, behind `npm test`) skips the slow suite so ordinary local verification stays short.
-// - preflight runs the same files as fast; it is the suite `npm run test:preflight` gives scripts/preflight-checks.sh.
-// - coverage runs the same files as fast and adds Node's experimental coverage report.
-// - slow runs costly integration, installer, dashboard and audit tests one at a time; they share repo state such as .goat-flow/dashboard-state.json.
-// - --shard=<index>/<total> splits the chosen mode across separate CI machines; CI uses it to spread the slow suite over parallel jobs.
+// - `npm test` and `npm run test:preflight` run the fast suite. Coverage adds Node's experimental coverage report to that selection.
+// - Slow tests share checkout state, so each worker runs one file at a time.
+// - Use `npm run test:slow:ci -- --shard=2/5` to run the second of five shares of the slow suite.
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join, sep } from "node:path";
 import { availableParallelism } from "node:os";
 
-// Only the first argument picks the mode, e.g. `node scripts/run-tests.mjs slow`; with none, the developer gets the fast suite.
-// Other arguments except --shard are ignored, so `npm test -- <file>` still runs the whole fast suite and `slow --help` starts the slow suite.
+// With no arguments the fast suite runs. Only the first argument selects the mode.
+// Extra arguments other than --shard= are ignored, so `slow --help` starts the slow suite and `npm test -- <file>` still runs every fast test.
 const mode = process.argv[2] ?? "fast";
 
 /**
@@ -29,18 +25,18 @@ function toPosixPath(path) {
 }
 
 /**
- * Collect every runnable test file under test/; each run lists files here, after reading --shard and before the chosen mode filters the list.
- * Walking only test/ keeps stale checkout copies in .goat-flow/scratchpad/ or _temp/stryker-tmp/ out of `npm test`, and sorting keeps a stable order.
+ * Find tests under test/ in a stable order before selecting a suite and dividing it across CI jobs.
+ * Limiting discovery to this folder keeps stale copies in _temp/stryker-tmp/ and other working directories out of `npm test`.
  *
- * @param dir - Folder to read, `test` under the current directory by default; started from a folder with no test/, the run throws ENOENT here.
- * @returns sorted POSIX-style test paths; an empty list makes the selected mode fail with a no-tests diagnostic
+ * @param dir - Start in test/ by default. A missing directory stops discovery with ENOENT.
+ * @returns Sorted POSIX-style paths. A final selection with no files fails at launch.
  */
 function listTestFiles(dir = "test") {
   const files = [];
-  // Discover nested tests as well as direct children so adding a test folder does not silently exclude it from verification.
+  // Search every test folder so contributors can add a suite without registering its directory.
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    // Subfolders are searched too; only regular files ending in .test.ts run, so helper and fixture files without that suffix never start as tests.
+    // Descend into subfolders, but only run regular .test.ts files so helpers and fixtures stay out of the suite.
     if (entry.isDirectory()) {
       files.push(...listTestFiles(path));
     } else if (entry.isFile() && path.endsWith(".test.ts")) {
@@ -71,6 +67,8 @@ function isSlowTest(path) {
     "test/integration/packaged-hook-install.test.ts",
     "test/integration/quality-constraint-isolation.test.ts",
     "test/integration/hook-effective-state.test.ts",
+    // The HTTP parity test also starts a dashboard and reads dist/dashboard/index.html.
+    "test/integration/hook-interface-outcomes.test.ts",
     "test/integration/deny-dangerous-policy.test.ts",
     "test/integration/deny-native-shells.test.ts",
     "test/integration/deny-dangerous-operands.test.ts",
@@ -107,7 +105,7 @@ function isSlowTest(path) {
  */
 function filesForMode(allFiles) {
   switch (mode) {
-    // Fast, preflight and coverage select the same files; coverage only adds the coverage report when the tests launch.
+    // These modes cover the same files. Only coverage adds the report at launch.
     case "fast":
     case "preflight":
     case "coverage":
@@ -123,12 +121,11 @@ function filesForMode(allFiles) {
   }
 }
 
-// Measured seconds per slow test file; --shard uses them so each CI machine gets a similar share of the slow suite.
+// Measured seconds per slow test file help CI split the work evenly.
 //
-// Existing weighted files: rounded-up sums of serial top-level TAP suites in PR run 43635398440 (Node 20).
-// Values guide scheduling; they exclude file loading and job setup, and are not job-duration predictions.
-// Refresh values from the slow CI jobs' TAP duration_ms, which run one file at a time; never copy fast-suite durations, which include CPU waiting.
-// A file missing here counts as DEFAULT_FILE_SECONDS, so a developer's new test is still assigned to a shard and runs.
+// - Weights round up the sum of serial top-level TAP suite times in PR run 43635398440 on Node 20. They exclude file loading and job setup.
+// - Refresh from slow jobs' TAP duration_ms. Fast jobs include time waiting for other tests to release the CPU.
+// - Files without timings still run with the default weight.
 const SLOW_FILE_SECONDS = {
   "test/integration/setup-install-agent-matrix.test.ts": 22,
   "test/integration/setup-install-upgrade-1150.test.ts": 30,
@@ -146,6 +143,7 @@ const SLOW_FILE_SECONDS = {
   "test/integration/setup-install-deny-reconciliation.test.ts": 13,
   "test/integration/deny-native-shells.test.ts": 17,
   "test/integration/dashboard-audit-api.test.ts": 43,
+  "test/integration/hook-interface-outcomes.test.ts": 16,
   "test/integration/setup-install-atomic-staging.test.ts": 1,
   "test/integration/setup-install-safety-regressions.test.ts": 6,
   "test/integration/setup-install-preflight.test.ts": 14,
@@ -166,13 +164,12 @@ const SLOW_FILE_SECONDS = {
   "test/integration/review-validate-authority.test.ts": 18,
 };
 
-/** Cost assumed for a file with no measurement: roughly one process start plus a short suite. */
+/** Allow roughly one process start and a short suite for new files with no timing data. */
 const DEFAULT_FILE_SECONDS = 5;
 
 /**
- * Read the developer's or CI job's --shard=<index>/<total> choice, e.g. `npm run test:slow:ci -- --shard=2/5`, numbered from 1 like the CI matrix.
- *
- * An invalid choice writes a diagnostic to stderr and exits with code 2 instead of widening the requested run to the whole suite.
+ * Read the one-based CI job number and total from --shard=<index>/<total>.
+ * Invalid values stop the run with exit 2 and a diagnostic on stderr.
  *
  * @returns `{ index, total }` for a valid request, or `null` when no shard was requested and this machine runs the mode's whole selection.
  */
@@ -180,8 +177,7 @@ function parseShard() {
   const flag = process.argv.find((argument) => argument.startsWith("--shard="));
   // A developer who omits --shard runs the mode's complete selection on this machine.
   if (!flag) return null;
-  // Require whole integers: parseInt alone would turn a mistyped shard such as 1x/5 or 1.5/5 into a different request.
-  // A value that does not match leaves index and total as NaN; the check below rejects it with exit 2 before either number is used.
+  // Require two whole numbers. parseInt alone would accept the first digit of a typo such as 1x/5, so the check below rejects malformed input.
   const match = /^(\d+)\/(\d+)$/u.exec(flag.slice("--shard=".length));
   const index = match ? Number.parseInt(match[1], 10) : Number.NaN;
   const total = match ? Number.parseInt(match[2], 10) : Number.NaN;
@@ -196,20 +192,20 @@ function parseShard() {
 }
 
 /**
- * Pick this CI machine's share of the selected tests for --shard; each file goes to exactly one shard, so together the shards run every file.
- * Assigns the longest measured tests first, writes a one-line summary to stderr, and returns this shard's files in their original stable order.
+ * Assign each selected file to exactly one CI job, starting with the longest tests.
+ * Print the requested job's estimated workload to stderr and return its files in their original order.
  *
  * @param allFiles - the mode's full file selection, in deterministic sorted order.
  * @param shard - the requested `{ index, total }` split.
- * @returns this shard's files in stable order; an empty shard fails at launch rather than claiming test coverage
+ * @returns This job's files in stable order. An empty selection fails at launch.
  */
 function filesForShard(allFiles, shard) {
-  // Each shard starts empty; its seconds total estimates how long that CI machine will spend on its files.
+  // Each job starts with zero estimated seconds, even when the developer requests more jobs than files.
   const shardWorkloads = Array.from({ length: shard.total }, () => ({
     seconds: 0,
     files: new Set(),
   }));
-  // Longest tests are placed first so shorter ones fill the gaps; an unmeasured file counts as DEFAULT_FILE_SECONDS so the totals stay comparable.
+  // Schedule expensive tests first so short files can balance the remaining work.
   const byCostDescending = [...allFiles].sort(
     (left, right) =>
       (SLOW_FILE_SECONDS[right] ?? DEFAULT_FILE_SECONDS) -
@@ -221,6 +217,7 @@ function filesForShard(allFiles, shard) {
       workload.seconds < lightest.seconds ? workload : lightest,
     );
     leastLoadedShard.files.add(file);
+    // A new test with no recorded time still contributes to the workload shown in the CI log.
     leastLoadedShard.seconds += SLOW_FILE_SECONDS[file] ?? DEFAULT_FILE_SECONDS;
   }
   // Shard numbers start at 1, so `--shard=2/5` takes the second workload.
@@ -235,12 +232,11 @@ function filesForShard(allFiles, shard) {
 // Check --shard before the mode: a bad shard value is reported first, which the shard-grammar probes in preflight-progress.test.ts rely on.
 const shard = parseShard();
 const modeTestFiles = filesForMode(listTestFiles());
-// No --shard runs the mode's whole selection on this machine; with one, only this shard's assigned files run.
+// Without --shard, this machine runs the whole selected suite.
 const testFilesToRun = shard
   ? filesForShard(modeTestFiles, shard)
   : modeTestFiles;
-// Nothing to run cannot verify the developer's change, so exit 1 instead of reporting success.
-// For example, a --shard total larger than the number of files the mode selected leaves some shards empty.
+// Asking for more shards than files can leave a job empty. Exit 1 so the log cannot count that job as successful verification.
 if (testFilesToRun.length === 0) {
   console.error(`No ${mode} test files found.`);
   process.exit(1);
@@ -249,9 +245,9 @@ if (testFilesToRun.length === 0) {
 /**
  * Choose how many test files run at once, so `npm test` uses the machine's CPUs while slow tests that share repo state run alone.
  *
- * @param selectedMode - the mode the developer asked for; `slow` always gets 1
- * @param availableCpus - CPUs this process may use; 0 or fewer still runs one file at a time, and more than 16 is capped at 16
- * @returns the `--test-concurrency` value passed to `node --test`; never below 1
+ * @param selectedMode - The requested suite. Slow tests always run one file at a time.
+ * @param availableCpus - CPUs available to this process. Values below one still allow a single test file and values above 16 use the cap.
+ * @returns The --test-concurrency value passed to `node --test`, always at least one.
  */
 function testConcurrencyForMode(selectedMode, availableCpus) {
   return selectedMode === "slow" ? 1 : Math.min(16, Math.max(1, availableCpus));
@@ -273,7 +269,7 @@ if (mode === "coverage") {
   );
   testRunnerArguments.push("--experimental-test-coverage");
 }
-// Pass explicit file paths, never folders: `node --test test/unit/` tries to import test/unit/index.json and fails with ERR_MODULE_NOT_FOUND.
+// Pass individual files because `node --test test/unit/` can try to import test/unit/index.json and fail with ERR_MODULE_NOT_FOUND.
 testRunnerArguments.push(...testFilesToRun);
 
 // Run the tests in a child Node process whose output streams straight to the developer's terminal or CI log.
@@ -282,15 +278,15 @@ const testRunResult = spawnSync(process.execPath, testRunnerArguments, {
   stdio: "inherit",
 });
 
-// The test process never started, e.g. the operating system refused to spawn another Node process, so no result exists: show why and exit 1.
+// If the OS refuses to start Node, the terminal shows the launch error and the job fails.
 if (testRunResult.error) {
   console.error(testRunResult.error);
   process.exit(1);
 }
-// The test process was stopped part-way, e.g. someone ran `kill <pid>` on it, so verification is incomplete even if some tests passed: exit 1.
+// A signal can interrupt a run after several passing tests. Report the signal and fail the incomplete run.
 if (testRunResult.signal) {
   console.error(`Test runner terminated by signal ${testRunResult.signal}.`);
   process.exit(1);
 }
-// The developer's command or CI step passes or fails with the test process's own exit status; a missing status counts as failure, never a clean run.
+// Return the runner's result to the shell or CI job. A missing exit status counts as a failure.
 process.exit(testRunResult.status ?? 1);

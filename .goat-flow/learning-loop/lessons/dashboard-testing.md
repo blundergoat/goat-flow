@@ -1,6 +1,6 @@
 ---
 category: dashboard-testing
-last_reviewed: 2026-12-13
+last_reviewed: 2026-12-17
 ---
 
 **Scope:** Testing the dashboard as a built, served application - stale dist copies, servers needing a restart after template edits, Knip registration for classic scripts, route-scoped verification, and performance probes that need the real shell. Asserting against source and VM-loaded helpers is [dashboard-unit-tests.md](dashboard-unit-tests.md); proving a provider actually delivers hook feedback is [hook-support-evidence.md](hook-support-evidence.md).
@@ -64,7 +64,7 @@ last_reviewed: 2026-12-13
 **Decision changed:** Keep generated-asset checks in the after-build suite; source contracts must run without `dist`. Clean the build when an asset is renamed or removed.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-09-08
+**Incident count:** 6 | **Latest occurrence:** 2026-12-17
 **Merged:** 2026-09-05 - absorbed "Dashboard asset renames need a clean dist build" (2026-05-31) from `.goat-flow/learning-loop/lessons/refactor-fallout.md`; both are the built copy disagreeing with source.
 
 **Prevention:** The preset equality check belongs in `test/integration/dashboard-preset-build.test.ts`, which the slow suite runs after building. Keep source-only skill contracts in the fast suite. After changing dashboard static assets copied by `build:dashboard`, run `npm run build:dashboard` before dashboard-server asset smoke tests and before the first expanded suite, not after a favourable focused run. When the change renames or deletes a generated asset, run the full `npm run build` or clean `dist` first, because `build:dashboard` compiles and copies without removing `dist/dashboard`; then grep `dist` for the old filenames. Evidence anchors: `package.json` (search: `rmSync('dist', { recursive: true, force: true })`), `package.json` (search: `tsconfig.dashboard.json && node scripts/build-dashboard-assets.mjs`).
@@ -78,6 +78,12 @@ last_reviewed: 2026-12-13
 **Recurrence 2026-08-29:** The change changed the Coverage Audit preset and its focused unit contract, and the first full `npm test` failed the same parity contract until `npm run build:dashboard` ran before repeating it. `src/dashboard/preset-prompts.json` (search: `blocking-gate contract`).
 
 **Recurrence 2026-09-08:** Resuming the release plan, the focused skill-contract run passed 111 of 112 tests but failed the dashboard preset parity assertion. The built catalog lacked the source security prompt's execution-withheld wording. Refreshing only the existing JSON copy followed the build script's direct-copy mapping; the source catalog needed no edit. The parity assertion now lives in the after-build integration suite so guidance-only fast tests no longer depend on generated assets. Evidence: `test/integration/dashboard-preset-build.test.ts` (search: `dashboard preset source/dist parity`); `scripts/build-dashboard-assets.mjs` (search: `preset-prompts.json`).
+**Recurrence 2026-12-17:** Without `dist/dashboard/index.html`, all three cases in `test/integration/hook-interface-outcomes.test.ts`
+were cancelled with zero failed assertions. The suite imports `dashboard-server.helpers.js`, which starts the dashboard during setup.
+
+Check for that import even in tests named after another feature. Put suites that need the built dashboard in the slow group in
+`scripts/run-tests.mjs` (search: `isSlowTest`) and exclude them from the default mutation sandbox in
+`scripts/mutation-test.sh` (search: `UNSAFE_TEST_PATHS`).
 
 ---
 
