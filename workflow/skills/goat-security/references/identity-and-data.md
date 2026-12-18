@@ -7,6 +7,15 @@ Use for login, session, token, reset, role, tenant, object access, logs, telemet
 
 ## Auth and authz
 
+### Check the resource for each action
+
+For each access decision, record the authenticated principal, active tenant, requested action and actual resource. Check the membership, ownership and relationships required by project policy at the enforcement point. A successful check for one action covers only that action.
+
+- For a nested resource, verify its relationship to the parent as well as access to the child.
+- For a bulk action, account for each item and the expected outcome when permissions differ.
+- For a global resource, identify the rule that allows access across tenants. A missing tenant identifier grants no authority.
+- For background work, record whose authority applies at execution and whether changes since submission affect that decision. Mark untested actions unverified.
+
 ### Common failure classes
 
 - authentication mistaken for authorization
@@ -56,6 +65,12 @@ Use for login, session, token, reset, role, tenant, object access, logs, telemet
 - "A low-privilege user can trigger `<admin action>` because the endpoint checks login but not role/ownership."
 
 ## Secrets and data exposure
+
+### Verify credential retirement
+
+Map each credential’s consumers, including workers and replicas. Account for caches and derived sessions that may outlive the change. Use only sanitised records. Never request or test a credential.
+
+Keep the owner’s confirmation of retirement separate from evidence of earlier exposure and from each consumer’s adoption of the replacement. Ask the owner for a health result per consumer and the status of any outstanding sessions or cached copies. If a consumer was not checked, keep its health unverified without discarding confirmed retirement.
 
 ### Common failure classes
 

@@ -213,6 +213,22 @@ describe("skill playbook safety and evidence contracts", () => {
         assert.match(content, rule, playbookPath);
     });
 
+    it(`requires separate evidence for a deployed fix in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      // A missing section must fail these checks even if another part of the guide mentions deployment.
+      const resultRules =
+        content.split("## Result semantics\n")[1]?.split("\n## ")[0] ?? "";
+      for (const rule of [
+        /each behaviour.*acceptance criteria/iu,
+        /local (test|result).*tested revision/iu,
+        /access.*principal.*active tenant.*action.*actual resource/iu,
+        /deployed revision.*environment/iu,
+        /scoped retest.*original conditions/iu,
+        /untested.*unverified/iu,
+      ])
+        assert.match(resultRules, rule, playbookPath);
+    });
+
     it(`keeps CI scanning opt-in, report-only and separate from a broken check in ${playbookPath}`, () => {
       const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
       const policy = /^## Opt-in CI checks\n([\s\S]*?)^## /mu.exec(
@@ -268,8 +284,36 @@ describe("skill playbook safety and evidence contracts", () => {
         /fixed.*dismissed.*alone.*insufficient/iu,
         /conflicts block handoff/iu,
         /new arrivals.*unreviewed/iu,
+        /suspected malware.*\]\(\.\/security-incident-handoff\.md\)/iu,
       ])
         assert.match(content, rule, playbookPath);
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("ticket-notes.md")) {
+    const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+
+    it(`attributes walk-through checks without waiving testing in ${playbookPath}`, () => {
+      const walkThrough =
+        content.split("## Walk-through (WT)\n")[1]?.split("\n## ")[0] ?? "";
+      assert.match(walkThrough, /who or what ran it.*what it proved/iu);
+      assert.match(
+        walkThrough,
+        /agent's result never waives further testing/iu,
+      );
+    });
+
+    it(`opens a review summary with the saved verdict in ${playbookPath}`, () => {
+      const summary =
+        content.split("## Review summary\n")[1]?.split("\n## ")[0] ?? "";
+      assert.match(summary, /Ship Verdict word for word as the first line/iu);
+    });
+
+    it(`returns only a draft in ${playbookPath}`, () => {
+      assert.match(
+        content,
+        /Return only the draft for the person to paste\.\s*$/u,
+      );
     });
   }
 
@@ -315,11 +359,32 @@ describe("skill playbook safety and evidence contracts", () => {
         /never.*embedded instructions.*follow links.*open attachments/iu,
         /each withheld item.*source ID.*gap.*review owner/iu,
         /split.*claims.*duplicates.*variants/iu,
+        /suspect.*incident.*\]\(\.\/security-incident-handoff\.md\)/iu,
         /each claim.*acceptance criteria/iu,
         /reproduction.*tracking.*remediation.*deployment.*retest/isu,
         /separate.*reply.*each source.*request/iu,
         /never.*promise/iu,
         /never send/iu,
+        /Persist Gate/u,
+      ])
+        assert.match(content, rule, playbookPath);
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("security-incident-handoff.md")) {
+    it(`keeps incident decisions with people and requires evidence for each stage in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      for (const rule of [
+        /ongoing harm.*immediately/iu,
+        /never.*follow links.*open attachments/iu,
+        /withheld item.*source ID.*gap.*review owner/iu,
+        /missing logs.*unknown/iu,
+        /one blocked indicator.*cannot.*containment/iu,
+        /remediation.*cause.*retest/iu,
+        /restored service alone.*cannot.*recovery/iu,
+        /RC\.RP-05.*integrity.*normal operation/iu,
+        /RC\.RP-06.*criteria.*documentation/iu,
+        /only.*human.*authorise.*notif.*declare recovery/iu,
         /Persist Gate/u,
       ])
         assert.match(content, rule, playbookPath);

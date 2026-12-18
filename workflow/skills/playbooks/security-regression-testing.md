@@ -23,7 +23,7 @@ Project test conventions and security policy govern the framework, fixture style
 - Write the test only when the user separately asks for a fix or a test.
 - Never use a real credential, customer record, production endpoint or live third-party service. Use synthetic users, tenants, tokens and payloads that the test creates and removes.
 - A missing scanner lead is not a regression test. A scan shows that one pattern no longer matches; the test shows that the behaviour is right. Run both when a scanner found the issue.
-- A leaked credential is fixed by rotating it, not by a test. A test can only stop the same pattern returning, which a secret scan already does.
+- For an exposed credential, follow the [Gitleaks proof of fix](./gitleaks.md#proof-of-fix). Record owner confirmation of retirement and consumer health separately. A passing test proves neither.
 
 ## Workflow
 
@@ -60,6 +60,14 @@ A CI scan finds patterns. It never replaces the proof-of-fix test.
 
 ## Result semantics
 
+For each behaviour, record its acceptance criteria and keep these results separate.
+
+- **Local test** Record the tested revision and enforcement point. For each access decision, identify the authenticated principal, active tenant, action and actual resource. Flag any missing details. Preserve the permitted, denied and unchanged-state results for that scope.
+- **Deployment** Ask the release owner for the deployed revision or artifact and the affected environment. A passing local test cannot establish what shipped.
+- **Scoped retest** Check the owner’s results for the original conditions on that deployment against the same criteria. Include the permitted outcome and verify the refused action had no unintended effects. Leave untested behaviours unverified, including related background work.
+
+Missing deployment or retest evidence leaves the deployed fix open. Request sanitised results from the owner. This guide authorises no live checks.
+
 | Result | Meaning |
 |---|---|
 | Fails before the fix, passes after, and the permitted case passes both times | The proof-of-fix is recorded, and the finding can be reported fixed at this level |
@@ -69,7 +77,7 @@ A CI scan finds patterns. It never replaces the proof-of-fix test.
 
 ## Verification Gate
 
-Before reporting a finding fixed:
+Before reporting a local fix, check the following. For a deployed fix, also verify the deployment and scoped retest above.
 
 1. The finding was verified before the test was written, and the user asked for the fix or the test.
 2. The test uses synthetic actors and data only, with distinct identifiers for each role and tenant.

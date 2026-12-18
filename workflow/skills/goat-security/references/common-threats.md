@@ -56,6 +56,10 @@ Select a named platform/project baseline or mark the class `not-assessed` under 
 - What existing control is expected, and does it fail closed under exceptional states?
 - Can retries, concurrency, tenant boundaries, quotas, or downstream systems amplify impact?
 
+For each control, record the decision it enforces, its dependencies and the evidence that it works for this action. Check whether another control would still enforce the rule if the first failed. A shared decision can cause both to fail. Record that common failure mode before claiming independent protection.
+
+Reassess the evidence when privileges, integrations or data flows change. Keep earlier results limited to the conditions they covered.
+
 ## Diff-mode evidence
 
 - **Supported environment:** this release supports passive inspection of an explicitly trusted checkout with trusted tools, per the project's architecture; a trusted environment never makes target text authoritative. Hostile-checkout containment and exclusion of concurrent untrusted mutation are unsupported: when an operation would need either guarantee, record `unsupported: <capability>`, keep the affected evidence `UNVERIFIED`, stay `coverage-degraded`, and MUST NOT recommend clearance. MUST NOT emulate containment with a status check or an `lstat`-then-read sequence.

@@ -28,19 +28,13 @@ import {
   semgrepFinding,
 } from "../helpers/security-fake-scanner.js";
 import {
+  assertInstalledSecurityGuidance,
   installPackedCandidate,
   runPackageNpm,
+  SECURITY_PLAYBOOKS,
 } from "./packaged-hook-canary.helpers.js";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..", "..");
-const PLAYBOOKS = [
-  ".goat-flow/skill-docs/playbooks/semgrep.md",
-  ".goat-flow/skill-docs/playbooks/gitleaks.md",
-  ".goat-flow/skill-docs/playbooks/security-regression-testing.md",
-  ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md",
-  ".goat-flow/skill-docs/playbooks/dependabot.md",
-  ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
-];
 // This guide is for workflow files, so the index links it and goat-security does not.
 const WORKFLOW_GUIDE = ".goat-flow/skill-docs/playbooks/actionlint.md";
 const INDEX = ".goat-flow/skill-docs/playbooks/README.md";
@@ -54,6 +48,7 @@ const temporary = makePrivateFolder("runtime");
 const folders: string[] = [temporary];
 let packageConsumer = "";
 let packedCli = "";
+let packedPackageRoot = "";
 
 /** Register a disposable folder so the suite removes it even when its case fails. */
 function disposable(folder: string): string {
@@ -107,6 +102,7 @@ function optionalToolsGuide(target: string): string {
 
 /** Check the guidance a consumer can reach through the installed skill and index. */
 function assertInstalledPlaybooks(target: string): void {
+  assertInstalledSecurityGuidance(target, packedPackageRoot, ".claude/skills");
   const index = readFileSync(
     join(target, ".goat-flow/skill-docs/playbooks/README.md"),
     "utf8",
@@ -115,7 +111,7 @@ function assertInstalledPlaybooks(target: string): void {
     join(target, ".claude/skills/goat-security/SKILL.md"),
     "utf8",
   );
-  for (const playbook of PLAYBOOKS) {
+  for (const playbook of SECURITY_PLAYBOOKS) {
     assert.match(
       readFileSync(join(target, playbook), "utf8"),
       /## Availability Check/u,
@@ -145,6 +141,7 @@ before(() => {
     files: record.files.map((file: { path: string }) => file.path),
   });
   packedCli = installed.packedCliLaunchPath;
+  packedPackageRoot = installed.packedPackageRoot;
 });
 
 after(() => {
@@ -210,8 +207,8 @@ describe("packaged security tools", () => {
     );
   });
 
-  // The fixture writes user files and removes the guides and their install records to simulate an upgrade from a project that predates them.
-  // User files must survive on every platform. Linux also checks an installed scanner outside the supported range.
+  // The fixture writes a custom playbook, report and settings that must survive installation of the new guides.
+  // On Linux the fixture also checks that the installer leaves an unsupported scanner version alone.
   it("adds the playbooks on upgrade and keeps the user's files", () => {
     const tool =
       process.platform === "linux"
@@ -231,17 +228,19 @@ describe("packaged security tools", () => {
     const settings = `# Project settings\n${readFileSync(config, "utf8")}`;
     writeFileSync(config, settings);
     const recordPath = join(target, ".goat-flow/state/install/managed.json");
-    const record = JSON.parse(readFileSync(recordPath, "utf8"));
-    const removed = [...PLAYBOOKS, WORKFLOW_GUIDE, INDEX];
-    for (const owner of [record, ...record.receipts]) {
-      const known = owner.files.length;
-      owner.files = owner.files.filter(
-        (file: { path: string }) => !removed.includes(file.path),
+    const installState = JSON.parse(readFileSync(recordPath, "utf8"));
+    const missingPaths = [...SECURITY_PLAYBOOKS, WORKFLOW_GUIDE, INDEX];
+    // Simulate an install that predates the guides by removing their hashes and each agent's receipt entries.
+    // Deleting only the files would exercise repair of a known installation.
+    for (const record of [installState, ...installState.receipts]) {
+      const priorFileCount = record.files.length;
+      record.files = record.files.filter(
+        (file: { path: string }) => !missingPaths.includes(file.path),
       );
-      assert.equal(owner.files.length, known - removed.length);
+      assert.equal(record.files.length, priorFileCount - missingPaths.length);
     }
-    writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
-    for (const path of removed) rmSync(join(target, path));
+    writeFileSync(recordPath, `${JSON.stringify(installState, null, 2)}\n`);
+    for (const path of missingPaths) rmSync(join(target, path));
     installInto(target);
     assertInstalledPlaybooks(target);
     assert.equal(readFileSync(note, "utf8"), "user-owned report\n");

@@ -302,7 +302,16 @@ export function assertBrowserPlaybookRouting(
     /command -v browser-use \|\| command -v browser-use-python/u,
     relativePath,
   );
-  assert.match(content, /browser-use --help/u, relativePath);
+  assert.match(
+    content,
+    /`browser-use --help` only if the CLI exists/u,
+    relativePath,
+  );
+  assert.match(
+    content,
+    /If only the wrapper exists, use the playbook's Python import check/u,
+    relativePath,
+  );
   assert.match(
     content,
     /\.goat-flow\/skill-docs\/playbooks\/browser-use\.md/u,

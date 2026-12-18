@@ -204,6 +204,27 @@ describe("skill hardening contracts: security (1/2)", () => {
     });
   });
 
+  it("routes suspected incidents to private handoff without widening Quick access", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/security-incident-handoff.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [
+          /suspect.*incident/iu,
+          /private.*handoff/iu,
+          /Persist Gate/u,
+          /Proportional Quick.*no requests.*no captures/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
   it("routes runtime captures the owner already produced through the passive playbook without starting a crawl or active scan", () => {
     const playbook =
       ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md";
@@ -245,6 +266,51 @@ describe("skill hardening contracts: security (1/2)", () => {
         skillPath,
       );
     });
+  });
+
+  it("binds each access decision to the resource and the acting principal", () => {
+    const path =
+      "workflow/skills/goat-security/references/identity-and-data.md";
+    assertMatchesAll(
+      readMarkdownSection(path, "Auth and authz"),
+      [
+        /principal.*active tenant.*action.*resource/iu,
+        /membership.*ownership.*relationships/iu,
+        /nested.*parent/iu,
+        /bulk.*each/iu,
+        /global.*tenant/iu,
+        /background.*execution/iu,
+      ],
+      path,
+    );
+  });
+
+  it("keeps credential retirement separate from consumer health", () => {
+    const path =
+      "workflow/skills/goat-security/references/identity-and-data.md";
+    assertMatchesAll(
+      readMarkdownSection(path, "Secrets and data exposure"),
+      [
+        /consumers.*workers.*replicas.*caches.*derived sessions/iu,
+        /owner.*retirement/iu,
+        /consumer.*health.*unverified/iu,
+        /never.*request.*test.*credential/iu,
+      ],
+      path,
+    );
+  });
+
+  it("requires evidence of independence before counting fallback controls", () => {
+    const path = "workflow/skills/goat-security/references/common-threats.md";
+    assertMatchesAll(
+      readMarkdownSection(path, "Threat-model questions"),
+      [
+        /each control.*evidence/iu,
+        /shared.*failure.*independent/iu,
+        /reassess.*privileges.*integrations.*data flows/iu,
+      ],
+      path,
+    );
   });
 
   it("admits an early target read only for trusted explicit-component Quick scans", () => {

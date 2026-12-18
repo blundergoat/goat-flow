@@ -364,6 +364,7 @@ goat-security loads these guides from `.goat-flow/skill-docs/playbooks/` as need
 - `passive-runtime-evidence.md` before reviewing a HAR file, test trace or ZAP report that the owner already produced.
 - [`dependabot.md`](../workflow/skills/playbooks/dependabot.md) before reviewing an alert or queue. Reviewers use supplied evidence or approved read-only access, flag unreviewed arrivals and draft recommendations. A human decides whether to dismiss an alert.
 - [`vulnerability-report-triage.md`](../workflow/skills/playbooks/vulnerability-report-triage.md) before reviewing external vulnerability reports. Track what each ticket covers, keep confidential evidence out of ordinary bug reports and draft separate private replies only on request. The agent never sends them.
+- [`security-incident-handoff.md`](../workflow/skills/playbooks/security-incident-handoff.md) when you suspect a security incident. The agent prepares a private handoff from supplied summaries and flags missing evidence. Project policy determines who can approve changes, notify others and declare recovery.
 - `security-regression-testing.md` before writing a proof-of-fix test the user asked for.
 
 Proportional Quick runs no scan, reads no capture and makes no Dependabot request. The skill never starts a crawl or an active scan to collect runtime evidence; a ZAP baseline scan crawls the target before its passive rules run, so it counts as crawling.
@@ -412,7 +413,7 @@ Testing gap analyser. Compares code changes against testing coverage to find und
 
 When you ask only to run named checks, QA reports the requested and required checks without inventing a change or assessing coverage.
 
-When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. A fix from an approved debug plan stays with `/goat-debug` for D4. If the tested checkout differs from the requested revision, including local edits, QA reports the local result separately and leaves the requested revision unverified unless it can show equivalence for those checks. It saves full-viewport screenshots (annotated when needed to point out a defect) only when a claim needs visible proof, under the named plan's `evidence/` folder, leaving non-secret synthetic test data readable while protecting real personal data and secrets. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
+When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. A fix from an approved debug plan stays with `/goat-debug` for D4. If the tested checkout differs from the requested revision, including local edits, QA reports the local result separately and leaves the requested revision unverified unless it can show equivalence for those checks. QA saves full-viewport screenshots when a claim needs visible proof or you request one. It marks defects that are hard to spot and highlights the evidence on requested screenshots of passing rows. Screenshots for a named plan go in its `evidence/` folder. QA keeps non-secret synthetic data readable and protects personal data and secrets. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
 
 | Mode | Trigger | What it does |
 |------|---------|-------------|
@@ -437,7 +438,19 @@ flowchart TD
     P3 -->|"CHECKPOINT"| Close["Closing"]
 ```
 
-Ask for manual test scenarios, or for manual testing of a change, and QA writes two working files in place of its Phase 3 plan. `SCENARIOS_PLAN.md` ranks the scenarios that existing coverage does not already prove. Each row gives a priority, how it will be proved, the setup it needs, an estimate in minutes, what covers it today and why it should not be skipped. Below the table, QA lists the setup in labelled bullets of 15 words or fewer, including the label. The list covers the build, browser state, account, starting page, test data and what to record, omitting items no scenario needs. Each scenario QA can run has numbered steps with an action and its expected result. Scenarios QA cannot run sit in a separate list for a person, and scenarios it left out are listed with the reason. Until you approve rows, QA runs only the existing automated checks; it opens no page and changes no data. Reply with `all`, `musts`, row IDs such as `S1 S3`, or `all but S2`. QA then tests only the approved rows and writes `SCENARIOS_TESTED.md`, which pastes into an issue comment: a result line, any failures with expected and observed values, one outcome per row (Pass, Fail, Blocked, Not run or Partial), the full tested page URL beside every screenshot, and what was not tested. A later test run writes `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`, so earlier results are kept. Each result includes the approval for that round. Both files go in the plan folder when the request names a plan, otherwise under `.goat-flow/scratchpad/`. The layouts are in `workflow/skills/goat-qa/references/scenario-files.md`.
+When you ask for manual test scenarios or manual testing of a change, QA uses two files in place of its Phase 3 plan.
+
+`SCENARIOS_PLAN.md` ranks the scenarios that existing coverage leaves open. Each row gives the priority, how QA will test it, the setup, an estimate in minutes, existing coverage and why the check matters. When the developer’s notes describe an earlier check, QA names who ran it and how, including checks run by the developer’s coding agent. You can decide which checks to repeat.
+
+Below the table, QA lists setup in bullets of 15 words or fewer, including the label. It covers the build, browser state, account, starting page, test data and what to record where needed. Each scenario QA can run has numbered steps with an action and expected result. Separate lists show what a person must test and why QA skipped other checks.
+
+Until you approve rows, QA runs only existing automated checks. It opens no page and changes no data. Reply with `all`, `musts`, row IDs such as `S1 S3`, or `all but S2`. QA then tests only the approved rows.
+
+You can paste `SCENARIOS_TESTED.md` into an issue comment. It records the result, who ran the tests, the browser and mode, and what you approved. Each row has one outcome (Pass, Fail, Blocked, Not run or Partial). Failures show expected and observed values. A narrower check earns at most Partial. Each untested item gives the access needed, the action to take and the result to verify.
+
+QA captures passing rows only on request. Each screenshot in the results has a full sanitized page URL and a description of what it shows. The chat reply lists the files for you to attach.
+
+Later rounds write `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`, preserving earlier results. The plan and results go in the plan folder when you name one, otherwise under `.goat-flow/scratchpad/`. See `workflow/skills/goat-qa/references/scenario-files.md` for both layouts.
 
 Standard presents Phase 2 and pauses by default. An explicit "what should I test" or "test plan" intent auto-releases the gate as a checkpoint and continues through Phase 3. Audit mode always waits after its A4 gap report.
 
@@ -505,6 +518,8 @@ The seven specialist skills use the following conventions. The dispatcher leaves
 See `.goat-flow/skill-docs/skill-preamble.md` (installed) or `workflow/skills/reference/skill-preamble.md` (source template) for the canonical shared conventions.
 
 For code naming or placement work, load `.goat-flow/skill-docs/playbooks/naming-and-placement.md` before the narrower comment-writing guidance. It routes from responsibility and ownership to placement, names, guard classification, and observable verification without prescribing repository-specific layers or vocabulary.
+
+Ask for [ticket notes](../workflow/skills/playbooks/ticket-notes.md) by stage, such as kick-off (KO), a developer update, a walk-through (WT), or a post-deploy plan or result. Include the ticket and any test or release evidence. For a review summary, supply the saved review. You get a draft to paste into the ticket. The agent uses your team's template when available.
 
 ## Where Skills Live
 

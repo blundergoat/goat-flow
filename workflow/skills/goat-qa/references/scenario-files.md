@@ -85,6 +85,7 @@ Column values:
 - Setup: `None`, or what the row needs or changes on the test site, and that it is restored. Approving a row approves that change.
 - Est. min: the agent's testing time for the row: minutes, a `low-high` range when the time is uncertain, or `unknown`.
 - Existing coverage: `None`, `Code read only`, `Developer tested (how)`, `Automated test` or `Unknown`. Name coverage of part of the row by the part it covers, never as `None`. `Unknown` is for coverage that reading the tests and notes cannot settle.
+  - For `Developer tested (how)`, say who ran the check and how. If a coding agent ran it, write `developer's coding agent` in every `Existing coverage` cell and skipped row’s `Why` that cites that run. Keep that attribution even when the check covers only part of another scenario.
 - Reason: `Already covered` or `Low value`.
 
 Matrix Blocking rows are `Must` and High-value rows are `Should`. The score only orders rows inside a tier: higher means more likely broken and more costly when broken. Defer rows go under `Skipped: covered or low value` as `Low value`. Give `Est. min` as a range, such as `8-20`, when a download, a wait or setup could stretch the row; keep a single number otherwise. When any summed row is a range, give that lead-line total as a range: add the lows and the highs separately, counting a single number as both. If several rows share one-time setup, such as an install, name it in the `Setup` of the first row that needs it and add its time to that row's `Est. min`; each lead-line total is the sum of its rows and nothing else. Total the `A person must test` heading the same way from its items, and leave the bracket off when an item is `unknown` or the list is `None`. Write `None` under that heading when nothing needs a person; never drop the heading.
@@ -96,19 +97,21 @@ When the Standard Scope-Size Gate applies, rank the slice and continue: the appr
 1. Write the `Approved` line as the plan file's last line: the rows and any time limit. A later session tests from that line, and a plan file without one is not approved.
 2. Test only approved rows, Must before Should, following `references/execution.md` → Browser Checks and `references/manual-testing.md`. When only a subset of a shared section is approved (such as `S2` alone from `### S2 and S3`), run only setup, numbered, and restoration steps tagged for an approved row (or setup and restoration that clearly apply to every row) and skip every step tagged solely for unapproved rows. In a saved plan, a single-row section needs no bracketed tags. If ownership of a shared step, setup item, or restoration step is unclear, ask the tester before running that step.
 3. After a row fails, test every row that does not depend on it. Mark each dependent row `Blocked` with the reason.
-4. Take one full-viewport screenshot for each failed row tested in a browser, under `references/execution.md` → Screenshot Evidence, and name it with its full sanitized page URL in `SCENARIOS_TESTED.md` and the chat reply. Take no others unless asked.
+4. Take one full-viewport screenshot for each failed row tested in a browser, under `references/execution.md` → Screenshot Evidence, and name it with its full sanitized page URL in `SCENARIOS_TESTED.md` and the chat reply. Take no others unless asked. For a requested pass screenshot, mark the proof as specified in Screenshot Evidence rule 3.
 5. Write `SCENARIOS_TESTED.md`, or its next numbered name when an earlier run's file exists. Give the time testing took in the chat reply only.
 
 ## `SCENARIOS_TESTED.md`
 
 Copy the exact `Approved:` line used for this round from the plan. Keep that record even when a later round changes the plan.
 
-Order: result line, approval, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
+Order: result line, tester and browser, approval, failures and findings, the table, details for each failed row, `A person must test`, not tested, data restored. The file pastes into an issue comment as it is: name no local path, and keep Refuted Candidates and Verification Integrity in the chat reply.
 
 ```markdown
 # Manual test results: [change title or issue]
 
 [N] of [N] approved scenarios tested on [branch or build], YYYY-MM-DD: [n] passed, [n] failed, [n] blocked, [n] not run, [n] partial.
+
+Tested by: [person or agent that ran this round] · Browser: [browser name and mode, or none]
 
 Approved: [exact approval for this round]
 
@@ -138,10 +141,14 @@ Approved: [exact approval for this round]
 
 ## Not tested
 
-- [Rows not approved, and anything a reader might assume was covered]
+- [One unapproved row or other check a reader might assume ran] — Next check: [access needed, action to take and result to verify]
 
 Test data restored: [what was restored | nothing was changed]
 ```
+
+Give each item under `Not tested` its own next check. For a repeat, describe how to run the check again even if you cite an earlier result. Write `None` if nothing remains.
+
+Beside each screenshot in the results, add `Shows: [the visible evidence for this result]`. Keep the explanation in the file and the callout on the image.
 
 An approved row keeps its ID and scenario wording. `Test type` keeps `New` or `Regression` alone, because `Outcome` carries the proof that was used. `Observed` says what the agent saw, so a Pass shows its evidence; a row that did not run takes `-`. Pair every screenshot named anywhere in `SCENARIOS_TESTED.md` (failed-row `Evidence`, `Failures and findings`, or any extra requested capture) with the full sanitized tested page URL beside it (scheme, host, and path, redacting sensitive path or query values and stripped of credentials, tokens, or session IDs). Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar. `A person must test` repeats the plan's heading and items. Write `None` under `Failures and findings` when there is neither. Each row takes one outcome, followed by the proof surface or the reason:
 

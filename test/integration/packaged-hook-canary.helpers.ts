@@ -1,5 +1,5 @@
 /**
- * Install a packed candidate and verify its public API in an isolated consumer.
+ * Install a packed candidate and verify its public API and security guidance in isolated consumers.
  * The deadline canary separately copies the archived hook and runs a stalled analyzer.
  */
 import assert from "node:assert/strict";
@@ -12,9 +12,67 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import ts from "typescript";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+
+// Keep the expected guides independent of the package manifest so an omitted entry cannot shrink the check.
+export const SECURITY_PLAYBOOKS = [
+  ".goat-flow/skill-docs/playbooks/semgrep.md",
+  ".goat-flow/skill-docs/playbooks/gitleaks.md",
+  ".goat-flow/skill-docs/playbooks/security-regression-testing.md",
+  ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md",
+  ".goat-flow/skill-docs/playbooks/dependabot.md",
+  ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
+  ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
+];
+
+/**
+ * Compare the project's security guidance byte for byte with the package that supplied the installer.
+ * A working link can still point to an older copy after an upgrade.
+ *
+ * @param project - disposable project after the installer runs
+ * @param packedPackageRoot - extracted package that supplied the installer
+ * @param skillsDirectory - directory under the project root where the selected agent reads skills
+ */
+export function assertInstalledSecurityGuidance(
+  project: string,
+  packedPackageRoot: string,
+  skillsDirectory: ".claude/skills" | ".agents/skills",
+): void {
+  // All agents share one playbook directory. The installer keeps each guide's filename.
+  for (const path of [
+    ...SECURITY_PLAYBOOKS,
+    ".goat-flow/skill-docs/playbooks/README.md",
+  ]) {
+    assert.deepEqual(
+      readFileSync(join(project, path)),
+      readFileSync(
+        join(packedPackageRoot, "workflow/skills/playbooks", basename(path)),
+      ),
+      path,
+    );
+  }
+
+  // The skill lives under the agent's own directory and keeps the package's references subdirectory.
+  for (const file of [
+    "SKILL.md",
+    "references/common-threats.md",
+    "references/identity-and-data.md",
+    "references/file-upload-and-paths.md",
+    "references/supply-chain-and-cicd.md",
+    "references/project-policy-template.md",
+  ]) {
+    const path = join(skillsDirectory, "goat-security", file);
+    assert.deepEqual(
+      readFileSync(join(project, path)),
+      readFileSync(
+        join(packedPackageRoot, "workflow/skills/goat-security", file),
+      ),
+      path,
+    );
+  }
+}
 
 /**
  * Spawn npm using its native JavaScript entry on Windows, where command shims require a shell.

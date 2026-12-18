@@ -46,6 +46,7 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/changelog.md` from `workflow/skills/playbooks/changelog.md` - changelog writing discipline for Keep a Changelog, SemVer, breaking markers, and version-surface sync
 - `.goat-flow/skill-docs/playbooks/code-comments.md` from `workflow/skills/playbooks/code-comments.md` - inline comment, docstring, TODO/FIXME/HACK, and annotation discipline
 - `.goat-flow/skill-docs/playbooks/github-bug-issues.md` from `workflow/skills/playbooks/github-bug-issues.md` - GitHub bug descriptions and investigation handoffs
+- `.goat-flow/skill-docs/playbooks/ticket-notes.md` from `workflow/skills/playbooks/ticket-notes.md` - Ticket notes and review summaries
 - `.goat-flow/skill-docs/playbooks/answering-review-comments.md` from `workflow/skills/playbooks/answering-review-comments.md` - triaging automated comments on the author’s pull request
 - `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` from `workflow/skills/playbooks/gruff-code-quality.md` - gruff analyzer triage, remediation, and verification discipline
 - `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` from `workflow/skills/playbooks/hook-policy-testing.md` - deny-hook policy, source/install parity, and central agent-registration verification
@@ -61,6 +62,7 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md` from `workflow/skills/playbooks/passive-runtime-evidence.md` - reading runtime captures and ZAP reports the owner already produced, without crawling or active scans for goat-security
 - `.goat-flow/skill-docs/playbooks/dependabot.md` from `workflow/skills/playbooks/dependabot.md` - reviewing Dependabot alerts and drafting recommendations without changing GitHub
 - `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` from `workflow/skills/playbooks/vulnerability-report-triage.md` - triaging external vulnerability reports privately and drafting replies without sending them
+- `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` from `workflow/skills/playbooks/security-incident-handoff.md` - preparing a private incident handoff and checking evidence for recovery
 - `.goat-flow/skill-docs/playbooks/actionlint.md` from `workflow/skills/playbooks/actionlint.md` - checking GitHub Actions workflow files with optional actionlint, or by hand without it
 - `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` from `workflow/skills/playbooks/skill-playbook-authoring-sync.md` - built-in playbook shape, source/install enrollment, discovery, and verification contract
 - `.goat-flow/skill-docs/playbooks/test-selection.md` from `workflow/skills/playbooks/test-selection.md` - value-led test selection, placement, disposition, and mutation-handoff discipline
@@ -125,6 +127,7 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/changelog.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/code-comments.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/github-bug-issues.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/ticket-notes.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/answering-review-comments.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` exists
@@ -140,6 +143,7 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/dependabot.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/actionlint.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/test-selection.md` exists

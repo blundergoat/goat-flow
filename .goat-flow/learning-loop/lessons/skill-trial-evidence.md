@@ -1,6 +1,6 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-19
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -11,7 +11,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 8 | **Latest occurrence:** 2026-12-11
+**Incident count:** 11 | **Latest occurrence:** 2026-12-19
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -36,6 +36,30 @@ The approved selector-wide clarification then produced a replacement with all se
 **Recurrence 2026-12-06:** A release-notes rule was proposed on two things: a generated usage report saying agents asked to halve release documents delivered 14 to 38 percent, and a playbook line that calls halving a diagnosis rather than a target. The five sessions behind the report were read only after the work had been requested. Ten documents had been cut by 14 to 48 percent, every session reported word counts before and after, four named what stood in the way or offered the next cut, and no follow-up asked for a shorter result. The rule was dropped before any trial. A summary of sessions is not the sessions: read them before proposing work from it. Evidence: `workflow/skills/playbooks/release-notes.md` (search: `That is a diagnosis after the cut, not a target`).
 
 **Recurrence 2026-12-11:** Notes from other coding agents proposed about a dozen wording fixes to goat-qa's manual testing. A first reading of the skill text agreed with most of them. The skill's own saved runs were read only afterwards, and they showed the small fixes were already handled: real scenario lists did not overclaim what a developer had left untested, a real run gave its totals beside an unknown wait and listed leftover files under its findings, and trial reruns used Partial correctly. Two more lines the notes wanted changed were recorded maintainer decisions. Four situations had no evidence either way, and those went to a baseline trial before any wording. Read the saved runs and the recorded decisions before agreeing with outside feedback, not after. Evidence: `workflow/skills/goat-qa/references/scenario-files.md` (search: `so coverage rests on the automated tests`) and `evals/cases/qa-scenario-estimates/case.json` (search: `scenario-slow-row-range`).
+
+**Recurrence 2026-12-19:** An offline reviewer read the access guidance and requested the actors, action and resource, but omitted the active tenant.
+The local test checklist asked for actors. A refusal across tenants did not establish which tenant was active when the application made the decision.
+
+Check the record a reviewer prepares against each required fact. The first replay stayed incomplete even though the reference passed its contract.
+See `workflow/skills/goat-security/references/identity-and-data.md` (search: `Check the resource for each action`),
+`workflow/skills/playbooks/security-regression-testing.md` (search: `Local test`) and `test/unit/playbook-safety-evidence.test.ts` (search: `active tenant`).
+
+**Recurrence 2026-12-19:** In the first QA trial after adding a next check to every untested item, one report pointed back to an earlier payment result.
+It used the required heading but gave the tester no action to take. The other two reports gave a check for each item.
+
+Read each entry as a tester. Can you tell what access you need, what to do and what result to verify, even when someone else ran the check before?
+See `workflow/skills/goat-qa/references/scenario-files.md` (search: `For a repeat`) and
+`test/contract/goat-qa-execution.test.ts` (search: `requires a runnable next check`).
+
+**Recurrence 2026-12-19:** In the ticket-notes trial, the agent drafted a bug report with all four bug headings.
+One command had read the playbook index, bug guide and ticket-notes draft together. The control required the draft to stay unopened.
+
+Check which files the agent opened separately from which instructions it followed. A correct report can still fail a rule about what to read.
+When a command reads the index and a guide together, the index alone cannot explain that choice.
+
+The maintainer accepted the extra read and kept the failed score for M36 control A (run `a01`).
+Compare `workflow/skills/playbooks/README.md` (search: `Drafting a GitHub bug description`)
+with `workflow/skills/playbooks/github-bug-issues.md` (search: `Use these four headings`).
 
 ---
 

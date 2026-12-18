@@ -1388,6 +1388,7 @@ const files = [
       "changelog.md",
       "code-comments.md",
       "github-bug-issues.md",
+      "ticket-notes.md",
       "gruff-code-quality.md",
       "hook-policy-testing.md",
       "manual-test-gif.md",
@@ -1401,6 +1402,7 @@ const files = [
       "passive-runtime-evidence.md",
       "dependabot.md",
       "vulnerability-report-triage.md",
+      "security-incident-handoff.md",
       "actionlint.md",
       "skill-playbook-authoring-sync.md",
       "test-selection.md",
@@ -2474,6 +2476,11 @@ if cmp -s workflow/skills/playbooks/github-bug-issues.md .goat-flow/skill-docs/p
 else
     fail "github-bug-issues.md: template and installed copy differ or a copy is missing"
 fi
+if cmp -s workflow/skills/playbooks/ticket-notes.md .goat-flow/skill-docs/playbooks/ticket-notes.md; then
+    pass "ticket-notes.md: template and installed copy match"
+else
+    fail "ticket-notes.md: template and installed copy differ or a copy is missing"
+fi
 # Compare the review response guide separately from issue filing so reviewers can identify which workflow differs.
 if cmp -s workflow/skills/playbooks/answering-review-comments.md .goat-flow/skill-docs/playbooks/answering-review-comments.md; then
     pass "answering-review-comments.md: template and installed copy match"
@@ -2520,6 +2527,11 @@ if cmp -s workflow/skills/playbooks/vulnerability-report-triage.md .goat-flow/sk
     pass "vulnerability-report-triage.md: template and installed copy match"
 else
     fail "vulnerability-report-triage.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/security-incident-handoff.md .goat-flow/skill-docs/playbooks/security-incident-handoff.md; then
+    pass "security-incident-handoff.md: template and installed copy match"
+else
+    fail "security-incident-handoff.md: template and installed copy differ or a copy is missing"
 fi
 # The repository and installed actionlint guides must agree on how to check a workflow.
 if cmp -s workflow/skills/playbooks/actionlint.md .goat-flow/skill-docs/playbooks/actionlint.md; then

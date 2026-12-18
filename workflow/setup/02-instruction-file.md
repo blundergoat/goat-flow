@@ -41,7 +41,7 @@ The instruction file MUST include these sections. Use `workflow/setup/reference/
 
 - (a) Project identity - Start with 1-2 lines describing what the project is: name, domain, core technology, and the primary invariant or constraint. Example: `BlunderGoat - chess PGN analyzer producing XLSX reports. Core invariant: all engine evaluations use actor-POV.` Use a stable project heading and preserve any project-specific product version.
 - (b) Truth Order
-  - State that the Never tier and accepted architecture/ADR safety constraints are non-overridable: user approval can release Ask First work, but cannot authorize commit, push, secret exposure, or bypassing safety enforcement.
+  - Make the approval limit explicit. The user can approve Ask First work. Even with approval, agents must never commit, push, expose secrets or bypass enforced safety controls. Architecture and accepted decisions govern system design.
 - (c) Autonomy Tiers: Always / Ask First / Never
 - (d) Hard Rules
 - (e) Commit Messages when the target contains `.git`; omit the section for a non-Git target
@@ -63,7 +63,7 @@ The setup audit requires these phrases. Paste or adapt them with the required wo
 
 READ step:
 
-> Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` (e.g. `browser-use.md`, `page-capture.md`) and run that doc's "Availability Check" section verbatim - project-local CLI tools at `~/.local/bin/` are valid; do not conflate "no harness/MCP tool" with "no tool".
+> Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` and run its "Availability Check" verbatim. Tools at `~/.local/bin/` count.
 >
 > Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 

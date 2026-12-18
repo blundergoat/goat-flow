@@ -664,6 +664,71 @@ describe("goat-qa scenario files", () => {
     });
   });
 
+  it("credits the runner of a prior check in both coverage and skipped rows", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const plan = readMarkdownSection(path, "`SCENARIOS_PLAN.md`");
+      assertMatchesAll(
+        plan,
+        [
+          /Developer tested \(how\).*who ran.*how/iu,
+          /coding agent.*every.*Existing coverage.*Why/iu,
+        ],
+        path,
+      );
+    });
+  });
+
+  it("identifies the tester and browser mode in the pasted results", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      assert.match(
+        readMarkdownSection(path, "`SCENARIOS_TESTED.md`"),
+        /^Tested by: \[.*person.*agent.*\].*browser.*mode.*none.*$/imu,
+        path,
+      );
+    });
+  });
+
+  it("requires a runnable next check even when an earlier result exists", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const results = readMarkdownSection(path, "`SCENARIOS_TESTED.md`");
+      assert.match(
+        results,
+        /^## Not tested\n\n- \[.+\].*Next check: \[.*access.*action.*result.*\]$/imu,
+        path,
+      );
+      assert.match(
+        results,
+        /For a repeat,.*run the check again.*earlier result/iu,
+        path,
+      );
+    });
+  });
+
+  it("marks the proof on requested pass screenshots", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const execution = `${qaRoot}/references/execution.md`;
+      assert.match(
+        readMarkdownSection(execution, "Screenshot Evidence"),
+        /requested screenshot.*passing row.*box.*label/iu,
+        execution,
+      );
+    });
+  });
+
+  it("explains the visible evidence beside each screenshot in the results file", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const scenarios = `${qaRoot}/references/scenario-files.md`;
+      assert.match(
+        readMarkdownSection(scenarios, "`SCENARIOS_TESTED.md`"),
+        /each screenshot.*`Shows:.*\[.*\]`/iu,
+        scenarios,
+      );
+    });
+  });
+
   it("states what the setup note and steps hold, and keeps questions and a key out of the plan file", () => {
     // Testers paste the plan directly into an issue. Setup belongs with the steps, while unresolved questions stay in chat.
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
