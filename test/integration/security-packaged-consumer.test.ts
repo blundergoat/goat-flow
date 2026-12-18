@@ -1,5 +1,5 @@
 /**
- * Checks all four security playbooks and the optional tools guide on fresh install and upgrade from the npm package.
+ * Checks the security playbooks and the optional tools guide on fresh install and upgrade from the npm package.
  * The CLI cases cover skipping both scanners, keeping an unsupported version and previewing both Gitleaks modes without Gitleaks.
  * Where the sandbox is available, they also follow Semgrep leads through review, saving and comparison.
  *
@@ -38,6 +38,8 @@ const PLAYBOOKS = [
   ".goat-flow/skill-docs/playbooks/gitleaks.md",
   ".goat-flow/skill-docs/playbooks/security-regression-testing.md",
   ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md",
+  ".goat-flow/skill-docs/playbooks/dependabot.md",
+  ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
 ];
 // This guide is for workflow files, so the index links it and goat-security does not.
 const WORKFLOW_GUIDE = ".goat-flow/skill-docs/playbooks/actionlint.md";
@@ -60,8 +62,8 @@ function disposable(folder: string): string {
 }
 
 /**
- * Run the installed package's command as a consumer would, with a chosen PATH.
- * Side effects: starts the packaged CLI, which writes only inside the disposable project and temporary folder.
+ * Each call starts the packaged CLI in the disposable consumer project, with temporary files and caches under the test directory.
+ * An empty searchPath inherits the host's PATH. Pass an empty directory to keep locally installed scanners out of discovery.
  */
 function packed(args: string[], searchPath = "", input = "") {
   return spawnSync(process.execPath, [packedCli, ...args], {
@@ -166,11 +168,11 @@ describe("packaged security tools", () => {
     const guide = optionalToolsGuide(target);
     // A supported scanner still cannot run without the sandbox, so the install check has to name both.
     assert.match(guide, /`state` is `available` and the sandbox is `present`/u);
-    const empty = disposable(makePrivateFolder("empty"));
-    const tools = packed(["security", "tools", target], empty);
+    const emptyBinDir = disposable(makePrivateFolder("empty"));
+    const tools = packed(["security", "tools", target], emptyBinDir);
     assert.equal(tools.status, 0, tools.stderr);
     const { scanners } = JSON.parse(tools.stdout);
-    // actionlint has a guide and nothing else: goat-flow never looks for it.
+    // The index links the actionlint guide. Only Semgrep and Gitleaks belong in the output of `security tools`.
     assert.deepEqual(
       scanners.map((scanner: { name: string }) => scanner.name),
       ["semgrep", "gitleaks"],
@@ -194,7 +196,7 @@ describe("packaged security tools", () => {
         "--scope",
         "src",
       ],
-      empty,
+      emptyBinDir,
     );
     assert.equal(preview.status, 0, preview.stderr);
     assert.equal(
@@ -276,8 +278,8 @@ describe("packaged security tools", () => {
 
   it("explains an absent scanner and leaves the review free to continue", () => {
     const target = disposable(makeScanTarget());
-    const empty = disposable(makePrivateFolder("empty"));
-    const tools = packed(["security", "tools", target], empty);
+    const emptyBinDir = disposable(makePrivateFolder("empty"));
+    const tools = packed(["security", "tools", target], emptyBinDir);
     assert.equal(tools.status, 0, tools.stderr);
     const { scanners } = JSON.parse(tools.stdout);
     assert.deepEqual(
@@ -287,7 +289,7 @@ describe("packaged security tools", () => {
     assert.equal(scanners[0].state, emptyPathState);
     const preview = packed(
       ["security", "preview", target, "--scanner", "semgrep", "--scope", "src"],
-      empty,
+      emptyBinDir,
     );
     assert.equal(preview.status, 0, preview.stderr);
     assert.equal(
@@ -299,15 +301,15 @@ describe("packaged security tools", () => {
   it("withholds Gitleaks file and history scans without the scanner", () => {
     const target = disposable(makeScanTarget());
     commitHistoryProbe(target);
-    const empty = disposable(makePrivateFolder("empty"));
-    const tools = packed(["security", "tools", target], empty);
+    const emptyBinDir = disposable(makePrivateFolder("empty"));
+    const tools = packed(["security", "tools", target], emptyBinDir);
     assert.equal(tools.status, 0, tools.stderr);
     assert.equal(JSON.parse(tools.stdout).scanners[1].state, emptyPathState);
     /** Preview one Gitleaks mode with no scanner on PATH and return its decision. */
     const decide = (source: string[]) => {
       const preview = packed(
         ["security", "preview", target, "--scanner", "gitleaks", ...source],
-        empty,
+        emptyBinDir,
       );
       assert.equal(preview.status, 0, preview.stderr);
       return JSON.parse(preview.stdout).decision.execution;
@@ -318,7 +320,7 @@ describe("packaged security tools", () => {
 
   // This fixture writes a source file beside the installed package to simulate a local npm install.
   it("does not vouch for rules when the package sits inside the scanned project", () => {
-    const empty = disposable(makePrivateFolder("empty"));
+    const emptyBinDir = disposable(makePrivateFolder("empty"));
     writeFileSync(join(packageConsumer, "app.ts"), "export {};\n");
     const preview = packed(
       [
@@ -330,7 +332,7 @@ describe("packaged security tools", () => {
         "--scope",
         "app.ts",
       ],
-      empty,
+      emptyBinDir,
     );
     assert.equal(preview.status, 0, preview.stderr);
     assert.equal(JSON.parse(preview.stdout).rules.trust, "UNVERIFIED");

@@ -34,6 +34,8 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 | [`gitleaks.md`](./gitleaks.md) | Proposing a local Gitleaks scan of files or Git history, importing a Gitleaks JSON report, or reviewing and saving its leads during a security assessment | Gitleaks 8.x through the goat-flow security command; scans run on Linux and WSL2 only |
 | [`security-regression-testing.md`](./security-regression-testing.md) | Writing a proof-of-fix test for a verified security finding after the user asks for a fix: synthetic roles and tenants, permitted and denied outcomes, no unintended state change, failing first; or planning an opt-in, report-only security scan in CI | n/a (security proof-of-fix discipline) |
 | [`passive-runtime-evidence.md`](./passive-runtime-evidence.md) | Reviewing a HAR file, proxy log, test trace or ZAP report the owner already produced during a security assessment, without starting a crawl, ZAP scan or active scan | n/a (reading existing runtime evidence) |
+| [`dependabot.md`](./dependabot.md) | Reviewing a Dependabot alert or queue and drafting recommendations for the maintainer | Supplied evidence or approved read-only GitHub access |
+| [`vulnerability-report-triage.md`](./vulnerability-report-triage.md) | Triaging external vulnerability reports, preparing a confidential engineering handoff or drafting private replies | n/a (read-only review of supplied summaries) |
 | [`actionlint.md`](./actionlint.md) | Editing or reviewing a GitHub Actions workflow (`.github/workflows/*.yml` or `.github/workflows/*.yaml`), or a request that names actionlint; other YAML is out of scope | Optional `actionlint` CLI; manual review without it |
 | [`hook-policy-testing.md`](./hook-policy-testing.md) | Verifying dangerous-shell or native Git policy, paired blocked/allowed grammar, shared-runtime parity, and separate registrations after hook changes | Both policy entrypoints' `--self-test` and `--check` |
 | [`naming-and-placement.md`](./naming-and-placement.md) | Choosing or reviewing where code belongs and what symbols should be called: responsibility-first placement, truthful role/cardinality/time claims, guard legitimacy, and verification | n/a (naming and placement discipline) |
@@ -47,7 +49,7 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 | [`writing-agent-facing-instructions.md`](./writing-agent-facing-instructions.md) | Creating or editing text an agent executes from: a skill, playbook, shared preamble or conventions file, instruction file, hook message, or README discovery row. Owns the two loads, pointer wording, the information ladder, completion criteria, leading words, negation, and pruning; the agent-read complement to `writing-human-facing-prose.md`'s exemption | n/a (agent-document authoring discipline) |
 | [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) | Substantive recomposition or derivation with distinct claims, or unresolved fidelity: source-visible two-way meaning review; routine corrections and unchanged prose do not automatically trigger it | n/a (fidelity discipline) |
 
-For dependency advisories and infrastructure checks, follow the project’s own review or CI process. Semgrep and Gitleaks cover source patterns and exposed credentials.
+For other dependency advisories and infrastructure checks, follow the project’s own review or CI process. Semgrep and Gitleaks cover source patterns and exposed credentials.
 
 ## Optional tools
 

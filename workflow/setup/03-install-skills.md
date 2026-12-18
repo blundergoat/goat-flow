@@ -59,6 +59,8 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/gitleaks.md` from `workflow/skills/playbooks/gitleaks.md` - local Gitleaks secret scans of files and history, imported reports and lead review for goat-security
 - `.goat-flow/skill-docs/playbooks/security-regression-testing.md` from `workflow/skills/playbooks/security-regression-testing.md` - proof-of-fix tests for verified security findings: synthetic roles and tenants, permitted and denied outcomes for goat-security
 - `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md` from `workflow/skills/playbooks/passive-runtime-evidence.md` - reading runtime captures and ZAP reports the owner already produced, without crawling or active scans for goat-security
+- `.goat-flow/skill-docs/playbooks/dependabot.md` from `workflow/skills/playbooks/dependabot.md` - reviewing Dependabot alerts and drafting recommendations without changing GitHub
+- `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` from `workflow/skills/playbooks/vulnerability-report-triage.md` - triaging external vulnerability reports privately and drafting replies without sending them
 - `.goat-flow/skill-docs/playbooks/actionlint.md` from `workflow/skills/playbooks/actionlint.md` - checking GitHub Actions workflow files with optional actionlint, or by hand without it
 - `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` from `workflow/skills/playbooks/skill-playbook-authoring-sync.md` - built-in playbook shape, source/install enrollment, discovery, and verification contract
 - `.goat-flow/skill-docs/playbooks/test-selection.md` from `workflow/skills/playbooks/test-selection.md` - value-led test selection, placement, disposition, and mutation-handoff discipline
@@ -136,6 +138,8 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/gitleaks.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/security-regression-testing.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/dependabot.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/actionlint.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/test-selection.md` exists

@@ -298,7 +298,7 @@ workflow/                        = packaged template source copied into target p
 │   ├── goat-qa/references/       = progressive output templates loaded only when rendering QA results
 │   ├── goat-clarity/SKILL.md    = bounded comment, naming, and private-placement remediation template
 │   ├── reference/               = skill-preamble.md and skill-conventions.md templates
-│   └── playbooks/               = ai-image-creation, answering-review-comments, browser-use, changelog, code-comments, github-bug-issues, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, manual-test-gif, page-capture, release-notes, semgrep, gitleaks, security-regression-testing, passive-runtime-evidence, actionlint, skill-playbook-authoring-sync, test-selection, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
+│   └── playbooks/               = ai-image-creation, answering-review-comments, browser-use, changelog, code-comments, github-bug-issues, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, manual-test-gif, page-capture, release-notes, semgrep, gitleaks, security-regression-testing, passive-runtime-evidence, dependabot, vulnerability-report-triage, actionlint, skill-playbook-authoring-sync, test-selection, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
 │
 ├── security/semgrep/            = packaged Semgrep rules and their provenance; read by the CLI and never installed into a project
 │
@@ -512,6 +512,8 @@ docs/                            = user and maintainer documentation
 │       ├── gitleaks.md          = local Gitleaks secret scans of files and history, imported reports and lead review
 │       ├── security-regression-testing.md = proof-of-fix tests for verified security findings: synthetic roles and tenants, permitted and denied outcomes
 │       ├── passive-runtime-evidence.md = reading runtime captures and ZAP reports the owner already produced, without crawling or active scans
+│       ├── dependabot.md = read-only alert review, dismissal recommendations and queue reconciliation
+│       ├── vulnerability-report-triage.md = confidential review of external reports, claim tracking and private reply drafts
 │       ├── actionlint.md        = checking GitHub Actions workflow files with optional actionlint, or by hand without it
 │       ├── skill-playbook-authoring-sync.md = built-in playbook enrollment and verification contract
 │       ├── test-selection.md    = value-led test placement, dispositions, and safe mutation handoff

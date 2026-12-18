@@ -147,6 +147,63 @@ describe("skill hardening contracts: security (1/2)", () => {
     });
   });
 
+  it("routes Dependabot review through the read-only guide and shared suppression rules", () => {
+    const playbook = ".goat-flow/skill-docs/playbooks/dependabot.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [/Dependabot.*alert.*queue/iu, /Proportional Quick.*no requests/iu],
+        skillPath,
+      );
+    });
+    // The supply-chain reference also guides dismissal decisions. It must require the same evidence as the alert playbook.
+    assertForEachTarget(
+      canonicalSkillReferencePaths(
+        "goat-security",
+        "references/supply-chain-and-cicd.md",
+      ),
+      (path) => {
+        const model = readMarkdownSection(
+          path,
+          "Dependency and supply-chain model",
+        );
+        assert.ok(model.includes(playbook), path);
+        assert.match(model, /common-threats\.md.*positive disproof/iu, path);
+        assert.doesNotMatch(
+          model,
+          /dev-only or unreachable package may clear/iu,
+          path,
+        );
+      },
+    );
+  });
+
+  it("routes external reports to private triage without authorising communication", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [
+          /external vulnerability report/iu,
+          /keep reply drafts in memory\./iu,
+          /never send/iu,
+          /only save.*sanitised security report.*Persist Gate/iu,
+          /Proportional Quick/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
   it("routes runtime captures the owner already produced through the passive playbook without starting a crawl or active scan", () => {
     const playbook =
       ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md";

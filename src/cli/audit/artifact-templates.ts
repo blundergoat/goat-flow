@@ -30,20 +30,19 @@ export const TEMPLATE_SHARED_ROOTS = [
   "workflow/skills/playbooks",
 ] as const;
 
-// Build source/install pairs so each shared document, and a script shipped beside one, can be checked against the version shipped to users.
+// Use this mapping only when installation keeps the filename. Files renamed during installation need an explicit pair.
 function sharedFileMirrors(
   templateDirectory: string,
   installedDirectory: string,
   filenames: readonly string[],
 ): ArtifactMirrorSpec[] {
-  // Each sibling filename keeps one explicit canonical source and installed destination.
   return filenames.map((filename) => ({
     template: pathPosix.join(templateDirectory, filename),
     installed: pathPosix.join(installedDirectory, filename),
   }));
 }
 
-// Canonical source/install pairs for shared references and on-demand playbooks.
+/** Drift checks compare these shipped files with their installed copies, including scripts that the Markdown link check skips. */
 export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
   ...sharedFileMirrors("workflow/skills/reference", INSTALLED_SHARED_ROOT, [
     "README.md",
@@ -74,6 +73,8 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
       "gitleaks.md",
       "security-regression-testing.md",
       "passive-runtime-evidence.md",
+      "dependabot.md",
+      "vulnerability-report-triage.md",
       "actionlint.md",
       "skill-playbook-authoring-sync.md",
       "test-selection.md",
@@ -97,7 +98,7 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
 
 /**
  * Read one canonical UTF-8 source without aborting the wider audit.
- * It swallows a missing or unreadable file into a null result, so the caller reports it as one precise finding instead of ending the run.
+ * Drift checks report a missing source. Link and integrity checks skip the same file to avoid duplicate findings.
  *
  * @param templateRoot - package or fixture root; an empty value resolves relative to the current working directory
  * @param relativePath - source path within that root; an empty value selects the root itself
@@ -109,7 +110,6 @@ export function readTemplateText(
 ): string | null {
   const absolutePath = resolve(templateRoot, relativePath);
 
-  // The canonical file is absent, so its owning comparison reports the user-facing gap.
   if (!existsSync(absolutePath)) return null;
   try {
     return readFileSync(absolutePath, "utf8");
@@ -121,7 +121,7 @@ export function readTemplateText(
 
 /**
  * List canonical Markdown below one workflow directory with stable POSIX paths.
- * It swallows directory-read failures and returns only the Markdown paths it could list for the comparison.
+ * An unreadable directory contributes no paths, so the result can cover only part of the package.
  *
  * @param templateRoot - package or fixture root; an empty value resolves relative to the current working directory
  * @param relativeRoot - workflow directory to scan; empty means the package root itself
@@ -134,10 +134,7 @@ export function listTemplateMarkdown(
   const markdownPaths: string[] = [];
   const absoluteRoot = resolve(templateRoot, relativeRoot);
 
-  /**
-   * Walk one readable source directory and collect the artifacts users can receive.
-   * Reports no candidate paths from an unreadable directory; other readable directories still supply files for comparison.
-   */
+  /** Include nested reference packs so the link check reaches documents below a skill's top directory. */
   function visitDirectory(absoluteDirectory: string): void {
     let entries;
     try {
@@ -147,11 +144,9 @@ export function listTemplateMarkdown(
       return;
     }
 
-    // Each directory entry may be another reference pack or a concrete Markdown artifact.
     for (const entry of entries) {
       const absoluteEntry = resolve(absoluteDirectory, entry.name);
 
-      // Nested packs stay part of the same user-facing shared-document set.
       if (entry.isDirectory()) {
         visitDirectory(absoluteEntry);
         continue;

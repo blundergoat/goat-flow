@@ -44,6 +44,8 @@ const HEALTHY_STANDALONE_PLAYBOOK_FILENAMES = [
   "gitleaks.md",
   "security-regression-testing.md",
   "passive-runtime-evidence.md",
+  "dependabot.md",
+  "vulnerability-report-triage.md",
   "actionlint.md",
   "skill-playbook-authoring-sync.md",
   "test-selection.md",
@@ -96,7 +98,7 @@ Fixture capability is available.
 
 /**
  * Simulate project files for an audit check without touching a real user's project.
- * Supply overrides for the missing, malformed, or installed content the test is exercising.
+ * Paths exist by default even when readFile returns null. Override exists to model an absent file and readFile to supply its contents.
  *
  * @param overrides - filesystem operations to replace; omitted operations keep the shared fixture defaults
  * @returns file access with selected built-in content; unlisted file reads return null and directory listings start empty
@@ -140,9 +142,7 @@ export function stubFS(overrides: Partial<ReadonlyFS> = {}): ReadonlyFS {
     return null;
   };
   const fs = {
-    // Treat paths as present until a missing-file scenario overrides this operation.
     exists: () => true,
-    // Return only the built-in fixture content or the null that asks the test to supply its own file bytes.
     readFile: defaultReadFile,
     // Leave size checks at zero until a test supplies the line count relevant to its finding.
     lineCount: () => 0,

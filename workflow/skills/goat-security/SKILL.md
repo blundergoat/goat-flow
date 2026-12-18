@@ -55,6 +55,8 @@ Quick and Full MUST apply this gate before any probe.
 - Before every tool invocation, apply `references/common-threats.md`'s untrusted-tool-input gate and non-rendering-capture gate to each path/ref/anchor/pattern/snippet; failure=`UNVERIFIED`/no-invocation.
 - **Semgrep:** before proposing a local scan or importing a report, read `.goat-flow/skill-docs/playbooks/semgrep.md`. Proportional Quick runs none.
 - **Gitleaks:** before proposing a local secret scan of files or history, or importing a report, read `.goat-flow/skill-docs/playbooks/gitleaks.md`. Proportional Quick runs none.
+- **Dependabot:** before reviewing an alert or queue, read `.goat-flow/skill-docs/playbooks/dependabot.md`. Draft recommendations only. Proportional Quick makes no requests.
+- **External vulnerability reports:** read `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` before triage. Keep reply drafts in memory. Never send them. Only save an authorised, sanitised security report through the Persist Gate. Proportional Quick makes no requests.
 - **Runtime evidence:** before reviewing a HAR file, proxy log, test trace or ZAP report the owner already produced, read `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md`; never start a crawl or active scan to get one. Proportional Quick reads none.
 - After playbook check, record unavailable tools; MUST NOT install a missing scanner or fabricate results. Promote only with `file + semantic anchor`, boundary, exploitability evidence.
 

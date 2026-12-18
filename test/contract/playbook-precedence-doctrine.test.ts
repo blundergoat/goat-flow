@@ -23,6 +23,8 @@ const AUTHORITY_PLAYBOOKS = [
   "gitleaks.md",
   "security-regression-testing.md",
   "passive-runtime-evidence.md",
+  "dependabot.md",
+  "vulnerability-report-triage.md",
   "actionlint.md",
   "github-bug-issues.md",
   "gruff-code-quality.md",
@@ -65,7 +67,7 @@ function readPlaybookSection(
 /**
  * Assert one playbook keeps project authority bounded, so a consumer project cannot be told it may override safety or evidence rules.
  *
- * @param content - installed playbook text being checked
+ * @param content - text from the canonical playbook or its installed copy
  * @param playbookPath - path named in the failure message so the reader knows which file to open
  */
 function assertBoundedProjectAuthority(
@@ -148,7 +150,7 @@ describe("playbook project-precedence doctrine", () => {
 
   // Every discipline owner must keep project conventions within the active safety and evidence contract.
   for (const playbookName of AUTHORITY_PLAYBOOKS) {
-    // Name a separate case for each installed copy so an authority mismatch identifies the guidance users received.
+    // Include the path in each case name so a failure identifies the shipped source or the installed copy.
     for (const playbookRoot of PLAYBOOK_ROOTS) {
       const playbookPath = `${playbookRoot}/${playbookName}`;
       it(`${playbookPath} gives project conventions bounded authority`, () => {

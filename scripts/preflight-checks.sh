@@ -1399,6 +1399,8 @@ const files = [
       "gitleaks.md",
       "security-regression-testing.md",
       "passive-runtime-evidence.md",
+      "dependabot.md",
+      "vulnerability-report-triage.md",
       "actionlint.md",
       "skill-playbook-authoring-sync.md",
       "test-selection.md",
@@ -2507,6 +2509,17 @@ if cmp -s workflow/skills/playbooks/passive-runtime-evidence.md .goat-flow/skill
     pass "passive-runtime-evidence.md: template and installed copy match"
 else
     fail "passive-runtime-evidence.md: template and installed copy differ or a copy is missing"
+fi
+# Both guides are required. A missing copy must fail preflight so installed agents get the same dismissal and private reply rules as the source.
+if cmp -s workflow/skills/playbooks/dependabot.md .goat-flow/skill-docs/playbooks/dependabot.md; then
+    pass "dependabot.md: template and installed copy match"
+else
+    fail "dependabot.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/vulnerability-report-triage.md .goat-flow/skill-docs/playbooks/vulnerability-report-triage.md; then
+    pass "vulnerability-report-triage.md: template and installed copy match"
+else
+    fail "vulnerability-report-triage.md: template and installed copy differ or a copy is missing"
 fi
 # The repository and installed actionlint guides must agree on how to check a workflow.
 if cmp -s workflow/skills/playbooks/actionlint.md .goat-flow/skill-docs/playbooks/actionlint.md; then

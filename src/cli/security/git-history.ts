@@ -7,10 +7,11 @@
  */
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { readProjectFileBytes, readProjectTextFile } from "../project-file.js";
 import { canonicalDigest } from "./contract.js";
+import { isInside } from "./tool-discovery.js";
 
 /** Ceilings for one history copy. A change here changes the preview digest, so an older approval stops working. */
 export const HISTORY_LIMITS = {
@@ -22,9 +23,9 @@ export const HISTORY_LIMITS = {
 const SMALL_FILE_BYTES = 64 * 1024;
 const REF_LIST_BYTES = 16 * 1024 * 1024;
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
-// Ref names under `refs/` made only of letters, digits, dots, hyphens and underscores; any other name makes the preview refuse the repository.
+// Allow nested names such as `refs/heads/release/v1.22`. The separate component checks reject dot prefixes and lock suffixes.
 const REF_NAME = /^refs\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/u;
-const SYMBOLIC_REF = /^ref: refs\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/u;
+const SYMBOLIC_PREFIX = "ref: ";
 const LOOSE_FOLDER = /^[a-f0-9]{2}$/u;
 const LOOSE_FILE = /^(?:[a-f0-9]{38}|[a-f0-9]{62})$/u;
 const PACK_FILE = /^pack-(?:[a-f0-9]{40}|[a-f0-9]{64})\.(?:pack|idx|rev)$/u;
@@ -47,18 +48,19 @@ interface HistoryObject {
   sha256: string;
 }
 
-/** The small files that say which commits the history starts from; a copy must match them exactly. */
+/** The preview trims HEAD and loose ref values but keeps the original text of the optional Git lists. */
 interface RefState {
   head: string;
   refs: readonly HistoryRef[];
   packedRefs: string | null;
-  /** Commits at a shallow clone's boundary, as Git lists them; null for a complete clone. */
+  /** Git's shallow boundary, or null when no shallow file was detected. */
   shallowCommits: string | null;
 }
 
 /**
- * Everything a preview says about the history it would scan. Equal histories always produce equal digests.
- * Invariant: `objects` and `refs` are sorted by path, and every text field is exactly what the copy will hold.
+ * The history preview records the ref state and hashes of the object files that the approved scan will copy.
+ * Sorting loose refs and object paths keeps directory listing order out of the digest.
+ * Repacking the same commits can still change the digest because the files themselves change.
  */
 export interface HistorySelection extends RefState {
   /** Count names once even when a loose ref overrides an older packed value. */
@@ -75,22 +77,41 @@ function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** Report whether a path exists without following a link. */
-function exists(path: string): boolean {
+/** Check for a directory entry without following a link. This probe reads metadata only. */
+function canInspectEntry(path: string): boolean {
   try {
     lstatSync(path);
     return true;
   } catch {
+    // Both a missing entry and denied access return false. Callers cannot distinguish those cases from this probe alone.
     return false;
   }
 }
 
 /** Express a path inside `.git` with forward slashes, as Git names refs and object files. */
 function gitPath(git: string, path: string): string {
-  return path
-    .slice(git.length + 1)
-    .split("\\")
-    .join("/");
+  // A backslash on POSIX belongs to the filename and must reach validation unchanged.
+  return relative(git, path).split(sep).join("/");
+}
+
+/** Keep Git's dot and lock exclusions consistent across loose, packed and symbolic refs. */
+function isSupportedRef(name: string): boolean {
+  return (
+    REF_NAME.test(name) &&
+    !name.includes("..") &&
+    !name.endsWith(".") &&
+    !name
+      .split("/")
+      .some((part) => part.startsWith(".") || part.endsWith(".lock"))
+  );
+}
+
+/** Apply the same name check to the target of HEAD and other symbolic refs. */
+function isSymbolicRef(text: string): boolean {
+  return (
+    text.startsWith(SYMBOLIC_PREFIX) &&
+    isSupportedRef(text.slice(SYMBOLIC_PREFIX.length))
+  );
 }
 
 /**
@@ -123,7 +144,7 @@ function gitFolder(targetRoot: string): string {
 function assertPlainRepository(targetRoot: string, git: string): void {
   if (!lstatSync(join(git, "objects")).isDirectory())
     throw new Error("The Git object store must be a directory without links.");
-  if (BORROWED_OBJECTS.some((path) => exists(join(git, path))))
+  if (BORROWED_OBJECTS.some((path) => canInspectEntry(join(git, path))))
     throw new Error(
       "The repository keeps objects in another repository, which a history scan cannot bind.",
     );
@@ -139,6 +160,22 @@ function assertPlainRepository(targetRoot: string, git: string): void {
   )
     throw new Error(
       "The repository uses Git format extensions, which a history scan does not support.",
+    );
+}
+
+/**
+ * A lock can already contain a valid object ID while Git is still updating the branch. Ask for a fresh preview after Git finishes.
+ *
+ * @throws {Error} when the entry is a lock, link or unsupported ref name
+ */
+function assertLooseRef(name: string, isFile: boolean): void {
+  if (isFile && name.endsWith(".lock"))
+    throw new Error(
+      "Found a Git ref lock (.lock). Retry the history preview after Git finishes.",
+    );
+  if (!isFile || !isSupportedRef(name))
+    throw new Error(
+      "The repository has a ref that is a link or has an unusual name.",
     );
 }
 
@@ -159,12 +196,9 @@ function readRefs(targetRoot: string, git: string): HistoryRef[] {
         continue;
       }
       const name = gitPath(git, path);
-      if (!entry.isFile() || !REF_NAME.test(name))
-        throw new Error(
-          "The repository has a ref that is a link or has an unusual name.",
-        );
+      assertLooseRef(name, entry.isFile());
       const id = readProjectTextFile(targetRoot, path, SMALL_FILE_BYTES).trim();
-      if (!OBJECT_ID.test(id) && !SYMBOLIC_REF.test(id))
+      if (!OBJECT_ID.test(id) && !isSymbolicRef(id))
         throw new Error("The repository has a ref with unexpected content.");
       refs.push({ name, id });
       if (refs.length > HISTORY_LIMITS.refs)
@@ -179,14 +213,14 @@ function readRefs(targetRoot: string, git: string): HistoryRef[] {
 /**
  * Accept a packed ref, its peeled tag record or a header. Git permits more names than the history copier supports.
  *
- * @throws {Error} when a packed ref uses characters outside the supported set
+ * @throws {Error} when the record names a ref the history copier cannot safely reproduce
  */
 function isPackedRefLine(line: string): boolean {
   if (line === "" || line.startsWith("# pack-refs with:")) return true;
   if (line.startsWith("^")) return OBJECT_ID.test(line.slice(1));
   const [id = "", name = "", ...extra] = line.split(" ");
   if (!OBJECT_ID.test(id) || extra.length !== 0) return false;
-  if (!REF_NAME.test(name))
+  if (!isSupportedRef(name))
     throw new Error(
       "Unsupported packed ref name. History scans accept only ASCII letters, digits, dots, hyphens, underscores and slashes.",
     );
@@ -194,9 +228,10 @@ function isPackedRefLine(line: string): boolean {
 }
 
 /**
- * Read one optional list file inside `.git` and accept it only when every line passes a check.
+ * Read an optional Git list for the history copy. A present but empty list still creates an empty file in the copy.
  *
- * @throws {Error} when a line fails the check
+ * @returns the original text, or null if the initial metadata check found no accessible entry
+ * @throws {Error} if the file fails the bounded read or any line fails validation
  */
 function readListFile(
   targetRoot: string,
@@ -204,7 +239,7 @@ function readListFile(
   name: string,
   isValidLine: (line: string) => boolean,
 ): string | null {
-  if (!exists(join(git, name))) return null;
+  if (!canInspectEntry(join(git, name))) return null;
   const text = readProjectTextFile(targetRoot, `.git/${name}`, REF_LIST_BYTES);
   if (!text.split("\n").every(isValidLine))
     throw new Error(`The repository's ${name} file has an unexpected line.`);
@@ -217,19 +252,21 @@ function readListFile(
  *
  * @param targetRoot - real path of the selected project
  * @param branch - full branch ref from HEAD
- * @returns the commit ID or `unresolved` if the list or branch is absent
- * @throws {Error} if the project lacks its own .git directory or the packed list is oversized or unreadable
+ * @returns the commit ID or `unresolved` if the list cannot be located, the branch is absent or its matching record has an invalid ID
+ * @throws {Error} if the project lacks its own .git directory or the packed list fails the bounded read
  */
 export function packedBranchRevision(
   targetRoot: string,
   branch: string,
 ): string {
-  if (!exists(join(gitFolder(targetRoot), "packed-refs"))) return "unresolved";
+  if (!canInspectEntry(join(gitFolder(targetRoot), "packed-refs")))
+    return "unresolved";
   const packed = readProjectTextFile(
     targetRoot,
     ".git/packed-refs",
     REF_LIST_BYTES,
   );
+  // Match the complete ref field so a branch such as topic-old cannot supply the revision for topic.
   const suffix = ` ${branch}`;
   for (const line of packed.split("\n")) {
     if (!line.endsWith(suffix)) continue;
@@ -240,9 +277,10 @@ export function packedBranchRevision(
 }
 
 /**
- * Read HEAD, refs, packed refs and any shallow boundary: the files that decide which commits a scan reaches.
+ * Read HEAD and loose refs to identify the starting points for the scan.
+ * Include packed refs and the shallow boundary when present. Either file can be absent in a valid repository.
  *
- * @throws {Error} when any of them is missing, a link or holds something Git would not write
+ * @throws {Error} if HEAD or the refs directory is unavailable, or a selected file fails reading or validation
  */
 function readRefState(targetRoot: string, git: string): RefState {
   const head = readProjectTextFile(
@@ -250,7 +288,7 @@ function readRefState(targetRoot: string, git: string): RefState {
     ".git/HEAD",
     SMALL_FILE_BYTES,
   ).trim();
-  if (!SYMBOLIC_REF.test(head) && !OBJECT_ID.test(head))
+  if (!isSymbolicRef(head) && !OBJECT_ID.test(head))
     throw new Error("The repository's HEAD is not a branch or a commit.");
   return {
     head,
@@ -334,8 +372,8 @@ function refDigest(state: RefState): string {
 }
 
 /**
- * Read the repository's history files and bind every object and ref to its current bytes.
- * Invariant: this reads files only; it never starts Git, whose project configuration could name a program to run.
+ * Bind the preview to the selected ref values, optional list contents and object file hashes.
+ * Read the files directly because starting Git could run programs named in the project's configuration.
  *
  * @param targetRoot - real path of the selected project
  * @returns refs, object files and one digest over all of them
@@ -375,30 +413,30 @@ const COPY_ATTRIBUTES = "* diff\n";
 /**
  * Write one file into the copy, creating its folders privately.
  * Side effects: writes one new private file; an existing file is never replaced.
+ * @throws {Error} if the path leaves the copy or the file cannot be created
  */
 function writeCopy(
   destination: string,
   path: string,
   bytes: Buffer | string,
 ): void {
-  const copy = join(destination, path);
+  const copy = resolve(destination, path);
+  if (!isInside(destination, copy))
+    throw new Error("A history file must stay inside the copy.");
   mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
   writeFileSync(copy, bytes, { flag: "wx", mode: 0o600 });
 }
 
 /**
- * Copy the approved history into a new bare repository with goat-flow's own configuration.
- *
- * The project's configuration, hooks, index and logs stay behind. The copy's own attributes override any committed `.gitattributes`, so
- * Git shows every change. A shallow boundary is copied so Git knows where history stops.
- * Side effects: writes the destination folder, the attributes file and one private file for each object, ref and list file.
+ * This step writes approved refs and objects to a private bare repository, preserving any shallow boundary.
+ * The copy uses its own configuration and diff attributes. The project's hooks, index and logs stay behind.
+ * Check the refs before creating the destination and verify each object's hash before writing its bytes.
  *
  * @param targetRoot - real path of the selected project
  * @param selection - history from the preview that was rebuilt for this run
- *
  * @param destination - path that does not exist yet, outside the project
- * @returns nothing; the destination is a complete bare repository once this returns
- * @throws {Error} when a ref, list file or object changed after it was selected, or the copy cannot be written
+ * @returns nothing on success. The scanner can read the bare repository at the destination.
+ * @throws {Error} if a ref or object check fails, a source file cannot be read or a destination file cannot be written
  */
 export function copyHistory(
   targetRoot: string,

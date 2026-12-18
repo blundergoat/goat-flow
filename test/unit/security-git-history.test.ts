@@ -1,8 +1,7 @@
 /**
- * Protects how a history scan reads a repository: which Git files it binds to the approval and what the sanitised copy keeps.
- *
- * Each case builds a small repository with Git. The copy must let Git read every commit while leaving the project's own
- * configuration, hooks and attributes behind, because those can name programs for Git to start.
+ * Build small Git repositories to check which refs and objects the history preview binds to approval.
+ * The scan copy must expose the commit that added the probe even after the next commit removes it.
+ * It leaves local hooks and configuration behind and overrides attributes that could hide changes from Git's diff output.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -68,6 +67,54 @@ function commitsIn(repository: string): string[] {
 }
 
 describe("history selection", () => {
+  it("copies a nested branch without changing its name", () => {
+    const { root, added } = makeRepository();
+    const folder = join(root, ".git", "refs", "heads", "release");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "v1.22"), `${added}\n`);
+    const copy = join(disposable(makePrivateFolder("copy")), "repo");
+    copyHistory(root, selectHistory(root), copy);
+    assert.equal(
+      readFileSync(join(copy, "refs/heads/release/v1.22"), "utf8"),
+      `${added}\n`,
+    );
+  });
+
+  it(
+    "rejects literal backslashes in POSIX loose ref names",
+    { skip: process.platform === "win32" },
+    () => {
+      const { root, added } = makeRepository();
+      // On POSIX this is a single filename. Treating the backslash as a separator would silently turn it into a nested branch.
+      writeFileSync(
+        join(root, ".git", "refs", "heads", "release\\topic"),
+        `${added}\n`,
+      );
+      assert.throws(() => selectHistory(root), /unusual name/u);
+    },
+  );
+
+  it("asks for a retry when a Git ref lock contains a valid object ID", () => {
+    const { root, added } = makeRepository();
+    const lock = join(root, ".git", "refs", "heads", "main.lock");
+    writeFileSync(lock, `${added}\n`);
+    assert.throws(() => selectHistory(root), /ref lock.*retry.*Git/iu);
+    assert.equal(readFileSync(lock, "utf8"), `${added}\n`);
+  });
+
+  it("rejects invalid dot components in symbolic and packed names", () => {
+    const { root, added } = makeRepository();
+    const head = join(root, ".git", "HEAD");
+    writeFileSync(head, "ref: refs/heads/./main\n");
+    assert.throws(() => selectHistory(root), /HEAD is not a branch/u);
+    writeFileSync(head, "ref: refs/heads/main\n");
+    writeFileSync(
+      join(root, ".git", "packed-refs"),
+      `${added} refs/heads/./main\n`,
+    );
+    assert.throws(() => selectHistory(root), /Unsupported packed ref name/u);
+  });
+
   it("resolves only the current packed branch and prefers a loose ref", () => {
     const { root, added } = makeRepository();
     const head = join(root, ".git", "HEAD");

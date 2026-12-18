@@ -1,6 +1,6 @@
 ---
 category: lockstep-surfaces
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-18
 ---
 
 **Scope:** Changes where adding or renaming one artifact obliges a matching edit on several other surfaces at once, and the partial-update failures that follow. Stale pointers, path validation, and evidence rot live in [docs-and-crossrefs.md](docs-and-crossrefs.md).
@@ -77,9 +77,9 @@ last_reviewed: 2026-12-08
 
 **Status:** active | **Created:** 2026-05-24 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 8 | **Latest occurrence:** 2026-12-16
+**Incident count:** 9 | **Latest occurrence:** 2026-12-18
 
-**Prevention:** Discover the enumeration set by grepping an existing sibling's filename (for example `writing-human-facing-prose.md`) across the tree and triaging every hit as enumeration or incidental; treat any test that names the sibling as an enumeration surface until its assertions prove otherwise. Then run `bash scripts/preflight-checks.sh`, which must name the new playbook in parity rows, and `npm test`, where `preamble-sync.test.ts` checks every `SHARED_ARTIFACT_MIRRORS` entry. If the playbook documents a CLI-only package, run `npx knip --no-progress` and add `ignoreDependencies` only after real npm-script or shell usage still leaves Knip blind.
+**Prevention:** Search for a sibling's basename without the `.md` extension to find both the compact inventory and full paths. Check each hit for a list that needs the new playbook. Treat any test that names the sibling as an inventory until its assertions prove otherwise. Then run `bash scripts/preflight-checks.sh`, which must name the new playbook in parity rows, and `npm test`, where `preamble-sync.test.ts` checks every `SHARED_ARTIFACT_MIRRORS` entry. If the playbook documents a CLI-only package, run `npx knip --no-progress` and add `ignoreDependencies` only after real npm-script or shell usage still leaves Knip blind.
 
 **Symptoms:** The playbook exists in `workflow/skills/playbooks/` and `.goat-flow/skill-docs/playbooks/`, but one parity, audit, prompt, install, or docs surface is not enrolled, and the gap surfaces later as drift or missing setup context.
 
@@ -94,6 +94,8 @@ last_reviewed: 2026-12-08
 **Recurrence 2026-12-08:** A recorder script registered beside its playbook passed the sibling-filename search, the focused suites and two install trials, then failed `npm run check:touched`. `test/contract/playbook-registration.test.ts` (search: `registers each source file under its installed name`) compares the registries with the folder inventory, which listed Markdown only, so the script's three rows were orphans. The inventory now lists scripts separately (`test/helpers/playbook-inventory.ts`, search: `playbookScripts`). A contract that reads the folder names no sibling, so the filename search cannot find it. Run `node --import tsx --test test/contract/*.test.ts` after any registration change, before the install trials. The architecture row that lists the playbooks is a second parsed surface: `audit --check-content` reads it as a complete comma list of `.md` names (`src/cli/audit/check-factual-semantic-drift.ts`, search: `readArchitecturePlaybookInventory`), and a script named inside that list was reported as a malformed playbook item in a trial project. Name a non-playbook file in the clause before `standalone playbooks indexed by`.
 
 **Recurrence 2026-12-16:** Two security playbooks were registered in every source owner, and the drift, build and fixture suites that run from source passed. The installer round-trip suite still reported both pairs missing from `SHARED_ARTIFACT_MIRRORS`, because `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `dist/cli/cli.js`) runs the compiled CLI. It passed after `npm run build`. Rebuild before running the drift suites when a registry changes.
+
+**Recurrence 2026-12-18:** Searching for `dependabot.md` found the installed tree in `.goat-flow/code-map.md` (search: `= ai-image-creation,`) but missed the compact list. The package tests installed `vulnerability-report-triage.md` while the content audit reported `skill-playbook-inventory-drift`. In `src/cli/audit/check-factual-semantic-drift.ts`, `readCodeMapPlaybookInventory` reads the first comma-separated list. Search for `dependabot` to see both locations.
 
 ---
 

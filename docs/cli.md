@@ -391,7 +391,11 @@ npx @blundergoat/goat-flow@latest redact
 npx @blundergoat/goat-flow@latest redact --output .goat-flow/logs/sessions/YYYY-MM-DD-HHMM-handoff-rand5.md
 ```
 
-Paste the candidate text into stdin and send EOF. Without `--output`, the safe text is written to stdout. With `--output`, the command creates one private file inside the selected project, rejects linked parent paths, and revalidates the create-only allocation before and after writing. It refuses existing files, so choose a fresh filename for every run. This is a practical pre-write guard, not perfect DLP; review sensitive artifacts before sharing them. The separate `redactEvidenceText` API remains a hash-and-length evidence contract and does not produce readable output.
+Paste the candidate text into stdin and send EOF. Without `--output`, the command prints the scrubbed text to stdout. It recognises common patterns and can miss credentials. Keep scanner matches out of the input and review sensitive material before sharing it.
+
+With `--output`, choose a fresh filename inside the selected project. The command rejects linked parents, writes and checks a private staging file, then creates the destination with a hard link. The filesystem must support hard links. If another writer claims the name first, their file stays intact.
+
+If the command reports that it published the file, check that path before retrying, even on exit code 2. If cleanup is pending, inspect the named staging directory beside the destination. Remove only confirmed staging leftovers. The separate `redactEvidenceText` API records a hash and length without returning readable text.
 
 ### `goat-flow review snapshot [request-file]`
 
@@ -704,7 +708,10 @@ Run `preview` again and approve the new digest. The sandbox uses private copies 
 If a copy differs from the approved bytes, goat-flow withholds the run.
 
 **Saving a review.** Imported reports are marked `UNVERIFIED` because goat-flow did not observe the scan.
-Keep every lead when you run `report`. Mark a lead that does not apply as `refuted` with a reason and an evidence anchor.
+Saving a report requires a filesystem that supports hard links. If the command reports that it published the file, check the saved report before retrying, even on exit code 2. If cleanup is pending, inspect the named staging directory beside the report and remove only confirmed staging leftovers.
+
+Keep every lead when you run `report`. Preserve the rule, path and full commit ID from a history scan. For Gitleaks, use the reported location and independent evidence without copying the matched text.
+Mark a lead `verified` only when you can supply every finding field, including `confidence` set to `CONFIRMED` and `evidenceStatus` set to `OBSERVED`. Leave it `unresolved` if evidence is missing. Mark a lead that does not apply as `refuted` with a reason and an evidence anchor.
 
 **Comparing saved reports.** `compare` reads every scanner report in `.goat-flow/logs/security/` and keeps nothing between calls. Each saved report can be up to 2 MiB. The folder can hold up to 200 `.md` files for comparison, including notes and assessments. Only the reserved folder guide `README.md` is exempt. Each lead gets a `presence`, a `reason` and, under `sightings`, every review it has had.
 

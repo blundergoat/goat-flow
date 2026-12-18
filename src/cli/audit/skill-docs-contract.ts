@@ -18,6 +18,7 @@ const ROUTER_POINTER_PATTERNS = [
   /tool playbooks?|skill docs?|skill playbooks?/i,
 ];
 
+/** Setup checks each installed playbook here for a current version, an Availability Check heading and a link in the playbook index. */
 export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/ai-image-creation.md",
   ".goat-flow/skill-docs/playbooks/answering-review-comments.md",
@@ -36,6 +37,8 @@ export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/gitleaks.md",
   ".goat-flow/skill-docs/playbooks/security-regression-testing.md",
   ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md",
+  ".goat-flow/skill-docs/playbooks/dependabot.md",
+  ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
   ".goat-flow/skill-docs/playbooks/actionlint.md",
   ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
@@ -58,12 +61,12 @@ interface MarkdownHeading {
 }
 
 /**
- * Return instruction paths that exist for the agents selected by the project manifest.
+ * Check each existing instruction file once, even when multiple agents share it.
+ *
  * @param auditContext - selected-project audit state; an empty agent map means there are no instruction paths to show
  * @returns unique existing paths; empty means no supported instruction surface is present
  */
 export function presentInstructionFiles(auditContext: AuditContext): string[] {
-  // Each configured agent contributes the instruction file its users actually load.
   const configuredInstructionPaths = Object.values(
     auditContext.structure.agents,
   ).map((configuredAgent) => configuredAgent.instruction_file);
@@ -74,16 +77,13 @@ export function presentInstructionFiles(auditContext: AuditContext): string[] {
 }
 
 /**
- * Parse ATX headings so audit users see failures scoped to the intended section.
- * Mutates only the local RegExp cursor; project state is unchanged.
+ * Record heading levels and offsets so the audit can isolate a section without changing the original line endings.
  */
 function parseMarkdownHeadings(markdownContent: string): MarkdownHeading[] {
   const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
   const headings: MarkdownHeading[] = [];
   let headingMatch: RegExpExecArray | null;
-  // Each heading contributes one boundary for READ or Router Table extraction.
   while ((headingMatch = headingPattern.exec(markdownContent)) !== null) {
-    // Missing optional captures become neutral values instead of breaking the user's audit.
     headings.push({
       index: headingMatch.index,
       end: headingMatch.index + headingMatch[0].length,
@@ -95,57 +95,49 @@ function parseMarkdownHeadings(markdownContent: string): MarkdownHeading[] {
 }
 
 /**
- * Return the content offset after either an LF or CRLF heading line.
- * Use when audit isolates one user-facing section without retaining its newline.
+ * Skip the heading's line ending if present. A heading at the end of the file has an empty body.
  */
 function contentStartAfterHeading(
   markdownContent: string,
   headingEnd: number,
 ): number {
-  // Windows instruction files place a two-character newline after the heading.
   if (markdownContent.slice(headingEnd, headingEnd + 2) === "\r\n") {
     return headingEnd + 2;
   }
-  // POSIX instruction files place one newline after the heading.
   if (markdownContent[headingEnd] === "\n") return headingEnd + 1;
   return headingEnd;
 }
 
 /**
- * Extract one heading section without swallowing sibling user instructions.
- * Use when one audit rule needs only its matching user-facing contract section.
+ * Read the first matching section, including its subheadings, up to the next heading of the same or a higher level.
+ * A missing heading returns null. An empty section returns an empty string and still takes precedence over a bold READ step.
  */
 function extractMarkdownSection(
   markdownContent: string,
   headingTitlePattern: RegExp,
 ): string | null {
   const headings = parseMarkdownHeadings(markdownContent);
-  // The first matching heading identifies the contract section shown to the user.
   const matchingHeadingIndex = headings.findIndex((headingEntry) =>
     headingTitlePattern.test(headingEntry.title),
   );
-  // A missing heading means the operator has not installed this contract section.
   if (matchingHeadingIndex < 0) return null;
 
   const matchingHeading = headings[matchingHeadingIndex];
-  // An absent indexed value is treated as a missing section, not an exception.
   if (matchingHeading === undefined) return null;
-  // The next same-or-higher-level heading bounds this section for the audit message.
-  const nextSiblingHeading = headings
+  const sectionBoundary = headings
     .slice(matchingHeadingIndex + 1)
     .find((headingEntry) => headingEntry.level <= matchingHeading.level);
-  // No sibling means the requested section continues to the end of the user's file.
+  // An undefined end offset includes the rest of the file when there is no closing heading.
   return markdownContent
     .slice(
       contentStartAfterHeading(markdownContent, matchingHeading.end),
-      nextSiblingHeading?.index,
+      sectionBoundary?.index,
     )
     .trim();
 }
 
 /**
- * Extract AGENTS-style bold execution steps when headings are not used.
- * Mutates only a local RegExp cursor; project state is unchanged.
+ * A bold READ step ends at the next bold execution step or H2 or H3 heading. Guidance beyond that boundary cannot satisfy READ.
  */
 function extractBoldExecutionStep(
   instructionContent: string,
@@ -155,7 +147,6 @@ function extractBoldExecutionStep(
     String.raw`(?:^|\n)\s*(?:[-*]\s*)?\*\*${executionStepName}\*\*[\s:–-]*(?<body>[\s\S]*?)(?=\n\s*(?:[-*]\s*)?\*\*(?:READ|SCOPE|ACT|VERIFY)\*\*[\s:–-]*|\n##\s|\n###\s|$)`,
     "i",
   );
-  // No match means this instruction file does not express the requested execution step in bold.
   return boldStepPattern.exec(instructionContent)?.groups?.body?.trim() ?? null;
 }
 
@@ -236,9 +227,10 @@ export function instructionRouterReferencesPath(
 }
 
 /**
- * Return the instruction requirements an operator still needs to add.
- * @param instructionContent - complete instruction text; empty means both discovery requirements are missing
- * @returns missing requirement labels; empty means the instruction contract is complete
+ * List the playbook discovery instructions the operator needs to add.
+ *
+ * @param instructionContent - complete instruction text. Empty input lacks both requirements.
+ * @returns missing requirement labels, or an empty list when both READ and the Router Table point to the playbooks
  */
 export function missingSkillReferenceInstructionRequirements(
   instructionContent: string,
@@ -300,9 +292,10 @@ function standalonePlaybookShapeFailure(
 }
 
 /**
- * Validate registered playbook shape and README discovery for audit users.
- * @param auditContext - selected-project audit state; unreadable playbook text is treated as empty and invalid
- * @returns first user-facing repair, or null when every registered playbook is usable
+ * Check each registered playbook's version and first H2 before looking for its relative link in the index.
+ *
+ * @param auditContext - selected-project audit state. Unreadable playbooks are treated as empty and invalid.
+ * @returns the first repair to show the user, or null when every registered playbook meets these checks
  */
 export function standalonePlaybookContractFailure(
   auditContext: AuditContext,
@@ -319,7 +312,6 @@ export function standalonePlaybookContractFailure(
     );
     // Shape failures are more actionable than the downstream discovery result.
     if (playbookShapeFailure !== null) return playbookShapeFailure;
-    // A path without a filename falls back to its full value so the user still gets a repair.
     const playbookFilename = playbookPath.split("/").at(-1) ?? playbookPath;
     // The README row is how a future agent discovers this registered playbook.
     if (!playbookReadme.includes(`](./${playbookFilename})`)) {

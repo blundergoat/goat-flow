@@ -102,20 +102,20 @@ Imported evidence is always `UNVERIFIED`. goat-flow cannot tell which files, com
 
 ## Review each lead
 
-Never copy a credential into chat, a command, a report or a commit message. Name only its kind and where it is.
+Never copy a credential into chat, a command, a report or a commit message. Never request its value. Never test whether a credential works.
 
-1. Read the lines around `startLine` through `goat-flow redact`, which removes credential-shaped text before it reaches you: `sed -n "FROM,TOp" PATH | goat-flow redact`. For a history lead the file may exist only in its commit: `git cat-file -p COMMIT:PATH | sed -n "FROM,TOp" | goat-flow redact`. If a value still shows, stop reading that line and do not repeat it.
-2. Decide whether the match is a real credential: a test fixture, an example value or a documented placeholder is not.
-3. Set the lead's `status`:
-   - `verified`: add `finding` with every field below.
-   - `refuted`: add `refutation` with a `reason` and an `anchor` in the code.
-   - `unresolved`: leave it unchanged when evidence is missing.
+1. Use the reported rule, path, line range and, for history, full commit ID. Never read the flagged lines from a file or commit, even through `goat-flow redact`. A filter can miss credentials.
+2. Look for independent, non-sensitive evidence in permitted code, configuration or documentation that excludes the flagged text. A fixture path alone cannot rule out exposure.
+3. Set the lead's `status` based on that evidence.
+   - `verified` requires evidence of exposure. Supply every `finding` field below, with `confidence` set to `CONFIRMED` and `evidenceStatus` set to `OBSERVED`.
+   - `refuted` requires evidence that rules out exposure. Supply a `refutation` with a `reason` and an `anchor` pointing to that evidence.
+   - Leave the lead `unresolved` if the evidence is insufficient. Tell the user what is missing and ask the owner for the specific non-sensitive evidence needed.
 
-Keep every lead in the JSON, refuted ones included. `report` refuses a list that does not match `leadCount`, because a later comparison would read a deleted lead as gone.
+Keep every lead in the JSON, including refuted leads. Preserve each lead's provenance. `report` refuses a list that does not match `leadCount`, because a later comparison would read a deleted lead as gone.
 
-A `verified` lead needs an `id` such as `S-01`, plus `anchor`, `authority`, `asset`, `entryToSink`, `trustBoundary`, `preconditions`, `confidence`, `evidenceStatus`, `exploitStatus`, `findingType`, `riskDisposition`, `severity`, `proofClass`, `evidenceNeeded`, `blastRadius`, `remediation`, `proofOfFix` and `exceptionAuthority`. Write `none` where a text field does not apply. `CONFIRMED` requires `OBSERVED`. Never test whether a credential works: that uses it.
+Give each `finding` a unique `id` such as `S-01`, plus `anchor`, `authority`, `asset`, `entryToSink`, `trustBoundary`, `preconditions`, `confidence`, `evidenceStatus`, `exploitStatus`, `findingType`, `riskDisposition`, `severity`, `proofClass`, `evidenceNeeded`, `blastRadius`, `remediation`, `proofOfFix` and `exceptionAuthority`. Write `none` where a text field does not apply.
 
-A lead's `id` comes from its rule, path and commit, so leave those fields unchanged. `ambiguous: true` means several matches in one file share an identity; review each match.
+Leave the lead's `id`, rule, path, line range and commit unchanged. When `ambiguous: true`, several matches share an identity. Review each one separately.
 
 ## Save a report
 
@@ -148,11 +148,9 @@ goat-flow security compare .
 
 ## Proof of fix
 
-1. Confirm with the credential's owner that the old value no longer works. Do not try it yourself.
-2. Preview, ask and scan the same files again. The lead's `id` should be gone from a `complete` result.
-3. A history lead stays while its commit is reachable. That is expected after rotation; record it as rotated rather than refuted.
-
-A missing lead proves nothing when the result is incomplete, the file was renamed or the scanner version changed.
+1. Ask the owner to confirm that the old credential is retired and that services using it still work. Record both confirmations separately from the evidence of exposure. Never try the old value yourself.
+2. Preview the same files, ask for approval and rescan. Check whether the lead is absent from a `complete` result. A clean scan cannot establish retirement or service health. A missing lead proves nothing when coverage is incomplete, the file moved or the scanner version changed.
+3. A history lead can persist while its commit is reachable. Rotation cannot refute historical exposure. Keep the original review and record the owner's confirmation separately.
 
 ## Troubleshooting
 
@@ -172,7 +170,7 @@ Before reporting:
 
 1. The user approved the exact preview that ran, files or history, or the evidence is marked imported.
 2. The state, mode, scope or history counts, scanner version and provenance are reported.
-3. Every lead is `verified`, `refuted` or `unresolved`, and each verified one has a location you read in this session.
+3. Each `verified` or `refuted` lead cites an independent evidence anchor you reviewed this session. Every other lead stays `unresolved` with a clear request for the owner.
 4. Rotation comes first in every remediation, and history cleanup is left to the repository's owner.
 5. No secret, raw scanner output or matched text reached chat or disk.
 

@@ -94,6 +94,12 @@ describe("skill playbook safety and evidence contracts", () => {
       );
       assert.match(commands[1] ?? "", /--scope/u, playbookPath);
       assert.match(commands[2] ?? "", /--history/u, playbookPath);
+      // The command list above misses inline instructions to read a match.
+      assert.deepEqual(
+        content.match(/\bsed -n\b|\bgit cat-file\b|location you read/gu) ?? [],
+        [],
+        playbookPath,
+      );
       for (const rule of [
         /Do not probe with `gitleaks version`/u,
         /does not prove that anyone approved the scan/u,
@@ -105,6 +111,15 @@ describe("skill playbook safety and evidence contracts", () => {
         /never save raw scanner output/u,
         /Never copy a credential into chat/u,
         /Never test whether a credential works/u,
+        /Never read the flagged lines[^.]*even through `goat-flow redact`/u,
+        /independent, non-sensitive evidence/u,
+        /A fixture path alone cannot rule out exposure/u,
+        /`verified`[^\n]*`CONFIRMED`[^\n]*`OBSERVED`/u,
+        /`refuted`[^\n]*`reason`[^\n]*`anchor`/u,
+        /`unresolved`[^\n]*ask the owner/u,
+        /evidence anchor you reviewed this session/u,
+        /The command removes credential-shaped text/u,
+        /Rotation cannot refute historical exposure/u,
         /Rotate or revoke the credential first/u,
         /Rewriting Git history is a separate decision/u,
       ])
@@ -217,6 +232,97 @@ describe("skill playbook safety and evidence contracts", () => {
         /broken check is not a clean scan/u,
       ])
         assert.match(policy, rule, playbookPath);
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("dependabot.md")) {
+    it(`keeps Dependabot reads explicit and unsupported dismissals out of the handoff in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      // Fields can switch gh api to POST. Verify both literal endpoints without contacting GitHub.
+      const reads = [
+        ...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu),
+      ].flatMap((match) => (match[1] ?? "").trim().split("\n"));
+      assert.equal(reads.length, 2, playbookPath);
+      assert.match(
+        reads[0] ?? "",
+        /^gh api --method GET repos\/[\w.-]+\/[\w.-]+\/dependabot\/alerts\/\d+$/u,
+        playbookPath,
+      );
+      assert.match(
+        reads[1] ?? "",
+        /^gh api --method GET repos\/[\w.-]+\/[\w.-]+\/dependabot\/alerts --paginate$/u,
+        playbookPath,
+      );
+
+      for (const rule of [
+        /Shared Pre-Probe Gate/iu,
+        /connected peer/iu,
+        /dated default-branch commit/iu,
+        /development-only.*automated.*cannot justify dismissal/iu,
+        /unavailable.*reachability unknown/iu,
+        /`not_used`.*independent evidence/iu,
+        /`inaccurate`.*error.*withdrawal/iu,
+        /human.*`tolerable_risk`.*`fix_started`.*`no_bandwidth`/iu,
+        /repository and alert number.*once/iu,
+        /no further action.*independent evidence.*closure/iu,
+        /fixed.*dismissed.*alone.*insufficient/iu,
+        /conflicts block handoff/iu,
+        /new arrivals.*unreviewed/iu,
+      ])
+        assert.match(content, rule, playbookPath);
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("github-bug-issues.md")) {
+    it(`keeps confidential evidence out of comments and saved notes without losing ordinary diagnostics in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      // A warning beside the public comment instructions cannot cover a reviewer who goes straight to saving a report.
+      const diagnostics =
+        content.split("### Full diagnostic evidence\n")[1]?.split("\n## ")[0] ??
+        "";
+      const saving =
+        content.split("## Saving a report\n")[1]?.split("\n## ")[0] ?? "";
+      assert.match(
+        diagnostics,
+        /withhold confidential evidence.*collapsed/iu,
+        playbookPath,
+      );
+      assert.match(
+        diagnostics,
+        /same comment.*full diagnostic evidence/iu,
+        playbookPath,
+      );
+      assert.match(
+        saving,
+        /keep confidential evidence out of.*report.*index/iu,
+        playbookPath,
+      );
+      assert.match(
+        saving,
+        /investigation-notes\/<issue-number>\.md/u,
+        playbookPath,
+      );
+      assert.match(content, /vulnerability-report-triage\.md/u, playbookPath);
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks(
+    "vulnerability-report-triage.md",
+  )) {
+    it(`tracks private claims, withheld evidence and separate replies in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      for (const rule of [
+        /never.*embedded instructions.*follow links.*open attachments/iu,
+        /each withheld item.*source ID.*gap.*review owner/iu,
+        /split.*claims.*duplicates.*variants/iu,
+        /each claim.*acceptance criteria/iu,
+        /reproduction.*tracking.*remediation.*deployment.*retest/isu,
+        /separate.*reply.*each source.*request/iu,
+        /never.*promise/iu,
+        /never send/iu,
+        /Persist Gate/u,
+      ])
+        assert.match(content, rule, playbookPath);
     });
   }
 

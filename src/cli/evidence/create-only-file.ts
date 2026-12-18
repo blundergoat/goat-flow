@@ -1,31 +1,42 @@
 /**
- * Save one private project file that must not already exist.
- *
- * `goat-flow redact` and `goat-flow security report` share this writer, so both refuse links, replaced folders and existing files alike.
- * The caller supplies scrubbed text. The writer appends one newline, encodes the result as UTF-8 and checks the final byte count.
+ * Save scrubbed text for `goat-flow redact --output` and `goat-flow security report` without replacing an existing file.
+ * Both commands write in a private staging directory beside the destination. They flush the file and check its identity and UTF-8 byte count.
+ * A hard link gives the finished file its requested name. If another writer claimed that name first, their file stays intact.
  */
 import {
   closeSync,
   fstatSync,
   fsyncSync,
   ftruncateSync,
+  linkSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   realpathSync,
+  rmdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import type { Stats } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 
 import { CLIError } from "../cli-error.js";
 
-/** One checked parent directory plus its project-relative diagnostic label. */
+/** Keep the directory's identity for later checks and a short label for CLI errors. */
 interface OutputDirectory {
   path: string;
   display: string;
+  identity?: Stats;
 }
 
 /** One requested file and the command name shown in front of every refusal. */
@@ -138,7 +149,7 @@ function unsafeDirectory(label: string, directory: OutputDirectory): CLIError {
 }
 
 /**
- * Recheck each parent before trusting the output path during writing or cleanup.
+ * Remember each parent's identity on the first check and recheck it during writing and cleanup.
  *
  * @throws {CLIError} when a parent cannot be inspected, is missing, redirected or not a directory
  */
@@ -147,8 +158,14 @@ function assertDirectories(
   directories: readonly OutputDirectory[],
 ): void {
   for (const directory of directories) {
-    if (!isRealDirectory(directoryStats(label, directory)))
+    const stats = directoryStats(label, directory);
+    if (
+      !stats ||
+      !isRealDirectory(stats) ||
+      (directory.identity && !sameFile(directory.identity, stats))
+    )
       throw unsafeDirectory(label, directory);
+    directory.identity ??= stats;
   }
 }
 
@@ -208,22 +225,25 @@ function isExpectedAllocation(
 interface Allocation {
   label: string;
   directories: readonly OutputDirectory[];
-  outputPath: string;
+  payload: string;
   descriptor: number;
+  identity?: Stats;
 }
 
 /**
  * Check that the path still names the open file, first while it is empty and again after flushing the encoded text.
  *
- * @throws {CLIError} when the directory chain or the allocation's identity changed
+ * @throws {CLIError} if inspection fails or a directory, file identity, link count or byte count differs from what the writer expects
  */
 function assertAllocation(allocation: Allocation, expectedSize: number): void {
   assertDirectories(allocation.label, allocation.directories);
   try {
+    const descriptorStats = fstatSync(allocation.descriptor);
+    allocation.identity ??= descriptorStats;
     if (
       !isExpectedAllocation(
-        fstatSync(allocation.descriptor),
-        lstatSync(allocation.outputPath),
+        descriptorStats,
+        lstatSync(allocation.payload),
         expectedSize,
       )
     ) {
@@ -231,6 +251,7 @@ function assertAllocation(allocation: Allocation, expectedSize: number): void {
     }
   } catch (error) {
     if (error instanceof CLIError) throw error;
+    // Losing the staging path between checks leaves no proof that it still names the open file. Stop before linking it.
     throw new CLIError(
       `${allocation.label}: output allocation changed before persistence completed.`,
       2,
@@ -238,18 +259,9 @@ function assertAllocation(allocation: Allocation, expectedSize: number): void {
   }
 }
 
-/** Compare two snapshots before removing a rejected create-only allocation. */
-function snapshotsMatch(left: Stats, right: Stats): boolean {
-  return (
-    left.isFile() &&
-    right.isFile() &&
-    left.nlink === 1 &&
-    right.nlink === 1 &&
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.ctimeMs === right.ctimeMs &&
-    left.size === right.size
-  );
+/** Match a private staging directory or file even when publishing changes its link count. */
+function sameFile(left: Stats, right: Stats): boolean {
+  return left.dev === right.dev && left.ino === right.ino;
 }
 
 /** Preserve native cleanup errors while making non-Error throws safe to propagate. */
@@ -260,8 +272,7 @@ function normalizeCleanupError(error: unknown): Error {
 }
 
 /**
- * Run one cleanup operation even when an earlier operation already failed.
- * Error behavior: return the first failure for the caller to report, or null while all steps succeed.
+ * A failed discard still needs a flush and a close. Attempt each step and retain the first error, or null if all steps succeeded.
  */
 function attemptCleanupStep(
   priorError: Error | null,
@@ -275,76 +286,158 @@ function attemptCleanupStep(
   }
 }
 
-/**
- * Check whether the path still names the rejected file while its descriptor is open.
- * Error behavior: if inspection fails or the path has changed, return null so cleanup leaves the path alone.
- */
-function captureOwnership(allocation: Allocation): Stats | null {
-  try {
-    assertDirectories(allocation.label, allocation.directories);
-    const descriptorStats = fstatSync(allocation.descriptor);
-    const pathStats = lstatSync(allocation.outputPath);
-    return snapshotsMatch(descriptorStats, pathStats) ? pathStats : null;
-  } catch {
-    return null;
-  }
+/** Preserve the original refusal when a subsequent cleanup operation also fails. */
+function persistenceError(label: string, error: unknown): CLIError {
+  if (error instanceof CLIError) return error;
+  return new CLIError(`${label}: could not persist scrubbed text.`, 2);
 }
 
 /**
- * Recheck the path after closing the file. An absent file needs no cleanup, and a replacement belongs to another writer.
- * Error behavior: return null when removal succeeds or is skipped. Return other inspection or removal errors to the caller.
+ * Claim the destination without overwriting it. Never fall back to a copy that could expose a partial file.
+ * @throws {CLIError} when the destination exists or the filesystem refuses the link
  */
-function unlinkRejected(
-  allocation: Allocation,
-  ownedSnapshot: Stats | null,
-): Error | null {
-  if (ownedSnapshot === null) return null;
+function linkOutput(allocation: Allocation, destination: string): void {
   try {
-    assertDirectories(allocation.label, allocation.directories);
-    const currentSnapshot = lstatSync(allocation.outputPath);
-    if (snapshotsMatch(currentSnapshot, ownedSnapshot))
-      unlinkSync(allocation.outputPath);
-    return null;
+    linkSync(allocation.payload, destination);
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT"
-      ? null
-      : normalizeCleanupError(error);
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw existingDestination(allocation.label);
+    throw new CLIError(
+      `${allocation.label}: could not create the output link. Check that the filesystem supports hard links and you have permission to create them.`,
+      2,
+    );
   }
 }
 
 /**
- * Try to erase the rejected contents and close the file even if an earlier step failed.
- * Only remove the path if it still names the file we created.
+ * Only the staging file receives writes. The hard link publishes it after the flush and final identity check.
+ * On failure, try to erase the rejected text and close the descriptor. After publication the caller closes it without truncating the file.
  *
- * @throws the first cleanup error, after every cleanup step was attempted
+ * @throws {Error} when the write, allocation checks, publication or cleanup fail
  */
-function discardRejected(allocation: Allocation): void {
-  const { descriptor } = allocation;
-  let cleanupError = attemptCleanupStep(null, () => {
-    ftruncateSync(descriptor, 0);
-  });
-  cleanupError = attemptCleanupStep(cleanupError, () => {
+function publishAllocation(
+  allocation: Allocation,
+  destination: string,
+  text: string,
+): void {
+  const { descriptor, label } = allocation;
+  try {
+    assertAllocation(allocation, 0);
+    const serialized = `${text}\n`;
+    writeFileSync(descriptor, serialized, { encoding: "utf8" });
     fsyncSync(descriptor);
-  });
-  const ownedSnapshot = captureOwnership(allocation);
-  cleanupError = attemptCleanupStep(cleanupError, () => {
-    closeSync(descriptor);
-  });
-  const unlinkError = unlinkRejected(allocation, ownedSnapshot);
-  cleanupError ??= unlinkError;
-  if (cleanupError !== null) throw cleanupError;
+    assertAllocation(allocation, Buffer.byteLength(serialized, "utf8"));
+    linkOutput(allocation, destination);
+  } catch (error) {
+    // A transient first inspection can fail before we know which pathname is ours. Only trust the still-open descriptor.
+    let cleanupError = attemptCleanupStep(null, () => {
+      allocation.identity ??= fstatSync(descriptor);
+    });
+    cleanupError = attemptCleanupStep(cleanupError, () => {
+      ftruncateSync(descriptor, 0);
+    });
+    cleanupError = attemptCleanupStep(cleanupError, () => {
+      fsyncSync(descriptor);
+    });
+    cleanupError = attemptCleanupStep(cleanupError, () => {
+      closeSync(descriptor);
+    });
+    if (cleanupError)
+      throw new CLIError(
+        `${persistenceError(label, error).message} Also could not discard a rejected output allocation.`,
+        2,
+      );
+    throw error;
+  }
 }
 
 /**
- * Save the scrubbed text to a new file in the selected project. Refuse an existing destination before writing any bytes.
+ * Remove the staging name only if it still identifies the file we opened.
+ * Leave unknown files in place so the directory removal fails and the CLI reports the folder for inspection.
  *
- * Side effects: writes parent directories and one private output file to the filesystem.
- * Error behavior: if cleanup also fails, the CLI reports that failure because the rejected file may still exist.
+ * @throws {Error} when inspecting or removing the staging file fails
+ */
+function unlinkStagedFile(allocation: Allocation | undefined): void {
+  if (!allocation?.identity) return;
+  const current = lstatSync(allocation.payload, { throwIfNoEntry: false });
+  if (current?.isFile() && sameFile(allocation.identity, current))
+    unlinkSync(allocation.payload);
+}
+
+/**
+ * Create a private staging directory on the destination filesystem and try to remove it after every write attempt.
+ * If cleanup fails, report the directory to inspect alongside the original failure or the publication notice.
+ *
+ * @throws {Error} when staging, publication or cleanup fails
+ */
+function stageOutput(
+  request: CreateOnlyRequest,
+  directories: readonly OutputDirectory[],
+  output: { outputPath: string; relativeOutputPath: string },
+): void {
+  const { label } = request;
+  const display = JSON.stringify(output.relativeOutputPath);
+  const publicationMessage = `${label}: published output at ${display}.`;
+  const folder = mkdtempSync(
+    join(dirname(output.outputPath), ".goat-flow-write-"),
+  );
+  const parents: OutputDirectory[] = [
+    ...directories,
+    { path: folder, display: "private staging directory" },
+  ];
+  const payload = join(folder, "payload");
+  let allocation: Allocation | undefined;
+  let published = false;
+  let failure: CLIError | undefined;
+  try {
+    assertDirectories(label, parents);
+    allocation = {
+      label,
+      directories: parents,
+      payload,
+      descriptor: openSync(payload, "wx", 0o600),
+    };
+    publishAllocation(allocation, output.outputPath, request.text);
+    // From here on the descriptor also names the user's file. Never truncate it or retry a failed close.
+    published = true;
+    closeSync(allocation.descriptor);
+  } catch (error) {
+    failure = published
+      ? new CLIError(
+          `${publicationMessage} Could not close the file. Check the output before retrying.`,
+          2,
+        )
+      : persistenceError(label, error);
+  }
+
+  try {
+    assertDirectories(label, parents);
+    unlinkStagedFile(allocation);
+    rmdirSync(folder);
+  } catch {
+    throw new CLIError(
+      `${failure?.message ?? publicationMessage} Cleanup pending. Inspect ${basename(folder)} beside ${display} before removing any staging files.`,
+      2,
+    );
+  }
+  if (failure) throw failure;
+}
+
+/** Use the same refusal whether the destination existed at first or appeared during the write. */
+function existingDestination(label: string): CLIError {
+  return new CLIError(
+    `${label}: output already exists; choose a fresh create-only destination.`,
+    2,
+  );
+}
+
+/**
+ * Write scrubbed text to a new file in the selected project, creating missing parent directories as needed.
+ * A close or cleanup error can occur after publication. Check the reported path before retrying.
  *
  * @param request - command label, selected project, destination and scrubbed text
- * @returns nothing; the new file holds the text and one final newline once this returns
- * @throws {CLIError} when the project or output path is invalid, the output already exists, a parent is not a real directory, a rejected allocation
- *   cannot be discarded, or the text cannot be persisted
+ * @returns nothing on success. The new file contains the supplied text followed by one newline.
+ * @throws {CLIError} for invalid or unsafe paths, an existing destination or a failed write, publication, close or cleanup
  */
 export function writeCreateOnlyFile(request: CreateOnlyRequest): void {
   const { label } = request;
@@ -353,44 +446,11 @@ export function writeCreateOnlyFile(request: CreateOnlyRequest): void {
   const directories = outputDirectories(projectRoot, output.relativeOutputPath);
   ensureDirectories(label, directories);
 
-  let descriptor: number | null = null;
-  /** Describe the open file for identity checks and cleanup. */
-  const allocation = (openDescriptor: number): Allocation => ({
-    label,
-    directories,
-    outputPath: output.outputPath,
-    descriptor: openDescriptor,
-  });
   try {
-    descriptor = openSync(output.outputPath, "wx", 0o600);
-    assertAllocation(allocation(descriptor), 0);
-    const serialized = `${request.text}\n`;
-    writeFileSync(descriptor, serialized, { encoding: "utf8" });
-    fsyncSync(descriptor);
-    assertAllocation(
-      allocation(descriptor),
-      Buffer.byteLength(serialized, "utf8"),
-    );
-    closeSync(descriptor);
-    descriptor = null;
+    if (lstatSync(output.outputPath, { throwIfNoEntry: false }))
+      throw existingDestination(label);
+    stageOutput(request, directories, output);
   } catch (error) {
-    if (descriptor !== null) {
-      try {
-        discardRejected(allocation(descriptor));
-      } catch {
-        throw new CLIError(
-          `${label}: could not discard a rejected output allocation.`,
-          2,
-        );
-      }
-    }
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      throw new CLIError(
-        `${label}: output already exists; choose a fresh create-only destination.`,
-        2,
-      );
-    }
-    if (error instanceof CLIError) throw error;
-    throw new CLIError(`${label}: could not persist scrubbed text.`, 2);
+    throw persistenceError(label, error);
   }
 }

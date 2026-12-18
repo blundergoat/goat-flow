@@ -7,9 +7,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Added
 
 - `/goat-security` can use local Semgrep evidence without an account or upload. `goat-flow security` previews a scan, runs it offline on Linux and WSL2 after you approve it, and saves reviewed results. On macOS and Windows, import a Semgrep JSON report instead. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
-- `/goat-security` can look for leaked credentials with a local Gitleaks scan of files or of the whole Git history. Files and history are approved separately, results never show the secret itself, and a saved report asks you to rotate or revoke a confirmed credential first. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
+- `/goat-security` can look for leaked credentials with a local Gitleaks scan of files or of the whole Git history. You approve file and history scans separately. Reviewers use the reported location and independent evidence without reading the flagged text. Saved reports put rotation or revocation first for confirmed credentials. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
 - When you ask for a fix after `/goat-security` verifies a finding, the agent writes a test that proves the fix: the allowed request still succeeds, and the refused request is turned away and changes nothing. [Guide](docs/skills.md#goat-security)
 - `/goat-security` can review HAR files, test traces and ZAP reports you already produced. It never crawls or attacks your application, and it keeps cookies, tokens and request bodies out of chat and reports. [Guide](docs/skills.md#goat-security)
+- `/goat-security` can review a Dependabot alert or queue, flag missing evidence and draft dismissal recommendations. You decide what to change in GitHub. [Guide](workflow/skills/playbooks/dependabot.md)
+- `/goat-security` can prepare a confidential handoff for external vulnerability reports and draft separate replies for your review without sending them. [Guide](workflow/skills/playbooks/vulnerability-report-triage.md)
 - `goat-flow security compare .` shows what your saved scanner reports say about each lead: still reported, no longer reported, possibly moved or not comparable. It compares only approved, complete scans that did the same work, and it never calls a missing lead fixed. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
 - The security testing playbook now covers optional CI scans that report leads without blocking merges and treat a failed scan as a broken check, not a clean result. goat-flow adds no CI job. [Guide](workflow/skills/playbooks/security-regression-testing.md#opt-in-ci-checks)
 - Setup now tells you that goat-flow works without Semgrep CE and Gitleaks, and points to a new Optional tools guide. The guide lists the supported versions and explains how to install, update or skip each tool, all without an account. When a scanner is missing or its version is unsupported, `goat-flow security` says what will be skipped and shows your version beside the supported range. [Guide](workflow/skills/playbooks/README.md#optional-tools)
@@ -18,6 +20,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Changed
 
+- **BREAKING: `goat-flow redact --output` now requires hard links.** This keeps unfinished files private. On filesystems without hard links, omit `--output` to read the scrubbed text on stdout. Saving with `goat-flow security report` also requires hard links.
 - Stop lets the turn finish with a warning when all binary checks finish without findings and only full-text coverage is missing. The result stays `incomplete`. Other coverage gaps still block the turn.
 - Audit and the Hooks page flag edited launcher commands and tell you to review local changes before Sync replaces them.
 - The Hooks page labels delivery checks from earlier builds. Current Windows and WSL delivery remains unverified for Claude, Codex, Antigravity and Copilot.
