@@ -180,12 +180,32 @@ export interface HookLaunchContract {
 
 /** The existing provider module owns contract/result decoding and failure presentation. */
 export interface HookProviderAdapterRuntime {
+  /**
+   * Resolve both legacy and versioned launcher registrations.
+   *
+   * @param mode - response mode from the hook registration
+   * @returns the provider, event, protocol and deadline, or null for an invalid mode
+   */
   decodeHookLaunchContract(mode: string): HookLaunchContract | null;
+  /**
+   * Require exactly one result within the launcher's byte limit.
+   *
+   * @param output - complete child stdout
+   * @returns the validated envelope or a reason the launcher cannot use it
+   */
   decodeHookResultOutput(
     output: string,
   ):
     | { state: "valid"; result: Record<string, unknown> }
     | { state: "invalid"; reason: string };
+  /**
+   * Check the envelope against the registration before translating it for the host.
+   *
+   * @param result - decoded provider-neutral envelope
+   * @param provider - registered host identifier
+   * @param event - expected hook event
+   * @returns the host response or a reason the result is invalid or unsupported
+   */
   adaptHookResultForProvider(
     result: Record<string, unknown>,
     provider: string,
@@ -193,6 +213,14 @@ export interface HookProviderAdapterRuntime {
   ):
     | { state: "adapted"; exitCode: number; stdout: string; stderr: string }
     | { state: "invalid" | "unsupported"; reason: string };
+  /**
+   * Prepare one response without writing to the launcher's streams.
+   *
+   * @param execution - captured child status, output and stream limits
+   * @param contract - registration used to verify the child's adapter identity
+   * @param stopContext - verified Stop cycle when the launcher owns recovery
+   * @returns the output to deliver or a diagnostic when delivery is unavailable
+   */
   prepareProviderHookResultDelivery(
     execution: CapturedHookProcessResult,
     contract: HookLaunchContract | null,
@@ -441,6 +469,13 @@ export async function policyChoiceBeforeNativeLaunch(
       new URL("./hook-policy-state.cjs", import.meta.url).href
     )) as {
       default: {
+        /**
+         * Read explicit hook choices before starting a policy process.
+         *
+         * @param root - selected project whose configuration controls the hook
+         * @returns saved choices by hook ID, with absent entries left at their defaults
+         * @throws {Error} when the config is invalid or cannot be read safely
+         */
         readPolicyChoices(root: string): Record<string, boolean | undefined>;
       };
     };
@@ -501,8 +536,16 @@ type NativeHookDelivery =
   | { state: "delivered"; exitCode: number; stdout: string; stderr: string }
   | { state: "unavailable"; reason: string; stdout: ""; stderr: string };
 
-/** Shared Stop validation and unavailable-result adapters loaded by the portable launcher. */
+/** The launcher must preserve the registered provider and event even when hook startup fails. */
 interface SharedHookLaunchRuntime {
+  /**
+   * Identify the Stop cycle even if the scanner cannot start.
+   *
+   * @param mode - registered response mode that determines who owns stdin
+   * @param root - project used to identify the active cycle
+   * @param input - bounded provider input, read from stdin by default
+   * @returns valid or invalid Stop context, or null for modes that leave input untouched
+   */
   readManagedStopContext(
     mode: string,
     root: string,
@@ -514,6 +557,16 @@ interface SharedHookLaunchRuntime {
     input?: NodeJS.ReadableStream,
     timeoutMs?: number,
   ): Promise<AntigravityGruffContext | null>;
+  /**
+   * Translate a launcher failure into a response the registered host can handle.
+   *
+   * @param adapter - loaded adapter, or null if startup failed before it loaded
+   * @param contract - provider and event selected by the registration
+   * @param code - stable failure identifier
+   * @param reason - explanation for the person running the hook
+   * @param options - hook identity, event context and any captured child diagnostics
+   * @returns a provider response or the reason delivery itself failed
+   */
   prepareProviderLauncherUnavailableDelivery(
     adapter: HookProviderAdapterRuntime | null,
     contract: HookLaunchContract,

@@ -301,6 +301,12 @@ async function writeGruffEnvelope(
   const runtime = (await import(
     new URL("./hook-launch-runtime.mjs", import.meta.url).href
   )) as {
+    /**
+     * Shorten oversized Gruff output while preserving the total finding count.
+     *
+     * @param result - complete scan result with its summary
+     * @returns the delivery envelope with omitted findings counted separately
+     */
     compactHookResultEnvelope(result: object): object;
   };
   await writeStdout(

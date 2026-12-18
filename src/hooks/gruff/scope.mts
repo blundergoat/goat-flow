@@ -19,6 +19,13 @@ import {
 } from "node:path";
 
 const yaml = createRequire(import.meta.url)("../vendor/js-yaml.cjs") as {
+  /**
+   * Parse the project configuration before checking its hook settings.
+   *
+   * @param text - contents of the owning project's config.yaml
+   * @returns the YAML value, whose shape the caller must validate
+   * @throws {Error} when the document is invalid YAML
+   */
   load(text: string): unknown;
 };
 const pathKeys = [

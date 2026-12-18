@@ -12,7 +12,7 @@ last_reviewed: 2026-12-18
 **Decision changed:** Treat a human-readable comment, boolean name, or compact test as unfinished until the targeted analyzer accepts the exact source shape; read the installed rule before a second rewrite.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 15 | **Latest occurrence:** 2026-11-30
+**Incident count:** 16 | **Latest occurrence:** 2026-12-18
 **Merged:** 2026-09-05 - one static-gate recurrence (2026-08-09) moved to `.goat-flow/learning-loop/lessons/verification-formatting.md`, three size-gate recurrences (2026-08-09 x2, 2026-08-28) moved to `.goat-flow/learning-loop/lessons/verification-size-gates.md`, and two ratchet recurrences (2026-08-16, 2026-08-18) moved to the hidden-complexity lesson below; this entry keeps the analyzer-vocabulary incidents.
 
 **Prevention:** For Gruff-driven comment work, read `.goat-flow/skill-docs/playbooks/code-comments.md`, patch one file or cohesive cluster, then rerun `npx gruff-ts analyse <path>`. If a clear comment stays flagged, open the installed rule in `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` before changing wording or placement again; the rules match whole-word markers and same-line forms, not meaning. Keep internal boolean state in `is...`/`has...` grammar, give each small outcome set direct assertions instead of a test-level loop, and let one concise fixture comment carry purpose and side effect together when the rule reads only the nearest source shape. If a rename replaces a comment, grep the old identifier. Evidence anchors: `src/cli/server/decoders.ts` (search: `Swallows parse errors into the shared decoder failure shape`), `src/cli/server/decoders.ts` (search: `This stays explicit because`), `src/dashboard/globals.d.ts` (search: `shouldDelaySubmit`), `.goat-flow/learning-loop/patterns/workflow.md` (search: `Gruff docs cleanup is a tight analyzer loop`).
@@ -44,6 +44,8 @@ last_reviewed: 2026-12-18
 - **Recurrence 2026-10-17 (native discovery caller):** The configured-replay test hid its assertions in a helper, triggering the no-assertions warning. Returning the forbidden-launch journal lets the test assert the observed result directly. Large generated fixtures also needed nearby purpose comments. Evidence: `test/integration/hook-native-audit-discovery.test.ts` (search: `verifyNativeCaller`, `Fixture purpose:`).
 
 - **Recurrence 2026-11-30:** Moving six cases out of an oversized test file introduced `docs.missing-file-overview` on the new suite. Replacing the Stop launcher’s error sentence with `@throws` also removed the word `filesystem` and introduced `docs.missing-side-effect-doc`. Include new files in the targeted scan and check the existing documentation markers when adding a tag. Evidence: `test/unit/check-content-quality-legacy-loop.test.ts` (search: `Test legacy execution-loop diagnostics`) and `workflow/hooks/hook-launch-runtime.mjs` (search: `Creates missing managed directories in the filesystem`).
+
+- **Recurrence 2026-12-18:** Gruff 0.7.0 read `stable` in a method comment and flagged the enclosing interface. Document its invariant too. See `src/hooks/hook-launch.mts` (search: `interface SharedHookLaunchRuntime`).
 
 ## Lesson: Gruff hook compatibility probes need real configs and wrapper PATH
 
@@ -160,7 +162,7 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 **Decision changed:** Search the learning loop for exact wording and symbol names before changing them. The audit checks those references.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 12 | **Latest occurrence:** 2026-12-18
+**Incident count:** 13 | **Latest occurrence:** 2026-12-18
 
 **Prevention:** Search by file path too. Preserve each cited phrase, including case, or update the citation with the edit.
 Put any wording Gruff requires in a second sentence. After a comment edit or a move, run Gruff and either `stats --check` or the harness audit.
@@ -222,6 +224,7 @@ which flagged a stale reference to the original wording cited in `.goat-flow/lea
   Line-based edits also displaced `killSession` and `clearIdleTimer` in `src/cli/server/terminal.ts` and two guards in
   `src/hooks/post-turn/controller.mts` (search: `isValidChildResult`) (search: `resolveScanUnit`).
   Before writing, compare both syntax trees with comments removed, allowing only intended local renames.
+- **Recurrence 2026-12-18 (test split):** All 89 cases passed after the split, but `stats --check` caught a stale citation. Keep cited tests in place or move their references too. See `test/unit/playbook-contract.test.ts` (search: `pip install --upgrade --quiet browser-use playwright`).
 
 ---
 

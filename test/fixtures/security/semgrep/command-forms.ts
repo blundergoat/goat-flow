@@ -4,7 +4,7 @@ import * as processes from "node:child_process";
 import { execFile, execSync, exec } from "node:child_process";
 const required = require("node:child_process");
 
-/** List one folder through every supported call form. Side effects: each call would start a shell if this file ever ran. */
+/** Each exec or execSync call starts a shell. The execFile control runs ls directly. */
 function list(folder: string): void {
   // expect-lead
   exec(`ls ${folder}`, () => undefined);

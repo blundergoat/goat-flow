@@ -191,6 +191,12 @@ export async function emitPostTurnHookResult(
   const runtime = (await import(
     new URL("../hook-launch-runtime.mjs", import.meta.url).href
   )) as {
+    /**
+     * Fit finding details to the launcher budget while preserving the Stop decision.
+     *
+     * @param result - safety scan outcome with coverage and findings
+     * @returns the delivery envelope with any prior omissions included in the count
+     */
     compactHookResultEnvelope(
       result: Record<string, unknown>,
     ): Record<string, unknown>;
@@ -261,6 +267,7 @@ export function printPostTurnUsage(): void {
 }
 
 const stopPayloadLimitExceeded = new Error("payload exceeds 1048576 bytes");
+const invalidStopPayload = "JSON or required Stop fields are invalid";
 
 /**
  * Collect original provider input under the Stop payload limit.
@@ -334,7 +341,10 @@ export async function readStopContext(
     if (payload === "") return true;
     context.stopPayloadPresent = true;
     const parsedPayload: unknown = JSON.parse(payload);
-    if (!isStopPayload(parsedPayload)) throw new Error("invalid Stop fields");
+    if (!isStopPayload(parsedPayload)) {
+      context.stopPayloadError = invalidStopPayload;
+      return false;
+    }
     context.sessionFingerprint = createHash("sha256")
       .update(parsedPayload.session_id)
       .digest("hex");
@@ -343,8 +353,8 @@ export async function readStopContext(
   } catch (error) {
     context.stopPayloadError =
       error === stopPayloadLimitExceeded
-        ? "payload exceeds 1048576 bytes"
-        : "JSON or required Stop fields are invalid";
+        ? stopPayloadLimitExceeded.message
+        : invalidStopPayload;
     return false;
   }
 }

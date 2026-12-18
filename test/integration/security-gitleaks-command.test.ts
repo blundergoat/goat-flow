@@ -299,13 +299,13 @@ describe("Gitleaks run", { skip: sandboxSkip }, () => {
         runArguments(target, "files", previewDigest),
         binDirectory,
       );
-      assert.equal(run.status, 0, run.stderr + run.stdout);
+      assert.equal(run.status, 0, `${name} scan: ${run.stderr}${run.stdout}`);
       const saved = security(
         ["report", target, "--input", "-", "--output", join(folder, name)],
         "",
         run.stdout,
       );
-      assert.equal(saved.status, 0, saved.stderr);
+      assert.equal(saved.status, 0, `${name} report: ${saved.stderr}`);
       writeFileSync(
         join(target, "app", "config.ts"),
         "export const token = process.env.TOKEN;\n",

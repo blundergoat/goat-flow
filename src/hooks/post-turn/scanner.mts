@@ -95,26 +95,8 @@ const ENV_ASSIGNMENT_FILE =
 type FileClass =
   "scannable" | "oversized" | "binary" | "unavailable" | "symlink";
 
-/** Work and finding counters for one repository scan, including the evidence needed to report incomplete coverage. */
-interface ScanState {
-  context: PostTurnContext;
-  maxFileBytes: number;
-  maxFindings: number;
-  maxSeconds: number;
-  findings: number;
-  reported: Set<string>;
-  conflictPath: string;
-  conflictState: number;
-  isBailed: boolean;
-  pendingFiles: number;
-  incompleteKind: string;
-  incompleteReason: string;
-  binaryPaths: Set<string>;
-  coverageGaps: Map<string, { path: string; message: string; detail: string }>;
-  diffFilesDone: number;
-  fileClasses: Map<string, FileClass>;
-  fileSizes: Map<string, number>;
-}
+/** Counters and coverage evidence shared by every pass over one repository. */
+type ScanState = ReturnType<typeof createScanState>;
 
 /**
  * Read the user's scan limits as nonnegative decimal integers.
@@ -710,7 +692,7 @@ function admitWholeFile(state: ScanState, path: string, scope: string) {
  * @param context - request state that receives coverage, findings and recovery outcomes
  * @returns independent inventory, deduplication and budget state for the repository
  */
-function createScanState(context: PostTurnContext): ScanState {
+function createScanState(context: PostTurnContext) {
   const environment = context.environment;
   return {
     context,
@@ -733,18 +715,21 @@ function createScanState(context: PostTurnContext): ScanState {
       60,
     ),
     findings: 0,
-    reported: new Set(),
+    reported: new Set<string>(),
     conflictPath: "",
     conflictState: 0,
     isBailed: false,
     pendingFiles: 0,
     incompleteKind: "",
     incompleteReason: "",
-    binaryPaths: new Set(),
-    coverageGaps: new Map(),
+    binaryPaths: new Set<string>(),
+    coverageGaps: new Map<
+      string,
+      { path: string; message: string; detail: string }
+    >(),
     diffFilesDone: 0,
-    fileClasses: new Map(),
-    fileSizes: new Map(),
+    fileClasses: new Map<string, FileClass>(),
+    fileSizes: new Map<string, number>(),
   };
 }
 

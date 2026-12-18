@@ -182,6 +182,7 @@ export function printPostTurnUsage() {
     process.stderr.write("Usage: post-turn-safety.mjs [--self-test]\n");
 }
 const stopPayloadLimitExceeded = new Error("payload exceeds 1048576 bytes");
+const invalidStopPayload = "JSON or required Stop fields are invalid";
 /**
  * Collect original provider input under the Stop payload limit.
  *
@@ -239,8 +240,10 @@ export async function readStopContext(context, input = process.stdin) {
             return true;
         context.stopPayloadPresent = true;
         const parsedPayload = JSON.parse(payload);
-        if (!isStopPayload(parsedPayload))
-            throw new Error("invalid Stop fields");
+        if (!isStopPayload(parsedPayload)) {
+            context.stopPayloadError = invalidStopPayload;
+            return false;
+        }
         context.sessionFingerprint = createHash("sha256")
             .update(parsedPayload.session_id)
             .digest("hex");
@@ -250,8 +253,8 @@ export async function readStopContext(context, input = process.stdin) {
     catch (error) {
         context.stopPayloadError =
             error === stopPayloadLimitExceeded
-                ? "payload exceeds 1048576 bytes"
-                : "JSON or required Stop fields are invalid";
+                ? stopPayloadLimitExceeded.message
+                : invalidStopPayload;
         return false;
     }
 }
