@@ -2,7 +2,7 @@
  * Turn a reviewed scan result into one Markdown report under `.goat-flow/logs/security/`.
  *
  * The report quotes and escapes free text so project paths and review notes stay inside their Markdown fields.
- * Leads stay apart from findings. Only a reviewer who supplies every S-NN field can record a finding.
+ * A verified finding needs every S-NN field, CONFIRMED confidence and OBSERVED evidence.
  */
 import { relative, resolve, sep } from "node:path";
 
@@ -70,12 +70,9 @@ const FINDING_FIELDS: ReviewFields = [
   ["entryToSink", "Entry to sink", null],
   ["trustBoundary", "Trust boundary", null],
   ["preconditions", "Preconditions", null],
-  ["confidence", "Confidence", ["CONFIRMED", "PROBABLE"]],
-  [
-    "evidenceStatus",
-    "Evidence status",
-    ["OBSERVED", "INFERRED", "UNVERIFIED", "HUMAN-PENDING"],
-  ],
+  // Both the writer and the comparison reader must keep uncertain leads out of Verified findings.
+  ["confidence", "Confidence", ["CONFIRMED"]],
+  ["evidenceStatus", "Evidence status", ["OBSERVED"]],
   [
     "exploitStatus",
     "Exploit status",
@@ -220,35 +217,29 @@ function countField(
 /**
  * Render the evidence supporting a finding or a refutation.
  *
- * @throws {Error} when a field is missing or a confirmed finding has no observed evidence
+ * @throws {Error} when a review field is missing or invalid, including uncertain evidence for a verified finding
  */
 function reviewLines(
   status: "verified" | "refuted",
   review: Record<string, unknown> | null,
 ): string[] {
-  const lines = REVIEW_FIELDS[status].map(
+  return REVIEW_FIELDS[status].map(
     ([name, label, allowed]) =>
       `- ${label}: ${inertCode(requiredField(review, name, allowed))}`,
   );
-  // A reviewer who marks a finding confirmed must have observed its evidence directly.
-  if (
-    status === "verified" &&
-    review?.confidence === "CONFIRMED" &&
-    review.evidenceStatus !== "OBSERVED"
-  ) {
-    throw new Error("A CONFIRMED finding requires OBSERVED evidence.");
-  }
-  return lines;
 }
 
 /**
- * Read the commit on this lead. An imported history report can also contain leads with no commit, which return undefined.
+ * An executed history scan must identify the commit for every lead.
+ * File scans and imported reports can include leads without a commit, in which case this returns undefined.
  *
- * @throws {Error} when the commit is present but is not a 40- or 64-character id
+ * @throws {Error} when a required commit is missing or a supplied ID is not 40 or 64 lowercase hexadecimal characters
  */
-function leadCommit(lead: Record<string, unknown> | null): string | undefined {
-  // Without a commit, a lead can still be tracked by scanner, rule and path.
-  if (lead?.commit === undefined) return undefined;
+function leadCommit(
+  lead: Record<string, unknown> | null,
+  required: boolean,
+): string | undefined {
+  if (!required && lead?.commit === undefined) return undefined;
   const commit = requiredField(lead, "commit");
   // A branch name or abbreviated commit would leave reviewers unsure which revision to inspect.
   if (!COMMIT.test(commit))
@@ -261,7 +252,11 @@ function leadCommit(lead: Record<string, unknown> | null): string | undefined {
  *
  * @throws {Error} when a field is missing or malformed, or the id does not match
  */
-function leadIdentity(lead: Record<string, unknown> | null, scanner: string) {
+function leadIdentity(
+  lead: Record<string, unknown> | null,
+  scanner: string,
+  requireCommit: boolean,
+) {
   const rule = requiredField(lead, "rule");
   const path = requiredField(lead, "path");
   // A clipped path could attach a review to the wrong file. Refuse it instead of shortening it.
@@ -273,7 +268,7 @@ function leadIdentity(lead: Record<string, unknown> | null, scanner: string) {
       "Redaction would change a lead's rule or path. The report could not preserve its identity.",
     );
   const id = requiredField(lead, "id");
-  const commit = leadCommit(lead);
+  const commit = leadCommit(lead, requireCommit);
   // Changing a path during review could attach the decision to a different match.
   if (id !== leadFingerprint(scanner, rule, path, commit))
     throw new Error("A lead's id does not match its rule, path and commit.");
@@ -286,10 +281,14 @@ function leadIdentity(lead: Record<string, unknown> | null, scanner: string) {
  *
  * @throws {Error} when the identity, status or required review fields are invalid
  */
-function reviewLead(candidate: unknown, scanner: string): ReviewedLead {
+function reviewLead(
+  candidate: unknown,
+  scanner: string,
+  requireCommit: boolean,
+): ReviewedLead {
   // Treat a missing lead record as missing required fields so the review cannot silently lose a match.
   const lead = asRecord(candidate) ?? {};
-  const { rule, path, id, commit } = leadIdentity(lead, scanner);
+  const { rule, path, id, commit } = leadIdentity(lead, scanner, requireCommit);
   const status = requiredField(lead, "status", [
     "verified",
     "refuted",
@@ -344,21 +343,47 @@ function leadSection(
 }
 
 /**
+ * Separate scanner details from the scope, time and approval of a local run.
+ * An import can name the scanner and version. Only an executed history scan requires a commit on every lead.
+ */
+function reportSource(document: Record<string, unknown>) {
+  const run = asRecord(document.run);
+  const scanner = requiredField(run, "scanner", SCANNERS);
+  const origin = requiredField(document, "origin", ["executed", "imported"]);
+  const mode = requiredField(run, "mode", MODES);
+  // Reviewed JSON can be edited. An import never establishes a local execution or approval.
+  const execution = origin === "executed" ? run : null;
+  const provenance = execution
+    ? requiredField(execution, "provenance", [
+        "AUTHORIZED-PREVIEW",
+        "UNVERIFIED",
+      ])
+    : "UNVERIFIED";
+  return {
+    scanner,
+    run,
+    origin,
+    mode,
+    execution,
+    provenance,
+    requireCommit: origin === "executed" && mode === "history",
+  };
+}
+
+/**
  * Record the scope, approval and coverage that a later comparison uses to decide whether a missing lead means anything.
  *
  * @throws {Error} when a required scan field or a scope path cannot be represented in a saved report
  */
 function summaryLines(
   document: Record<string, unknown>,
-  scanner: string,
+  source: ReturnType<typeof reportSource>,
 ): string[] {
-  const run = asRecord(document.run);
+  const { scanner, run, origin, mode, execution, provenance } = source;
   const coverage = asRecord(document.coverage);
   const state = requiredField(document, "state", REPORT_STATES);
-  const origin = requiredField(document, "origin", ["executed", "imported"]);
-  const mode = requiredField(run, "mode", MODES);
   // Without a list of paths, a files report can show only an unknown scope.
-  const scope = Array.isArray(run?.scope) ? run.scope : [];
+  const scope = Array.isArray(execution?.scope) ? execution.scope : [];
   // A blank or oversized path would leave a later comparison without a reliable file selection.
   if (
     mode === "files" &&
@@ -384,19 +409,19 @@ function summaryLines(
   }
   return [
     `- Report format: \`${REPORT_FORMAT}\``,
-    `- Scanned at: ${scanTimeField(run)}`,
+    `- Scanned at: ${scanTimeField(execution)}`,
     `- Evidence: \`${origin}\``,
-    `- Provenance: \`${requiredField(run, "provenance", ["AUTHORIZED-PREVIEW", "UNVERIFIED"])}\``,
+    `- Provenance: \`${provenance}\``,
     `- State: \`${state}\``,
     `- Conclusion: ${state === "complete" ? "evidence only" : "`coverage-degraded`"}`,
     `- Scanner: ${scanner}, version ${optionalField(run, "version")}`,
     `- Mode: \`${mode}\``,
     `- Scope: ${scopeText}`,
-    `- Revision: ${optionalField(run, "revision")}`,
-    `- Source digest: ${optionalField(run, "snapshotDigest")}`,
-    `- Rules digest: ${optionalField(run, "rulesDigest")}`,
-    `- Limits digest: ${optionalField(run, "limitsDigest")}`,
-    `- Approved preview: ${optionalField(run, "previewDigest")}`,
+    `- Revision: ${optionalField(execution, "revision")}`,
+    `- Source digest: ${optionalField(execution, "snapshotDigest")}`,
+    `- Rules digest: ${optionalField(execution, "rulesDigest")}`,
+    `- Limits digest: ${optionalField(execution, "limitsDigest")}`,
+    `- Approved preview: ${optionalField(execution, "previewDigest")}`,
     `- Files selected: ${countField(coverage, "selectedFiles")}`,
     `- Files scanned: ${countField(coverage, "scannedFiles")}`,
     `- Files not scanned: ${countField(coverage, "unscannedFiles")}`,
@@ -442,8 +467,11 @@ export function renderSecurityReport(candidate: unknown): string {
     throw new Error(
       `The report input lists ${leads.length} leads, which does not match its leadCount. Keep every lead, and mark one that does not apply as refuted with its reason.`,
     );
-  const scanner = requiredField(asRecord(document.run), "scanner", SCANNERS);
-  const reviewed = leads.map((lead) => reviewLead(lead, scanner));
+  const source = reportSource(document);
+  const { scanner, requireCommit } = source;
+  const reviewed = leads.map((lead) =>
+    reviewLead(lead, scanner, requireCommit),
+  );
   // Only numbered findings can collide. Unresolved and refuted leads have no S-NN ID.
   const findingIds = reviewed.flatMap((lead) => lead.findingId ?? []);
   // Two findings sharing an ID would make a later reference to that decision ambiguous.
@@ -458,7 +486,7 @@ export function renderSecurityReport(candidate: unknown): string {
     "A scanner lead is not a finding until a reviewer confirms it in code. This report does not clear the code.",
     "Text marked (escaped) uses JSON string escapes for characters that could change how this page displays.",
     "",
-    ...summaryLines(document, scanner),
+    ...summaryLines(document, source),
     ...remediationLines(scanner),
     // When there are no leads, tell readers whether the scan finished before they interpret the empty result.
     ...(reviewed.length === 0

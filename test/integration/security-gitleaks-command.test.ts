@@ -319,11 +319,25 @@ describe("Gitleaks run", { skip: sandboxSkip }, () => {
     assert.doesNotMatch(compared.stdout, /CANARY/u);
   });
 
-  it("returns a history lead tied to its commit", () => {
+  // Fixture purpose: replacing HEAD with its parent makes Git count one commit unless the sandbox ignores replacement refs.
+  // Side effects: writes a packed replacement ref in the disposable repository and runs the scanner inside the sandbox.
+  it("returns a history lead tied to its original commit despite Git replacements", () => {
     const target = disposable(makeSecretTarget());
     const added = commitHistoryProbe(target);
+    const head = readFileSync(
+      join(target, ".git", "refs", "heads", "main"),
+      "utf8",
+    ).trim();
+    writeFileSync(
+      join(target, ".git", "packed-refs"),
+      `${added} refs/replace/${head}\n`,
+    );
+    const report = JSON.stringify([
+      gitleaksFinding("settings.env", { Commit: added }),
+    ]);
     const tool = installFakeGitleaks(disposable(makePrivateFolder("tool")), {
-      response: [gitleaksFinding("settings.env", { Commit: added })],
+      // Return the canned lead only after Git sees both commits inside the sandbox.
+      script: `test "$(git -C /scan/src rev-list --count HEAD)" = 2 || exit 1\necho '${report}'\nexit 3`,
     });
     const { previewDigest } = previewFor(target, tool.binDirectory, "history");
     const result = security(

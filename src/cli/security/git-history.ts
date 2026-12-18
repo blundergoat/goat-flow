@@ -118,9 +118,11 @@ function gitFolder(targetRoot: string): string {
 /**
  * Refuse repositories whose objects, settings or format a plain copy cannot reproduce.
  *
- * @throws {Error} when the repository borrows objects, is a linked worktree or uses format extensions
+ * @throws {Error} for a missing, linked or shared object store, a linked worktree, or unreadable or unsupported Git settings
  */
 function assertPlainRepository(targetRoot: string, git: string): void {
+  if (!lstatSync(join(git, "objects")).isDirectory())
+    throw new Error("The Git object store must be a directory without links.");
   if (BORROWED_OBJECTS.some((path) => exists(join(git, path))))
     throw new Error(
       "The repository keeps objects in another repository, which a history scan cannot bind.",
@@ -210,6 +212,34 @@ function readListFile(
 }
 
 /**
+ * Look up the branch named by HEAD when it has no loose ref.
+ * A file preview needs only this branch. History selection validates every ref it copies.
+ *
+ * @param targetRoot - real path of the selected project
+ * @param branch - full branch ref from HEAD
+ * @returns the commit ID or `unresolved` if the list or branch is absent
+ * @throws {Error} if the project lacks its own .git directory or the packed list is oversized or unreadable
+ */
+export function packedBranchRevision(
+  targetRoot: string,
+  branch: string,
+): string {
+  if (!exists(join(gitFolder(targetRoot), "packed-refs"))) return "unresolved";
+  const packed = readProjectTextFile(
+    targetRoot,
+    ".git/packed-refs",
+    REF_LIST_BYTES,
+  );
+  const suffix = ` ${branch}`;
+  for (const line of packed.split("\n")) {
+    if (!line.endsWith(suffix)) continue;
+    const id = line.slice(0, -suffix.length);
+    return OBJECT_ID.test(id) ? id : "unresolved";
+  }
+  return "unresolved";
+}
+
+/**
  * Read HEAD, refs, packed refs and any shallow boundary: the files that decide which commits a scan reaches.
  *
  * @throws {Error} when any of them is missing, a link or holds something Git would not write
@@ -270,7 +300,8 @@ function selectObject(progress: ObjectProgress, path: string): void {
 }
 
 /**
- * Read loose objects and pack files; caches, graphs and temporary files are left out because Git can read the history without them.
+ * Git can read history without caches, graphs and temporary files, so copy only loose objects and pack files.
+ * Skipping a link in place of an expected object could leave the scanner with incomplete history.
  * Invariant: the list is sorted by path, so equal objects always give the same digest.
  *
  * @throws {Error} when an object file cannot be read safely or a limit is exceeded
@@ -280,16 +311,17 @@ function readObjects(targetRoot: string, git: string): ObjectProgress {
   const objects = join(git, "objects");
   for (const folder of readdirSync(objects, { withFileTypes: true })) {
     const isPackFolder = folder.name === "pack";
-    if (
-      !folder.isDirectory() ||
-      (!isPackFolder && !LOOSE_FOLDER.test(folder.name))
-    )
-      continue;
+    if (!isPackFolder && !LOOSE_FOLDER.test(folder.name)) continue;
+    if (!folder.isDirectory())
+      throw new Error("Git object folders must be directories without links.");
     const accept = isPackFolder ? PACK_FILE : LOOSE_FILE;
     const path = join(objects, folder.name);
-    for (const entry of readdirSync(path, { withFileTypes: true }))
-      if (entry.isFile() && accept.test(entry.name))
-        selectObject(progress, join(path, entry.name));
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      if (!accept.test(entry.name)) continue;
+      if (!entry.isFile())
+        throw new Error("Git objects must be regular files without links.");
+      selectObject(progress, join(path, entry.name));
+    }
   }
   progress.objects.sort((left, right) => (left.path < right.path ? -1 : 1));
   return progress;

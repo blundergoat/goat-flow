@@ -21,8 +21,13 @@ import {
   SCAN_SCHEMA,
   type ScannerLead,
 } from "../../src/cli/security/contract.js";
+import { importGitleaksReport } from "../../src/cli/security/evidence-import.js";
 import { compareSavedReports } from "../../src/cli/security/report-comparison.js";
-import { renderSecurityReport } from "../../src/cli/security/security-report.js";
+import {
+  HISTORY_SCOPE,
+  renderSecurityReport,
+} from "../../src/cli/security/security-report.js";
+import { gitleaksFinding } from "../helpers/security-fake-gitleaks.js";
 import { makePrivateFolder } from "../helpers/security-fake-scanner.js";
 
 const RULE = "goat-flow.command-injection.typescript";
@@ -280,19 +285,49 @@ describe("saved report comparison", () => {
     assert.equal(leadAt(project, "src/run.ts").presence, "reported");
   });
 
+  it("never presents an import as an approved local scan", () => {
+    const report = renderSecurityReport(scan(FIRST, { origin: "imported" }));
+    assert.match(report, /- Provenance: `UNVERIFIED`/u);
+    for (const field of [
+      "Scanned at",
+      "Scope",
+      "Revision",
+      "Source digest",
+      "Rules digest",
+      "Limits digest",
+      "Approved preview",
+    ])
+      assert.ok(report.includes(`- ${field}: not known\n`), field);
+  });
+
   it("shows why an import or an empty scan cannot show that a lead is gone", () => {
     const project = projectWith({
-      // Reviewed JSON can be edited, so an import stays undated even when it claims a time and an approval.
-      "import.md": scan(FIRST, { origin: "imported" }),
+      "import.md": scan(FIRST),
       "empty.md": scan(SECOND, {
         coverage: { selectedFiles: 0, scannedFiles: 0 },
       }),
     });
-    const [empty, claimed] = compareSavedReports(project).reports;
+    // Change the origin after saving so the reader sees valid local run details on an import.
+    const file = logPath(project, "import.md");
+    const edited = readFileSync(file, "utf8").replace(
+      "Evidence: `executed`",
+      "Evidence: `imported`",
+    );
+    writeFileSync(file, edited);
+    const [empty, importedReport] = compareSavedReports(project).reports;
     // Both reports must explain why they provide no usable comparison, even when no leads were listed.
     assert.match(empty?.limitation ?? "", /no files/u);
-    assert.match(claimed?.limitation ?? "", /import/u);
-    assert.equal(claimed?.scannedAt, null);
+    assert.match(importedReport?.limitation ?? "", /import/u);
+    assert.equal(importedReport?.scannedAt, null);
+    assert.deepEqual(importedReport?.scope, []);
+    assert.equal(importedReport?.revision, null);
+
+    // An unknown scan time is allowed, but an impossible date still invalidates the report.
+    writeFileSync(file, edited.replace(FIRST, "2026-12-32T09:00:00.000Z"));
+    assert.match(
+      compareSavedReports(project).skipped[0]?.reason ?? "",
+      /scan time/u,
+    );
   });
 
   it("keeps a lead open when an undated import also lists it", () => {
@@ -449,6 +484,75 @@ describe("saved report comparison", () => {
 });
 
 describe("saved report loading", () => {
+  it("refuses uncertain evidence in the verified section on save and comparison", () => {
+    /** Return a single-lead scan. Invariant: only the reviewer's finding varies between cases. */
+    const scanMarkedVerified = (finding: typeof FINDING) =>
+      scan(FIRST, {
+        leads: [lead("src/run.ts", { status: "verified", finding })],
+      });
+    for (const change of [
+      { confidence: "PROBABLE" },
+      { evidenceStatus: "UNVERIFIED" },
+    ]) {
+      assert.throws(() =>
+        renderSecurityReport(scanMarkedVerified({ ...FINDING, ...change })),
+      );
+    }
+    const project = projectWith({ "review.md": scanMarkedVerified(FINDING) });
+    const file = logPath(project, "review.md");
+    const original = readFileSync(file, "utf8");
+    // Edit the saved Markdown directly so the writer cannot reject the evidence before the reader sees it.
+    for (const [from, to, reason] of [
+      ["CONFIRMED", "PROBABLE", /Confidence.*CONFIRMED.*unresolved/u],
+      ["OBSERVED", "UNVERIFIED", /Evidence status.*OBSERVED.*unresolved/u],
+    ] as const) {
+      writeFileSync(file, original.replace(from, to));
+      const { skipped } = compareSavedReports(project);
+      assert.equal(skipped.length, 1);
+      assert.match(skipped[0]?.reason ?? "", reason);
+    }
+  });
+
+  it("requires a commit for executed history leads while keeping mixed imports readable", () => {
+    const path = "settings.env";
+    const commit = "d".repeat(40);
+    const mixed = importGitleaksReport(
+      Buffer.from(
+        JSON.stringify([
+          gitleaksFinding(path),
+          gitleaksFinding(path, { Commit: commit }),
+        ]),
+      ),
+    );
+    assert.throws(
+      () => renderSecurityReport({ ...mixed, origin: "executed" }),
+      /commit/u,
+    );
+    const project = projectWith({
+      "import.md": mixed,
+      "edited.md": mixed,
+    });
+    const file = logPath(project, "edited.md");
+    // Give the executed report a valid history scope so only the missing commit disqualifies it.
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8")
+        .replace("Evidence: `imported`", "Evidence: `executed`")
+        .replace("Scope: not known", `Scope: ${HISTORY_SCOPE}`),
+    );
+    const compared = compareSavedReports(project);
+    assert.deepEqual(
+      compared.reports.map((report) => report.file),
+      ["import.md"],
+    );
+    assert.equal(compared.reports[0]?.mode, "history");
+    assert.deepEqual(
+      compared.leads.map((entry) => entry.commit),
+      [undefined, commit],
+    );
+    assert.match(compared.skipped[0]?.reason ?? "", /commit/u);
+  });
+
   it("returns an empty comparison when no report exists", () => {
     const project = makePrivateFolder("history-empty");
     folders.push(project);

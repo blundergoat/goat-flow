@@ -267,8 +267,11 @@ function checkReviewFields(
     // An empty reason cannot support a reviewer's decision to refute a lead.
     if (!original.trim())
       throw new ReportFormatError("A required review field is empty.");
-    // Free text can explain a decision, but fields such as confidence must use one of the recognized labels.
-    if (allowed) choice(original, allowed);
+    // Explain how to correct the review without quoting the edited report.
+    if (allowed && !allowed.includes(original))
+      throw new ReportFormatError(
+        `A verified finding requires ${label} to be ${allowed.join(" or ")}. Leave uncertain leads unresolved.`,
+      );
   }
 }
 
@@ -360,22 +363,34 @@ function readScope(
 }
 
 /**
- * Validate the saved timestamp even for imports. Return null for imports and unknown times so comparison cannot infer the order of those scans.
+ * Validate the saved timestamp even for imports. An explicitly unknown time returns null.
  *
  * @throws {ReportFormatError} when the time is not one goat-flow writes
  */
-function readScanTime(
-  values: Map<string, string>,
-  origin: SavedReport["origin"],
-): string | null {
+function readScanTime(values: Map<string, string>): string | null {
   const time = optionalValue(values, "Scanned at", SCAN_TIME);
   // Reject an edited or impossible date before it can change the order of saved scans.
   if (time !== null && !isScanTime(time))
     throw new ReportFormatError(
       "The report has a scan time in another format.",
     );
-  // An import time cannot establish when the original scan ran.
-  return origin === "imported" ? null : time;
+  return time;
+}
+
+/**
+ * Read the scanner and version from the same summary line. Imports can omit the version, which comparison records as null.
+ * Reject a malformed scanner name so an edited report cannot default to the wrong tool.
+ */
+function readScanner(values: Map<string, string>) {
+  const line = /^(semgrep|gitleaks), version (.+)$/u.exec(
+    fieldValue(values, "Scanner"),
+  );
+  const scanner = choice(line?.[1] ?? "", ["semgrep", "gitleaks"]);
+  const version = line?.[2] ?? NOT_KNOWN;
+  return {
+    scanner,
+    version: version === NOT_KNOWN ? null : patternValue(version, VERSION),
+  };
 }
 
 /**
@@ -397,12 +412,7 @@ function readReport(file: string, text: string): SavedReport {
   // A different report version may give the same labels a different meaning.
   if (values.get("Report format") !== `\`${REPORT_FORMAT}\``)
     throw new ReportFormatError("The report uses another format version.");
-  const scannerLine = /^(semgrep|gitleaks), version (.+)$/u.exec(
-    fieldValue(values, "Scanner"),
-  );
-  // A broken scanner line cannot default to either tool without risking a comparison between unrelated scans.
-  const scanner = choice(scannerLine?.[1] ?? "", ["semgrep", "gitleaks"]);
-  const version = scannerLine?.[2] ?? NOT_KNOWN;
+  const { scanner, version } = readScanner(values);
   /** Read one field that is always a code span and allows only the listed values. */
   const named = <Value extends string>(
     label: string,
@@ -416,17 +426,25 @@ function readReport(file: string, text: string): SavedReport {
     );
   const origin = named("Evidence", ["executed", "imported"]);
   const mode = named("Mode", ["files", "history"]);
-  return {
+  // A history import can mix file and commit matches. An executed history scan always identifies the commit.
+  if (
+    origin === "executed" &&
+    mode === "history" &&
+    leads.some((lead) => lead.commit === undefined)
+  )
+    throw new ReportFormatError(
+      "Each lead from an executed history scan needs a commit.",
+    );
+  const report: SavedReport = {
     file,
     origin,
     provenance: named("Provenance", ["AUTHORIZED-PREVIEW", "UNVERIFIED"]),
     state: named("State", REPORT_STATES),
     scanner,
-    // Imported evidence can omit the version, so preserve that gap when displaying the scan.
-    version: version === NOT_KNOWN ? null : patternValue(version, VERSION),
+    version,
     mode,
     scope: readScope(fieldValue(values, "Scope"), mode, origin),
-    scannedAt: readScanTime(values, origin),
+    scannedAt: readScanTime(values),
     revision: optionalValue(values, "Revision", REVISION),
     previewDigest: optionalValue(values, "Approved preview", DIGEST),
     snapshotDigest: optionalValue(values, "Source digest", DIGEST),
@@ -439,6 +457,18 @@ function readReport(file: string, text: string): SavedReport {
     // Check the entire report across review sections, even if a reviewer removed the shared-identity label.
     leads: markRepeats(leads),
   };
+  // Validate every field first. Even well-formed edits cannot establish a local run for an import.
+  if (origin === "imported") {
+    report.provenance = "UNVERIFIED";
+    report.scope = [];
+    report.scannedAt = null;
+    report.revision = null;
+    report.previewDigest = null;
+    report.snapshotDigest = null;
+    report.rulesDigest = null;
+    report.limitsDigest = null;
+  }
+  return report;
 }
 
 /**

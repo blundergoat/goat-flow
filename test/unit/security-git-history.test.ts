@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import {
   HISTORY_LIMITS,
   selectHistory,
 } from "../../src/cli/security/git-history.js";
+import { readRevision } from "../../src/cli/security/scan-preview.js";
 import { commitHistoryProbe } from "../helpers/security-fake-gitleaks.js";
 import { makePrivateFolder } from "../helpers/security-fake-scanner.js";
 
@@ -66,6 +68,48 @@ function commitsIn(repository: string): string[] {
 }
 
 describe("history selection", () => {
+  it("resolves only the current packed branch and prefers a loose ref", () => {
+    const { root, added } = makeRepository();
+    const head = join(root, ".git", "HEAD");
+    const mainRevision = readRevision(root);
+    // The loose main ref supersedes its packed entry. Listing topic-old first exposes a lookup that matches only the branch prefix.
+    const packed = join(root, ".git", "packed-refs");
+    const branches = `${added} refs/heads/main\n${mainRevision} refs/heads/topic-old\n${added} refs/heads/topic\n`;
+    writeFileSync(packed, branches);
+    assert.equal(readRevision(root), mainRevision);
+    writeFileSync(head, "ref: refs/heads/topic\n");
+    assert.equal(readRevision(root), added);
+    // File previews need only the current branch. History selection has to copy every ref.
+    writeFileSync(packed, `${branches}${added} refs/tags/@scope/package@1\n`);
+    assert.equal(readRevision(root), added);
+    assert.throws(() => selectHistory(root), /Unsupported packed ref name/u);
+    writeFileSync(packed, `${added} refs/heads/topic extra\n`);
+    assert.equal(readRevision(root), "unresolved");
+    writeFileSync(packed, branches);
+    // A broken loose ref must still prevent the preview from showing a stale packed commit.
+    writeFileSync(join(root, ".git", "refs", "heads", "topic"), "broken\n");
+    assert.equal(readRevision(root), "unresolved");
+  });
+
+  it(
+    "refuses linked object stores, pack folders and object files",
+    { skip: process.platform === "win32" },
+    () => {
+      for (const name of [
+        "objects",
+        "objects/pack",
+        `objects/pack/pack-${"a".repeat(40)}.pack`,
+      ]) {
+        const { root } = makeRepository();
+        const path = join(root, ".git", name);
+        // Replace only storage in the disposable repository, leaving its refs intact.
+        rmSync(path, { force: true, recursive: true });
+        symlinkSync(disposable(makePrivateFolder("shared-objects")), path);
+        assert.throws(() => selectHistory(root), /object.*link|link.*object/iu);
+      }
+    },
+  );
+
   it("counts unique loose and packed refs against one limit", () => {
     const { root, added } = makeRepository();
     const packed = join(root, ".git", "packed-refs");

@@ -47,6 +47,8 @@ UNSAFE_TEST_PATHS=(
     'test/integration/hook-interface-outcomes.test.ts'
     # Packs an npm tarball from the project root, so it would ship instrumented source.
     'test/integration/packaged-hook-install.test.ts'
+    # Packs and launches dist/cli/cli.js, which the sandbox omits.
+    'test/integration/security-packaged-consumer.test.ts'
     # Asserts process-wide constraint isolation that concurrent mutant runners break.
     'test/integration/quality-constraint-isolation.test.ts'
 )

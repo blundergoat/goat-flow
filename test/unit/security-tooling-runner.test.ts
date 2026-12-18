@@ -24,6 +24,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   acquireScanLock,
   openScanWorkspace,
+  requireExecutableFile,
   sandboxCommand,
 } from "../../src/cli/security/containment.js";
 import { SCAN_LIMITS } from "../../src/cli/security/contract.js";
@@ -527,6 +528,22 @@ describe("scan workspace and lock", { skip: linuxSkip }, () => {
   });
 });
 
+it(
+  "requires an executable regular file at the exact preview and copy path",
+  { skip: linuxSkip },
+  () => {
+    const root = disposable(makePrivateFolder("program"));
+    const file = join(root, "git");
+    const link = join(root, "alias");
+    writeFileSync(file, "", { mode: 0o600 });
+    assert.throws(() => requireExecutableFile(file));
+    chmodSync(file, 0o700);
+    requireExecutableFile(file);
+    symlinkSync(file, link);
+    assert.throws(() => requireExecutableFile(link));
+  },
+);
+
 describe("sealed execution", { skip: sandboxSkip }, () => {
   it("hides the host environment, home, sockets and network from the scanner", async () => {
     // The scanner may see only the variables the sandbox sets, plus the few that its shell adds for itself.
@@ -602,6 +619,15 @@ describe("sealed execution", { skip: sandboxSkip }, () => {
   it("caps scratch space inside the sandbox", async () => {
     const outcome = await runSandboxed(
       "head -c 2097152 /dev/zero > /tmp/fill 2>/dev/null && exit 48; printf capped",
+      { scratchBytes: 1024 * 1024 },
+    );
+    assert.equal(outcome.stdout.toString("utf8"), "capped");
+  });
+
+  it("charges temporary files and the private home against one allowance", async () => {
+    // Each write fits the 1 MiB limit alone. After TMPDIR uses 768 KiB, HOME has too little space for another 512 KiB.
+    const outcome = await runSandboxed(
+      'head -c 786432 /dev/zero > "$TMPDIR/fill" || exit 1; test -w "$HOME" || exit 2; head -c 524288 /dev/zero > "$HOME/fill" 2>/dev/null && exit 3; printf capped',
       { scratchBytes: 1024 * 1024 },
     );
     assert.equal(outcome.stdout.toString("utf8"), "capped");

@@ -21,6 +21,7 @@ import {
   type ScannerName,
   type ScanState,
 } from "./contract.js";
+import { packedBranchRevision } from "./git-history.js";
 import { selectScanFiles, type ScanSelection } from "./scan-snapshot.js";
 import {
   loadTrustedRules,
@@ -142,7 +143,7 @@ export interface PreviewResult<Plan> {
 
 /**
  * Read the checked-out commit from Git's own files, because starting Git could run a program named in the project's configuration.
- * Error behavior: returns `unresolved` for a linked worktree, a packed branch or anything else it cannot read directly.
+ * Error behavior: returns `unresolved` for a linked worktree or anything else it cannot read safely.
  *
  * @param targetRoot - real path of the selected project
  * @returns 40- or 64-character commit id, or `unresolved`
@@ -154,11 +155,22 @@ export function readRevision(targetRoot: string): string {
   try {
     const head = read(".git/HEAD");
     const branch = /^ref: (refs\/heads\/[A-Za-z0-9._/-]+)$/u.exec(head)?.[1];
-    const revision = branch === undefined ? head : read(`.git/${branch}`);
+    let revision = head;
+    if (branch !== undefined) {
+      try {
+        revision = read(`.git/${branch}`);
+      } catch (error) {
+        // A broken or unsafe loose ref still takes precedence over an older packed value.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+          return "unresolved";
+        return packedBranchRevision(targetRoot, branch);
+      }
+    }
     return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(revision)
       ? revision
       : "unresolved";
   } catch {
+    // A linked worktree can put HEAD outside the project. The preview can still identify the selected files by their snapshot digest.
     return "unresolved";
   }
 }

@@ -41,7 +41,7 @@ export const SYSTEM_GIT = "/usr/bin/git";
 export const SANDBOX_PATHS = {
   source: "/scan/src",
   rules: "/scan/rules.yml",
-  home: "/scan/home",
+  home: "/tmp/home",
   gitleaks: "/scan/bin/gitleaks",
 } as const;
 
@@ -155,9 +155,8 @@ function sealed(request: SealedCommand): SandboxCommand {
     program: PRLIMIT,
     argv: [
       ...isolation(request.limits),
-      "--size",
-      String(request.limits.scratchBytes),
-      "--tmpfs",
+      // Keep HOME on the same capped filesystem as TMPDIR so their combined use stays within the preview.
+      "--dir",
       SANDBOX_PATHS.home,
       ...request.mounts.flatMap(([host, inside]) => [
         "--ro-bind",
@@ -192,6 +191,19 @@ export class ProgramCopyError extends Error {
 }
 
 /**
+ * Check the program path during preview and again before copying it into the sandbox.
+ * A package update between those steps can replace the executable with a link.
+ *
+ * @param path - path that the sandbox builder will copy
+ * @returns nothing when the path names a regular file this user can execute
+ * @throws {Error} for missing paths, links, non-regular files or insufficient permissions
+ */
+export function requireExecutableFile(path: string): void {
+  if (!lstatSync(path).isFile()) throw new ProgramCopyError();
+  accessSync(path, constants.X_OK);
+}
+
+/**
  * Mount only bytes that match the approved preview, even if a package update replaces the installation during setup.
  * Writes one executable beside the private source copy. The workspace owns cleanup on success and on failure.
  *
@@ -210,8 +222,7 @@ function programMount(
 ): readonly [string, string] {
   const copy = join(dirname(request.copyRoot), name);
   try {
-    // If an update replaced the program with a link, refuse the new target.
-    if (!lstatSync(source).isFile()) throw new ProgramCopyError();
+    requireExecutableFile(source);
     // Changing the Python installation behind Semgrep can change what runs even when the launcher is unchanged.
     if (
       name === "interpreter" &&
@@ -220,7 +231,6 @@ function programMount(
         source
     )
       throw new ProgramCopyError();
-    accessSync(source, constants.X_OK);
     copyFileSync(source, copy, constants.COPYFILE_EXCL);
     chmodSync(copy, 0o500);
     // A missing approval hash or a changed copy prevents this program from running.
@@ -325,6 +335,8 @@ export function gitleaksSandboxCommand(
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_TERMINAL_PROMPT: "0",
+      // Read original committed contents and ancestry even when the copied repository contains replacement refs.
+      GIT_NO_REPLACE_OBJECTS: "1",
     },
     command: [SANDBOX_PATHS.gitleaks, ...request.scannerArguments],
     limits: request.limits,

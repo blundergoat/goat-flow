@@ -1,6 +1,6 @@
 ---
 category: security-scanners
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-18
 ---
 
 ## Footgun: Gitleaks exits normally after reading less than it was given
@@ -39,17 +39,36 @@ last_reviewed: 2026-12-16
 ## Footgun: A saved scanner report is untrusted input when goat-flow reads it back
 
 **Status:** active | **Created:** 2026-12-16 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Whether escaping text when a report is saved makes its fields safe to repeat later.
+**Decision changed:** Check both the format of saved fields and what the report's origin can establish.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-18
+**Severity:** CORRECTNESS
 
 **Prevention:** Give every value that leaves the reader a fixed form: a digest, a version, a rule name or a word from a list. Where any text is legal, such as a path, cap its length and escape it again. Skip the whole file when a value does not fit, and never quote that value in the reason.
+
+For imports, validate the fields before clearing the local run's approval, time, scope, revision and digests. Keep commits attached to individual leads. Test the reader by editing the saved Markdown because the writer already removes local run details from imports.
 
 **Symptoms:** `goat-flow security compare` prints a sentence someone typed into a report's version or state field, and an agent reads it as part of goat-flow's own result.
 
 **Why it happens:** The writer escapes everything it saves, but a project can contain a report the writer never made. Matching the report's layout proves only that a field is in the right place. Recomputing a lead's identity does not help either, because whoever edits the rule can also recompute the identity.
 
 **Evidence:** The first reader checked the layout and each lead's identity. Seven reports with CANARY text planted by hand were then compared, and six put it in the result: version, state, revision, digest, a hidden direction character and a prose rule name. Only the repeated field was refused. With fixed forms, all seven are skipped. Owners: `src/cli/security/saved-reports.ts` (search: `function patternValue`) and `test/unit/security-history.test.ts` (search: `planted by hand`).
+
+**Recurrence 2026-12-18:** Changing only `Evidence` from `executed` to `imported` left `src` and a full revision in the comparison alongside a message that imports have no scope. The reader now clears both and still rejects an impossible date. See `src/cli/security/saved-reports.ts` (`readReport`) and `test/unit/security-history.test.ts` (search: `shows why an import or an empty scan`).
+
+---
+
+## Footgun: An unrelated packed tag can hide the revision in a file preview
+
+**Status:** active | **Created:** 2026-12-18 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Apply the history copier's ref restrictions only when selecting history.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** When the current branch has no loose ref, read the bounded packed list and match the exact branch name and a full object ID. History scans must still validate every ref they copy.
+
+**Evidence:** Adding the Git-valid tag `refs/tags/@scope/package@1` changed a file preview's revision to `unresolved` because the lookup validated every name against the copier's narrower rules. The same fixture now resolves the branch and still refuses history selection. See `src/cli/security/git-history.ts` (`packedBranchRevision`, `isPackedRefLine`) and `test/unit/security-git-history.test.ts` (search: `resolves only the current packed branch`).
 
 ---
 

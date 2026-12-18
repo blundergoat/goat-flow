@@ -247,7 +247,7 @@ function possibleMoves(
     newest.mode === "history"
       ? moved
           .filter((candidate) => candidate.path === lead.path)
-          .map((candidate) => candidate.commit ?? "")
+          .flatMap((candidate) => candidate.commit ?? [])
       : moved.map((candidate) => candidate.path);
   return [...new Set(places)].sort();
 }

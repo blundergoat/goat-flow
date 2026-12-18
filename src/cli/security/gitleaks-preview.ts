@@ -6,7 +6,11 @@
  */
 import { realpathSync } from "node:fs";
 
-import { missingControls, SYSTEM_GIT } from "./containment.js";
+import {
+  missingControls,
+  requireExecutableFile,
+  SYSTEM_GIT,
+} from "./containment.js";
 import { SCAN_LIMITS, type GitleaksMode } from "./contract.js";
 import {
   HISTORY_LIMITS,
@@ -53,6 +57,7 @@ interface ModeDetails {
 /** Hash the system Git, or explain why a history scan may not start it. */
 function systemGit(): { digest: string | null; problem: string | null } {
   try {
+    requireExecutableFile(SYSTEM_GIT);
     const path = realpathSync(SYSTEM_GIT);
     const replaceable = replaceableByOthers(path, 0);
     // A Git executable that another user can replace cannot be part of an approved history scan.
@@ -60,8 +65,11 @@ function systemGit(): { digest: string | null; problem: string | null } {
       ? { digest: programDigest(path), problem: null }
       : { digest: null, problem: `${replaceable}, so Git cannot be trusted.` };
   } catch {
-    // If Git is absent at its system path, the preview explains why history mode cannot run.
-    return { digest: null, problem: `History scans need ${SYSTEM_GIT}.` };
+    // If the Git executable is missing, linked or unreadable, the preview lists the problem and blocks the history scan.
+    return {
+      digest: null,
+      problem: `History scans need a regular executable file at ${SYSTEM_GIT}. Links are unsupported.`,
+    };
   }
 }
 
