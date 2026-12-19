@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # Hand off a suspected security incident
 

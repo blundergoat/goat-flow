@@ -1,4 +1,4 @@
-// goat-flow-hook-version: 1.21.0
+// goat-flow-hook-version: 1.22.0
 /**
  * Decodes bounded provider-neutral hook results and renders one host response.
  *

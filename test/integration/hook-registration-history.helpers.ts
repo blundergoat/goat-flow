@@ -10,6 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import {
   buildAgentHookDescriptor,
   commandEntryReferencesSpec,
@@ -379,7 +380,7 @@ export async function verifyDashboardCodexPreservation(
     await deps.writeProjectFile(
       targetPath,
       ".goat-flow/config.yaml",
-      'version: "1.21.0"\n',
+      `version: "${getPackageVersion()}"\n`,
     );
     await deps.writeProjectFile(
       deps.dashboardProjectPath,
@@ -599,7 +600,7 @@ export async function verifyDashboardAndCliSyncHistory(
     await deps.writeProjectFile(
       targetPath,
       ".goat-flow/config.yaml",
-      'version: "1.21.0"\nhooks:\n  milestone-timing:\n    enabled: true\n  gruff-code-quality:\n    enabled: true\n',
+      `version: "${getPackageVersion()}"\nhooks:\n  milestone-timing:\n    enabled: true\n  gruff-code-quality:\n    enabled: true\n`,
     );
     await deps.writeProjectFile(
       deps.dashboardProjectPath,
@@ -783,7 +784,7 @@ export async function verifyDashboardToggleAndCliRepairHistory(
     await deps.writeProjectFile(
       targetPath,
       ".goat-flow/config.yaml",
-      'version: "1.21.0"\nhooks:\n  milestone-timing:\n    enabled: true\n',
+      `version: "${getPackageVersion()}"\nhooks:\n  milestone-timing:\n    enabled: true\n`,
     );
     syncHookStates(targetPath);
     const hooksPath = join(targetPath, ".codex/hooks.json");

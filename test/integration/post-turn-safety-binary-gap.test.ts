@@ -467,7 +467,85 @@ describe("binary coverage gaps cannot release secrets", () => {
     });
   });
 
-  // The child writes to the working file while Git copies its staged bytes, after the first read has finished.
+  // The fixture writes both old Windows staging paths as files. Stop must still read the index without using either path.
+  it(
+    "checks staged bytes on Windows without a temporary copy",
+    { skip: process.platform !== "win32" },
+    () => {
+      withTempRepo((root) => {
+        const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-pipe-"));
+        try {
+          const env = { TMP: scratch, TEMP: scratch };
+          const primary = expectedPrivateStagingRoot(scratch);
+          writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+          runGit(root, ["add", "scene.glb"]);
+          const clean = runStop(root, false, env);
+          assert.equal(clean.status, 0, clean.stderr);
+          assert.equal(existsSync(primary), false);
+          assert.equal(existsSync(primary + "-fallback"), false);
+
+          // Only the index contains the marker. Blocking both old locations must not turn the finding into a read error.
+          writeFileSync(primary, "leave alone");
+          writeFileSync(primary + "-fallback", "leave alone");
+          writeFile(
+            root,
+            "scene.glb",
+            Buffer.concat([
+              BINARY_GLB_HEADER,
+              Buffer.from(`\nAPI_KEY=${TEST_API_TOKEN}\n`),
+            ]),
+          );
+          runGit(root, ["add", "scene.glb"]);
+          writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+          const blocked = runStop(root, false, env);
+          assert.equal(blocked.status, 2, blocked.stderr);
+          assert.match(String(blocked.stderr), /blocked API token/u);
+          assert.equal(readFileSync(primary, "utf8"), "leave alone");
+          assert.equal(
+            readFileSync(primary + "-fallback", "utf8"),
+            "leave alone",
+          );
+        } finally {
+          rmSync(scratch, { recursive: true, force: true });
+        }
+      });
+    },
+  );
+
+  // The child writes partial output and exits with an error. An empty set of findings must not release the turn.
+  it(
+    "blocks when Git stops partway through a staged Windows pipe",
+    { skip: process.platform !== "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+        runGit(root, ["add", "scene.glb"]);
+        writeFile(
+          root,
+          "partial.mjs",
+          `
+import cp from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const spawn = cp.spawn;
+cp.spawn = (command, args, options) => command === "git" && args[0] === "cat-file"
+  ? spawn(process.execPath, ["-e", "process.stdout.write('partial'); process.exitCode = 2"], options)
+  : spawn(command, args, options);
+syncBuiltinESMExports();
+`,
+        );
+        const result = runStop(root, false, {
+          NODE_OPTIONS: "--import=./partial.mjs",
+        });
+        assert.equal(result.status, 2, result.stderr);
+        assert.match(
+          String(result.stderr),
+          /binary check could not finish for the staged copy/u,
+        );
+      });
+    },
+  );
+
+  // The child writes to the working file while Git reads its staged bytes, after the first read has finished.
   it("blocks a working file changed while the staged copy is read", () => {
     withTempRepo((root) => {
       writeFile(root, "scene.glb", BINARY_GLB_HEADER);
@@ -478,8 +556,9 @@ describe("binary coverage gaps cannot release secrets", () => {
         `import cp from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-const spawn = cp.spawnSync;
-cp.spawnSync = (command, args, options) => {
+const method = process.platform === "win32" ? "spawn" : "spawnSync";
+const spawn = cp[method];
+cp[method] = (command, args, options) => {
   if (command === "git" && args[0] === "cat-file") appendFileSync("scene.glb", "changed");
   return spawn(command, args, options);
 };
@@ -679,7 +758,9 @@ describe("large binary gaps are scanned, not stuck", () => {
       assert.ok(performance.now() - started < 15_000, "the Stop took too long");
     });
   });
+});
 
+describe("POSIX staging", { skip: process.platform === "win32" }, () => {
   // A child process writes a staged copy and dies before cleanup. The next Stop must reclaim only copies it can prove were abandoned.
   it("removes staged copies left behind by a killed earlier Stop", () => {
     withTempRepo((root) => {
@@ -704,12 +785,7 @@ withStagedCopy(30, (descriptor) => {
           ],
           { env: { ...process.env, ...environment }, encoding: "utf8" },
         );
-        // Windows reports a failed exit where Unix reports the kill signal. Both leave the worker's copy behind.
-        if (process.platform === "win32") {
-          assert.notEqual(killedChild.status, 0, killedChild.stderr);
-        } else {
-          assert.equal(killedChild.signal, "SIGKILL", killedChild.stderr);
-        }
+        assert.equal(killedChild.signal, "SIGKILL", killedChild.stderr);
 
         const stagingRoot = expectedPrivateStagingRoot(scratch);
         assert.equal(
@@ -728,13 +804,10 @@ withStagedCopy(30, (descriptor) => {
           "blob",
           "owner.json",
         ]);
-        // Only POSIX hosts expose the owner-only permission bits used to protect staged content.
-        if (process.platform !== "win32") {
-          assert.equal(statSync(stagingRoot).mode & 0o777, 0o700);
-          assert.equal(statSync(abandonedCopy).mode & 0o777, 0o700);
-          assert.equal(statSync(abandonedOwner).mode & 0o777, 0o600);
-          assert.equal(statSync(abandonedBlob).mode & 0o777, 0o600);
-        }
+        assert.equal(statSync(stagingRoot).mode & 0o777, 0o700);
+        assert.equal(statSync(abandonedCopy).mode & 0o777, 0o700);
+        assert.equal(statSync(abandonedOwner).mode & 0o777, 0o600);
+        assert.equal(statSync(abandonedBlob).mode & 0o777, 0o600);
         const deadPid = (
           JSON.parse(readFileSync(abandonedOwner, "utf8")) as { pid: number }
         ).pid;
@@ -915,12 +988,10 @@ assert.throws(() => closeSync(failedDescriptor), { code: "EBADF" });
 assert.deepEqual(readdirSync(stagingRoot), []);
 
 // Simulate another sweeper completing first on a host that permits unlinking open files.
-if (process.platform !== "win32") {
-  withStagedCopy(30, () => {
-    rmSync(join(stagingRoot, readdirSync(stagingRoot)[0]), { recursive: true });
-    return true;
-  });
-}
+withStagedCopy(30, () => {
+  rmSync(join(stagingRoot, readdirSync(stagingRoot)[0]), { recursive: true });
+  return true;
+});
 
 // Cleanup failure: unexpected sibling blocks rmdirSync, yet the scan outcome stays true and extra.txt survives.
 let blockedCopyDir = "";

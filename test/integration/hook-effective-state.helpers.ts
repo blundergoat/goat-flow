@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import { renderAuditSummary } from "../../src/cli/prompt/compose-quality-common.js";
 import { runAudit } from "../../src/cli/audit/audit.js";
 import {
@@ -145,7 +146,7 @@ function createFullCodexDriftFixture(deps: CodexDriftFixtureDeps): {
   writeFileSync(
     join(projectPath, ".goat-flow", "config.yaml"),
     [
-      'version: "1.21.0"',
+      `version: "${getPackageVersion()}"`,
       "hooks:",
       "  milestone-timing:",
       "    enabled: true",

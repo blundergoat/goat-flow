@@ -32,6 +32,7 @@ import {
   buildAgentHookDescriptor,
   commandEntryReferencesSpec,
 } from "../../src/cli/server/agent-hook-command.js";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
@@ -921,7 +922,7 @@ describe("checkDrift: hook templates", () => {
       writeFileSync(
         join(root, ".goat-flow", "config.yaml"),
         [
-          'version: "1.21.0"',
+          `version: "${getPackageVersion()}"`,
           "hooks:",
           "  milestone-timing:",
           "    enabled: true",

@@ -206,7 +206,11 @@ Every listed path must be a contained Git top level. One invalid sibling invalid
 
 Tracked and staged text is scanned from added hunks, including files above the whole-file cap. Non-ignored untracked text above the cap and binary changed paths return explicit incomplete results. New content cannot authorize its own suppression: inline allow markers on a new finding still block. Move intentional scanner fixtures to split synthetic values, or leave a reviewed committed fixture unchanged.
 
-Stop uses a private per-user temporary directory for staged copies. If that directory is unavailable, Stop uses a separate private fallback. Later scans check both locations for abandoned copies. Upgrades leave old top-level `goat-flow-staged-blob-*` directories alone because they lack reliable ownership records. After a rollback, older hooks cannot clean up the newer `goat-flow-post-turn-staged-v1` directories or their fallbacks. Before removing any leftover copy manually, confirm that you own it and that no scan is using it.
+On Windows, Stop reads staged content directly from Git through a pipe. It never writes a temporary copy or opens an old staging folder. If Git stops before the read finishes, Stop blocks the turn.
+
+On POSIX systems, including WSL, Stop uses a private per-user temporary directory for staged copies. If that directory is unavailable, Stop uses a separate private fallback. Later scans check both locations for abandoned copies.
+
+Upgrades leave old top-level `goat-flow-staged-blob-*` directories alone because they lack reliable ownership records. After a rollback, older hooks cannot clean up the newer `goat-flow-post-turn-staged-v1` directories or their fallbacks. Before removing any leftover copy manually, confirm that you own it and that no scan is using it.
 
 If only full text coverage is missing, the hook checks each binary working file and any staged copy for embedded secrets on every Stop. When those checks finish without findings, the hook reports `incomplete` with `binary-checks-completed` and lets the turn end. You can leave the files alone. This warning counts distinct paths per repository. The diagnostic breakdown groups them by extension. Extensions never decide which files qualify.
 

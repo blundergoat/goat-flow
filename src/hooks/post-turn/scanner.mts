@@ -24,9 +24,9 @@ import {
 import {
   clearStopReentryState,
   finishInfrastructureFailure,
-  stagedCopyTimeoutMs,
+  readBinaryBlocks,
+  readStagedBlob,
   stagedBlobIds,
-  withStagedCopy,
 } from "./recovery.mjs";
 
 // Limit the number of paths per Git command to reduce command-line length on Windows.
@@ -35,8 +35,6 @@ const CHUNK_SIZE = 64;
 const GIT_OUTPUT_LIMIT_BYTES = 268_435_456;
 // Sample the start of an oversized file to distinguish a text coverage gap from a binary asset.
 const BINARY_PROBE_BYTES = 32_768;
-// Read size for binary checks. The scan time budget, not a byte cap, bounds large assets.
-const BINARY_CHUNK_BYTES = 1_048_576;
 // Longest unbroken binary run held in memory; a longer run is scanned, then trimmed to its tail.
 const BINARY_LINE_WINDOW_CHARS = 1_048_576;
 // Tail kept after a trim; longer than any detector needs, so a token cut by the trim still matches.
@@ -1117,7 +1115,7 @@ function createBinaryTextScan(state: ScanState, path: string) {
 }
 
 /**
- * Starts Git to write the staged version to a private file and checks it before cleanup.
+ * Start Git to read the staged version through a pipe on Windows or a private temporary file on POSIX.
  *
  * This lets a user stage a large scene export without loading the entire asset into the hook's memory.
  *
@@ -1126,32 +1124,27 @@ function createBinaryTextScan(state: ScanState, path: string) {
  * @param blob - staged blob id from the index; never empty
  * @returns False if the copy or scan cannot finish. The turn remains blocked until the staged version can be checked.
  */
-function scanStagedBlob(state: ScanState, path: string, blob: string): boolean {
+async function scanStagedBlob(
+  state: ScanState,
+  path: string,
+  blob: string,
+): Promise<boolean> {
   if (!budgetCheck(state)) return false;
+  const scan = createBinaryTextScan(state, path);
   try {
-    return withStagedCopy(state.maxSeconds, (descriptor) => {
-      const copied = spawnSync("git", ["cat-file", "blob", blob], {
-        stdio: ["ignore", descriptor, "pipe"],
-        timeout: stagedCopyTimeoutMs(state.context, state.maxSeconds),
-        windowsHide: true,
-      });
-      // The copy ran past the scan budget, for example a multi-gigabyte asset on a slow disk; the turn stays blocked.
-      if (!budgetCheck(state)) return false;
-      // Git could not write the staged copy, for example because the temp disk filled up or the blob object was pruned mid-scan.
-      if (copied.error || copied.status !== 0) {
-        markScanIncomplete(state, "command", "Git binary blob read failed");
-        return false;
-      }
-      // A staged copy may be plain text even when the working file is binary.
-      const result = scanBinaryDescriptor(state, path, descriptor);
-      // A short read or an unfinished scan leaves the staged copy unchecked.
-      return result !== null && result.total === fstatSync(descriptor).size;
-    });
+    const complete = await readStagedBlob(
+      state.context,
+      state.maxSeconds,
+      blob,
+      (bytes) => budgetCheck(state) && scan.feed(bytes),
+    );
+    if (!budgetCheck(state)) return false;
+    if (complete) return scan.finish();
   } catch {
-    // A read-only temporary folder can prevent creation of a private copy. Report the staged read failure and keep the turn blocked.
-    markScanIncomplete(state, "command", "Git binary blob read failed");
-    return false;
+    // A broken pipe or an unavailable private directory leaves the same coverage gap as a failed Git command.
   }
+  markScanIncomplete(state, "command", "Git binary blob read failed");
+  return false;
 }
 
 // A file replaced or touched during the read cannot support a completed check.
@@ -1164,35 +1157,6 @@ function isSameBinaryFile(before: Stats, after: Stats): boolean {
     after.mtimeMs === before.mtimeMs &&
     after.ctimeMs === before.ctimeMs
   );
-}
-
-// Scan one open file in chunks. A null result means the check could not finish.
-function scanBinaryDescriptor(
-  state: ScanState,
-  path: string,
-  descriptor: number,
-) {
-  const buffer = Buffer.alloc(BINARY_CHUNK_BYTES);
-  const textScan = createBinaryTextScan(state, path);
-  let total = 0;
-  let hasNulByte = false;
-  // Read the entire asset in chunks so files larger than the text limit can still be checked within the time budget.
-  for (
-    let count = readSync(descriptor, buffer, 0, buffer.length, 0);
-    count > 0;
-    count = readSync(descriptor, buffer, 0, buffer.length, total)
-  ) {
-    // A partial read cannot support a completed check.
-    if (!budgetCheck(state)) return null;
-    const bytes = buffer.subarray(0, count);
-    hasNulByte ||= bytes.includes(0);
-    total += count;
-    // The text scan also ran out of budget part-way through this chunk.
-    if (!textScan.feed(bytes)) return null;
-  }
-  // The final unfinished lines could not be checked in time.
-  if (!textScan.finish()) return null;
-  return { total, hasNulByte };
 }
 
 // Retain the working file's identity until all working and staged reads have finished.
@@ -1209,9 +1173,14 @@ function scanWorkingBinary(
     try {
       // If an editor replaced the file while it was opening, the scan cannot certify the original version.
       if (!isSameBinaryFile(before, fstatSync(descriptor))) return null;
-      const result = scanBinaryDescriptor(state, path, descriptor);
+      const scan = createBinaryTextScan(state, path);
+      const result = readBinaryBlocks(
+        descriptor,
+        (bytes) => budgetCheck(state) && scan.feed(bytes),
+      );
+      if (!result || !scan.finish()) return null;
       // Git also reports suppressed text diffs as binary. Only a real NUL byte qualifies.
-      return result?.total === before.size && result.hasNulByte ? before : null;
+      return result.total === before.size && result.hasNulByte ? before : null;
     } finally {
       closeSync(descriptor);
     }
@@ -1232,15 +1201,17 @@ function workingBinaryIsStable(path: string, before: Stats): boolean {
 }
 
 // Keep the working file's identity for the final check, or give the user the reason to retry.
-function scanBinaryCopies(
+async function scanBinaryCopies(
   state: ScanState,
   path: string,
   blob: string | undefined,
-): Stats | string {
+): Promise<Stats | string> {
   const before = scanWorkingBinary(state, path);
   // Check the staged asset even if the user removed the working copy or replaced it with text.
-  if (blob !== undefined && !scanStagedBlob(state, path, blob))
-    return "binary check could not finish for the staged copy. Check that Git can read the staged file and that temporary storage is available.";
+  if (blob !== undefined && !(await scanStagedBlob(state, path, blob)))
+    return process.platform === "win32"
+      ? "binary check could not finish for the staged copy. Check that Git can read the staged file."
+      : "binary check could not finish for the staged copy. Check that Git can read the staged file and that temporary storage is available.";
   // A changing file or text with its Git diff disabled needs review before the turn can end.
   if (before === null)
     return "binary check could not finish for the working copy. Check that the file is stable and readable. For text, check the Git diff attributes.";
@@ -1250,7 +1221,7 @@ function scanBinaryCopies(
 }
 
 // A check applies to this invocation only. Never infer completion from Git classification or a previous Stop.
-function checkBinaryFiles(state: ScanState): void {
+async function checkBinaryFiles(state: ScanState): Promise<void> {
   const paths = [...state.binaryPaths];
   const batches = chunksOf(paths);
   const blobs = stagedBlobIds(batches, GIT_OUTPUT_LIMIT_BYTES);
@@ -1262,7 +1233,7 @@ function checkBinaryFiles(state: ScanState): void {
   const checked = [];
   // Check each distinct path against both the working file and any staged version.
   for (const path of paths) {
-    const before = scanBinaryCopies(state, path, blobs.get(path));
+    const before = await scanBinaryCopies(state, path, blobs.get(path));
     if (typeof before === "string") {
       markCoverageGap(state, path, before);
       return;
@@ -1296,7 +1267,7 @@ function checkBinaryFiles(state: ScanState): void {
 }
 
 // Finish any eligible binary checks before recording the coverage and findings for this Stop.
-function recordScanCoverage(state: ScanState): void {
+async function recordScanCoverage(state: ScanState): Promise<void> {
   const context = state.context;
   // Run the extra binary checks only when they are the last obstacle to ending the turn.
   if (
@@ -1305,7 +1276,7 @@ function recordScanCoverage(state: ScanState): void {
     !state.isBailed &&
     state.coverageGaps.size === 0
   )
-    checkBinaryFiles(state);
+    await checkBinaryFiles(state);
   context.detectedFindings = state.findings;
   context.incomplete = state.isBailed;
   context.coverageGap =
@@ -1316,8 +1287,12 @@ function recordScanCoverage(state: ScanState): void {
 }
 
 // A finding or unfinished scan always takes precedence over limited binary coverage.
-function finishScan(state: ScanState, root: string, variant: string): number {
-  recordScanCoverage(state);
+async function finishScan(
+  state: ScanState,
+  root: string,
+  variant: string,
+): Promise<number> {
+  await recordScanCoverage(state);
   const context = state.context;
   // Only a command failure with no findings or content gaps can use infrastructure recovery.
   if (
@@ -1410,10 +1385,10 @@ function collectInventories(state: ScanState, hasHead: boolean) {
  * @param root - selected Git repository whose changes may be committed
  * @returns the Stop exit status, including the bounded incomplete replay outcome when applicable
  */
-export function scanChangedContent(
+export async function scanChangedContent(
   context: PostTurnContext,
   root: string,
-): number {
+): Promise<number> {
   const state = createScanState(context);
   const hasHead = inspectHead(state);
   const { worktreePaths, cachedPaths, untrackedPaths } = collectInventories(

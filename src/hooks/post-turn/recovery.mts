@@ -1,9 +1,10 @@
 /**
  * Keep recovery state for repeated infrastructure failures only.
  * Launcher-managed infrastructure failures stay blocked at this layer.
- * Use private temporary files when checking staged blobs, and clean up copies left by terminated scans.
+ * On POSIX, use private temporary files for staged blobs and clean up copies left by terminated scans.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -275,16 +276,12 @@ interface StagedCopyOwnerMarker {
   schema: string;
   pid: number;
   createdAt: number;
-  ownerUid: number | null;
+  ownerUid: number;
 }
 
 /** Return the per-user private staging root path inside the active OS temp directory. */
-function stagedCopyRootPath(): string {
-  const folderName =
-    ownerId === null
-      ? STAGED_COPY_ROOT_PREFIX
-      : `${STAGED_COPY_ROOT_PREFIX}-${String(ownerId)}`;
-  return join(tmpdir(), folderName);
+function stagedCopyRootPath(uid: number): string {
+  return join(tmpdir(), `${STAGED_COPY_ROOT_PREFIX}-${uid}`);
 }
 
 /** Return whether an already-inspected lstat entry is an owned non-symlink directory with private POSIX bits. */
@@ -293,21 +290,14 @@ function isSafeOwnedDirectory(
   requirePrivateMode: boolean,
 ): stats is Stats {
   if (stats === undefined || !stats.isDirectory()) return false;
-  if (ownerId !== null && stats.uid !== ownerId) return false;
-  if (
-    requirePrivateMode &&
-    process.platform !== "win32" &&
-    (stats.mode & 0o077) !== 0
-  ) {
-    return false;
-  }
-  return true;
+  if (stats.uid !== ownerId) return false;
+  return !requirePrivateMode || (stats.mode & 0o077) === 0;
 }
 
 /** Return whether already-inspected stats belong to an owned, regular, non-hard-linked file. */
 function isOwnedSingleLinkStats(stats: Stats | undefined): stats is Stats {
   if (stats === undefined || !stats.isFile() || stats.nlink > 1) return false;
-  return ownerId === null || stats.uid === ownerId;
+  return stats.uid === ownerId;
 }
 
 /** Return lstat metadata only for a regular, non-hard-linked, non-symlink file owned by the current host user. */
@@ -331,12 +321,9 @@ function isBoundedOwnerStats(stats: Stats | undefined): stats is Stats {
  * Creates the staging root directory and updates its filesystem permissions to `0o700` when absent or broader.
  *
  * @param root - primary or fallback per-user staging directory
- * @throws {Error} when owner identity is unavailable or the staging root is redirected or owned by another user
+ * @throws {Error} when the staging root is redirected, belongs to another user or cannot be made private
  */
 function ensurePrivateStagingRoot(root: string): void {
-  if (ownerId === undefined) {
-    throw new Error("Host user identity is unavailable for staged copy root.");
-  }
   const existing = lstatSync(root, { throwIfNoEntry: false });
   if (existing === undefined) {
     try {
@@ -349,7 +336,7 @@ function ensurePrivateStagingRoot(root: string): void {
   if (!isSafeOwnedDirectory(verified, false)) {
     throw new Error("Private staged copy root is unsafe or redirected.");
   }
-  if (process.platform !== "win32" && (verified.mode & 0o777) !== 0o700) {
+  if ((verified.mode & 0o777) !== 0o700) {
     chmodSync(root, 0o700);
     const tightened = lstatSync(root, { throwIfNoEntry: false });
     if (!isSafeOwnedDirectory(tightened, true)) {
@@ -385,7 +372,7 @@ function isPositiveInteger(candidate: unknown): candidate is number {
 
 /** Validate a decoded ownership record against the exact v1 schema and active host owner. */
 function parseOwnerMarker(rawText: string): StagedCopyOwnerMarker | null {
-  if (ownerId === undefined) return null;
+  if (typeof ownerId !== "number") return null;
   const record = parseJsonRecord(rawText);
   if (record === null) return null;
   if (
@@ -585,12 +572,13 @@ function removeOwnedStagedCopy(directory: string): void {
  */
 function allocatePrivateStagedDirectory(maxSeconds: number): {
   directory: string;
-  ownerUid: number | null;
+  ownerUid: number;
 } {
-  if (ownerId === undefined) {
+  // Windows scans a pipe. Without a POSIX owner, never open or sweep either staging root.
+  if (typeof ownerId !== "number") {
     throw new Error("Host user identity is unavailable for staged copy root.");
   }
-  const primary = stagedCopyRootPath();
+  const primary = stagedCopyRootPath(ownerId);
   const fallback = primary + "-fallback";
   removeStaleStagedCopies(primary, maxSeconds);
   removeStaleStagedCopies(fallback, maxSeconds);
@@ -605,7 +593,7 @@ function allocatePrivateStagedDirectory(maxSeconds: number): {
     ensurePrivateStagingRoot(fallback);
     directory = mkdtempSync(join(fallback, STAGED_COPY_ENTRY_PREFIX));
   }
-  if (process.platform !== "win32") chmodSync(directory, 0o700);
+  chmodSync(directory, 0o700);
   return { directory, ownerUid: ownerId };
 }
 
@@ -638,11 +626,11 @@ export function withStagedCopy(
       flag: "wx",
       mode: 0o600,
     });
-    if (process.platform !== "win32") chmodSync(ownerPath, 0o600);
+    chmodSync(ownerPath, 0o600);
     const blobPath = join(directory, STAGED_COPY_BLOB_FILE);
     const descriptor = openSync(blobPath, "wx+", 0o600);
     try {
-      if (process.platform !== "win32") chmodSync(blobPath, 0o600);
+      chmodSync(blobPath, 0o600);
       return scan(descriptor);
     } finally {
       closeSync(descriptor);
@@ -665,6 +653,116 @@ export function stagedCopyTimeoutMs(
 ): number {
   const elapsedMs = performance.now() - context.startedAt;
   return Math.max(1, Math.floor(maxSeconds * 1000 - elapsedMs));
+}
+
+// The same block size keeps program headers intact whether the bytes come from a file or a Windows pipe.
+const BINARY_CHUNK_BYTES = 1_048_576;
+type CheckBlock = (bytes: Buffer) => boolean;
+
+/**
+ * Read consecutive blocks from an open file without holding the entire asset in memory.
+ *
+ * @param descriptor - open working file or private POSIX copy, read from the start
+ * @param check - inspects each block before the buffer is reused and returns false to stop
+ * @returns byte count and NUL detection at EOF, or null when the checker stopped early
+ */
+export function readBinaryBlocks(descriptor: number, check: CheckBlock) {
+  const buffer = Buffer.allocUnsafe(BINARY_CHUNK_BYTES);
+  let total = 0;
+  let hasNulByte = false;
+  for (;;) {
+    const count = readSync(descriptor, buffer, 0, buffer.length, total);
+    if (count === 0) return { total, hasNulByte };
+    const bytes = buffer.subarray(0, count);
+    if (!check(bytes)) return null;
+    hasNulByte ||= bytes.includes(0);
+    total += count;
+  }
+}
+
+/** Git can split a program header across pipe reads. Send complete blocks to the same checker that reads working files. */
+async function readPipeBlocks(
+  source: AsyncIterable<Buffer>,
+  check: CheckBlock,
+): Promise<boolean> {
+  const block = Buffer.allocUnsafe(BINARY_CHUNK_BYTES);
+  let used = 0;
+  for await (const bytes of source) {
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = bytes.copy(block, used, offset);
+      offset += count;
+      used += count;
+      if (used === block.length) {
+        if (!check(block)) return false;
+        used = 0;
+      }
+    }
+  }
+  return used === 0 || check(block.subarray(0, used));
+}
+
+/**
+ * Spawn Git with an anonymous pipe so Windows never writes staged bytes to a potentially shared temp folder.
+ * Error behavior: a partial read, timeout or failed Git exit cannot establish coverage.
+ */
+async function readWindowsBlob(
+  blob: string,
+  timeout: number,
+  check: CheckBlock,
+): Promise<boolean> {
+  const git = spawn("git", ["cat-file", "blob", blob], {
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout,
+    windowsHide: true,
+  });
+  // Listen before reading. A missing Git executable emits an error before the pipe closes.
+  const completed = once(git, "close").then(
+    ([code]) => code === 0,
+    () => false,
+  );
+  try {
+    if (!(await readPipeBlocks(git.stdout, check))) return false;
+    return await completed;
+  } finally {
+    // If a scan stops before EOF, Git may still be waiting for a reader.
+    if (git.exitCode === null && git.signalCode === null) git.kill();
+  }
+}
+
+/**
+ * Check one staged version without loading a large asset into memory.
+ * Side effects: starts Git and writes a private temporary copy only on POSIX. Windows reads a pipe and leaves old staging directories alone.
+ *
+ * @param context - Stop request whose start time determines the remaining budget
+ * @param maxSeconds - time allowed for the whole scan, including earlier files
+ * @param blob - object ID Git reported for the staged path
+ * @param check - inspects each consecutive block before its buffer is reused
+ * @returns false if Git fails, the file read is short or the checker stops early
+ * @throws when the pipe breaks or the private file cannot be opened or read
+ */
+export async function readStagedBlob(
+  context: PostTurnContext,
+  maxSeconds: number,
+  blob: string,
+  check: CheckBlock,
+): Promise<boolean> {
+  if (process.platform === "win32")
+    return readWindowsBlob(
+      blob,
+      stagedCopyTimeoutMs(context, maxSeconds),
+      check,
+    );
+  return withStagedCopy(maxSeconds, (descriptor) => {
+    const copied = spawnSync("git", ["cat-file", "blob", blob], {
+      stdio: ["ignore", descriptor, "pipe"],
+      timeout: stagedCopyTimeoutMs(context, maxSeconds),
+      windowsHide: true,
+    });
+    if (copied.error || copied.status !== 0) return false;
+    const result = readBinaryBlocks(descriptor, check);
+    return result !== null && result.total === fstatSync(descriptor).size;
+  });
 }
 
 /**

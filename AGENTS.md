@@ -1,4 +1,4 @@
-# AGENTS.md - v1.21.0 (2026-12-12)
+# AGENTS.md - v1.22.0 (2026-12-19)
 goat-flow is an AI coding agent harness and local dashboard built with TypeScript, Markdown, Node.js hooks and Bash checks. Design for Context, Constraints, Verification, Recovery and the Feedback loop.
 This repo is the controlling workspace for framework code. The dashboard and CLI run `audit` and `quality` against the selected target project. Keep project-specific harness content there.
 

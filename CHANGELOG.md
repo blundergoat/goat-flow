@@ -4,6 +4,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+## v1.22.0 - 2026-12-19
+
 ### Added
 
 - `/goat-security` can use local Semgrep evidence without an account or upload. `goat-flow security` previews a scan, runs it offline on Linux and WSL2 after you approve it, and saves reviewed results. On macOS and Windows, import a Semgrep JSON report instead. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
@@ -42,7 +44,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Security
 
-- Stop isolates copies of staged files in a private temporary directory and cleans up only copies it owns.
+- On Windows, Stop reads staged files directly from Git without writing a temporary copy. On POSIX systems, including WSL, Stop uses a private temporary directory and cleans up only copies it owns.
 
 ## v1.21.0 - 2026-12-12
 
