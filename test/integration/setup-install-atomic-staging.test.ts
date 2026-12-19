@@ -6,16 +6,18 @@
  */
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   copyInstallerFile,
+  lacksHardLinkSupport,
   writeInstallerFile,
   transformInstallerFile,
 } from "../../src/cli/installer/atomic-files.js";
 import { moveInstallerFile } from "../../src/cli/installer/migrations.js";
-import { makeTempProject } from "./setup-install.helpers.js";
+import { makeTempProject, PROJECT_ROOT } from "./setup-install.helpers.js";
 
 const ORIGINAL = Buffer.from("previous managed bytes\n");
 
@@ -49,7 +51,7 @@ function target(): string {
  * @throws never; the replacement it installs on `fs` throws an Error carrying the injected code
  */
 function fail(
-  operation: "copyFileSync" | "mkdtempSync" | "renameSync",
+  operation: "copyFileSync" | "linkSync" | "mkdtempSync" | "renameSync",
   code: string,
 ): void {
   mock.method(fs, operation, () => {
@@ -176,6 +178,82 @@ describe("installer atomic staging", () => {
       /atomic replacement failed/u,
     );
     preserved(project);
+  });
+
+  // Windows Node reaching a WSL checkout through \\wsl.localhost measured ENOTSUP for a hard link, so every create-only seed fails there.
+  it("names missing hard-link support when a create-only seed cannot link", () => {
+    const project = target();
+    fail("linkSync", "ENOTSUP");
+    assert.throws(
+      () =>
+        writeInstallerFile(project, "seed", "new seed", { createOnly: true }),
+      (error: Error) =>
+        /no non-atomic fallback/u.test(error.message) &&
+        /cannot create hard links/u.test(error.message) &&
+        /run goat-flow inside WSL/u.test(error.message),
+    );
+    assert.equal(fs.existsSync(join(project, "seed")), false);
+    preserved(project);
+  });
+
+  it("reports only ENOTSUP as missing hard-link support and leaves no probe behind", () => {
+    const project = target();
+    assert.equal(lacksHardLinkSupport(project), false);
+    fail("linkSync", "ENOTSUP");
+    assert.equal(lacksHardLinkSupport(project), true);
+    mock.restoreAll();
+    // Any other link failure is left for the real write to report with its own error.
+    fail("linkSync", "EXDEV");
+    assert.equal(lacksHardLinkSupport(project), false);
+    assert.deepEqual(fs.readdirSync(project), ["target"]);
+  });
+
+  /**
+   * Fixture purpose: a fresh install always seeds user-owned files, so without hard links it must stop before writing the shared docs.
+   *
+   * - The CLI runs in its own process, so a preload refuses links only inside this project.
+   * - Filesystem/process side effects: creates two temp directories and spawns the source CLI once.
+   */
+  it("stops a fresh CLI install before any write when the project cannot hard-link", () => {
+    const project = makeTempProject();
+    const tools = makeTempProject();
+    const preload = join(tools, "refuse-project-links.cjs");
+    fs.writeFileSync(
+      preload,
+      `const fs = require("node:fs");
+const link = fs.linkSync;
+fs.linkSync = (existing, created) => {
+  if (String(created).includes(${JSON.stringify(basename(project))})) throw Object.assign(new Error("injected link refusal"), { code: "ENOTSUP" });
+  return link(existing, created);
+};
+require("node:module").syncBuiltinESMExports();
+`,
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        join(PROJECT_ROOT, "src", "cli", "cli.ts"),
+        "install",
+        project,
+        "--agent",
+        "codex",
+      ],
+      {
+        cwd: PROJECT_ROOT,
+        encoding: "utf8",
+        timeout: process.platform === "win32" ? 120_000 : 30_000,
+        env: {
+          ...process.env,
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(preload)}`,
+        },
+      },
+    );
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /Install stopped before changing any files/u);
+    assert.match(result.stderr, /cannot create hard links/u);
+    assert.deepEqual(fs.readdirSync(project), []);
   });
 
   it("keeps a legacy source intact when atomic migration rename is unavailable", () => {

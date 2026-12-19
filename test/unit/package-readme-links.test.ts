@@ -3,8 +3,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import {
   extractPackageLocalReadmeLinks,
+  npmLaunch,
   parsePackFileList,
   validatePackageReadmeLinks,
 } from "../../scripts/check-package-readme-links.mjs";
@@ -102,6 +104,38 @@ describe("package README link validation", () => {
         ]),
       ),
       ["README.md", "docs/assets/dashboard-preview.png", "docs/cli.md"],
+    );
+  });
+});
+
+// Linux CI never starts the Windows branch, so these cases model a Windows npm install on any host.
+describe("npm launch for npm pack", () => {
+  const node = join("nodejs", "node.exe");
+  const besideNode = join("nodejs", "node_modules", "npm", "bin", "npm-cli.js");
+
+  it("starts npm directly outside Windows", () => {
+    assert.deepEqual(
+      npmLaunch("linux", {}, node, () => false),
+      ["npm"],
+    );
+  });
+
+  it("starts npm's Node entrypoint on Windows, preferring the one npm run names", () => {
+    const named = join("npm-run", "npm-cli.js");
+    assert.deepEqual(
+      npmLaunch("win32", { npm_execpath: named }, node, () => true),
+      [node, named],
+    );
+    assert.deepEqual(
+      npmLaunch("win32", {}, node, (path) => path === besideNode),
+      [node, besideNode],
+    );
+  });
+
+  it("refuses to fall back to the npm shim when Windows has no npm-cli.js", () => {
+    assert.throws(
+      () => npmLaunch("win32", { PATH: "" }, node, () => false),
+      /npm-cli\.js not found/u,
     );
   });
 });

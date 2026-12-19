@@ -500,7 +500,8 @@ merge_preflight_workers
 
 describe("preflight parallel scheduler", () => {
   // Include all twelve worker launches and Windows report rendering in the outer guard.
-  const fixtureTimeoutMs = 30_000;
+  // Measured 2026-12-19 on Windows: these runs took 6-10 s alone and 13-17 s in the fast suite, where one run had finished only 3 of its 12 workers at 30 s.
+  const fixtureTimeoutMs = process.platform === "win32" ? 120_000 : 30_000;
 
   it("runs every check once with bounded overlap and renders the established order", () => {
     const fixture = preflightSchedulerFixture({ requireOverlap: true });

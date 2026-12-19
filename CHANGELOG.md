@@ -41,6 +41,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Stop counts each repository once and limits retries after repeated infrastructure failures, even if another repository finished its binary checks.
 - Run Sync to remove the retired `MultiEdit` trigger from existing Claude milestone reminders. New registrations already omit it.
 - For agents limited to script checks, audit now points to the native secret-path rule instead of a retired Bash helper.
+- On Windows, `goat-flow install` and `goat-flow setup --apply` for a WSL project opened through `\\wsl.localhost` stop before changing any files when they need to create a file you own, and tell you to run goat-flow inside WSL. Previously a first install wrote the shared docs, then failed and left the project without hooks.
 
 ### Security
 

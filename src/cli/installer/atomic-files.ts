@@ -118,6 +118,47 @@ function renamePayload(source: string, destination: string): void {
   }
 }
 
+/**
+ * Recovery advice for a project whose filesystem cannot hard-link, which every create-only write needs.
+ * Windows Node measured `ENOTSUP` for a WSL checkout opened through `\\wsl.localhost`, where rename and exclusive open still work.
+ */
+export const HARD_LINK_UNSUPPORTED_ADVICE =
+  "This filesystem cannot create hard links, which goat-flow needs to create new files without replacing yours. For a WSL project opened from Windows (\\\\wsl.localhost\\...), run goat-flow inside WSL instead.";
+
+/**
+ * Check before an install writes anything whether the project's filesystem can hard-link, so a fresh install cannot stop halfway.
+ * It creates one private probe directory in `directory` and removes only what it created.
+ *
+ * @param directory - Existing project directory that will receive create-only writes.
+ * @returns true only when a probe link failed with `ENOTSUP`; false when linking works or the probe could not start, so the write itself reports any other failure
+ */
+export function lacksHardLinkSupport(directory: string): boolean {
+  let probe: string;
+  try {
+    probe = mkdtempSync(join(directory, ".goat-flow-link-probe."));
+  } catch {
+    // An unwritable root fails the same way at the first real write, with that write's own error.
+    return false;
+  }
+  const identity = lstatSync(probe);
+  const source = join(probe, "payload");
+  const link = join(probe, "link");
+  try {
+    writeFileSync(source, "", { flag: "wx" });
+    linkSync(source, link);
+    return false;
+  } catch (error) {
+    // Only a refused link proves missing hard-link support; a failed probe write is left for the real write to report.
+    return (
+      lstatSync(source, { throwIfNoEntry: false }) !== undefined &&
+      (error as NodeJS.ErrnoException).code === "ENOTSUP"
+    );
+  } finally {
+    if (lstatSync(link, { throwIfNoEntry: false })) unlinkSync(link);
+    cleanStaging(probe, source, identity);
+  }
+}
+
 /** How one installer write publishes its bytes: as a create that loses to any existing file, and with which file mode. */
 export interface InstallerFileOptions {
   /** A user seed must lose a race to any existing destination. */
@@ -172,14 +213,34 @@ function publish(
       if (options.createOnly) linkSync(payload, destination);
       else renamePayload(payload, destination);
     } catch (error) {
-      throw new Error(
-        `atomic ${options.createOnly ? "create" : "replacement"} failed for '${relative}'; previous destination was preserved and no non-atomic fallback was attempted`,
-        { cause: error },
-      );
+      throw atomicPublishError(relative, options.createOnly === true, error);
     }
   } finally {
     cleanStaging(staging, payload, stagingIdentity);
   }
+}
+
+/**
+ * Describe a failed atomic publish; a create-only write on a filesystem without hard links fails for every seed, so it names the cause and the recovery.
+ *
+ * @param relative - Project-relative destination that kept its previous state.
+ * @param createOnly - Whether the failed operation was a create-only link rather than a replacing rename.
+ * @param cause - The link or rename error.
+ * @returns the error to throw, carrying `cause`
+ */
+function atomicPublishError(
+  relative: string,
+  createOnly: boolean,
+  cause: unknown,
+): Error {
+  const advice =
+    createOnly && (cause as NodeJS.ErrnoException).code === "ENOTSUP"
+      ? ` ${HARD_LINK_UNSUPPORTED_ADVICE}`
+      : "";
+  return new Error(
+    `atomic ${createOnly ? "create" : "replacement"} failed for '${relative}'; previous destination was preserved and no non-atomic fallback was attempted.${advice}`,
+    { cause },
+  );
 }
 
 /** Remove only the directory allocated by this operation, preserving replacements and unexpected files. */

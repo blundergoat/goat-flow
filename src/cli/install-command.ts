@@ -27,6 +27,10 @@ import {
   retiresLegacyClaudeRules,
 } from "./installer/claude-permissions.js";
 import { applyInstaller, installerVersionBlocker } from "./installer/apply.js";
+import {
+  HARD_LINK_UNSUPPORTED_ADVICE,
+  lacksHardLinkSupport,
+} from "./installer/atomic-files.js";
 import { missingHookToggles } from "./installer/config.js";
 import {
   claudePermissionsNeedMigration,
@@ -1150,6 +1154,31 @@ async function executeClaimedInstallWithHistory(
 }
 
 /**
+ * Stop before any write when the preview seeds a user-owned file the project's filesystem cannot hard-link into place.
+ * Without this check a fresh install would write the shared docs first and then fail on its first seed.
+ *
+ * @param installPreview - reviewed rows; only a user-owned create without replacement authority is a create-only write
+ * @param projectPath - project root to probe
+ * @throws CLIError when a create-only write is planned and the filesystem reports `ENOTSUP` for a hard link
+ */
+function assertSeedsCanBeCreated(
+  installPreview: ManagedSetupPreview,
+  projectPath: string,
+): void {
+  const seedsUserFile = installPreview.files.some(
+    (file) =>
+      file.action === "create" &&
+      file.ownership === "user-owned" &&
+      file.authority !== "granted-user-owned",
+  );
+  if (seedsUserFile && lacksHardLinkSupport(projectPath))
+    throw new CLIError(
+      `Install stopped before changing any files in ${projectPath}. ${HARD_LINK_UNSUPPORTED_ADVICE}`,
+      1,
+    );
+}
+
+/**
  * Complete ordinary installation after the user selects an agent and any required policy review is resolved.
  * Preview, file authority and write claims still govern every installed file and its verified receipt.
  *
@@ -1186,6 +1215,7 @@ async function installManagedFiles(
   );
   // A conflict report is returned before the writer starts, so the user's target remains unchanged.
   if (overwriteBlocker !== null) throw new CLIError(overwriteBlocker, 1);
+  assertSeedsCanBeCreated(installPreview, options.projectPath);
   // A retried command can name paths a previous run already resolved; each is reported once and the install continues.
   for (const warning of managedSetupAuthorityWarnings(
     installPreview,

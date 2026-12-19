@@ -127,13 +127,19 @@ describe("manual-test GIF recorder script", () => {
      * @returns the recorder's trimmed error output, naming the first problem found or the stand-in that stopped the run
      */
     function runRecorder(pathDirectory: string, reviewGif: string): string {
+      // Windows copies the inherited search path as `Path`; drop every spelling so `pathDirectory` is the only one the recorder sees.
+      const inherited = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => name.toUpperCase() !== "PATH",
+        ),
+      );
       const result = spawnSync(
         python as string,
         [join(process.cwd(), recorderSource)],
         {
           encoding: "utf8",
           env: {
-            ...process.env,
+            ...inherited,
             PATH: pathDirectory,
             PYTHONPATH: join(fixtureRoot, "stand-in"),
             JOURNEY_DIR: journeyDir,
@@ -157,8 +163,12 @@ describe("manual-test GIF recorder script", () => {
         mkdirSync(directory, { recursive: true });
       }
       // The recorder only looks the converters up on PATH before the journey, so a stub executable is enough.
+      // On Windows, Python's shutil.which matches only PATHEXT extensions, so an extensionless stub would not count as on PATH.
       for (const tool of ["ffmpeg", "ffprobe"]) {
-        writeFileSync(join(converters, tool), "#!/bin/sh\n", { mode: 0o755 });
+        if (process.platform === "win32")
+          writeFileSync(join(converters, `${tool}.cmd`), "@exit /b 0\r\n");
+        else
+          writeFileSync(join(converters, tool), "#!/bin/sh\n", { mode: 0o755 });
       }
       // Each stand-in stops the run where it is reached; journey.py loads before Playwright starts, so a run past the checks ends there.
       writeFileSync(join(standInPlaywright, "__init__.py"), "");
