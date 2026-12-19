@@ -13,7 +13,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
   - Server and hook runtime (`src/cli/server/`, `src/hooks/`), installed hooks (`.goat-flow/hooks/`) and `hooks:` in `.goat-flow/config.yaml`.
   - Agent configs (`.claude/`, `.codex/`, `.agents/`) and CI (`.github/{workflows,actions,hooks,skills}/`).
   - New top-level surfaces, 5+ new files, any removal or rename, or changes to 3+ committed docs. List targets and get confirmation before deleting, moving or overwriting 5+ files.
-  - Cross-harness prompts via CLI (`claude -p`, `codex exec`, `agy`, `copilot`), including this harness. Replace rollback with the target harness, prompt subject and why a second model is needed. Native sub-agents need no cross-harness approval. Apply Hard Rules.
+  - Any agent CLI prompt or task (`claude`, `codex`, `agy`, `copilot`), including this harness. Give the target harness, subject and reason for a second model in place of rollback. Availability probes and native sub-agents are exempt. Sub-agent limits still apply.
 - **Never:**
   - If interrupted or told no changes, freeze writes; run only read-only status/diff checks until explicit cleanup, revert, or apply approval.
   - Never expose or modify secrets, edit `.env`, bypass enforced safety controls or delete docs without replacement.
@@ -23,13 +23,12 @@ The user can approve Ask First work. Even with approval, agents must never commi
 - Verify changes to `.github/actions/**`, `.github/hooks/hooks.json`, `.goat-flow/hooks/deny-dangerous.mjs`, `.goat-flow/hooks/deny-dangerous/**`, `.github/skills/**`, `.github/copilot-instructions.md` and `.copilotignore` as security-sensitive.
 
 ## Hard Rules
-- Check the destination before overwrite (`ls` before `mv`, `cp` or writes). Use `mv -n`.
-- Edit existing files in place. Never create `_modified`, `_new`, `_backup` or `_v2` variants.
+- Check the destination before overwrite (`ls` before `mv`, `cp` or writes). Use `mv -n`. Edit existing files in place. Never create `_modified`, `_new`, `_backup` or `_v2` variants.
 - Severity: SECURITY > CORRECTNESS > INTEGRATION > PERFORMANCE > STYLE.
 - Keep shared concepts consistent across files. Preserve file evidence with semantic anchors (function name, unique text or search marker). Never cite line numbers (ADR-024).
 - Use real incidents except explicitly labelled placeholder scenarios in shipped skills, skill references, and playbooks. These show input/output shape and never count as evidence. Use architecture for structure and ownership, learning entries for incident evidence.
 - Sub-agents: ONE objective. Require paths, evidence, confidence and next step. Scouts get 5 tool calls. Implementation gets 5 plus the task estimate in minutes, capped at 20. Split larger tasks first. Never delegate a single lookup. When blocked, ask one question with a recommended default.
-- Avoid speculative features and abstractions. Handle errors required by the task or existing contracts. Present ambiguous interpretations before choosing.
+- Avoid speculative features and abstractions. Add only error handling required by the task or existing contracts. Present ambiguous interpretations before choosing. If context is missing, read first. Ask about conflicting sources.
 
 ## Commit Messages
 When drafting a commit message, follow `docs/coding-standards/git-commit-message.md`. Use Conventional `type(scope): subject` and the guide's branch rule for the `#<digits> ` header prefix. Eligible branches can include `-` or `_` suffixes. Limit the entire header to 72 characters.
@@ -49,10 +48,11 @@ bash scripts/preflight-checks.sh
 Use Git Bash on Windows. If `check:touched` skips a required `npm run typecheck`, run it separately. Always run owning suites and preflight.
 When testing local CLI changes, use `node --import tsx src/cli/cli.ts` in place of `goat-flow`. Check learning entries with `node --import tsx src/cli/cli.ts stats --check`.
 For releases use `bash scripts/bump-version.sh <ver>` and run `npm run test:full` before publishing.
-For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release use `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.
+Run `npm run generate:hook-runtime` to rebuild and sync `.mjs` hooks. After manual mirror copies, run `npm run refresh:install-records`. For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release use `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.
 
 ## Execution Loop: READ → SCOPE → ACT → VERIFY
 For `goat-*` skills, Step 0 replaces READ and selects mode and depth. Apply SCOPE before writes. Resume at ACT after Step 0 or a gate release. Write only when the mode or user permits it. Ask First still applies. `goat-debug` D3 requires explicit fix approval.
+
 ### READ
 MUST read relevant files before changes, including all docs describing the same concept. Never fabricate codebase facts. Verify exact counts at their source.
 - Use INDEX-first retrieval across `.goat-flow/learning-loop/{footguns,lessons,patterns}/INDEX.md`. Include `.goat-flow/learning-loop/decisions/INDEX.md` for architecture, policy or setup. Cap results at 13 rows across indexes. Refine at 13, inspect at most 12 and never load a whole index.
@@ -64,18 +64,21 @@ MUST read relevant files before changes, including all docs describing the same 
   - `CHANGELOG.md` needs `changelog.md` and release notes need `release-notes.md`. For ordinary README prose, `docs/`, PR/issue text and learning-loop entries, you need `writing-human-facing-prose.md`.
   - README discovery rows, skills, playbooks, the shared preamble and conventions, instructions and hook messages need `writing-agent-facing-instructions.md`.
 - Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
+
 ### SCOPE
 - Answer simple read-only questions directly. For edits or multi-step work, state intent, mode, allowed files, non-goals, maximum impact, checkpoint and complexity (Hotfix / Small Feature / Standard / System / Infrastructure).
 - Report evidence and reassess scope and complexity at the checkpoint. Expanding beyond scope = stop and re-scope with human. Reads and searches stay unrestricted.
 - Before writing, record the write allowlist and starting dirty paths; keep an in-session list of every path this session writes.
+
 ### ACT
 For edits or multi-step work, declare `State: [MODE] | Goal: [one line] | Exit: [condition] | Milestone: [path or none] | Receipt: [open, stopped or none]`
 - **Plan** - `goat-plan` File-Write may create gitignored milestones. Committed files require explicit approval. Exit on LGTM.
 - **Implement** - edit in bounded batches. If no edits by the checkpoint, report or re-scope.
 - **Explain** - no edits unless asked. **Debug** - diagnose with file and anchor first, fix only after human review. **Review** - investigate before accepting suggestions.
-- For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Pause with `goat-flow plans time stop <milestone-file>` before waiting for approval. Add `--finalize` after verification, before human handoff. The CLI writes measured `Actual`. Never invent `Actual`.
+- For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Run `goat-flow plans time stop <milestone-file>` before waiting for human input or approval. Add `--finalize` after verification, before handoff. The CLI writes measured `Actual`. Never invent it.
 - Follow `.goat-flow/plans/README.md` for `<plan>/evidence/`, `<plan>/investigation-notes/` and `<plan>/scripts/`. Existing plans adopt these folders only on request. Keep skill report locations and redaction rules. Use `.goat-flow/scratchpad/` for disposable work.
 - If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths it wrote. Do this before final proof so edits cannot invalidate verification. Never widen the selector to unrelated changes.
+
 ### VERIFY
 Run `shellcheck` for changed shell scripts and check references after renames. Milestone ticks are Definition of Done gate (7).
 - Reconcile the write allowlist, starting dirty paths, session write paths, and final changed state before delivery.
@@ -83,7 +86,6 @@ Run `shellcheck` for changed shell scripts and check references after renames. M
 - Do not attribute a starting dirty path to this session unless the session also recorded writing it. Preserve other writers' hunks in approved files.
 - Diagnose failure causes before calling them external; an untouched consumer may depend on changed code. Keep mandatory failures visible; touched checks never replace a failed required gate.
 - **Stop-the-line:** Stop the line when tests break, builds fail or behaviour regresses. Preserve evidence. Diagnose isolated failures within scope and re-plan before continuing. Wait for human direction if failure crosses docs or contracts, breaks references, invalidates evidence or requires more write paths. Rewind after two corrections on the same approach.
-- If context is missing, read first. Ask about conflicting sources. If VERIFY caught a failure or you corrected course, update the learning loop before handoff. Follow Artifact Routing.
 
 **Hallucination red-flags:**
 1. **Checks passed.** Check exit status and every result. Show the literal pass/fail line copied verbatim from this run. For a silent check, report the command, exit status and absence of output. Tests require runner results.
@@ -93,20 +95,18 @@ Run `shellcheck` for changed shell scripts and check references after renames. M
 The red-flags above name WHAT not to claim. Apply `.goat-flow/skill-docs/skill-preamble.md` (search: `Rationalisations to reject`) before completion or fix claims.
 
 ## Definition of Done
+Checkpoint after compaction or 15+ turns. Recommend a fresh thread before unrelated work.
 1. Verify lint, type checks and owning tests. Use `npm run typecheck` for source `.ts` and `.mts`. Files under `test/` are excluded from lint and typecheck, so run their owning suite.
 2. Check cross-references.
 3. Confirm all boundary changes were approved.
-4. Record triggered learnings.
+4. If VERIFY caught a failure or you corrected course, update the learning loop before handoff. Follow Artifact Routing.
 5. Keep working notes current.
 6. Grep the old pattern after renames.
 7. Tick each completed milestone task `- [x]` before starting the next. `goat-flow plans check <plan-path> --strict` checks for open tasks at handoff. It cannot verify when you ticked them.
 
-Checkpoint after compaction or 15+ turns. Recommend a fresh thread before unrelated work.
-
 ## Artifact Routing
 Before editing an artifact, read its directory's `README.md` for the format. Change runtime code only if explicitly requested.
-- Mistakes → `.goat-flow/learning-loop/lessons/`. Reusable approaches → `.goat-flow/learning-loop/patterns/`.
-- Project traps → `.goat-flow/learning-loop/footguns/`. Durable decisions → `.goat-flow/learning-loop/decisions/` (`ADR-NNN-kebab-case-title.md`).
+- Mistakes → `.goat-flow/learning-loop/lessons/`. Reusable approaches → `.goat-flow/learning-loop/patterns/`. Project traps → `.goat-flow/learning-loop/footguns/`. Durable decisions → `.goat-flow/learning-loop/decisions/` (`ADR-NNN-kebab-case-title.md`).
 - For active footguns, choose one evidence label (`ACTUAL_MEASURED` for local measurements, `OBSERVED` for direct observations or `EXTERNAL_REFERENCE` for cited incidents that apply here) and include a backticked file path followed by `(search: "unique text")`.
 
 ## Router Table
@@ -118,7 +118,7 @@ Before editing an artifact, read its directory's `README.md` for the format. Cha
 | Orientation | `.goat-flow/architecture.md`, `.goat-flow/code-map.md`, `.goat-flow/glossary.md` |
 | Installed skills (runtime mirror) | `.github/skills/` |
 | Workflow | `workflow/skills/` (canonical), `workflow/setup/`, `workflow/evaluation/` and packaged scanner rules in `workflow/security/` |
-| Hooks | Author in `src/hooks/`. Generate the runtime in `workflow/hooks/` and its installed mirror in `.goat-flow/hooks/`. Registrations in `.github/hooks/hooks.json` |
+| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files and `workflow/hooks/deny-dangerous/corpus.json` separately to `.goat-flow/hooks/`. Registrations in `.github/hooks/hooks.json` |
 | CLI, dashboard, scripts and docs | `src/cli/`, `src/dashboard/`, `scripts/`, `docs/` |
 | Config and optional security policy | `.goat-flow/config.yaml`, `.goat-flow/security-policy.md` (read policy when present) |
 | Session logs, workspace | `.goat-flow/logs/sessions/`, `.goat-flow/plans/` |

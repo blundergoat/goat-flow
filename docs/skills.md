@@ -519,6 +519,8 @@ See `.goat-flow/skill-docs/skill-preamble.md` (installed) or `workflow/skills/re
 
 For code naming or placement work, load `.goat-flow/skill-docs/playbooks/naming-and-placement.md` before the narrower comment-writing guidance. It routes from responsibility and ownership to placement, names, guard classification, and observable verification without prescribing repository-specific layers or vocabulary.
 
+Ask your agent to [review `AGENTS.md` or `CLAUDE.md`](../workflow/skills/playbooks/agent-instruction-files.md) against the commands, permissions and working directories in your project. For a review without edits, try “Check our agent instructions for stale commands and conflicting rules. Show the evidence and smallest fix for each.”
+
 Ask for [ticket notes](../workflow/skills/playbooks/ticket-notes.md) by stage, such as kick-off (KO), a developer update, a walk-through (WT), or a post-deploy plan or result. Include the ticket and any test or release evidence. For a review summary, supply the saved review. You get a draft to paste into the ticket. The agent uses your team's template when available.
 
 ## Where Skills Live

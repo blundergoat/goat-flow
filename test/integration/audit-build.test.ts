@@ -66,6 +66,7 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/actionlint.md",
   ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
+  ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
   ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",

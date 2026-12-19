@@ -57,7 +57,7 @@ const WRITE_SCOPE_RECONCILIATION_PATHS = [
   ".github/copilot-instructions.md",
 ] as const;
 const MILESTONE_TIMING_RULE =
-  "For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Pause with `goat-flow plans time stop <milestone-file>` before waiting for approval. Add `--finalize` after verification, before human handoff. The CLI writes measured `Actual`. Never invent `Actual`.";
+  "For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Run `goat-flow plans time stop <milestone-file>` before waiting for human input or approval. Add `--finalize` after verification, before handoff. The CLI writes measured `Actual`. Never invent it.";
 const MILESTONE_CLARITY_RULE =
   "If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths it wrote. Do this before final proof so edits cannot invalidate verification. Never widen the selector to unrelated changes.";
 const PLAN_ARTIFACT_RULE =

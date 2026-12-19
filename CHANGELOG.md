@@ -18,6 +18,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Setup now tells you that goat-flow works without Semgrep CE and Gitleaks, and points to a new Optional tools guide. The guide lists the supported versions and explains how to install, update or skip each tool, all without an account. When a scanner is missing or its version is unsupported, `goat-flow security` says what will be skipped and shows your version beside the supported range. [Guide](workflow/skills/playbooks/README.md#optional-tools)
 - Agents get a guide for checking GitHub Actions workflows before you push. It runs actionlint only if you already have it, only on the files in scope and without starting ShellCheck or Pyflakes. Without actionlint, the agent reviews the workflow by hand and says what it could not check. [Guide](workflow/skills/playbooks/actionlint.md)
 - `goat-flow events tail` shows which settings files hook registration wrote during installs, upgrades, Sync and toggles. The `hook.registration` history can have gaps and cannot prove who approved a change.
+- Ask your agent to check `AGENTS.md` and `CLAUDE.md` for stale commands, conflicting permissions and missing project links. The [guide](workflow/skills/playbooks/agent-instruction-files.md) also works when you use just one of these files.
 - Ask for ticket notes at kick-off, during development, at walk-through or after deployment. You can also turn a saved review into a draft comment that keeps the original verdict. [Guide](workflow/skills/playbooks/ticket-notes.md)
 
 ### Changed

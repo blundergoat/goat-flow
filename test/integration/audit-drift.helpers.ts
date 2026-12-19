@@ -86,6 +86,7 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "actionlint.md",
   "skill-playbook-authoring-sync.md",
   "test-selection.md",
+  "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",
   "writing-sentence-diagnostics.md",

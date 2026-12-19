@@ -33,6 +33,7 @@ const AUTHORITY_PLAYBOOKS = [
   "skill-playbook-authoring-sync.md",
   "naming-and-placement.md",
   "test-selection.md",
+  "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",
   "writing-sentence-diagnostics.md",

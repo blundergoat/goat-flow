@@ -1406,6 +1406,7 @@ const files = [
       "actionlint.md",
       "skill-playbook-authoring-sync.md",
       "test-selection.md",
+      "agent-instruction-files.md",
       "writing-agent-facing-instructions.md",
       "writing-fidelity-audit.md",
       "writing-sentence-diagnostics.md",
@@ -2654,6 +2655,11 @@ if [[ -f workflow/skills/playbooks/writing-structure-diagnostics.md ]] && [[ -f 
     fi
 else
     skip "writing-structure-diagnostics.md sync (one or both files missing)"
+fi
+if cmp -s workflow/skills/playbooks/agent-instruction-files.md .goat-flow/skill-docs/playbooks/agent-instruction-files.md; then
+    pass "agent-instruction-files.md: template and installed copy match"
+else
+    fail "agent-instruction-files.md: template and installed copy differ or a copy is missing"
 fi
 # Compare the agent-facing guide when both copies are present.
 if [[ -f workflow/skills/playbooks/writing-agent-facing-instructions.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md ]]; then
