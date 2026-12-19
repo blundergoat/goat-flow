@@ -10,7 +10,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, lstatSync, unlinkSync, rmSync, writeFileSync, chmodSync, } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_RESULT_ENVELOPE_LIMIT_BYTES } from "./hook-output.mjs";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
@@ -29,6 +29,7 @@ const deferAntigravityEdits = managed &&
     process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
     process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2";
 const started = performance.now();
+const MAX_REPLY_FINDINGS = 20;
 /** Keep the POSIX checksum identity so a runtime migration does not repeat today's health notice. */
 function checksum(text) {
     const bytes = Buffer.from(text);
@@ -195,8 +196,7 @@ async function emit(fileResult, attempted = 0, completed = 0, findings = fileRes
         return;
     const provider = process.env.GOAT_FLOW_HOOK_PROVIDER ?? "claude";
     const event = process.env.GOAT_FLOW_HOOK_EVENT ?? "post-tool";
-    // Keep this cap equal to the one in prepareReplyFindings, which marks a repair as reported only when it reaches the reply.
-    const delivered = findings.slice(0, 20);
+    const delivered = findings.slice(0, MAX_REPLY_FINDINGS);
     const omitted = alreadyOmitted + findings.length - delivered.length;
     const summary = {
         detectedFindings: delivered.length + omitted,
@@ -295,25 +295,46 @@ async function selfTest() {
     }
 }
 /**
- * Put the decisive finding first, then record setup notices that fit in this reply.
- *
- * The ordering contract keeps the decisive finding visible before any notice is truncated.
+ * Put the decisive failure first so it represents its repair group even at the reply limit.
  */
 function prepareReplyFindings(root, session, overallResult, findings, setupRoots) {
-    // Keep the decisive failure in the reply even when an earlier file filled the envelope.
+    if (!managed)
+        return findings;
     const decisive = overallResult.findings[0];
     if (decisive && overallResult.priority >= 60) {
         const index = findings.indexOf(decisive);
         findings.splice(index, 1);
         findings.unshift(decisive);
     }
-    // An omitted repair must still be explained in full when it first reaches the envelope.
-    if (managed)
-        for (const finding of findings.slice(0, 20)) {
-            const setupRoot = setupRoots.get(finding);
-            if (setupRoot)
-                shortenRepeatedSetup(root, session, finding, setupRoot);
+    if (!setupRoots.size)
+        return findings;
+    const repairs = new Map();
+    const grouped = findings.filter((finding) => {
+        const setupRoot = setupRoots.get(finding);
+        if (!setupRoot)
+            return true;
+        const key = JSON.stringify([setupRoot, finding.code, finding.message]);
+        const repair = repairs.get(key);
+        if (repair) {
+            repair.count += 1;
+            return false;
         }
+        repairs.set(key, { finding, setupRoot, count: 1 });
+        return true;
+    });
+    // Omitted repairs still need full instructions the first time they reach the envelope.
+    const delivered = new Set(grouped.slice(0, MAX_REPLY_FINDINGS));
+    for (const { finding, setupRoot, count } of repairs.values()) {
+        if (!delivered.has(finding))
+            continue;
+        // Fingerprint the original repair before adding this batch's file count.
+        shortenRepeatedSetup(root, session, finding, setupRoot);
+        if (count > 1) {
+            const owner = relative(root, setupRoot).replaceAll("\\", "/") || "the project root";
+            finding.message = `${count} files unchecked in ${owner}. ${finding.message}`;
+        }
+    }
+    return grouped;
 }
 /**
  * Build bounded coverage-gap findings from outside-project paths, missing queue records, and expired edits.
@@ -327,7 +348,7 @@ function prepareReplyFindings(root, session, overallResult, findings, setupRoots
  */
 function buildCoverageFindings(unscannedPaths, missedEdits, expiredEdits) {
     const coverageFindings = unscannedPaths
-        .slice(0, 20)
+        .slice(0, MAX_REPLY_FINDINGS)
         .map((target) => ({
         code: "edited-path-outside-project",
         message: "The edited source file is outside the selected project, so Gruff did not analyse it",
@@ -415,8 +436,8 @@ async function inspectSelectedFiles(root, request, selection, unscannedPaths, mi
     if (lastVerifiedAnalyzer)
         announceHealth(root, request, lastVerifiedAnalyzer);
     findings.push(...coverageFindings.slice(leadingCoverageCount));
-    prepareReplyFindings(root, request.session, overallResult, findings, setupRoots);
-    await emit(overallResult, paths.length + skipped, completedFiles, findings, false, omitted);
+    const replyFindings = prepareReplyFindings(root, request.session, overallResult, findings, setupRoots);
+    await emit(overallResult, paths.length + skipped, completedFiles, replyFindings, false, omitted);
 }
 /**
  * Read the agent's tool event and decide whether to run Gruff, report incomplete input, or finish quietly.

@@ -26,6 +26,7 @@ import {
   renderAuditText,
 } from "../../src/cli/audit/render.js";
 import { createFS } from "../../src/cli/facts/fs.js";
+import { renderHooksText } from "../../src/cli/hooks-command.js";
 import {
   createManagedInstallStateRow,
   writeManagedInstallStateV2,
@@ -260,6 +261,180 @@ function writeClaudeHookSettings(
   );
 }
 
+/**
+ * Spawns the CLI once per format and compares the JSON with the registrar.
+ * Use a disposable project because Sync and toggles write to it on both runs.
+ */
+function hookStatus(projectPath: string, ...args: string[]): string {
+  /** Run the source CLI in the requested format and return stdout. Side effects: spawns a Node process. */
+  const run = (format: string) => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        join(import.meta.dirname, "../../src/cli/cli.ts"),
+        "hooks",
+        ...args,
+        projectPath,
+        "--format",
+        format,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const text = run("text");
+  const json = run("json");
+  const hooks = readAllHookStates(projectPath);
+  const expected = args[1] ? { hook: requiredHook(hooks, args[1]) } : { hooks };
+  assert.equal(json, JSON.stringify(expected, null, 2) + "\n");
+  return text;
+}
+
+describe("terminal hook status", () => {
+  it("points an empty project to agent setup once", () => {
+    const root = mkdtempSync(join(tmpdir(), "no agents "));
+    disposableProjects.push(root);
+    const text = hookStatus(root, "list");
+    assert.equal(text.split(root).length, 2);
+    assert.match(text, /goat-flow install --help/u);
+    assert.doesNotMatch(text, /sync|scan roots|codex/iu);
+  });
+
+  it("groups one Sync for selected agents and keeps the Stop repair", () => {
+    const root = createCodexProject();
+    const codex = hookStatus(root, "list");
+    assert.doesNotMatch(codex, /claude|copilot|antigravity/u);
+    assert.match(codex, /post-turn-safety\/codex/u);
+    assert.match(
+      codex,
+      /non-Git workspace requires explicit post-turn scan roots/u,
+    );
+    assert.match(codex, /Configure valid scan roots/u);
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, ".claude/settings.json"), "{}\n");
+    const both = hookStatus(root, "list");
+    assert.equal(both.split("hooks sync").length, 2);
+    assert.equal(both.split("Configure valid scan roots").length, 2);
+    assert.doesNotMatch(both, /copilot|antigravity/u);
+    assert.match(both, /deny-dangerous\/claude, deny-dangerous\/codex/u);
+    assert.match(
+      both,
+      /deny-git-mutations\/claude, deny-git-mutations\/codex/u,
+    );
+    assert.ok(both.indexOf("hooks sync") < both.indexOf("Hook state"));
+  });
+
+  // This fixture writes a customized Stop command that Sync can remove when scan roots are missing.
+  it("warns about a changed Stop command before shared Sync even with missing roots", () => {
+    const root = createCodexProject();
+    const stop = getHookSpec("post-turn-safety");
+    assert.ok(stop);
+    writeAgentHookState(root, PROFILES.codex, stop, true);
+    const file = join(root, ".codex/hooks.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    config.hooks.Stop[0].hooks[0].command += " # local customization";
+    writeFileSync(file, JSON.stringify(config));
+
+    const text = hookStatus(root, "list");
+    assert.match(
+      text,
+      /post-turn-safety\/codex.*review local edits before Sync/u,
+    );
+    assert.match(text, /Configure valid scan roots/u);
+    assert.ok(text.indexOf("review local edits") < text.indexOf("hooks sync"));
+    assert.doesNotMatch(text, /local customization/u);
+  });
+
+  it("keeps all Sync rows and just the toggled policy, including a respected off choice", () => {
+    const root = createCodexProject();
+    initializeDisposableGitProject(root);
+    const sync = hookStatus(root, "sync");
+    assert.deepEqual(
+      sync
+        .split("\n")
+        .filter((line) => / +(enabled|disabled) +/u.test(line))
+        .map((line) => line.trim().split(" ")[0]),
+      readAllHookStates(root).map((hook) => hook.id),
+    );
+    assert.equal(sync.split("earlier build").length, 2);
+    assert.doesNotMatch(sync, /recapture|hooks sync/u);
+    const off = hookStatus(root, "disable", "deny-dangerous");
+    assert.equal(codexHookState(root, "deny-dangerous").isRegistered, true);
+    assert.match(off, /deny-dangerous +disabled/u);
+    assert.doesNotMatch(
+      off,
+      /still registered|deny-git-mutations|hooks sync|earlier build/iu,
+    );
+    const enabled = hookStatus(root, "enable", "deny-dangerous");
+    assert.match(enabled, /deny-dangerous +enabled/u);
+    assert.doesNotMatch(enabled, /deny-git-mutations/u);
+  });
+
+  it("keeps distinct verification commands ahead of historical delivery", (t) => {
+    assumeReviewedClaudeHooks(t);
+    const root = createClaudeProject();
+    initializeDisposableGitProject(root);
+    syncHookStates(root);
+    const text = renderHooksText(readAllHookStates(root), root);
+    assert.match(text, /--agent claude --scenario deny-hook/u);
+    assert.match(text, /--agent claude --scenario git-mutations-hook/u);
+    assert.ok(text.lastIndexOf("hooks verify") < text.indexOf("earlier build"));
+  });
+
+  it("distinguishes absent diagnostics from unsupported Stop and skips inapplicable roots", () => {
+    const root = createCodexProject();
+    const stop = requiredHook(readAllHookStates(root), "post-turn-safety");
+    stop.projectAgentIds = ["copilot", "codex"];
+    Reflect.deleteProperty(stop.agents, "codex");
+    const text = renderHooksText([stop], root);
+    assert.match(text, /copilot: unsupported/u);
+    assert.match(text, /post-turn-safety\/codex.*[Rr]efresh/u);
+    assert.doesNotMatch(text, /scan roots|hooks sync|effective/u);
+  });
+
+  it("warns when the saved off choice leaves a registration active", () => {
+    const root = createCodexProject();
+    initializeDisposableGitProject(root);
+    syncHookStates(root);
+    writeFileSync(
+      join(root, ".goat-flow/config.yaml"),
+      "hooks: {post-turn-safety: {enabled: false}}\n",
+    );
+    const hooks = readAllHookStates(root);
+    assert.equal(
+      requiredHook(hooks, "post-turn-safety").agents.codex.drift,
+      "desired-off-actual-on",
+    );
+    assert.match(
+      renderHooksText(hooks, root),
+      /post-turn-safety\/codex.*still registered/u,
+    );
+  });
+
+  it("keeps stale capture advice separate from neutral history", (t) => {
+    const evidence = getHookSpec("deny-dangerous")?.providerEvidence.codex;
+    assert.ok(evidence);
+    const previous = evidence.effectiveSupportGate;
+    t.after(() => {
+      evidence.effectiveSupportGate = previous;
+    });
+    evidence.effectiveSupportGate = "provider-capture-stale";
+    const root = createCodexProject();
+    initializeDisposableGitProject(root);
+    syncHookStates(root);
+    const text = renderHooksText(readAllHookStates(root), root);
+    assert.match(text, /provider capture stale/u);
+    assert.match(text, /Upgrade goat-flow/u);
+    assert.doesNotMatch(text, /recapture live delivery/u);
+    assert.ok(
+      text.indexOf("Upgrade goat-flow") < text.indexOf("earlier build"),
+    );
+  });
+});
+
 describe("effective hook state", () => {
   // An ordinary Sync or another hook's toggle must keep the user's unsaved Git choice on in a current installation.
   for (const action of ["sync", "unrelated-toggle"] as const) {
@@ -443,6 +618,9 @@ describe("effective hook state", () => {
       postTurnState.repairSummary,
       /No matching previous-install baseline proves the drift direction/u,
     );
+    const text = renderHooksText(readAllHookStates(projectPath), projectPath);
+    assert.ok(text.includes(postTurnState.repairSummary));
+    assert.doesNotMatch(text, /hooks sync/u);
   });
 
   /**
@@ -611,6 +789,10 @@ describe("effective hook state", () => {
       severity: "danger",
     });
     assert.equal(denyHookState.repairCommand, null);
+
+    const text = renderHooksText(readAllHookStates(projectPath), projectPath);
+    assert.match(text, /runtime untrusted/u);
+    assert.equal(text.split(denyHookState.repairSummary).length, 2);
 
     const auditReport = runAudit(createFS(projectPath), projectPath, {
       agentFilter: "claude",

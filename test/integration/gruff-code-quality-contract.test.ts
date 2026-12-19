@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { adaptHookResultForProvider } from "../../workflow/hooks/hook-provider-adapters.mjs";
 import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
   FINDING_GRUFF_CONTRACT_ENVELOPE,
@@ -358,6 +359,230 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
       assert.equal(
         readFileSync(join(projectRoot, "gruff-hook-args.log"), "utf8"),
         "hook --format json src/sample.ts\n",
+      );
+    });
+  }
+
+  /** Build a patch moving source to destination with the supplied edits in the same section. */
+  function movePatch(source: string, destination: string, edits: string) {
+    return [
+      "*** Begin Patch",
+      `*** Update File: ${source}`,
+      `*** Move to: ${destination}`,
+      edits,
+      "*** End Patch",
+    ].join("\n");
+  }
+
+  // Writes a sibling and an unrelated file, then runs the hook to isolate both destination edits.
+  it("checks a text-to-TypeScript move once and combines later edits without borrowing sibling lines", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    initGit(root);
+    writeFileSync(join(root, "sibling.ts"), "a\nb\nc\nd\n");
+    writeFileSync(join(root, "unrelated.ts"), "dirty\n");
+    const patch = movePatch(
+      "before.txt",
+      "./src/sample.ts",
+      [
+        "@@ -3 +3 @@",
+        "-old",
+        "+c",
+        "*** Update File: src/sample.ts",
+        "@@ -4 +4 @@",
+        "-previous",
+        "+d",
+        "*** Update File: sibling.ts",
+        "@@ -2 +2 @@",
+        "-before",
+        "+b",
+      ].join("\n"),
+    );
+    const run = runMigratedHook(
+      root,
+      {
+        tool_name: "apply_patch",
+        tool_input: {
+          patch,
+          file_path: "src/sample.ts",
+          changed_ranges: [{ line: 1 }],
+        },
+      },
+      "/usr/bin:/bin",
+    );
+    const reply = readMigratedGruffResult(run);
+    assert.equal(reply.outcome, "advisory");
+    assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3,4-4\b/u);
+    assert.match(String(run.stderr), /sibling\.ts edit-ranges=2-2\b/u);
+    assert.match(JSON.stringify(reply.findings), /src\/sample\.ts:3/u);
+    assert.equal(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+      "hook --format json sibling.ts\nhook --format json src/sample.ts\n",
+    );
+  });
+
+  it("keeps a separate edit at the old path in order and leaves clean moves quiet", () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    initGit(root);
+    writeFileSync(join(root, "before.ts"), "replacement\n");
+    const patch = movePatch(
+      "before.ts",
+      "src/sample.ts",
+      "@@\n-old\n+c\n*** Add File: before.ts\n+replacement",
+    );
+    const run = runMigratedHook(
+      root,
+      { tool_name: "apply_patch", tool_input: { patch } },
+      "/usr/bin:/bin",
+    );
+    const reply = readMigratedGruffResult(run);
+    assert.equal(reply.outcome, "pass");
+    assert.deepEqual(reply.findings, []);
+    assert.equal(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+      "hook --format json before.ts\nhook --format json src/sample.ts\n",
+    );
+  });
+
+  it("uses explicit lines for a shell-wrapped move even when the provider names the old path", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    initGit(root);
+    const patch = movePatch("old.ts", "src/sample.ts", "@@\n-old\n+c");
+    const run = runMigratedHook(
+      root,
+      {
+        tool_name: "Bash",
+        tool_input: {
+          command: `apply_patch <<'PATCH'\n${patch}\nPATCH`,
+          file_path: join(root, "old.ts"),
+          changed_ranges: [{ line: 3 }],
+        },
+      },
+      "/usr/bin:/bin",
+    );
+    const reply = readMigratedGruffResult(run);
+    assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3\b/u);
+    assert.deepEqual(reply.coverage, {
+      status: "complete",
+      attemptedUnits: 1,
+      completedUnits: 1,
+      skippedUnits: 0,
+    });
+    assert.match(JSON.stringify(reply.findings), /src\/sample\.ts:3/u);
+    assert.doesNotMatch(JSON.stringify(reply.findings), /whole.file/u);
+  });
+
+  // Writes a nested install and runs separate analyzers. Only the destination reports the line-three finding.
+  it("checks a moved file under its new owner and respects ignored and disabled destinations", () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    const app = join(root, "app");
+    writeOwnerGruffConfig(app, ["    enabled: true"]);
+    writeContractGruffBinary(app, FINDING_GRUFF_CONTRACT_ENVELOPE);
+    writeFileSync(join(app, ".gruff-ts.yaml"), "rules: {}\n");
+    mkdirSync(join(app, "src"));
+    writeFileSync(join(app, "src/sample.ts"), "a\nb\nc\n");
+    initGit(root);
+    writeFileSync(join(root, ".gitignore"), "ignored.ts\n");
+    writeFileSync(join(root, "ignored.ts"), "ignored\n");
+    writeOwnerGruffConfig(join(root, "disabled"), ["    enabled: false"]);
+    const patch = movePatch(
+      "src/sample.ts",
+      "app/src/sample.ts",
+      [
+        "@@ -3 +3 @@",
+        "-old",
+        "+c",
+        "*** Update File: old.ts",
+        "*** Move to: ignored.ts",
+        "*** Update File: other.ts",
+        "*** Move to: disabled/sample.ts",
+      ].join("\n"),
+    );
+    const run = runMigratedHook(
+      root,
+      { tool_name: "apply_patch", tool_input: { patch } },
+      "/usr/bin:/bin",
+    );
+    const reply = readMigratedGruffResult(run);
+    assert.equal(reply.outcome, "advisory");
+    assert.match(JSON.stringify(reply.findings), /app\/src\/sample\.ts:3/u);
+    assert.match(String(run.stderr), /app\/src\/sample\.ts edit-ranges=3-3\b/u);
+    assert.equal(existsSync(join(root, "gruff-hook-args.log")), false);
+    assert.equal(
+      readFileSync(join(app, "gruff-hook-args.log"), "utf8"),
+      "hook --format json src/sample.ts\n",
+    );
+  });
+
+  it("labels the whole-file scan of an untracked move in diagnostics and provider feedback", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    initGit(root);
+    const patch = movePatch("before.txt", "src/sample.ts", "@@\n-old\n+c");
+    const run = runMigratedHook(
+      root,
+      { tool_name: "apply_patch", tool_input: { patch } },
+      "/usr/bin:/bin",
+    );
+    const reply = readMigratedGruffResult(run);
+    assert.equal(reply.outcome, "advisory");
+    assert.match(String(run.stderr), /src\/sample\.ts.*whole.file/iu);
+    const delivery = adaptHookResultForProvider(reply, "claude", "post-tool");
+    assert.equal(delivery.state, "adapted");
+    const message = JSON.parse(delivery.stdout).hookSpecificOutput
+      .additionalContext;
+    assert.match(message, /whole.file/iu);
+    assert.match(message, /src\/sample\.ts:3/u);
+    assert.doesNotMatch(message, /before\.txt|\*\*\* Move to/u);
+  });
+
+  for (const sibling of [false, true]) {
+    const expected = sibling ? "partial" : "none";
+    // The coverage contract counts each attempted file. The fixture writes a moved file and runs Git with a failing lookup.
+    it(`reports ${expected} coverage when a moved file's Git lookup fails`, () => {
+      const root = makeEditedGruffContractProject(
+        FINDING_GRUFF_CONTRACT_ENVELOPE,
+      );
+      initGit(root);
+      writeFileSync(join(root, "broken.ts"), "changed\n");
+      withCommandShim(
+        resolveExecutable("git"),
+        { when: { includes: ["ls-files", "broken.ts"] }, status: 128 },
+        (env) => {
+          const edits =
+            "@@\n-old\n+changed" +
+            (sibling
+              ? "\n*** Update File: src/sample.ts\n@@ -3 +3 @@\n-old\n+c"
+              : "");
+          const patch = movePatch("old.txt", "broken.ts", edits);
+          const run = runMigratedHook(
+            root,
+            {
+              tool_name: "apply_patch",
+              tool_input: {
+                patch,
+                changed_ranges: sibling ? [{ line: 1 }] : undefined,
+              },
+            },
+            env.PATH ?? "/usr/bin:/bin",
+            env,
+          );
+          const reply = readMigratedGruffResult(run);
+          assert.equal(reply.outcome, "incomplete");
+          assert.deepEqual(reply.coverage, {
+            status: expected,
+            attemptedUnits: sibling ? 2 : 1,
+            completedUnits: sibling ? 1 : 0,
+            skippedUnits: 1,
+          });
+          const findings = JSON.stringify(reply.findings);
+          assert.match(findings, /git-scope-failed/u);
+          if (sibling) assert.match(findings, /src\/sample\.ts:3/u);
+        },
       );
     });
   }
@@ -712,6 +937,37 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
       session_id: "renamed",
       tool_input: { file_path: destination },
     });
+    assertQuietScope(root, {
+      tool_name: "apply_patch",
+      tool_input: { patch: movePatch("src/sample.ts", destination, "") },
+    });
+  });
+
+  // Moves a tracked file and writes a later insertion so Git must recover the first edit's final position.
+  it("uses Git for a tracked move when later edits shift earlier ranges", () => {
+    const root = committedProject();
+    git(root, ["mv", "src/sample.ts", "src/moved.ts"]);
+    writeFileSync(join(root, "src/moved.ts"), "x\na\nb\ny\nd\n");
+    writeContractGruffBinary(root, FINDING_GRUFF_CONTRACT_ENVELOPE);
+    const patch = movePatch(
+      "src/sample.ts",
+      "src/moved.ts",
+      [
+        "@@ -3 +3 @@",
+        "-c",
+        "+y",
+        "*** Update File: src/moved.ts",
+        "@@ -0,0 +1 @@",
+        "+x",
+      ].join("\n"),
+    );
+    const run = runMigratedHook(
+      root,
+      { tool_name: "apply_patch", tool_input: { patch } },
+      "/usr/bin:/bin",
+    );
+    assert.equal(readMigratedGruffResult(run).outcome, "advisory");
+    assert.match(String(run.stderr), /src\/moved\.ts edit-ranges=1-1,4-4\b/u);
   });
 
   // Fixture covers binary scope; writes binary user content and runs Git and hook processes.

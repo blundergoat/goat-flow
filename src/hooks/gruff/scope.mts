@@ -47,12 +47,20 @@ const skippedDirectories =
 
 /** A decoded provider or config object whose fields still need individual validation. */
 export type JsonObject = Record<string, unknown>;
+/** An apply_patch operation and the file its new-side lines belong to. */
+interface PatchSection {
+  operation: string;
+  path: string;
+  movedFrom: string | undefined;
+  diff: string;
+}
 /** Provider fields normalized for dispatch, path attribution, and session-specific feedback. */
 export interface EditRequest {
   payload: JsonObject;
   tool: string;
   paths: string[];
-  patches: string[];
+  patches: PatchSection[];
+  wrappedPatch: boolean;
   session: string;
 }
 /** One file paired with the nearest analyzer config that controls its scan. */
@@ -130,13 +138,79 @@ function collectPaths(pathPayload: unknown): string[] {
   ];
 }
 
+/** Match provider and patch spellings without resolving traversal through a parent directory. */
+function patchPath(path: string): string {
+  return path.replaceAll("\\", "/").replace(/^\.\//u, "");
+}
+
+/** A move header belongs only to the update immediately above it. Stop before the next file or shell text. */
+function patchSections(patch: string): PatchSection[] {
+  const headers = [
+    ...patch.matchAll(
+      /^\*\*\* (?:(Add|Update|Delete) File: (.+)|End Patch["']?)$/gmu,
+    ),
+  ];
+  return headers.flatMap((header, index) => {
+    const [, operation, source] = header;
+    if (!operation || !source) return [];
+    const diff = patch.slice(
+      header.index + header[0].length,
+      headers[index + 1]?.index,
+    );
+    const destination =
+      operation === "Update"
+        ? /^\r?\n\*\*\* Move to: ([^\r\n]+)/u.exec(diff)?.[1]
+        : undefined;
+    return [
+      {
+        operation,
+        path: patchPath(destination ?? source),
+        movedFrom: destination ? patchPath(source) : undefined,
+        diff,
+      },
+    ];
+  });
+}
+
+/** A file header starts the patch body even when the shell quotes the opening marker on the command line. */
+function unifiedPaths(patch: string): string[] {
+  const paths: string[] = [];
+  let inPatch = false;
+  for (const [, header, path] of patch.matchAll(
+    /^(?:\*\*\* (.+)|\+\+\+ (?:b\/)?(.+))$/gmu,
+  )) {
+    // An added line starting with "++ " in apply_patch is source, even if it resembles a unified destination.
+    if (header) inPatch = !/^End Patch["']?$/u.test(header);
+    else if (!inPatch && path && path !== "/dev/null") paths.push(path);
+  }
+  return paths;
+}
+
+/** Keep only the names still in use after the patch, including any recreated source files. */
+function remainingPaths(
+  paths: string[],
+  patches: PatchSection[],
+  root?: string,
+): string[] {
+  if (!patches.length) return paths;
+  /** Compare patch spellings before queuing. Only the project root can resolve an absolute provider alias. */
+  const key = (path: string) => (root ? resolve(root, path) : path);
+  const movedAway = new Set<string>();
+  for (const { path, movedFrom } of patches) {
+    if (movedFrom) movedAway.add(key(movedFrom));
+    // A later section can create a different file at a vacated name.
+    movedAway.delete(key(path));
+  }
+  return paths.filter((path) => !movedAway.has(key(path)));
+}
+
 /**
  * Decode the whole provider document; invalid JSON never becomes a partial edit request.
  *
  * Stable path ordering and deduplication keep attribution consistent across providers.
  *
  * @param bytes - original bytes supplied by the configured hook event
- * @returns normalized tool, session, paths, and patch text for the supported provider layouts
+ * @returns normalized tool, session, paths and patch sections for the supported provider layouts
  * @throws when the input is invalid UTF-8, malformed JSON, or a top-level non-object
  */
 export function parseEditRequest(bytes: Uint8Array): EditRequest {
@@ -152,21 +226,19 @@ export function parseEditRequest(bytes: Uint8Array): EditRequest {
     payload.toolArgs,
     payload.tool_args,
   ];
-  const patches = args.flatMap((value) => {
+  const patchTexts = args.flatMap((value) => {
     const row = argumentObject(value);
     return [row.patch, row.command].filter(
       (item): item is string => typeof item === "string" && item.length > 0,
     );
   });
-  const patchPaths = patches.flatMap((patch) =>
-    [
-      ...patch.matchAll(
-        /^(?:\*\*\* (?:Add|Update|Delete) File: |\+\+\+ (?:b\/)?)(.+)$/gmu,
-      ),
-    ]
-      .map((match) => match[1] ?? "")
-      .filter((path) => path !== "/dev/null"),
-  );
+  const patches = patchTexts.flatMap(patchSections);
+  const paths = [...args, payload.result, payload]
+    .flatMap(collectPaths)
+    .map((path) => (patches.length ? patchPath(path) : path))
+    .filter(Boolean);
+  for (const { path } of patches)
+    if (path && path !== "/dev/null") paths.push(path);
   return {
     payload,
     tool: stringValue(
@@ -177,13 +249,14 @@ export function parseEditRequest(bytes: Uint8Array): EditRequest {
     ),
     paths: [
       ...new Set(
-        [...args, payload.result, payload]
-          .flatMap(collectPaths)
-          .concat(patchPaths)
-          .filter(Boolean),
+        remainingPaths(paths, patches).concat(patchTexts.flatMap(unifiedPaths)),
       ),
     ].sort(),
     patches,
+    wrappedPatch: patchTexts.some(
+      (patch) =>
+        patch.includes("apply_patch") && patch.includes("*** Begin Patch"),
+    ),
     session: stringValue(
       payload.session_id,
       payload.sessionId,
@@ -212,11 +285,7 @@ export function isEdit(request: EditRequest): boolean {
       "write_to_file",
       "replace_file_content",
       "multi_replace_file_content",
-    ].includes(request.tool.toLowerCase()) ||
-    request.patches.some(
-      (patch) =>
-        patch.includes("apply_patch") && patch.includes("*** Begin Patch"),
-    )
+    ].includes(request.tool.toLowerCase()) || request.wrappedPatch
   );
 }
 
@@ -442,7 +511,7 @@ export function analyzerTarget(
  * @returns a normalized relative path, or null for an unsupported path, outside target, or disabled owner
  */
 function eligiblePath(root: string, path: string): string | null {
-  const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
+  const normalized = patchPath(path);
   if (process.platform !== "win32" && /^[A-Za-z]:\//u.test(normalized))
     return null;
   if (normalized.split("/").includes("..")) return null;
@@ -491,8 +560,9 @@ export function selectedPaths(
   request: EditRequest,
 ): PathSelection {
   if (request.paths.length > 0) {
+    const named = remainingPaths(request.paths, request.patches, root);
     const eligible = new Set(
-      request.paths
+      named
         .map((path) => eligiblePath(root, path))
         .filter((path): path is string => path !== null),
     );
@@ -504,7 +574,11 @@ export function selectedPaths(
       if (status === "failed") gitFailures.add(path);
       paths.push(path);
     }
-    return { paths, failed: false, namedCount: eligible.size, gitFailures };
+    // Even an unsupported sibling makes a flat range ambiguous.
+    const namedCount = new Set(
+      named.map((path) => resolve(root, patchPath(path))),
+    ).size;
+    return { paths, failed: false, namedCount, gitFailures };
   }
   const commands = [
     [
@@ -559,7 +633,7 @@ export function unattributedPaths(
   const boundary = resolve(process.env.CLAUDE_PROJECT_DIR || root);
   return [
     ...new Set(
-      request.paths.flatMap((path) => {
+      remainingPaths(request.paths, request.patches, root).flatMap((path) => {
         // Skip unsupported file types and files already eligible for this install's own checks.
         if (!variant(path) || eligiblePath(root, path) !== null) return [];
         const absolute = resolve(root, path.replaceAll("\\", "/"));

@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_RESULT_ENVELOPE_LIMIT_BYTES } from "./hook-output.mjs";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
@@ -58,6 +58,7 @@ const deferAntigravityEdits =
   process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
   process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2";
 const started = performance.now();
+const MAX_REPLY_FINDINGS = 20;
 
 /** Keep the POSIX checksum identity so a runtime migration does not repeat today's health notice. */
 function checksum(text: string): number {
@@ -250,8 +251,7 @@ async function emit(
   if (!managed) return;
   const provider = process.env.GOAT_FLOW_HOOK_PROVIDER ?? "claude";
   const event = process.env.GOAT_FLOW_HOOK_EVENT ?? "post-tool";
-  // Keep this cap equal to the one in prepareReplyFindings, which marks a repair as reported only when it reaches the reply.
-  const delivered = findings.slice(0, 20);
+  const delivered = findings.slice(0, MAX_REPLY_FINDINGS);
   const omitted = alreadyOmitted + findings.length - delivered.length;
   const summary = {
     detectedFindings: delivered.length + omitted,
@@ -387,9 +387,7 @@ async function selfTest(): Promise<number> {
 }
 
 /**
- * Put the decisive finding first, then record setup notices that fit in this reply.
- *
- * The ordering contract keeps the decisive finding visible before any notice is truncated.
+ * Put the decisive failure first so it represents its repair group even at the reply limit.
  */
 function prepareReplyFindings(
   root: string,
@@ -397,20 +395,44 @@ function prepareReplyFindings(
   overallResult: FileResult,
   findings: Finding[],
   setupRoots: Map<Finding, string>,
-): void {
-  // Keep the decisive failure in the reply even when an earlier file filled the envelope.
+): Finding[] {
+  if (!managed) return findings;
   const decisive = overallResult.findings[0];
   if (decisive && overallResult.priority >= 60) {
     const index = findings.indexOf(decisive);
     findings.splice(index, 1);
     findings.unshift(decisive);
   }
-  // An omitted repair must still be explained in full when it first reaches the envelope.
-  if (managed)
-    for (const finding of findings.slice(0, 20)) {
-      const setupRoot = setupRoots.get(finding);
-      if (setupRoot) shortenRepeatedSetup(root, session, finding, setupRoot);
+  if (!setupRoots.size) return findings;
+  const repairs = new Map<
+    string,
+    { finding: Finding; setupRoot: string; count: number }
+  >();
+  const grouped = findings.filter((finding) => {
+    const setupRoot = setupRoots.get(finding);
+    if (!setupRoot) return true;
+    const key = JSON.stringify([setupRoot, finding.code, finding.message]);
+    const repair = repairs.get(key);
+    if (repair) {
+      repair.count += 1;
+      return false;
     }
+    repairs.set(key, { finding, setupRoot, count: 1 });
+    return true;
+  });
+  // Omitted repairs still need full instructions the first time they reach the envelope.
+  const delivered = new Set(grouped.slice(0, MAX_REPLY_FINDINGS));
+  for (const { finding, setupRoot, count } of repairs.values()) {
+    if (!delivered.has(finding)) continue;
+    // Fingerprint the original repair before adding this batch's file count.
+    shortenRepeatedSetup(root, session, finding, setupRoot);
+    if (count > 1) {
+      const owner =
+        relative(root, setupRoot).replaceAll("\\", "/") || "the project root";
+      finding.message = `${count} files unchecked in ${owner}. ${finding.message}`;
+    }
+  }
+  return grouped;
 }
 
 /**
@@ -433,7 +455,7 @@ function buildCoverageFindings(
   leadingCoverageCount: number;
 } {
   const coverageFindings: Finding[] = unscannedPaths
-    .slice(0, 20)
+    .slice(0, MAX_REPLY_FINDINGS)
     .map((target) => ({
       code: "edited-path-outside-project",
       message:
@@ -539,7 +561,7 @@ async function inspectSelectedFiles(
   // Publish a health signal only when this edit verified an analyzer.
   if (lastVerifiedAnalyzer) announceHealth(root, request, lastVerifiedAnalyzer);
   findings.push(...coverageFindings.slice(leadingCoverageCount));
-  prepareReplyFindings(
+  const replyFindings = prepareReplyFindings(
     root,
     request.session,
     overallResult,
@@ -550,7 +572,7 @@ async function inspectSelectedFiles(
     overallResult,
     paths.length + skipped,
     completedFiles,
-    findings,
+    replyFindings,
     false,
     omitted,
   );

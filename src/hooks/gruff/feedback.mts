@@ -971,6 +971,21 @@ function checkCapabilities(
   );
 }
 
+/** Explain a whole-file scan on stderr so clean edits leave provider replies quiet. */
+function explainWholeFileScan(
+  path: string,
+  status: EditRanges["status"],
+): void {
+  if (status === "whole-file")
+    process.stderr.write(
+      `gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`,
+    );
+  if (status === "whole-file-move")
+    process.stderr.write(
+      `gruff-code-quality: ${path} moved without reliable line ranges. Analysing the whole file.\n`,
+    );
+}
+
 /**
  * A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures.
  *
@@ -999,10 +1014,7 @@ export async function inspectFile(
   if ("outcome" in selected) return selected;
   const { binary, target, command } = selected;
   if (unscanned) return unscanned;
-  if (ranges.status === "whole-file")
-    process.stderr.write(
-      `gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`,
-    );
+  explainWholeFileScan(path, ranges.status);
   const ctx: FileContext = {
     root,
     path,
@@ -1017,11 +1029,16 @@ export async function inspectFile(
   const probe = await capabilities(command, target.root, binary, cache);
   const caps = checkCapabilities(ctx, probe, selected.setting);
   if ("outcome" in caps) return caps;
-  return contractResult(
+  const checked = await contractResult(
     ctx,
     caps.version,
     ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined,
   );
+  if (ranges.status === "whole-file-move" && checked.verified) {
+    for (const finding of checked.findings)
+      finding.message = `Whole-file scan after move. ${finding.message}`;
+  }
+  return checked;
 }
 
 /**

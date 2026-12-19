@@ -123,19 +123,26 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   );
   assert.deepEqual(gruff("test-two"), {});
   const report = gruff("test-one").injectSteps[0].systemMessage.systemMessage;
-  assert.match(report, /edit_file\.ts/u);
-  assert.match(report, /write_file\.ts/u);
-  assert.doesNotMatch(report, /do not persist/u);
+  // Either queued edit can be the example for the shared TypeScript repair.
+  assert.equal(report.match(/(?:edit|write)_file\.ts/gu)?.length, 1, report);
+  assert.equal(
+    report.match(/\[analyzer-config-missing\]/gu)?.length,
+    1,
+    report,
+  );
+  assert.match(report, /2 files unchecked.*Add \.gruff-ts\.yaml/u);
+  assert.match(report, /0\/2 completed; 2 skipped/u);
+  assert.doesNotMatch(report, /do not persist|omitted/u);
   assert.deepEqual(gruff("test-one"), {});
   assert.deepEqual(readdirSync(queue), []);
 
   // A Git fallback would pick up this untracked file even though neither conversation edited it.
   writeFileSync(join(root, "unrelated.ts"), "export const unrelated = true;\n");
 
-  // A corrupt marker must not discard valid edits on either side of it.
-  for (const name of ["first", "second", "third"]) {
+  // Distinct language repairs keep both surviving paths visible whichever marker gets corrupted.
+  for (const name of ["first.py", "second.go", "third.php"]) {
     invoke("gruff-code-quality", "PostToolUse", {
-      toolCall: { name: "edit_file", args: { Path: join(root, name + ".ts") } },
+      toolCall: { name: "edit_file", args: { Path: join(root, name) } },
     });
   }
   const queued = readdirSync(queue);

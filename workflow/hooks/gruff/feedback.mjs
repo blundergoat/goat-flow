@@ -634,6 +634,13 @@ function checkCapabilities(ctx, caps, setting) {
         : ctx.command.path;
     return setupFailure(ctx.path, ctx.target, "analyzer-language-mismatch", `${selection} reports ${caps.analyzerName}${version}. Select ${ctx.binary} for ${ctx.path}.`);
 }
+/** Explain a whole-file scan on stderr so clean edits leave provider replies quiet. */
+function explainWholeFileScan(path, status) {
+    if (status === "whole-file")
+        process.stderr.write(`gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`);
+    if (status === "whole-file-move")
+        process.stderr.write(`gruff-code-quality: ${path} moved without reliable line ranges. Analysing the whole file.\n`);
+}
 /**
  * A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures.
  *
@@ -657,8 +664,7 @@ export async function inspectFile(request, root, path, count, allowCached, manag
     const { binary, target, command } = selected;
     if (unscanned)
         return unscanned;
-    if (ranges.status === "whole-file")
-        process.stderr.write(`gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`);
+    explainWholeFileScan(path, ranges.status);
     const ctx = {
         root,
         path,
@@ -674,7 +680,12 @@ export async function inspectFile(request, root, path, count, allowCached, manag
     const caps = checkCapabilities(ctx, probe, selected.setting);
     if ("outcome" in caps)
         return caps;
-    return contractResult(ctx, caps.version, ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined);
+    const checked = await contractResult(ctx, caps.version, ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined);
+    if (ranges.status === "whole-file-move" && checked.verified) {
+        for (const finding of checked.findings)
+            finding.message = `Whole-file scan after move. ${finding.message}`;
+    }
+    return checked;
 }
 /**
  * Direct callers receive legacy prose without turning missing analysis into a clean result.

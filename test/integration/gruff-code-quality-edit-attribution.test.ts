@@ -1,10 +1,10 @@
-/** Exercise Claude edit attribution with the packaged analyzer and a tracked Git fallback. */
+/** Exercise patch and Claude edit attribution with the packaged analyzer and Git fallback. */
 import assert from "node:assert/strict";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { changedRanges } from "../../workflow/hooks/gruff/ranges.mjs";
-import { parseEditRequest } from "../../workflow/hooks/gruff/scope.mjs";
+import { isEdit, parseEditRequest } from "../../workflow/hooks/gruff/scope.mjs";
 import {
   FINDING_GRUFF_CONTRACT_ENVELOPE,
   V2_GRUFF_CAPABILITIES,
@@ -61,6 +61,107 @@ function evaluate(root: string, payload: unknown, env: NodeJS.ProcessEnv = {}) {
     summary?: Record<string, number>;
   };
 }
+
+describe("attributing patch edits to their final files", () => {
+  it("keeps unified diff targets when an added string contains a patch marker", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    const patch = [
+      "--- a/README.md",
+      "+++ b/README.md",
+      "@@ -1 +1 @@",
+      "-old",
+      "+new",
+      "--- a/src/sample.ts",
+      "+++ b/src/sample.ts",
+      "@@ -3 +3 @@",
+      "-old",
+      '+const marker = "*** Begin Patch";',
+    ].join("\n");
+    const reply = evaluate(root, {
+      tool_name: "apply_patch",
+      tool_input: { file_path: "README.md", patch },
+    });
+    assert.ok(reply.findings.some((row) => row.target === path));
+  });
+
+  it("ignores added ++ source inside a patch while keeping adjacent unified targets", () => {
+    const request = parseEditRequest(
+      Buffer.from(
+        JSON.stringify({
+          tool_name: "apply_patch",
+          tool_input: {
+            patch: [
+              "*** Begin Patch",
+              "*** Update File: one.ts",
+              "@@",
+              "+++ counter.ts",
+              "*** End Patch",
+              "--- a/two.ts",
+              "+++ b/two.ts",
+            ].join("\r\n"),
+          },
+        }),
+      ),
+    );
+    assert.deepEqual(request.paths, ["one.ts", "two.ts"]);
+  });
+
+  it("recognizes a quoted shell patch and keeps ++ source out of its targets", () => {
+    const command = [
+      "apply_patch '*** Begin Patch",
+      "*** Update File: src/sample.ts",
+      "@@",
+      "+++ counter.ts",
+      "*** End Patch'",
+    ].join("\n");
+    const event = { tool_name: "Bash", tool_input: { command } };
+    const request = parseEditRequest(Buffer.from(JSON.stringify(event)));
+    assert.equal(isEdit(request), true);
+    assert.deepEqual(request.paths, [path]);
+  });
+
+  // The hook runs after both moves. Only sample.ts exists, and the first edit carries the warning.
+  it("keeps the first warning through two moves and checks only surviving files", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    const command = [
+      "apply_patch <<'PATCH'",
+      "*** Begin Patch",
+      "*** Update File: old.txt",
+      "*** Move to: middle.ts",
+      "@@ -3 +3 @@",
+      "-before",
+      "+c",
+      "*** End Patch",
+      "PATCH",
+      "apply_patch <<'PATCH'",
+      "*** Begin Patch",
+      "*** Update File: ./middle.ts",
+      "*** Move to: src/sample.ts",
+      "@@ -4 +4 @@",
+      "-after",
+      "+d",
+      "*** End Patch",
+      "PATCH",
+    ].join("\n");
+    const event = { tool_name: "Bash", tool_input: { command } };
+    const request = parseEditRequest(Buffer.from(JSON.stringify(event)));
+    assert.deepEqual(request.paths, [path]);
+    const run = runMigratedHook(root, event, "/usr/bin:/bin");
+    const reply = readMigratedGruffResult(run);
+    assert.match(JSON.stringify(reply.findings), /src\/sample\.ts:3/u);
+    assert.deepEqual(reply.coverage, {
+      status: "complete",
+      attemptedUnits: 1,
+      completedUnits: 1,
+      skippedUnits: 0,
+    });
+    assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3,4-4\b/u);
+  });
+});
 
 describe("attributing each Claude edit to the symbol Gruff selected", () => {
   let first: ReturnType<typeof evaluate>;

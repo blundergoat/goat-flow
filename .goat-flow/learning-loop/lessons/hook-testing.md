@@ -1,6 +1,6 @@
 ---
 category: hook-testing
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -92,7 +92,7 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **Decision changed:** Before writing a fixture for an analyzer error or refusal branch, capture that branch from a real executable; a measured clean envelope does not measure its error fields.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-10-12
+**Incident count:** 8 | **Latest occurrence:** 2026-12-20
 
 **Prevention:** Measure clean, finding, config-refusal, fatal and ignored-operand branches separately. Use a scratch project for refusals, then run the finished consumer against the real executables. Evidence: `test/integration/gruff-code-quality-smoke.helpers.ts` (search: `shows the analyzer's own message`); `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `if type == "object" then (.message // tostring)`).
 
@@ -112,11 +112,13 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 
 **Recurrence 2026-10-12 (clean Stop output):** After the payload was corrected, the probe received a clean silent exit 0 but incorrectly tried to parse JSON. Reading both branches corrected these two diagnostics: require native identity fields and compare empty streams for clean Codex Stop. The actual configured command then passed. Evidence: `workflow/hooks/hook-launch-runtime.mjs` (search: `readManagedStopContext`); `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptCleanResult`).
 
+**Recurrence 2026-12-20:** I tested a shell patch with a heredoc and required the opening marker to occupy its own line. Gruff then skipped a quoted patch that began on the command line. Replay both forms and check the selected paths. An added line starting with `++ ` can look like a file header. See `test/integration/gruff-code-quality-edit-attribution.test.ts` (search: `recognizes a quoted shell patch`).
+
 ---
 
 ## Lesson: A shipped-hook change needs every suite that runs the hook, and the pull request's CI
 
-**Status:** active | **Created:** 2026-09-20 | **Incident count:** 4 | **Latest occurrence:** 2026-12-07
+**Status:** active | **Created:** 2026-09-20 | **Incident count:** 6 | **Latest occurrence:** 2026-12-20
 **Severity:** INTEGRATION
 **Decision changed:** After changing a shipped hook's behaviour, search the tests for the hook's file name, run every matching suite, including slow-suite files, and read the pull request's CI result before the human gate.
 **Trigger phase:** VERIFY
@@ -127,6 +129,10 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **What happened:** A milestone taught the Gruff hook to respect a project's saved `enabled: false`. An installer test ran the installed hook in a freshly installed project, whose saved choice is off by default, and still expected analysis. That milestone and the next three ran their named Gruff suites, `npm test` and preflight, all green, while CI's `test-slow (5/5)` job failed on every commit of the pull request. The final milestone's release gate hit the same failure, and the user reported the CI job. The test now enables Gruff before running the hook and proves the hook stays quiet while the choice is off.
 
 **Root cause:** Proof was chosen from the files the change was about, not from the files that run the changed script, and the pull request's own CI was never read.
+
+**Recurrence 2026-12-20:** I regenerated Gruff while the Antigravity installer test was running. The installer detected a change to its preview inputs and stopped before writing. Finish generation before starting the installer suites. If a repair changes those inputs mid-run, repeat the suites with the generated files held steady. See `src/cli/install-command.ts` (search: `function revalidateManagedInstallPreview`) and `test/integration/setup-install-agent-matrix.test.ts` (search: `installs, repairs and converges duplicate deny rows`).
+
+**Recurrence 2026-12-20:** I missed the Antigravity delivery test when grouping Gruff setup errors. The focused suites passed, but `npm test` failed because the test expected both filenames for one shared repair. Before changing how many findings a hook shows, check the provider tests for path assertions. Verify the skipped count and one example for a shared repair. When testing queue recovery, use distinct repairs so the reply must name every surviving path. See `test/integration/antigravity-hook-delivery.test.ts` (search: `delivers AGY feedback once per conversation`) and `src/hooks/gruff-code-quality.mts` (search: `prepareReplyFindings`).
 
 **Recurrence 2026-12-07:** The Copilot hook-file drift check changed so that rows no goat-flow hook claims belong to the user. Scoping named one integration case whose meaning changed, found by reading only the drift test file named after the check. `npm test` then failed a unit test that calls `compareHooks` directly and still required a user's `printf user-hook` row to be drift. The user approved dropping that sub-case. For a change to what a check reports, also search `test/` for the check's function name before freezing scope. Evidence: `src/cli/audit/check-drift-hooks.ts` (search: `function compareCopilotHookConfig`) and `test/unit/audit-command/agent-deny-hooks-drift.test.ts` (search: `still reports changed policy commands and timeouts`).
 
