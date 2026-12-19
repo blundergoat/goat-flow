@@ -1,7 +1,22 @@
 ---
 category: shell-fixtures
-last_reviewed: 2026-11-03
+last_reviewed: 2026-12-19
 ---
+
+## Footgun: Temp roots and resolved paths spell the same file differently on macOS and Windows
+
+**Status:** active | **Created:** 2026-12-19 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Canonicalize both sides with `realpathSync.native` before comparing a temp-directory path with one that TypeScript, Git or the OS resolved.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** When a test builds a path under `tmpdir()` and compares it with a path a tool resolved, pass both through `realpathSync.native` before `relative` or an equality check. The plain `realpathSync` follows the macOS link but keeps a Windows short name. A Linux pass does not cover this trap: rerun the test with `TMPDIR` set to a symlinked directory, and run the platform CI jobs, which start only on schedule or manual dispatch.
+
+**Symptoms:** The weekly platform run on 2026-12-15 failed `runs fresh install through the archived CLI bin` on macOS and Windows with both Node versions. On macOS the declaration paths began with `../../../../../private/var/folders/`. On Windows the guard rejected `C:/Users/runneradmin/AppData/Local/Temp/...` as outside the package. Ubuntu and WSL passed.
+
+**Why it happens:** On macOS `/var` links to `/private/var`, and TypeScript reports the resolved path. Windows runners spell the temp directory with a short name such as `RUNNER~1`, which TypeScript expands and the JavaScript `realpathSync` keeps.
+
+**Evidence:** `test/integration/packaged-hook-canary.helpers.ts` (search: `canonicalPackageRoot`) and (search: `realpathSync.native(root)`) hold the fix. With `TMPDIR` set to a symlink, the single test failed on Linux with the macOS assertion shape before the fix and passed after it. A real directory passed both times. `test/integration/restricted-env-controls.test.ts` (search: `expands a Windows short temp name`) and `src/hooks/gruff/scope.mts` (search: `expands 8.3 short names`) document the same Windows trap. No platform run has yet confirmed the Windows half.
 
 ## Footgun: Shell startup can put real commands ahead of fixture mocks
 

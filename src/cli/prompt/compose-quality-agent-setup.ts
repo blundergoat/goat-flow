@@ -468,7 +468,7 @@ function appendSetupQuality(
     "- Are Ask First boundaries specific to real risk areas in THIS codebase? Or generic placeholders?",
   );
   lines.push(
-    "- Are the BAD/GOOD examples (in the instruction file's READ section) drawn from this project? Or template fill?",
+    "- If the instruction file contains BAD/GOOD examples, are they drawn from this project or template fill? Do not report their absence: the setup templates no longer generate them.",
   );
   lines.push(
     "- Does the architecture doc (`.goat-flow/architecture.md`) describe the CURRENT system accurately? Read the actual codebase and compare. **Verify numeric claims** (check counts, skill counts, file counts) against actual code exports or constants - numeric claims are the most common doc-code drift.",

@@ -108,9 +108,12 @@ export function runPackageNpm(cwd: string, args: string[]): string {
   return result.stdout;
 }
 
-/** Resolve links before checking that a package, entry point or dependency stays inside its expected directory. */
+/**
+ * Resolve links before checking that a package, entry point or dependency stays inside its expected directory.
+ * The native form also expands a Windows short temp name such as RUNNER~1, which TypeScript reports in long form.
+ */
 function assertConsumerPath(root: string, path: string): void {
-  const rel = relative(realpathSync(root), realpathSync(path));
+  const rel = relative(realpathSync.native(root), realpathSync.native(path));
   assert.ok(
     !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep),
     path,
@@ -253,6 +256,8 @@ export function verifyInstalledLibrary(
       getNewLine: () => "\n",
     }),
   );
+  // TypeScript reports final paths, but the temp root may be a link such as macOS /var to /private/var or a Windows short name.
+  const canonicalPackageRoot = realpathSync.native(packageRoot);
   const declarations = program
     .getSourceFiles()
     .filter(
@@ -261,7 +266,9 @@ export function verifyInstalledLibrary(
     )
     .map((file) => {
       assertConsumerPath(packageRoot, file.fileName);
-      return relative(packageRoot, file.fileName).split(sep).join("/");
+      return relative(canonicalPackageRoot, realpathSync.native(file.fileName))
+        .split(sep)
+        .join("/");
     });
   assert.deepEqual(declarations.sort(), [
     "dist/cli/facts/fs.d.ts",
