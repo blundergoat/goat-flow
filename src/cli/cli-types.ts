@@ -6,6 +6,7 @@
 import type { CLIOptions } from "./types.js";
 import type { QualityMode } from "./quality/schema.js";
 import type { ForecastBandQuantiles } from "./config/types.js";
+import type { ScannerName } from "./security/contract.js";
 
 /** Supported CLI subcommand names. */
 export type Command =
@@ -28,6 +29,7 @@ export type Command =
   | "diagnostics"
   | "index"
   | "redact"
+  | "security"
   | "review"
   | "plans"
   | "skill";
@@ -59,6 +61,28 @@ export type ReviewSubcommand =
 /** Read-only diagnostics views an operator can run without changing the selected project. */
 export type DiagnosticsSubcommand =
   "context" | "readiness" | "bundle" | "threat-model";
+
+/** Actions accepted after `security`. Only `run` can start a scanner, and only `report` saves a file in the project. */
+export type SecurityAction =
+  "tools" | "preview" | "run" | "import" | "report" | "compare";
+
+/**
+ * One validated `security` request.
+ * Invariant: a preview or run selects either file scopes or Gitleaks history. Only a run carries a preview digest.
+ * For other actions the parser leaves both selectors empty and the digest null.
+ */
+export interface SecurityRequest {
+  action: SecurityAction;
+  /** Scanner named by --scanner; null for `tools`, `report` and `compare`, which take none. */
+  scanner: ScannerName | null;
+  scopes: readonly string[];
+  /** True when a Gitleaks preview or run targets repository history. The file scope list is then empty. */
+  history: boolean;
+  /** Preview digest a person approved; null for every action except `run`. */
+  authorizedDigest: string | null;
+  /** `-` for standard input or a project file for `import` and `report`, otherwise null. `compare` finds saved reports without an input flag. */
+  input: string | null;
+}
 
 /**
  * Second positionals accepted after `skill`: authoring (`new`) and read-only diagnostics (`doctor`).
@@ -168,6 +192,7 @@ export const COMMANDS: Command[] = [
   "diagnostics",
   "index",
   "redact",
+  "security",
   "review",
   "plans",
   "skill",
@@ -256,6 +281,8 @@ export interface ParsedCLI extends CLIOptions {
   /** Project-relative file or directory operands used by read-only learning-loop recall. */
   recallPaths: readonly string[];
   diagnosticsSubcommand: DiagnosticsSubcommand | null;
+  /** Scanner evidence request; null for every other command. */
+  securityRequest: SecurityRequest | null;
   includeAll: boolean;
 }
 

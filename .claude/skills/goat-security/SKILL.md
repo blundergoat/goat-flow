@@ -1,7 +1,7 @@
 ---
 name: goat-security
 description: "Use when assessing security implications of code changes, architecture decisions, or new features."
-goat-flow-skill-version: "1.21.0"
+goat-flow-skill-version: "1.22.0"
 ---
 # /goat-security
 
@@ -53,6 +53,12 @@ Quick and Full MUST apply this gate before any probe.
 - Prefer stdout/no-write. Scanner/cache byproducts use an isolated temporary path outside the assessed target with approval. Durable text: redact or withhold.
 - Scanner output is `lead-only` until code/config confirms the path. Prefer verified offline mode; lockfile-only does not prove no egress. MUST NOT run audit `fix` modes or install/change dependencies.
 - Before every tool invocation, apply `references/common-threats.md`'s untrusted-tool-input gate and non-rendering-capture gate to each path/ref/anchor/pattern/snippet; failure=`UNVERIFIED`/no-invocation.
+- **Semgrep:** before proposing a local scan or importing a report, read `.goat-flow/skill-docs/playbooks/semgrep.md`. Proportional Quick runs none.
+- **Gitleaks:** before proposing a local secret scan of files or history, or importing a report, read `.goat-flow/skill-docs/playbooks/gitleaks.md`. Proportional Quick runs none.
+- **Dependabot:** before reviewing an alert or queue, read `.goat-flow/skill-docs/playbooks/dependabot.md`. Draft recommendations only. Proportional Quick makes no requests.
+- **External vulnerability reports:** read `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` before triage. Keep reply drafts in memory. Never send them. Only save an authorised, sanitised security report through the Persist Gate. Proportional Quick makes no requests.
+- **Suspected security incident:** read `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` for a private handoff. Leave action and closure to people. Apply the Persist Gate. Proportional Quick makes no requests and reads no captures.
+- **Runtime evidence:** before reviewing a HAR file, proxy log, test trace or ZAP report the owner already produced, read `.goat-flow/skill-docs/playbooks/passive-runtime-evidence.md`; never start a crawl or active scan to get one. Proportional Quick reads none.
 - After playbook check, record unavailable tools; MUST NOT install a missing scanner or fabricate results. Promote only with `file + semantic anchor`, boundary, exploitability evidence.
 
 ## Loading
@@ -167,6 +173,8 @@ Compliance Mode is an overlay on a selected Quick Scan or Full Assessment; it do
 ## Output Format
 
 Positive observations follow `references/common-threats.md` (search: `Positive observations worth calling out`).
+
+**Proof-of-fix:** before writing a proof-of-fix test for a verified finding, read `.goat-flow/skill-docs/playbooks/security-regression-testing.md`; write it only when the user separately asks for fixes.
 
 Apply `references/common-threats.md`'s untrusted-output gate before terminal/Markdown output; failure=`UNVERIFIED`/raw-omitted.
 

@@ -1,16 +1,17 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # Target Scope and Evidence
 
 Use this reference after goat-clarity resolves project authority. It grants no write authority;
 `SKILL.md` owns surface eligibility, permanent prohibitions, diagnosis, and Scope v2.
 
-Every section from `Snapshot Records` onward loads on every run. Earlier sections load conditionally:
-the accepted selector's `Selector Inventory` subsection; `No-eligible-unit Receipt` at that exit;
-`Placement Decision` at a placement candidate; `Selector-driven Non-semantic Lane` only for a folder or
-file selector with a proven comment-only or private-name-only delta; `Test-case Manifest Checkpoint`
-whenever the test-value pass runs in the full lane.
+Start with the accepted selector's `Selector Inventory` subsection. If no unit is eligible, use
+`No-eligible-unit Receipt` and stop. Otherwise read `Snapshot Records` and `Formatter Capability`.
+
+Read `Placement Decision` for a placement candidate. Use `Selector-driven Non-semantic Lane` only for
+a folder or file selector with a proven comment-only or private-name-only delta. Read
+`Test-case Manifest Checkpoint` whenever the test-value pass runs in the full lane.
 
 ## Selector Inventory
 

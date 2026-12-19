@@ -1,7 +1,6 @@
 /**
- * Integration tests for `goat-flow audit` build checks across setup and harness scopes.
- *
- * Each case runs the setup and agent check functions in-process against a stubbed project context instead of spawning the CLI.
+ * Exercise the setup and agent checks behind `goat-flow audit`.
+ * The tests call checks in process with a stubbed project so each failure points to one setup condition.
  * Cases cover `.goat-flow` gitignore rules, agent deny guardrails, skill-docs routing, version skew, and hook dispatcher and policy-file currency.
  */
 import { afterEach, describe, it } from "node:test";
@@ -50,14 +49,24 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/changelog.md",
   ".goat-flow/skill-docs/playbooks/code-comments.md",
   ".goat-flow/skill-docs/playbooks/github-bug-issues.md",
+  ".goat-flow/skill-docs/playbooks/ticket-notes.md",
   ".goat-flow/skill-docs/playbooks/gruff-code-quality.md",
   ".goat-flow/skill-docs/playbooks/hook-policy-testing.md",
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
   ".goat-flow/skill-docs/playbooks/observability.md",
   ".goat-flow/skill-docs/playbooks/page-capture.md",
   ".goat-flow/skill-docs/playbooks/release-notes.md",
+  ".goat-flow/skill-docs/playbooks/semgrep.md",
+  ".goat-flow/skill-docs/playbooks/gitleaks.md",
+  ".goat-flow/skill-docs/playbooks/security-regression-testing.md",
+  ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md",
+  ".goat-flow/skill-docs/playbooks/dependabot.md",
+  ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
+  ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
+  ".goat-flow/skill-docs/playbooks/actionlint.md",
   ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
+  ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
   ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
@@ -264,10 +273,7 @@ describe("audit build: goat-flow gitignore exceptions", () => {
     assert.match(result.message, /required order|last-match/u);
   });
 
-  // The required-pattern list drifted from the shipped template once before
-  // (scratchpad/ and the top-level guide re-includes were audited as optional
-  // while the template shipped them). Deriving the expectation from the
-  // template file itself makes any future divergence fail here.
+  // Compare against the shipped template so adding a rule there also requires the audit to check it in the same order.
   it("requires exactly the shipped template's effective gitignore lines", () => {
     const templatePath = join(
       resolve(import.meta.dirname, "..", ".."),
@@ -331,7 +337,7 @@ describe("audit build: goat-flow gitignore exceptions", () => {
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-// Harness scope: missing deny patterns
+// Agent guardrails and summary mode
 // ---------------------------------------------------------------------------
 describe("audit build: harness scope fails on missing deny", () => {
   it("agent-guardrails check fails when no deny configured", () => {

@@ -1,8 +1,7 @@
 /**
- * Verifies the pre-write redaction path used for durable local artifacts.
- * Users invoke the CLI before saving session, review, quality, or export text;
- * these tests prove representative fake secrets disappear while useful paths,
- * commands, and issue links remain readable.
+ * Check that redaction hides sensitive values while preserving useful paths, commands and issue links.
+ * CLI cases follow text from stdin to a new project file.
+ * Filesystem faults exercise the writer shared with security reports, including failures after the destination becomes visible.
  */
 import { afterEach, describe, it } from "node:test";
 import type { TestContext } from "node:test";
@@ -15,6 +14,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
 import { CLIError } from "../../src/cli/cli-error.js";
+import { writeCreateOnlyFile } from "../../src/cli/evidence/create-only-file.js";
 import { handleRedactCommand } from "../../src/cli/redact-command.js";
 import { scrubDurableText } from "../../src/cli/evidence/redaction.js";
 
@@ -61,6 +62,37 @@ function restoreRuntimeFs(): void {
   runtimeFs.ftruncateSync = originalFtruncateSync;
   runtimeFs.readFileSync = originalReadFileSync;
   syncBuiltinESMExports();
+}
+
+/**
+ * Give one fault test its own project.
+ * Creates a temporary directory on the local filesystem and registers its removal after the test.
+ */
+function stagingProject(t: TestContext): string {
+  const project = mkdtempSync(join(tmpdir(), "goat-flow-redact-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  return project;
+}
+
+/** Exercise the real writer in a private project. Restore the built-ins before inspecting or removing any leftovers. */
+function attemptFaultyWrite(t: TestContext, projectPath: string): string {
+  syncBuiltinESMExports();
+  try {
+    writeCreateOnlyFile({
+      label: "redact",
+      projectPath,
+      outputPath: join(projectPath, "handoff.md"),
+      text: "reviewed",
+    });
+  } catch (error) {
+    assert.ok(error instanceof CLIError);
+    assert.equal(error.exitCode, 2);
+    return error.message;
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.fail("expected the injected fault to reach the caller");
 }
 
 /**
@@ -101,10 +133,8 @@ function injectRejectedAllocationCleanupFault(
 }
 
 /**
- * Run the public redactor against one temporary project and destination.
- *
- * Side effects: spawns the CLI, which may create the requested fixture output;
- * private input/output files are removed after reading the child's diagnostics.
+ * Run the redactor with file-backed stdin so the child sees EOF after the last input byte.
+ * The test reads stdout and stderr from private files, then removes those captures. The saved project file remains for assertions.
  */
 function runRedact(
   projectPath: string,
@@ -122,7 +152,7 @@ function runRedact(
       [inputPath, "r"],
       [stdoutPath, "wx"],
       [stderrPath, "wx"],
-    ]) {
+    ] as const) {
       descriptors.push(openSync(path, flags, 0o600));
     }
     const result = spawnSync(
@@ -150,11 +180,9 @@ function runRedact(
 }
 
 /**
- * Create a directory symlink or skip only when Windows forbids the fixture.
+ * Create a directory symlink for the redirected-parent test. If the host denies it with EPERM, skip the test and return false.
  *
- * Error behavior: throws unexpected filesystem errors; an EPERM skips the fixture.
- *
- * @throws the symlink error for anything but EPERM, which skips the test
+ * @throws the original symlink error for any other failure
  */
 function symlinkDirectoryOrSkip(
   testContext: TestContext,
@@ -314,8 +342,7 @@ describe("durable artifact redaction", () => {
   });
 
   /**
-   * Fixture purpose: cover the real CLI scanner path from stdin to `--output`.
-   * Filesystem/process side effects: spawn the CLI, write one temp file, then delete it.
+   * The CLI writes a handoff in a fresh project so the test can inspect both the saved text and the file permissions.
    */
   it("writes only scrubbed stdin to an explicit output file", () => {
     const temporaryProject = mkdtempSync(join(tmpdir(), "goat-flow-redact-"));
@@ -376,7 +403,144 @@ describe("durable artifact redaction", () => {
     }
   });
 
-  // Fixture purpose: each fallible cleanup stage fails after a rejected write; all paths stay in one disposable project.
+  it("keeps the output private until flush and preserves a competing writer's file", () => {
+    const projectPath = mkdtempSync(join(tmpdir(), "goat-flow-redact-"));
+    const outputPath = join(projectPath, "handoff.md");
+    let visibleAfterFirstFlush: boolean | undefined;
+    runtimeFs.fsyncSync = (descriptor: number) => {
+      originalFsyncSync(descriptor);
+      // Discarding the rejected file flushes it again. Only the first flush should introduce the competing writer.
+      if (visibleAfterFirstFlush !== undefined) return;
+      visibleAfterFirstFlush = existsSync(outputPath);
+      writeFileSync(outputPath, "other writer\n", { flag: "wx" });
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.throws(
+        () =>
+          writeCreateOnlyFile({
+            label: "redact",
+            projectPath,
+            outputPath,
+            text: "first writer",
+          }),
+        /output already exists/u,
+      );
+      assert.equal(visibleAfterFirstFlush, false);
+      assert.equal(readFileSync(outputPath, "utf8"), "other writer\n");
+      assert.deepEqual(readdirSync(projectPath), ["handoff.md"]);
+    } finally {
+      rmSync(projectPath, { recursive: true, force: true });
+    }
+  });
+
+  for (const fault of ["closeSync", "unlinkSync", "rmdirSync"] as const) {
+    it(`reports a published output when ${fault} fails after linking`, (t) => {
+      const project = stagingProject(t);
+      t.mock.method(runtimeFs, fault, (descriptor: number) => {
+        // A failed close can still release the descriptor. Release it here so the fixture never leaks a handle.
+        if (fault === "closeSync") originalCloseSync(descriptor);
+        throw new Error("fixture cleanup failure");
+      });
+      const message = attemptFaultyWrite(t, project);
+      assert.match(message, /published.*handoff\.md/u);
+      assert.equal(
+        readFileSync(join(project, "handoff.md"), "utf8"),
+        "reviewed\n",
+      );
+      const leftovers = readdirSync(project).filter(
+        (name) => name !== "handoff.md",
+      );
+      if (fault === "closeSync") {
+        assert.match(message, /close/iu);
+        assert.deepEqual(leftovers, []);
+      } else {
+        assert.match(message, /cleanup pending/iu);
+        assert.equal(leftovers.length, 1);
+        const [folder] = leftovers;
+        assert.ok(folder && message.includes(folder));
+        assert.deepEqual(
+          readdirSync(join(project, folder)),
+          fault === "unlinkSync" ? ["payload"] : [],
+        );
+      }
+    });
+  }
+
+  for (const fault of ["lstatSync", "fstatSync"] as const) {
+    it(`cleans up after the first staging ${fault} fails`, (t) => {
+      const project = stagingProject(t);
+      let failed = false;
+      const inspect = runtimeFs[fault];
+      t.mock.method(runtimeFs, fault, (...args: unknown[]) => {
+        if (
+          !failed &&
+          (fault === "fstatSync" ||
+            String(args[0]).includes(".goat-flow-write-"))
+        ) {
+          failed = true;
+          throw new Error("fixture inspection failure");
+        }
+        return Reflect.apply(inspect, runtimeFs, args);
+      });
+      const message = attemptFaultyWrite(t, project);
+      assert.match(message, /cannot inspect|output allocation changed/u);
+      assert.deepEqual(readdirSync(project), []);
+    });
+  }
+
+  it("reports the original failure and untouched staging path when identity stays unknown", (t) => {
+    const project = stagingProject(t);
+    t.mock.method(runtimeFs, "fstatSync", () => {
+      throw new Error("fixture inspection failure");
+    });
+    const message = attemptFaultyWrite(t, project);
+    assert.match(message, /output allocation changed.*cleanup pending/iu);
+    const entries = readdirSync(project);
+    assert.equal(entries.length, 1);
+    const [folder] = entries;
+    assert.ok(folder && message.includes(folder));
+    assert.match(folder, /^\.goat-flow-write-/u);
+    assert.deepEqual(readdirSync(join(project, folder)), ["payload"]);
+  });
+
+  // A competing process writes the destination just before publication. A cleanup failure must preserve that conflict.
+  it("keeps a competing writer's file and reports both the conflict and cleanup failure", (t) => {
+    const project = stagingProject(t);
+    const output = join(project, "handoff.md");
+    const link = runtimeFs.linkSync;
+    t.mock.method(
+      runtimeFs,
+      "linkSync",
+      (source: string, destination: string) => {
+        writeFileSync(output, "other writer\n", { flag: "wx" });
+        link(source, destination);
+      },
+    );
+    t.mock.method(runtimeFs, "unlinkSync", () => {
+      throw new Error("fixture cleanup failure");
+    });
+    const message = attemptFaultyWrite(t, project);
+    assert.match(
+      message,
+      /already exists.*cleanup pending.*\.goat-flow-write-/iu,
+    );
+    assert.doesNotMatch(message, /published/iu);
+    assert.equal(readFileSync(output, "utf8"), "other writer\n");
+  });
+
+  it("explains unsupported hard links without leaving staging files", (t) => {
+    const project = stagingProject(t);
+    t.mock.method(runtimeFs, "linkSync", () => {
+      throw Object.assign(new Error("fixture link failure"), {
+        code: "ENOTSUP",
+      });
+    });
+    assert.match(attemptFaultyWrite(t, project), /support.*hard links/iu);
+    assert.deepEqual(readdirSync(project), []);
+  });
+
+  // Each case fails the initial flush and one discard step. The remaining cleanup must still remove the private file.
   for (const fault of ["truncate", "flush", "close"] as const) {
     it(`removes its rejected create-only output when cleanup ${fault} fails`, () => {
       const temporaryProject = mkdtempSync(join(tmpdir(), "goat-flow-redact-"));
@@ -405,6 +569,7 @@ describe("durable artifact redaction", () => {
             ),
         );
         assert.equal(existsSync(outputPath), false);
+        assert.deepEqual(readdirSync(join(outputPath, "..")), []);
       } finally {
         rmSync(temporaryProject, { recursive: true, force: true });
       }

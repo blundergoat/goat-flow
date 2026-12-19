@@ -1,7 +1,7 @@
 ---
 name: goat-clarity
 description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any repository folders and files."
-goat-flow-skill-version: "1.21.0"
+goat-flow-skill-version: "1.22.0"
 ---
 # /goat-clarity
 
@@ -55,7 +55,7 @@ and source. Project authority and the request outrank defaults. Record each auth
 and baseline. Semantic authority drift fails closed until controlling bytes and provenance are explicit; never silently
 choose working or committed rules. Missing authority=`NOT_CHECKED`; never import other conventions.
 
-On every run, read `references/target-scope-and-evidence.md` → selected `Selector Inventory` subsection, `Snapshot Records` and `Formatter Capability`, plus `references/receipt-evidence.md`. Read other sections when their step calls.
+On every run, read the selected `Selector Inventory` subsection in `references/target-scope-and-evidence.md` and `references/receipt-evidence.md`.
 
 ### 0.2 Classify selected units
 
@@ -89,6 +89,7 @@ scratchpad, or cached repositories for write authority.
 
 For the no-eligible-unit exit, use the reference's compact receipt and stop before owner routing or diagnosis.
 
+Otherwise read `Snapshot Records` and `Formatter Capability` before owner routing.
 Emit a per-unit owner routing matrix. Load an owner only when at least one classified unit meets its
 condition; do not load every clarity owner unconditionally. Candidate-specific owners stay pending
 until the first supported candidate; load them before judging that candidate.

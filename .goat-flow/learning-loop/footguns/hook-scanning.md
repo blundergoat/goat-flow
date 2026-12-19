@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-15
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -83,13 +83,15 @@ last_reviewed: 2026-12-06
 
 **Status:** active | **Created:** 2026-08-10 | **Evidence:** ACTUAL_MEASURED
 
-**Prevention:** To keep a generated file out of review noise without blinding scanners, use `text linguist-generated=true`, which collapses the GitHub diff while leaving numstat counts intact; reserve `-diff` for unreadable content. After changing a lockfile attribute, confirm real counts with `git diff --numstat -- <path>`.
+**Prevention:** To keep a generated file out of review noise without blinding scanners, use `text linguist-generated=true`, which collapses the GitHub diff while leaving numstat counts intact; reserve `-diff` for unreadable content. After changing a lockfile attribute, confirm real counts with `git diff --numstat -- <path>`. A scanner that reads `git log -p` from a copy of a repository must write the copy's own `info/attributes`, because committed attributes still apply there.
 
-**Symptoms:** A post-turn or pre-commit scanner reports a plain-text path as unscannable and refuses to claim coverage, and marking it `text` alone does not clear the report.
+**Symptoms:** A post-turn or pre-commit scanner reports a plain-text path as unscannable and refuses to claim coverage, and marking it `text` alone does not clear the report. A history scan reports no leads for files a committed `-diff` or `binary` line covers.
 
 **Why it happens:** `binary` is shorthand for `-text -diff`, and `-diff`, not `-text`, makes numstat report `-\t-\t<path>`, so a numstat-driven scanner cannot tell a binary from text whose diff is merely suppressed.
 
-**Evidence:** `src/hooks/post-turn/scanner.mts` (search: `binary changed path not scanned`) builds its inventory from `git diff --numstat`; `.gitattributes` (search: `package-lock.json`) previously carried `binary`, so numstat emitted `-\t-\tpackage-lock.json` while `file` reported JSON text with zero NUL bytes. Switching to `text -diff` did not fix it; only removing `-diff` restored `2\t2\tpackage-lock.json`. Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `binary changed path not scanned`).
+**Evidence:** `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`) builds its inventory from `git diff --numstat`; `.gitattributes` (search: `package-lock.json`) previously carried `binary`, so numstat emitted `-\t-\tpackage-lock.json` while `file` reported JSON text with zero NUL bytes. Switching to `text -diff` did not fix it; only removing `-diff` restored `2\t2\tpackage-lock.json`. Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`).
+
+A bare copy does not escape it: Git 2.43 reads a bare repository's attributes from HEAD. With `* -diff` or `* binary` committed, real Gitleaks 8.30.1 scanning goat-flow's history copy exited 0 with no leads. Writing `* diff` to the copy's `info/attributes`, which outranks committed files, restored every change, binary files included. Owner: `src/cli/security/git-history.ts` (search: `COPY_ATTRIBUTES`).
 
 ---
 
@@ -111,16 +113,20 @@ last_reviewed: 2026-12-06
 ## Footgun: A blocking Stop scanner loops on a gap the agent cannot fix
 
 **Status:** active | **Created:** 2026-11-03 | **Evidence:** OBSERVED
-**Decision changed:** Before a Stop scanner blocks on a coverage gap, decide how an unchanged gap the agent cannot repair ends its repeated Stop.
+**Decision changed:** Separate completed binary secret checks from unfinished scans before deciding whether the turn must continue.
 **Trigger phase:** SCOPE
 
-**Prevention:** Release only a gap the agent cannot fix by editing, and only on the same session's continued Stop when its path, byte digest and staged blob are unchanged. End that Stop incomplete with a visible warning, never pass. Keep findings, unfinished scans and every other gap blocking, and make a new turn block first. Oversized and unavailable files still block on every Stop by design.
+**Prevention:** Check the working file and staged copy on each Stop. When all binary checks finish without findings and only full text coverage is missing, warn once and keep the result incomplete. Preserve blocks for findings, unstable files, unreadable bytes and every other content gap. A previous warning cannot establish current coverage.
 
 **Symptoms:** A consumer project added two GLB model files. Every Stop reported `binary untracked path not scanned` and blocked again, fourteen times, with no change and no hazard. Staging the files only changed the message to `binary changed path not scanned`.
 
 **Why it happens:** A blocking Stop hook rescans on every continued Stop. A gap with a permanent cause, such as bytes the text detectors cannot read, blocks the same way each time, so the agent has no action that ends the turn.
 
-**Evidence:** Replayed with synthetic GLB headers in direct, Claude legacy, managed Claude and Codex modes and a two-root controller; every callback blocked before the fix. `src/hooks/post-turn/scanner.mts` (search: `hasOnlyBinaryGaps`) hands binary-only gaps to `src/hooks/post-turn/recovery.mts` (search: `finishCoverageGap`). `test/integration/post-turn-safety-hook.test.ts` (search: `ends every duplicate active callback in the same cycle`) and (search: `never releases a real finding beside a binary gap`) lock both sides.
+**Evidence:** Replays with GLB headers in direct, Claude legacy, managed Claude and Codex modes and a two-root controller originally blocked every callback. The first repair let unchanged retries end. A later Codex replay with 15 staged images and fonts reproduced the next fresh turn blocking again. See `test/integration/post-turn-safety-hook.test.ts` (search: `warns once per registered Claude and Codex Stop` and `blocks a real finding beside a binary`). `src/hooks/post-turn/scanner.mts` (search: `checkBinaryFiles`) checks each copy before `finishScan` can end with a warning.
+
+**Verification:** Recheck working files after the staged reads. A change during that interval previously produced a “No action required” warning. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks a working file changed`). When testing the diagnostic cap, use separate gaps. Grouped binary files count as one row per repository. See `test/integration/post-turn-safety-controller.test.ts` (search: `keeps a deciding later-child finding`).
+
+After regenerating the Stop hook, `test/integration/hook-provider-captures.test.ts` (search: `reports the December Claude Stop deliveries`) identified four more changed runtime files. Check the exact list against the generated files. Keep those captures labelled as earlier builds until a new capture verifies delivery.
 
 ## Resolved Entries
 

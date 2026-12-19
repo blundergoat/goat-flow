@@ -11,6 +11,7 @@ import {
   readPathWriteTargetIdentity,
 } from "../../src/cli/path-write-claim.js";
 import { syncHookStates } from "../../src/cli/server/hook-registrar.js";
+import { tailEvidenceEvents } from "../../src/cli/evidence/envelope.js";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { PassThrough } from "node:stream";
@@ -240,6 +241,11 @@ describe("reviewed project upgrade", () => {
       async () => {
         const project = completeIncident();
         const before = snapshot(project);
+        const beforeRegistrationCount = tailEvidenceEvents(
+          project,
+          20,
+          "hook.registration",
+        ).length;
         const preview = upgradeJson(project).preview;
         assert.ok(
           preview.reviewId,
@@ -278,6 +284,30 @@ describe("reviewed project upgrade", () => {
             before.get(path) !== "dir" &&
             after.get(path) !== "dir",
         );
+        const eventLogChanges = changed.filter((path) =>
+          path.startsWith(".goat-flow/logs/events/"),
+        );
+        assert.equal(eventLogChanges.length, 1);
+        const registrationEvents = tailEvidenceEvents(
+          project,
+          20,
+          "hook.registration",
+        );
+        assert.equal(registrationEvents.length, beforeRegistrationCount + 1);
+        const upgradeEvent = registrationEvents.at(-1);
+        assert.equal(upgradeEvent?.actor, route === "cli" ? "cli" : "server");
+        assert.equal(
+          upgradeEvent?.payload?.entry_point,
+          route === "cli" ? "upgrade-cli" : "dashboard-upgrade",
+        );
+        assert.equal(upgradeEvent?.payload?.action, "upgrade");
+        assert.equal(
+          upgradeEvent?.payload?.review_digest,
+          createHash("sha256").update(preview.reviewId).digest("hex"),
+        );
+        const nonEventChanges = changed.filter(
+          (path) => !path.startsWith(".goat-flow/logs/events/"),
+        );
         // The preview lists record moves and backups under local state, separately from installed files. Count both ends of each move.
         const expected = preview.changes.map((file) => file.path);
         assert.ok(
@@ -293,7 +323,7 @@ describe("reviewed project upgrade", () => {
           expected.push(old, backup);
           assert.equal(after.get(backup), before.get(old));
         }
-        assert.deepEqual(changed.sort(), expected.sort());
+        assert.deepEqual(nonEventChanges.sort(), expected.sort());
         assert.equal(
           preview.changes.filter(
             (file) => file.action === "remove" && file.path.endsWith(".sh"),

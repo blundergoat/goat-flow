@@ -5,8 +5,9 @@
  * A link can work in the checkout even when its target is absent from the archive.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { posix } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Return true when a Markdown href does not need a packed-file check. */
@@ -128,17 +129,51 @@ export function parsePackFileList(packJson) {
     .sort();
 }
 
+/**
+ * Choose how to start npm without a shell, so pack arguments never become shell syntax.
+ * Windows npm is a `.cmd` shim that a shell-less spawn cannot start (`spawnSync npm ENOENT`), so run its installed Node entrypoint instead.
+ *
+ * @param platform - host platform; only `win32` needs the Node entrypoint
+ * @param environment - process environment; npm sets `npm_execpath` for `npm run`, and `PATH` lists other install directories
+ * @param nodePath - Node executable that starts `npm-cli.js`
+ * @param exists - file probe, replaceable so tests can model a Windows install on any host
+ * @returns the executable followed by any leading arguments
+ * @throws {Error} when Windows has no installed `npm-cli.js`
+ */
+export function npmLaunch(
+  platform = process.platform,
+  environment = process.env,
+  nodePath = process.execPath,
+  exists = existsSync,
+) {
+  if (platform !== "win32") return ["npm"];
+  const entry = [
+    environment.npm_execpath,
+    ...[dirname(nodePath), ...(environment.PATH ?? "").split(delimiter)].map(
+      (directory) =>
+        join(directory, "node_modules", "npm", "bin", "npm-cli.js"),
+    ),
+  ].find((candidate) => candidate && exists(candidate));
+  if (!entry)
+    throw new Error(
+      "Installed npm-cli.js not found; run this check through npm or Git Bash",
+    );
+  return [nodePath, entry];
+}
+
 /** Spawns npm pack in dry-run mode to list files without running package scripts. */
 function readPackFileList() {
+  const [command, ...launchArguments] = npmLaunch();
   const output = execFileSync(
-    "npm",
-    ["pack", "--dry-run", "--json", "--ignore-scripts"],
+    command,
+    [...launchArguments, "pack", "--dry-run", "--json", "--ignore-scripts"],
     {
       encoding: "utf-8",
       env: {
         ...process.env,
+        // A literal `/tmp` path becomes a drive-root folder such as C:\tmp on Windows.
         npm_config_cache:
-          process.env.npm_config_cache ?? "/tmp/goat-flow-npm-cache",
+          process.env.npm_config_cache ?? join(tmpdir(), "goat-flow-npm-cache"),
       },
     },
   );

@@ -31,10 +31,15 @@ import {
   executeHookChange,
   PreparedHookChange,
 } from "../../src/cli/server/hook-operation.js";
+import { tailEvidenceEvents } from "../../src/cli/evidence/envelope.js";
 import {
   syncHookStates,
   applyHookState,
 } from "../../src/cli/server/hook-registrar.js";
+import {
+  assertRepeatSyncAppendedOneUnchangedEvent,
+  withoutEventLogs,
+} from "./hook-registration-history.helpers.js";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "../..");
 const V1_16_0_COMMIT = "839fc59624034408e632617af0f8e9e273c37a49";
@@ -246,7 +251,9 @@ function projectFiles(projectPath: string): Record<string, string> {
       .readdirSync(projectPath, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => [
-        join(entry.parentPath, entry.name).slice(projectPath.length + 1),
+        join(entry.parentPath, entry.name)
+          .slice(projectPath.length + 1)
+          .replaceAll("\\", "/"),
         fs.readFileSync(join(entry.parentPath, entry.name)).toString("base64"),
       ]),
   );
@@ -311,8 +318,19 @@ describe("mixed policy upgrade consent", () => {
       });
       assert.equal(readPolicyChoices(projectPath)["deny-git-mutations"], false);
       const after = projectFiles(projectPath);
+      const eventsBeforeRepeat = tailEvidenceEvents(
+        projectPath,
+        50,
+        "hook.registration",
+      ).length;
       syncHookStates(projectPath);
-      assert.deepEqual(projectFiles(projectPath), after);
+      assertRepeatSyncAppendedOneUnchangedEvent(
+        projectPath,
+        after,
+        projectFiles(projectPath),
+        eventsBeforeRepeat,
+        "mixed policy repeat sync",
+      );
     });
   }
 
@@ -477,19 +495,30 @@ describe("hook sync migration and claim recovery", () => {
       }
       assert.deepEqual(syncedConfig, oldConfig);
       assert.deepEqual(
-        {
+        withoutEventLogs({
           ...syncedBytes,
           ".codex/hooks.json": disabledBytes[".codex/hooks.json"],
-        },
-        disabledBytes,
+        }),
+        withoutEventLogs(disabledBytes),
       );
       assert.equal(
         replaySavedCodexCommand(projectPath, savedCommand, blockedCommand)
           .status,
         0,
       );
+      const eventsBeforeSecondSync = tailEvidenceEvents(
+        projectPath,
+        50,
+        "hook.registration",
+      ).length;
       syncHookStates(projectPath);
-      assert.deepEqual(projectFiles(projectPath), syncedBytes);
+      assertRepeatSyncAppendedOneUnchangedEvent(
+        projectPath,
+        syncedBytes,
+        projectFiles(projectPath),
+        eventsBeforeSecondSync,
+        `v1.16.0 repeat sync after ${hookId} toggle`,
+      );
       applyHookState(hookId, true, projectPath);
       assert.equal(
         replaySavedCodexCommand(projectPath, savedCommand, blockedCommand)

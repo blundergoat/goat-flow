@@ -1,4 +1,4 @@
-// goat-flow-hook-version: 1.21.0
+// goat-flow-hook-version: 1.22.0
 /**
  * Owns bounded execution and recovery for a managed hook.
  *
@@ -13,26 +13,118 @@ import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 const VERIFIED_CODEX_STOP_MODE = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
+const VERIFIED_ANTIGRAVITY_GRUFF_MODE = "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000";
 const STOP_INPUT_LIMIT_BYTES = 1_048_576; // Cap: accepts a native Stop payload, including any long final message it carries, without an unbounded wait or buffer.
+const GRUFF_INPUT_LIMIT_BYTES = 4 * 1024 * 1024; // Cap: accepts large PostToolUse edit payloads while stopping unbounded stdin floods.
 const STOP_RECOVERY_FAILURE_CODE_LIMIT = 64; // Cap: leaves room for the recovery explanation inside the user's provider reply.
 const STOP_RECOVERY_PUBLICATION_WAIT_MS = 250; // Cap: lets a concurrent initial writer finish without an unbounded Stop wait.
 const STOP_RECOVERY_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // Cap: no Stop cycle lasts a week, so older sibling records are stale.
 
-/** Keep the AGY conversation and retry flag. A cancellation must never restart the agent. */
+/** Keep the AGY conversation, retry flag and terminal suppression cause. A cancellation or host error must never restart the agent. */
 function antigravityStopContext(payload, deadlineAt) {
   if (payload?.hookEventName !== "Stop" || typeof payload.conversationId !== "string" ||
       !payload.conversationId.trim() || Buffer.byteLength(payload.conversationId) > 512 ||
       !Number.isSafeInteger(payload.executionNum) || payload.executionNum < 0 ||
       payload.continuationActive !== (payload.executionNum > 0)) return { state: "invalid", provider: "antigravity" };
   const input = { hook_event_name: "Stop", session_id: payload.conversationId, stop_hook_active: payload.continuationActive };
-  const cancelled = ["ERROR", "USER_CANCELED"].includes(payload.terminationReason);
-  return { state: "valid", provider: "antigravity", acceptedInput: Buffer.from(JSON.stringify(input)),
-    isContinuation: payload.continuationActive, suppressContinuation: cancelled || payload.continuationActive, deadlineAt };
+  const suppressionReason =
+    payload.terminationReason === "USER_CANCELED"
+      ? "user-canceled"
+      : payload.terminationReason === "ERROR"
+        ? "host-error"
+        : payload.continuationActive
+          ? "continuation-limit-reached"
+          : undefined;
+  return {
+    state: "valid",
+    provider: "antigravity",
+    acceptedInput: Buffer.from(JSON.stringify(input)),
+    isContinuation: payload.continuationActive,
+    suppressContinuation: suppressionReason !== undefined,
+    ...(suppressionReason !== undefined ? { suppressionReason } : {}),
+    deadlineAt,
+  };
+}
+
+/** Build one invalid Stop context, tagging Antigravity when the registered mode identifies it. */
+function invalidStopContext(isAntigravity) {
+  return isAntigravity
+    ? { state: "invalid", provider: "antigravity" }
+    : { state: "invalid" };
+}
+
+/** Read a host stdin stream once with strict byte and timeout bounds and explicit failure classification.
+ *
+ * Side effects: attaches temporary listeners to `inputStream` and destroys it if a flood or deadline trips.
+ *
+ * @param {NodeJS.ReadableStream} inputStream - host stream to read once
+ * @param {number} maxBytes - maximum byte budget accepted before aborting
+ * @param {number} timeoutMs - maximum wait in milliseconds before aborting
+ * @returns {Promise<{bytes: Buffer, error: null} | {bytes: null, error: "oversized" | "timeout" | "read-error"}>} complete buffer or bounded failure cause
+ */
+function readBoundedInputDetailed(inputStream, maxBytes, timeoutMs) {
+  return new Promise((resolveInput) => {
+    const inputChunks = [];
+    let inputBytes = 0;
+    let hasFinished = false;
+    const inputDeadline = setTimeout(() => finishInput(null, "timeout"), timeoutMs);
+    /** Finish reading once; null bytes carry the exact bounded failure cause.
+     *
+     * @param {Buffer | null} bytes - Original bytes, or null after a flood, read error or deadline.
+     * @param {"oversized" | "timeout" | "read-error" | null} error - Bounded read failure cause, or null on EOF.
+     * @returns {void} No value; releases listeners before the user receives a response.
+     */
+    function finishInput(bytes, error) {
+      // A late EOF after a rejected payload cannot start another scan.
+      if (hasFinished) return;
+      hasFinished = true;
+      clearTimeout(inputDeadline);
+      inputStream.removeListener("data", receiveInput);
+      inputStream.removeListener("end", endInput);
+      inputStream.removeListener("error", failInput);
+      inputStream.removeListener("close", failInput);
+      // A rejected input must not leave the launcher waiting for more host bytes.
+      if (bytes === null) inputStream.destroy?.();
+      resolveInput(bytes === null ? { bytes: null, error } : { bytes, error: null });
+    }
+    /** Retain original bytes until EOF; an oversized payload ends validation early.
+     *
+     * @param {Buffer | string} chunk - Host bytes; empty data changes nothing.
+     * @returns {void} No value; exceeding the cap ends validation.
+     */
+    function receiveInput(chunk) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      inputBytes += bytes.length;
+      if (inputBytes > maxBytes) return finishInput(null, "oversized");
+      inputChunks.push(bytes);
+    }
+    /** Complete the original payload after the provider closes its input. */
+    function endInput() { finishInput(Buffer.concat(inputChunks), null); }
+    /** Reject a truncated host payload rather than running the child with guessed identity. */
+    function failInput() { finishInput(null, "read-error"); }
+    inputStream.on("data", receiveInput);
+    inputStream.once("end", endInput);
+    inputStream.once("error", failInput);
+    inputStream.once("close", failInput);
+  });
+}
+
+/** Read a host stdin stream once with strict byte and timeout bounds so callers never reread stdin or hang.
+ *
+ * Side effects: attaches temporary listeners to `inputStream` and destroys it if a flood or deadline trips.
+ *
+ * @param {NodeJS.ReadableStream} inputStream - host stream to read once
+ * @param {number} maxBytes - maximum byte budget accepted before aborting
+ * @param {number} timeoutMs - maximum wait in milliseconds before aborting
+ * @returns {Promise<Buffer | null>} complete buffer on EOF, or null on error, flood or deadline
+ */
+async function readBoundedInputStream(inputStream, maxBytes, timeoutMs) {
+  return (await readBoundedInputDetailed(inputStream, maxBytes, timeoutMs)).bytes;
 }
 
 /** Validate Stop identity before a missing scanner or broken adapter can bypass recovery.
  *
- * Error behavior: malformed input and read failures recover to invalid context, keeping the user's turn blocked.
+ * Error behavior: malformed input and read failures recover to invalid context, keeping Codex turns blocked and routing Antigravity to an explicit unavailable-scan Stop diagnostic without retrying.
  * Side effects: consumes bounded host stdin; Codex retains accepted bytes unchanged for the scanner, while Claude startup recovery starts no scanner.
  *
  * @param {string} responseMode - registered mode; other modes keep their existing lifecycle behavior
@@ -47,57 +139,12 @@ export async function readManagedStopContext(responseMode, projectRoot, inputStr
   if (responseMode !== VERIFIED_CODEX_STOP_MODE && !isClaudeStopMode && !isAntigravity) return null;
   const deadlineAt = Date.now() + 75_000;
   // Read the host event once so startup recovery can identify the active turn without an unbounded input wait.
-  const acceptedInput = await new Promise((resolveInput) => {
-    const inputChunks = [];
-    let inputBytes = 0;
-    let hasFinished = false;
-    const inputDeadline = setTimeout(() => finishInput(null), 75_000);
-    /** Finish reading once; null means the host could not supply a bounded Stop payload.
-     *
-     * @param {Buffer | null} input - Original bytes, or null after a flood, read error or deadline.
-     * @returns {void} No value; releases listeners before the user receives a response.
-     */
-    function finishInput(input) {
-      // A late EOF after a rejected payload cannot start another scan.
-      if (hasFinished) return;
-      hasFinished = true;
-      clearTimeout(inputDeadline);
-      inputStream.removeListener("data", receiveInput);
-      inputStream.removeListener("end", endInput);
-      inputStream.removeListener("error", failInput);
-      // A rejected input must not leave the launcher waiting for more host bytes.
-      if (input === null) inputStream.destroy?.();
-      resolveInput(input);
-    }
-    /** Retain original bytes until EOF; an oversized Stop cannot identify the user's turn.
-     *
-     * @param {Buffer | string} chunk - Host bytes; empty data changes nothing.
-     * @returns {void} No value; exceeding the cap ends validation.
-     */
-    function receiveInput(chunk) {
-      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      inputBytes += bytes.length;
-      // A provider input flood is invalid context, never an exhausted recovery allowance.
-      if (inputBytes > STOP_INPUT_LIMIT_BYTES) return finishInput(null);
-      inputChunks.push(bytes);
-    }
-    /** Complete the original payload after the provider closes its input.
-     *
-     * @returns {void} No value; an empty buffer is rejected during field validation.
-     */
-    function endInput() { finishInput(Buffer.concat(inputChunks)); }
-    /** Reject a truncated host payload rather than running the user's scanner with guessed identity.
-     *
-     * @returns {void} No value; a read error has no accepted bytes.
-     */
-    function failInput() { finishInput(null); }
-    inputStream.on("data", receiveInput);
-    inputStream.once("end", endInput);
-    inputStream.once("error", failInput);
-  });
+  const acceptedInput = await readBoundedInputStream(inputStream, STOP_INPUT_LIMIT_BYTES, 75_000);
   try {
     // Missing or empty bytes mean this registered Stop has no verified user-cycle context.
-    if (acceptedInput === null || acceptedInput.length === 0) return { state: "invalid" };
+    if (acceptedInput === null || acceptedInput.length === 0) {
+      return invalidStopContext(isAntigravity);
+    }
     const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(acceptedInput));
     if (isAntigravity) return antigravityStopContext(payload, deadlineAt);
     const identityFields = isClaudeStopMode ? [payload?.session_id] : [payload?.session_id, payload?.turn_id];
@@ -116,8 +163,81 @@ export async function readManagedStopContext(responseMode, projectRoot, inputStr
     return { state: "valid", acceptedInput, projectRoot: canonicalProjectRoot, cycleKey, isContinuation: payload.stop_hook_active, deadlineAt };
   } catch {
     // For example, a provider may truncate its Stop JSON while closing the user's turn.
-    return { state: "invalid" };
+    return invalidStopContext(isAntigravity);
   }
+}
+
+/** Map a bounded stdin read failure to its contract-valid `goat-flow.hook-result.v1` code and specific user-facing reason. */
+function antigravityGruffReadFailure(readError) {
+  if (readError === "oversized") {
+    return {
+      code: "input-invalid",
+      reason: "Antigravity Gruff input exceeded the 4 MiB limit",
+    };
+  }
+  if (readError === "timeout") {
+    return {
+      code: "execution-timeout",
+      reason: "Antigravity Gruff input exceeded its deadline before EOF",
+    };
+  }
+  return {
+    code: "input-invalid",
+    reason: "Antigravity Gruff input could not be read",
+  };
+}
+
+/** Classify the Antigravity Gruff event phase once from host stdin so launcher failures know whether PreInvocation context is valid.
+ *
+ * Side effects: reads bounded host stdin once and returns the exact original bytes for the child evaluator.
+ * Error behavior: oversized payloads, stream errors, and read timeouts return an explicit `readFailure` so the launcher stops without spawning the child; malformed JSON stays `unknown`.
+ *
+ * @param {string} responseMode - registered launch mode; only the v2 deferred Antigravity Gruff mode consumes stdin here
+ * @param {NodeJS.ReadableStream} inputStream - original host bytes
+ * @param {number} timeoutMs - bounded wait in milliseconds before aborting stdin reads
+ * @returns {Promise<{state: "pre-invocation" | "post-tool" | "unknown", phase: "pre-invocation" | "post-tool" | "unknown", acceptedInput: Buffer, deadlineAt: number, readFailure: {code: string, reason: string} | null} | null>} classified phase and original input, or null for other modes
+ */
+export async function readAntigravityGruffContext(
+  responseMode,
+  inputStream = process.stdin,
+  timeoutMs = 75_000,
+) {
+  if (responseMode !== VERIFIED_ANTIGRAVITY_GRUFF_MODE) return null;
+  const boundedTimeout =
+    Number.isInteger(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, 75_000) : 75_000;
+  const deadlineAt = Date.now() + boundedTimeout;
+  const readResult = await readBoundedInputDetailed(
+    inputStream,
+    GRUFF_INPUT_LIMIT_BYTES,
+    boundedTimeout,
+  );
+  if (readResult.bytes === null) {
+    return {
+      state: "unknown",
+      phase: "unknown",
+      acceptedInput: Buffer.alloc(0),
+      deadlineAt,
+      readFailure: antigravityGruffReadFailure(readResult.error),
+    };
+  }
+  const forwardedInput = readResult.bytes;
+  if (forwardedInput.length === 0) {
+    return { state: "unknown", phase: "unknown", acceptedInput: forwardedInput, deadlineAt, readFailure: null };
+  }
+  try {
+    const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(forwardedInput));
+    if (payload !== null && typeof payload === "object" && !Array.isArray(payload)) {
+      if (payload.hookEventName === "PreInvocation") {
+        return { state: "pre-invocation", phase: "pre-invocation", acceptedInput: forwardedInput, deadlineAt, readFailure: null };
+      }
+      if (payload.hookEventName === "PostToolUse") {
+        return { state: "post-tool", phase: "post-tool", acceptedInput: forwardedInput, deadlineAt, readFailure: null };
+      }
+    }
+  } catch {
+    // Damaged or non-JSON input stays unknown so launcher failures never inject model feedback.
+  }
+  return { state: "unknown", phase: "unknown", acceptedInput: forwardedInput, deadlineAt, readFailure: null };
 }
 
 /** Read or exclusively create one private allowance record; never repair foreign, linked or corrupt state.
@@ -784,6 +904,37 @@ export function captureHookProcessUntilDeadline(
   });
 }
 
+/** Build the bounded fallback for non-PreInvocation Antigravity Gruff failures while preserving the original cause.
+ *
+ * @param {string | null} antigravityGruffPhase - verified event phase; only `post-tool` retains the `{}` acknowledgement
+ * @param {string} unavailableReasonCode - original failure reason code
+ * @param {string} userFacingReason - original failure explanation before adapter fallback
+ * @param {string} childStandardError - captured child diagnostics to keep ahead of launcher diagnostics
+ * @returns {ProviderLauncherDelivery} `{}` acknowledgement + stderr for PostToolUse, or unavailable delivery for unknown phases
+ */
+function antigravityDeferredGruffFallback(
+  antigravityGruffPhase,
+  unavailableReasonCode,
+  userFacingReason,
+  childStandardError,
+) {
+  const boundedReason = shortenHookDetail(userFacingReason, 1024);
+  if (antigravityGruffPhase === "post-tool") {
+    return {
+      state: "delivered",
+      exitCode: 0,
+      stdout: "{}\n",
+      stderr:
+        childStandardError +
+        `gruff-code-quality: hook unavailable [${unavailableReasonCode}]: ${boundedReason}; PostToolUse acknowledged without model feedback.\n`,
+    };
+  }
+  return unavailableLauncherDelivery(
+    `[${unavailableReasonCode}] ${boundedReason} (Antigravity event phase unavailable; cannot deliver model feedback)`,
+    childStandardError,
+  );
+}
+
 /**
  * Adapt a launcher-owned failure into the same bounded response as hook-owned unavailable work.
  * Use when startup, validation, or a deadline fails before a child envelope can arrive.
@@ -799,6 +950,7 @@ export function captureHookProcessUntilDeadline(
  * @param {string} failureContext.registeredHookIdentifier - affected entrypoint; absent uses the managed response-kind owner
  *
  * @param {object | null} failureContext.stopContext - verified user-cycle context; null retains the previous provider behavior
+ * @param {string | null} failureContext.antigravityGruffPhase - verified deferred Antigravity Gruff event phase when known
  * @param {object | undefined} failureContext.outputMeasurement - raw-byte totals; absent means no child stream was captured
  * @returns {ProviderLauncherDelivery} provider response or explicit adaptation failure
  */
@@ -807,7 +959,14 @@ export function prepareProviderLauncherUnavailableDelivery(
   launchContract,
   unavailableReasonCode,
   userFacingReason,
-  { childStandardError = "", launcherDurationMs = 0, registeredHookIdentifier, stopContext = null, outputMeasurement = undefined } = {},
+  {
+    childStandardError = "",
+    launcherDurationMs = 0,
+    registeredHookIdentifier,
+    stopContext = null,
+    antigravityGruffPhase = null,
+    outputMeasurement = undefined,
+  } = {},
 ) {
   const managedHookIdentifier =
     (launchContract.responseKind === "policy"
@@ -817,6 +976,14 @@ export function prepareProviderLauncherUnavailableDelivery(
       launchContract.responseKind,
     ) ??
     "managed-hook";
+  const isAntigravityDeferredGruff =
+    launchContract.providerIdentifier === "antigravity" &&
+    launchContract.responseKind === "gruff" &&
+    launchContract.adapterVersion === "2";
+  const executionProviderMode =
+    isAntigravityDeferredGruff && antigravityGruffPhase === "pre-invocation"
+      ? "pre-invocation"
+      : "managed";
   let launcherUnavailableResult = {
     schema: "goat-flow.hook-result.v1",
     hookId: managedHookIdentifier,
@@ -838,7 +1005,7 @@ export function prepareProviderLauncherUnavailableDelivery(
     execution: {
       hookVersion: "managed-launcher",
       provider: launchContract.providerIdentifier,
-      providerMode: "managed",
+      providerMode: executionProviderMode,
       adapterName: `${launchContract.providerIdentifier}-${launchContract.hookEvent}-launcher`,
       adapterVersion: launchContract.adapterVersion,
       durationMs: launcherDurationMs,
@@ -872,6 +1039,14 @@ export function prepareProviderLauncherUnavailableDelivery(
   );
   // An unsupported host response remains explicit and cannot become silent success.
   if (providerHookOutput.state !== "adapted") {
+    if (isAntigravityDeferredGruff) {
+      return antigravityDeferredGruffFallback(
+        antigravityGruffPhase,
+        unavailableReasonCode,
+        userFacingReason,
+        childStandardError,
+      );
+    }
     return unavailableLauncherDelivery(
       providerHookOutput.reason,
       childStandardError,

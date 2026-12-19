@@ -26,6 +26,13 @@ import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { AGENT_CHECKS } from "../../src/cli/audit/check-agent-setup.js";
 import { HARNESS_CHECKS } from "../../src/cli/audit/harness/index.js";
 import type { AuditReport } from "../../src/cli/audit/types.js";
+import {
+  assertBrowserPlaybookRouting,
+  assertIndexFirstRetrievalTemplate,
+  assertMixedPolicyApprovalContract,
+  assertProviderNeutralIgnoredSearch,
+  assertSecretReadPreventionContract,
+} from "./command-phrases.helpers.js";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 
@@ -50,11 +57,11 @@ const WRITE_SCOPE_RECONCILIATION_PATHS = [
   ".github/copilot-instructions.md",
 ] as const;
 const MILESTONE_TIMING_RULE =
-  "For milestone work, load `goat-plan`; run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first source edit, `goat-flow plans time stop <milestone-file>` at human gates, and add `--finalize` at exit. Resume with start after release. The CLI writes measured `Actual`; never invent it.";
+  "For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Run `goat-flow plans time stop <milestone-file>` before waiting for human input or approval. Add `--finalize` after verification, before handoff. The CLI writes measured `Actual`. Never invent it.";
 const MILESTONE_CLARITY_RULE =
-  "If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths written by that milestone; never widen the selector to all uncommitted files when unrelated changes exist.";
+  "If a milestone changes source, run `goat-clarity` once before exit on the explicit folder/file paths it wrote. Do this before final proof so edits cannot invalidate verification. Never widen the selector to unrelated changes.";
 const PLAN_ARTIFACT_RULE =
-  "Save plan-specific verification output in `<plan>/evidence/`, investigation notes in `<plan>/investigation-notes/` and helper scripts in `<plan>/scripts/`. Follow `.goat-flow/plans/README.md` for naming, indexing and metadata. Existing plans adopt these three folders only on explicit request. Preserve each skill's report location and redaction rules. Reserve `.goat-flow/scratchpad/` for disposable working state and unrelated notes.";
+  "Follow `.goat-flow/plans/README.md` for `<plan>/evidence/`, `<plan>/investigation-notes/` and `<plan>/scripts/`. Existing plans adopt these folders only on request. Keep skill report locations and redaction rules. Use `.goat-flow/scratchpad/` for disposable work.";
 const WRITE_SCOPE_CAPTURE_RULE =
   "Before writing, record the write allowlist and starting dirty paths; keep an in-session list of every path this session writes.";
 const SCOPE_EXPANSION_RULE =
@@ -355,6 +362,14 @@ describe("bounded hook verification guidance", () => {
       readFileSync(resolve(PROJECT_ROOT, hookPolicyPlaybookPaths[1]), "utf-8"),
       "hook-policy playbooks must remain byte-identical",
     );
+  });
+
+  it("requires installed Node smoke commands in deny-secrets Prevention, rejects retired Bash fixtures in memory, and preserves historical citations", () => {
+    assertSecretReadPreventionContract(PROJECT_ROOT);
+  });
+
+  it("checks mixed-policy approval paths in both hook-policy playbooks and rejects former dashboard-only advice in memory", () => {
+    assertMixedPolicyApprovalContract(PROJECT_ROOT, hookPolicyPlaybookPaths);
   });
 });
 
@@ -1007,75 +1022,18 @@ describe("setup-facing learning-loop retrieval", () => {
   for (const relativePath of agentTemplatePaths) {
     // Covers retrieval order: every agent must be told to read the INDEX before grepping buckets.
     it(`uses the canonical INDEX-first sequence in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
-      assert.match(content, /Use INDEX-first retrieval/u, relativePath);
-      assert.match(
-        content,
-        /learning-loop\/\{footguns,lessons,patterns\}\/INDEX\.md/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /Open source entries only on candidate hits/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /grep bucket files only after the INDEX pass or on a known retrieval miss/u,
-        relativePath,
-      );
-      assert.doesNotMatch(content, /Use grep-first retrieval/u, relativePath);
+      assertIndexFirstRetrievalTemplate(PROJECT_ROOT, relativePath);
     });
   }
 
   // Check browser discovery and ignored-state retrieval in each agent’s instructions so these rules do not depend on the provider.
   for (const relativePath of allInstructionPaths) {
     it(`routes browser syntax through the detected playbook branch in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
-      assert.match(
-        content,
-        /command -v browser-use \|\| command -v browser-use-python/u,
-        relativePath,
-      );
-      assert.match(content, /browser-use --help/u, relativePath);
-      assert.match(
-        content,
-        /\.goat-flow\/skill-docs\/playbooks\/browser-use\.md/u,
-        relativePath,
-      );
-      assert.doesNotMatch(
-        content,
-        /browser-use open\/state\/screenshot/u,
-        relativePath,
-      );
+      assertBrowserPlaybookRouting(PROJECT_ROOT, relativePath);
     });
 
     it(`keeps ignored-state search semantics provider-neutral in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
-      assert.match(
-        content,
-        /\.goat-flow\/learning-loop\/decisions\/INDEX\.md/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /gitignore-aware search tools \(including ripgrep defaults, `git grep`, and harness search shims\) omit ignored local state/u,
-        relativePath,
-      );
-      assert.doesNotMatch(
-        content,
-        /Claude Code's session grep shim/u,
-        relativePath,
-      );
+      assertProviderNeutralIgnoredSearch(PROJECT_ROOT, relativePath);
     });
   }
 
@@ -1133,4 +1091,23 @@ describe("execution-loop template parity", () => {
     assert.deepEqual(missingPhrases, []);
     assert.match(template, /\(search: `Rationalisations to reject`\)/u);
   });
+
+  for (const bucket of ["footguns", "patterns"] as const) {
+    it(`aligns ${bucket} bucket-split guidance with content-audit checks`, () => {
+      const [src, mirror] = [
+        `workflow/setup/reference/${bucket}-readme.md`,
+        `.goat-flow/learning-loop/${bucket}/README.md`,
+      ].map((rel) => readFileSync(resolve(PROJECT_ROOT, rel), "utf-8"));
+      const seq =
+        /goat-flow index[\s\S]+goat-flow stats --check[\s\S]+goat-flow audit \. --check-content/u;
+      const cite =
+        /supported inbound semantic citations[\s\S]+not those inbound citations[\s\S]+grep[^.\n]+moved entry titles/iu;
+      const stale =
+        /let `stats --check` find any anchor that pointed at a moved entry/u;
+      assert.equal(mirror, src);
+      assert.match(src, seq);
+      assert.match(src, cite);
+      assert.doesNotMatch(src, stale);
+    });
+  }
 });

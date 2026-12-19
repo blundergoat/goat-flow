@@ -32,6 +32,7 @@ import type {
   EvidenceEventKind,
 } from "../../src/cli/evidence/envelope.js";
 import { redactEvidenceText } from "../../src/cli/evidence/redaction.js";
+import { HookRegistrationTracker } from "../../src/cli/evidence/hook-registration.js";
 import { runConcurrentQualityWorkers } from "../helpers/concurrent-quality-workers.js";
 
 /**
@@ -90,6 +91,8 @@ const CURRENT_EVENT_KINDS = {
   "project.remove": "project.remove",
   "project.switch": "project.switch",
   "hook.verify": "hook.verify",
+  "hook.registration": "hook.registration",
+  "plan.time": "plan.time",
 } satisfies Record<EvidenceEventKind, EvidenceEventKind>;
 
 const FORBIDDEN_RAW_PAYLOAD_KEYS = [
@@ -475,6 +478,496 @@ describe("EvidenceEnvelope", () => {
 
       assert.equal(result.ok, false);
       assert.equal(readFileSync(victimPath, "utf-8"), "keep\n");
+    });
+  });
+
+  describe("hook.registration schema validation", () => {
+    const validFile = {
+      path: ".codex/hooks.json",
+      agent: "codex",
+      write_status: "written",
+      before_state: "present",
+      after_state: "present",
+      before_sha256: "a".repeat(64),
+      after_sha256: "b".repeat(64),
+      changes: [
+        {
+          hook_id: "deny-dangerous",
+          change: "updated",
+          fields: ["command"],
+          moved: true,
+        },
+      ],
+    };
+
+    /**
+     * Build a baseline valid `hook.registration` envelope with optional top-level or payload overrides.
+     *
+     * @param overrides - optional envelope fields overriding producer, actor, or project_path
+     * @param payloadOverrides - optional payload fields overriding action, outcome, files, or extra keys
+     * @returns candidate `EvidenceEnvelope` for schema validation tests
+     */
+    const validEnvelope = (
+      overrides: Partial<EvidenceEnvelope> = {},
+      payloadOverrides: Record<string, unknown> = {},
+    ): EvidenceEnvelope =>
+      createEvidenceEnvelope({
+        producer: "hook-registration",
+        eventType: "hook.registration",
+        actor: "cli",
+        projectRoot: PROJECT_ROOT,
+        timestamp: "2026-12-14T02:45:00.000Z",
+        payload: {
+          operation_id: "op-12345678",
+          entry_point: "hooks-cli",
+          action: "sync",
+          outcome: "changed",
+          review_digest: "c".repeat(64),
+          files: [validFile],
+          ...payloadOverrides,
+        } as EvidenceEnvelope["payload"],
+        ...overrides,
+      });
+
+    it("accepts bounded hook.registration envelopes and preserves historical hook.verify and plan.time records", () => {
+      assert.deepEqual(
+        validateEvidenceEnvelope(validEnvelope(), frameworkPathExists),
+        [],
+      );
+      withTempProject((root) => {
+        const verify = createEvidenceEnvelope({
+          producer: "hooks-runtime-evidence",
+          eventType: "hook.verify",
+          actor: "cli",
+          projectRoot: root,
+          timestamp: "2026-12-14T02:40:00.000Z",
+          payload: { hook_id: "deny-dangerous", verdict: "pass" },
+        });
+        const timing = createEvidenceEnvelope({
+          producer: "plans-time",
+          eventType: "plan.time",
+          actor: "cli",
+          projectRoot: root,
+          timestamp: "2026-12-14T02:41:00.000Z",
+          payload: { action: "start", category: "product" },
+        });
+        const reg = validEnvelope({ project_path: root });
+        assert.equal(appendEvidenceEnvelope(root, verify).ok, true);
+        assert.equal(appendEvidenceEnvelope(root, timing).ok, true);
+        assert.equal(appendEvidenceEnvelope(root, reg).ok, true);
+
+        const tailed = tailEvidenceEvents(root, 10);
+        assert.deepEqual(
+          tailed.map((entry) => entry.event_kind),
+          ["hook.verify", "plan.time", "hook.registration"],
+        );
+      });
+    });
+
+    // Fixture purpose: exercise every rejected hook.registration mutation (bad producer, actor, keys, paths,
+    // digests, outcome mismatches, and oversized arrays) through validation, append, and JSONL tailing.
+    // Side effects: writes temporary daily JSONL files inside a disposable temp directory removed by cleanup.
+    it("rejects unsafe keys, invalid actors, raw commands, bad outcomes, and oversized payloads on both append and read", () => {
+      const invalidCases: Array<[string, EvidenceEnvelope]> = [
+        ["wrong producer", validEnvelope({ producer: "other-producer" })],
+        ["dashboard actor disallowed", validEnvelope({ actor: "dashboard" })],
+        [
+          "unexpected raw command key",
+          validEnvelope({}, { raw_command: "node -e ..." }),
+        ],
+        [
+          "arbitrary host path",
+          validEnvelope({}, { files: [{ ...validFile, path: "/etc/passwd" }] }),
+        ],
+        [
+          "mismatched agent for path",
+          validEnvelope({}, { files: [{ ...validFile, agent: "claude" }] }),
+        ],
+        [
+          "missing digest when present",
+          validEnvelope({}, { files: [{ ...validFile, after_sha256: null }] }),
+        ],
+        [
+          "unchanged outcome with written file",
+          validEnvelope({}, { outcome: "unchanged" }),
+        ],
+        [
+          "changed outcome with unknown write alongside a valid write",
+          validEnvelope(
+            {},
+            {
+              outcome: "changed",
+              files: [
+                {
+                  ...validFile,
+                  path: ".claude/settings.json",
+                  agent: "claude",
+                },
+                { ...validFile, write_status: "unknown", changes: [] },
+              ],
+            },
+          ),
+        ],
+        [
+          "same-byte-rewrite with different digests",
+          validEnvelope(
+            {},
+            {
+              files: [
+                {
+                  ...validFile,
+                  write_status: "same-byte-rewrite",
+                  changes: [],
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "written with identical present digests",
+          validEnvelope(
+            {},
+            {
+              files: [
+                {
+                  ...validFile,
+                  write_status: "written",
+                  after_sha256: validFile.before_sha256,
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "written with missing after_state",
+          validEnvelope(
+            {},
+            {
+              files: [
+                {
+                  ...validFile,
+                  write_status: "written",
+                  after_state: "missing",
+                  after_sha256: null,
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "failed unknown write with attributed changes",
+          validEnvelope(
+            {},
+            {
+              outcome: "failed",
+              files: [
+                {
+                  ...validFile,
+                  write_status: "unknown",
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "unknown before_state with attributed changes",
+          validEnvelope(
+            {},
+            {
+              outcome: "failed",
+              files: [
+                {
+                  ...validFile,
+                  before_state: "unknown",
+                  before_sha256: null,
+                },
+              ],
+            },
+          ),
+        ],
+        [
+          "too many files (>16)",
+          validEnvelope(
+            {},
+            {
+              files: Array.from({ length: 17 }, () => validFile),
+            },
+          ),
+        ],
+        [
+          "oversized payload (>16 KiB byte budget)",
+          validEnvelope(
+            {},
+            {
+              files: Array.from({ length: 16 }, () => ({
+                ...validFile,
+                changes: Array.from({ length: 32 }, (_, index) => ({
+                  hook_id: `hook-entry-${String(index).padStart(2, "0")}`,
+                  change: "updated",
+                  fields: ["command", "commandWindows", "timeout"],
+                  moved: false,
+                })),
+              })),
+            },
+          ),
+        ],
+      ];
+
+      withTempProject((root) => {
+        const eventsDir = join(root, ".goat-flow", "logs", "events");
+        mkdirSync(eventsDir, { recursive: true });
+        const logPath = join(eventsDir, "2026-12-14.jsonl");
+        for (const [label, candidate] of invalidCases) {
+          const errors = validateEvidenceEnvelope(candidate);
+          assert.ok(errors.length > 0, `expected error for ${label}`);
+          const append = appendEvidenceEnvelope(root, candidate, {
+            onWarning: () => undefined,
+          });
+          assert.equal(append.ok, false, `append must refuse ${label}`);
+          writeFileSync(logPath, `${JSON.stringify(candidate)}\n`, "utf-8");
+          assert.deepEqual(
+            tailEvidenceEvents(root, 10, "hook.registration"),
+            [],
+            `tail must ignore invalid ${label}`,
+          );
+        }
+        const oversizedCase = invalidCases.at(-1)?.[1];
+        assert.ok(oversizedCase);
+        assert.ok(
+          validateEvidenceEnvelope(oversizedCase).some((message) =>
+            message.includes("exceeds 16384 byte budget"),
+          ),
+          "oversized payload fixture must trip the 16 KiB byte budget directly",
+        );
+      });
+    });
+
+    // Fixture purpose: confirm schema validation, append, and tailing reject row changes whose `change`, `moved`, and `fields` contradict each other.
+    // Side effects: writes disposable daily JSONL files inside a temp directory removed by cleanup.
+    it("rejects contradictory moved, updated, and added row changes on append and tail", () => {
+      const contradictoryRows = [
+        {
+          label: "object with no callable string conversion",
+          change: { ...validFile.changes[0], change: { toString: null } },
+        },
+        {
+          label: "moved row with moved: false and non-empty fields",
+          change: {
+            hook_id: "deny-dangerous",
+            change: "moved",
+            fields: ["command"],
+            moved: false,
+          },
+        },
+        {
+          label: "updated row with empty fields",
+          change: {
+            hook_id: "deny-dangerous",
+            change: "updated",
+            fields: [],
+            moved: false,
+          },
+        },
+        {
+          label: "added row with moved: true",
+          change: {
+            hook_id: "deny-dangerous",
+            change: "added",
+            fields: [],
+            moved: true,
+          },
+        },
+      ] as const;
+
+      withTempProject((root) => {
+        const eventsDir = join(root, ".goat-flow", "logs", "events");
+        mkdirSync(eventsDir, { recursive: true });
+        const logPath = join(eventsDir, "2026-12-14.jsonl");
+        for (const { label, change } of contradictoryRows) {
+          const candidate = validEnvelope(
+            {},
+            { files: [{ ...validFile, changes: [change] }] },
+          );
+          assert.ok(validateEvidenceEnvelope(candidate).length > 0, label);
+          assert.equal(
+            appendEvidenceEnvelope(root, candidate, {
+              onWarning: () => undefined,
+            }).ok,
+            false,
+            label,
+          );
+          writeFileSync(logPath, `${JSON.stringify(candidate)}\n`, "utf-8");
+          assert.deepEqual(
+            tailEvidenceEvents(root, 10, "hook.registration"),
+            [],
+            label,
+          );
+        }
+      });
+    });
+
+    // Fixture purpose: verify Antigravity enabled toggles produce row changes, formatting-only rewrites stay quiet,
+    // and removing a preceding duplicate reports a rank move without inventing a command edit.
+    // Side effects: writes disposable provider hook config files and event logs inside a temp directory removed by cleanup.
+    it("records Antigravity enabled toggles and shifted duplicate removals without false command edits", () => {
+      withTempProject((root) => {
+        mkdirSync(join(root, ".agents"), { recursive: true });
+        mkdirSync(join(root, ".claude"), { recursive: true });
+        const agPath = join(root, ".agents", "hooks.json");
+        const agCmd =
+          "node .goat-flow/hooks/run-hook.mjs deny-dangerous.mjs antigravity:policy:goat-flow.hook-result.v1:pre-tool:1:25000";
+        /**
+         * Serialize one Antigravity hook config fixture with controlled `enabled` flag and indentation.
+         *
+         * @param enabled - value written to the `deny-dangerous.enabled` toggle
+         * @param pretty - whether to format JSON with 2-space indentation or compact single-line output
+         * @returns newline-terminated JSON text for `.agents/hooks.json`
+         */
+        const agDoc = (enabled: boolean, pretty: boolean): string =>
+          JSON.stringify(
+            {
+              "deny-dangerous": {
+                enabled,
+                PreToolUse: [{ hooks: [{ command: agCmd }] }],
+              },
+            },
+            null,
+            pretty ? 2 : 0,
+          ) + "\n";
+
+        // 1. Toggling Antigravity enabled: false -> true emits an updated row change on "other".
+        writeFileSync(agPath, agDoc(false, true), "utf-8");
+        const toggleTracker = new HookRegistrationTracker();
+        toggleTracker.captureBefore(root, ".agents/hooks.json");
+        const enabledJson = agDoc(true, true);
+        writeFileSync(agPath, enabledJson, "utf-8");
+        toggleTracker.markWritten(root, ".agents/hooks.json", enabledJson);
+        toggleTracker.freezeAfter(root);
+        toggleTracker.finalizeAndRecord(root, {
+          actor: "cli",
+          entryPoint: "hooks-cli",
+          action: "sync",
+          failed: false,
+        });
+        const toggleFiles = tailEvidenceEvents(
+          root,
+          10,
+          "hook.registration",
+        ).at(-1)?.payload?.files as Array<Record<string, unknown>>;
+        assert.deepEqual(toggleFiles[0]?.changes, [
+          {
+            hook_id: "deny-dangerous",
+            change: "updated",
+            fields: ["other"],
+            moved: false,
+          },
+        ]);
+
+        // 2. Formatting-only rewrite with unchanged enabled flag emits zero row changes.
+        const formatTracker = new HookRegistrationTracker();
+        formatTracker.captureBefore(root, ".agents/hooks.json");
+        const compactEnabledJson = agDoc(true, false);
+        writeFileSync(agPath, compactEnabledJson, "utf-8");
+        formatTracker.markWritten(
+          root,
+          ".agents/hooks.json",
+          compactEnabledJson,
+        );
+        formatTracker.freezeAfter(root);
+        formatTracker.finalizeAndRecord(root, {
+          actor: "cli",
+          entryPoint: "hooks-cli",
+          action: "sync",
+          failed: false,
+        });
+        const formatFiles = tailEvidenceEvents(
+          root,
+          10,
+          "hook.registration",
+        ).at(-1)?.payload?.files as Array<Record<string, unknown>>;
+        assert.deepEqual(formatFiles[0]?.changes, []);
+
+        // A named definition and the event wrapper both affect whether Antigravity can run the command.
+        const stop = {
+          command:
+            "node .goat-flow/hooks/run-hook.mjs post-turn-safety.mjs post-turn",
+        };
+        const direct = { Stop: [stop] };
+        const repaired = JSON.stringify({ "post-turn-safety": direct });
+        for (const before of [
+          { "renamed-managed-policy": direct },
+          { "post-turn-safety": { Stop: [{ hooks: [stop] }] } },
+        ]) {
+          writeFileSync(agPath, JSON.stringify(before));
+          const tracker = new HookRegistrationTracker();
+          tracker.captureBefore(root, ".agents/hooks.json");
+          writeFileSync(agPath, repaired);
+          tracker.markWritten(root, ".agents/hooks.json", repaired);
+          tracker.freezeAfter(root);
+          tracker.finalizeAndRecord(root, {
+            actor: "cli",
+            entryPoint: "hooks-cli",
+            action: "sync",
+            failed: false,
+          });
+          const files = tailEvidenceEvents(root, 1, "hook.registration")[0]
+            ?.payload?.files as Array<Record<string, unknown>>;
+          assert.deepEqual(files[0]?.changes, [
+            {
+              hook_id: "post-turn-safety",
+              change: "updated",
+              fields: ["other"],
+              moved: false,
+            },
+          ]);
+        }
+
+        // 3. Removing a preceding legacy duplicate shifts the canonical command from rank 1 to 0 without reporting a command edit.
+        const claudePath = join(root, ".claude", "settings.json");
+        const legacyStop = "bash .goat-flow/hooks/post-turn-safety.sh";
+        const canonicalStop =
+          "node .goat-flow/hooks/run-hook.mjs post-turn-safety.mjs post-turn";
+        writeFileSync(
+          claudePath,
+          JSON.stringify({
+            hooks: {
+              Stop: [
+                { hooks: [{ type: "command", command: legacyStop }] },
+                { hooks: [{ type: "command", command: canonicalStop }] },
+              ],
+            },
+          }) + "\n",
+          "utf-8",
+        );
+        const dedupTracker = new HookRegistrationTracker();
+        dedupTracker.captureBefore(root, ".claude/settings.json");
+        const dedupJson =
+          JSON.stringify({
+            hooks: {
+              Stop: [{ hooks: [{ type: "command", command: canonicalStop }] }],
+            },
+          }) + "\n";
+        writeFileSync(claudePath, dedupJson, "utf-8");
+        dedupTracker.markWritten(root, ".claude/settings.json", dedupJson);
+        dedupTracker.freezeAfter(root);
+        dedupTracker.finalizeAndRecord(root, {
+          actor: "cli",
+          entryPoint: "hooks-cli",
+          action: "sync",
+          failed: false,
+        });
+        const dedupFiles = tailEvidenceEvents(root, 10, "hook.registration").at(
+          -1,
+        )?.payload?.files as Array<Record<string, unknown>>;
+        assert.deepEqual(dedupFiles[0]?.changes, [
+          {
+            hook_id: "post-turn-safety",
+            change: "updated",
+            fields: ["other"],
+            moved: true,
+          },
+        ]);
+      });
     });
   });
 });

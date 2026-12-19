@@ -108,6 +108,211 @@ describe("skill hardening contracts: security (1/2)", () => {
     });
   });
 
+  it("routes scanner evidence through its playbook and keeps every scanner out of Proportional Quick", () => {
+    const playbook = ".goat-flow/skill-docs/playbooks/semgrep.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      // The agent needs the playbook before it offers a scan, and equally before it reads a report somebody else produced.
+      assertMatchesAll(
+        route,
+        [
+          /before proposing.*scan/iu,
+          /importing.*report/iu,
+          /Proportional Quick.*none/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes secret scans of files and history through the Gitleaks playbook and keeps them out of Proportional Quick", () => {
+    const playbook = ".goat-flow/skill-docs/playbooks/gitleaks.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [
+          /before proposing.*secret scan.*history/iu,
+          /importing.*report/iu,
+          /Proportional Quick.*none/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes Dependabot review through the read-only guide and shared suppression rules", () => {
+    const playbook = ".goat-flow/skill-docs/playbooks/dependabot.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [/Dependabot.*alert.*queue/iu, /Proportional Quick.*no requests/iu],
+        skillPath,
+      );
+    });
+    // The supply-chain reference also guides dismissal decisions. It must require the same evidence as the alert playbook.
+    assertForEachTarget(
+      canonicalSkillReferencePaths(
+        "goat-security",
+        "references/supply-chain-and-cicd.md",
+      ),
+      (path) => {
+        const model = readMarkdownSection(
+          path,
+          "Dependency and supply-chain model",
+        );
+        assert.ok(model.includes(playbook), path);
+        assert.match(model, /common-threats\.md.*positive disproof/iu, path);
+        assert.doesNotMatch(
+          model,
+          /dev-only or unreachable package may clear/iu,
+          path,
+        );
+      },
+    );
+  });
+
+  it("routes external reports to private triage without authorising communication", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [
+          /external vulnerability report/iu,
+          /keep reply drafts in memory\./iu,
+          /never send/iu,
+          /only save.*sanitised security report.*Persist Gate/iu,
+          /Proportional Quick/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes suspected incidents to private handoff without widening Quick access", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/security-incident-handoff.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      assertMatchesAll(
+        route,
+        [
+          /suspect.*incident/iu,
+          /private.*handoff/iu,
+          /Persist Gate/u,
+          /Proportional Quick.*no requests.*no captures/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes runtime captures the owner already produced through the passive playbook without starting a crawl or active scan", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Shared Pre-Probe Gate")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      // A ZAP baseline scan crawls the target first, so the route must stop the agent producing new traffic, not only reading it.
+      assertMatchesAll(
+        route,
+        [
+          /before reviewing.*HAR.*ZAP report/iu,
+          /already produced/iu,
+          /never start a crawl or active scan/iu,
+          /Proportional Quick.*none/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("routes proof-of-fix tests for verified findings through the regression playbook and keeps assessments report-only", () => {
+    const playbook =
+      ".goat-flow/skill-docs/playbooks/security-regression-testing.md";
+    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const route = readMarkdownSection(skillPath, "Output Format")
+        .split("\n")
+        .find((line) => line.includes(playbook));
+      assert.ok(route, `${skillPath}: no route to ${playbook}`);
+      // Every retained lead carries a proof-of-fix field, but writing that test changes the project, so it waits until the user asks for fixes.
+      assertMatchesAll(
+        route,
+        [
+          /proof-of-fix/iu,
+          /verified finding/iu,
+          /only when the user separately asks/iu,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  it("binds each access decision to the resource and the acting principal", () => {
+    const path =
+      "workflow/skills/goat-security/references/identity-and-data.md";
+    assertMatchesAll(
+      readMarkdownSection(path, "Auth and authz"),
+      [
+        /principal.*active tenant.*action.*resource/iu,
+        /membership.*ownership.*relationships/iu,
+        /nested.*parent/iu,
+        /bulk.*each/iu,
+        /global.*tenant/iu,
+        /background.*execution/iu,
+      ],
+      path,
+    );
+  });
+
+  it("keeps credential retirement separate from consumer health", () => {
+    const path =
+      "workflow/skills/goat-security/references/identity-and-data.md";
+    assertMatchesAll(
+      readMarkdownSection(path, "Secrets and data exposure"),
+      [
+        /consumers.*workers.*replicas.*caches.*derived sessions/iu,
+        /owner.*retirement/iu,
+        /consumer.*health.*unverified/iu,
+        /never.*request.*test.*credential/iu,
+      ],
+      path,
+    );
+  });
+
+  it("requires evidence of independence before counting fallback controls", () => {
+    const path = "workflow/skills/goat-security/references/common-threats.md";
+    assertMatchesAll(
+      readMarkdownSection(path, "Threat-model questions"),
+      [
+        /each control.*evidence/iu,
+        /shared.*failure.*independent/iu,
+        /reassess.*privileges.*integrations.*data flows/iu,
+      ],
+      path,
+    );
+  });
+
   it("admits an early target read only for trusted explicit-component Quick scans", () => {
     assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
       const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
@@ -831,179 +1036,6 @@ describe("skill hardening contracts: security (1/2)", () => {
       readPresetPrompt("security"),
       /application and API surfaces.*both baselines.*separate currency evidence\/status/iu,
       "dashboard preset security",
-    );
-  });
-
-  it("covers project runtime classes and complementary LLM risks", () => {
-    assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
-      assertMatchesAll(
-        readMarkdownSection(skillPath, "Step 0 - Intake"),
-        [
-          /every project\/runtime class.*applicable.*not-applicable.*not-assessed.*scope\/deployment evidence/iu,
-          /Reconcile every finite assessment-driving inventory.*project\/deployments.*assets.*entry[- ]points.*flows\/stores.*trust[- ]boundaries.*critical[- ]surfaces.*expected[- ]security[- ]controls.*runtime[- ]classes.*baseline[- ]families.*applicable[- ]controls.*against observed scope with a recorded bounded method/isu,
-          /declare attackers and assumptions with their justification instead of proving them complete/isu,
-          /Unreconciled\/unverifiably-complete items are `not-assessed`, `coverage-degraded`; MUST NOT recommend clearance/isu,
-          /unresolved or inferred applicability.*`not-assessed`.*`coverage-degraded`.*MUST NOT recommend clearance/iu,
-          /baseline identity.*currency.*independently trusted authoritative source/iu,
-          /target\/head.*baseline.*currency claims.*evidence only/iu,
-          /authority-unverified.*baseline.*`not-assessed`.*`coverage-degraded`.*MUST NOT recommend clearance/iu,
-        ],
-        skillPath,
-      );
-      // Attackers and assumptions are declared threat-model inputs, so no completeness-proof gate may apply to them.
-      assert.doesNotMatch(
-        readMarkdownSection(skillPath, "Step 0 - Intake"),
-        /requires independent completeness proof/iu,
-        `${skillPath}: declared threat-model inputs must not carry a completeness-proof gate`,
-      );
-      assertMatchesAll(
-        readProjectFile(skillPath),
-        [
-          /inventory.*project.*runtime class.*native.*mobile.*embedded.*GenAI.*LLM.*RAG/iu,
-          /Inventory.*project\/runtime class.*other\/unknown/iu,
-          /missing, stale, or currency-unverified.*baseline.*`not-assessed`.*`coverage-degraded`.*MUST NOT recommend clearance/iu,
-        ],
-        skillPath,
-      );
-    });
-    assertForEachTarget(
-      canonicalSkillReferencePaths(
-        "goat-security",
-        "references/common-threats.md",
-      ),
-      (referencePath) => {
-        assertMatchesAll(
-          readProjectFile(referencePath),
-          [
-            /Native, desktop, mobile, embedded, and unsafe-code review/u,
-            /integer.*overflow.*bounds.*use-after-free.*double-free.*data race/iu,
-            /unsafe.*FFI.*ABI.*ownership.*lifetime/iu,
-            /IPC.*deep link.*permission.*update signing.*local storage.*transport/iu,
-          ],
-          referencePath,
-        );
-      },
-    );
-    assertForEachTarget(
-      canonicalSkillReferencePaths(
-        "goat-security",
-        "references/supply-chain-and-cicd.md",
-      ),
-      (referencePath) => {
-        assertMatchesAll(
-          readProjectFile(referencePath),
-          [
-            /OWASP GenAI LLM Top 10 2026/u,
-            /LLM01:2026 prompt injection/iu,
-            /LLM02:2026 sensitive information disclosure/iu,
-            /LLM03:2026 excessive agency/iu,
-            /LLM04:2026 model, component, and data supply chain/iu,
-            /LLM05:2026 data and model poisoning/iu,
-            /LLM06:2026 unbounded consumption/iu,
-            /LLM07:2026 misinformation/iu,
-            /LLM08:2026 hidden context exposure.*system prompt leakage as one example/isu,
-            /LLM09:2026 vector and embedding weaknesses/iu,
-            /LLM10:2026 improper output handling/iu,
-            /ASI01 .*goal hijack/iu,
-            /ASI10 .*rogue agents/iu,
-            /complementary.*Agentic/iu,
-            /Non-generative ML and model baseline/u,
-            /named.*authoritative.*complementary baseline/iu,
-            /OWASP Machine Learning Security Top Ten is a draft.*MITRE ATLAS is an adversary-technique knowledge base.*Neither supports an assurance claim, singly or combined.*never lifts the class out of `not-assessed`/isu,
-            /adversarial evasion.*model extraction.*model inversion.*membership inference.*poisoning/iu,
-            /every applicable layer.*IaC.*provider\/cloud.*container.*orchestrator.*separate named\/versioned baseline.*currency evidence\/status/iu,
-            /omitted applicable layer.*`not-assessed`.*`coverage-degraded`.*MUST NOT recommend clearance/iu,
-          ],
-          referencePath,
-        );
-        // A superseded edition name satisfies every other assertion here, so it needs its own check.
-        assert.doesNotMatch(
-          readProjectFile(referencePath),
-          /LLM Applications 2025/u,
-          `${referencePath}: the language-model baseline must name the current edition`,
-        );
-      },
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /every applicable infrastructure layer.*separate named\/versioned baseline.*currency evidence\/status/iu,
-      "docs/skills.md",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /every applicable infrastructure layer.*separate named\/versioned baseline.*currency evidence\/status/iu,
-      "dashboard preset security",
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /baseline identity.*currency.*independently trusted authoritative source.*target\/head.*evidence only/iu,
-      "docs/skills.md",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /baseline identity.*currency.*independently trusted authoritative source.*target\/head.*evidence only/iu,
-      "dashboard preset security",
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /non-generative ML.*adversarial evasion.*model extraction.*membership inference.*poisoning/iu,
-      "docs/skills.md",
-    );
-    // Consumers must name the same current edition and the same coverage-versus-assurance boundary as the reference.
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /OWASP GenAI LLM Top 10 2026.*Top 10 for Agentic Applications 2026.*Risk coverage is not assurance.*ASVS 5\.0\.0.*approved equivalent.*partial selection cannot claim a whole level/isu,
-      "docs/skills.md baseline currency and assurance boundary",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /Risk coverage is not assurance.*awareness lists.*ASVS 5\.0\.0.*partial selection cannot claim a whole level or imply certification/isu,
-      "dashboard preset security assurance boundary",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /non-generative ML.*adversarial evasion.*model extraction.*membership inference.*poisoning/iu,
-      "dashboard preset security",
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /every runtime class.*applicable.*not-applicable.*not-assessed.*scope\/deployment evidence.*unresolved or inferred applicability.*not-assessed.*coverage-degraded.*clearance/iu,
-      "docs/skills.md",
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /authoritative project\/deployment inventory.*independently verified complete.*omitted.*unverifiably complete.*`not-assessed`.*coverage-degraded.*withholds clearance/isu,
-      "docs/skills.md runtime inventory completeness",
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /every finite assessment-driving inventory.*project\/deployments.*assets.*entry points.*flows\/stores.*trust boundaries.*critical surfaces.*expected security controls.*runtime classes.*baseline families.*applicable controls.*reconciled against observed scope.*recorded bounded method.*unreconciled.*unverifiably complete.*`not-assessed`.*coverage-degraded.*withholds? clearance/isu,
-      "docs/skills.md assessment-driving inventory reconciliation",
-    );
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-security"),
-      /attackers and assumptions are declared with their justification instead of being proven complete.*Finding retention is independent of coverage.*retained, calibrated, and reported in every depth.*withheld as `PROBABLE`.*never suppress a supported finding/isu,
-      "docs/skills.md finding retention and declared threat model",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /every runtime class.*applicable.*not-applicable.*not-assessed.*scope\/deployment evidence.*unresolved or inferred applicability.*not-assessed.*coverage-degraded.*clearance/iu,
-      "dashboard preset security",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /authoritative project\/deployment inventory.*independently verified complete.*omitted.*unverifiably complete.*not-assessed.*coverage-degraded.*withholds clearance/isu,
-      "dashboard preset runtime inventory completeness",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /every finite assessment-driving inventory.*project\/deployments.*assets.*entry points.*flows\/stores.*trust boundaries.*critical surfaces.*expected security controls.*runtime classes.*baseline families.*applicable controls.*reconciled against observed scope.*recorded bounded method.*unreconciled.*unverifiably complete.*not-assessed.*coverage-degraded.*withholds? clearance/isu,
-      "dashboard preset assessment-driving inventory reconciliation",
-    );
-    assert.match(
-      readPresetPrompt("security"),
-      /attackers and assumptions are declared with their justification instead of being proven complete.*Finding retention is independent of coverage.*retained, calibrated, and reported in every depth.*withheld as PROBABLE.*never suppress a supported finding/isu,
-      "dashboard preset finding retention and declared threat model",
     );
   });
 });

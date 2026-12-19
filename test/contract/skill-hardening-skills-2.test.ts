@@ -142,10 +142,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     assertForEachTarget(canonicalSkillPaths("goat-qa"), (skillPath) => {
       const coverageDepth = readMarkdownSection(skillPath, "Coverage Depth");
 
-      // A user's existing manual test plan counts as coverage, so NONE requires a search that finds neither tests nor a plan.
+      // A manual plan without execution evidence stays NONE for priority, while automated assertions and documented prior runs earn depth credit.
       assert.match(
         coverageDepth,
-        /\| NONE \| No current automated assertion or manual plan found for the named behaviour after a bounded search \|/u,
+        /\| NONE \| No current automated assertion or documented run found after a bounded search; unexecuted plans stay NONE \|/u,
         skillPath,
       );
       // Snapshots and mock choreography alone stay structural, whatever their apparent depth.
@@ -164,10 +164,19 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         /\| BEHAVIOURAL \| Meaningful output, side-effect, error-path, or invariant coverage \|/u,
         skillPath,
       );
-      // An absent test body is an unavailable depth, not a fifth level and not NONE.
+      // An absent test body or unexecuted plan never creates a fifth depth level.
       assert.doesNotMatch(
         coverageDepth,
-        /\| (UNKNOWN|UNVERIFIED|UNRESOLVED) \|/u,
+        /\| (UNKNOWN|UNVERIFIED|UNRESOLVED|PLANNED) \|/u,
+        skillPath,
+      );
+      // Priority and credit rules stay explicit across manual-plan-alone, documented-run, partial-match and automated evidence.
+      assertMatchesAll(
+        coverageDepth,
+        [
+          /Unexecuted plans stay NONE[^\n]*CRITICAL stays Blocking \/ Must test[^\n]*separate pending work/u,
+          /documented runs credit only exercised behaviour[^\n]*partial stays PARTIAL-BEHAVIOURAL[^\n]*never untested siblings/u,
+        ],
         skillPath,
       );
     });
@@ -192,10 +201,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         /incomplete evidence is `UNRESOLVED`, not omission/u,
         skillPath,
       );
-      // Audit reaches NONE only after searching tests and exported-symbol references.
+      // Audit reaches NONE only after searching tests, documented runs and exported-symbol references.
       assert.match(
         readMarkdownSection(skillPath, "Audit Mode"),
-        /Search all tests and exported-symbol references\. No matching test\/manual plan → coverage `NONE`/u,
+        /Search all tests, documented runs, and exported-symbol references\. No assertion or documented run → coverage `NONE`/u,
         skillPath,
       );
       // A clean result is a claim that must carry its own evidence.

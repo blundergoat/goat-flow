@@ -6,6 +6,7 @@
  */
 
 import { warnIfAntigravityCannotStartNode } from "./antigravity-node-runtime.js";
+import { hookCoverageRowDisplay } from "./audit/render.js";
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import { BATCH_HOOK_SCENARIOS } from "./cli-types.js";
@@ -18,12 +19,16 @@ function renderHooksText(hooks: HookState[]): string {
   // Each hook keeps agent evidence separate because shared files do not prove shared provider support.
   for (const hook of hooks) {
     const agentBits = Object.entries(hook.agents).map(([agentId, state]) => {
+      const display = hookCoverageRowDisplay(state);
+      const warning = display.reviewBeforeSync
+        ? "; review local edits before Sync"
+        : "";
       const repair = state.repairCommand
         ? `; next: ${state.repairCommand}`
         : state.effectiveState.status === "effective"
           ? ""
-          : `; ${state.repairSummary}`;
-      return `${agentId}: ${state.effectiveStateLabel} [${state.effectiveState.severity}]${repair}`;
+          : `; ${display.summary}`;
+      return `${agentId}: ${display.label} [${state.effectiveState.severity}]${warning}${repair}`;
     });
     lines.push(
       `${hook.id}  ${hook.enabled ? "enabled" : "disabled"}  ${agentBits.join(", ")}`,
@@ -201,7 +206,13 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
         return;
       case "sync":
         renderHooksResult(options, {
-          hooks: syncHookStates(options.projectPath),
+          hooks: syncHookStates(options.projectPath, undefined, {
+            actor: "cli",
+            entryPoint: "hooks-cli",
+            onWarning: (message) => {
+              console.error(message);
+            },
+          }),
         });
         return;
       case "enable":
@@ -212,6 +223,14 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
             requireHookId(options),
             options.hookSubcommand === "enable",
             options.projectPath,
+            undefined,
+            {
+              actor: "cli",
+              entryPoint: "hooks-cli",
+              onWarning: (message) => {
+                console.error(message);
+              },
+            },
           ),
         );
         return;

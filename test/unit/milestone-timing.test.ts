@@ -21,16 +21,44 @@ import { dirname, join } from "node:path";
 import { it } from "node:test";
 import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  applyHookState,
+  syncHookStates,
+} from "../../src/cli/server/hook-registrar.js";
+import { runGit, withTempProject } from "./hook-registrar.helpers.js";
 import { runPlansCommand } from "./plans-check.helpers.js";
 
 it("offers opt-in timing for Claude, Codex and Antigravity", () => {
   const hook = getHookSpec("milestone-timing");
   assert.ok(hook, "the opt-in timing hook must be available to the installer");
   assert.equal(hook.event, "PreToolUse");
+  assert.equal(hook.matcher, "Read|Edit|Write|Glob|Grep|Bash");
   assert.equal(hook.defaultEnabled, false);
+  // An omitted exclusion list would offer timing to every agent, including Copilot.
   assert.deepEqual(Object.keys(hook.unsupportedAgents ?? {}).sort(), [
     "copilot",
   ]);
+});
+
+// Side effects: creates a disposable Claude project, writes a legacy timing group and runs Sync.
+// The managed hook must appear once under the current matcher after an upgrade.
+it("replaces the retired MultiEdit timing matcher on sync without duplicating the hook", () => {
+  withTempProject((root) => {
+    runGit(root, ["init", "-q"]);
+    mkdirSync(join(root, ".claude"));
+    const settings = join(root, ".claude", "settings.json");
+    writeFileSync(settings, "{}");
+    applyHookState("milestone-timing", true, root);
+    const current = "Read|Edit|Write|Glob|Grep|Bash";
+    const legacy = "Read|Edit|Write|MultiEdit|Glob|Grep|Bash";
+    const installed = readFileSync(settings, "utf8");
+    assert.ok(installed.includes(current));
+    writeFileSync(settings, installed.replace(current, legacy));
+    syncHookStates(root);
+    const repaired = readFileSync(settings, "utf8");
+    assert.ok(!repaired.includes(legacy));
+    assert.equal(repaired.split(current).length - 1, 1);
+  });
 });
 
 // The fixture writes a milestone, follows its clock through pause and release, and checks that a second checkout receives no reminder.
@@ -77,6 +105,7 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   assert.equal(remind({ ...invocation, cwd: other }), null);
   assert.equal(remind({ ...invocation, conversationId: "session-b" }), null);
   assert.equal(remind({ ...invocation, hookEventName: "PreToolUse" }), null);
+  // Unrelated calls must leave the first reminder available to the selected conversation.
   assert.match(remind() ?? "", /M01-clock/u);
   assert.equal(remind(), null);
   releaseTimingMilestone(root, "antigravity", invocation.conversationId);
@@ -92,6 +121,11 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   const nextReminder = () => preToolTimingAdvice(root, "claude", payload);
   assert.equal(nextReminder(), null);
   selectTimingMilestone(root, "claude", payload.session_id, milestone);
+  // Retired tools must leave the reminder for the next supported call.
+  assert.equal(
+    preToolTimingAdvice(root, "claude", { ...payload, tool_name: "MultiEdit" }),
+    null,
+  );
   assert.equal(
     preToolTimingAdvice(other, "claude", { ...payload, cwd: other }),
     null,
@@ -150,6 +184,7 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   );
   assert.equal(nextReminder(), null);
   writeFileSync(milestone, cleanMilestone);
+  // Once the malformed receipt is removed, the next eligible tool call must offer to start the clock.
   assert.match(nextReminder() ?? "", /plans time start/u);
   assert.equal(nextReminder(), null);
   applyPlanTimeTransition(milestone, { action: "start", category: "product" });
@@ -160,6 +195,7 @@ it("reminds a bound session once per missing or paused receipt episode", async (
     discardOpen: false,
     confirmLongSpan: false,
   });
+  // Pausing starts a new reminder cycle even though the user already saw the initial prompt.
   assert.match(nextReminder() ?? "", /plans time start/u);
   assert.equal(nextReminder(), null);
   applyPlanTimeTransition(milestone, { action: "start", category: "proof" });
@@ -174,7 +210,133 @@ it("reminds a bound session once per missing or paused receipt episode", async (
   releaseTimingMilestone(root, "claude", payload.session_id);
   assert.equal(nextReminder(), null);
   assert.equal(readFileSync(milestone, "utf8"), finalized);
+
+  assertAntigravityCheckoutIsolation({
+    root,
+    other,
+    nested,
+    milestone,
+    cleanMilestone,
+    selectTimingMilestone,
+    preToolTimingAdvice,
+    releaseTimingMilestone,
+  });
 });
+
+/**
+ * Check that Antigravity reserves each missing or paused reminder for the selected project.
+ * Writes nested checkout and worktree fixtures, changes the timing receipt and reads the saved selection and reminder markers.
+ */
+function assertAntigravityCheckoutIsolation(options: {
+  root: string;
+  other: string;
+  nested: string;
+  milestone: string;
+  cleanMilestone: string;
+  selectTimingMilestone: (
+    root: string,
+    provider: "claude" | "codex" | "antigravity",
+    session: string,
+    milestone: string,
+  ) => void;
+  preToolTimingAdvice: (
+    root: string,
+    provider: "claude" | "codex" | "antigravity",
+    input: { hookEventName?: string; cwd?: string; conversationId?: string },
+  ) => string | null;
+  releaseTimingMilestone: (
+    root: string,
+    provider: "claude" | "codex" | "antigravity",
+    session: string,
+  ) => void;
+}): void {
+  const {
+    root,
+    other,
+    nested,
+    milestone,
+    cleanMilestone,
+    selectTimingMilestone,
+    preToolTimingAdvice,
+    releaseTimingMilestone,
+  } = options;
+  const nestedSubdir = join(nested, "sub");
+  mkdirSync(nestedSubdir, { recursive: true });
+  const worktreeChild = join(root, "linked-worktree");
+  const worktreeSubdir = join(worktreeChild, "pkg");
+  mkdirSync(worktreeSubdir, { recursive: true });
+  writeFileSync(
+    join(worktreeChild, ".git"),
+    "gitdir: ../.git/worktrees/linked-worktree\n",
+  );
+  const ordinarySubdir = join(root, "packages", "app");
+  mkdirSync(ordinarySubdir, { recursive: true });
+
+  writeFileSync(milestone, cleanMilestone);
+  const conversationId = "antigravity-nested-scope";
+  selectTimingMilestone(root, "antigravity", conversationId, milestone);
+  const stateDir = join(root, ".goat-flow", "state", "milestone-timing");
+  /** Count sent-reminder markers currently saved in the project timing state directory. */
+  const sentMarkers = () =>
+    readdirSync(stateDir).filter((name) => name.endsWith(".sent"));
+  const beforeMarkers = sentMarkers().length;
+  /** Invoke Antigravity PreInvocation advice for one working directory or conversation override. */
+  const probe = (cwd: string, session = conversationId) =>
+    preToolTimingAdvice(root, "antigravity", {
+      hookEventName: "PreInvocation",
+      cwd,
+      conversationId: session,
+    });
+
+  // Calls from other checkouts, invalid folders or a different session must leave the parent's first reminder available.
+  for (const blockedCwd of [
+    nested,
+    nestedSubdir,
+    worktreeChild,
+    worktreeSubdir,
+    other,
+    join(root, "missing-dir"),
+    milestone,
+  ]) {
+    assert.equal(
+      probe(blockedCwd),
+      null,
+      `directory must not spend parent reminder: ${blockedCwd}`,
+    );
+  }
+  assert.equal(probe(root, "unrelated-session"), null);
+  assert.equal(sentMarkers().length, beforeMarkers);
+
+  // First eligible parent call in an ordinary subdirectory receives the missing-episode reminder once.
+  const beforeMissingRead = readFileSync(milestone, "utf8");
+  // A normal project subfolder shares the parent's reminder, so silence here would lose the prompt.
+  assert.match(probe(ordinarySubdir) ?? "", /M01-clock/u);
+  assert.equal(sentMarkers().length, beforeMarkers + 1);
+  assert.equal(probe(root), null);
+  assert.equal(readFileSync(milestone, "utf8"), beforeMissingRead);
+
+  // Active clock stays quiet; paused episode again ignores nested repo and linked worktree before reminding parent once.
+  applyPlanTimeTransition(milestone, { action: "start", category: "product" });
+  assert.equal(probe(root), null);
+  applyPlanTimeTransition(milestone, {
+    action: "stop",
+    finalize: false,
+    discardOpen: false,
+    confirmLongSpan: false,
+  });
+  const pausedBeforeRead = readFileSync(milestone, "utf8");
+  assert.equal(probe(nested), null);
+  assert.equal(probe(worktreeChild), null);
+  assert.equal(sentMarkers().length, beforeMarkers + 1);
+  // The paused reminder still belongs to the parent after calls in both nested checkouts.
+  assert.match(probe(root) ?? "", /plans time start/u);
+  assert.equal(sentMarkers().length, beforeMarkers + 2);
+  assert.equal(probe(ordinarySubdir), null);
+  assert.equal(readFileSync(milestone, "utf8"), pausedBeforeRead);
+
+  releaseTimingMilestone(root, "antigravity", conversationId);
+  assert.equal(probe(root), null);
+}
 
 /**
  * macOS temp folders and linked project folders reach a checkout through a link. The CLI must save the selection in the physical checkout.
@@ -202,7 +364,7 @@ it("selects and releases a milestone in a checkout reached through a linked pare
   try {
     symlinkSync(join(parent, "real"), join(parent, "link"), "dir");
   } catch (error) {
-    // Windows without Developer Mode refuses the link this case needs; any other failure is a real fault.
+    // Windows can refuse the link without Developer Mode. Skip only that host limitation and report other failures.
     if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
     t.skip("Skipped: host blocks unprivileged symlinks");
     return;

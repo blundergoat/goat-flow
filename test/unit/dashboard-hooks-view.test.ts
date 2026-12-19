@@ -101,6 +101,23 @@ describe("dashboard Hooks view", () => {
     assert.match(view.hookDiagnostics(hook)[0].command ?? "", /hooks sync/u);
   });
 
+  it("warns before replacing a registered command that differs from the managed command", () => {
+    const hook = projectHook();
+    hook.projectAgentIds = ["codex"];
+    const state = hook.agents.codex;
+    assert.equal(view.hookCoverage(hook)[0].label, "Not registered");
+    state.registrationIssue = "command-or-response-mismatch";
+    assert.equal(
+      view.hookCoverage(hook)[0].label,
+      "Registered command differs",
+    );
+    assert.equal(
+      view.hookDeliveryEvidence(hook)[0].label,
+      "Registered command differs",
+    );
+    assert.match(view.hookDiagnostics(hook)[0].detail, /Review local edits/u);
+  });
+
   it("groups local configuration without promoting historical delivery to effective", () => {
     const hook = projectHook();
     hook.projectAgentIds = ["codex", "claude"];

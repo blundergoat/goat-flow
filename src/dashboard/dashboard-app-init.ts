@@ -204,6 +204,7 @@ function dashboardRegisterTerminalWatchers(ctx: DashboardAlpineContext): void {
  */
 function dashboardRegisterViewWatchers(ctx: DashboardAlpineContext): void {
   ctx.$watch("activeView", (view: string) => {
+    void ctx.visitInstructions(false);
     // Leaving and revisiting Hooks invalidates requests even when the selected project has not changed.
     dashboardResetHookVisit(ctx);
     // Leaving or reopening Workspace ends its previous poll before a new view can start one.
@@ -283,7 +284,11 @@ function dashboardRegisterRunnerAndProjectWatchers(
   };
   ctx.$watch("projectPath", (newPath: string, oldPath: string) => {
     // A replacement review can never carry over to another project, including an immediate switch back.
-    if (newPath !== oldPath) dashboardResetHookVisit(ctx);
+    if (newPath !== oldPath) {
+      dashboardResetHookVisit(ctx);
+      // First selection also owns a report. Hidden drafts cannot carry into another project.
+      void ctx.visitInstructions(true);
+    }
     updateTitle();
     // Initial selection and unchanged paths need no terminal detach or second round of project fetches.
     if (!oldPath || newPath === oldPath) return;
@@ -349,6 +354,13 @@ function dashboardHandleGlobalShortcut(
       document.activeElement?.tagName ?? "",
     )
   ) {
+    // Switching views would hide the open dialog while it still owns focus.
+    if (
+      ctx.activeView === "instruction-evaluator" &&
+      document.querySelector(".gf-ie-dialog[open]")
+    ) {
+      return true;
+    }
     // A running terminal owns slash input, including agent commands, so dashboard search must not take it.
     if (
       ctx.activeView === "workspace" &&

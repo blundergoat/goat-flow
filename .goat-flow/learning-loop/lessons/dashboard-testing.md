@@ -1,6 +1,6 @@
 ---
 category: dashboard-testing
-last_reviewed: 2026-12-13
+last_reviewed: 2026-12-19
 ---
 
 **Scope:** Testing the dashboard as a built, served application - stale dist copies, servers needing a restart after template edits, Knip registration for classic scripts, route-scoped verification, and performance probes that need the real shell. Asserting against source and VM-loaded helpers is [dashboard-unit-tests.md](dashboard-unit-tests.md); proving a provider actually delivers hook feedback is [hook-support-evidence.md](hook-support-evidence.md).
@@ -42,7 +42,7 @@ last_reviewed: 2026-12-13
 **Decision changed:** Register a new dashboard classic script in `knip.json` and `src/dashboard/index.html` in the change that creates it, and run the repository Knip command before trusting preflight.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-10-01
+**Incident count:** 4 | **Latest occurrence:** 2026-12-19
 **Merged:** 2026-09-05 - absorbed "Dashboard classic scripts need Knip registration" (2026-04-25); one root cause, HTML-loaded scripts are invisible to the module graph.
 
 **Prevention:** When adding a `src/dashboard/*.ts` classic script, update `src/dashboard/index.html`, add the built asset smoke, and register the source file in `knip.json` in the same change. Run the repository Knip command before relying on preflight; dashboard typecheck and asset tests cannot see reachability. After adding optional decoder branches, run `npx eslint src/cli src/dashboard` rather than treating `npm run typecheck` as enough. Evidence anchors: `knip.json` (search: `dashboard-custom-prompts.ts`), `src/cli/server/decoders.ts` (search: `decodeOptionalStringField`).
@@ -55,6 +55,8 @@ last_reviewed: 2026-12-13
 
 **Recurrence 2026-10-01:** The change removed tests for an unreachable quality-template copy. That also removed the last statically recognized test reference to `dashboard-setup-quality.ts`; the HTML shell and classic-script callers still load and use the live helper. Full preflight then reported the file unused. Register existing HTML-loaded scripts when pruning their last module-graph reference, not only when creating them. Evidence: `src/dashboard/index.html` (search: `dashboard-setup-quality.js`), `src/dashboard/dashboard-app-prompts-audit-fragments.ts` (search: `dashboardQualityModes`), and `knip.json` (search: `dashboard-setup-quality.ts`).
 
+**Recurrence 2026-12-19:** I registered the Instruction Evaluator in the shell and manifest. The browser loaded it and the registration tests passed, but the preflight Knip command reported one unused file. Include `knip.json` in the scope when planning a new browser script. The script tag in `src/dashboard/index.html` (search: `dashboard-app-instruction-evaluator.js`) and the entry in `knip.json` (search: `dashboard-app-instruction-evaluator.ts`) cover different checks.
+
 ---
 
 ## Lesson: Dashboard asset tests can read stale dist copies
@@ -64,7 +66,7 @@ last_reviewed: 2026-12-13
 **Decision changed:** Keep generated-asset checks in the after-build suite; source contracts must run without `dist`. Clean the build when an asset is renamed or removed.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-09-08
+**Incident count:** 6 | **Latest occurrence:** 2026-12-17
 **Merged:** 2026-09-05 - absorbed "Dashboard asset renames need a clean dist build" (2026-05-31) from `.goat-flow/learning-loop/lessons/refactor-fallout.md`; both are the built copy disagreeing with source.
 
 **Prevention:** The preset equality check belongs in `test/integration/dashboard-preset-build.test.ts`, which the slow suite runs after building. Keep source-only skill contracts in the fast suite. After changing dashboard static assets copied by `build:dashboard`, run `npm run build:dashboard` before dashboard-server asset smoke tests and before the first expanded suite, not after a favourable focused run. When the change renames or deletes a generated asset, run the full `npm run build` or clean `dist` first, because `build:dashboard` compiles and copies without removing `dist/dashboard`; then grep `dist` for the old filenames. Evidence anchors: `package.json` (search: `rmSync('dist', { recursive: true, force: true })`), `package.json` (search: `tsconfig.dashboard.json && node scripts/build-dashboard-assets.mjs`).
@@ -78,6 +80,12 @@ last_reviewed: 2026-12-13
 **Recurrence 2026-08-29:** The change changed the Coverage Audit preset and its focused unit contract, and the first full `npm test` failed the same parity contract until `npm run build:dashboard` ran before repeating it. `src/dashboard/preset-prompts.json` (search: `blocking-gate contract`).
 
 **Recurrence 2026-09-08:** Resuming the release plan, the focused skill-contract run passed 111 of 112 tests but failed the dashboard preset parity assertion. The built catalog lacked the source security prompt's execution-withheld wording. Refreshing only the existing JSON copy followed the build script's direct-copy mapping; the source catalog needed no edit. The parity assertion now lives in the after-build integration suite so guidance-only fast tests no longer depend on generated assets. Evidence: `test/integration/dashboard-preset-build.test.ts` (search: `dashboard preset source/dist parity`); `scripts/build-dashboard-assets.mjs` (search: `preset-prompts.json`).
+**Recurrence 2026-12-17:** Without `dist/dashboard/index.html`, all three cases in `test/integration/hook-interface-outcomes.test.ts`
+were cancelled with zero failed assertions. The suite imports `dashboard-server.helpers.js`, which starts the dashboard during setup.
+
+Check for that import even in tests named after another feature. Put suites that need the built dashboard in the slow group in
+`scripts/run-tests.mjs` (search: `isSlowTest`) and exclude them from the default mutation sandbox in
+`scripts/mutation-test.sh` (search: `UNSAFE_TEST_PATHS`).
 
 ---
 
@@ -157,3 +165,17 @@ last_reviewed: 2026-12-13
 **What happened:** The first browser check inspected an empty popup URL after `wait_for_load_state("domcontentloaded")` and failed. A diagnostic captured the empty URL before an explicit navigation wait and the correct issue URL afterward. Waiting for that URL made all four page/theme cases pass without a product-code change.
 
 **Evidence:** `src/dashboard/views/prompts.html` and `src/dashboard/views/workspace.html` (search: `tell us how you use it`) contain the exercised new-tab links. The [Playwright Page API](https://playwright.dev/python/docs/api/class-page#page-wait-for-url) defines the URL wait; its load-state contract permits an immediate return when the current document already reached that state.
+
+---
+
+## Lesson: Check the browser state before repeating a dashboard interaction
+
+**Status:** active | **Created:** 2026-12-19
+**Decision changed:** Read the control’s current state, then wait for the specific result of the action before checking it.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Check whether a disclosure is already open before toggling it. After a denied copy, wait for focus and the full selection range. When checking for terminal actions, distinguish session creation and WebSocket connections from static script loads and session reads.
+
+**What happened:** In the second theme, I clicked an already expanded file in the scoring guide and waited for evidence I had just hidden. I also checked the selection as soon as the copy warning appeared. The cursor was still at the end of the 58-character draft. On the next Alpine update the editor had focus and all 58 characters were selected. A broad request filter also counted terminal assets and session reads as launches. Checking the control state, selection and actual request methods resolved the failures without changing the page.
+
+**Evidence:** `src/dashboard/views/instruction-evaluator.html` (search: `instructionGuide`), `src/dashboard/dashboard-app-instruction-evaluator.ts` (search: `instructionEditor.select()`) and `src/dashboard/dashboard-terminal-runtime.ts` (search: `/api/terminal/create`).

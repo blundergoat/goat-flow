@@ -1,12 +1,8 @@
 /**
- * Shared fixtures for the hook-registrar suites.
- * Registrar behaviour is all filesystem truth - which agent surfaces exist, what the
- * generated launchers contain, which config entries survive a sync - so the fixtures build
- * real projects, run real git, and execute the generated launcher scripts rather than
- * asserting on strings the registrar merely intended to write.
+ * Build temporary projects for tests that check what users get after hook setup or Sync.
  *
- * The payload constants are the same JSON an agent host would deliver, so a launcher test
- * proves the full stdin-to-verdict path, not a parsing shortcut.
+ * Inspect the files on disk to see which agent settings survived and which launchers were installed.
+ * Run Git and feed host payloads to the generated launchers to check the verdict the agent receives.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -56,7 +52,7 @@ export const SUPPORTED_PROVIDER_HOOK_CASES = [
     registrationTargets: [
       {
         event: "PreToolUse",
-        matcher: "Read|Edit|Write|MultiEdit|Glob|Grep|Bash",
+        matcher: "Read|Edit|Write|Glob|Grep|Bash",
       },
     ],
   },
@@ -325,6 +321,7 @@ function assertManagedHookRegistration(
 ): void {
   // Copilot users need the JSON-quoted launcher under Bash and the literal PowerShell override on Windows.
   if (agentProfile.id === "copilot") {
+    // Copilot needs a shell command in its settings. Comparing fields from another handler format would hide a broken registration.
     if (expectedDescriptor.form !== "shell") {
       assert.fail("Copilot registers a shell handler");
     }
@@ -359,6 +356,7 @@ function assertManagedHookRegistration(
     );
     return;
   }
+  // Antigravity gives hooks without an explicit deadline 30 seconds. Other agents can leave the timeout unset.
   assert.equal(
     commandEntry.timeout,
     agentProfile.id === "antigravity"
@@ -391,6 +389,7 @@ function assertHookUnavailableResponse(
       "gruff-code-quality": /antigravity:gruff:/u,
       "post-turn-safety": /post-turn-safety: hook unavailable/u,
     };
+    // When no hook-specific marker applies, check that the fallback launcher still refuses the action.
     assert.match(bootstrap, markers[hookSpec.id] ?? /decision:'deny'/u);
     return;
   }
@@ -439,9 +438,10 @@ export function assertAntigravityPolicyStartupCopy(registration: string): void {
 
 /**
  * Verify one agent receives every supported launcher, deadline, and response format.
- * @param agentProfile - selected agent; a missing config path means no registration surface
+ *
+ * @param agentProfile - agent under test. A missing config path fails the check because there is no registration to inspect.
  * @param targetProjectPath - non-empty isolated project where the user-facing config is written
- * @returns installed command count; zero means the user received no runnable hook
+ * @returns the number of installed commands, or zero if this agent has no runnable hooks
  */
 export function verifyAgentHookRegistrationMatrix(
   agentProfile: AgentProfile,
@@ -469,6 +469,7 @@ export function verifyAgentHookRegistrationMatrix(
   for (const hookSpec of listHookSpecs()) {
     // Unsupported hooks are intentionally absent and have no registration to compare.
     if (hookSpec.unsupportedAgents?.[agentProfile.id]) continue;
+    // An agent without a custom hook folder uses the project's shared installation.
     const expectedDescriptor = buildAgentHookDescriptor(
       agentProfile.id,
       agentProfile.hooksDir ?? ".goat-flow/hooks",
@@ -535,6 +536,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
 
   // Codex keeps its deferred command bytes and adds the approved Windows override.
   const codexDescriptor = managedAgentHookDescriptor(PROFILES.codex, denySpec);
+  // Keep the shell form that Codex reads from the user's registration.
   if (codexDescriptor.form !== "shell") {
     assert.fail("Codex must retain a shell registration");
   }
@@ -569,6 +571,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
     PROFILES.antigravity,
     denySpec,
   );
+  // Antigravity still relies on a shell command to start the installed hook.
   if (antigravityDescriptor.form !== "shell") {
     assert.fail("Antigravity stays on its deferred shell registration");
   }
@@ -586,6 +589,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
     PROFILES.copilot,
     denySpec,
   );
+  // Copilot needs the shell launcher even when another agent can invoke the same hook directly.
   if (copilotDescriptor.form !== "shell") {
     assert.fail("Copilot stays on its deferred shell registration");
   }
@@ -605,6 +609,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
     PROFILES.claude,
     denySpec,
   );
+  // Claude must receive separate arguments so its approved handler preserves each value as supplied.
   if (claudeDescriptor.form !== "argv") {
     assert.fail("Claude must register the approved argv handler");
   }
@@ -649,7 +654,7 @@ export function withTempProject(scenario: (root: string) => void): void {
         });
         break;
       } catch (error) {
-        // Retry only a briefly held Windows directory; other failures still propagate.
+        // Windows can briefly hold a directory after a launcher exits. Retry a busy folder only, then surface any persistent failure.
         if (
           process.platform !== "win32" ||
           (error as NodeJS.ErrnoException).code !== "EBUSY" ||
@@ -673,23 +678,25 @@ export function pathExists(root: string, path: string): boolean {
   return existsSync(join(root, path));
 }
 
-/** Assert generated surfaces remain absent when a hook toggle should not scaffold.
+/** Check that a hook toggle leaves unrelated agent settings and launchers absent.
  *
  * @param root - fixture project root
- * @param paths - repo-relative paths asserted as a set, so one failure names every offender at once
+ * @param paths - files that must stay absent, checked up to the first mismatch. An empty list checks nothing.
  */
 export function assertMissing(root: string, paths: string[]): void {
+  // Identify the first file the toggle created or left behind unexpectedly.
   for (const path of paths) {
     assert.equal(pathExists(root, path), false, `${path} should be absent`);
   }
 }
 
-/** Assert generated surfaces are present after an explicit hook sync.
+/** Check that Sync installed the files this agent needs to run its hooks.
  *
  * @param root - fixture project root
- * @param paths - repo-relative paths asserted as a set, so one failure names every offender at once
+ * @param paths - required files, checked up to the first missing path. An empty list checks nothing.
  */
 export function assertPresent(root: string, paths: string[]): void {
+  // Check every required file so setup failures identify the missing part of the installation.
   for (const path of paths) {
     assert.equal(pathExists(root, path), true, `${path} should exist`);
   }
@@ -791,6 +798,7 @@ export function readCodexDenyLauncher(root: string): CodexReplayHandler {
       }>;
     };
   };
+  // An empty group contributes no registrations. The required launcher must still appear in another group.
   const registeredHook = settings.hooks?.PreToolUse?.flatMap(
     (group) => group.hooks ?? [],
   ).find((entry) => entry.command?.includes("deny-dangerous.mjs"));
@@ -826,6 +834,7 @@ export function assertCodexPreToolUseOnly(root: string): void {
     Array.isArray(config.hooks?.PreToolUse),
     "Codex should retain PreToolUse hooks",
   );
+  // Missing hooks yield no event names, which must fail the check for the required PreToolUse registration.
   assert.deepEqual(
     Object.keys(config.hooks ?? {}),
     ["PreToolUse"],
@@ -838,7 +847,7 @@ export function assertCodexPreToolUseOnly(root: string): void {
   assert.doesNotMatch(hooksJson, /post-turn-safety\.mjs/u);
 }
 
-/** Writes a Claude hook-capable fixture and return the generated deny handler.
+/** Writes Claude settings in the test project and returns the installed handler for replay.
  *
  * @param root - fixture project root
  * @returns the registered exec-form handler, ready for literal replay
@@ -888,6 +897,7 @@ export function symlinkOrSkip(
     symlinkSync(target, link, type);
     return true;
   } catch (error) {
+    // Windows can deny symlink creation without Developer Mode. Skip that host limitation and surface other setup errors.
     if (errorHasCode(error, "EPERM")) {
       testContext.skip(
         "Skipped: host blocks unprivileged symlinks (Windows without Developer Mode)",
@@ -1034,6 +1044,7 @@ export function mutateOrSkip(
     fixture.mutate(root);
     return true;
   } catch (error) {
+    // A host can deny a link to the launcher or its settings. Skip only fixtures that explicitly allow that restriction.
     if (fixture.skipOnEperm === true && errorHasCode(error, "EPERM")) {
       testContext.skip(
         "Skipped: host blocks the link fixture required by this test",
@@ -1114,6 +1125,7 @@ export function readAntigravityStopCommand(
     string,
     { Stop?: Array<{ command: string }> } | undefined
   >;
+  // An absent command leaves nothing for the test to launch or compare.
   return config[hookId]?.Stop?.[0]?.command ?? "";
 }
 
@@ -1160,6 +1172,7 @@ function runPayloadProcess(
     const stdoutPath = join(directory, "stdout");
     const stderrPath = join(directory, "stderr");
     writeFileSync(inputPath, payload, { flag: "wx", mode: 0o600 });
+    // Use separate input, output and error files so the launcher receives the host payload and diagnostics stay out of its verdict.
     for (const [path, flags] of [
       [inputPath, "r"],
       [stdoutPath, "wx"],
@@ -1177,6 +1190,7 @@ function runPayloadProcess(
     const stderr = readFileSync(stderrPath, "utf8");
     return { ...result, stdout, stderr, output: [null, stdout, stderr] };
   } finally {
+    // Release every file handle so the temporary project can be removed even if the launcher fails.
     for (const descriptor of descriptors) closeSync(descriptor);
     rmSync(directory, { recursive: true, force: true });
   }

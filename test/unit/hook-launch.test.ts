@@ -23,11 +23,13 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { Readable } from "node:stream";
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import {
   hookScriptContainmentFailure,
   hookScriptShapeFailure,
   prepareHookLaunchRuntime,
+  readNativeManagedStopContext,
   runNativeHookProcessUntilDeadline,
 } from "../../workflow/hooks/hook-launch.mjs";
 
@@ -703,4 +705,140 @@ test("native policy choices report a missing reader or invalid reader API withou
     assert.equal(unrelated.stdout, "continue\n");
     assert.equal(unrelated.stderr, "");
   }
+});
+
+// Fixture purpose: verify Antigravity Stop context parsing preserves distinct suppression causes and marks invalid input separately.
+test("readNativeManagedStopContext classifies Antigravity initial, retry, cancellation, error, and invalid inputs", async (t) => {
+  const { root } = fixture(t);
+  const mode =
+    "antigravity:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
+  const cases = [
+    [
+      "valid initial",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 0,
+        continuationActive: false,
+        terminationReason: "NO_TOOL_CALL",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: false,
+        suppressionReason: undefined,
+      },
+    ],
+    [
+      "user canceled",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 0,
+        continuationActive: false,
+        terminationReason: "USER_CANCELED",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: true,
+        suppressionReason: "user-canceled",
+      },
+    ],
+    [
+      "host error",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 0,
+        continuationActive: false,
+        terminationReason: "ERROR",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: true,
+        suppressionReason: "host-error",
+      },
+    ],
+    [
+      "continuation retry",
+      JSON.stringify({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        executionNum: 1,
+        continuationActive: true,
+        terminationReason: "NO_TOOL_CALL",
+      }),
+      {
+        state: "valid",
+        suppressContinuation: true,
+        suppressionReason: "continuation-limit-reached",
+      },
+    ],
+    [
+      "malformed JSON",
+      "{",
+      {
+        state: "invalid",
+        suppressContinuation: undefined,
+        suppressionReason: undefined,
+      },
+    ],
+    [
+      "empty stdin",
+      "",
+      {
+        state: "invalid",
+        suppressContinuation: undefined,
+        suppressionReason: undefined,
+      },
+    ],
+  ] as const;
+
+  for (const [label, payload, expected] of cases) {
+    const context = await readNativeManagedStopContext(
+      mode,
+      root,
+      Readable.from([payload]),
+    );
+    assert.equal(context?.state, expected.state, label);
+    assert.equal(context?.provider, "antigravity", label);
+    assert.equal(
+      context?.suppressContinuation,
+      expected.suppressContinuation,
+      label,
+    );
+    assert.equal(context?.suppressionReason, expected.suppressionReason, label);
+  }
+});
+
+test("Antigravity Gruff rejects premature close and passes BOM-prefixed JSON to the same decoder", async () => {
+  const { readAntigravityGruffContext } =
+    await import("../../workflow/hooks/hook-launch-runtime.mjs");
+  const { parseEditRequest } =
+    await import("../../workflow/hooks/gruff/scope.mjs");
+  const mode = "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000";
+  const truncated = new Readable({
+    /** Deliver valid bytes and close without EOF. Returns nothing. */
+    read() {
+      this.push('{"hookEventName":"PreInvocation"}');
+      this.destroy();
+    },
+  });
+  const closed = await readAntigravityGruffContext(mode, truncated, 500);
+  assert.equal(closed.phase, "unknown");
+  assert.equal(closed.readFailure.code, "input-invalid");
+  assert.match(closed.readFailure.reason, /could not be read/u);
+  assert.equal(truncated.listenerCount("close"), 0);
+
+  const bom = Buffer.from('\uFEFF{"hookEventName":"PreInvocation"}');
+  const context = await readAntigravityGruffContext(
+    mode,
+    Readable.from([bom]),
+    500,
+  );
+  assert.equal(context.phase, "pre-invocation");
+  assert.deepEqual(context.acceptedInput, bom);
+  assert.equal(
+    parseEditRequest(context.acceptedInput).payload.hookEventName,
+    "PreInvocation",
+  );
 });

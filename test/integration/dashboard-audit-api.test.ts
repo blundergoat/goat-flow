@@ -13,6 +13,7 @@ import {
   baseUrl,
   childProcess,
   commitDashboardCacheProject,
+  DASHBOARD_PROJECT_PATH,
   describe,
   expectRecord,
   fetchJson,
@@ -35,6 +36,11 @@ import {
 } from "./dashboard-server.helpers.js";
 import type { AgentId } from "../../src/cli/types.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  verifyDashboardAndCliSyncHistory,
+  verifyDashboardCodexPreservation,
+  verifyDashboardToggleAndCliRepairHistory,
+} from "./hook-registration-history.helpers.js";
 describe("dashboard /api/audit", () => {
   /** Read dashboard profile spans from an endpoint response body. */
   function getProfileSpans(body: unknown): Record<string, unknown>[] {
@@ -401,7 +407,8 @@ describe("dashboard /api/audit", () => {
     const hooksPayload = expectRecord(hooksResponse.body, "Hooks response");
 
     assert.equal(dashboardReport.status, "pass");
-    assert.equal(auditCoverage.status, "warning");
+    // All five Claude hooks currently rest on earlier-build captures (neutral), so hookCoverage passes without warnings.
+    assert.equal(auditCoverage.status, "pass");
     assert.deepEqual(auditCoverage.hooks, hooksPayload.hooks);
   });
 
@@ -850,6 +857,30 @@ describe("dashboard guarded hook actions", () => {
     } finally {
       await rm(projectPath, { recursive: true, force: true });
     }
+  });
+
+  const registrationDeps = {
+    getBaseUrl: () => baseUrl,
+    get dashboardProjectPath() {
+      return DASHBOARD_PROJECT_PATH;
+    },
+    projectPath: PROJECT_PATH,
+    expectRecord,
+    fetchJson,
+    runGit,
+    writeProjectFile,
+  };
+
+  it("preserves target and sibling Codex registration hashes across reads, refusals, and cancelled replacement", async () => {
+    await verifyDashboardCodexPreservation(registrationDeps);
+  });
+
+  it("records hook.registration history for dashboard Sync and repeat CLI Sync while preserving sibling and verify logs", async () => {
+    await verifyDashboardAndCliSyncHistory(registrationDeps);
+  });
+
+  it("records server attribution on dashboard toggle and cli change on missing-row repair", async () => {
+    await verifyDashboardToggleAndCliRepairHistory(registrationDeps);
   });
 });
 

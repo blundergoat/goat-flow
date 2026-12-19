@@ -26,9 +26,14 @@ import { CLIError } from "../../src/cli/cli-error.js";
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import { getQualityRubricId } from "../../src/cli/quality/rubric.js";
-import { persistQualityReportText } from "../../src/cli/quality/quality-command.js";
 import { parseQualityReport } from "../../src/cli/quality/schema.js";
 import { makeCurrentQualityReport as currentQualityReport } from "../fixtures/quality-report.js";
+import {
+  assertEmptyQualityHistoryAdvice,
+  assertQualityReceiptRecovery,
+  makeIgnoredQualityRoot,
+  persistCurrentQualityReport,
+} from "./quality-subcommands.helpers.js";
 
 const CLI_USAGE_EXIT_CODE = 2;
 const DIRECTORY_LINK_TYPE = process.platform === "win32" ? "junction" : "dir";
@@ -117,39 +122,9 @@ function runQualitySave(projectPath: string, report: unknown) {
   return runQualitySaveText(projectPath, `${JSON.stringify(report)}\n`);
 }
 
-/**
- * Writes a Git project whose exact quality report filename family is gitignored.
- * Use when a test needs the "report stays local" precondition the save path requires.
- *
- * @returns the project root path, already carrying the ignore rule the save path checks
- */
-function makeIgnoredQualityRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "goat-flow-quality-save-"));
-  const result = spawnSync("git", ["-C", root, "init", "--quiet"], {
-    stdio: "ignore",
-  });
-  assert.equal(result.status, 0, result.error?.message);
-  assert.equal(result.signal, null);
-  assert.ok(
-    !result.error || ("code" in result.error && result.error.code === "EPERM"),
-    result.error?.message,
-  );
-  writeFileSync(join(root, ".gitignore"), ".goat-flow/logs/quality/*.json\n");
-  return root;
-}
-
-/** Persist one current report through injected filesystem dependencies for race fixtures. */
-function persistCurrentQualityReport(
-  projectRoot: string,
-  deps: Parameters<typeof persistQualityReportText>[1],
-): string {
-  return persistQualityReportText(
-    {
-      projectPath: projectRoot,
-      rawText: JSON.stringify(currentQualityReport(projectRoot)),
-    },
-    deps,
-  );
+/** Spawns the public source CLI validator against one saved report path. */
+function runQualityValidate(reportPath: string) {
+  return runQualityCommand(["validate", reportPath]);
 }
 
 describe("quality subcommand parsing", () => {
@@ -578,11 +553,6 @@ describe("quality refuted candidates", () => {
     );
   });
 });
-
-/** Spawns the public source CLI validator against one saved report path. */
-function runQualityValidate(reportPath: string) {
-  return runQualityCommand(["validate", reportPath]);
-}
 
 /**
  * Writes one report body into a throwaway directory the public validator can open.
@@ -1133,5 +1103,15 @@ describe("quality candidacy draft naming", () => {
     );
     assert.match(qualityCommandSource, /basename\(path\)\.replace/);
     assert.doesNotMatch(qualityCommandSource, /path\.split\("\/"\)/);
+  });
+});
+
+describe("quality history empty advice and exact receipt recovery", () => {
+  it("preserves explicit filters in empty history advice and omits filters when unselected", () => {
+    assertEmptyQualityHistoryAdvice(runQualityCommand);
+  });
+
+  it("recovers a saved report from its OK receipt, validates it, matches one filtered history row, and excludes other modes", () => {
+    assertQualityReceiptRecovery(runQualityCommand);
   });
 });

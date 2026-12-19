@@ -17,6 +17,7 @@ import {
 import { join } from "node:path";
 import type { CheckEvidence } from "../audit/provenance-types.js";
 import { validateProvenance } from "../audit/provenance-types.js";
+import { validateHookRegistrationEnvelope } from "./hook-registration-schema.js";
 import {
   isRedactedEvidenceValue,
   type RedactedEvidenceValue,
@@ -43,6 +44,7 @@ export type EvidenceEventKind =
   | "project.remove"
   | "project.switch"
   | "hook.verify"
+  | "hook.registration"
   | "plan.time";
 
 type EvidencePayloadValue =
@@ -349,6 +351,9 @@ export function validateEvidenceEnvelope(
     errors.push("project_path must be non-empty");
   }
   errors.push(...validatePayload(envelope.payload));
+  if (envelope.event_kind === "hook.registration") {
+    errors.push(...validateHookRegistrationEnvelope(envelope));
+  }
   return errors;
 }
 

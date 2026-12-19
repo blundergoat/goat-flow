@@ -35,9 +35,10 @@ Mixed-policy ownership upgrades require independent policy consent before write 
 | Docs | `docs/` | CLI usage, dashboard guide |
 | CLI | `src/cli/` | 20 build checks (16 setup scope + 4 agent scope) + 20 AI harness installation checks (5 concerns), audit-driven setup prompts, quality prompt/history/diff surfaces, multi-agent support |
 | CLI diagnostics | `src/cli/diagnostics/` | Static context-pressure reports, redacted support bundles, five-concern target-readiness reports, and static agent/tool threat models without executing target code |
+| Local scanner evidence | `src/cli/security-command.ts`, `src/cli/security/`, `workflow/security/` | Preview, sandboxed run, import, report and saved-report comparison for local Semgrep and Gitleaks evidence under ADR-079 and ADR-080. The npm package supplies Semgrep rules. Gitleaks uses its built-in rules. |
 | Managed setup | `src/cli/install-command.ts`, `src/cli/managed-setup-command.ts`, `src/cli/managed-setup-preview.ts`, `src/cli/managed-setup-state.ts`, `src/cli/managed-setup-write-set.ts`, `src/cli/managed-setup-authority.ts`, `src/cli/managed-setup-admission.ts` | The install command flow, hash-only dry-run classification for manifest-managed templates, the user-owned and generated destinations completing the install write set, scoped replace authority, the pre-write admission gate, and local recovery state |
 | Reviewed upgrade | `src/cli/upgrade-command.ts`, `src/cli/upgrade-preview.ts`, `src/cli/upgrade-review.ts`, `src/cli/upgrade-apply.ts` | One review for all enrolled agents. Confirmation covers listed replacements and policy choices under ADR-078. Inherited decisions guides still require named adoption under ADR-060 D4. |
-| Dashboard | `src/cli/server/` (server modules), `src/dashboard/` (HTML, views, and ~20 client TypeScript modules) | HTML dashboard with views for about, home, hooks, plans, projects, prompts, quality, settings, setup, skills, workspace; `dashboard.ts` owns bootstrap/dispatch/live reload, `dashboard-routes.ts` composes non-terminal route modules, `dashboard-index-routes.ts` owns learning-loop index maintenance, `dashboard-{audit,project,quality,shell,skill-quality}-routes.ts` own route groups, and `dashboard-terminal.ts` owns terminal HTTP/WebSocket wiring |
+| Dashboard | `src/cli/server/` (server modules), `src/dashboard/` (HTML, views, and ~20 client TypeScript modules) | HTML dashboard with views for about, home, hooks, instruction-evaluator, plans, projects, prompts, quality, settings, setup, skills, workspace; `dashboard.ts` owns bootstrap/dispatch/live reload, `dashboard-routes.ts` composes non-terminal route modules, `dashboard-index-routes.ts` owns learning-loop index maintenance, `dashboard-{audit,instruction,project,quality,shell,skill-quality}-routes.ts` own route groups, and `dashboard-terminal.ts` owns terminal HTTP/WebSocket wiring |
 | Hook registration, contracts, and proof | `src/cli/hooks-command.ts`, `src/cli/hook-contracts.ts`, `src/cli/hooks-runtime-evidence.ts`, `src/cli/server/hooks-registry.ts`, `src/cli/server/hook-registrar.ts`, `src/cli/server/hook-operation.ts`, `src/cli/server/agent-hook-writer.ts` | Provider-neutral evidence/result contracts, CLI/dashboard hook toggles, and explicit bounded managed-hook classifier proof backed by manifest specs, installed-agent detection, and per-agent config state |
 | Plan export and effort check | `src/cli/plans-export.ts`, `src/cli/plans-effort.ts`, `src/cli/plans-check.ts` | Redacted milestone export, shared estimate/Actual/work-unit grammar, and user-invoked `plans check`; supplied basis arithmetic and forecast ranges are checked in both modes, `--strict` adds the split, coverage, and Actual gates, while receipt calibration and the rough mix stay advisory, and neither mode joins audit because plans are optional local state |
 | Maintenance scripts | `scripts/maintenance/` | Repo hygiene: git cleanup, secret scanning, Zone.Identifier removal |
@@ -73,6 +74,8 @@ src/cli/
   constants.ts        # Shared constants
   paths.ts            # Path resolution utilities
   redact-command.ts   # Pre-write scrubber for readable session, handoff, review, quality, security, and export text
+  security-command.ts # Local scanner actions: tools, preview, run, import, report, compare
+  security/           # Trusted scanner discovery, sandbox, bounded supervision, Semgrep and Gitleaks adapters, Git history copy, import, report rendering and comparison
   hook-contracts.ts   # Provider evidence, effective-state, and bounded result contracts
   hooks-runtime-evidence.ts # Explicit managed deny-hook classifier proof and metadata-only local events
   config/             # Configuration (index.ts, reader.ts, reader-validators.ts, config-vocabulary.ts, writer.ts, types.ts)
@@ -89,7 +92,7 @@ src/cli/
   install-command.ts       # Install flow: preview, admission, installer launch, post-install writes
   upgrade-*.ts             # Project-wide preview, confirmation, application and receipt verification
   prompt/             # Setup, quality, artifact, commit, and learning-loop composers; compose-quality-contract.ts owns the shared report schema and persistence instructions
-  quality/            # Quality report schema, positional ids, history, and diff
+  quality/            # Instruction scores, quality report schema, positional ids, history and diff
   audit/              # Build checks, quality checks, render.ts (output formatters: text, json, markdown)
   server/             # Dashboard server modules:
                      #   dashboard.ts (bootstrap, dispatch, live reload)
@@ -97,7 +100,7 @@ src/cli/
                      #   dashboard-index-routes.ts (learning-loop index maintenance)
                      #   dashboard-audit-routes.ts, dashboard-project-routes.ts,
                      #   dashboard-quality-routes.ts, dashboard-shell-routes.ts,
-                     #   dashboard-skill-quality-routes.ts (route groups)
+                     #   dashboard-instruction-routes.ts, dashboard-skill-quality-routes.ts (route groups)
                      #   dashboard-terminal.ts (terminal HTTP/WebSocket wiring)
                      #   dashboard-assets.ts (HTML shell + bundled asset loading)
                      #   hooks-registry.ts, hook-registrar.ts, agent-hook-writer.ts
@@ -115,11 +118,11 @@ src/dashboard/
   styles.css          # Dashboard stylesheet
   preset-prompts.json  # Preset configurations
   dashboard-app-*.ts  # Alpine app fragments: init, merge, state, data loading,
-                      #   project/terminal, prompts/audit, skill-quality
+                      #   project/terminal, prompts/audit, instruction-evaluator, skill-quality
   dashboard-terminal*.ts # xterm client plus connect, paste, and runtime helpers
   dashboard-*.ts      # Feature modules: custom prompts (+actions), projects, prompts,
                       #   readers, model readers, setup/quality
-  views/              # Page views (about, home, hooks, plans, projects, prompts, quality, settings, setup, skills, workspace)
+  views/              # Page views (about, home, hooks, instruction-evaluator, plans, projects, prompts, quality, settings, setup, skills, workspace)
 ```
 
 Per-file descriptions for both `src/cli/server/` and `src/dashboard/` live in `.goat-flow/code-map.md`; this block names module families only.
@@ -144,7 +147,7 @@ Agent instruction files (CLAUDE.md, AGENTS.md, .github/copilot-instructions.md) 
 
 | Tier | Paths | Committed? | Purpose |
 |------|-------|-----------|---------|
-| **Committed knowledge** | `architecture.md`, `code-map.md`, `glossary.md`, `config.yaml`, `.goat-flow/security-policy.md` (optional, user-owned security guardrails), the installed hook guardrails at `.goat-flow/hooks/**` (the active native policy, Stop and optional Gruff entrypoints, their shared modules, managed launcher and vendored parsers, generated from `src/hooks/` into `workflow/hooks/` and installed together), `.goat-flow/learning-loop/patterns/**`, `.goat-flow/learning-loop/decisions/`, `.goat-flow/learning-loop/footguns/**`, `.goat-flow/learning-loop/lessons/**`, the meta references at `.goat-flow/skill-docs/skill-preamble.md`, `.goat-flow/skill-docs/skill-conventions.md`, the skill-authoring methodology pack under `.goat-flow/skill-docs/skill-quality-testing/`, the recorder script `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` that the manual-test GIF playbook runs, and the standalone playbooks indexed by `.goat-flow/skill-docs/playbooks/README.md`: `ai-image-creation.md`, `answering-review-comments.md`, `browser-use.md`, `changelog.md`, `code-comments.md`, `github-bug-issues.md`, `gruff-code-quality.md`, `hook-policy-testing.md`, `naming-and-placement.md`, `observability.md`, `manual-test-gif.md`, `page-capture.md`, `release-notes.md`, `skill-playbook-authoring-sync.md`, `test-selection.md`, `writing-agent-facing-instructions.md`, `writing-fidelity-audit.md`, `writing-sentence-diagnostics.md`, `writing-structure-diagnostics.md`, and `writing-human-facing-prose.md` | Yes | Durable project record. Source of truth across sessions. |
+| **Committed knowledge** | `architecture.md`, `code-map.md`, `glossary.md`, `config.yaml`, `.goat-flow/security-policy.md` (optional, user-owned security guardrails), the installed hook guardrails at `.goat-flow/hooks/**` (the active native policy, Stop and optional Gruff entrypoints, their shared modules, managed launcher and vendored parsers, generated from `src/hooks/` into `workflow/hooks/` and installed together), `.goat-flow/learning-loop/patterns/**`, `.goat-flow/learning-loop/decisions/`, `.goat-flow/learning-loop/footguns/**`, `.goat-flow/learning-loop/lessons/**`, the meta references at `.goat-flow/skill-docs/skill-preamble.md`, `.goat-flow/skill-docs/skill-conventions.md`, the skill-authoring methodology pack under `.goat-flow/skill-docs/skill-quality-testing/`, the recorder script `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` that the manual-test GIF playbook runs, and the standalone playbooks indexed by `.goat-flow/skill-docs/playbooks/README.md`: `ai-image-creation.md`, `answering-review-comments.md`, `browser-use.md`, `changelog.md`, `code-comments.md`, `github-bug-issues.md`, `ticket-notes.md`, `gruff-code-quality.md`, `hook-policy-testing.md`, `naming-and-placement.md`, `observability.md`, `manual-test-gif.md`, `page-capture.md`, `release-notes.md`, `semgrep.md`, `gitleaks.md`, `security-regression-testing.md`, `passive-runtime-evidence.md`, `dependabot.md`, `vulnerability-report-triage.md`, `security-incident-handoff.md`, `actionlint.md`, `skill-playbook-authoring-sync.md`, `test-selection.md`, `agent-instruction-files.md`, `writing-agent-facing-instructions.md`, `writing-fidelity-audit.md`, `writing-sentence-diagnostics.md`, `writing-structure-diagnostics.md`, and `writing-human-facing-prose.md` | Yes | Durable project record. Source of truth across sessions. |
 | **Local session state** | `.goat-flow/plans/**`, `.goat-flow/scratchpad/**`, `.goat-flow/logs/sessions/*.md`, `.goat-flow/dashboard-state.json`, `.goat-flow/project-id` | No (gitignored by design; only anchor files such as `README.md`, `.gitignore`, and `.gitkeep` are committed) | Personal WIP: milestone files, plan subdirs, throwaway notes, session continuity logs, and dashboard runtime state including recoverable archived-project registrations. Coordinates a single work session - not project history. |
 | **Local coordination state** | `.goat-flow/state/locks/*.claim` | No (gitignored by design; no marker is committed) | Path-keyed exclusive ownership markers held by cooperating writers across one write transaction. Claims do not expire or permit stealing; remove an abandoned claim only through explicit operator-confirmed recovery after confirming no active owner. Brief `.recovery` guards beside claims serialize that removal and require inspection if abandoned. |
 | **Local evidence history** | `.goat-flow/logs/events/*.jsonl` | No (gitignored by design; only the directory README is committed) | Validated `EvidenceEnvelope` metadata from local runtime producers. Supports checkout-local diagnosis and recovery; it is not durable project truth or a share-safe export. |
@@ -191,9 +194,10 @@ Timing receipts are milestone-local plan state. The embedded receipt, not the lo
 | `project.remove` | legacy (not emitted) | `dashboard-session-trace` | server | Historical removed-project count | No removed path list | Backward-compatible validation of older local event logs |
 | `project.switch` | existing | `dashboard-session-trace` | server | Readiness state and project identity metadata | No config or file body | Selected-target diagnosis |
 | `hook.verify` | new in 1.14.0 | `hooks-runtime-evidence` | cli | Hook id, scenario group/id, agent, framework version, expected/observed state, verdict, evidence level, duration, and reason code | No command operand, stdout, stderr, or external-agent delivery claim | Checkout-local effective-hook status and diagnosis |
+| `hook.registration` | new in 1.22.0 | `hook-registration` | cli, server | Operation id, entry point, action, outcome (`changed` when at least one settings file was written, including same-byte or permission-only rewrites; `unchanged` when no tracked settings file was written; or `failed`, which takes precedence over `changed` whenever any tracked settings file has an uncertain write or post-write state, even if a write completed), optional review digest, optional toggle hook id, and bounded per-settings write status, before/after SHA-256 states, and hook/field/move changes | No raw commands, arguments, settings bodies, credentials, raw errors, reusable approvals, or personal identifiers | Checkout-local hook registration change diagnosis; never proves approval or identifies a person |
 | `plan.time` | new in 1.15.0 | `plans-time` | cli | Action, category, receipt state, segment count, and finalized raw-second total | No milestone body, work descriptions, prompts, commands, or source content | Timing-transition diagnosis; never Actual validation |
 
-M01 timing adds `plan.time`; route/checkpoint/promotion event families and all other runtime event families remain **deferred**. Every future producer must add its exact event kind, producer, actor, bounded payload, redaction rule, consumer, and focused validation before extending `EvidenceEventKind`.
+M01 timing adds `plan.time` and hook-registration history adds `hook.registration`; route/checkpoint/promotion event families and all other runtime event families remain **deferred**. Every future producer must add its exact event kind, producer, actor, bounded payload, redaction rule, consumer, and focused validation before extending `EvidenceEventKind`.
 
 ### Evidence Depth and Tool Trust
 
@@ -221,11 +225,13 @@ If recovery state cannot be read or safely persisted, return an unavailable warn
 
 These exceptions require validated Stop context and infrastructure classification; pass still requires complete declared coverage.
 Run the scan on every fresh invocation and preserve a known finding, declared coverage gap, malformed context or pre-tool denial.
-One coverage exception: when every gap is a binary whose path, bytes and staged blob match the same session's previous Stop, that session's continued Stop ends incomplete with `coverage-gap-reentry-ended` and a visible warning, never pass.
+When only full text coverage of binary files is missing, a Stop may end with one visible warning and an `incomplete` result (`binary-checks-completed`). Each invocation must finish checking every affected working file and any staged copy for embedded secrets, with no findings across all repositories. File extensions, prior results and retry state cannot establish completion. Unreadable or unstable files, unfinished scans and other gaps retain their blocking rules. Count each path once per repository before limiting diagnostics.
 The terminal response must preserve another matching hook's block; warning-only Codex output omits `continue: false`.
 Providers without a verified lifecycle retain the existing exact-repeat exception: `bounded-reentry-ended` stays incomplete.
 
 For the current security model, a user-selected checkout is trusted executable content. Policy and Stop hook launchers resolve the Git root of the agent's working directory before the session project, so a `cd` into another complete managed checkout also selects it and runs its launcher and policy; Claude's Gruff handler checks the session project first (ADR-066). Project hooks protect against accidental and prompt-influenced agent actions; they are not a sandbox against a malicious branch, dependency, helper, or analyzer. Bringing hostile checkout content into scope requires a new decision that supersedes ADR-032, moves executable policy to a reviewed versioned installation, and gives project-local analyzers explicit provenance.
+
+`goat-flow security run` is the narrow exception (ADR-079). It treats the selected project as untrusted data: an approved scanner from outside the project reads a private copy in a `bwrap` sandbox with no network or credentials. A Gitleaks history scan also starts the root-owned `/usr/bin/git` inside the sandbox, on a clean bare copy that holds only objects, refs and goat-flow's own settings. Hooks and project-local analyzers keep the trust model above.
 
 ## Deliberate Trade-offs
 

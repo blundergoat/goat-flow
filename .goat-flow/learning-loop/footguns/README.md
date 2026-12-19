@@ -32,7 +32,9 @@ Split along a real seam and extract the new bucket **out of** the existing file 
 Do not split at the line that merely happens to cross the threshold.
 Audit provenance in `src/cli/audit/` cites paths such as `footguns/auditor.md` and `footguns/skills.md`.
 Those paths are `evidence_paths`, so a rename breaks code, not just links.
-Re-run `goat-flow index` afterwards and let `stats --check` find any anchor that pointed at a moved entry.
+Run `goat-flow index` after the move. Check the buckets and indexes with `goat-flow stats --check`. Use `goat-flow audit . --check-content` to check supported inbound semantic citations in guidance and accepted ADRs.
+`stats --check` checks bucket health and indexes, not those inbound citations, so a split can pass it and still leave a stale anchor in an ADR, playbook, or instruction file.
+Before regenerating, grep the moved entry titles across committed content rather than filtering to the footguns tree.
 
 Those figures are guidance.
 The blocking gate is measured in bytes: `stats --check` fails with `bucket-size` above 40,000 bytes.

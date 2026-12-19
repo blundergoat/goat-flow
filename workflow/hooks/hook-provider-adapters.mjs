@@ -1,4 +1,4 @@
-// goat-flow-hook-version: 1.21.0
+// goat-flow-hook-version: 1.22.0
 /**
  * Decodes bounded provider-neutral hook results and renders one host response.
  *
@@ -31,6 +31,7 @@ const HOOK_REASON_CODES = new Set([
   "completed-clean",
   "bounded-reentry-ended",
   "coverage-gap-reentry-ended",
+  "binary-checks-completed",
   "policy-blocked",
   "findings-reported",
   "coverage-incomplete",
@@ -285,6 +286,40 @@ function executionFailureReason(candidateExecution) {
   return null;
 }
 
+/** Invariant: one diagnostic per limited repository up to the cap, with at least one file per repository.
+ *
+ * @param result - result with validated coverage and findings
+ * @returns true when every limited repository has a diagnostic, up to the shared cap
+ */
+function hasBinaryCheckEvidence(result) {
+  const { binaryFilesChecked, coverage, findings } = result;
+  return typeof binaryFilesChecked === "number" &&
+    Number.isSafeInteger(binaryFilesChecked) &&
+    binaryFilesChecked >= coverage.skippedUnits &&
+    coverage.skippedUnits > 0 &&
+    coverage.completedUnits + coverage.skippedUnits === coverage.attemptedUnits &&
+    coverage.status === (coverage.completedUnits === 0 ? "none" : "partial") &&
+    findings.length === Math.min(coverage.skippedUnits, HOOK_RESULT_FINDING_LIMIT) &&
+    findings.every((finding) => finding.code === "binary-checked");
+}
+
+/** Refuse limited delivery when a failure, omitted hazard or another hook contradicts the check.
+ *
+ * @param result - neutral hook result including any binary completion evidence
+ * @returns a diagnostic for contradictory evidence, otherwise null
+ */
+function binaryCheckFailureReason(result) {
+  if (result.reasonCode !== "binary-checks-completed")
+    return result.binaryFilesChecked === undefined ? null : "unexpected binary check count";
+  return result.hookId === "post-turn-safety" && result.event === "turn-stop" &&
+    result.outcome === "incomplete" && result.summary === undefined &&
+    result.execution.failureClass === undefined && result.execution.recovery === undefined &&
+    result.execution.output?.failureStage === undefined && result.execution.childOutput?.failureStage === undefined &&
+    hasBinaryCheckEvidence(result)
+    ? null
+    : "binary checks require a verified incomplete Stop without findings or recovery";
+}
+
 /**
  * Keep an ended binary-gap replay incomplete and outside the infrastructure allowance.
  *
@@ -353,6 +388,7 @@ function resultEnvelopeFailureReason(candidateResult) {
   if (executionReason !== null) return executionReason;
   const metadataReason =
     hookResultMetadataFailureReason(candidateResult) ??
+    binaryCheckFailureReason(candidateResult) ??
     coverageGapReentryFailureReason(candidateResult);
   // Invalid counters, recovery labels or terminal reasons could make a skipped scan appear complete or exhausted.
   if (metadataReason !== null) return metadataReason;
@@ -488,7 +524,10 @@ function resultStatusLines(hookResult, showOutput, showChildOutput) {
   const { output, childOutput } = hookResult.execution;
   const lines = [];
   if (coverage.status !== "complete") {
-    lines.push(`Coverage: ${coverage.completedUnits}/${coverage.attemptedUnits} completed; ${coverage.skippedUnits} skipped (${coverage.status}).`);
+    if (hookResult.hookId === "post-turn-safety")
+      lines.push(`Repositories fully checked: ${coverage.completedUnits} of ${coverage.attemptedUnits}.`);
+    else
+      lines.push(`Coverage: ${coverage.completedUnits}/${coverage.attemptedUnits} completed; ${coverage.skippedUnits} skipped (${coverage.status}).`);
   }
   if (summary && (summary.envelopeOmittedFindings > 0 || summary.presentationOmittedFindings > 0)) {
     lines.push(`Summary: ${summary.envelopeOmittedFindings} finding(s) omitted from the envelope; ${summary.presentationOmittedFindings} further finding(s) omitted from this reply.`);
@@ -679,14 +718,41 @@ function adaptPostToolResult(
   return jsonProviderOutput(providerResponse);
 }
 
+/** Deliver a limited scan without overriding another hook's decision.
+ *
+ * @param {object} result - validated Stop result, possibly from a previous scanner version
+ * @param {string} provider - registered host for this event
+ * @returns a supported warning or null to keep normal enforcement
+ */
+function adaptBinaryWarning(result, provider) {
+  if (result.outcome !== "incomplete") return null;
+  const supportsMessage = provider === "codex" || provider === "claude";
+  if (result.reasonCode === "binary-checks-completed") {
+    const count = result.binaryFilesChecked;
+    const warning = `${count} binary file${count === 1 ? "" : "s"} checked for embedded secrets. No findings. Full text coverage unavailable. No action required.`;
+    if (supportsMessage) return jsonProviderOutput({ systemMessage: warning });
+    if (provider === "antigravity")
+      return { state: "adapted", exitCode: 0, stdout: '{"decision":"allow"}', stderr: `post-turn-safety: ${warning}\n` };
+  }
+  // Legacy replays lack the exact count and cannot substantiate a successful current check.
+  if (supportsMessage && result.reasonCode === "coverage-gap-reentry-ended") {
+    const count = result.findings.length;
+    if (!count || !result.findings.every((item) => item.code === "coverage-gap")) return null;
+    const countText = count >= HOOK_RESULT_FINDING_LIMIT ? `at least ${count}` : String(count);
+    return jsonProviderOutput({
+      systemMessage: `Full text coverage unavailable for ${countText} binary file${count === 1 ? "" : "s"}. This check remains incomplete.`,
+    });
+  }
+  return null;
+}
+
 /**
- * Translate a stop failure into one bounded continuation request for the active host.
- * Use when safety findings or incomplete coverage mean the user's turn cannot finish cleanly.
+ * Translate an incomplete or blocked Stop into a warning or a bounded continuation request.
  *
  * @param {Record<string, unknown>} hookResult - validated non-pass result; advisory cannot force continuation
  * @param {string} providerIdentifier - active host; empty text cannot select a stop schema
  * @param {string} userFacingMessage - bounded continuation reason; empty text would hide required work
- * @returns {ReturnType<typeof jsonProviderOutput> | {state: "unsupported", reason: string}} stop response or explicit unsupported state
+ * @returns {ReturnType<typeof jsonProviderOutput> | NonNullable<ReturnType<typeof adaptBinaryWarning>> | {state: "unsupported", reason: string}} Stop response or explicit unsupported state
  */
 function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
   const recoveryWarning = codexStopRecoveryWarning(hookResult);
@@ -694,29 +760,16 @@ function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
   if (recoveryWarning !== null) {
     return { state: "adapted", exitCode: 0, stdout: recoveryWarning, stderr: "" };
   }
+  const binaryWarning = adaptBinaryWarning(hookResult, providerIdentifier);
+  if (binaryWarning !== null) return binaryWarning;
   // Unverified modes retain their established exact-repeat release while keeping the neutral result incomplete.
+  // Antigravity bounds continuation in the launcher so an incomplete retry never degrades into silent allow output.
   if (
     hookResult.outcome === "incomplete" &&
-    hookResult.reasonCode === "bounded-reentry-ended"
+    hookResult.reasonCode === "bounded-reentry-ended" &&
+    providerIdentifier !== "antigravity"
   ) {
     return adaptCleanResult(providerIdentifier, "turn-stop");
-  }
-  // Claude and Codex end an unchanged binary-gap replay with a warning and no continue override, so another hook's block survives.
-  // Antigravity bounds its continuation separately in the launcher.
-  if (
-    hookResult.outcome === "incomplete" &&
-    hookResult.reasonCode === "coverage-gap-reentry-ended" &&
-    (providerIdentifier === "codex" || providerIdentifier === "claude")
-  ) {
-    const gapCount = hookResult.findings.filter(
-      (finding) => finding.code === "coverage-gap",
-    ).length;
-    // The envelope keeps at most 20 findings, so a full list may hide more unscanned paths.
-    const countText =
-      gapCount >= HOOK_RESULT_FINDING_LIMIT ? `at least ${gapCount}` : `${gapCount}`;
-    return jsonProviderOutput({
-      systemMessage: `post-turn-safety: coverage-gap-reentry-ended; no clean scan was recorded; coverage ${hookResult.coverage.status}. Unscanned binary paths: ${countText}.`,
-    });
   }
   // An advisory at turn end has no shared non-blocking delivery contract across supported hosts.
   if (hookResult.outcome === "advisory") {
@@ -744,7 +797,7 @@ function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
  * @param {Record<string, unknown>} hookResult - validated envelope; null or malformed values must be decoded first
  * @param {string} providerIdentifier - registered host; empty or mismatched text rejects delivery
  * @param {string} expectedHookEvent - registered canonical event; empty or mismatched text rejects delivery
- * @returns {{state: "adapted", exitCode: 0, stdout: string, stderr: ""} |
+ * @returns {{state: "adapted", exitCode: 0, stdout: string, stderr: string} |
  * {state: "invalid" | "unsupported", reason: string}} bounded provider result; intentionally empty stdout means a clean provider response
  */
 export function adaptHookResultForProvider(
@@ -761,6 +814,12 @@ export function adaptHookResultForProvider(
   // A lifecycle mismatch could turn post-tool feedback into a permission or stop decision.
   if (hookResult.event !== expectedHookEvent) {
     return invalidHookOutput("result event does not match the registered hook");
+  }
+
+  // Direct callers can skip decoding. Require the same coverage and execution checks before warning.
+  if (hookResult.reasonCode === "binary-checks-completed" || hookResult.binaryFilesChecked !== undefined) {
+    const reason = resultEnvelopeFailureReason(hookResult);
+    if (reason !== null) return invalidHookOutput(reason);
   }
 
   // Complete clean coverage continues without inventing a warning or finding.

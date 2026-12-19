@@ -23,6 +23,13 @@ import { describe, it } from "node:test";
 import { HOOK_VERIFICATION_CONTRACTS } from "../../src/cli/hook-verification-contracts.js";
 import type { HookRuntimeBatchReport } from "../../src/cli/hooks-runtime-evidence.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
+import { tailEvidenceEvents } from "../../src/cli/evidence/envelope.js";
+import {
+  assertNoEventLogGrowth,
+  readEventLogOffsets,
+  readRawEventLines,
+  sha256File,
+} from "./hook-registration-history.helpers.js";
 import {
   git,
   makeTempProject,
@@ -235,6 +242,31 @@ describe("verified install summary", () => {
     assert.match(closing, /Files changed: .*2 removed;/u);
     // Outside Git nothing is tracked, so the staging notice stays silent.
     assert.doesNotMatch(closing, /Tracked files removed/u);
+  });
+
+  // Setup never looks for optional scanners, so the summary says it is complete without them and names the installed guide.
+  it("points to the optional tools guide once after a verified install", () => {
+    const root = makeTempProject();
+    const install = runCliInstaller(root, "--agent", "codex");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    const closing = install.stdout.slice(install.stdout.indexOf(SUMMARY));
+    const pointers = closing
+      .split("\n")
+      .filter((line) => line.includes("Optional tools"));
+    assert.equal(pointers.length, 1, closing);
+    assert.match(pointers[0] ?? "", /goat-flow works without them/u);
+    assert.match(pointers[0] ?? "", /did not check or change/u);
+    assert.ok(
+      pointers[0]?.includes(".goat-flow/skill-docs/playbooks/README.md"),
+      closing,
+    );
+    assert.match(
+      readFileSync(
+        join(root, ".goat-flow/skill-docs/playbooks/README.md"),
+        "utf-8",
+      ),
+      /^## Optional tools$/mu,
+    );
   });
 
   // Commits the same playbooks in a fresh Git project; a `git ls-files` gate fails on deletions nobody staged.
@@ -557,7 +589,7 @@ require("node:module").syncBuiltinESMExports();\n`,
           );
         assert.doesNotMatch(
           install.stdout,
-          /Install verified for|Next steps:|Remaining review:/u,
+          /Install verified for|Next steps:|Remaining review:|Optional tools/u,
         );
         assert.equal(readFileSync(statePath, "utf-8"), oldState);
         const expectedError = {
@@ -571,4 +603,163 @@ require("node:module").syncBuiltinESMExports();\n`,
       },
     );
   }
+
+  /**
+   * Fixture purpose: confirm fresh installs and peer policy protection each emit one cli
+   * `hook.registration` event with accurate before/after digests while `--dry-run` emits zero.
+   *
+   * Side effects: creates disposable Git projects, writes edited `.claude/settings.json` fixtures,
+   * and spawns real CLI installs.
+   */
+  it("records one hook.registration event for fresh install and peer policy protection, and zero on dry-run", () => {
+    const freshProject = makeTempProject();
+    git(freshProject, ["init", "--initial-branch", "fixture"]);
+    const offsetsBeforeDryRun = readEventLogOffsets(freshProject);
+    const dryRun = runCliInstaller(
+      freshProject,
+      "--agent",
+      "codex",
+      "--dry-run",
+    );
+    assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+    assertNoEventLogGrowth(
+      freshProject,
+      offsetsBeforeDryRun,
+      "install dry-run",
+    );
+
+    const rawBeforeFresh = readRawEventLines(freshProject);
+    const freshInstall = runCliInstaller(freshProject, "--agent", "codex");
+    assert.equal(
+      freshInstall.status,
+      0,
+      freshInstall.stderr || freshInstall.stdout,
+    );
+    const rawAfterFresh = readRawEventLines(freshProject);
+    assert.equal(
+      rawAfterFresh.length,
+      rawBeforeFresh.length + 1,
+      "fresh install must append exactly one raw event log line",
+    );
+    const freshEvents = tailEvidenceEvents(
+      freshProject,
+      20,
+      "hook.registration",
+    );
+    assert.equal(freshEvents.length, 1);
+    const freshEvent = freshEvents[0];
+    assert.deepEqual(JSON.parse(rawAfterFresh.at(-1) ?? "{}"), freshEvent);
+    assert.equal(freshEvent?.actor, "cli");
+    assert.equal(freshEvent?.producer, "hook-registration");
+    assert.equal(freshEvent?.payload?.entry_point, "install-cli");
+    assert.equal(freshEvent?.payload?.action, "install");
+    assert.equal(freshEvent?.payload?.outcome, "changed");
+    const freshFiles = freshEvent?.payload?.files as Array<
+      Record<string, unknown>
+    >;
+    assert.equal(freshFiles.length, 1);
+    assert.equal(freshFiles[0]?.path, ".codex/hooks.json");
+    assert.equal(freshFiles[0]?.before_state, "missing");
+    assert.equal(freshFiles[0]?.after_state, "present");
+    assert.equal(freshFiles[0]?.before_sha256, null);
+    assert.equal(
+      freshFiles[0]?.after_sha256,
+      sha256File(join(freshProject, ".codex/hooks.json")),
+    );
+    assert.equal(freshFiles[0]?.write_status, "written");
+    const addedHookIds = (
+      freshFiles[0]?.changes as Array<{ hook_id: string; change: string }>
+    )
+      .filter((entry) => entry.change === "added")
+      .map((entry) => entry.hook_id);
+    assert.ok(addedHookIds.includes("deny-dangerous"));
+    assert.ok(addedHookIds.includes("deny-git-mutations"));
+
+    // Peer policy protection: an enrolled Claude config missing deny-git-mutations is repaired under the Codex install event.
+    const peerProject = makeTempProject();
+    git(peerProject, ["init", "--initial-branch", "fixture"]);
+    const claudeInstall = runCliInstaller(peerProject, "--agent", "claude");
+    assert.equal(
+      claudeInstall.status,
+      0,
+      claudeInstall.stderr || claudeInstall.stdout,
+    );
+    const claudeSettingsPath = join(peerProject, ".claude/settings.json");
+    const claudeSettings = JSON.parse(
+      readFileSync(claudeSettingsPath, "utf-8"),
+    ) as {
+      hooks: { PreToolUse: Array<{ hooks?: Array<{ command?: string }> }> };
+    };
+    claudeSettings.hooks.PreToolUse = claudeSettings.hooks.PreToolUse.filter(
+      (group) =>
+        !(group.hooks ?? []).some((row) =>
+          JSON.stringify(row).includes("deny-git-mutations"),
+        ),
+    );
+    writeFileSync(
+      claudeSettingsPath,
+      `${JSON.stringify(claudeSettings, null, 2)}\n`,
+    );
+    const claudeBeforeSha = sha256File(claudeSettingsPath);
+    const rawBeforePeer = readRawEventLines(peerProject);
+    const beforePeerCount = tailEvidenceEvents(
+      peerProject,
+      20,
+      "hook.registration",
+    ).length;
+
+    const codexPeerInstall = runCliInstaller(peerProject, "--agent", "codex");
+    assert.equal(
+      codexPeerInstall.status,
+      0,
+      codexPeerInstall.stderr || codexPeerInstall.stdout,
+    );
+    const rawAfterPeer = readRawEventLines(peerProject);
+    assert.equal(
+      rawAfterPeer.length,
+      rawBeforePeer.length + 1,
+      "peer install must append exactly one raw event log line",
+    );
+    assert.deepEqual(
+      rawAfterPeer.slice(0, rawBeforePeer.length),
+      rawBeforePeer,
+      "peer install must keep prior raw event log lines intact",
+    );
+    const peerEvents = tailEvidenceEvents(peerProject, 20, "hook.registration");
+    assert.equal(peerEvents.length, beforePeerCount + 1);
+    const peerEvent = peerEvents.at(-1);
+    assert.deepEqual(JSON.parse(rawAfterPeer.at(-1) ?? "{}"), peerEvent);
+    assert.equal(peerEvent?.actor, "cli");
+    assert.equal(peerEvent?.payload?.action, "install");
+    assert.equal(peerEvent?.payload?.outcome, "changed");
+    const peerFiles = peerEvent?.payload?.files as Array<
+      Record<string, unknown>
+    >;
+    const claudeRow = peerFiles.find(
+      (file) => file.path === ".claude/settings.json",
+    );
+    const codexRow = peerFiles.find(
+      (file) => file.path === ".codex/hooks.json",
+    );
+    assert.ok(
+      claudeRow,
+      "peer Claude settings must be tracked in install event",
+    );
+    assert.ok(
+      codexRow,
+      "selected Codex hooks.json must be tracked in install event",
+    );
+    assert.equal(claudeRow.write_status, "written");
+    assert.equal(claudeRow.before_sha256, claudeBeforeSha);
+    assert.equal(claudeRow.after_sha256, sha256File(claudeSettingsPath));
+    assert.ok(
+      (claudeRow.changes as Array<{ hook_id: string; change: string }>).some(
+        (change) =>
+          change.hook_id === "deny-git-mutations" && change.change === "added",
+      ),
+    );
+    assert.equal(codexRow.before_state, "missing");
+    assert.equal(codexRow.after_state, "present");
+    assert.equal(codexRow.write_status, "written");
+  });
 });

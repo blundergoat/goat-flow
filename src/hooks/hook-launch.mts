@@ -180,12 +180,32 @@ export interface HookLaunchContract {
 
 /** The existing provider module owns contract/result decoding and failure presentation. */
 export interface HookProviderAdapterRuntime {
+  /**
+   * Resolve both legacy and versioned launcher registrations.
+   *
+   * @param mode - response mode from the hook registration
+   * @returns the provider, event, protocol and deadline, or null for an invalid mode
+   */
   decodeHookLaunchContract(mode: string): HookLaunchContract | null;
+  /**
+   * Require exactly one result within the launcher's byte limit.
+   *
+   * @param output - complete child stdout
+   * @returns the validated envelope or a reason the launcher cannot use it
+   */
   decodeHookResultOutput(
     output: string,
   ):
     | { state: "valid"; result: Record<string, unknown> }
     | { state: "invalid"; reason: string };
+  /**
+   * Check the envelope against the registration before translating it for the host.
+   *
+   * @param result - decoded provider-neutral envelope
+   * @param provider - registered host identifier
+   * @param event - expected hook event
+   * @returns the host response or a reason the result is invalid or unsupported
+   */
   adaptHookResultForProvider(
     result: Record<string, unknown>,
     provider: string,
@@ -193,6 +213,14 @@ export interface HookProviderAdapterRuntime {
   ):
     | { state: "adapted"; exitCode: number; stdout: string; stderr: string }
     | { state: "invalid" | "unsupported"; reason: string };
+  /**
+   * Prepare one response without writing to the launcher's streams.
+   *
+   * @param execution - captured child status, output and stream limits
+   * @param contract - registration used to verify the child's adapter identity
+   * @param stopContext - verified Stop cycle when the launcher owns recovery
+   * @returns the output to deliver or a diagnostic when delivery is unavailable
+   */
   prepareProviderHookResultDelivery(
     execution: CapturedHookProcessResult,
     contract: HookLaunchContract | null,
@@ -441,6 +469,13 @@ export async function policyChoiceBeforeNativeLaunch(
       new URL("./hook-policy-state.cjs", import.meta.url).href
     )) as {
       default: {
+        /**
+         * Read explicit hook choices before starting a policy process.
+         *
+         * @param root - selected project whose configuration controls the hook
+         * @returns saved choices by hook ID, with absent entries left at their defaults
+         * @throws {Error} when the config is invalid or cannot be read safely
+         */
         readPolicyChoices(root: string): Record<string, boolean | undefined>;
       };
     };
@@ -460,16 +495,30 @@ export async function policyChoiceBeforeNativeLaunch(
   return null;
 }
 
-/** Context validated by the shared Stop owner; fields differ between Claude, Codex and invalid input. */
+/** Context validated by the shared Stop owner; fields differ between Claude, Codex, Antigravity and invalid input. */
 export interface ManagedStopContext {
   state: "valid" | "invalid";
   provider?: "claude" | "antigravity";
   isContinuation?: boolean;
   suppressContinuation?: boolean;
+  suppressionReason?:
+    "user-canceled" | "host-error" | "continuation-limit-reached";
   acceptedInput?: Buffer;
   projectRoot?: string;
   cycleKey?: string;
   deadlineAt?: number;
+}
+
+/** Verified Antigravity Gruff lifecycle phase identified once from host stdin. */
+export type AntigravityGruffPhase = "pre-invocation" | "post-tool" | "unknown";
+
+/** Single-read Antigravity Gruff input context passed forward to child execution and failure delivery. */
+export interface AntigravityGruffContext {
+  state: AntigravityGruffPhase;
+  phase: AntigravityGruffPhase;
+  acceptedInput: Buffer;
+  deadlineAt: number;
+  readFailure?: { code: string; reason: string } | null;
 }
 
 /** Launcher-owned failure facts; absent child detail means startup ended before useful scanning. */
@@ -479,6 +528,7 @@ export interface NativeLauncherFailure {
   childStandardError?: string;
   launcherDurationMs?: number;
   stopContext?: ManagedStopContext | null;
+  antigravityGruffPhase?: AntigravityGruffPhase | null;
   outputMeasurement?: HookOutputMeasurement | undefined;
 }
 
@@ -486,13 +536,37 @@ type NativeHookDelivery =
   | { state: "delivered"; exitCode: number; stdout: string; stderr: string }
   | { state: "unavailable"; reason: string; stdout: ""; stderr: string };
 
-/** Shared Stop validation and unavailable-result adapters loaded by the portable launcher. */
+/** The launcher must preserve the registered provider and event even when hook startup fails. */
 interface SharedHookLaunchRuntime {
+  /**
+   * Identify the Stop cycle even if the scanner cannot start.
+   *
+   * @param mode - registered response mode that determines who owns stdin
+   * @param root - project used to identify the active cycle
+   * @param input - bounded provider input, read from stdin by default
+   * @returns valid or invalid Stop context, or null for modes that leave input untouched
+   */
   readManagedStopContext(
     mode: string,
     root: string,
     input?: NodeJS.ReadableStream,
   ): Promise<ManagedStopContext | null>;
+  /** Classify the Antigravity Gruff event phase once from host stdin with a bounded read deadline. */
+  readAntigravityGruffContext(
+    mode: string,
+    input?: NodeJS.ReadableStream,
+    timeoutMs?: number,
+  ): Promise<AntigravityGruffContext | null>;
+  /**
+   * Translate a launcher failure into a response the registered host can handle.
+   *
+   * @param adapter - loaded adapter, or null if startup failed before it loaded
+   * @param contract - provider and event selected by the registration
+   * @param code - stable failure identifier
+   * @param reason - explanation for the person running the hook
+   * @param options - hook identity, event context and any captured child diagnostics
+   * @returns a provider response or the reason delivery itself failed
+   */
   prepareProviderLauncherUnavailableDelivery(
     adapter: HookProviderAdapterRuntime | null,
     contract: HookLaunchContract,
@@ -501,6 +575,7 @@ interface SharedHookLaunchRuntime {
     options: NativeLauncherFailure & {
       registeredHookIdentifier: string;
       stopContext: ManagedStopContext | null;
+      antigravityGruffPhase: AntigravityGruffPhase | null;
     },
   ): NativeHookDelivery;
 }
@@ -531,6 +606,27 @@ export async function readNativeManagedStopContext(
   return runtime.readManagedStopContext(mode, projectRoot, input);
 }
 
+/**
+ * Read the Antigravity Gruff event once so launcher failures know whether PreInvocation context is permitted.
+ * Non-Gruff modes return null immediately without touching stdin.
+ *
+ * @param mode - launch response mode used to select the v2 deferred Antigravity Gruff contract
+ * @param input - optional stream supplying the original host payload
+ * @param environment - launcher environment used to respect any configured timeout override
+ * @returns verified phase plus original bytes, or null when this mode does not use deferred Gruff delivery
+ */
+export async function readNativeAntigravityGruffContext(
+  mode: string,
+  input: NodeJS.ReadableStream = process.stdin,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<AntigravityGruffContext | null> {
+  if (mode !== "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000")
+    return null;
+  const timeoutMs = resolveHookLaunchTimeoutMs(75_000, environment) ?? 75_000;
+  const runtime = await loadSharedHookLaunchRuntime();
+  return runtime.readAntigravityGruffContext(mode, input, timeoutMs);
+}
+
 /** Recognize the verified Claude continuation that ends only a launcher startup failure. */
 function isRepeatedClaudeStop(
   mode: string,
@@ -544,43 +640,149 @@ function isRepeatedClaudeStop(
   );
 }
 
-/** Request a retry only after a valid initial Stop, never after a cancellation or another continuation. */
+/** Name why Antigravity ends Stop without requesting another continuation, keeping cancellation, host error and retry limits distinct. */
+function antigravityStopSuppressionLine(
+  suppressionReason: ManagedStopContext["suppressionReason"],
+): string {
+  if (suppressionReason === "user-canceled")
+    return "post-turn-safety: ending Stop after user cancellation (USER_CANCELED) with unresolved result; no clean scan was recorded.";
+  if (suppressionReason === "host-error")
+    return "post-turn-safety: ending Stop after host error (ERROR) with unresolved result; no clean scan was recorded.";
+  return "post-turn-safety: ending Stop after continuation limit reached with unresolved result; no clean scan was recorded.";
+}
+
+/** Request one retry only after valid initial Stop input; keep invalid input, cancellation, host error and spent retries distinct. */
 function antigravityStopFailure(failure: NativeLauncherFailure): number {
-  const reason =
-    "post-turn-safety: [" +
+  if (failure.childStandardError && failure.childStandardError.length > 0)
+    process.stderr.write(failure.childStandardError);
+  const detail =
+    "post-turn-safety: UNAVAILABLE [" +
     failure.unavailableReasonCode +
     "] " +
     failure.userFacingReason +
-    ". No clean scan was recorded.";
+    ".";
   const context = failure.stopContext;
-  if (context?.state !== "valid" || context.suppressContinuation)
-    return endAntigravityStop(reason);
-  process.stdout.write(JSON.stringify({ decision: "continue", reason }) + "\n");
+  if (context?.state !== "valid")
+    return endAntigravityStop(
+      detail +
+        " Ending Stop without a retry because initial Stop input could not be validated; no clean scan was recorded.",
+    );
+  if (context.suppressContinuation)
+    return endAntigravityStop(
+      antigravityStopSuppressionLine(context.suppressionReason) +
+        "\n" +
+        detail +
+        " No clean scan was recorded.",
+    );
+  process.stdout.write(
+    JSON.stringify({
+      decision: "continue",
+      reason: detail + " No clean scan was recorded.",
+    }) + "\n",
+  );
   return 0;
 }
 
-/** Preserve the unresolved warning even when another continuation would repeat the same work. */
+/** Preserve the unresolved diagnostic on stderr while ending the Antigravity Stop loop with a documented allow decision. */
 function endAntigravityStop(reason: string): number {
   process.stderr.write(reason + "\n");
   process.stdout.write('{"decision":"allow"}\n');
   return 0;
 }
 
-/** Write one translated provider reply and return its host status. */
+/** Write one translated provider reply and return its host status, preserving unresolved Antigravity Stop results when continuation is suppressed. */
 function writeDeliveredHookOutput(
   delivery: Extract<NativeHookDelivery, { state: "delivered" }>,
   context: ManagedStopContext | null = null,
 ): number {
+  // A completed binary check already carries an allow reply and its only warning on stderr.
+  // Only a requested continuation needs the cancellation, error or retry-limit explanation.
   if (delivery.stderr.length > 0) process.stderr.write(delivery.stderr);
   if (context?.provider === "antigravity" && context.suppressContinuation) {
     const reply = JSON.parse(delivery.stdout) as {
       decision: string;
-      reason: string;
+      reason?: string;
     };
-    if (reply.decision === "continue") return endAntigravityStop(reply.reason);
+    if (reply.decision === "continue") {
+      const header = antigravityStopSuppressionLine(context.suppressionReason);
+      const detail =
+        typeof reply.reason === "string" && reply.reason.length > 0
+          ? header + "\n" + reply.reason
+          : header;
+      return endAntigravityStop(detail);
+    }
   }
   if (delivery.stdout.length > 0) process.stdout.write(delivery.stdout);
   return delivery.exitCode;
+}
+
+/**
+ * Preserve bounded Antigravity Gruff phase behaviour when a startup failure happens before the provider adapter loads.
+ * Writes phase-appropriate stdout and stderr and returns host status 0.
+ */
+function reportAntigravityGruffWithoutAdapter(
+  mode: string,
+  hookIdentifier: string,
+  phase: AntigravityGruffPhase,
+  failure: NativeLauncherFailure,
+): number {
+  if (failure.childStandardError && failure.childStandardError.length > 0)
+    process.stderr.write(failure.childStandardError);
+  const reason = failure.userFacingReason.slice(0, 1024);
+  if (phase === "pre-invocation") {
+    const message =
+      "gruff-code-quality: UNAVAILABLE\nCoverage: none (0 of 1 completed, 1 skipped).\n- [" +
+      failure.unavailableReasonCode +
+      "] " +
+      reason;
+    process.stdout.write(
+      JSON.stringify({
+        injectSteps: [{ systemMessage: { systemMessage: message } }],
+      }) + "\n",
+    );
+    return 0;
+  }
+  if (phase === "post-tool") {
+    process.stderr.write(
+      "gruff-code-quality: hook unavailable [" +
+        failure.unavailableReasonCode +
+        "]: " +
+        reason +
+        "; PostToolUse acknowledged without model feedback.\n",
+    );
+    process.stdout.write("{}\n");
+    return 0;
+  }
+  return reportNativeHookUnavailable(
+    mode,
+    "[" +
+      failure.unavailableReasonCode +
+      "] " +
+      reason +
+      " (Antigravity event phase unavailable; cannot deliver model feedback)",
+    hookIdentifier,
+  );
+}
+
+/** Route a startup failure when no provider adapter or contract is available, preserving Antigravity Gruff phase rules. */
+function reportUnavailableWithoutAdapter(
+  mode: string,
+  hookIdentifier: string,
+  phase: AntigravityGruffPhase | null,
+  failure: NativeLauncherFailure,
+): number {
+  if (phase !== null)
+    return reportAntigravityGruffWithoutAdapter(
+      mode,
+      hookIdentifier,
+      phase,
+      failure,
+    );
+  return reportNativeHookUnavailable(
+    mode,
+    failure.userFacingReason,
+    hookIdentifier,
+  );
 }
 
 /**
@@ -591,7 +793,7 @@ function writeDeliveredHookOutput(
  * @param adapter - resolved provider adapter when one was available
  * @param contract - validated managed launch contract when present
  * @param hookIdentifier - registered hook that could not run
- * @param failure - startup failure and any Stop context needed for delivery
+ * @param failure - startup failure and any Stop or Antigravity Gruff phase context needed for delivery
  * @returns the exit status after the failure is delivered through the selected channel
  */
 export async function reportNativeLauncherUnavailable(
@@ -602,6 +804,7 @@ export async function reportNativeLauncherUnavailable(
   failure: NativeLauncherFailure,
 ): Promise<number> {
   const stopContext = failure.stopContext ?? null;
+  const antigravityGruffPhase = failure.antigravityGruffPhase ?? null;
   if (mode.startsWith("antigravity:post-turn:"))
     return antigravityStopFailure(failure);
   if (isRepeatedClaudeStop(mode, stopContext)) {
@@ -613,20 +816,25 @@ export async function reportNativeLauncherUnavailable(
     );
     return 0;
   }
-  if (contract === null || (adapter === null && stopContext === null)) {
-    return reportNativeHookUnavailable(
+  if (contract === null || (adapter === null && stopContext === null))
+    return reportUnavailableWithoutAdapter(
       mode,
-      failure.userFacingReason,
       hookIdentifier,
+      antigravityGruffPhase,
+      failure,
     );
-  }
   const runtime = await loadSharedHookLaunchRuntime();
   const delivery = runtime.prepareProviderLauncherUnavailableDelivery(
     adapter,
     contract,
     failure.unavailableReasonCode,
     failure.userFacingReason,
-    { ...failure, stopContext, registeredHookIdentifier: hookIdentifier },
+    {
+      ...failure,
+      stopContext,
+      antigravityGruffPhase,
+      registeredHookIdentifier: hookIdentifier,
+    },
   );
   if (delivery.state === "delivered") return writeDeliveredHookOutput(delivery);
   if (delivery.stderr.length > 0) process.stderr.write(delivery.stderr);
@@ -708,6 +916,70 @@ function renderTimingContext(
   return 0;
 }
 
+/** Distinguish an Antigravity Gruff phase context from a managed Stop context. */
+function isAntigravityGruffContext(
+  context: ManagedStopContext | AntigravityGruffContext | null,
+): context is AntigravityGruffContext {
+  return context !== null && "phase" in context;
+}
+
+/** Deliver legacy policy decisions or raw child exit status when no managed provider adapter applies. */
+function renderLegacyOrRawExecution(
+  mode: string,
+  execution: CapturedHookProcessResult,
+  hookIdentifier: string,
+): number {
+  if (["policy", "antigravity", "copilot"].includes(mode))
+    return renderNativeLegacyPolicyExecution(mode, execution, hookIdentifier);
+  if (execution.status !== null && Number.isInteger(execution.status))
+    return execution.status;
+  return reportNativeHookUnavailable(
+    mode,
+    "Node ended without an exit status",
+    hookIdentifier,
+  );
+}
+
+/** Split a unified invocation context into Stop recovery state and any verified Antigravity Gruff phase. */
+function splitInvocationContext(
+  invocationContext: ManagedStopContext | AntigravityGruffContext | null,
+): {
+  stopContext: ManagedStopContext | null;
+  antigravityGruffPhase: AntigravityGruffPhase | null;
+} {
+  if (isAntigravityGruffContext(invocationContext))
+    return {
+      stopContext: null,
+      antigravityGruffPhase: invocationContext.phase,
+    };
+  return { stopContext: invocationContext, antigravityGruffPhase: null };
+}
+
+/** Map a child timeout or process launch error to its launcher-owned failure fields, or null when the child finished. */
+function launcherFailureForProcessError(
+  execution: CapturedHookProcessResult,
+  launchTimeout: number,
+): Pick<
+  NativeLauncherFailure,
+  "unavailableReasonCode" | "userFacingReason" | "launcherDurationMs"
+> | null {
+  if (execution.timedOut) {
+    return {
+      unavailableReasonCode: "execution-timeout",
+      userFacingReason:
+        "hook exceeded its deadline; process-tree termination was requested",
+      launcherDurationMs: launchTimeout,
+    };
+  }
+  if (execution.launchError) {
+    return {
+      unavailableReasonCode: "hook-unavailable",
+      userFacingReason: "Node could not start",
+    };
+  }
+  return null;
+}
+
 /**
  * Deliver one native execution through its existing provider or legacy response contract.
  * Keep the prepared adapter/contract paired; legacy feedback is already relayed during execution.
@@ -719,7 +991,7 @@ function renderTimingContext(
  * @param execution - bounded child status, output, and failure evidence
  * @param launchTimeout - milliseconds allowed for this child, shown in timeout feedback
  * @param hookIdentifier - registration whose output is being delivered
- * @param stopContext - validated Stop identity if launcher recovery is available
+ * @param invocationContext - validated Stop context or verified deferred Antigravity Gruff phase context
  * @returns the host-facing status after the result or failure has been delivered
  */
 export async function renderNativeHookExecutionResult(
@@ -729,38 +1001,24 @@ export async function renderNativeHookExecutionResult(
   execution: CapturedHookProcessResult,
   launchTimeout: number,
   hookIdentifier: string,
-  stopContext: ManagedStopContext | null = null,
+  invocationContext: ManagedStopContext | AntigravityGruffContext | null = null,
 ): Promise<number> {
   if (["timing-codex", "timing-claude", "timing-antigravity"].includes(mode))
     return renderTimingContext(execution, mode);
-  if (execution.timedOut) {
+  const { stopContext, antigravityGruffPhase } =
+    splitInvocationContext(invocationContext);
+  const processError = launcherFailureForProcessError(execution, launchTimeout);
+  if (processError !== null) {
     return reportNativeLauncherUnavailable(
       mode,
       adapter,
       contract,
       hookIdentifier,
       {
-        unavailableReasonCode: "execution-timeout",
-        userFacingReason:
-          "hook exceeded its deadline; process-tree termination was requested",
-        childStandardError: execution.stderr,
-        launcherDurationMs: launchTimeout,
-        stopContext,
-        outputMeasurement: execution.output,
-      },
-    );
-  }
-  if (execution.launchError) {
-    return reportNativeLauncherUnavailable(
-      mode,
-      adapter,
-      contract,
-      hookIdentifier,
-      {
-        unavailableReasonCode: "hook-unavailable",
-        userFacingReason: "Node could not start",
+        ...processError,
         childStandardError: execution.stderr,
         stopContext,
+        antigravityGruffPhase,
         outputMeasurement: execution.output,
       },
     );
@@ -783,19 +1041,10 @@ export async function renderNativeHookExecutionResult(
         userFacingReason: delivery.reason,
         childStandardError: delivery.stderr,
         stopContext,
+        antigravityGruffPhase,
         outputMeasurement: execution.output,
       },
     );
   }
-  if (["policy", "antigravity", "copilot"].includes(mode)) {
-    return renderNativeLegacyPolicyExecution(mode, execution, hookIdentifier);
-  }
-  if (execution.status !== null && Number.isInteger(execution.status)) {
-    return execution.status;
-  }
-  return reportNativeHookUnavailable(
-    mode,
-    "Node ended without an exit status",
-    hookIdentifier,
-  );
+  return renderLegacyOrRawExecution(mode, execution, hookIdentifier);
 }

@@ -1,5 +1,5 @@
 /**
- * Install a packed candidate and verify its public API in an isolated consumer.
+ * Install a packed candidate and verify its public API and security guidance in isolated consumers.
  * The deadline canary separately copies the archived hook and runs a stalled analyzer.
  */
 import assert from "node:assert/strict";
@@ -12,9 +12,67 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import ts from "typescript";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+
+// Keep the expected guides independent of the package manifest so an omitted entry cannot shrink the check.
+export const SECURITY_PLAYBOOKS = [
+  ".goat-flow/skill-docs/playbooks/semgrep.md",
+  ".goat-flow/skill-docs/playbooks/gitleaks.md",
+  ".goat-flow/skill-docs/playbooks/security-regression-testing.md",
+  ".goat-flow/skill-docs/playbooks/passive-runtime-evidence.md",
+  ".goat-flow/skill-docs/playbooks/dependabot.md",
+  ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
+  ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
+];
+
+/**
+ * Compare the project's security guidance byte for byte with the package that supplied the installer.
+ * A working link can still point to an older copy after an upgrade.
+ *
+ * @param project - disposable project after the installer runs
+ * @param packedPackageRoot - extracted package that supplied the installer
+ * @param skillsDirectory - directory under the project root where the selected agent reads skills
+ */
+export function assertInstalledSecurityGuidance(
+  project: string,
+  packedPackageRoot: string,
+  skillsDirectory: ".claude/skills" | ".agents/skills",
+): void {
+  // All agents share one playbook directory. The installer keeps each guide's filename.
+  for (const path of [
+    ...SECURITY_PLAYBOOKS,
+    ".goat-flow/skill-docs/playbooks/README.md",
+  ]) {
+    assert.deepEqual(
+      readFileSync(join(project, path)),
+      readFileSync(
+        join(packedPackageRoot, "workflow/skills/playbooks", basename(path)),
+      ),
+      path,
+    );
+  }
+
+  // The skill lives under the agent's own directory and keeps the package's references subdirectory.
+  for (const file of [
+    "SKILL.md",
+    "references/common-threats.md",
+    "references/identity-and-data.md",
+    "references/file-upload-and-paths.md",
+    "references/supply-chain-and-cicd.md",
+    "references/project-policy-template.md",
+  ]) {
+    const path = join(skillsDirectory, "goat-security", file);
+    assert.deepEqual(
+      readFileSync(join(project, path)),
+      readFileSync(
+        join(packedPackageRoot, "workflow/skills/goat-security", file),
+      ),
+      path,
+    );
+  }
+}
 
 /**
  * Spawn npm using its native JavaScript entry on Windows, where command shims require a shell.
@@ -50,9 +108,12 @@ export function runPackageNpm(cwd: string, args: string[]): string {
   return result.stdout;
 }
 
-/** Resolve links before checking that a package, entry point or dependency stays inside its expected directory. */
+/**
+ * Resolve links before checking that a package, entry point or dependency stays inside its expected directory.
+ * The native form also expands a Windows short temp name such as RUNNER~1, which TypeScript reports in long form.
+ */
 function assertConsumerPath(root: string, path: string): void {
-  const rel = relative(realpathSync(root), realpathSync(path));
+  const rel = relative(realpathSync.native(root), realpathSync.native(path));
   assert.ok(
     !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep),
     path,
@@ -195,6 +256,8 @@ export function verifyInstalledLibrary(
       getNewLine: () => "\n",
     }),
   );
+  // TypeScript reports final paths, but the temp root may be a link such as macOS /var to /private/var or a Windows short name.
+  const canonicalPackageRoot = realpathSync.native(packageRoot);
   const declarations = program
     .getSourceFiles()
     .filter(
@@ -203,7 +266,9 @@ export function verifyInstalledLibrary(
     )
     .map((file) => {
       assertConsumerPath(packageRoot, file.fileName);
-      return relative(packageRoot, file.fileName).split(sep).join("/");
+      return relative(canonicalPackageRoot, realpathSync.native(file.fileName))
+        .split(sep)
+        .join("/");
     });
   assert.deepEqual(declarations.sort(), [
     "dist/cli/facts/fs.d.ts",

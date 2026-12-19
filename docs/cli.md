@@ -391,7 +391,11 @@ npx @blundergoat/goat-flow@latest redact
 npx @blundergoat/goat-flow@latest redact --output .goat-flow/logs/sessions/YYYY-MM-DD-HHMM-handoff-rand5.md
 ```
 
-Paste the candidate text into stdin and send EOF. Without `--output`, the safe text is written to stdout. With `--output`, the command creates one private file inside the selected project, rejects linked parent paths, and revalidates the create-only allocation before and after writing. It refuses existing files, so choose a fresh filename for every run. This is a practical pre-write guard, not perfect DLP; review sensitive artifacts before sharing them. The separate `redactEvidenceText` API remains a hash-and-length evidence contract and does not produce readable output.
+Paste the candidate text into stdin and send EOF. Without `--output`, the command prints the scrubbed text to stdout. It recognises common patterns and can miss credentials. Keep scanner matches out of the input and review sensitive material before sharing it.
+
+With `--output`, choose a fresh filename inside the selected project. The command rejects linked parents, writes and checks a private staging file, then creates the destination with a hard link. The filesystem must support hard links. If another writer claims the name first, their file stays intact.
+
+If the command reports that it published the file, check that path before retrying, even on exit code 2. If cleanup is pending, inspect the named staging directory beside the destination. Remove only confirmed staging leftovers. The separate `redactEvidenceText` API records a hash and length without returning readable text.
 
 ### `goat-flow review snapshot [request-file]`
 
@@ -648,6 +652,97 @@ YES → YES WITH CONDITIONS → PARTIAL → NO. Multiple flags do not stack pena
 An active MUST or intent-mismatch still requires NO. Area-audit N/A is separate from a shipping recommendation.
 PENDING REFUTER/HUMAN is draft-only and cannot conceal an existing MUST or intent-mismatch.
 
+### `goat-flow security <tools|preview|run|import|report|compare> [path]`
+
+Collect local Semgrep or Gitleaks evidence for a security review. Nothing here needs an account, installs a scanner or uploads code. Results are leads to check in code, and a clean result does not show that code is safe.
+
+```bash
+goat-flow security tools .
+goat-flow security preview . --scanner semgrep --scope src
+goat-flow security run . --scanner semgrep --scope src --authorize <previewDigest>
+goat-flow security preview . --scanner gitleaks --history
+goat-flow security import . --scanner semgrep --input semgrep.json
+goat-flow security report . --input - --output .goat-flow/logs/security/review.md < reviewed.json
+goat-flow security compare .
+```
+
+| Action | What it does | Starts a program | Writes to the project |
+|---|---|---|---|
+| `tools` | Shows the installed scanners, their versions and any missing control | no | no |
+| `preview` | Shows the scope, counts, exclusions, rules, limits and effects of one scan, with its `previewDigest` | no | no |
+| `run` | Runs the approved scan offline in a sandbox | yes | no |
+| `import` | Reads a Semgrep or Gitleaks JSON report produced elsewhere | no | no |
+| `report` | Saves reviewed leads as one new Markdown file | no | one file under `.goat-flow/logs/security/` |
+| `compare` | Shows which leads in saved reports a later equivalent scan still lists | no | no |
+
+Use `--scope` once per file or folder. To scan Git history with Gitleaks, use `--history` instead.
+It covers commits reachable from refs or HEAD, including changes made during merges.
+Preview withholds a history scan if there are no commits. A detached HEAD can still identify a commit even when there are no branches.
+File and history scans have different digests and need separate approvals.
+
+For `--input`, pass a file inside the project or `-` for standard input.
+
+Relative `--input` paths start at the selected project. An `--output` path containing a slash starts at your current directory unless it is absolute. When running `report` from elsewhere, use an absolute output path inside the project's `.goat-flow/logs/security/` folder.
+
+**Where a scan can run.** `run` needs Linux or WSL2, `/usr/bin/bwrap`, `/usr/bin/prlimit`, `/usr/bin/flock` and permission to create user namespaces. On macOS, Windows or a host without those controls, the other five actions still work and `run` is withheld. No flag overrides that.
+
+Preview shows the private scan folder under `$XDG_CACHE_HOME/goat-flow/security`. If `XDG_CACHE_HOME` is unset or relative, goat-flow uses `~/.cache/goat-flow/security`. The folder must be outside the target, owned by you and accessible only to you (mode 0700). One scan at a time can use it. A crash releases the lock automatically. The next run lists any copies left behind.
+
+Install only the scanner you want to run. Importing a report requires neither scanner.
+
+- **Semgrep CE** requires 1.128.0 or a later 1.x release. Install it outside the project with `uv tool` or `pipx`.
+- **Gitleaks** requires 8.30.0 or a later 8.x release. The current user or root must install it outside the project. A history scan also needs `/usr/bin/git` owned by root.
+
+**What gets scanned.** The packaged Semgrep rules look for shell commands built from changing values in TypeScript (`.ts`, `.tsx`), Python (`.py`, `.pyi`) and PHP (`.php`, `.phtml`, `.tpl`). Semgrep skips `.mts` and `.cts`. Dependency folders, version-control data, links, files over 1 MB and other file types are left out and counted in the preview. `.gitignore` is not used. To scan with your own rules, run Semgrep yourself and use `import`.
+
+Gitleaks uses the rules built into its program. A files scan reads every file type, though dependency folders, version-control data, links and files over 1 MB are still left out. The project's `.gitleaks.toml` and `.gitleaksignore` are left out and counted, and `gitleaks:allow` comments are ignored. A history scan copies only the repository's objects and refs into a new bare repository, so the project's hooks and Git settings are never used. The copy overrides the project's `.gitattributes` so Git can show changes even in files marked as binary. The scan includes file type changes and compares each merge with its first parent while walking all branches. Linked worktrees, borrowed objects and Git format extensions are refused. A shallow clone gives a `partial` result, and so does any error Gitleaks reports. A lead keeps the rule, path, lines and, for history, the commit. The secret, the matched text and the commit's author and message are dropped.
+
+Gitleaks history scans and imports drop leads whose paths contain spaces or non-ASCII characters. These entries count towards `coverage.droppedEntries` and make the result incomplete.
+
+**Limits.** A scan stops at 5 minutes, 4 GiB of memory, 64 processes or 16 MiB of output. For file scans, the preview walks up to 100,000 directory entries, including excluded entries. It can select up to 5,000 files and 64 MiB. If you exceed a limit, narrow `--scope`. A history scan may copy up to 50,000 object files, 256 MiB and 10,000 distinct refs. History scans accept ref names containing only ASCII letters, digits, dots, hyphens, underscores and slashes. A tag containing `@`, for example, prevents a history scan.
+
+**Exit codes.** `run` and `import` exit 0 for complete evidence, with or without leads, and 1 for incomplete evidence. A refusal or usage error exits 2. `tools`, `preview` and `compare` exit 0 when they can describe the state, including a withheld scan or a skipped report.
+
+**When to approve again.** Changes to the files, history, scope, scanner, rules, limits or private scan folder change the digest.
+Run `preview` again and approve the new digest. The sandbox uses private copies of the programs listed under `programDigests`.
+If a copy differs from the approved bytes, goat-flow withholds the run.
+
+**Saving a review.** Imported reports are marked `UNVERIFIED` because goat-flow did not observe the scan.
+Saving a report requires a filesystem that supports hard links. If the command reports that it published the file, check the saved report before retrying, even on exit code 2. If cleanup is pending, inspect the named staging directory beside the report and remove only confirmed staging leftovers.
+
+Keep every lead when you run `report`. Preserve the rule, path and full commit ID from a history scan. For Gitleaks, use the reported location and independent evidence without copying the matched text.
+Mark a lead `verified` only when you can supply every finding field, including `confidence` set to `CONFIRMED` and `evidenceStatus` set to `OBSERVED`. Leave it `unresolved` if evidence is missing. Mark a lead that does not apply as `refuted` with a reason and an evidence anchor.
+
+**Comparing saved reports.** `compare` reads every scanner report in `.goat-flow/logs/security/` and keeps nothing between calls. Each saved report can be up to 2 MiB. The folder can hold up to 200 `.md` files for comparison, including notes and assessments. Only the reserved folder guide `README.md` is exempt. Each lead gets a `presence`, a `reason` and, under `sightings`, every review it has had.
+
+| `presence` | Meaning |
+|---|---|
+| `reported` | The newest scan of this kind still lists it |
+| `not-reported` | A later scan with the same settings finished without this lead. Equal file counts cannot prove it checked the same path. |
+| `possibly-moved` | That later scan lists the same rule in a new place. `movedTo` lists up to five paths or commits per lead, sharing an 8 MiB budget across the comparison. `reason` gives the total when the list is shortened. |
+| `ambiguous` | Several matches shared one identity, so none can be followed |
+| `not-compared` | No later scan did the same work, the later one read fewer files, or the lead is in a report without a scan time |
+
+Two scans did the same work when both were approved and complete, with the same scanner, version, scope, rules and limits. A report with a redacted scope still contributes sightings, but it cannot establish that a later scan omitted a lead. **No value means fixed.** A scanner can stop matching code that is still unsafe, so confirm the change in code and with a test. Files that `compare` cannot use, such as assessments, notes or reports that no longer fit the format, are named under `skipped`. Anyone who can edit the project can also edit a saved report, so use the result to guide a review, not as proof.
+
+**In CI.** This is optional. Run your own pinned scanner, then let goat-flow read its JSON:
+
+```bash
+goat-flow security import . --scanner semgrep --input semgrep.json > security-result.json
+```
+
+| Exit code | Meaning | What a report-only job does |
+|---|---|---|
+| 0 | The report is complete, with or without leads | Publish the lead count after checking the scanner job succeeded |
+| 1 | The report is incomplete or could not be read as a scan | Fail as a broken check |
+| 2 | The request or the input file was refused | Fail as a broken check |
+
+A Gitleaks import uses history mode if any valid lead has a commit, even beyond the first 1,000 leads shown. Otherwise it uses files mode. The import cannot tell which files or commits the scanner read. Even `[]` is a complete report and returns 0. Check the original job's exit status and coverage before treating the check as successful.
+
+Never copy a `previewDigest` into `run` from a job: that approves a scan nobody looked at. The installed playbook `security-regression-testing.md` covers permissions, pinning and pull requests from forks.
+
+ADR-079 explains the sandbox. The installed playbooks `semgrep.md` and `gitleaks.md` in `.goat-flow/skill-docs/playbooks/` cover lead review and the fields a report needs. A saved Gitleaks report puts rotating or revoking the credential first and leaves any history rewrite to the repository's owner.
+
 ### `goat-flow plans export <plan-path> [--format markdown|json] [--output <path>] [--force]`
 
 Convert local `M*.md` milestones into portable, redacted Markdown issue bodies or JSON records. Exports retain title, status, the current `statusReason` (`Status reason:` in Markdown), dependencies, objective, scope, boundary notes, task checkboxes, proof and mid-proof items, effort/Actual fields, plan/admin overhead, exit criteria, and stop/rescope conditions. Canonical `Proof` and legacy Testing/Verification Gate headings share the existing verification fields; legacy Kill criteria and STOP conditions remain ordered in the new `stopMarkdown` field.
@@ -772,6 +867,22 @@ Read the newest local evidence-envelope events from
 returns a pretty JSON array. Event records are checkout-local runtime continuity,
 not committed project knowledge.
 
+Admitted hook registration operations (`hooks sync`, `hooks enable`, `hooks disable`,
+`install`, `upgrade`, and the dashboard Hooks and Upgrade routes) append one metadata-only
+`hook.registration` event after verification and claim release settle. Each record
+captures the operation identifier, actor (`cli` or `server`), entry point, action,
+outcome (`changed` when at least one settings file was written, including same-byte
+or permission-only rewrites; `unchanged` when no tracked settings file was written;
+or `failed`, which takes precedence over `changed` whenever any tracked settings
+file has an uncertain write or post-write state, even if a write completed), optional SHA-256 digest of a reviewed confirmation or upgrade ID, and
+per-settings-file `write_status`, before/after SHA-256 hashes, and bounded
+hook/field/order `changes` (which separate file writes from managed-hook row diffs)
+without raw commands, arguments, settings bodies, or reusable approvals. Read-only
+queries, previews, refusals, move-only repairs, and receipt-only repairs append no
+`hook.registration` event. Logging is best-effort: missing history cannot rule out a
+crash, unwritable log directory, or external edit, and a local record cannot prove
+human approval or identify a person.
+
 ```bash
 npx @blundergoat/goat-flow@latest events tail . --limit 20
 npx @blundergoat/goat-flow@latest events tail . --limit 50 --format json
@@ -800,7 +911,7 @@ Use `--dry-run` to inspect managed template drift without composing a prompt or 
 
 ### `goat-flow install [path] --agent <id> [--dry-run] [--force] [--update-config-version] [--clean-deprecated]`
 
-Copy or update goat-flow system files without an agent: skills, shared skill references, hook scripts, agent settings templates, `.goat-flow/` README/gitignore anchors, and `.goat-flow/config.yaml` when it is missing. Manifest ownership controls every write: system-owned files refresh from canonical sources, user-owned files seed once, generated files name their regeneration command, deprecated files produce cleanup guidance, and external files are never overwritten. Existing user-owned content is preserved; a source-backed replaceable file needs `--force-user-owned` plus a matching `--force-path`. Existing config choices and comments are preserved, but legacy `agents:` allowlists are removed so the dashboard and aggregate CLI audit do not hide supported agent installs. The installer also appends `node_modules/` to the project root `.gitignore` when missing. Supported older installations receive the executing CLI's config version. One-step upgrades start at 1.16.0; older projects must install 1.18.0 first, then retry 1.21.0.
+Copy or update goat-flow system files without an agent: skills, shared skill references, hook scripts, agent settings templates, `.goat-flow/` README/gitignore anchors, and `.goat-flow/config.yaml` when it is missing. Manifest ownership controls every write: system-owned files refresh from canonical sources, user-owned files seed once, generated files name their regeneration command, deprecated files produce cleanup guidance, and external files are never overwritten. Existing user-owned content is preserved; a source-backed replaceable file needs `--force-user-owned` plus a matching `--force-path`. Existing config choices and comments are preserved, but legacy `agents:` allowlists are removed so the dashboard and aggregate CLI audit do not hide supported agent installs. The installer also appends `node_modules/` to the project root `.gitignore` when missing. Supported older installations receive the executing CLI's config version. One-step upgrades start at 1.16.0; older projects must install 1.18.0 first, then retry 1.22.0.
 
 An existing config must record a complete numeric `X.Y.Z` release on a single top-level `version:` line; quoted keys, quoted values, anchors and inline comments are supported. Block scalars, aliases and flow mappings need owner review before installation because the line-based migration cannot preserve them safely. If the project is newer, upgrade the CLI before installing. If the saved version is missing, malformed, a prerelease or otherwise cannot be safely compared, review that value first. Public install and `setup --apply` refuse these targets before writing config, managed files, registrations or receipts. Force and `--update-config-version` cannot override the refusal. A fresh target without a config remains installable. Retired skill names without a config identify a pre-1.0 layout that requires the intermediate upgrade.
 
@@ -817,6 +928,8 @@ npx @blundergoat/goat-flow@latest install . --agent claude
 npx @blundergoat/goat-flow@latest install . --agent codex --dry-run
 npx @blundergoat/goat-flow@latest install . --agent codex --force
 ```
+
+Install seeds each user-owned file with a hard link, so a seed never replaces a file that appeared in the meantime and is never visible half-written. Seeding therefore needs a filesystem that supports hard links. A WSL project opened from Windows through `\\wsl.localhost` does not support them: when install would seed a file there, it stops before changing any files. Run goat-flow inside WSL for that project instead.
 
 `--dry-run` prints a read-only preview of the install write set as text or stable `goat-flow.managed-setup-preview.v2` JSON. Every row carries a repository-relative path, its manifest ownership, a state, and the proposed action and reason. Exact-copy `system-owned` templates are classified as `unchanged`, `template-changed`, `local-preserved`, `both-changed`, `added`, `adopted`, `removed`, `peer-managed`, `missing`, or `unmanaged`; `peer-managed` marks a recorded path another installed agent's package still ships, such as that agent's skills, which this install leaves alone. Destinations with no package template use four further states: `user-seeded` for a user-owned file install may create once, `user-preserved` for user-owned content install keeps, `user-migrated` for a user-owned file install edits in place, and `regenerated` for a generated file install rewrites from project state. Every row also carries an `authority` decision - `not-required`, `granted-managed`, `granted-path`, `granted-user-owned`, `withheld`, or `refused-path-safety` - resolved against the same flags apply would use, so dry-run accepts installation authority and migration flags and still writes nothing; the separate `--migrate-state-only` action cannot be combined with it. A blocked preview exits 1; invalid flags exit 2. `--output` is the only optional dry-run write and writes the requested report, not setup state or installed files.
 
@@ -870,15 +983,15 @@ If the preview blocks, inspect the listed paths, then choose the narrowest autho
 
 `--force-user-owned` on its own exits 2: replacing your content is never a broad choice. A `--force-path` that matches no row in the preview also fails, naming why - a typo, or a user-owned path that still needs `--force-user-owned`. No authority reaches a symlinked, non-regular, or unreadable destination; those stay blocked until you repair the path. The preview itself needs no rollback because it changes nothing. Before an authorized replacement, preserve the listed files with version control or a separate backup; after apply, use that same VCS/backup evidence to restore them if the result is not wanted.
 
-### Upgrading to 1.21.0
+### Upgrading to 1.22.0
 
 Use Node 20.12.0 or newer. For a project older than 1.16.0, use `npx @blundergoat/goat-flow@1.18.0 install . --agent <id>` first.
 
-From the project root, review [all enrolled agents together](#goat-flow-upgrade-path---format-textjson) with `npx @blundergoat/goat-flow@1.21.0 upgrade .`. To refresh one agent, preview its install before applying it:
+From the project root, review [all enrolled agents together](#goat-flow-upgrade-path---format-textjson) with `npx @blundergoat/goat-flow@1.22.0 upgrade .`. To refresh one agent, preview its install before applying it:
 
 ```bash
-npx @blundergoat/goat-flow@1.21.0 install . --agent <id> --dry-run
-npx @blundergoat/goat-flow@1.21.0 install . --agent <id>
+npx @blundergoat/goat-flow@1.22.0 install . --agent <id> --dry-run
+npx @blundergoat/goat-flow@1.22.0 install . --agent <id>
 ```
 
 Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
@@ -983,11 +1096,11 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for the two policy hooks and Gruff (`PostToolUse`) in Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop and milestone reminders in Codex CLI and Antigravity.
+The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for the two policy hooks and Gruff (`PostToolUse`) in Claude Code, Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop and milestone reminders in Claude Code, Codex CLI and Antigravity.
 
 Windows and WSL sessions confirmed delivery before the hook files last changed. The status lists each host, agent version and capture date. No action is needed in your project. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
-Claude Code 2.1.346 delivered both policy reasons, Gruff findings, a Stop repair request and milestone reminders on Windows and WSL with the current hook files. Each enabled Claude hook shows "scenario unverified" until your project records its own check. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust; the hooks then show "effective".
+Claude Code 2.1.346 delivered both policy reasons, Gruff findings, a Stop repair request and milestone reminders on Windows and WSL before the shared hook launcher updates (and Stop also predates the staged-copy isolation change in `post-turn/recovery.mjs`), so all five Claude hooks show "verified on an earlier build". Local verification checks the installed handlers; only fresh live captures can confirm delivery on the current runtime. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust to verify local configured commands.
 
 Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL before the current runtime changes. Local verification checks the installed handlers. Only fresh live captures can confirm delivery on the current build. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
 

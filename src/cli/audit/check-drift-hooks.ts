@@ -792,7 +792,7 @@ function compareManagedHookCommand(
   findings.push({
     kind: "content",
     path: installedConfig.hookConfigPath,
-    message: `${hookSpec.id}: registered launcher command differs from the managed command; run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\``,
+    message: `${hookSpec.id}: registered launcher command differs from the managed command; review local edits before running \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\`, which replaces the managed command`,
   });
   return 1;
 }

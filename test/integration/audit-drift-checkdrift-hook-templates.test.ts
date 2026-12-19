@@ -26,7 +26,13 @@ import {
   writeFileSync,
   writeHookFixtures,
 } from "./audit-drift.helpers.ts";
-import { buildAgentHookDescriptor } from "../../src/cli/server/agent-hook-command.js";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import {
+  buildAgentHookDescriptor,
+  commandEntryReferencesSpec,
+} from "../../src/cli/server/agent-hook-command.js";
+import { getPackageVersion } from "../../src/cli/paths.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
@@ -892,4 +898,209 @@ describe("checkDrift: hook templates", () => {
       }
     });
   }
+
+  /**
+   * Fixture purpose: prove changing either `command` or `commandWindows` triggers drift and CLI exit 1
+   * with review-before-sync wording and no raw command leakage, and exact restoration recovers clean status.
+   *
+   * Side effects: writes disposable Codex hook files and spawns `audit --agent codex --check-drift` subprocesses.
+   * Invariant: managed identity checks both fields strictly while preserving unrelated user-owned PreToolUse rows.
+   */
+  it("reports Codex command and commandWindows drift with review advice and restores clean baseline", () => {
+    const root = setupFixture();
+    try {
+      writeHookFixtures(root);
+      mkdirSync(join(root, ".codex"), { recursive: true });
+      writeFileSync(join(root, ".codex", "config.toml"), "\n");
+      const codexHookIds = [
+        "deny-dangerous",
+        "deny-git-mutations",
+        "milestone-timing",
+        "gruff-code-quality",
+        "post-turn-safety",
+      ] as const;
+      writeFileSync(
+        join(root, ".goat-flow", "config.yaml"),
+        [
+          `version: "${getPackageVersion()}"`,
+          "hooks:",
+          "  milestone-timing:",
+          "    enabled: true",
+          "  gruff-code-quality:",
+          "    enabled: true",
+          "",
+        ].join("\n"),
+      );
+      for (const hookId of codexHookIds) {
+        writeAgentHookState(
+          root,
+          PROFILES.codex,
+          requireHookSpec(hookId),
+          true,
+        );
+      }
+      const hooksPath = join(root, ".codex", "hooks.json");
+      const unrelatedCommand = "echo user-owned-codex-handler";
+      const exactDoc = JSON.parse(readFileSync(hooksPath, "utf-8")) as {
+        hooks: Record<
+          string,
+          Array<{
+            matcher?: string;
+            hooks?: Array<{
+              type?: string;
+              command?: string;
+              commandWindows?: string;
+            }>;
+          }>
+        >;
+      };
+      exactDoc.hooks.PreToolUse = [
+        ...(exactDoc.hooks.PreToolUse ?? []),
+        {
+          matcher: "Bash",
+          hooks: [{ type: "command", command: unrelatedCommand }],
+        },
+      ];
+      const exactText = `${JSON.stringify(exactDoc, null, 2)}\n`;
+      writeFileSync(hooksPath, exactText);
+
+      const cleanReport = checkDrift({
+        fs: createFS(root),
+        projectPath: root,
+        templateRoot: root,
+        agentFilter: "codex",
+      });
+      assert.deepEqual(
+        cleanReport.findings.filter((f) => f.path === ".codex/hooks.json"),
+        [],
+      );
+
+      const repoRoot = resolve(import.meta.dirname, "../..");
+      /**
+       * Apply one mutation to `.codex/hooks.json` and assert both `checkDrift` and CLI audit fail without leaking raw bytes.
+       * Side effects: overwrites the disposable fixture's `.codex/hooks.json` and spawns a child CLI audit process.
+       *
+       * @param label - scenario label woven into assertion messages
+       * @param mutate - callback modifying the cloned Codex hooks object before writing to disk
+       * @param forbiddenLeak - pattern that must never appear in the reported drift message
+       * @returns void; throws on any unmet drift or CLI exit contract
+       */
+      const mutateAndCheck = (
+        label: string,
+        mutate: (doc: typeof exactDoc) => void,
+        forbiddenLeak: RegExp,
+      ): void => {
+        const mutated = JSON.parse(exactText) as typeof exactDoc;
+        mutate(mutated);
+        writeFileSync(hooksPath, `${JSON.stringify(mutated, null, 2)}\n`);
+        const drift = checkDrift({
+          fs: createFS(root),
+          projectPath: root,
+          templateRoot: root,
+          agentFilter: "codex",
+        });
+        const codexFindings = drift.findings.filter(
+          (f) => f.path === ".codex/hooks.json",
+        );
+        assert.equal(drift.status, "fail", label);
+        assert.equal(codexFindings.length, 1, label);
+        assert.match(
+          codexFindings[0]!.message,
+          /registered launcher command/u,
+          label,
+        );
+        assert.match(codexFindings[0]!.message, /review local edits/iu, label);
+        assert.ok(
+          codexFindings[0]!.message.includes(
+            pinnedGoatFlowCommand("hooks sync"),
+          ),
+          label,
+        );
+        assert.doesNotMatch(codexFindings[0]!.message, forbiddenLeak, label);
+
+        const cliRun = spawnSync(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "src/cli/cli.ts",
+            "audit",
+            root,
+            "--agent",
+            "codex",
+            "--check-drift",
+            "--format",
+            "json",
+          ],
+          { cwd: repoRoot, encoding: "utf8", timeout: 30_000 },
+        );
+        assert.equal(cliRun.status, 1, `${label}: CLI audit must exit 1`);
+      };
+
+      /**
+       * Locate one managed PreToolUse hook row by registry ID so mutations stay independent of row order.
+       *
+       * @param doc - parsed `.codex/hooks.json` fixture document
+       * @param hookId - registry hook identifier to look up
+       * @returns matching managed hook row; fails the test when absent
+       */
+      const findPreToolRow = (doc: typeof exactDoc, hookId: string) => {
+        const row = doc.hooks.PreToolUse?.flatMap((g) => g.hooks ?? []).find(
+          (candidate) =>
+            commandEntryReferencesSpec(candidate, requireHookSpec(hookId)),
+        );
+        assert.ok(row, `missing ${hookId} row`);
+        return row;
+      };
+
+      mutateAndCheck(
+        "changed default command",
+        (doc) => {
+          const row = findPreToolRow(doc, "deny-dangerous");
+          row.command = `node -e "eval(Buffer.from('c2VudGluZWw=','base64').toString('utf8'))" ".goat-flow/hooks/deny-dangerous.mjs"`;
+        },
+        /c2VudGluZWw=|eval\(Buffer\.from/u,
+      );
+      mutateAndCheck(
+        "changed commandWindows override",
+        (doc) => {
+          const row = findPreToolRow(doc, "deny-dangerous");
+          row.commandWindows = `${row.commandWindows ?? ""} # win-override-edit`;
+        },
+        /win-override-edit|Set-Location/u,
+      );
+      mutateAndCheck(
+        "changed trailing operand",
+        (doc) => {
+          const row = findPreToolRow(doc, "deny-git-mutations");
+          row.command = (row.command ?? "").replace('"policy"', '"policy-alt"');
+        },
+        /policy-alt/u,
+      );
+
+      // Exact restoration recovers clean drift status while keeping the unrelated row.
+      writeFileSync(hooksPath, exactText);
+      const restored = checkDrift({
+        fs: createFS(root),
+        projectPath: root,
+        templateRoot: root,
+        agentFilter: "codex",
+      });
+      assert.deepEqual(
+        restored.findings.filter((f) => f.path === ".codex/hooks.json"),
+        [],
+      );
+      const parsedRestored = JSON.parse(
+        readFileSync(hooksPath, "utf-8"),
+      ) as typeof exactDoc;
+      assert.ok(
+        parsedRestored.hooks.PreToolUse?.some((g) =>
+          (g.hooks ?? []).some((row) => row.command === unrelatedCommand),
+        ),
+        "unrelated PreToolUse handler must remain intact after restoration",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

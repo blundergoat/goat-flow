@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it, type TestContext } from "node:test";
+import { after, describe, it } from "node:test";
 
 import { runAudit } from "../../src/cli/audit/audit.js";
 import {
@@ -52,40 +52,14 @@ import {
 import { verifyManagedDenyHook } from "../../src/cli/hooks-runtime-evidence.js";
 import { verifyManagedConfiguredHook } from "../../src/cli/hooks-configured-runtime-evidence.js";
 import { countOwnedCommandRows } from "../unit/hook-registrar.helpers.js";
+import {
+  assumeReviewedClaudeHooks,
+  verifyAbsentVsModifiedCodexRows,
+  verifyCodexMismatchAcrossRenderers,
+  type ClaudeHookSettingsFixture,
+} from "./hook-effective-state.helpers.js";
 
 const disposableProjects: string[] = [];
-
-/**
- * Assume current Claude delivery while testing what the Hooks page shows for a local install.
- *
- * @param hookIds - Hooks to mark as reviewed. Omit for both policy hooks, or pass an empty list to leave evidence untouched.
- */
-function assumeReviewedClaudeHooks(
-  testContext: TestContext,
-  hookIds = ["deny-dangerous", "deny-git-mutations"],
-): void {
-  // Give only the selected rows a reviewed delivery gate, then restore them so other tests still see release evidence.
-  for (const hookId of hookIds) {
-    const evidence = getHookSpec(hookId)?.providerEvidence.claude;
-    assert.ok(evidence);
-    const previous = evidence.effectiveSupportGate;
-    evidence.effectiveSupportGate = "scenario-unverified";
-    testContext.after(() => {
-      evidence.effectiveSupportGate = previous;
-    });
-  }
-}
-
-/** Minimal Claude settings shape used only to move or alter managed fixture entries. */
-interface ClaudeHookSettingsFixture {
-  hooks: Record<
-    string,
-    Array<{
-      matcher?: string;
-      hooks?: Array<{ command?: string; args?: string[]; timeout?: number }>;
-    }>
-  >;
-}
 
 /**
  * Find the managed deny-dangerous row; the Git policy shares its Bash matcher, so position cannot identify it.
@@ -344,10 +318,10 @@ describe("effective hook state", () => {
       adapterVersion: "1",
       launcherDeadlineMs: 25_000,
     });
-    // Claude delivery is recorded on the current runtime, so only the project's own scenario proof remains before effective.
+    // Claude's December 13 captures predate shared hook launcher updates, so the registry reports earlier-build delivery.
     assert.equal(
       claudeProviderEvidence?.effectiveSupportGate,
-      "scenario-unverified",
+      "provider-capture-earlier-build",
     );
     // The Windows and WSL Gruff captures both predate the edit queue change.
     assert.equal(
@@ -899,7 +873,8 @@ describe("effective hook state", () => {
   });
 
   // The explicit policy proof now reaches the same generated command the selected agent invokes.
-  it("replays deny scenarios through the exact configured command", () => {
+  it("replays deny scenarios through the exact configured command", (t) => {
+    assumeReviewedClaudeHooks(t);
     const projectPath = createClaudeProject();
     syncHookStates(projectPath);
 
@@ -920,7 +895,7 @@ describe("effective hook state", () => {
       report.scenarios.map((scenario) => scenario.observed),
       ["blocked", "blocked", "allowed"],
     );
-    // Claude delivery is reviewed on the current runtime, so passing the local deny scenarios makes the hook effective here.
+    // With the fixture's assumed current Claude delivery gate, passing the local deny scenarios makes the hook effective here.
     assert.deepEqual(
       claudeHookState(projectPath, "deny-dangerous").effectiveState,
       { status: "effective", severity: "success" },
@@ -1180,4 +1155,20 @@ it("does not present malformed policy config as a trusted disabled state", () =>
     () => readAllHookStates(root),
     /configuration is invalid or unavailable/,
   );
+});
+
+describe("Codex launcher mismatch diagnostics across audit renderers", () => {
+  const codexDriftDeps = {
+    createCodexProject,
+    initializeDisposableGitProject,
+    requiredHook,
+  };
+
+  it("distinguishes existing mismatched rows from missing registrations without leaking raw commands", () => {
+    verifyCodexMismatchAcrossRenderers(codexDriftDeps);
+  });
+
+  it("separates absent Codex rows from changed commandWindows overrides and changed operands", () => {
+    verifyAbsentVsModifiedCodexRows(codexDriftDeps);
+  });
 });

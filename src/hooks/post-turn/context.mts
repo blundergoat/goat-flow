@@ -1,7 +1,7 @@
 /** Keep bounded Stop input, scanner-owned state and neutral results separate from launcher recovery. */
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 /** The code, message and repository target retained for Stop feedback. */
 export interface PostTurnFinding {
@@ -30,8 +30,8 @@ export interface PostTurnContext {
   coverageGap: boolean;
   recordError: boolean;
   boundedReentryEnded: boolean;
-  // Set only when the same session's active Stop replays unchanged binary gaps; absent means no release happened.
-  coverageGapReentryEnded?: boolean;
+  // Present only after all applicable copies have been checked in this invocation.
+  binaryFilesChecked?: number;
   infrastructureFailure: boolean;
   detail: string;
   reasonOverride: string;
@@ -61,22 +61,45 @@ export function recordPostTurnResultFinding(
     context.findings.push({ code, message, target });
 }
 
-// Name the terminal replay the scanner ended, if any; both leave coverage at none because the scan cannot vouch for every change.
-function endedReplay(context: PostTurnContext) {
-  if (context.boundedReentryEnded)
-    return {
-      reasonCode: "bounded-reentry-ended",
-      detail:
-        "The unchanged infrastructure failure ended its bounded provider re-entry; no clean scan was recorded",
-    };
-  // The binaries stay unscanned, and the user still sees each gap finding beside this reason.
-  if (context.coverageGapReentryEnded)
-    return {
-      reasonCode: "coverage-gap-reentry-ended",
-      detail:
-        "The unchanged binary coverage gap ended its repeated Stop; no clean scan was recorded",
-    };
-  return null;
+/**
+ * Invariant: extensions label diagnostics only. They never decide which bytes get checked.
+ *
+ * @param context - current Stop to receive the full count and, in managed mode, a bounded diagnostic
+ * @param paths - distinct paths checked in this repository
+ * @returns nothing, recording at most eight types and a notice if others were omitted
+ */
+export function recordBinaryChecks(
+  context: PostTurnContext,
+  paths: Set<string>,
+): void {
+  context.binaryFilesChecked = paths.size;
+  if (!context.managedResultMode) return;
+  const counts = new Map<string, number>();
+  for (const path of paths) {
+    const extension = extname(path).slice(1).toUpperCase();
+    const label = /^[A-Z0-9]{1,12}$/u.test(extension) ? extension : "other";
+    const type = label === "WEBP" ? "WebP" : label;
+    counts.set(type, (counts.get(type) ?? 0) + 1);
+  }
+  const groups = [...counts].sort((a, b) => b[1] - a[1]);
+  const labels = groups.slice(0, 8).map(([type, count]) => `${count} ${type}`);
+  if (groups.length > 8) labels.push("additional types omitted");
+  recordPostTurnResultFinding(
+    context,
+    "binary-checked",
+    `Checked for embedded secrets (${labels.join(", ")}). Full text coverage unavailable.`,
+    "project",
+  );
+}
+
+/**
+ * Explain the limited check when a direct Stop ends without a clean result.
+ *
+ * @param count - distinct paths checked across all repositories
+ * @returns one warning with no per-file noise
+ */
+export function binaryCheckWarning(count: number): string {
+  return `${count} binary file${count === 1 ? "" : "s"} checked for embedded secrets. No findings. Full text coverage unavailable. No action required.`;
 }
 
 /**
@@ -93,28 +116,29 @@ function resolvePostTurnOutcome(
   let outcome = "incomplete";
   let reasonCode = "coverage-incomplete";
   let coverageStatus = "none";
-  let completedUnits = 0;
   let detail = context.detail;
-  const replay = endedReplay(context);
   if (context.recordError) {
     outcome = context.detectedFindings > 0 ? "block" : "unavailable";
     reasonCode =
       context.detectedFindings > 0 ? "policy-blocked" : "hook-unavailable";
     detail = "Hook result details could not be retained for provider delivery";
-  } else if (replay !== null) {
-    ({ reasonCode, detail } = replay);
   } else if (context.detectedFindings > 0) {
     outcome = "block";
     reasonCode = "policy-blocked";
     coverageStatus =
       context.incomplete || context.coverageGap ? "partial" : "complete";
-    completedUnits = coverageStatus === "complete" ? 1 : 0;
+  } else if (context.boundedReentryEnded) {
+    reasonCode = "bounded-reentry-ended";
+    detail =
+      "The unchanged infrastructure failure ended its bounded provider re-entry; no clean scan was recorded";
+  } else if (context.binaryFilesChecked !== undefined) {
+    reasonCode = "binary-checks-completed";
   } else if (scannerStatus === 0) {
     outcome = "pass";
     reasonCode = "completed-clean";
     coverageStatus = "complete";
-    completedUnits = 1;
   }
+  const completedUnits = Number(coverageStatus === "complete");
   return { outcome, reasonCode, coverageStatus, completedUnits, detail };
 }
 
@@ -167,6 +191,12 @@ export async function emitPostTurnHookResult(
   const runtime = (await import(
     new URL("../hook-launch-runtime.mjs", import.meta.url).href
   )) as {
+    /**
+     * Fit finding details to the launcher budget while preserving the Stop decision.
+     *
+     * @param result - safety scan outcome with coverage and findings
+     * @returns the delivery envelope with any prior omissions included in the count
+     */
     compactHookResultEnvelope(
       result: Record<string, unknown>,
     ): Record<string, unknown>;
@@ -183,6 +213,9 @@ export async function emitPostTurnHookResult(
       skippedUnits: completedUnits === 1 ? 0 : 1,
     },
     reasonCode,
+    ...(reasonCode === "binary-checks-completed"
+      ? { binaryFilesChecked: context.binaryFilesChecked }
+      : {}),
     findings,
     ...(context.detectedFindings > 0
       ? {
@@ -234,6 +267,7 @@ export function printPostTurnUsage(): void {
 }
 
 const stopPayloadLimitExceeded = new Error("payload exceeds 1048576 bytes");
+const invalidStopPayload = "JSON or required Stop fields are invalid";
 
 /**
  * Collect original provider input under the Stop payload limit.
@@ -307,7 +341,10 @@ export async function readStopContext(
     if (payload === "") return true;
     context.stopPayloadPresent = true;
     const parsedPayload: unknown = JSON.parse(payload);
-    if (!isStopPayload(parsedPayload)) throw new Error("invalid Stop fields");
+    if (!isStopPayload(parsedPayload)) {
+      context.stopPayloadError = invalidStopPayload;
+      return false;
+    }
     context.sessionFingerprint = createHash("sha256")
       .update(parsedPayload.session_id)
       .digest("hex");
@@ -316,8 +353,8 @@ export async function readStopContext(
   } catch (error) {
     context.stopPayloadError =
       error === stopPayloadLimitExceeded
-        ? "payload exceeds 1048576 bytes"
-        : "JSON or required Stop fields are invalid";
+        ? stopPayloadLimitExceeded.message
+        : invalidStopPayload;
     return false;
   }
 }

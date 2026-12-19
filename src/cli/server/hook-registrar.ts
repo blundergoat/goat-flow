@@ -34,6 +34,7 @@ import {
   getHookSpec,
   isValidHookIdShape,
   listHookSpecs,
+  REMOVED_HOOK_TOMBSTONES,
   type HookSpec,
 } from "./hooks-registry.js";
 import {
@@ -59,6 +60,7 @@ import {
 } from "./hook-managed-installation.js";
 import { effectiveStateRepair } from "./hook-repair-advice.js";
 import { hookSupportGateAfterLocalProof } from "./hook-runtime-proof.js";
+import type { HookRegistrationContext } from "../evidence/hook-registration.js";
 import {
   executeHookChange,
   PreparedHookChange,
@@ -66,21 +68,6 @@ import {
   type HookReplacementConfirmation,
 } from "./hook-operation.js";
 
-const REMOVED_HOOK_TOMBSTONES: HookSpec[] = [
-  {
-    id: "plan-checkbox-guard",
-    displayName: "Removed plan checkbox guard",
-    description:
-      "Legacy cleanup tombstone for stale plan checkbox guard installs.",
-    event: "Stop",
-    matcher: "",
-    scriptFiles: ["plan-checkbox-guard.sh"],
-    primaryScript: "plan-checkbox-guard.sh",
-    togglable: false,
-    defaultEnabled: false,
-    requiresConfirmDialog: false,
-  },
-];
 type HookDrift = "desired-on-actual-off" | "desired-off-actual-on";
 /** Names the installed-file repair shown when registration exists but local coverage is stale. */
 type HookInstallationIssue =
@@ -1160,8 +1147,8 @@ class TimingOptOutChange extends PreparedHookChange {
    * Applies the prepared installation changes before clearing the project's timing reminders.
    * @returns Nothing. If applying the hook changes fails, the saved selections remain in place.
    */
-  override apply(): void {
-    super.apply();
+  override apply(tracker?: Parameters<PreparedHookChange["apply"]>[0]): void {
+    super.apply(tracker);
     // Timing state accepts only the physical root. A project opened through a linked parent folder is still this project.
     timingState.clearTimingSelections(
       physicalDirectory(this.projectPath) ?? this.projectPath,
@@ -1250,6 +1237,7 @@ function prepareHookChange(
  *
  * @param projectPath - selected project's hook files and settings
  * @param confirmation - reviewed replacement intent; omitted for ordinary safe toggles
+ * @param registrationContext - caller-derived actor, entry point, and warning sink for local event history
  *
  * @returns refreshed state for the selected hook; shared rows are available through readAllHookStates
  * @throws HookRegistrarError for unsafe state, a replacement conflict, or a reported partial apply
@@ -1259,6 +1247,7 @@ export function applyHookState(
   isEnabled: boolean,
   projectPath: string,
   confirmation?: HookReplacementConfirmation,
+  registrationContext?: HookRegistrationContext,
 ): HookState {
   const spec = resolveSpec(hookId);
   // Fixed registry entries cannot acquire toggle authority through a crafted request.
@@ -1272,6 +1261,7 @@ export function applyHookState(
         enabled: isEnabled,
       }),
     confirmation,
+    registrationContext,
   );
   return readHookState(spec.id, projectPath);
 }
@@ -1281,6 +1271,7 @@ export function applyHookState(
  *
  * @param projectPath - selected project; unsafe paths or invalid history refuse before destination writes
  * @param confirmation - exact replacement approval; absent means differing unknown or diverged files refuse
+ * @param registrationContext - caller-derived attribution for local event history
  *
  * @returns all hook rows after files and canonical hook history are verified
  * @throws HookRegistrarError for a refusal, stale review, partial apply, or failed claim release
@@ -1288,10 +1279,12 @@ export function applyHookState(
 export function syncHookStates(
   projectPath: string,
   confirmation?: HookReplacementConfirmation,
+  registrationContext?: HookRegistrationContext,
 ): HookState[] {
   executeHookChange(
     () => prepareHookChange(projectPath, { kind: "sync" }),
     confirmation,
+    registrationContext,
   );
   return readAllHookStates(projectPath);
 }

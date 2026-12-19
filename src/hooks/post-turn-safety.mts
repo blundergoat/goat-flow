@@ -42,9 +42,15 @@ function checkSelfTestCases(root: string): void {
       status: 2,
     },
     {
-      name: "incomplete",
+      name: "limited binary checks",
       content: "API_KEY=your_api_key_here\n",
       binary: true,
+      status: 0,
+    },
+    {
+      name: "oversized text",
+      content: "API_KEY=your_api_key_here\n",
+      bytes: "2",
       status: 2,
     },
   ];
@@ -60,7 +66,7 @@ function checkSelfTestCases(root: string): void {
         {
           cwd: root,
           input: "",
-          stdio: ["pipe", "ignore", "ignore"],
+          stdio: ["pipe", "ignore", "pipe"],
           timeout: 10000,
           windowsHide: true,
           env: {
@@ -74,7 +80,12 @@ function checkSelfTestCases(root: string): void {
           },
         },
       );
-      if (result.error || result.status !== scenario.status)
+      if (
+        result.error ||
+        result.status !== scenario.status ||
+        (scenario.binary &&
+          !result.stderr.includes("Full text coverage unavailable"))
+      )
         throw new Error(`${scenario.name} case failed on scanner ${variant}`);
     }
   }

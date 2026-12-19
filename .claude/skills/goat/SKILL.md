@@ -1,7 +1,7 @@
 ---
 name: goat
 description: "Use when you describe an outcome and need the right goat-* workflow chosen for you."
-goat-flow-skill-version: "1.21.0"
+goat-flow-skill-version: "1.22.0"
 ---
 # /goat
 
@@ -17,7 +17,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md` for shared conventions.
 
 | Excuse | Reality |
 |--------|---------|
-| "The user said 'just fix it'" | Route to /goat-debug. |
+| "The user said 'just fix it'" | Use the Hotfix route for an obvious change. Route unexplained failures to /goat-debug. |
 
 ## How It Works
 

@@ -38,6 +38,11 @@ import {
 import { KNOWN_AGENT_IDS } from "../types.js";
 import { projectIsAheadOfCli } from "../version-compare.js";
 import {
+  HookRegistrationTracker,
+  type HookRegistrationContext,
+} from "../evidence/hook-registration.js";
+import type { HookRegistrationAction } from "../evidence/hook-registration-schema.js";
+import {
   HookManagedInstallationError,
   type HookChangeFailure,
   type HookReplacementConflict,
@@ -621,7 +626,7 @@ export class PreparedHookChange {
    *
    * @throws {HookManagedInstallationError} when a write or publication fails; it lists the changed paths and repair steps
    */
-  apply(): void {
+  apply(tracker?: HookRegistrationTracker): void {
     const officialFiles = this.sortedDestinations().flatMap((destination) =>
       destination.officialHash
         ? [{ path: destination.path, expectedSha256: destination.officialHash }]
@@ -641,7 +646,8 @@ export class PreparedHookChange {
         (left, right) => left.priority - right.priority,
       );
       // Provider registrations become safe before narrower runtime policies can replace older scripts.
-      for (const destination of ordered) this.applyDestination(destination);
+      for (const destination of ordered)
+        this.applyDestination(destination, tracker);
       phase = "verifying hook files";
       // Every queued file must match its prepared result before any successful history is published.
       for (const destination of ordered) this.verifyDestination(destination);
@@ -687,7 +693,10 @@ export class PreparedHookChange {
    * @throws {Error} when the destination changed since it was captured, or a retired runtime file is still referenced or cannot be kept
    * @throws {SafeFileWriteRejection} when the write path is outside the project; write errors are rethrown
    */
-  private applyDestination(destination: HookDestination): void {
+  private applyDestination(
+    destination: HookDestination,
+    tracker?: HookRegistrationTracker,
+  ): void {
     // Read-only evidence and state checkpoints have no ordinary file replacement.
     if (destination.replacement === undefined) return;
     const current = readPathWriteTargetIdentity(
@@ -713,20 +722,55 @@ export class PreparedHookChange {
     }
     const mode = destination.replacementMode ?? destination.originalMode;
     // A healthy Sync keeps identical bytes and permissions in place.
-    if (
+    if (this.destinationAlreadyCurrent(current, destination, mode)) return;
+    this.writeTrackedDestination(absolutePath, destination, mode, tracker);
+    // A restrictive user umask must not leave the newly synced launcher without its required executable permissions.
+    chmodSync(absolutePath, mode);
+  }
+
+  /** Return whether an existing destination already holds identical bytes and permissions. */
+  private destinationAlreadyCurrent(
+    current: PathWriteTargetIdentity,
+    destination: HookDestination,
+    mode: number,
+  ): boolean {
+    return (
+      typeof destination.replacement === "string" &&
       current.state === "present" &&
       current.sha256 === contentHash(destination.replacement) &&
       samePermissions(mode, destination.originalMode)
-    )
-      return;
-    writeFileAtomic(
-      absolutePath,
-      destination.replacement,
-      this.projectPath,
-      mode,
     );
-    // A restrictive user umask must not leave the newly synced launcher without its required executable permissions.
-    chmodSync(absolutePath, mode);
+  }
+
+  /**
+   * Publish one replacement file atomically and immediately mark the registration write before later steps can fail.
+   *
+   * @throws {Error} when atomic file replacement fails; marks the tracked write uncertain before rethrowing
+   */
+  private writeTrackedDestination(
+    absolutePath: string,
+    destination: HookDestination,
+    mode: number,
+    tracker?: HookRegistrationTracker,
+  ): void {
+    if (typeof destination.replacement !== "string") return;
+    try {
+      writeFileAtomic(
+        absolutePath,
+        destination.replacement,
+        this.projectPath,
+        mode,
+      );
+    } catch (error) {
+      tracker?.markWriteUncertain(destination.path);
+      throw error;
+    }
+    // Mark the write immediately after atomic publish, before permissions or verification can throw, without ever aborting the write.
+    tracker?.recordCompletedWrite(
+      this.projectPath,
+      destination.path,
+      destination.replacement,
+    );
   }
 
   /**
@@ -799,12 +843,91 @@ function acquireHookChangeClaims(change: PreparedHookChange) {
   }
 }
 
+/** Map a hook change intent to the bounded registration action name. */
+function registrationActionForIntent(
+  intent: PreparedHookChange["intent"],
+): HookRegistrationAction {
+  if (intent.kind === "sync") return "sync";
+  return intent.enabled ? "enable" : "disable";
+}
+
+/** Capture only existing or queued provider hook configs after claim-held revalidation succeeds. */
+function captureAdmittedRegistrationFiles(
+  admitted: PreparedHookChange,
+  tracker: HookRegistrationTracker,
+): void {
+  // Skip uninstalled providers that are neither present on disk nor queued for write/removal.
+  for (const destination of admitted.sortedDestinations()) {
+    if (
+      destination.originalIdentity.state !== "missing" ||
+      destination.replacement !== undefined
+    ) {
+      tracker.captureBefore(admitted.projectPath, destination.path);
+    }
+  }
+}
+
+/** Finalize one hook-operation tracker with caller-derived attribution after verification and claim release settle. */
+function finalizeHookChangeRegistration(
+  tracker: HookRegistrationTracker,
+  reviewed: PreparedHookChange,
+  confirmation: HookReplacementConfirmation,
+  failed: boolean,
+  registrationContext?: HookRegistrationContext,
+): void {
+  const options: Parameters<HookRegistrationTracker["finalizeAndRecord"]>[1] = {
+    actor: registrationContext?.actor ?? "cli",
+    entryPoint: registrationContext?.entryPoint ?? "registrar",
+    action: registrationActionForIntent(reviewed.intent),
+    failed,
+  };
+  if (reviewed.intent.kind === "toggle")
+    options.hookId = reviewed.intent.hookId;
+  if (confirmation.confirmationIdentity) {
+    options.reviewIdentity = confirmation.confirmationIdentity;
+  }
+  if (registrationContext?.onWarning) {
+    options.onWarning = registrationContext.onWarning;
+  }
+  tracker.finalizeAndRecord(reviewed.projectPath, options);
+}
+
+/**
+ * Rebuild and revalidate the reviewed change under held claims before any destination mutates.
+ *
+ * @throws {HookManagedInstallationError} when files or choices changed during admission or consent is missing
+ */
+function revalidateAdmittedHookChange(
+  prepare: () => PreparedHookChange,
+  reviewed: PreparedHookChange,
+  confirmation: HookReplacementConfirmation,
+): PreparedHookChange {
+  const admitted = prepare();
+  admitted.preparePolicyReview();
+  // Rebuilding under claims catches changed choices, provider selection, or package bytes before apply.
+  if (admitted.confirmationIdentity() !== reviewed.confirmationIdentity()) {
+    throw new HookManagedInstallationError(
+      "Hook files or choices changed during admission. Retry to review current files.",
+      409,
+      {
+        code: "hook-review-stale",
+        paths: [],
+        hookIds: [],
+        replacementAvailable: false,
+      },
+    );
+  }
+  admitted.assertReplacementApproved(confirmation);
+  return admitted;
+}
+
 /**
  * Run Sync or a toggle under the same cooperative write claims as public install.
  * Rebuild under claims before writing; a failure throws with its repair details, including any claims that could not be released.
  *
  * @param prepare - server-owned inventory builder, rerun under claims before any destination write
  * @param confirmation - exact replacement approval; omitted for safe CLI or initial dashboard requests
+ * @param registrationContext - caller-derived actor, entry point, and warning sink for local event history
  * @returns nothing; the change has been applied and its claims released once this returns
  * @throws {HookManagedInstallationError} when the change is refused, the reviewed files or choices changed during admission, or applying fails
  * @throws {Error} when a claim release names a batch this process did not acquire
@@ -812,6 +935,7 @@ function acquireHookChangeClaims(change: PreparedHookChange) {
 export function executeHookChange(
   prepare: () => PreparedHookChange,
   confirmation: HookReplacementConfirmation = {},
+  registrationContext?: HookRegistrationContext,
 ): void {
   let reviewed: PreparedHookChange;
   let claims: ReturnType<typeof acquirePathWriteClaims>;
@@ -824,29 +948,22 @@ export function executeHookChange(
     // An invalid provider file or another active installer refuses before Sync reaches its first write.
     throw refusedHookChange(error);
   }
+  const tracker = new HookRegistrationTracker();
   let failure: HookManagedInstallationError | undefined;
   try {
-    const admitted = prepare();
-    admitted.preparePolicyReview();
-    // Rebuilding under claims catches changed choices, provider selection, or package bytes before apply.
-    if (admitted.confirmationIdentity() !== reviewed.confirmationIdentity()) {
-      throw new HookManagedInstallationError(
-        "Hook files or choices changed during admission. Retry to review current files.",
-        409,
-        {
-          code: "hook-review-stale",
-          paths: [],
-          hookIds: [],
-          replacementAvailable: false,
-        },
-      );
-    }
-    admitted.assertReplacementApproved(confirmation);
-    admitted.apply();
+    const admitted = revalidateAdmittedHookChange(
+      prepare,
+      reviewed,
+      confirmation,
+    );
+    captureAdmittedRegistrationFiles(admitted, tracker);
+    admitted.apply(tracker);
   } catch (error) {
     // A late edit or I/O failure keeps its specific refusal or partial-change result for the user.
     failure = refusedHookChange(error);
   } finally {
+    // Freeze post-operation observations before releasing write claims so concurrent edits afterward are excluded.
+    if (tracker.hasTrackedFiles()) tracker.freezeAfter(reviewed.projectPath);
     const unreleased = releasePathWriteClaims(claims).filter(
       (result) => result.status !== "released",
     );
@@ -859,6 +976,16 @@ export function executeHookChange(
         reviewed.changedPaths(),
       );
     }
+  }
+  // Emit one non-fatal history record after verification and claim release settle.
+  if (tracker.hasTrackedFiles()) {
+    finalizeHookChangeRegistration(
+      tracker,
+      reviewed,
+      confirmation,
+      failure !== undefined,
+      registrationContext,
+    );
   }
   // Any failed admission, apply, or release keeps the dashboard from displaying a success toast.
   if (failure) throw failure;

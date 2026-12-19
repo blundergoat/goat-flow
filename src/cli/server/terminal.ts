@@ -51,12 +51,12 @@ type IPty = ReturnType<typeof import("node-pty").spawn>;
 /** Maximum number of concurrent terminal sessions allowed.
  *  Single source of truth consumed by the dashboard API, client guards, and docs. */
 export const MAX_SESSIONS = 10;
-const DEFAULT_IDLE_TIMEOUT_MINUTES = 480; // Default limit: one workday keeps abandoned PTYs from surviving overnight.
+const DEFAULT_IDLE_TIMEOUT_MINUTES = 480; // Close abandoned terminals after one workday unless the operator sets a different limit.
 
 const INITIAL_PROMPT_AFTER_OUTPUT_DELAY_MS = 150;
 const INITIAL_PROMPT_FALLBACK_DELAY_MS = 5000;
 
-const DETACH_BUFFER_LIMIT = 512 * 1024; // Buffer limit: 512KB preserves reconnect scrollback without unbounded server memory.
+const DETACH_BUFFER_LIMIT = 512 * 1024; // Stop accepting new chunks once the reconnect buffer reaches this many UTF-16 code units.
 
 /** Internal session contract that keeps PTY resources and user-selected launch authority together. */
 interface TerminalSession {
@@ -105,15 +105,12 @@ export interface TerminalTraceEvent {
 type TerminalTraceSink = (event: TerminalTraceEvent) => void;
 
 /**
- * Confirm the quality report owner a launch named is a project the user actually launched into.
+ * Keep quality reports in the workspace or target the user selected for this terminal.
  *
- * A launch may nominate where its quality report should land. Accepting any path would let one terminal redirect a report
- * into an unrelated project, so the owner has to resolve to the terminal's own working directory or its selected target.
- *
- * @param requestedOwnerPath - the owner the launch asked for; undefined or empty means this launch names no report destination
+ * @param requestedOwnerPath - destination from the launch request, omitted or empty when the user named none
  * @param validatedCwd - already-validated PTY working directory
  * @param validatedTarget - already-validated target project the agent was pointed at
- * @returns the accepted owner path, or null when the launch named none; throws when the named owner is neither of the two
+ * @returns the matching project path, or null when the launch has no report destination
  * @throws {Error} when the named report owner is not a project this launch opened
  */
 function resolveQualityReportOwner(
@@ -121,7 +118,7 @@ function resolveQualityReportOwner(
   validatedCwd: string,
   validatedTarget: string,
 ): string | null {
-  // No owner named: this launch has no mode-specific report destination to restore later.
+  // A terminal opened without a report owner has no destination to restore on retry.
   if (!requestedOwnerPath) return null;
 
   const canonicalOwner = realpathSync(validateProjectPath(requestedOwnerPath));
@@ -138,17 +135,13 @@ function resolveQualityReportOwner(
 }
 
 /**
- * Create the draft directories a reporting session writes into, and record on the session what capture is now live.
+ * Create draft folders before granting write access so a fresh project can save the report.
+ * A staging error stops the launch before the user can start a session that would lose its draft.
  *
- * Ordering matters: staging has to exist before the permission overlay is built, or a fresh target starts without its
- * `.goat-flow/logs` write allow and the user's report quietly has nowhere to land.
- *
- * @param session - the reserved session; its capture flags are set here from what staging actually allowed
+ * @param session - reserved terminal whose capture settings will reflect the available draft folders
  * @param shouldCaptureQualityDrafts - whether the launch asked for staged draft capture at all
  * @param qualityReportProjectPath - the accepted report owner, or null when the launch named none
- * @returns the capture roots to poll; empty means this launch stages no drafts, which leaves capture switched off.
- *   A failure here fails the launch closed, because a staged-draft session without a working persistence path looks
- *   like it worked and then loses the report.
+ * @returns folders to watch for new drafts, or an empty list when this launch runs without capture
  */
 function prepareQualityDraftStaging(
   session: TerminalSession,
@@ -172,14 +165,10 @@ function prepareQualityDraftStaging(
 }
 
 /**
- * Types a session's launch prompt into its PTY a moment after the runner starts.
+ * Deliver a launch prompt once the terminal has had time to start.
  *
- * The prompt is typed rather than passed as a CLI argument because shell and native argv limits truncate long prompts.
- *
- * Delivery is delayed because a runner still painting its first frame drops whatever arrives too early, and it is retimed on
- * every burst of output so a slow-starting runner still gets the prompt as soon as it looks ready.
- *
- * A user sees this as "I clicked Launch with a prompt, and the agent picked it up just after the terminal appeared".
+ * Typing it into the terminal avoids command-line length limits on long prompts.
+ * Startup output postpones delivery briefly, but a fixed deadline keeps a chatty runner from delaying the prompt indefinitely.
  */
 class InitialPromptDelivery {
   private readonly session: TerminalSession;
@@ -193,7 +182,7 @@ class InitialPromptDelivery {
    * Bind the delivery to one session and its prompt, starting the fallback deadline from this moment.
    *
    * @param session - the now-active session, read for its live PTY and terminated status
-   * @param initialInput - prompt to type; null or empty means the user launched without one and nothing is ever sent
+   * @param initialInput - text to send once, or null or empty for a terminal opened without a prompt
    */
   constructor(session: TerminalSession, initialInput: string | null) {
     this.session = session;
@@ -205,10 +194,10 @@ class InitialPromptDelivery {
    *
    * @param delayMs - requested delay, clamped so it can never push delivery past the fallback deadline
    * @param options - `reset: true` lets a fresh burst of runner output replace an earlier, sooner schedule
-   * @returns nothing; the call does nothing once the prompt has been sent, or when the user launched without one
+   * @returns nothing, even for a launch without a prompt or one that already received it
    */
   schedule(delayMs: number, { reset = false }: { reset?: boolean } = {}): void {
-    // No prompt to send, or it already went out - nothing left to schedule either way.
+    // A plain terminal or an already delivered prompt needs no startup timer.
     if (!this.initialInput || this.hasSent) return;
 
     const now = Date.now();
@@ -217,13 +206,17 @@ class InitialPromptDelivery {
       Math.min(delayMs, this.latestDueAt - now),
     );
     const nextDueAt = now + boundedDelayMs;
+    // Runner output can change the delivery time, but two live timers could send the same prompt twice.
     if (this.timer) {
-      // A later or equal reschedule is redundant unless a reset is forced.
+      // Keep the earlier delivery unless fresh output signals that the runner is still starting.
       if (!reset && this.dueAt <= nextDueAt) return;
       clearTimeout(this.timer);
     }
     this.dueAt = nextDueAt;
     this.timer = setTimeout(() => {
+      // The timeout has fired. Only a pending delivery needs clearTimeout.
+      this.timer = null;
+      this.dueAt = 0;
       this.send();
     }, boundedDelayMs);
   }
@@ -231,10 +224,10 @@ class InitialPromptDelivery {
   /**
    * Drop any pending delivery, so a runner that exits first never has a prompt typed into its dead terminal.
    *
-   * @returns nothing; safe to call when nothing is pending
+   * @returns nothing, even when no delivery is pending
    */
   cancel(): void {
-    // Nothing pending: the prompt either already went out or was never scheduled.
+    // A prompt that already went out has no pending delivery to withdraw.
     if (!this.timer) return;
     clearTimeout(this.timer);
     this.timer = null;
@@ -244,17 +237,16 @@ class InitialPromptDelivery {
   /**
    * Type the prompt into the PTY in chunks and mark it delivered.
    *
-   * @returns nothing; does nothing when there is no prompt, it already went out, or the session died before its turn came
+   * @returns nothing if the launch had no prompt, the runner stopped or the prompt already went out
    */
   private send(): void {
-    // No prompt to send, or it already went out - either way this call does nothing.
+    // An empty launch opens an interactive terminal. Later output must never replay a prompt the user already sent.
     if (!this.initialInput || this.hasSent) return;
 
     const pty = this.session.pty;
-    // Session already gone or PTY missing: there is nothing left to type the prompt into.
+    // Closing the terminal before the deadline cancels the pending input.
     if (this.session.status === "terminated" || !pty) return;
     this.hasSent = true;
-    this.cancel();
 
     // Long prompts are split so no single write hits the PTY's own input limits.
     for (const chunk of chunkTerminalInput(this.initialInput)) {
@@ -265,9 +257,10 @@ class InitialPromptDelivery {
 }
 
 /**
- * Own every dashboard PTY session from launch reservation through cleanup.
- * Use when Workspace users start, reconnect, send input to, or close runner terminals.
- * Public snapshots retain the access and report-capture intent needed for safe retries.
+ * Manage dashboard terminals from launch through cleanup.
+ *
+ * Workspace users can start a runner, reconnect to its output, send input or end the session.
+ * Session details retain the selected access mode and report settings for retries.
  */
 class TerminalManager {
   private sessions = new Map<string, TerminalSession>();
@@ -278,30 +271,35 @@ class TerminalManager {
   private readonly idleTimeoutMs: number | null;
   private readonly traceSink: TerminalTraceSink | null;
 
-  /** Resolve available runner binaries once and convert idle-timeout minutes into timer state. */
+  /** Discover installed runners and apply the server's idle timeout to new terminals. */
   constructor(idleTimeoutMinutes?: number, traceSink?: TerminalTraceSink) {
+    // An omitted timeout uses the server default. An explicit zero keeps idle terminals open.
     const minutes = idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
     this.idleTimeoutMs = minutes === 0 ? null : minutes * 60 * 1000;
+    // With tracing disabled, typing still reaches the runner without sending a copy to the trace handler.
     this.traceSink = traceSink ?? null;
     // Runners are resolved once, so a CLI installed after the server starts stays unavailable until restart.
     for (const profile of getAgentProfiles()) {
       const path = resolveCLIPath(profile.terminalBinary);
+      // Only runners found at startup appear in the dashboard's available list.
       if (path) this.runnerPaths.set(profile.id, path);
     }
   }
 
   /**
-   * Lazy-load node-pty on first use; throws a rebuild diagnostic when the native module is missing.
+   * Load native terminal support on the first health check or launch and reuse it across sessions.
    *
    * @throws {Error} when node-pty fails to load
    */
   private async loadNodePty(): Promise<NodePtyModule> {
+    // Opening another terminal uses the same native module as the first one.
     if (this.nodePtyModule) return this.nodePtyModule;
     try {
       this.nodePtyModule = await import("node-pty");
       this.nodePtyAvailable = true;
       return this.nodePtyModule;
     } catch {
+      // After a Node upgrade the native module may need a rebuild. Launch reports how to rebuild it and health marks terminals unavailable.
       this.nodePtyAvailable = false;
       throw new Error(
         "node-pty failed to load. Run: npm rebuild node-pty (requires C++ build tools)",
@@ -310,11 +308,10 @@ class TerminalManager {
   }
 
   /**
-   * Reserve and create one runner terminal for the user's selected project.
-   * The synchronous placeholder keeps double-clicks under the session cap, then becomes active or is released; it reports a failed launch to the
-   * caller after releasing that reservation, so a crashed spawn never leaves a phantom session in the list.
+   * Reserve a slot before starting the user's runner so rapid clicks on Launch count toward the session limit.
+   * A failed launch releases its slot before the caller sees the error.
    *
-   * @throws {Error} when the session cap is reached; a failed launch is rethrown after its slot is released
+   * @throws {Error} when all slots are taken or the reserved terminal fails to start
    */
   async create(
     prompt: string,
@@ -327,19 +324,17 @@ class TerminalManager {
       qualityReportProjectPath?: string;
     } = {},
   ): Promise<CreateResponse> {
-    const activeSessions = Array.from(this.sessions.values()).filter(
+    const occupiedSlots = Array.from(this.sessions.values()).filter(
       (s) => s.status !== "terminated",
     ).length;
-    // Cap is a hard ceiling: refuse once every slot is occupied.
-    if (activeSessions >= MAX_SESSIONS) {
+    // Starting terminals also occupy slots. The user must end a session before launching another at the limit.
+    if (occupiedSlots >= MAX_SESSIONS) {
       throw new Error(
         `Maximum ${MAX_SESSIONS} concurrent sessions. Kill an existing session first.`,
       );
     }
 
-    // Reserve the slot synchronously, before any await.
-    // This placeholder counts toward the cap immediately (its status is not "terminated"), so a burst of concurrent creates that all clear the check
-    // above can't each slip a session in while one of them is parked on the loadNodePty() await.
+    // Reserve before the first await so a second Launch click sees this terminal even while node-pty loads.
     const id = randomUUID();
     const session: TerminalSession = {
       id,
@@ -349,8 +344,10 @@ class TerminalManager {
       cwd: projectPath,
       targetPath: projectPath,
       runner,
+      // A launch without an explicit access mode starts with workspace access.
       accessMode: options.accessMode ?? "workspace",
       captureQualityDrafts: false,
+      // The launch has no validated report destination or live connections until startup succeeds.
       qualityReportProjectPath: null,
       lastInputAt: Date.now(),
       pty: null,
@@ -370,22 +367,20 @@ class TerminalManager {
         options,
       );
     } catch (err) {
-      // Any failure between reservation and activation frees the slot, so a
-      // failed launch never permanently holds one of the MAX_SESSIONS slots.
+      // A missing runner, for example, must leave the slot free for a retry after installation.
       this.releaseReservedSession(session);
       throw err;
     }
   }
 
   /**
-   * Launch the runner into an already-reserved session and promote it to `active`.
-   * It spawns the runner process, and anything it throws is cleaned up by the `create` call that reserved the slot.
-   * Kept separate from `create` so slot reservation stays synchronous while the spawn - which awaits node-pty - happens under the concurrency guard.
+   * Start the selected runner in its reserved slot and connect its output to the dashboard.
+   * The caller frees the slot if validation or startup fails.
    *
    * @param session - the reserved session to launch and mutate to active
-   * @param prompt - launch prompt delivered to the runner once it is ready
+   * @param prompt - text to send after startup, empty when the user wants a plain terminal
    * @param projectPath - requested working directory, validated here before spawn
-   * @param options - optional explicit target path for the launched agent
+   * @param options - launch settings, with the workspace as the target when the user selects no other project
    * @returns the create response describing the now-active session
    * @throws {Error} when the runner's CLI is not found or the named report owner is not a project this launch opened
    */
@@ -402,7 +397,7 @@ class TerminalManager {
   ): Promise<CreateResponse> {
     const { id, runner } = session;
     const cliPath = this.runnerPaths.get(runner);
-    // Runner binary missing: bail so create() releases the reserved slot.
+    // When the selected CLI is missing, tell the user to install it and let create() release the slot.
     if (!cliPath) {
       console.warn(
         `[terminal] Runner "${runner}" not found. Available: ${[...this.runnerPaths.keys()].join(", ")}`,
@@ -411,6 +406,7 @@ class TerminalManager {
     }
 
     const validatedCwd = validateProjectPath(projectPath);
+    // Opening a workspace without a separate target keeps the runner focused on that workspace.
     const validatedTarget = validateProjectPath(
       options.targetPath || validatedCwd,
     );
@@ -420,12 +416,12 @@ class TerminalManager {
       validatedCwd,
       validatedTarget,
     );
-    // A plain workspace terminal has no prompt, so it opens without a runner version check; a prompted launch checks while the setup below runs.
+    // Only prompted launches need the runner version. Check it while draft capture starts up.
     const toolVersionProbe =
       prompt.length > 0
         ? observeTerminalToolVersion(cliPath)
         : Promise.resolve(null);
-    // Staging runs BEFORE the permission overlay is built below, so a fresh target still receives its `.goat-flow/logs` write allow.
+    // Create the staging folder before requesting permission to write to a new target's .goat-flow/logs.
     const reportingCaptureRoots = prepareQualityDraftStaging(
       session,
       options.captureQualityDrafts === true,
@@ -462,8 +458,7 @@ class TerminalManager {
 
     this.rejectCancelledStartup(session, pty);
 
-    // PTY is live: promote the reservation to a real session and swap the
-    // placeholder paths for the validated ones.
+    // Once the runner starts, the dashboard can show the validated workspace and target instead of the requested paths.
     session.status = "active";
     session.projectPath = validatedTarget;
     session.cwd = validatedCwd;
@@ -493,16 +488,13 @@ class TerminalManager {
   }
 
   /**
-   * Abort a startup that was cancelled while node-pty was still loading.
-   *
-   * A user who closes the launching tab right after clicking Launch hits exactly this: the DELETE lands while the spawn is
-   * still in flight, so the PTY that comes back has no session left to belong to.
+   * Stop a runner that finished starting after the user closed its terminal.
+   * Closing a tab just after Launch can remove the reservation while node-pty is still loading.
    *
    * @param session - the reservation being launched, checked against the live session map
    * @param pty - the PTY just spawned, killed when the reservation is already gone
-   * @returns nothing when the session is still live; it throws when the session was cancelled during startup, which
-   *   stops an untracked runner outliving its session and frees the reserved slot rather than resurrecting it
-   * @throws {Error} when the session was cancelled during startup, after the spawned PTY is killed
+   * @returns nothing if the session still owns its slot
+   * @throws {Error} when the user cancelled during startup, after attempting to stop the runner
    */
   private rejectCancelledStartup(session: TerminalSession, pty: IPty): void {
     // Still the live session for this id, so the launch may carry on.
@@ -516,22 +508,19 @@ class TerminalManager {
     try {
       pty.kill();
     } catch {
-      /* already dead */
+      // The runner may have exited while the user closed the tab. Report the cancellation once below.
     }
     this.sessions.delete(session.id);
     throw new Error("Terminal session was cancelled during startup");
   }
 
   /**
-   * Route a live PTY's output and exit back to the browser, and keep the launch prompt on schedule.
+   * Stream output to the attached browser, save scrollback during a disconnect and cancel pending input when the runner exits.
    *
-   * This is what makes the terminal feel live: text appears as the runner prints it.
-   *
-   * @param session - the active session being wired; a null `ws` means the user detached the tab, so output is
-   *   buffered instead and reconnecting shows the scrollback rather than a blank screen
+   * @param session - terminal to update, with a null socket while the browser is detached
    * @param pty - the freshly spawned PTY whose data and exit events are subscribed to
    * @param promptDelivery - the pending launch prompt, retimed on output and cancelled on exit
-   * @returns nothing; the subscriptions live for as long as the PTY does
+   * @returns nothing, with listeners active for the life of the runner
    */
   private wireSessionPtyEvents(
     session: TerminalSession,
@@ -542,11 +531,12 @@ class TerminalManager {
       promptDelivery.schedule(INITIAL_PROMPT_AFTER_OUTPUT_DELAY_MS, {
         reset: true,
       });
-      // Browser attached: stream live; otherwise buffer for the next reconnect.
+      // Live output keeps an attached terminal active. Output alone cannot keep a disconnected session alive.
       if (session.ws) {
         this.resetIdleTimer(session);
         sendMessage(session.ws, { type: "output", data });
       } else if (session.detachBufferSize < DETACH_BUFFER_LIMIT) {
+        // While disconnected, keep the earliest output for replay and stop taking new chunks when the buffer fills.
         session.detachBuffer.push(data);
         session.detachBufferSize += data.length;
       }
@@ -561,6 +551,7 @@ class TerminalManager {
         sendMessage(session.ws, {
           type: "exit",
           code: exitCode,
+          // Without a reported signal, the dashboard has only the exit code to explain why the runner stopped.
           signal: signal?.toString() ?? null,
         });
       }
@@ -569,23 +560,21 @@ class TerminalManager {
   }
 
   /**
-   * Release a reserved session after a failed launch: clear any idle timer, kill the PTY if one was spawned before the failure, and drop the
-   * placeholder from the session map so the freed slot is reusable at once.
+   * Free the terminal slot after a failed launch, even if stopping the runner also fails.
+   * The server warns about cleanup separately so the user still gets the original launch error.
    *
-   * Reports PTY cleanup errors as process warnings because the launch failure was already shown to the user.
-   *
-   * @param session - the reserved session whose slot is being freed; missing PTY means no terminal reached the UI
-   * @returns nothing; the reserved slot disappears so the user can start another terminal
+   * @param session - reservation to release, with no PTY if startup failed before spawning the runner
+   * @returns nothing once the user can reuse the slot
    */
   private releaseReservedSession(session: TerminalSession): void {
     this.clearIdleTimer(session);
     this.disposeQualityCaptures(session);
-    // A PTY exists only if spawn succeeded but a later step failed; kill it.
+    // A failure after spawn can leave a running process behind an unsuccessful launch.
     if (session.pty) {
       try {
         session.pty.kill();
       } catch (error) {
-        // Cleanup warnings go to the operator while the UI still gets its freed terminal slot.
+        // The runner can exit during startup cleanup. Warn the operator and still free the user's slot.
         process.emitWarning(
           error instanceof Error ? error : new Error(String(error)),
           "GoatFlowTerminalCleanupWarning",
@@ -596,12 +585,12 @@ class TerminalManager {
   }
 
   /**
-   * Attach a browser WebSocket to an existing terminal session.
-   * Reports an error on the socket when the session is gone; the branching preserves detach semantics because a browser disconnect must not be
-   * treated as a PTY exit.
+   * Connect a browser to an existing runner and replay output saved during a disconnect.
+   * Closing the connection leaves the runner available for a later reconnect.
    */
   attachWebSocket(id: string, socket: WebSocket): void {
     const session = this.sessions.get(id);
+    // A stale tab can request a session that has since ended. Explain why the connection cannot reopen.
     if (!session || session.status === "terminated") {
       sendMessage(socket, {
         type: "error",
@@ -611,12 +600,12 @@ class TerminalManager {
       return;
     }
 
-    // Only one browser owns live output at a time; reconnects replace stale sockets while the PTY keeps running.
+    // Reconnecting transfers live output to this browser without restarting the runner.
     if (session.ws) {
       try {
         session.ws.close();
       } catch {
-        /* already closed */
+        // Refreshing the tab can close the old connection first. The new tab can still attach.
       }
     }
 
@@ -627,8 +616,9 @@ class TerminalManager {
       this.handleClientMessage(session, socket, raw);
     });
 
-    // WebSocket close means browser detach, not process exit; only the active socket may detach itself.
+    // WebSocket close means browser detach. The runner stays available for a reconnect.
     socket.on("close", () => {
+      // A delayed close from the previous tab must leave the new tab connected.
       if (session.ws === socket) {
         session.ws = null;
       }
@@ -636,8 +626,7 @@ class TerminalManager {
   }
 
   /**
-   * Replay buffered PTY output to a newly attached socket so reconnects do not
-   * lose terminal context gathered while detached, then drop the buffer.
+   * Restore the visible scrollback after a reconnect, then release the saved output.
    *
    * @param session - terminal session holding the detach buffer
    * @param socket - freshly attached browser WebSocket to replay into
@@ -646,7 +635,9 @@ class TerminalManager {
     session: TerminalSession,
     socket: WebSocket,
   ): void {
+    // A first connection or quiet disconnect has no saved output to replay.
     if (session.detachBuffer.length === 0) return;
+    // Replay chunks in arrival order so the user sees the same sequence the runner printed.
     for (const chunk of session.detachBuffer) {
       sendMessage(socket, { type: "output", data: chunk });
     }
@@ -655,8 +646,7 @@ class TerminalManager {
   }
 
   /**
-   * Handle one client WebSocket payload: input keystrokes feed the PTY (with idle-timer reset and prompt tracing), resize messages clamp and apply
-   * terminal dimensions, and undecodable payloads report an error to the socket.
+   * Forward typing to the runner, limit resize requests to supported dimensions and send malformed message errors back to the browser.
    *
    * @param session - terminal session that owns the PTY the message targets
    * @param socket - browser WebSocket the payload arrived on
@@ -669,6 +659,7 @@ class TerminalManager {
   ): void {
     const text = typeof raw === "string" ? raw : raw.toString("utf-8");
     const decoded = decodeClientMessage(text);
+    // An invalid input or resize request gets an error without sending anything to the runner.
     if (!decoded.ok) {
       sendMessage(socket, {
         type: "error",
@@ -678,10 +669,12 @@ class TerminalManager {
     }
     const msg = decoded.value;
 
+    // Typing or pasting keeps the session open. Resizing alone does not reset the idle timeout.
     if (msg.type === "input") {
       session.lastInputAt = Date.now();
       this.resetIdleTimer(session);
       this.traceTerminalInput(session, "terminal.send", msg.data);
+      // A bracketed paste also appears as a possible prompt in the trace.
       if (looksLikePromptSend(msg.data)) {
         this.traceTerminalInput(session, "prompt.send", msg.data);
       }
@@ -694,36 +687,38 @@ class TerminalManager {
     );
   }
 
-  /** Return the public session snapshot for one terminal session ID. */
+  /** Look up one terminal for the dashboard, including an exited runner still tracked by the server. */
   get(id: string): SessionInfo | null {
     const session = this.sessions.get(id);
+    // A removed session has no details for the dashboard to display.
     if (!session) return null;
-    return this.toInfo(session);
+    return this.toSessionInfo(session);
   }
 
   /** Terminate a terminal session by ID. */
   kill(id: string): boolean {
     const session = this.sessions.get(id);
+    // Closing the same terminal twice leaves nothing for the second request to stop.
     if (!session) return false;
     this.killSession(session);
     return true;
   }
 
-  /** List every terminal session that is still considered live. */
+  /** List starting and active terminals for Workspace. An empty list means there are no open sessions. */
   list(): SessionInfo[] {
     return Array.from(this.sessions.values())
       .filter((s) => s.status !== "terminated")
-      .map((s) => this.toInfo(s));
+      .map((s) => this.toSessionInfo(s));
   }
 
-  /** Report terminal backend health; node-pty probe errors recover into an unavailable status. */
+  /** Report the installed runners, active session count and terminal availability for the dashboard health check. */
   async health(): Promise<HealthResponse> {
-    // Probe node-pty availability on first health check
+    // A health check can run before anyone opens a terminal, when native support is still unknown.
     if (this.nodePtyAvailable === null) {
       try {
         await this.loadNodePty();
       } catch {
-        /* sets nodePtyAvailable = false */
+        // A missing native build already set availability to false. The dashboard can still show the rest of the health report.
       }
     }
     const platform = process.platform;
@@ -736,9 +731,11 @@ class TerminalManager {
       activeSessions: Array.from(this.sessions.values()).filter(
         (s) => s.status === "active",
       ).length,
+      // The dashboard offers terminal support only after the native module loads successfully.
       nodePtyAvailable: this.nodePtyAvailable ?? false,
       availableRunners: Array.from(this.runnerPaths.keys()),
       platformHint,
+      // A zero in the health response tells the caller that idle sessions stay open.
       idleTimeoutMinutes:
         this.idleTimeoutMs === null
           ? 0
@@ -748,7 +745,9 @@ class TerminalManager {
 
   /** Shut down every tracked session and notify attached clients. */
   shutdown(): void {
+    // Shutdown also ends detached terminals that have no browser left to close them.
     for (const session of this.sessions.values()) {
+      // Give connected tabs a shutdown notice before their sockets close.
       if (session.ws) {
         sendMessage(session.ws, { type: "shutdown" });
       }
@@ -756,37 +755,37 @@ class TerminalManager {
     }
   }
 
-  /** Tear down a terminal session; swallows kill/close races because either side may already be gone. */
+  /** Release a terminal's slot and connections when the user ends it or its idle time runs out. */
   private killSession(session: TerminalSession): void {
     this.clearIdleTimer(session);
-    // Mark the session dead even if its PTY hasn't spawned yet - a "starting" reservation cancelled mid-launch has no PTY to kill, but flagging it
-    // terminated lets the in-flight startReservedSession see the cancellation and tear down whatever it spawns instead of leaking an untracked
-    // runner.
+    // Ending a session during Launch marks it cancelled so startup can stop the runner as soon as it appears.
     if (session.status !== "terminated") {
       session.status = "terminated";
+      // A running terminal releases its draft captures on exit. A pending launch needs direct cleanup below.
       if (session.pty) {
         try {
           session.pty.kill();
         } catch {
-          /* already dead */
+          // The runner may exit just as the user ends the session. Continue closing the tab's connection.
         }
       } else {
         // No runner exists, so no process can create another staged draft.
         this.disposeQualityCaptures(session);
       }
     }
+    // A detached session has no browser connection left to close.
     if (session.ws) {
       try {
         session.ws.close();
       } catch {
-        /* already closed */
+        // The tab may have disconnected during shutdown. Forget its connection so the session can still be removed.
       }
       session.ws = null;
     }
     this.sessions.delete(session.id);
   }
 
-  /** Emit redaction-ready input metadata; it swallows tracing errors so a logging fault never blocks the keystrokes a user is typing. */
+  /** Send input and session details to the optional trace handler. A failed trace still lets the user type. */
   private traceTerminalInput(
     session: TerminalSession,
     eventKind: TerminalTraceEventKind,
@@ -804,25 +803,27 @@ class TerminalManager {
         bytes: Buffer.byteLength(input, "utf-8"),
       });
     } catch {
-      /* trace sink failures must not affect terminal input */
+      // A trace handler can throw while recording a paste. Keep the input flowing without logging the user's text again.
     }
   }
 
-  /** Reset the idle-timeout timer after activity because each session must have at most one expiry path. */
+  /** Restart the idle countdown on activity so a previous deadline cannot close a busy terminal. */
   private resetIdleTimer(session: TerminalSession): void {
     this.clearIdleTimer(session);
+    // With the timeout disabled, an idle terminal stays open until the runner exits or the user or server ends it.
     if (this.idleTimeoutMs === null) return;
     const timeoutMs = this.idleTimeoutMs;
-    const totalMins = Math.round(timeoutMs / 60000);
-    const hours = Math.floor(totalMins / 60);
-    const minutes = totalMins % 60;
+    const totalIdleMinutes = Math.round(timeoutMs / 60000);
+    const hours = Math.floor(totalIdleMinutes / 60);
+    const minutes = totalIdleMinutes % 60;
     const label =
       hours > 0 && minutes > 0
         ? `${hours}h ${minutes} min`
         : hours > 0
           ? `${hours}h`
-          : `${totalMins} min`;
+          : `${totalIdleMinutes} min`;
     session.idleTimer = setTimeout(() => {
+      // An attached tab can display the reason for closing. Detached terminals still expire.
       if (session.ws) {
         sendMessage(session.ws, {
           type: "error",
@@ -833,21 +834,23 @@ class TerminalManager {
     }, timeoutMs);
   }
 
-  /** Swallows one staged-draft teardown error so every sibling capture still releases. */
+  /** Release this session's holds on report folders so the last user of each folder stops its draft watcher. */
   private disposeQualityCaptures(session: TerminalSession): void {
+    // Each report folder has its own watcher, which another open terminal may still need.
     for (const capture of session.qualityCaptures) {
       try {
         capture.dispose();
       } catch {
-        // One capture failure cannot block sibling release or terminal teardown.
+        // Closing the last terminal can fail while finalizing a pending draft. Keep releasing the other folders.
         continue;
       }
     }
     session.qualityCaptures = [];
   }
 
-  /** Clear the idle-timeout timer for a session. */
+  /** Cancel the previous deadline before rescheduling or ending a terminal. */
   private clearIdleTimer(session: TerminalSession): void {
+    // A launch that failed before activation may never have started a countdown.
     if (session.idleTimer) {
       clearTimeout(session.idleTimer);
       session.idleTimer = null;
@@ -855,7 +858,7 @@ class TerminalManager {
   }
 
   /** Convert an internal session record into its public response shape. */
-  private toInfo(session: TerminalSession): SessionInfo {
+  private toSessionInfo(session: TerminalSession): SessionInfo {
     return {
       id: session.id,
       status: session.status,

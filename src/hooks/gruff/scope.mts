@@ -19,6 +19,13 @@ import {
 } from "node:path";
 
 const yaml = createRequire(import.meta.url)("../vendor/js-yaml.cjs") as {
+  /**
+   * Parse the project configuration before checking its hook settings.
+   *
+   * @param text - contents of the owning project's config.yaml
+   * @returns the YAML value, whose shape the caller must validate
+   * @throws {Error} when the document is invalid YAML
+   */
   load(text: string): unknown;
 };
 const pathKeys = [
@@ -133,10 +140,7 @@ function collectPaths(pathPayload: unknown): string[] {
  * @throws when the input is invalid UTF-8, malformed JSON, or a top-level non-object
  */
 export function parseEditRequest(bytes: Uint8Array): EditRequest {
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const decoded: unknown = JSON.parse(text);
   if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded))
     throw new Error("Edit payload must be an object");

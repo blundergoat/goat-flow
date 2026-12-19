@@ -1,6 +1,6 @@
 {
   "name": "@blundergoat/goat-flow",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "description": "AI coding agent harness and local dashboard for Claude Code, OpenAI Codex, Google Antigravity, and GitHub Copilot - setup audits, guardrails, structured skills, deny hooks, and persistent learning loops.",
   "author": "Matthew Hansen (https://www.blundergoat.com)",
   "license": "MIT",
@@ -149,6 +149,9 @@
   },
   "main": "dist/cli/index.js",
   "overrides": {
+    "@stryker-mutator/instrumenter": {
+      "semver@~7.7.0": "7.8.6"
+    },
     "minimatch": "11.0.13",
     "typed-rest-client": {
       "qs": "6.17.1"

@@ -1,6 +1,6 @@
 ---
 category: test-platform-compat
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-19
 ---
 
 **Scope:** Platform and runtime differences that break tests - CI Node versions older than local, Windows path/URL shapes and symlink privileges, filesystem-clock skew, and npm scripts that assume a POSIX shell. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md); shell and process behaviour under a test is [test-shell-environment.md](test-shell-environment.md).
@@ -176,3 +176,20 @@ Incident ledger: distinguish a missing fixture capability from a product failure
 **What happened:** I added the hosted WSL controls with curl, Git and archive tools, but omitted Python and a compiler toolchain. After the WSL identity correction, the [next hosted job](https://github.com/blundergoat/goat-flow/actions/runs/38208889365/job/114678400988) passed its identity and kernel checks, then failed compilation because `node-pty` was absent despite a successful `npm ci`.
 
 **Evidence and limit:** `package.json` (search: `optionalDependencies`) pins `node-pty` 1.1.0. That package's install script falls back to `node-gyp rebuild` because it ships no Linux prebuild. In two disposable installs on Node 22.22.1/npm 10.9.4, making `make` unavailable produced exit zero with `node-pty` absent; the otherwise identical install with the compiler available retained the package. This proves the omission mechanism, not the hosted machine's exact failure: the hosted job used npm 11.19.0 and did not retain its optional-package failure detail. `.github/workflows/ci.yml` (search: `WSL floor and LTS controls`) owns provisioning; `src/cli/server/terminal.ts` (search: `type NodePtyModule`) still requires the package's types at build time. Hosted execution remains open.
+
+---
+
+## Lesson: Executable stubs need a PATHEXT name on Windows
+
+**Status:** active | **Created:** 2026-12-19 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When a test plants a fake executable for a PATH lookup, give it a `.cmd` name on Windows and remove every spelling of the inherited PATH key before setting a replacement.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** On Windows, name a stub executable with an extension the lookup accepts, such as a `.cmd` file containing `@exit /b 0`; keep the `#!/bin/sh` stub for POSIX. When the child environment spreads `process.env`, drop `Path` as well as `PATH` before adding the test's own search path, as [Windows environment filters need mixed-case native proof](platform-verification.md) requires. Run a PATH-dependent test natively on Windows before calling it portable, because CI runs the fast suite only on Ubuntu. Evidence anchor: `test/unit/manual-test-gif-recorder.test.ts` (search: `matches only PATHEXT extensions`).
+
+**What happened:** On Windows, `stops before the journey when the clip could not be saved` failed. The recorder reported `ffmpeg and ffprobe not on PATH. The journey was not run.` where the test expected the `REVIEW_GIF` path refusal. The test had planted extensionless `#!/bin/sh` stubs for `ffmpeg` and `ffprobe`.
+
+**Root cause:** On Windows, Python's `shutil.which` matched only names that end in a PATHEXT extension, so the converters directory behaved like the empty one. The spread `process.env` also kept Windows' `Path` key beside the test's `PATH`. On POSIX, `shutil.which` accepts any executable file, so the same stub is found there.
+
+**Evidence:** Measured 2026-12-19 with Python 3.13.7 on Windows 11: `shutil.which("ffmpeg", path=<directory holding the extensionless stub>)` returned `None`. After the fix, the test file passed 5 of 5 on Windows with none skipped.

@@ -77,6 +77,7 @@ function runPreflightRunnerFixture(
 ): Promise<PreflightRunnerResult> {
   // Omitted child input selects a harmless Node process, keeping every fixture local and deterministic.
   const childCommand = fixture.childCommand ?? process.execPath;
+  // Explicit arguments exercise the requested command. Otherwise run the supplied script, with empty input for a silent child.
   const childArguments = fixture.childArguments ?? [
     "-e",
     fixture.childSource ?? "",
@@ -321,6 +322,7 @@ describe("preflight Tests-phase progress", () => {
 
     assert.equal(runnerResult.status, 0);
     assert.match(runnerResult.operatorProgress, /Tests still running/u);
+    // Without a timestamp the test cannot show that progress reached the operator before the command finished.
     assert.ok(
       runnerResult.firstProgressAfterMs !== null,
       "expected a heartbeat timestamp",
@@ -679,6 +681,7 @@ describe("preflight Tests-phase progress", () => {
       ],
       { cwd: directory, encoding: "utf8", timeout: 10_000 },
     );
+    // A child that started normally has no launch error to append to its diagnostic output.
     assert.equal(result.status, 0, `${result.error ?? ""}${result.stderr}`);
     assert.match(
       result.stdout,
@@ -717,6 +720,8 @@ describe("preflight Tests-phase progress", () => {
       "test/integration/hook-policy-node.test.ts",
       "test/unit/hook-policy-primitives.test.ts",
       "test/integration/deny-dangerous-policy.test.ts",
+      // The parity fixture starts the real dashboard, which reads built assets.
+      "test/integration/hook-interface-outcomes.test.ts",
     ];
     // Select production runner modes for the declared contract files without launching tests.
     const select = (mode: string) =>

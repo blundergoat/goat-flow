@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # goat-qa Manual and Browser Testing
 
@@ -59,4 +59,5 @@ Read this reference before driving a browser for QA or writing manual test steps
 ## Sensitive Data
 
 - Read logs, fixtures, and seed data with exact, bounded lookups, never broad content searches.
-- Never print personal data, credentials, or one-time codes. Mask names and long digit runs in screenshots and snippets before saving them.
+- Never print personal data, credentials, or one-time codes. When a page or log contains real user or production data or any secrets (passwords, tokens, session IDs, auth headers, or one-time codes, even for seeded accounts), mask them in screenshots and snippets before saving (or do not capture them), and strip tokens, session IDs, or credentials from any recorded URL. Redact sensitive path or query values in every saved or reported URL.
+- Do not mask or block out non-secret synthetic or seeded test data (fixture names, emails, records, UI labels, route paths, error messages, and record IDs) in screenshots, `SCENARIOS_TESTED.md`, or other QA notes; leave test data readable so a reviewer can see what failed.

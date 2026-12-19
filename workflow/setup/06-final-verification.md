@@ -57,7 +57,7 @@ For each backtick-wrapped path or hook path:
 
 After generating footguns and the instruction file, re-verify the evidence:
 
-1. **Semantic-anchor citations:** For every semantic anchor in generated footguns and in the instruction file's BAD/GOOD examples, grep for the cited anchor. If it doesn't resolve to the described content, fix the citation. This catches promotion errors where git-history correlation does not match current code.
+1. **Semantic-anchor citations:** For every semantic anchor in generated footguns, and in any BAD/GOOD examples the instruction file contains, grep for the cited anchor. If it doesn't resolve to the described content, fix the citation. This catches promotion errors where git-history correlation does not match current code.
 
 2. **Router table paths:** For every path in the instruction file's Router Table, verify it exists on disk. Remove entries that point to nonexistent files or directories.
 

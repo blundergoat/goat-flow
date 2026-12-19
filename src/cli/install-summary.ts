@@ -441,7 +441,9 @@ export function renderInstallSummary(
       `To adopt the package guide: ${invocation} install ${target} --agent ${preview.agent} --force-path ${DECISIONS_README_PATH}`,
     );
   }
+  // Setup never looks for the optional scanners, so one line says it is complete without them and where the choices are explained.
   lines.push(
+    "Optional tools: goat-flow works without them, and this install did not check or change Semgrep CE or Gitleaks. To install, update or skip either, see the Optional tools section of .goat-flow/skill-docs/playbooks/README.md.",
     "Remaining review: reconcile preserved local changes, settings and project-specific instructions; audit and runtime checks have not run.",
     `  ${invocation} audit ${target} --agent ${preview.agent}`,
     `  ${invocation} stats ${target} --check`,

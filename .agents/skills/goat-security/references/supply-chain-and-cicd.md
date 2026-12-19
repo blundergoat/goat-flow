@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # goat-security reference: supply chain, CI/CD, and agent surfaces
 
@@ -16,7 +16,9 @@ Keep these failure classes separate:
 
 High-signal evidence includes lifecycle hooks that execute downloaded content, `curl | bash`, `pull_request_target` combined with untrusted checkout, secrets exposed to fork-controlled steps, broad package/action references on privileged jobs, and artifacts consumed across trust levels without verification.
 
-Package audits are lead generators. Before running one, apply SKILL's Shared Pre-Probe Gate; never use audit fix/install modes. A dev-only or unreachable package may clear a vulnerable-code lead, but it does not clear install/build execution, provenance, or privileged tooling exposure.
+Package audits are lead generators. Before running one, apply SKILL's Shared Pre-Probe Gate. Never use audit fix/install modes.
+
+For Dependabot alerts, read `.goat-flow/skill-docs/playbooks/dependabot.md` before recommending a fix or dismissal. For every dependency advisory, follow `common-threats.md` under False-positive suppression. Require positive disproof of the affected version, function or reachable path. Development scope and automated reachability alone cannot clear a lead. Assess install/build execution, provenance and privileged tooling separately.
 
 **Scanner availability:** after the playbook check, record each scanner as `<tool>-unavailable` when absent, `scanner-withheld` when installed but unauthorized, or, when it runs, with its `offline-only`/`networked` and `read-only`/`mutating` classification and any endpoint, submitted data, and credentials. An unavailable or withheld scanner sets the `tool-limited` degradation flag and leaves the lead classes it would have covered `not-assessed`. Record one token per scanner: when an installed scanner's target-controlled execution is missing any control SKILL's Shared Pre-Probe Gate requires, record `execution-withheld` and name that control; `scanner-withheld` covers a scanner whose execution safety is settled and that lacks only run approval. Never install a missing scanner, run one against production, or fabricate its output.
 

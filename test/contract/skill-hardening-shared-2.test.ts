@@ -944,4 +944,49 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       assert.match(learningLoopSection, /Terms searched:/, referencePath);
     }
   });
+
+  it("keeps unexecuted manual plans at NONE priority across Standard Phase 2, Audit A3-A4 and output templates", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-qa"), (skillPath) => {
+      const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
+      const phase2 = readMarkdownSection(skillPath, "Phase 2 - Gap Analysis");
+      const auditMode = readMarkdownSection(skillPath, "Audit Mode");
+
+      assert.match(
+        intake,
+        /check documented runs and plans; keep unexecuted plans at `NONE` and report them separately/u,
+        skillPath,
+      );
+      assert.match(
+        phase2,
+        /Unexecuted plans stay `NONE` \(pending; CRITICAL Must test\)/u,
+        skillPath,
+      );
+      assert.match(
+        auditMode,
+        /Search all tests, documented runs, and exported-symbol references\. No assertion or documented run → coverage `NONE`; note unexecuted plans separately/u,
+        skillPath,
+      );
+      assert.match(
+        auditMode,
+        /BEHAVIOURAL=0 \(unexecuted plans use NONE=1\.0\)/u,
+        skillPath,
+      );
+    });
+    assertForEachTarget(
+      canonicalSkillReferencePaths("goat-qa", "references/output-templates.md"),
+      (referencePath) => {
+        const templates = readProjectFile(referencePath);
+        assert.match(
+          templates,
+          /Unexecuted manual plans stay Coverage Depth NONE \(Must test for CRITICAL\); list the pending plan in Covered By \/ Gap without treating it as proof/u,
+          referencePath,
+        );
+        assert.match(
+          templates,
+          /Coverage: NONE \| STRUCTURAL \| PARTIAL-BEHAVIOURAL \| BEHAVIOURAL \(unexecuted manual plans stay NONE, Blocking for CRITICAL; note pending plan in Notes\)/u,
+          referencePath,
+        );
+      },
+    );
+  });
 });

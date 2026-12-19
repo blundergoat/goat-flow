@@ -19,6 +19,10 @@ dashboard, audit-drift, and a few known-heavy unit files to `test:slow` so local
 iteration stays quick. A change that touches the dashboard server, the installer,
 or drift detection is only covered once `test:slow` has run.
 
+Run `npm run build` before you run `test/integration/hook-interface-outcomes.test.ts` directly.
+The test compares the CLI and dashboard by starting a server that reads `dist/dashboard/index.html`.
+`npm run test:slow` builds the dashboard first. `npm run test:slow:ci` expects the build to exist.
+
 `npm run check:touched` reads working-tree content for staged, unstaged and
 untracked changes against HEAD; it does not independently certify staged bytes.
 Deleted paths and both rename paths still select project checks. Prettier and

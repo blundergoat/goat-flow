@@ -1,6 +1,6 @@
 ---
 category: cli
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-19
 ---
 
 ## Footgun: An additive classification rule can silently delete a published state value
@@ -77,6 +77,24 @@ The same conversion applies to glob results in `src/cli/facts/fs.ts` (search: `r
 **Why it happens:** NTFS file IDs carry a sequence number in their high bits, which puts them near 1e17. A JavaScript number is exact only up to 2^53 (about 9e15), and at 1e17 adjacent representable values are 16 apart.
 
 **Evidence:** Windows Node v24.9.0 on 2026-09-26: 5 of 6 fresh `%TEMP%` files returned a number `ino` different from the bigint `ino`, for example exact `87257242780323374` against number `87257242780323380`; the same probe showed both open flags undefined. Bigint identity checks: `src/cli/project-file.ts` (search: `hasSameFileIdentity`), `src/cli/path-write-claim.ts` (search: `isSameInspectedFile`), `src/cli/review-validate-anchors.ts` (search: `requireLiveContainment`).
+
+## Footgun: Create-only writes need hard links that Windows cannot create on a WSL network path
+
+**Status:** active | **Created:** 2026-12-19 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When a command will publish a create-only file, probe hard-link support before its first write, and never answer `ENOTSUP` with a copy fallback.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:**
+1. Before the first write, call `lacksHardLinkSupport` on the target when the plan contains a create-only publish, and stop with `HARD_LINK_UNSUPPORTED_ADVICE`.
+2. Keep create-only publication on `linkSync`. A copy or exclusive-open fallback can expose a half-written seed, and an interrupted copy leaves a truncated file that later installs treat as user-owned.
+3. Treat only `ENOTSUP` as missing hard-link support. Other link errors keep their own diagnosis.
+
+**Symptoms:** From Windows, `goat-flow install '\\wsl.localhost\<distro>\<path>' --agent codex` wrote the skill docs and playbooks, then stopped with `atomic create failed for '.goat-flow/security-policy.md'`. The project kept those docs and empty hook folders, but had no hook dispatchers or agent registrations. The Claude profile failed at the same file.
+
+**Why it happens:** User-owned seeds are published with `linkSync(payload, destination)`, so each one loses any race to an existing file and never appears half-written. Install writes system files before its first seed, so the failure appears only after those writes. Windows reaches WSL files through the `\\wsl.localhost` redirector, which supports rename and exclusive open but not hard links.
+
+**Evidence:** Measured 2026-12-19 with Windows Node 24.9.0 against a WSL2 checkout. `linkSync` failed with `ENOTSUP` (`operation not supported on socket`), while `renameSync` and `openSync(path, "wx")` succeeded; the same link probe succeeded on NTFS. v1.20.0 and v1.21.0 carry the same create-only link. Install now stops before any write: `src/cli/install-command.ts` (search: `assertSeedsCanBeCreated`), `src/cli/installer/atomic-files.ts` (search: `lacksHardLinkSupport`), `test/integration/setup-install-atomic-staging.test.ts` (search: `stops a fresh CLI install before any write when the project cannot hard-link`). A Windows refresh of an existing WSL install that seeds nothing still completes. `goat-flow redact --output` and `goat-flow security report` publish through `linkSync` in `src/cli/evidence/create-only-file.ts` (search: `could not create the output link`); they were not measured on this path.
 
 ---
 

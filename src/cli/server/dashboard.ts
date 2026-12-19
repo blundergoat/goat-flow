@@ -352,6 +352,11 @@ function buildDashboardRoutes(handlers: {
     res: ServerResponse,
   ) => Promise<boolean>;
   handleSkillQualityRequest: (url: URL, res: ServerResponse) => boolean;
+  handleInstructionRequest: (
+    req: IncomingMessage,
+    url: URL,
+    res: ServerResponse,
+  ) => boolean;
   handleSkillQualityInventoryRequest: (
     url: URL,
     res: ServerResponse,
@@ -424,6 +429,7 @@ function buildDashboardRoutes(handlers: {
     () => handlers.handleQualityRequest(url, res),
     () => handlers.handleQualityHistoryRequest(url, res),
     () => handlers.handleSkillQualityRequest(url, res),
+    () => handlers.handleInstructionRequest(req, url, res),
     () => handlers.handleSkillQualityInventoryRequest(url, res),
     () => handlers.handleQualityEvaluateRequest(req, url, res),
     () => handlers.handleBrowseRequest(url, res),
@@ -742,6 +748,7 @@ export function serveDashboard(
       handleQualityRequest,
       handleQualityHistoryRequest,
       handleSkillQualityRequest,
+      handleInstructionRequest,
       handleSkillQualityInventoryRequest,
       handleQualityEvaluateRequest,
       handleBrowseRequest,
@@ -804,6 +811,7 @@ export function serveDashboard(
       handleQualityRequest,
       handleQualityHistoryRequest,
       handleSkillQualityRequest,
+      handleInstructionRequest,
       handleSkillQualityInventoryRequest,
       handleQualityEvaluateRequest,
       handleBrowseRequest,

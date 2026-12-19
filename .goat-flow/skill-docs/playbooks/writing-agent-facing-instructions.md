@@ -1,9 +1,11 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # Writing Agent-Facing Instructions
 
 Use this when creating or editing text an agent executes from: a skill, a playbook, a shared preamble or conventions file, an instruction file (`CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`), a hook message, or a README discovery row. `writing-human-facing-prose.md` owns human-read prose and exempts these surfaces because emphasis, structure, and deliberate repetition can be compliance mechanisms; this playbook owns the control text inside that exemption.
+
+When reviewing, shortening or fixing `AGENTS.md` or `CLAUDE.md`, use [Agent Instruction Files](./agent-instruction-files.md).
 
 > **Illustrative examples - shape only; never evidence.** Examples below demonstrate form, not recorded incidents.
 

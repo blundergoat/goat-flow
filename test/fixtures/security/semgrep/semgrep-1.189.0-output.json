@@ -1,0 +1,612 @@
+{
+  "version": "1.189.0",
+  "results": [
+    {
+      "check_id": "goat-flow.command-injection.php",
+      "path": "/scan/src/src/command-forms.php",
+      "start": {
+        "line": 7,
+        "col": 5,
+        "offset": 188
+      },
+      "end": {
+        "line": 7,
+        "col": 35,
+        "offset": 218
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.php",
+      "path": "/scan/src/src/command-forms.php",
+      "start": {
+        "line": 9,
+        "col": 5,
+        "offset": 243
+      },
+      "end": {
+        "line": 9,
+        "col": 27,
+        "offset": 265
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.php",
+      "path": "/scan/src/src/command-forms.php",
+      "start": {
+        "line": 11,
+        "col": 5,
+        "offset": 290
+      },
+      "end": {
+        "line": 11,
+        "col": 32,
+        "offset": 317
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.typescript",
+      "path": "/scan/src/src/command-forms.ts",
+      "start": {
+        "line": 10,
+        "col": 3,
+        "offset": 510
+      },
+      "end": {
+        "line": 10,
+        "col": 40,
+        "offset": 547
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.typescript",
+      "path": "/scan/src/src/command-forms.ts",
+      "start": {
+        "line": 12,
+        "col": 3,
+        "offset": 568
+      },
+      "end": {
+        "line": 12,
+        "col": 27,
+        "offset": 592
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.typescript",
+      "path": "/scan/src/src/command-forms.ts",
+      "start": {
+        "line": 14,
+        "col": 3,
+        "offset": 613
+      },
+      "end": {
+        "line": 14,
+        "col": 36,
+        "offset": 646
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.typescript",
+      "path": "/scan/src/src/command-forms.ts",
+      "start": {
+        "line": 16,
+        "col": 3,
+        "offset": 667
+      },
+      "end": {
+        "line": 16,
+        "col": 59,
+        "offset": 723
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.typescript",
+      "path": "/scan/src/src/command-forms.ts",
+      "start": {
+        "line": 18,
+        "col": 3,
+        "offset": 744
+      },
+      "end": {
+        "line": 18,
+        "col": 32,
+        "offset": 773
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.php",
+      "path": "/scan/src/src/command-injection.php",
+      "start": {
+        "line": 7,
+        "col": 5,
+        "offset": 217
+      },
+      "end": {
+        "line": 7,
+        "col": 49,
+        "offset": 261
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.php",
+      "path": "/scan/src/src/command-injection.php",
+      "start": {
+        "line": 9,
+        "col": 5,
+        "offset": 328
+      },
+      "end": {
+        "line": 9,
+        "col": 20,
+        "offset": 343
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.typescript",
+      "path": "/scan/src/src/command-injection.ts",
+      "start": {
+        "line": 7,
+        "col": 3,
+        "offset": 329
+      },
+      "end": {
+        "line": 7,
+        "col": 40,
+        "offset": 366
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 9,
+        "col": 5,
+        "offset": 227
+      },
+      "end": {
+        "line": 9,
+        "col": 29,
+        "offset": 251
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 11,
+        "col": 5,
+        "offset": 274
+      },
+      "end": {
+        "line": 11,
+        "col": 41,
+        "offset": 310
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 13,
+        "col": 5,
+        "offset": 333
+      },
+      "end": {
+        "line": 13,
+        "col": 47,
+        "offset": 375
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 15,
+        "col": 5,
+        "offset": 398
+      },
+      "end": {
+        "line": 15,
+        "col": 48,
+        "offset": 441
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 17,
+        "col": 5,
+        "offset": 464
+      },
+      "end": {
+        "line": 17,
+        "col": 54,
+        "offset": 513
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 19,
+        "col": 5,
+        "offset": 536
+      },
+      "end": {
+        "line": 19,
+        "col": 45,
+        "offset": 576
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_forms.py",
+      "start": {
+        "line": 21,
+        "col": 5,
+        "offset": 599
+      },
+      "end": {
+        "line": 21,
+        "col": 73,
+        "offset": 667
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_injection.py",
+      "start": {
+        "line": 8,
+        "col": 5,
+        "offset": 220
+      },
+      "end": {
+        "line": 8,
+        "col": 47,
+        "offset": 262
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "goat-flow.command-injection.python",
+      "path": "/scan/src/src/command_injection.py",
+      "start": {
+        "line": 10,
+        "col": 5,
+        "offset": 324
+      },
+      "end": {
+        "line": 10,
+        "col": 59,
+        "offset": 378
+      },
+      "extra": {
+        "message": "A shell command is built from a value that is not a fixed string.",
+        "metadata": {
+          "cwe": "CWE-78",
+          "license": "MIT"
+        },
+        "severity": "ERROR",
+        "fingerprint": "requires login",
+        "lines": "requires login",
+        "validation_state": "NO_VALIDATOR",
+        "engine_kind": "OSS"
+      }
+    }
+  ],
+  "errors": [],
+  "paths": {
+    "scanned": [
+      "/scan/src/src/command-fixed.php",
+      "/scan/src/src/command-fixed.ts",
+      "/scan/src/src/command-forms.php",
+      "/scan/src/src/command-forms.ts",
+      "/scan/src/src/command-injection.php",
+      "/scan/src/src/command-injection.ts",
+      "/scan/src/src/command_fixed.py",
+      "/scan/src/src/command_forms.py",
+      "/scan/src/src/command_injection.py"
+    ]
+  },
+  "time": {
+    "rules": [],
+    "rules_parse_time": 0.0009829998016357422,
+    "profiling_times": {
+      "config_time": 0.09563088417053223,
+      "core_time": 0.17351460456848145,
+      "ignores_time": 0.000051021575927734375,
+      "total_time": 0.27317118644714355
+    },
+    "parsing_time": {
+      "total_time": 0.008292913436889648,
+      "per_file_time": {
+        "mean": 0.0009214348263210723,
+        "std_dev": 0.000004713904164744259
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_files": []
+    },
+    "scanning_time": {
+      "total_time": 0.010982275009155273,
+      "per_file_time": {
+        "mean": 0.0012202527787950304,
+        "std_dev": 0.0000069264538883600586
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_files": []
+    },
+    "matching_time": {
+      "total_time": 0.0019381046295166016,
+      "per_file_and_rule_time": {
+        "mean": 0.00021534495883517797,
+        "std_dev": 1.9716539981469217e-7
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_rules_on_files": []
+    },
+    "tainting_time": {
+      "total_time": 0.0,
+      "per_def_and_rule_time": {
+        "mean": 0.0,
+        "std_dev": 0.0
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_rules_on_defs": []
+    },
+    "fixpoint_timeouts": [],
+    "prefiltering": {
+      "project_level_time": 0.0,
+      "file_level_time": 0.0,
+      "rules_with_project_prefilters_ratio": 0.0,
+      "rules_with_file_prefilters_ratio": 1.0,
+      "rules_selected_ratio": 1.0,
+      "rules_matched_ratio": 1.0
+    },
+    "targets": [],
+    "total_bytes": 0,
+    "max_memory_bytes": 93043520
+  },
+  "engine_requested": "OSS",
+  "skipped_rules": [],
+  "profiling_results": []
+}

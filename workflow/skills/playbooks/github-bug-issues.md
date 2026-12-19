@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # GitHub bug issues
 
@@ -7,7 +7,7 @@ Use this playbook to draft a GitHub bug description or hand investigation findin
 
 ## Availability Check
 
-Draft from the bug report, reproduction attempts and diagnostic evidence already available. No CLI is required to prepare the text. Post to GitHub only when the user asks you to publish it.
+Draft from the bug report, reproduction attempts and diagnostic evidence already available. No CLI is required to prepare the text. Post to GitHub only when the user asks you to publish it and disclosure is permitted. For an external vulnerability report, use [private triage](./vulnerability-report-triage.md) before drafting or saving anything. If the report mixes ordinary and confidential findings, use this guide only for the parts cleared for that audience.
 
 ## Project Authority
 
@@ -45,7 +45,9 @@ For the initial investigation handoff, add a fix suggestion only when the change
 
 ### Full diagnostic evidence
 
-End the **same comment** with a collapsed section containing the full diagnostic evidence. Include the original and reduced reproductions when available, the hypotheses tested, the commands or checks and their results, and any remaining gaps. Preserve the distinction between reported, observed and inferred findings. Redact sensitive values throughout the comment, including inside the collapsed section.
+Withhold confidential evidence even in collapsed details. Anyone who can read the issue can expand them. If the diagnosis cannot be shared safely, keep it in the private handoff.
+
+For ordinary bugs, end the **same comment** with a collapsed section containing the full diagnostic evidence. Include the original and reduced reproductions when available, the hypotheses tested, the commands or checks and their results, and any remaining gaps. Preserve the distinction between reported, observed and inferred findings. Redact sensitive values throughout the comment, including inside the collapsed section.
 
 Illustrative Markdown shape:
 
@@ -62,6 +64,8 @@ Illustrative Markdown shape:
 Before handing over the draft, read it with the details collapsed. The developer should be able to identify the impact from the description and the cause, uncertainty and fix size from the comment. Expand the details and verify that the evidence needed to review the diagnosis is present. [GitHub's collapsed-section syntax](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/organizing-information-with-collapsed-sections)
 
 ## Saving a report
+
+Keep confidential evidence out of the saved report, its filename and the index. Redaction alone cannot authorise disclosure. If nothing can be shared, skip the report and index entry.
 
 Save findings inside the selected plan when its milestones depend on them, so the developer can review the original failure beside the fix. Findings qualify when they say what was checked and what it showed, or which evidence is still missing; a symptom alone does not. Resolve the selected project and plan before choosing a filename; without a selected plan, keep the draft inline. A plan without an `investigation-notes/` folder gets one only when the user asks to adopt that layout; until then, put the findings in the milestone or reply.
 

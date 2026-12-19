@@ -15,6 +15,13 @@ import { normalizeGitPolicyCandidate } from "./git-command.mjs";
 import { cobraBooleanFlagEnabled } from "./patterns-writes.mjs";
 
 const graphql = createRequire(import.meta.url)("../gh-graphql-read.cjs") as {
+  /**
+   * Check whether the shell text supports treating this GitHub API call as a read.
+   *
+   * @param rawStage - original pipeline stage, including shell quoting
+   * @param args - decoded arguments after `gh api`
+   * @returns 0 for a proven query, 2 to deny, or 3 to defer to REST policy
+   */
   classify(rawStage: string, args: readonly string[]): number;
 }; // -- The existing CommonJS classifier exports this synchronous contract.
 

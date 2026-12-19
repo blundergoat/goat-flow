@@ -1,6 +1,6 @@
 ---
 category: gruff-edits
-last_reviewed: 2026-12-13
+last_reviewed: 2026-12-15
 ---
 
 **Scope:** Editing comments and keeping files within Gruff’s length limits. For running the analyzer, see [gruff-cleanup.md](gruff-cleanup.md). For proving a fix satisfies the analyzer, see [verification-gruff.md](verification-gruff.md).
@@ -47,7 +47,7 @@ and `src/cli/server/decoders.ts` (search: `This stays explicit because`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 18 | **Latest occurrence:** 2026-12-12
+**Incident count:** 19 | **Latest occurrence:** 2026-12-15
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -95,6 +95,8 @@ The same batch put the controller YAML bundle in every temporary project, which 
 **Recurrence 2026-12-06 (source):** `src/cli/server/hook-registrar.ts` hit 1,042 lines; only whole-repository `gruff-ts analyse` showed it.
 
 **Recurrence 2026-12-12:** Adding the Codex connector checks took `test/integration/packaged-hook-install.test.ts` (search: `assertInstalledCodexPolicy`) to 1,005 substantive lines. I moved the shell replay beside the saved command runner in `test/integration/hook-command-spawn-matrix.helpers.ts` (search: `assertInstalledCodexShellPolicy`). Gruff then reported zero findings on the two suites and their helper.
+
+**Recurrence 2026-12-15:** My line estimate missed the formatted size of `test/integration/antigravity-hook-delivery.test.ts` and `test/unit/hook-result-delivery.test.ts`. Gruff counted 1,024 and 1,015 substantive lines. I put queue recovery in `test/integration/antigravity-gruff-queue.test.ts` (search: `counts a published edit once`) and stdin handling in `test/unit/hook-launch.test.ts` (search: `rejects premature close`).
 
 ## Lesson: Check each Gruff-driven comment against the code it describes
 

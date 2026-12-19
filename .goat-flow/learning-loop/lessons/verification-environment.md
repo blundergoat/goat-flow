@@ -1,6 +1,6 @@
 ---
 category: verification-environment
-last_reviewed: 2026-11-08
+last_reviewed: 2026-12-17
 ---
 
 **Scope:** Whether the build, tree, or sandbox that produced the evidence is the one the claim is about - a published package standing in for local source, a mutation sandbox that is not the checkout, and suite results taken while another session writes the tree. What counts as proof in general is [verification.md](verification.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -8,10 +8,17 @@ last_reviewed: 2026-11-08
 ## Lesson: Stryker sandboxes need local-state ignores and mutation-safe test selection
 
 **Status:** active | **Created:** 2026-05-15 | **Merged during:** learning-loop consolidation
+**Incident count:** 2 | **Latest occurrence:** 2026-12-17
 
 **Prevention:** For mutation-test helpers, run `bash scripts/mutation-test.sh '<target>' -- --dryRunOnly` before a full campaign. Keep Stryker sandbox inputs focused on committed anchors, ignore the local contents of `.goat-flow/logs/`, `.goat-flow/scratchpad/`, and `.goat-flow/plans/`, and keep post-turn and generated-output scanners scoped to committable content rather than gitignored local state. Use mutation-safe test selection for source-text and built-dist guards. Evidence anchors: `scripts/mutation-test.sh` (search: `ignorePatterns`), `scripts/mutation-test.sh` (search: `--test-skip-pattern`), `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `scan_untracked_changes`).
 
 **What happened:** The first audit-engine run failed before mutation testing because Stryker copied gitignored scratchpad content into its sandbox. After local-state ignores were added, the dry run still failed because instrumented source broke learning-loop semantic-anchor checks and the sandbox lacked the built CLI entry for the main-module guard. On 2026-06-14 `post-turn-safety` also looped Claude Stop by scanning ignored sandbox env examples copied from scratchpad material.
+
+**Recurrence 2026-12-17:** On Node 20.12.0, Stryker instrumented the target but the first test run rejected `--test-skip-pattern`.
+A positive name filter also ran excluded cases nested in matching suites. Test the selection on the oldest supported Node version.
+
+On Node 20.12.0, use `--tests` to select files without excluded cases. Use Node 22 for the full suite or a selection that needs the filter.
+See `scripts/mutation-test.sh` (search: `test_filter`).
 
 **Root cause:** Mutation sandboxes are not the live checkout; they copy and instrument files, so repo self-inspection tests and local working artifacts break before a campaign begins.
 

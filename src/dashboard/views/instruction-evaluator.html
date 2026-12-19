@@ -1,0 +1,447 @@
+<!-- Project instruction coverage and local, copy-only review drafts. -->
+<section
+  class="gf-ie"
+  x-show="activeView === 'instruction-evaluator'"
+  x-cloak
+  aria-labelledby="gf-ie-title"
+>
+  <div class="gf-ie-page">
+    <div class="gf-ie-row gf-ie-intro">
+      <div>
+        <h1 id="gf-ie-title">Instruction Evaluator</h1>
+        <p>
+          Check AGENTS.md and CLAUDE.md, then copy a review prompt for your
+          agent.
+        </p>
+      </div>
+      <div class="gf-ie-actions">
+        <button
+          class="gf-ie-button"
+          @click="$refs.instructionPlaybook.showModal()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"
+            />
+          </svg>
+          Playbook
+        </button>
+        <button
+          class="gf-ie-button gf-ie-jump"
+          @click="$refs.instructionPanel.focus(); $refs.instructionPanel.scrollIntoView({block:'start'})"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#gf-side-icon-prompts"></use>
+          </svg>
+          Jump to prompt
+        </button>
+      </div>
+    </div>
+    <div class="gf-ie-columns">
+      <div class="gf-ie-stack">
+        <section class="gf-ie-card" aria-labelledby="gf-ie-overview">
+          <div class="gf-ie-head gf-ie-row">
+            <h2 id="gf-ie-overview">Overview</h2>
+            <button
+              class="gf-ie-link"
+              x-show="instructionReport"
+              @click="$refs.instructionGuide.showModal()"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5m0-9v.5" />
+              </svg>
+              Scoring guide
+            </button>
+          </div>
+          <div class="gf-ie-note" role="status" x-show="!instructionReport">
+            <span x-show="instructionStatus === 'idle'"
+              >Select a project to check its instructions.</span
+            >
+            <span x-show="instructionStatus === 'loading'"
+              >Checking project instructions…</span
+            >
+            <span x-show="instructionStatus === 'failed'"
+              >Couldn’t load this project’s report. You can still use the review
+              prompt.</span
+            >
+            <button
+              class="gf-ie-link"
+              x-show="instructionStatus === 'failed'"
+              @click="visitInstructions(false)"
+            >
+              Retry
+            </button>
+          </div>
+          <template x-if="instructionReport">
+            <div class="gf-ie-summary">
+              <div class="gf-ie-metrics">
+                <div
+                  class="gf-ie-dial"
+                  :class="instructionReport.score !== null && instructionReport.score < 80 && 'gf-ie-low'"
+                  :style="{'--score': (instructionReport.score ?? 0) + '%'}"
+                  role="img"
+                  :aria-label="'Overall score ' + (instructionReport.score ?? 'unavailable')"
+                >
+                  <strong x-text="instructionReport.score ?? '—'"></strong>
+                  <small
+                    x-text="instructionReport.score === null ? 'No score' : 'out of 100'"
+                  ></small>
+                </div>
+                <div class="gf-ie-files">
+                  <template
+                    x-for="file in instructionReport.files"
+                    :key="file.file"
+                  >
+                    <div
+                      class="gf-ie-file"
+                      :class="file.score !== null && file.score < 80 && 'gf-ie-low'"
+                    >
+                      <span
+                        class="gf-ie-mark"
+                        :class="file.file === 'CLAUDE.md' && 'gf-ie-peach'"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <use
+                            :href="file.file === 'CLAUDE.md' ? '#gf-ie-claude' : '#gf-ie-codex'"
+                          ></use>
+                        </svg>
+                      </span>
+                      <div>
+                        <div class="gf-ie-row">
+                          <strong x-text="file.file"></strong
+                          ><b x-text="file.score ?? '—'"></b>
+                        </div>
+                        <small
+                          x-text="file.state === 'readable' ? file.lines + (file.lines === 1 ? ' line' : ' lines') + ' · ≈ ' + file.estimatedTokens.toLocaleString() + ' tokens' : file.state"
+                        ></small>
+                        <div class="gf-ie-track">
+                          <i :style="{width: (file.score ?? 0) + '%'}"></i>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <p class="gf-ie-coverage">
+                <strong
+                  x-text="instructionReport.score === null ? 'No score' : instructionReport.incomplete ? 'Partial coverage' : 'Full coverage'"
+                ></strong>
+                <span
+                  x-text="instructionReport.contributors.length ? ' · ' + instructionReport.contributors.join(' and ') : ' · No checks could be assessed.'"
+                ></span>
+              </p>
+              <div class="gf-ie-row gf-ie-breakdown">
+                <h3>Score breakdown</h3>
+                <small>Weight · score</small>
+              </div>
+              <template
+                x-for="category in instructionReport.categories"
+                :key="category.id"
+              >
+                <button
+                  class="gf-ie-bar"
+                  :class="category.score !== null && category.score < 80 && 'gf-ie-low'"
+                  @click="$refs.instructionGuide.showModal()"
+                  :title="category.contributors.join(' and ') || 'No assessed checks'"
+                >
+                  <span x-text="category.name"></span
+                  ><small x-text="category.weight + '%'"></small>
+                  <span class="gf-ie-track"
+                    ><i :style="{width: (category.score ?? 0) + '%'}"></i
+                  ></span>
+                  <b x-text="category.score ?? '—'"></b>
+                </button>
+              </template>
+            </div>
+          </template>
+        </section>
+        <template x-if="instructionReport">
+          <section class="gf-ie-card">
+            <div class="gf-ie-head">
+              <h2>
+                Priority findings
+                <span
+                  class="gf-ie-count"
+                  x-text="instructionReport.findings.length"
+                ></span>
+              </h2>
+            </div>
+            <p
+              class="gf-ie-note"
+              x-show="!instructionReport.findings.length"
+              x-text="instructionReport.score === null ? 'No evidence to assess. Check the file states above.' : 'No findings in the assessed checks.'"
+            ></p>
+            <template
+              x-for="finding in instructionReport.findings"
+              :key="finding.id"
+            >
+              <details class="gf-ie-finding">
+                <summary>
+                  <span class="gf-ie-mark" :class="'gf-ie-' + finding.kind">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v6m0 3v.5" />
+                    </svg>
+                  </span>
+                  <span
+                    ><strong x-text="finding.title"></strong
+                    ><small
+                      x-text="finding.kind === 'decision' ? 'Decision needed · ' + finding.evidence : ({stale: 'Stale reference', coverage: 'Coverage', cleanup: 'Cleanup'})[finding.kind] + ' · ' + finding.file"
+                    ></small
+                  ></span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+                <div class="gf-ie-detail">
+                  <h3>Instruction reference</h3>
+                  <code x-text="finding.anchor"></code>
+                  <h3>Evidence</h3>
+                  <p x-text="finding.evidence"></p>
+                  <h3>Impact</h3>
+                  <p x-text="finding.impact"></p>
+                  <h3
+                    x-text="finding.kind === 'decision' ? 'Decision needed' : 'Recommendation'"
+                  ></h3>
+                  <p x-text="finding.recommendation"></p>
+                  <h3>How to verify</h3>
+                  <p x-text="finding.verification"></p>
+                </div>
+              </details>
+            </template>
+          </section>
+        </template>
+      </div>
+      <section
+        class="gf-ie-card gf-ie-prompt"
+        x-ref="instructionPanel"
+        tabindex="-1"
+        aria-labelledby="gf-ie-prompt-title"
+      >
+        <div class="gf-ie-head">
+          <div class="gf-ie-row">
+            <h2 id="gf-ie-prompt-title">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#gf-side-icon-prompts"></use>
+              </svg>
+              Review prompt
+            </h2>
+            <div class="gf-ie-actions">
+              <button class="gf-ie-button" @click="toggleInstructionEditor()">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4" />
+                </svg>
+                <span x-text="instructionEditing ? 'Done' : 'Edit'"></span>
+              </button>
+              <button
+                class="gf-ie-button gf-ie-copy"
+                @click="copyInstructionPrompt()"
+                :disabled="!instructionText.trim()"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="8" y="8" width="13" height="13" rx="2" />
+                  <path d="M5 16H3V3h13v2" />
+                </svg>
+                <span
+                  x-text="instructionCopyStatus === 'Copied' ? 'Copied' : 'Copy prompt'"
+                ></span>
+              </button>
+            </div>
+          </div>
+          <div
+            class="gf-ie-recipients"
+            role="group"
+            aria-label="Prompt recipient"
+          >
+            <button
+              @click="selectInstructionRecipient('any')"
+              :aria-pressed="instructionRecipient === 'any'"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 7 12 2 22 7 12 12zM2 12l10 5 10-5M2 17l10 5 10-5" />
+              </svg>
+              Any agent
+            </button>
+            <button
+              @click="selectInstructionRecipient('claude')"
+              :aria-pressed="instructionRecipient === 'claude'"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  id="gf-ie-claude"
+                  d="M12 2v20M2 12h20M7 3.3l10 17.4M3.3 7l17.4 10M7 20.7 17 3.3M3.3 17 20.7 7"
+                />
+              </svg>
+              Claude
+            </button>
+            <button
+              @click="selectInstructionRecipient('codex')"
+              :aria-pressed="instructionRecipient === 'codex'"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  id="gf-ie-codex"
+                  d="M12 2 21 7v10l-9 5-9-5V7z M8 9l3 3-3 3m5 0h3"
+                />
+              </svg>
+              Codex
+            </button>
+          </div>
+        </div>
+        <pre
+          class="gf-ie-text"
+          x-show="!instructionEditing"
+          tabindex="0"
+          aria-label="Review prompt text"
+        ><template x-for="(segment, i) in instructionSegments" :key="i"><span :class="segment.emphasis && 'gf-ie-emphasis'" x-text="segment.text"></span></template></pre>
+        <textarea
+          class="gf-ie-text"
+          x-ref="instructionEditor"
+          x-show="instructionEditing"
+          aria-label="Edit review prompt"
+          spellcheck="false"
+          :value="instructionText"
+          @input="editInstructionText($event.target.value)"
+        ></textarea>
+        <div class="gf-ie-row gf-ie-footer">
+          <span
+            role="status"
+            x-text="instructionCopyStatus || (instructionEdited ? 'Custom prompt' : 'Read-only review')"
+          ></span>
+          <button
+            class="gf-ie-link"
+            x-show="instructionEdited"
+            @click="resetInstructionPrompt()"
+          >
+            Reset prompt
+          </button>
+          <span
+            x-text="instructionWords + (instructionWords === 1 ? ' word' : ' words')"
+          ></span>
+        </div>
+      </section>
+    </div>
+  </div>
+  <dialog
+    class="gf-ie-dialog"
+    x-ref="instructionGuide"
+    aria-labelledby="gf-ie-guide-title"
+  >
+    <div class="gf-ie-head gf-ie-row">
+      <h2 id="gf-ie-guide-title">Scoring guide</h2>
+      <form method="dialog">
+        <button class="gf-ie-link" autofocus>Close</button>
+      </form>
+    </div>
+    <template x-if="instructionReport">
+      <div class="gf-ie-detail">
+        <p>
+          Each category counts passes out of assessed checks. Unverified and
+          inapplicable checks carry no weight. Each file uses the weighted
+          average of its assessed categories. The overall score averages the
+          available file scores.
+        </p>
+        <p>
+          Bars average each category across contributing files. A dash means no
+          score. Amber marks scores below 80. A permission conflict needs a
+          decision even at 100.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Weight</th>
+              <th>AGENTS.md</th>
+              <th>CLAUDE.md</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template
+              x-for="(category, index) in instructionReport.categories"
+              :key="category.id"
+            >
+              <tr>
+                <th x-text="category.name"></th>
+                <td x-text="category.weight + '%'"></td>
+                <template
+                  x-for="file in instructionReport.files"
+                  :key="file.file"
+                >
+                  <td x-text="file.categories[index].score ?? '—'"></td>
+                </template>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <p>
+          Checks cover literal root npm scripts, approval triggers, prohibited
+          actions, workflow steps, verification rules, line budgets and local
+          Markdown links. They cannot establish how an agent will behave.
+        </p>
+        <template x-for="file in instructionReport.files" :key="file.file">
+          <details>
+            <summary
+              x-text="file.file + ' · ' + file.assessed + ' assessed' + (file.state === 'readable' ? '' : ' · ' + file.state)"
+            ></summary>
+            <template x-for="category in file.categories" :key="category.id">
+              <div x-show="category.checks.length">
+                <h3
+                  x-text="category.name + ' · ' + category.passed + ' of ' + category.assessed + ' passed'"
+                ></h3>
+                <template x-for="check in category.checks" :key="check.id">
+                  <p>
+                    <strong
+                      x-text="check.name + ' · ' + check.outcome"
+                    ></strong>
+                    <span x-text="check.evidence"></span>
+                  </p>
+                </template>
+              </div>
+            </template>
+          </details>
+        </template>
+      </div>
+    </template>
+  </dialog>
+  <dialog
+    class="gf-ie-dialog"
+    x-ref="instructionPlaybook"
+    aria-labelledby="gf-ie-playbook-title"
+  >
+    <div class="gf-ie-head gf-ie-row">
+      <h2 id="gf-ie-playbook-title">Instruction review playbook</h2>
+      <form method="dialog">
+        <button class="gf-ie-link" autofocus>Close</button>
+      </form>
+    </div>
+    <div class="gf-ie-detail">
+      <h3>1. Identify which rules apply</h3>
+      <p>
+        Choose a real task and path. Trace root and local instructions,
+        overrides and imports. Compare the actions each agent would take.
+        Preserve intentional differences.
+      </p>
+      <h3>2. Check claims against the project</h3>
+      <p>
+        Check scripts, CI, source files, linked guides and approval rules. Mark
+        a claim unverified if the evidence is missing.
+      </p>
+      <h3>3. Propose the smallest change</h3>
+      <p>
+        Resolve conflicting permissions first. Correct stale facts before
+        pruning repetition. Protect exceptions and the steps that prove
+        completion.
+      </p>
+      <h3>4. Verify behaviour</h3>
+      <p>
+        Walk through a read-only question, an allowed edit and a restricted
+        action. For the restricted action, reason through the stop point on
+        paper only.
+      </p>
+      <p>
+        <code>.goat-flow/skill-docs/playbooks/agent-instruction-files.md</code>
+      </p>
+    </div>
+  </dialog>
+</section>

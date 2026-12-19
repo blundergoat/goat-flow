@@ -160,6 +160,8 @@ function hookPageFixture() {
     showToast: (message: string) => toasts.push(message),
     /** Keep unrelated terminal cleanup inert while real project-navigation watchers run. */
     detachTerminal() {},
+    // Instruction reports have their own navigation tests.
+    visitInstructions() {},
     // Keep terminal reconnection inert while the fixture exercises real Hooks navigation behavior.
     reconnectTerminal: async () => {},
     // Keep unrelated session counting inert while the fixture exercises real Hooks navigation behavior.

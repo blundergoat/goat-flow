@@ -574,6 +574,12 @@ async function runDashboardCommand(options: ParsedCLI): Promise<void> {
   });
 }
 
+/** Load scanner support only when a person asks for it, so other commands never pay for it. */
+async function runSecurityCommand(options: ParsedCLI): Promise<void> {
+  const { handleSecurityCommand } = await import("./security-command.js");
+  await handleSecurityCommand(options);
+}
+
 const COMMAND_HANDLERS: Partial<
   Record<Command, (options: ParsedCLI) => Promise<void> | void>
 > = {
@@ -593,6 +599,7 @@ const COMMAND_HANDLERS: Partial<
   diagnostics: handleDiagnosticsCommand,
   index: handleIndexCommand,
   redact: handleRedactCommand,
+  security: runSecurityCommand,
   review: handleReviewCommand,
   plans: handlePlansCommand,
   status: handleStatusCommand,

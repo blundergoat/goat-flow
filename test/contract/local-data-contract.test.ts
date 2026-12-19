@@ -39,6 +39,7 @@ const DOCUMENTED_EVENT_KINDS = {
   "project.remove": "project.remove",
   "project.switch": "project.switch",
   "hook.verify": "hook.verify",
+  "hook.registration": "hook.registration",
   "plan.time": "plan.time",
 } satisfies Record<EvidenceEventKind, EvidenceEventKind>;
 
@@ -123,11 +124,16 @@ function decisionPlanVersionReferences(
  * @param architecture - text of the architecture contract; missing rows fail per event kind
  */
 function assertEveryEventKindBudgeted(architecture: string): void {
-  // A union addition must also add a visible event-budget row for maintainers.
+  // A union addition must also add a visible event-budget table row (not merely a prose mention) for maintainers.
   for (const eventKind of Object.values(DOCUMENTED_EVENT_KINDS)) {
-    assert.ok(
-      architecture.includes(`\`${eventKind}\``),
-      `architecture must budget the literal event kind ${eventKind}`,
+    const tableRowPattern = new RegExp(
+      `^\\|\\s*\`${eventKind.replaceAll(".", "\\.")}\`\\s*\\|`,
+      "mu",
+    );
+    assert.match(
+      architecture,
+      tableRowPattern,
+      `architecture must budget the literal event kind ${eventKind} in the first column of the event-budget table`,
     );
   }
 }

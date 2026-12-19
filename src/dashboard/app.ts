@@ -120,6 +120,7 @@ function app() {
     dashboardSkillEvaluatorClipboardFragment(),
     dashboardSkillEvaluatorInputActionsFragment(),
     dashboardSkillEvaluatorInputFragment(),
+    dashboardInstructionEvaluatorFragment(),
     dashboardProjectActionsFragment(),
     dashboardUtilityActionsFragment(),
     dashboardTerminalLaunchActionsFragment(),

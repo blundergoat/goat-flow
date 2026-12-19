@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { pinnedGoatFlowCommand } from "../advised-command.js";
 import type { AgentId, SharedFacts } from "../types.js";
 import type { AuditConcernKey, AuditReport } from "../audit/types.js";
+import { hookCoverageRowDisplay } from "../audit/render.js";
 import { hookCoverageCountsText } from "../hook-contracts.js";
 import type { QualityHistoryEntry } from "../quality/history.js";
 import type { QualityMode, SavedQualityFinding } from "../quality/schema.js";
@@ -267,12 +268,13 @@ function appendHookCoverageSummary(lines: string[], report: AuditReport): void {
   for (const hook of hookCoverage.hooks) {
     for (const agentId of hookCoverage.selectedAgents) {
       const agentState = hook.agents[agentId];
+      const display = hookCoverageRowDisplay(agentState);
       lines.push(
-        `  - ${hook.id}/${agentId}: ${agentState.effectiveState.severity.toUpperCase()} - ${agentState.effectiveStateLabel}`,
+        `  - ${hook.id}/${agentId}: ${agentState.effectiveState.severity.toUpperCase()} - ${display.label}`,
       );
       // Only a broken link needs repair guidance; a working one would add noise to every passing report.
       if (agentState.effectiveState.status !== "effective") {
-        lines.push(`    - ${agentState.repairSummary}`);
+        lines.push(`    - ${display.summary}`);
         // Provider evidence gaps have no local fix, so no command is invented where the registry supplies none.
         if (agentState.repairCommand !== null) {
           lines.push(`    - Next: \`${agentState.repairCommand}\``);

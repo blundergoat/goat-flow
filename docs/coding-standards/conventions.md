@@ -2,7 +2,7 @@
 
 ## Project Identity
 
-Documentation framework for AI coding agent workflows. Four parts:
+goat-flow is an AI coding agent harness and local dashboard. Four parts:
 - **TypeScript CLI and server** (`src/cli/`): auditor, setup prompt generator, and dashboard backend
 - **TypeScript dashboard** (`src/dashboard/`): browser-side Alpine.js UI compiled as classic scripts
 - **Markdown docs** (`docs/`, `workflow/`, `workflow/setup/`): framework documentation and agent templates
@@ -40,7 +40,8 @@ src/dashboard/        # Dashboard UI (views/, static assets)
 src/hooks/            # TypeScript source for the Node.js hook runtime
 workflow/
   setup/                      # Agent setup docs and shared setup references
-  hooks/                      # Runtime guardrails and hook config templates
+  hooks/                      # Generated hook runtime and provider configuration templates
+  security/                   # Packaged Semgrep rules and provenance
 scripts/
   preflight-checks.sh  # Full preflight gate (shellcheck, tsc, tests, version, ADR)
   maintenance/         # Utility scripts (git-cleanup, scan-secrets, etc.)
@@ -59,7 +60,7 @@ Run these checks from a goat-flow framework checkout. Installed target projects 
 ```bash
 npm run build          # tsc -> dist/
 npm test               # runs the fast suite (node:test)
-npm run typecheck      # tsc --noEmit
+npm run typecheck      # CLI, dashboard and hooks
 npm run audit          # node dist/cli/cli.js audit .
 
 shellcheck --exclude=SC2001 scripts/*.sh scripts/maintenance/*.sh scripts/installers/*.sh
@@ -90,7 +91,7 @@ See [Testing and verification](https://github.com/blundergoat/goat-flow/blob/d4d
 
 ## DO
 
-- Run `npm run typecheck` after TypeScript changes
+- Run `npm run typecheck` after TypeScript changes. Count it once when `npm run check:touched` runs it for the same inputs.
 - Run `shellcheck` after shell script changes
 - Run `npm test` after touching `src/cli/` or `test/`
 - Run `bash scripts/preflight-checks.sh` before considering work complete
@@ -113,4 +114,4 @@ Never edit or commit: `dist/`, `node_modules/`, `.claude/projects/`, `.claude/wo
 
 ## Ask First boundaries
 
-The active repository instruction file owns the complete Ask First list. Read it before changing workflow or manifest files, architecture, skill references or playbooks, server runtime, agent configuration, CI/hooks, three or more docs, or any add/remove/rename. This document does not grant those changes.
+Consult the active repository instruction file before editing. It owns the complete Ask First list, including hook source and generated copies. This document grants no approval.

@@ -1,6 +1,6 @@
 ---
 category: preflight-plumbing
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-19
 ---
 
 **Scope:** Data crossing the Node-to-shell boundary inside preflight and CI scripts: command substitution, formatting that shell arithmetic cannot parse, and stdout fed into pattern matchers. What the audit checks mean lives in [auditor.md](auditor.md).
@@ -114,13 +114,30 @@ Keep every generated-file consumer behind that marker. Evidence: `scripts/prefli
 ## Footgun: A sub-second heartbeat test fails when the machine is busy
 
 **Status:** active | **Created:** 2026-11-29 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** When preflight fails only on the quiet-short-command case, read the machine load and rerun that file alone before suspecting the change under test.
+**Decision changed:** When a preflight test fails on elapsed time or its own timeout, read the machine load and rerun that file alone before suspecting the change under test.
 
 **Prevention:** `test/integration/preflight-progress.test.ts` (search: `keeps short successful commands quiet`) gives a child a 0.2-second heartbeat and expects no progress line. A child that needs longer than that to start and exit prints one, so the case fails on a loaded machine whatever the change. Rerun the file alone, then rerun preflight, and treat the failure as real only if it repeats at normal load.
 
 **Symptoms:** Preflight reported `Tests failed (1/3835 failures)`: the case expected empty progress and got `[preflight] Tests still running (0.22s elapsed)`. The one-minute load average was 22.60. The file then passed 24 of 24 three times alone, and the next preflight run passed.
 
 **Why it happens:** The case asserts on elapsed wall-clock time, and process start-up takes longer as load rises.
+
+**Recurrence 2026-12-19 (Windows):** In a Windows fast-suite run, two `preflight parallel scheduler` cases failed with `spawnSync bash ETIMEDOUT` at their 30-second outer guard. Their recorded events showed that only 3 of 12 fixture workers had ended. The fast suite runs up to 16 files at once (`scripts/run-tests.mjs`, search: `testConcurrencyForMode`). The same cases took 6-10 s alone and 13-17 s in another fast-suite run, and the file passed alone. Size an outer hang guard from the slowest run under the full Windows fast suite, separately from any short deadline that proves behaviour. The guard now allows 120 s on Windows and keeps 30 s elsewhere: `test/integration/preflight-test-diagnostics.test.ts` (search: `fixtureTimeoutMs`).
+
+## Footgun: Windows npm is a `.cmd` shim that a shell-less spawn cannot start
+
+**Status:** active | **Created:** 2026-12-19 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When a script spawns npm without a shell, start npm's `npm-cli.js` with the current Node on Windows instead of the bare `npm` name.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** On Windows, resolve `npm_execpath`, or `node_modules/npm/bin/npm-cli.js` beside Node or on `PATH`, and run it with `process.execPath`. `scripts/check-package-readme-links.mjs` (search: `npmLaunch`), `scripts/preflight-command-runner.mjs` (search: `installed npm-cli.js not found`) and `scripts/check-touched.mjs` (search: `typecheckCommand`) do this. `scripts/check-hook-parity.mjs` (search: `checkPackInventory`) instead starts `npm.cmd` with `shell: true`, which passes its fixed arguments through cmd.exe parsing. Do not default a cache or temp path to a literal `/tmp` either: Windows Node resolves it to a drive-root folder such as `C:\tmp`.
+
+**Symptoms:** On Windows, `bash scripts/preflight-checks.sh --skip-tests` passed 90 of 91 checks and failed Package README with `Error: spawnSync npm ENOENT` from `readPackFileList`. `publish:check:quick` runs the same script through `npm run check-package-links`.
+
+**Why it happens:** npm on Windows is started through `npm.cmd` or `npm.ps1` shims, and `execFileSync` without a shell does not start a `.cmd` file. On Linux, `npm` is directly executable, so CI never reaches this branch.
+
+**Evidence:** Measured 2026-12-19 on Windows 11 with Node 24.9.0 and npm 11.6.0. After the fix, the check printed `Package Markdown link check: PASS (122 relative links checked against 539 packed files)` both when started directly and through `npm run check-package-links`. The old cache default had created `C:\tmp\goat-flow-npm-cache`; the check now uses `os.tmpdir()`. Host-independent cases: `test/unit/package-readme-links.test.ts` (search: `npm launch for npm pack`).
 
 ## Resolved Entries
 

@@ -24,6 +24,10 @@ import { spawnSync } from "node:child_process";
 
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
+import {
+  validateEvidenceEnvelope,
+  type EvidenceEnvelope,
+} from "../../src/cli/evidence/envelope.js";
 import { listHookSpecs } from "../../src/cli/server/hooks-registry.js";
 import type { AgentProfile } from "../../src/cli/types.js";
 import {
@@ -101,7 +105,9 @@ function snapshotProject(
     }
     into.set(
       relativePath,
-      createHash("sha256").update(readFileSync(absolutePath)).digest("hex"),
+      DAILY_EVENT_LOG_PATTERN.test(relativePath)
+        ? readFileSync(absolutePath).toString("base64")
+        : createHash("sha256").update(readFileSync(absolutePath)).digest("hex"),
     );
   }
   return into;
@@ -124,7 +130,25 @@ function snapshotDelta(
     .filter(([path, content]) => before.get(path) !== content)
     .map(([path]) => path);
   const deleted = [...before.keys()].filter((path) => !after.has(path));
-  return { written: written.sort(), deleted: deleted.sort() };
+  const logs = written.filter((path) => DAILY_EVENT_LOG_PATTERN.test(path));
+  if (logs.length > 0) {
+    assert.equal(logs.length, 1, "expected one daily log append");
+    const path = logs[0]!;
+    const prior = Buffer.from(before.get(path) ?? "", "base64");
+    const current = Buffer.from(after.get(path)!, "base64");
+    assert.deepEqual(current.subarray(0, prior.length), prior, path);
+    const appended = current.subarray(prior.length).toString("utf8");
+    assert.match(appended, /^[^\r\n]+\n$/u, path);
+    const event = JSON.parse(appended) as EvidenceEnvelope;
+    assert.equal(event.event_kind, "hook.registration", path);
+    assert.deepEqual(validateEvidenceEnvelope(event), [], path);
+  }
+  return {
+    written: written
+      .filter((path) => !DAILY_EVENT_LOG_PATTERN.test(path))
+      .sort(),
+    deleted: deleted.sort(),
+  };
 }
 
 /**
@@ -332,8 +356,12 @@ function managedDenyRowCount(hookConfigPath: string): number {
   return hookRowsNaming(config, MANAGED_DENY_SCRIPT).length;
 }
 
+/** Daily local event log path where admitted hook operations append `hook.registration` records. */
+const DAILY_EVENT_LOG_PATTERN =
+  /^\.goat-flow\/logs\/events\/\d{4}-\d{2}-\d{2}\.jsonl$/u;
+
 /**
- * Assert one CLI operation repeated with identical arguments changes nothing the second time.
+ * Assert one CLI operation repeated with identical arguments changes nothing outside local event logs the second time.
  *
  * @param projectPath - disposable target the operation runs against
  * @param label - human-readable step name reported when the repeat writes

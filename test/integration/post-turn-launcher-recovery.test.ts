@@ -1029,7 +1029,7 @@ await new Promise(() => {});`,
     assert.match(JSON.parse(response.stdout).reason, /secret-pattern/);
     assert.match(
       JSON.parse(response.stdout).reason,
-      /Coverage: 1\/2 completed; 1 skipped \(partial\)\./u,
+      /Repositories fully checked: 1 of 2\./u,
     );
     assert.ok(Buffer.byteLength(response.stdout) <= 10000);
   });

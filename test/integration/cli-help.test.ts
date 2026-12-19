@@ -42,6 +42,7 @@ const activeHelpCommands = [
   "index",
   "redact",
   "review",
+  "security",
   "plans",
   "skill",
 ] as const;
@@ -188,6 +189,7 @@ describe("root CLI help", () => {
       "index",
       "redact",
       "review",
+      "security",
       "plans",
       "skill",
     ]) {

@@ -1,6 +1,6 @@
 ---
 category: lockstep-surfaces
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-19
 ---
 
 **Scope:** Changes where adding or renaming one artifact obliges a matching edit on several other surfaces at once, and the partial-update failures that follow. Stale pointers, path validation, and evidence rot live in [docs-and-crossrefs.md](docs-and-crossrefs.md).
@@ -77,9 +77,9 @@ last_reviewed: 2026-12-08
 
 **Status:** active | **Created:** 2026-05-24 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 7 | **Latest occurrence:** 2026-12-08
+**Incident count:** 9 | **Latest occurrence:** 2026-12-18
 
-**Prevention:** Discover the enumeration set by grepping an existing sibling's filename (for example `writing-human-facing-prose.md`) across the tree and triaging every hit as enumeration or incidental; treat any test that names the sibling as an enumeration surface until its assertions prove otherwise. Then run `bash scripts/preflight-checks.sh`, which must name the new playbook in parity rows, and `npm test`, where `preamble-sync.test.ts` checks every `SHARED_ARTIFACT_MIRRORS` entry. If the playbook documents a CLI-only package, run `npx knip --no-progress` and add `ignoreDependencies` only after real npm-script or shell usage still leaves Knip blind.
+**Prevention:** Search for a sibling's basename without the `.md` extension to find both the compact inventory and full paths. Check each hit for a list that needs the new playbook. Treat any test that names the sibling as an inventory until its assertions prove otherwise. Then run `bash scripts/preflight-checks.sh`, which must name the new playbook in parity rows, and `npm test`, where `preamble-sync.test.ts` checks every `SHARED_ARTIFACT_MIRRORS` entry. If the playbook documents a CLI-only package, run `npx knip --no-progress` and add `ignoreDependencies` only after real npm-script or shell usage still leaves Knip blind.
 
 **Symptoms:** The playbook exists in `workflow/skills/playbooks/` and `.goat-flow/skill-docs/playbooks/`, but one parity, audit, prompt, install, or docs surface is not enrolled, and the gap surfaces later as drift or missing setup context.
 
@@ -93,19 +93,29 @@ last_reviewed: 2026-12-08
 
 **Recurrence 2026-12-08:** A recorder script registered beside its playbook passed the sibling-filename search, the focused suites and two install trials, then failed `npm run check:touched`. `test/contract/playbook-registration.test.ts` (search: `registers each source file under its installed name`) compares the registries with the folder inventory, which listed Markdown only, so the script's three rows were orphans. The inventory now lists scripts separately (`test/helpers/playbook-inventory.ts`, search: `playbookScripts`). A contract that reads the folder names no sibling, so the filename search cannot find it. Run `node --import tsx --test test/contract/*.test.ts` after any registration change, before the install trials. The architecture row that lists the playbooks is a second parsed surface: `audit --check-content` reads it as a complete comma list of `.md` names (`src/cli/audit/check-factual-semantic-drift.ts`, search: `readArchitecturePlaybookInventory`), and a script named inside that list was reported as a malformed playbook item in a trial project. Name a non-playbook file in the clause before `standalone playbooks indexed by`.
 
+**Recurrence 2026-12-16:** Two security playbooks were registered in every source owner, and the drift, build and fixture suites that run from source passed. The installer round-trip suite still reported both pairs missing from `SHARED_ARTIFACT_MIRRORS`, because `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `dist/cli/cli.js`) runs the compiled CLI. It passed after `npm run build`. Rebuild before running the drift suites when a registry changes.
+
+**Recurrence 2026-12-18:** Searching for `dependabot.md` found the installed tree in `.goat-flow/code-map.md` (search: `= ai-image-creation,`) but missed the compact list. The package tests installed `vulnerability-report-triage.md` while the content audit reported `skill-playbook-inventory-drift`. In `src/cli/audit/check-factual-semantic-drift.ts`, `readCodeMapPlaybookInventory` reads the first comma-separated list. Search for `dependabot` to see both locations.
+
 ---
 
 ## Footgun: Hot-path agent instructions drift unevenly across agents
 
 **Status:** active | **Created:** 2026-04-27 | **Evidence:** ACTUAL_MEASURED
+**Severity:** INTEGRATION
+**Incident count:** 3 | **Latest occurrence:** 2026-12-19
 
-**Prevention:** When changing Essential Commands or Router Table rows in one instruction file, grep `CLAUDE.md`, `AGENTS.md`, and `.github/copilot-instructions.md` for the same concept and update them together. Add preflight coverage when the row affects release validation or canonical reference discovery. `scripts/check-instruction-parity.mjs` (search: `MAX_INSTRUCTION_LINE_CHARACTERS`) caps every instruction line at 800 characters, and the Ask First `Boundaries:` line sits near that cap: measure it before adding a boundary, then compress or split it identically in all three files.
+**Prevention:** Compare the same decision in `CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md`. Split long rules before they hit the limit in `scripts/check-instruction-parity.mjs` (search: `MAX_INSTRUCTION_LINE_CHARACTERS`). Keep commands under Essential Commands and use complete repository-relative paths in Router Table code spans. Run both `npm run check-instruction-parity` and `bash scripts/check-path-integrity.sh .`.
 
-**Symptoms:** One agent receives weaker release or routing guidance than the others although the three hot-path files are meant to express one core contract.
+**Symptoms:** Agents get different commands for the same task, or all three files agree on a path that fails preflight.
 
-**Why it happens:** Claude, Codex, Antigravity, and Copilot read three separate files at different compression levels, with Codex and Antigravity sharing `AGENTS.md`. Cross-agent checks cover a few structural sections, not every command line or router row.
+**Why it happens:** `scripts/check-instruction-parity.mjs` (search: `validateSharedLiveSections`) compares shared sections, including Essential Commands, byte for byte. `workflow/manifest.json` (search: `provider_delta_sections`) allows Autonomy Tiers and Router Table to differ by agent. Path integrity checks whether the listed files exist.
 
-**Evidence:** A 2026-04-27 quality review found `.github/copilot-instructions.md` still told Copilot to run only the slow suite while the other files used the full release gate; the release command now sits at `.github/copilot-instructions.md` (search: `test:full`). The same pass found `AGENTS.md` skill-reference rows omitting topical files; they are now split at `AGENTS.md` (search: `Skill reference (meta)`). On 2026-09-23 adding a hook-policy boundary took the `Boundaries:` line to 803 characters in all three files and failed preflight's Instruction parity row; dropping one word brought it to 795.
+**Evidence:** A 2026-04-27 quality review found `.github/copilot-instructions.md` still told Copilot to run only the slow suite while the other files used the full release gate. The release command now sits at `.github/copilot-instructions.md` (search: `test:full`). The same pass found `AGENTS.md` skill-reference rows omitting topical files. The rows are now split at `AGENTS.md` (search: `Skill reference (meta)`).
+
+**Recurrence 2026-09-23:** Adding a hook-policy boundary took the `Boundaries:` line to 803 characters in all three files and failed the preflight parity check. Removing one word brought it to 795.
+
+**Recurrence 2026-12-19:** All three Hooks rows agreed, but preflight rejected two bare filenames and each word in `npm run generate:hook-runtime` as missing paths. `scripts/check-path-integrity.sh` (search: `for ref_path in $ref_paths`) checks each word against the project root. Moving the command and qualifying both filenames fixed the failure.
 
 ## Footgun: An ordered decision vocabulary republished on several surfaces can disagree while every gate stays green
 

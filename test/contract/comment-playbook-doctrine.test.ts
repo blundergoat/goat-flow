@@ -640,4 +640,19 @@ describe("shipped playbook portability", () => {
       });
     }
   });
+
+  it("separates content-line and physical-line comment limits while preserving blank separators and excluding tags", () => {
+    assertForPlaybook("code-comments.md", (content, playbookPath) => {
+      assert.match(
+        content,
+        /count content lines and physical lines separately: 1-3 content lines within 4 physical lines for a method \(including blank separators\), and 3-8 content lines within 10 physical lines for a class or documented boundary/u,
+        playbookPath,
+      );
+      assert.match(
+        content,
+        /Bullets count as content; exclude tags from both counts/u,
+        playbookPath,
+      );
+    });
+  });
 });

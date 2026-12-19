@@ -438,8 +438,17 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /`evidence\/<milestone>-<scenario-slug>-<YYYYMMDDTHHMMZ>\/screenshots\/<step>-<page-or-flow>-<observed-state>-<width>x<height>\.png`/u,
           /add a collision suffix rather than replace a file/u,
           /Never infer or change `\.active`/u,
+          /full viewport at desktop size \(at least `1280x800`/u,
+          /use the tested mobile viewport only for a mobile-specific check/u,
+          /Do not crop tightly to a lone modal, error banner, search box, or small element/u,
+          /avoid tall full-document captures that shrink the defect/u,
+          /actual pixel dimensions for `<width>x<height>`/u,
+          /draw crisp, bold, high-contrast, non-overlapping highlight boxes and short legible labels/u,
+          /Do not mask or block out non-secret synthetic or seeded test data/u,
+          /Mask real user or production data, and any credentials, passwords, tokens, session IDs, auth headers, or one-time codes \(or do not capture pages showing real user or production data or secrets\)/u,
+          /Recapture if cropped too tightly, unreadable, or over-masked/u,
           /keep only a reviewed capture at its final path/u,
-          /a `meta\.json` in the run folder/u,
+          /a `meta\.json` in the run folder with target, full sanitized page URL \(scheme, host, and path, redacting sensitive path or query values and removing credentials, tokens, or session IDs\)/u,
           /never overwrite or delete an existing capture/u,
         ],
         referencePath,
@@ -472,8 +481,17 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /Verify rendered visibility, including the element’s computed visibility and any hiding, clipping, or opacity from ancestors/u,
           /Give every step the page \(URL\) and account it runs on/u,
           /Never print personal data, credentials, or one-time codes/u,
+          /even for seeded accounts/u,
+          /strip tokens, session IDs, or credentials from any recorded URL/u,
+          /Redact sensitive path or query values in every saved or reported URL/u,
+          /Do not mask or block out non-secret synthetic or seeded test data/u,
           /Ask before a step that really sends, publishes, or pays/u,
         ],
+        referencePath,
+      );
+      assert.doesNotMatch(
+        content,
+        /Mask names and long digit runs/u,
         referencePath,
       );
     });
@@ -631,6 +649,9 @@ describe("goat-qa scenario files", () => {
           /## `SCENARIOS_TESTED\.md`/u,
           /# Manual test results:[\s\S]*?^Approved: \[exact approval for this round\]$/mu,
           /\| ID \| Scenario \| Test type \| Existing coverage \| Why important \| Outcome \| Observed \|/u,
+          /^- Evidence: \[output line, or screenshot name - page URL\]$/mu,
+          /Pair every screenshot named anywhere in `SCENARIOS_TESTED\.md`[^\n]*with the full sanitized tested page URL beside it \(scheme, host, and path, redacting sensitive path or query values and stripped of credentials, tokens, or session IDs\)/u,
+          /Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar/u,
           /`✅ Pass`.*`❌ Fail`.*`🚫 Blocked`.*`➖ Not run`.*`🟡 Partial`/su,
           /Every table cell holds 15 words or fewer/u,
           // Only re-tests get a number. The first report must remain available at the name the tester already shared.
@@ -639,6 +660,71 @@ describe("goat-qa scenario files", () => {
           /^\| S1 \|[^\n]*\n\n### Setup\n\n(?:- [^:\n]+: \[[^\n]+\]\n)+\n### S1: \[short title\]\n\n1\. \[Action\]\. Expected: \[result\]\.\n[\s\S]*?\n## Skipped: covered or low value$/mu,
         ],
         referencePath,
+      );
+    });
+  });
+
+  it("credits the runner of a prior check in both coverage and skipped rows", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const plan = readMarkdownSection(path, "`SCENARIOS_PLAN.md`");
+      assertMatchesAll(
+        plan,
+        [
+          /Developer tested \(how\).*who ran.*how/iu,
+          /coding agent.*every.*Existing coverage.*Why/iu,
+        ],
+        path,
+      );
+    });
+  });
+
+  it("identifies the tester and browser mode in the pasted results", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      assert.match(
+        readMarkdownSection(path, "`SCENARIOS_TESTED.md`"),
+        /^Tested by: \[.*person.*agent.*\].*browser.*mode.*none.*$/imu,
+        path,
+      );
+    });
+  });
+
+  it("requires a runnable next check even when an earlier result exists", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const results = readMarkdownSection(path, "`SCENARIOS_TESTED.md`");
+      assert.match(
+        results,
+        /^## Not tested\n\n- \[.+\].*Next check: \[.*access.*action.*result.*\]$/imu,
+        path,
+      );
+      assert.match(
+        results,
+        /For a repeat,.*run the check again.*earlier result/iu,
+        path,
+      );
+    });
+  });
+
+  it("marks the proof on requested pass screenshots", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const execution = `${qaRoot}/references/execution.md`;
+      assert.match(
+        readMarkdownSection(execution, "Screenshot Evidence"),
+        /requested screenshot.*passing row.*box.*label/iu,
+        execution,
+      );
+    });
+  });
+
+  it("explains the visible evidence beside each screenshot in the results file", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const scenarios = `${qaRoot}/references/scenario-files.md`;
+      assert.match(
+        readMarkdownSection(scenarios, "`SCENARIOS_TESTED.md`"),
+        /each screenshot.*`Shows:.*\[.*\]`/iu,
+        scenarios,
       );
     });
   });
@@ -687,6 +773,52 @@ describe("goat-qa scenario files", () => {
           /Never report a narrower check as Pass/u,
           /A narrower check you can run in its place may take a row; that row ends `Partial` at best/u,
           /rank the slice and continue: the approval stop replaces the gate's confirmation/u,
+        ],
+        referencePath,
+      );
+    });
+  });
+
+  it("attributes every shared step, setup and restoration item to row IDs and stops before unclear legacy plans", () => {
+    // A later session approving S2 alone from a shared S2-and-S3 section must know which steps are authorized without guessing.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const referencePath = `${qaRoot}/references/scenario-files.md`;
+      const beforeApproval = readMarkdownSection(
+        referencePath,
+        "Before Approval",
+      );
+      const planSection = readMarkdownSection(
+        referencePath,
+        "`SCENARIOS_PLAN.md`",
+      );
+      const afterApproval = readMarkdownSection(
+        referencePath,
+        "After Approval",
+      );
+
+      assertMatchesAll(
+        beforeApproval,
+        [
+          /An unexecuted written plan is not `Already covered`/u,
+          /credit a documented prior run only for the named behaviour it actually exercised; never infer coverage of untested sibling behaviour/u,
+        ],
+        referencePath,
+      );
+      assertMatchesAll(
+        planSection,
+        [
+          /When a setup or restoration item applies only to specific rows, tag it with those row IDs \(such as `\[S2, S3\]` or `\[S3\]`\) within the 15-word limit; untagged items apply to every row/u,
+          /In a shared section, prefix every numbered step \(including shared setup and restoration steps\) with its applicable row IDs in brackets, such as `\[S2\]`, `\[S3\]`, or `\[S2, S3\]`, so any approved row can run on its own/u,
+          /Approving one row never requires running an unapproved row's setup or restoration/u,
+        ],
+        referencePath,
+      );
+      assertMatchesAll(
+        afterApproval,
+        [
+          /When only a subset of a shared section is approved \(such as `S2` alone from `### S2 and S3`\), run only setup, numbered, and restoration steps tagged for an approved row \(or setup and restoration that clearly apply to every row\) and skip every step tagged solely for unapproved rows/u,
+          /In a saved plan, a single-row section needs no bracketed tags/u,
+          /If ownership of a shared step, setup item, or restoration step is unclear, ask the tester before running that step/u,
         ],
         referencePath,
       );

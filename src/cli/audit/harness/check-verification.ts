@@ -203,7 +203,7 @@ function verificationProvenance(
 
 const hooksRegistered: HarnessCheck = {
   id: "hooks-registered",
-  name: "Hook registrations in sync",
+  name: "Post-turn hook registration and file match",
   concern: "verification",
   type: "integrity",
   evidenceKind: "structural",
@@ -216,7 +216,7 @@ const hooksRegistered: HarnessCheck = {
     ],
     "incident",
   ),
-  /** Run the Hook registrations in sync check. */
+  /** Run the post-turn hook registration and file presence check. */
   run: (ctx) => {
     const findings: string[] = [];
     const recs: string[] = [];
@@ -229,7 +229,7 @@ const hooksRegistered: HarnessCheck = {
       ) {
         return {
           reason: "post-turn hook registered but file missing",
-          expected: "registered hook file exists",
+          expected: "registered post-turn hook file exists",
           actual: "registered without file",
         };
       }
@@ -239,14 +239,16 @@ const hooksRegistered: HarnessCheck = {
       ) {
         return {
           reason: "post-turn hook file exists but is not registered",
-          expected: "existing hook is registered",
+          expected: "existing post-turn hook is registered",
           actual: "file present, registration missing",
         };
       }
       return {
-        reason: "hook registrations and files are in sync",
-        expected: "registration and file state match",
-        actual: "in sync",
+        reason: "post-turn hook registration and file presence match",
+        expected: "post-turn registration and file presence match",
+        actual: agentFacts.hooks.postTurnRegistered
+          ? "registered and file present"
+          : "neither registered nor present",
       };
     });
     for (const agentFacts of ctx.agents) {
@@ -279,7 +281,10 @@ const hooksRegistered: HarnessCheck = {
     }
     if (hasHookRegistrationMismatch)
       return fail(findings, recs, fixes, details);
-    return pass(["Hook registrations and files are in sync"], details);
+    return pass(
+      ["Post-turn hook registration and file presence match"],
+      details,
+    );
   },
 };
 

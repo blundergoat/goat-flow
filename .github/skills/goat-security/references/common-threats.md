@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # goat-security reference: common threats
 
@@ -55,6 +55,10 @@ Select a named platform/project baseline or mark the class `not-assessed` under 
 - What attacker capability, authentication state, and preconditions are required?
 - What existing control is expected, and does it fail closed under exceptional states?
 - Can retries, concurrency, tenant boundaries, quotas, or downstream systems amplify impact?
+
+For each control, record the decision it enforces, its dependencies and the evidence that it works for this action. Check whether another control would still enforce the rule if the first failed. A shared decision can cause both to fail. Record that common failure mode before claiming independent protection.
+
+Reassess the evidence when privileges, integrations or data flows change. Keep earlier results limited to the conditions they covered.
 
 ## Diff-mode evidence
 

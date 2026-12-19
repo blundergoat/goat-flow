@@ -69,14 +69,24 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "changelog.md",
   "code-comments.md",
   "github-bug-issues.md",
+  "ticket-notes.md",
   "gruff-code-quality.md",
   "hook-policy-testing.md",
   "naming-and-placement.md",
   "observability.md",
   "page-capture.md",
   "release-notes.md",
+  "semgrep.md",
+  "gitleaks.md",
+  "security-regression-testing.md",
+  "passive-runtime-evidence.md",
+  "dependabot.md",
+  "vulnerability-report-triage.md",
+  "security-incident-handoff.md",
+  "actionlint.md",
   "skill-playbook-authoring-sync.md",
   "test-selection.md",
+  "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",
   "writing-sentence-diagnostics.md",
@@ -140,12 +150,11 @@ export function writeSkillFiles(
 }
 
 /**
- * Create a directory and write the complete playbook pack to the temporary filesystem.
- * Use for either canonical source or the installed copy users load.
+ * Each call writes matching stubs for one side of the comparison, including the recorder script.
+ * Drift tests compare file contents without running the script or validating the guidance.
  */
 function writeSharedPlaybookFixtures(playbookDirectory: string): void {
   mkdirSync(playbookDirectory, { recursive: true });
-  // Every registered filename keeps the fixture aligned with user installations.
   for (const playbookFilename of SHARED_PLAYBOOK_FILENAMES) {
     writeFileSync(join(playbookDirectory, playbookFilename), SHARED_STUB);
   }
@@ -423,9 +432,8 @@ export function setupInstallRoundTripFixture(
   for (const path of maintainedAdditions.stdout.split("\0").filter(Boolean))
     retained.add(path);
   const directories = new Set<string>();
-  // Retain each required parent directory while excluding unrelated local work from the copied project.
+  // The copy filter visits directories first. Excluding a parent would also drop every selected file beneath it.
   for (const path of retained) {
-    // Preserve the folder chain so the fixture copier can reach a selected nested file.
     for (
       let parentPath = dirname(path);
       parentPath !== ".";

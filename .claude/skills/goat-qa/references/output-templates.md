@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # goat-qa Output Templates
 
@@ -10,6 +10,8 @@ Start the first line with `Tested:` when you ran a project check, including a fa
 For a PR, give its linked number, target branch and head SHA recorded at intake. On a tested PR, also give the actual checkout commit and whether it had local changes. If it differs from the PR head, flag the mismatch. Without a PR, give the branch, commit and whether the work included uncommitted changes. Identify a detached HEAD or a branch with no commit yet. For unavailable fields, write `unknown` and the reason.
 
 For named checks only, use the identity line and Standard's Existing-Test Results, Refuted Candidates and Verification Integrity. Include skips, failures and evidence limits. Make no coverage claim and omit unrelated fields.
+
+In every test results table, list cancellations separately from skips in `Unverified scope`. Zero failures cannot establish a pass when cases were cancelled or the command exited unsuccessfully.
 
 ### Regression Guard mode
 
@@ -82,6 +84,7 @@ Assessed: [revision identity]
 ## Gap Analysis
 ### Undertested Risks  <!-- Matrix Blocking and High-value pairs -->
 | Code Change | Risk | Coverage Depth | Covered By | Gap | Proof Class |
+<!-- Unexecuted manual plans stay Coverage Depth NONE (Must test for CRITICAL); list the pending plan in Covered By / Gap without treating it as proof. -->
 
 ### Misaligned Effort  <!-- test cases that don't match code changes in this branch -->
 | Test Case | Maps to Change | Assessment | Proof Class |
@@ -169,7 +172,7 @@ this plan after them and do not repeat the ledger or the integrity section.
 
 ## Coverage Analysis
 | File | Behaviour / Invariant | Risk | Test file | Coverage | Notes | Proof Class |
-<!-- Coverage: NONE | STRUCTURAL | PARTIAL-BEHAVIOURAL | BEHAVIOURAL -->
+<!-- Coverage: NONE | STRUCTURAL | PARTIAL-BEHAVIOURAL | BEHAVIOURAL (unexecuted manual plans stay NONE, Blocking for CRITICAL; note pending plan in Notes) -->
 
 ## Gap Report
 ### Blocking gaps  <!-- Matrix Blocking pairs; each item includes proof class -->

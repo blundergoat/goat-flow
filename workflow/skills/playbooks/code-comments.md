@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # Code Comments
 
@@ -128,7 +128,7 @@ When a doc comment is verbose, tighten its prose while preserving every current 
 
 ## Width and Shape of a Comment Block
 
-For the edited description, allow up to 10 physical lines for a class and 4 physical lines for a method, including blank separators. Bullets count as content. Count tags separately.
+For the edited description, count content lines and physical lines separately: 1-3 content lines within 4 physical lines for a method (including blank separators), and 3-8 content lines within 10 physical lines for a class or documented boundary. Bullets count as content; exclude tags from both counts.
 
 The project or language formatter's enforced width governs.
 Resolve it from `.editorconfig`, lint, then a formatter that actually reflows comments.

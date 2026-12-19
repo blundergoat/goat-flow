@@ -874,6 +874,14 @@ interface HookCoverageGroup {
   agents: string[];
 }
 
+/** A stale command is still present and Sync may replace local edits. */
+function hasHookCommandMismatch(state: HookAgentState): boolean {
+  return (
+    state.effectiveState.status === "not-registered" &&
+    state.registrationIssue === "command-or-response-mismatch"
+  );
+}
+
 /**
  * Choose the status shown beside each project agent on the hook card.
  * A configured agent can still have delivery evidence from an earlier build. The details show that history separately.
@@ -905,6 +913,8 @@ function dashboardHookCoverage(
     return { label: "Unsupported", severity: "neutral" };
   }
   if (!hook.enabled) return { label: "Available", severity: "neutral" };
+  if (hasHookCommandMismatch(state))
+    return { label: "Registered command differs", severity };
   if (status === "not-registered") {
     return {
       label: state.repairCommand ? "Not registered" : state.repairSummary,
@@ -970,7 +980,12 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
         if (coverage.severity === "neutral") return row;
         return {
           ...row,
-          detail: [state.reason, state.repairSummary]
+          detail: [
+            state.reason,
+            hasHookCommandMismatch(state) && state.repairCommand
+              ? "Review local edits before running Sync to replace the managed command."
+              : state.repairSummary,
+          ]
             .filter((text) => text && text !== row.label)
             .join(" "),
           command: state.repairCommand,
@@ -988,7 +1003,9 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
         return [
           {
             id,
-            label: state.effectiveStateLabel || status,
+            label: hasHookCommandMismatch(state)
+              ? "Registered command differs"
+              : state.effectiveStateLabel || status,
             severity,
             detail: state.supported ? state.repairSummary : state.reason,
           },

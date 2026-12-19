@@ -4,6 +4,53 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+## v1.22.0 - 2026-12-19
+
+### Added
+
+- `/goat-security` can use Semgrep CE and Gitleaks offline on Linux and WSL2 without an account or code upload. Use `goat-flow security` to preview a scan, approve it and save reviewed results. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
+- Gitleaks checks files and Git history for leaked credentials with separate approval for each scan. Reviewers use the reported location and independent evidence without reading the flagged text. Saved reports put rotation or revocation first for confirmed credentials.
+- On macOS and Windows, use `goat-flow security import` to read JSON reports from either scanner. Imports require neither scanner and stay marked `UNVERIFIED`.
+- When you ask for a fix after `/goat-security` verifies a finding, the agent tests permitted and refused actions and checks for unintended changes. It reports local results separately from deployment and retesting in the affected environment. [Guide](workflow/skills/playbooks/security-regression-testing.md)
+- `/goat-security` can review HAR files, test traces and ZAP reports you already produced. It never crawls or attacks your application, and it keeps cookies, tokens and request bodies out of chat and reports. [Guide](docs/skills.md#goat-security)
+- `/goat-security` can review a Dependabot alert or queue, flag missing evidence and draft dismissal recommendations. You decide what to change in GitHub. [Guide](workflow/skills/playbooks/dependabot.md)
+- `/goat-security` can prepare a confidential handoff for external vulnerability reports and draft separate replies for your review without sending them. [Guide](workflow/skills/playbooks/vulnerability-report-triage.md)
+- For a suspected incident, `/goat-security` can prepare a private handoff showing what’s known, what still needs checking and who can decide whether recovery is complete. [Guide](workflow/skills/playbooks/security-incident-handoff.md)
+- `goat-flow security compare .` shows which leads a later scan still reports, which may have moved and which it can’t match reliably. Only comparable, complete scans you approved can mark a lead `not-reported`. That result doesn’t prove a fix. [Guide](docs/cli.md#goat-flow-security-toolspreviewrunimportreportcompare-path)
+- The security testing playbook now covers optional CI scans that report leads without blocking merges and treat a failed scan as a broken check, not a clean result. goat-flow adds no CI job. [Guide](workflow/skills/playbooks/security-regression-testing.md#opt-in-ci-checks)
+- Setup now tells you that goat-flow works without Semgrep CE and Gitleaks, and points to a new Optional tools guide. The guide lists the supported versions and explains how to install, update or skip each tool, all without an account. When a scanner is missing or its version is unsupported, `goat-flow security` says what will be skipped and shows your version beside the supported range. [Guide](workflow/skills/playbooks/README.md#optional-tools)
+- Agents get a guide for checking GitHub Actions workflows before you push. It runs actionlint only if you already have it, only on the files in scope and without starting ShellCheck or Pyflakes. Without actionlint, the agent reviews the workflow by hand and says what it could not check. [Guide](workflow/skills/playbooks/actionlint.md)
+- `goat-flow events tail` shows which settings files hook registration wrote during installs, upgrades, Sync and toggles. The `hook.registration` history can have gaps and cannot prove who approved a change.
+- Ask your agent to check `AGENTS.md` and `CLAUDE.md` for stale commands, conflicting permissions and missing project links. The [guide](workflow/skills/playbooks/agent-instruction-files.md) also works when you use just one of these files.
+- Open [Instruction Evaluator](docs/dashboard.md#instruction-evaluator) under **Managers** to find missing npm scripts and conflicting permissions in the project’s root `AGENTS.md` and `CLAUDE.md`. Check coverage alongside the score, then edit and copy a review prompt for your agent.
+- Ask for ticket notes at kick-off, during development, at walk-through or after deployment. You can also turn a saved review into a draft comment that keeps the original verdict. [Guide](workflow/skills/playbooks/ticket-notes.md)
+
+### Changed
+
+- **BREAKING: `goat-flow redact --output` now requires hard links.** This keeps unfinished files private. On filesystems without hard links, omit `--output` to read the scrubbed text on stdout. Saving with `goat-flow security report` also requires hard links.
+- `/goat-security` now asks reviewers to check whether access controls share a single point of failure and to verify service health separately from credential retirement.
+- Stop lets the turn finish with a warning when all binary checks finish without findings and only full-text coverage is missing. The result stays `incomplete`. Other coverage gaps still block the turn.
+- Audit and the Hooks page flag edited launcher commands and tell you to review local changes before Sync replaces them.
+- The Hooks page labels delivery checks from earlier builds. Current Windows and WSL delivery remains unverified for Claude, Codex, Antigravity and Copilot.
+- `/goat-qa` names who ran earlier checks and the current tests, records the browser mode and gives a next step for each untested item. Requested screenshots of passing rows highlight the evidence and the results explain what each image shows.
+- `/goat-qa` shows the full viewport and a sanitized page URL for each failure screenshot.
+- `/goat-qa` gives unexecuted plans no coverage credit and reports cancelled tests separately from skips.
+- `/goat-review` distinguishes a spec comparison you skipped from one it could not run.
+
+### Fixed
+
+- Antigravity Gruff recovers queued edits after an interruption. If an edit expires, the conversation that made it gets a warning.
+- Stop counts each repository once and limits retries after repeated infrastructure failures, even if another repository finished its binary checks.
+- Run Sync to remove the retired `MultiEdit` trigger from existing Claude milestone reminders. New registrations already omit it.
+- For agents limited to script checks, audit now points to the native secret-path rule instead of a retired Bash helper.
+- The setup quality prompt now asks agents to check BAD/GOOD examples only when the instruction file includes them.
+- When `goat-flow quality history` finds no reports, the suggested command keeps your agent and mode filters and shows `<project>` in place of `.`.
+- On Windows, `goat-flow install` and `goat-flow setup --apply` for a WSL project opened through `\\wsl.localhost` stop before changing any files when they need to create a file you own, and tell you to run goat-flow inside WSL. Previously a first install wrote the shared docs, then failed and left the project without hooks.
+
+### Security
+
+- On Windows, Stop reads staged files directly from Git without writing a temporary copy. On POSIX systems, including WSL, Stop uses a private temporary directory and cleans up only copies it owns.
+
 ## v1.21.0 - 2026-12-12
 
 ### Added

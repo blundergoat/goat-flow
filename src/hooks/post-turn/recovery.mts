@@ -1,13 +1,15 @@
 /**
- * Preserve the scanner's evidence for ending an unchanged Stop replay.
+ * Keep recovery state for repeated infrastructure failures only.
  * Launcher-managed infrastructure failures stay blocked at this layer.
- * Use private temporary files when checking staged blobs, and clean up copies left by terminated scans.
+ * On POSIX, use private temporary files for staged blobs and clean up copies left by terminated scans.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -16,7 +18,10 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  rmdirSync,
+  unlinkSync,
   writeFileSync,
+  type Stats,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,8 +35,13 @@ import {
 // Windows has no uid, so ownership is not compared there; any other host without getuid rejects every existing state file.
 const ownerId =
   process.getuid?.() ?? (process.platform === "win32" ? null : undefined);
-// Temp-folder prefix for private staged copies, also used to find copies a killed Stop left behind.
-const STAGED_COPY_PREFIX = "goat-flow-staged-blob-";
+// Dedicated private staging root inside OS temp storage; legacy top-level folders are never scanned.
+const STAGED_COPY_ROOT_PREFIX = "goat-flow-post-turn-staged-v1";
+const STAGED_COPY_ENTRY_PREFIX = "copy-";
+const STAGED_COPY_OWNER_FILE = "owner.json";
+const STAGED_COPY_BLOB_FILE = "blob";
+const STAGED_COPY_SCHEMA = "goat-flow.staged-blob-copy.v1";
+const STAGED_COPY_OWNER_MAX_BYTES = 512;
 // A staged copy must be at least this old to be treated as left by a killed Stop, since a live scan normally finishes within its budget.
 const STALE_STAGED_COPY_MS = 3_600_000;
 const STATE_UNAVAILABLE_MESSAGE =
@@ -222,52 +232,6 @@ export function finishInfrastructureFailure(
   return 2;
 }
 
-/** Block a new or changed binary-only coverage gap; the same session's active replay of unchanged bytes ends incomplete.
- *
- * The record stays after a release, so duplicate callbacks in the cycle also end; a fresh turn rewrites it and blocks again.
- * Side effects: writes the session record under `.goat-flow/scratchpad/` and prints the release or unavailable-state warning.
- *
- * @param context - Stop context; without a payload session nothing is recorded and the turn blocks
- * @param root - scanned repository root that owns the record
- * @param identity - builds the gap identity on demand; null means the bytes could not be identified, so the turn blocks
- * @returns 0 when the unchanged replay ends, otherwise 2 to keep the turn blocked
- */
-export function finishCoverageGap(
-  context: PostTurnContext,
-  root: string,
-  identity: () => string | null,
-): number {
-  if (!context.stopPayloadPresent || context.sessionFingerprint === "")
-    return 2;
-  const gapIdentity = identity();
-  if (gapIdentity === null) {
-    clearStopReentryState(context, root);
-    context.detail = "Binary coverage-gap identity unavailable";
-    process.stderr.write(
-      "post-turn-safety: binary coverage-gap identity unavailable; keeping the turn blocked.\n",
-    );
-    return 2;
-  }
-  const failure = hashStopFailure(gapIdentity);
-  if (failure === null) {
-    process.stderr.write(STATE_UNAVAILABLE_MESSAGE);
-    return 2;
-  }
-  if (
-    context.stopHookActive &&
-    stopReentryStateMatches(context, root, failure)
-  ) {
-    context.coverageGapReentryEnded = true;
-    process.stderr.write(
-      "post-turn-safety: ending repeated Stop after unchanged coverage gap; no clean scan was recorded.\n",
-    );
-    return 0;
-  }
-  if (!writeStopReentryState(context, root, failure))
-    process.stderr.write(STATE_UNAVAILABLE_MESSAGE);
-  return 2;
-}
-
 /**
  * An unavailable Git root may use exact-repeat state only under a verified managed installation.
  *
@@ -307,73 +271,372 @@ export function reportRepositoryRootFailure(
   }
 }
 
-/**
- * Delete private staged copies that an earlier Stop left behind when it was killed mid-scan, for example by a provider timeout.
- *
- * A copy counts as stale only when it is at least an hour old and older than twice this session's scan budget.
- * A parallel session's live copy is therefore left alone unless that session runs with a far longer budget.
- *
- * Mutates the filesystem by removing only expired staging directories.
- *
- * @param maxSeconds - scan budget in seconds, used to distinguish live copies
- * @returns nothing after checking every candidate
- * @throws when the temp directory or a candidate cannot be inspected
- */
-function removeStaleStagedCopies(maxSeconds: number): void {
-  const staleAfterMs = Math.max(STALE_STAGED_COPY_MS, maxSeconds * 2000);
-  // Every leftover copy folder in the temp directory is checked; other files are ignored.
-  for (const name of readdirSync(tmpdir())) {
-    // Only folders this hook created are candidates.
-    if (!name.startsWith(STAGED_COPY_PREFIX)) continue;
-    const folder = join(tmpdir(), name);
-    const stats = lstatSync(folder, { throwIfNoEntry: false });
-    // A folder already removed by another Stop, or still young enough to be a live scan, is left alone.
-    if (stats?.isDirectory() && Date.now() - stats.mtimeMs > staleAfterMs)
-      removeStagedCopy(folder);
-  }
+/** Ownership metadata written exclusively inside each staged-copy allocation. */
+interface StagedCopyOwnerMarker {
+  schema: string;
+  pid: number;
+  createdAt: number;
+  ownerUid: number;
+}
+
+/** Return the per-user private staging root path inside the active OS temp directory. */
+function stagedCopyRootPath(uid: number): string {
+  return join(tmpdir(), `${STAGED_COPY_ROOT_PREFIX}-${uid}`);
+}
+
+/** Return whether an already-inspected lstat entry is an owned non-symlink directory with private POSIX bits. */
+function isSafeOwnedDirectory(
+  stats: Stats | undefined,
+  requirePrivateMode: boolean,
+): stats is Stats {
+  if (stats === undefined || !stats.isDirectory()) return false;
+  if (stats.uid !== ownerId) return false;
+  return !requirePrivateMode || (stats.mode & 0o077) === 0;
+}
+
+/** Return whether already-inspected stats belong to an owned, regular, non-hard-linked file. */
+function isOwnedSingleLinkStats(stats: Stats | undefined): stats is Stats {
+  if (stats === undefined || !stats.isFile() || stats.nlink > 1) return false;
+  return stats.uid === ownerId;
+}
+
+/** Return lstat metadata only for a regular, non-hard-linked, non-symlink file owned by the current host user. */
+function inspectOwnedSingleLinkFile(path: string): Stats | null {
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  return isOwnedSingleLinkStats(stats) ? stats : null;
+}
+
+/** Return whether inspected file stats describe a non-empty bounded owned metadata file. */
+function isBoundedOwnerStats(stats: Stats | undefined): stats is Stats {
+  return (
+    isOwnedSingleLinkStats(stats) &&
+    stats.size > 0 &&
+    stats.size <= STAGED_COPY_OWNER_MAX_BYTES
+  );
 }
 
 /**
- * Delete one private staged-copy folder, whether just scanned or left by an earlier Stop; if that fails, warn the user on stderr where it was left.
- * Writes the remaining path to stderr when filesystem cleanup fails.
+ * Create or verify the private staging root inside OS temp storage before allocating a staged copy.
  *
- * @param directory - temp folder made for one staged blob; never empty
- * @returns nothing; failed removal is reported on stderr
+ * Creates the staging root directory and updates its filesystem permissions to `0o700` when absent or broader.
+ *
+ * @param root - primary or fallback per-user staging directory
+ * @throws {Error} when the staging root is redirected, belongs to another user or cannot be made private
  */
-function removeStagedCopy(directory: string): void {
+function ensurePrivateStagingRoot(root: string): void {
+  const existing = lstatSync(root, { throwIfNoEntry: false });
+  if (existing === undefined) {
+    try {
+      mkdirSync(root, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  const verified = lstatSync(root, { throwIfNoEntry: false });
+  if (!isSafeOwnedDirectory(verified, false)) {
+    throw new Error("Private staged copy root is unsafe or redirected.");
+  }
+  if ((verified.mode & 0o777) !== 0o700) {
+    chmodSync(root, 0o700);
+    const tightened = lstatSync(root, { throwIfNoEntry: false });
+    if (!isSafeOwnedDirectory(tightened, true)) {
+      throw new Error(
+        "Private staged copy root permissions could not be secured.",
+      );
+    }
+  }
+}
+
+/** Parse a JSON text payload only when it decodes to a plain object record. */
+function parseJsonRecord(rawText: string): Record<string, unknown> | null {
+  let parsed: unknown;
   try {
-    rmSync(directory, { recursive: true, force: true });
+    parsed = JSON.parse(rawText);
   } catch {
-    // Example: antivirus briefly locks the file on Windows; the scan result stands, but the user is told where the copy remains.
-    process.stderr.write(
-      `post-turn-safety: could not remove the temporary staged copy in ${directory}; delete it manually.\n`,
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/** Return whether an unknown field is a positive integer process identifier. */
+function isPositiveInteger(candidate: unknown): candidate is number {
+  return (
+    typeof candidate === "number" &&
+    Number.isInteger(candidate) &&
+    candidate > 0
+  );
+}
+
+/** Validate a decoded ownership record against the exact v1 schema and active host owner. */
+function parseOwnerMarker(rawText: string): StagedCopyOwnerMarker | null {
+  if (typeof ownerId !== "number") return null;
+  const record = parseJsonRecord(rawText);
+  if (record === null) return null;
+  if (
+    Object.keys(record).sort().join(",") !== "createdAt,ownerUid,pid,schema"
+  ) {
+    return null;
+  }
+  const { schema, pid, createdAt, ownerUid } = record;
+  if (
+    schema !== STAGED_COPY_SCHEMA ||
+    !isPositiveInteger(pid) ||
+    typeof createdAt !== "number" ||
+    !Number.isFinite(createdAt) ||
+    createdAt <= 0 ||
+    ownerUid !== ownerId
+  ) {
+    return null;
+  }
+  return { schema, pid, createdAt, ownerUid: ownerId };
+}
+
+/** Parse and validate bounded JSON ownership metadata from an owned single-link `owner.json` file. */
+function readValidatedOwnerMarker(
+  ownerPath: string,
+): { marker: StagedCopyOwnerMarker; stats: Stats } | null {
+  const pathStats = lstatSync(ownerPath, { throwIfNoEntry: false });
+  if (!isBoundedOwnerStats(pathStats)) return null;
+  const descriptor = openSync(ownerPath, "r");
+  let openStats: Stats;
+  let rawText: string;
+  try {
+    openStats = fstatSync(descriptor);
+    if (!isBoundedOwnerStats(openStats)) return null;
+    const buffer = Buffer.alloc(STAGED_COPY_OWNER_MAX_BYTES);
+    const bytesRead = readSync(descriptor, buffer, 0, buffer.length, 0);
+    rawText = buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    closeSync(descriptor);
+  }
+  const marker = parseOwnerMarker(rawText);
+  return marker === null ? null : { marker, stats: openStats };
+}
+
+/** Return true only when the recorded owner PID is definitively no longer running (`ESRCH`). */
+function isProcessConfirmedGone(pid: number): boolean {
+  if (pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
+/** Verify that a staging folder holds only expected regular files (`owner.json` and optional `blob`). */
+function hasOnlyExpectedStagedFiles(folder: string): {
+  hasOwner: boolean;
+  hasBlob: boolean;
+} | null {
+  const entries = readdirSync(folder, { withFileTypes: true });
+  if (entries.length === 0 || entries.length > 2) return null;
+  let hasOwner = false;
+  let hasBlob = false;
+  for (const entry of entries) {
+    if (!entry.isFile()) return null;
+    if (entry.name === STAGED_COPY_OWNER_FILE) hasOwner = true;
+    else if (entry.name === STAGED_COPY_BLOB_FILE) hasBlob = true;
+    else return null;
+  }
+  return hasOwner ? { hasOwner, hasBlob } : null;
+}
+
+/**
+ * Determine whether one candidate inside the private staging root is a proven abandoned allocation.
+ * Invariant: uncertain entries, unexpected files, live processes, and young copies always return false.
+ */
+function isProvenAbandonedStagedCopy(
+  folder: string,
+  staleAfterMs: number,
+): boolean {
+  const dirStats = lstatSync(folder, { throwIfNoEntry: false });
+  if (!isSafeOwnedDirectory(dirStats, true)) return false;
+  const layout = hasOnlyExpectedStagedFiles(folder);
+  if (layout === null) return false;
+  const owner = readValidatedOwnerMarker(join(folder, STAGED_COPY_OWNER_FILE));
+  if (owner === null) return false;
+  let blobMtimeMs = 0;
+  if (layout.hasBlob) {
+    const blobStats = inspectOwnedSingleLinkFile(
+      join(folder, STAGED_COPY_BLOB_FILE),
     );
+    if (blobStats === null) return false;
+    blobMtimeMs = blobStats.mtimeMs;
+  }
+  if (!isProcessConfirmedGone(owner.marker.pid)) return false;
+  const latestActivityMs = Math.max(
+    owner.marker.createdAt,
+    dirStats.mtimeMs,
+    owner.stats.mtimeMs,
+    blobMtimeMs,
+  );
+  return Date.now() - latestActivityMs > staleAfterMs;
+}
+
+/**
+ * Delete proven abandoned staged copies inside the dedicated private staging root.
+ * Legacy or unrelated top-level temp folders, unexpected files, and live processes are always preserved.
+ * Side effects: unlinks verified abandoned staged copy files and removes their empty directories.
+ *
+ * @param stagingRoot - per-user root to inspect without creating it
+ * @param maxSeconds - scan budget in seconds, used to bound stale age thresholds
+ * @returns nothing after checking every candidate inside the private staging root
+ */
+function removeStaleStagedCopies(
+  stagingRoot: string,
+  maxSeconds: number,
+): void {
+  const staleAfterMs = Math.max(STALE_STAGED_COPY_MS, maxSeconds * 2000);
+  let names: string[];
+  try {
+    const stats = lstatSync(stagingRoot, { throwIfNoEntry: false });
+    if (!isSafeOwnedDirectory(stats, true)) return;
+    names = readdirSync(stagingRoot);
+  } catch {
+    return;
+  }
+  // Check only owned allocation prefixes inside the private staging root; preserve uncertain entries.
+  for (const name of names) {
+    if (!name.startsWith(STAGED_COPY_ENTRY_PREFIX)) continue;
+    const folder = join(stagingRoot, name);
+    let abandoned = false;
+    try {
+      abandoned = isProvenAbandonedStagedCopy(folder, staleAfterMs);
+    } catch {
+      abandoned = false;
+    }
+    if (abandoned) removeOwnedStagedCopy(folder);
   }
 }
 
 /**
- * Run a staged blob scan with a private temporary descriptor and remove it afterward.
+ * Unlink one expected owned single-link file inside a staged copy directory when present.
+ * Side effects: removes the file on disk when it is verified regular and owned.
+ */
+function unlinkExpectedStagedFile(path: string): boolean {
+  const existing = lstatSync(path, { throwIfNoEntry: false });
+  if (existing === undefined) return true;
+  if (!isOwnedSingleLinkStats(existing)) return false;
+  unlinkSync(path);
+  return true;
+}
+
+/**
+ * Remove one owned staged-copy directory using bounded non-recursive cleanup (`unlinkSync` + `rmdirSync`).
+ * Never uses recursive deletion; if unexpected contents or locks block removal, warns on stderr and keeps the original scan outcome.
+ * Side effects: unlinks `blob` and `owner.json`, removes the empty allocation directory, or writes a stderr warning.
  *
- * @param maxSeconds - scan budget in seconds, used to age copies left by killed runs
- * @param scan - callback that copies and inspects the blob while the descriptor is open
+ * @param directory - allocation directory inside the private staging root
+ * @returns nothing; cleanup failures never throw
+ */
+function removeOwnedStagedCopy(directory: string): void {
+  try {
+    const dirStats = lstatSync(directory, { throwIfNoEntry: false });
+    if (dirStats === undefined) return;
+    if (
+      isSafeOwnedDirectory(dirStats, true) &&
+      unlinkExpectedStagedFile(join(directory, STAGED_COPY_BLOB_FILE)) &&
+      unlinkExpectedStagedFile(join(directory, STAGED_COPY_OWNER_FILE))
+    ) {
+      rmdirSync(directory);
+      return;
+    }
+  } catch (error) {
+    // Another sweeper may have already removed the entire allocation.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      try {
+        if (lstatSync(directory, { throwIfNoEntry: false }) === undefined)
+          return;
+      } catch {
+        // If the directory cannot be inspected, report the cleanup failure.
+      }
+    }
+  }
+  // Example: antivirus briefly locks the file on Windows or unexpected contents appeared; keep the scan result and warn safely.
+  process.stderr.write(
+    `post-turn-safety: could not remove the temporary staged copy in ${directory}; inspect it and remove only staged-copy files (blob, owner.json) while preserving any unrelated files.\n`,
+  );
+}
+
+/**
+ * Sweep both private roots so an interrupted fallback is recoverable even after the primary root becomes usable.
+ * Warn on fallback and create only one private allocation for this scan.
+ *
+ * @param maxSeconds - scan budget in seconds, used to age abandoned copies
+ * @returns allocated private directory path and active host owner identity
+ * @throws {Error} when host user identity is unavailable or neither the primary root nor temp fallback can be created
+ */
+function allocatePrivateStagedDirectory(maxSeconds: number): {
+  directory: string;
+  ownerUid: number;
+} {
+  // Windows scans a pipe. Without a POSIX owner, never open or sweep either staging root.
+  if (typeof ownerId !== "number") {
+    throw new Error("Host user identity is unavailable for staged copy root.");
+  }
+  const primary = stagedCopyRootPath(ownerId);
+  const fallback = primary + "-fallback";
+  removeStaleStagedCopies(primary, maxSeconds);
+  removeStaleStagedCopies(fallback, maxSeconds);
+  let directory: string;
+  try {
+    ensurePrivateStagingRoot(primary);
+    directory = mkdtempSync(join(primary, STAGED_COPY_ENTRY_PREFIX));
+  } catch {
+    process.stderr.write(
+      `post-turn-safety: private staged copy root ${primary} is unavailable or unsafe. Using a separate private staging root.\n`,
+    );
+    ensurePrivateStagingRoot(fallback);
+    directory = mkdtempSync(join(fallback, STAGED_COPY_ENTRY_PREFIX));
+  }
+  chmodSync(directory, 0o700);
+  return { directory, ownerUid: ownerId };
+}
+
+/**
+ * Run a staged blob scan inside the dedicated private staging root with exclusive ownership metadata
+ * and private file descriptors, removing the allocation via bounded cleanup afterward.
+ *
+ * Mutates the filesystem by sweeping proven abandoned copies, writing private `owner.json` and `blob` files,
+ * and deleting them before returning.
+ *
+ * @param maxSeconds - scan budget in seconds, used to age abandoned copies left by terminated scans
+ * @param scan - callback that copies and inspects the blob while the private descriptor is open
  * @returns whether the callback finished checking the staged blob
- * @throws when temp storage cannot be inspected, opened, scanned, or closed
+ * @throws {Error} when the private staging root cannot be secured or the staged file cannot be opened, scanned, or closed
  */
 export function withStagedCopy(
   maxSeconds: number,
   scan: (descriptor: number) => boolean,
 ): boolean {
-  removeStaleStagedCopies(maxSeconds);
-  const directory = mkdtempSync(join(tmpdir(), STAGED_COPY_PREFIX));
+  const { directory, ownerUid } = allocatePrivateStagedDirectory(maxSeconds);
   try {
-    const descriptor = openSync(join(directory, "blob"), "w+", 0o600);
+    const ownerPath = join(directory, STAGED_COPY_OWNER_FILE);
+    const marker: StagedCopyOwnerMarker = {
+      schema: STAGED_COPY_SCHEMA,
+      pid: process.pid,
+      createdAt: Date.now(),
+      ownerUid,
+    };
+    writeFileSync(ownerPath, `${JSON.stringify(marker)}\n`, {
+      flag: "wx",
+      mode: 0o600,
+    });
+    chmodSync(ownerPath, 0o600);
+    const blobPath = join(directory, STAGED_COPY_BLOB_FILE);
+    const descriptor = openSync(blobPath, "wx+", 0o600);
     try {
+      chmodSync(blobPath, 0o600);
       return scan(descriptor);
     } finally {
       closeSync(descriptor);
     }
   } finally {
-    removeStagedCopy(directory);
+    removeOwnedStagedCopy(directory);
   }
 }
 
@@ -390,6 +653,116 @@ export function stagedCopyTimeoutMs(
 ): number {
   const elapsedMs = performance.now() - context.startedAt;
   return Math.max(1, Math.floor(maxSeconds * 1000 - elapsedMs));
+}
+
+// The same block size keeps program headers intact whether the bytes come from a file or a Windows pipe.
+const BINARY_CHUNK_BYTES = 1_048_576;
+type CheckBlock = (bytes: Buffer) => boolean;
+
+/**
+ * Read consecutive blocks from an open file without holding the entire asset in memory.
+ *
+ * @param descriptor - open working file or private POSIX copy, read from the start
+ * @param check - inspects each block before the buffer is reused and returns false to stop
+ * @returns byte count and NUL detection at EOF, or null when the checker stopped early
+ */
+export function readBinaryBlocks(descriptor: number, check: CheckBlock) {
+  const buffer = Buffer.allocUnsafe(BINARY_CHUNK_BYTES);
+  let total = 0;
+  let hasNulByte = false;
+  for (;;) {
+    const count = readSync(descriptor, buffer, 0, buffer.length, total);
+    if (count === 0) return { total, hasNulByte };
+    const bytes = buffer.subarray(0, count);
+    if (!check(bytes)) return null;
+    hasNulByte ||= bytes.includes(0);
+    total += count;
+  }
+}
+
+/** Git can split a program header across pipe reads. Send complete blocks to the same checker that reads working files. */
+async function readPipeBlocks(
+  source: AsyncIterable<Buffer>,
+  check: CheckBlock,
+): Promise<boolean> {
+  const block = Buffer.allocUnsafe(BINARY_CHUNK_BYTES);
+  let used = 0;
+  for await (const bytes of source) {
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = bytes.copy(block, used, offset);
+      offset += count;
+      used += count;
+      if (used === block.length) {
+        if (!check(block)) return false;
+        used = 0;
+      }
+    }
+  }
+  return used === 0 || check(block.subarray(0, used));
+}
+
+/**
+ * Spawn Git with an anonymous pipe so Windows never writes staged bytes to a potentially shared temp folder.
+ * Error behavior: a partial read, timeout or failed Git exit cannot establish coverage.
+ */
+async function readWindowsBlob(
+  blob: string,
+  timeout: number,
+  check: CheckBlock,
+): Promise<boolean> {
+  const git = spawn("git", ["cat-file", "blob", blob], {
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout,
+    windowsHide: true,
+  });
+  // Listen before reading. A missing Git executable emits an error before the pipe closes.
+  const completed = once(git, "close").then(
+    ([code]) => code === 0,
+    () => false,
+  );
+  try {
+    if (!(await readPipeBlocks(git.stdout, check))) return false;
+    return await completed;
+  } finally {
+    // If a scan stops before EOF, Git may still be waiting for a reader.
+    if (git.exitCode === null && git.signalCode === null) git.kill();
+  }
+}
+
+/**
+ * Check one staged version without loading a large asset into memory.
+ * Side effects: starts Git and writes a private temporary copy only on POSIX. Windows reads a pipe and leaves old staging directories alone.
+ *
+ * @param context - Stop request whose start time determines the remaining budget
+ * @param maxSeconds - time allowed for the whole scan, including earlier files
+ * @param blob - object ID Git reported for the staged path
+ * @param check - inspects each consecutive block before its buffer is reused
+ * @returns false if Git fails, the file read is short or the checker stops early
+ * @throws when the pipe breaks or the private file cannot be opened or read
+ */
+export async function readStagedBlob(
+  context: PostTurnContext,
+  maxSeconds: number,
+  blob: string,
+  check: CheckBlock,
+): Promise<boolean> {
+  if (process.platform === "win32")
+    return readWindowsBlob(
+      blob,
+      stagedCopyTimeoutMs(context, maxSeconds),
+      check,
+    );
+  return withStagedCopy(maxSeconds, (descriptor) => {
+    const copied = spawnSync("git", ["cat-file", "blob", blob], {
+      stdio: ["ignore", descriptor, "pipe"],
+      timeout: stagedCopyTimeoutMs(context, maxSeconds),
+      windowsHide: true,
+    });
+    if (copied.error || copied.status !== 0) return false;
+    const result = readBinaryBlocks(descriptor, check);
+    return result !== null && result.total === fstatSync(descriptor).size;
+  });
 }
 
 /**

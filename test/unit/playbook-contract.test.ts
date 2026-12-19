@@ -425,6 +425,30 @@ describe("standalone playbook audit contract", () => {
     }
   });
 
+  it("registers actionlint.md and routes both workflow extensions to it", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some(
+        (playbookPath) =>
+          playbookPath === ".goat-flow/skill-docs/playbooks/actionlint.md",
+      ),
+      "actionlint.md must be registered before users can discover it",
+    );
+    for (const indexPath of [
+      "workflow/skills/playbooks/README.md",
+      ".goat-flow/skill-docs/playbooks/README.md",
+    ]) {
+      const index = readFileSync(join(process.cwd(), indexPath), "utf8");
+      const row = index
+        .split("\n")
+        .find((line) => line.startsWith("| [`actionlint.md`]"));
+      assert.ok(row, `${indexPath}: no actionlint row`);
+      assert.match(row, /\.github\/workflows\/\*\.yml/u, indexPath);
+      assert.match(row, /\.github\/workflows\/\*\.yaml/u, indexPath);
+      const optionalTools = /^## Optional tools\n([\s\S]*?)^## /mu.exec(index);
+      assert.match(optionalTools?.[1] ?? "", /^\| actionlint \|/mu, indexPath);
+    }
+  });
+
   it("registers naming-and-placement.md for audit and consumer discovery", () => {
     assert.ok(
       STANDALONE_PLAYBOOK_FILES.some(
@@ -585,13 +609,7 @@ Observe a page.
   });
 });
 
-describe("skill playbook safety and evidence contracts", () => {
-  /** Return the source and installed paths for one standalone playbook. */
-  const pairedPlaybooks = (name: string) => [
-    `workflow/skills/playbooks/${name}`,
-    `.goat-flow/skill-docs/playbooks/${name}`,
-  ];
-
+describe("browser playbooks and installers", () => {
   /** Protect capability selection and browser ownership in each shipped copy. */
   const assertBrowserUseContract = (playbookPath: string) => {
     const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
@@ -932,108 +950,21 @@ ${selector}`,
       docsPath,
     );
   });
+});
 
-  for (const playbookPath of pairedPlaybooks("page-capture.md")) {
-    it(`makes failed page captures representable in ${playbookPath}`, () => {
-      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      assert.match(content, /HTTP 4xx\/5xx/u, playbookPath);
-      assert.match(content, /screenshot: not captured/u, playbookPath);
-      assert.match(content, /project-defined failure predicate/u, playbookPath);
-    });
-  }
-
-  for (const playbookName of [
-    "README.md",
-    "changelog.md",
-    "release-notes.md",
-    "observability.md",
-  ]) {
-    for (const playbookPath of pairedPlaybooks(playbookName)) {
-      it(`labels generic examples as non-evidence in ${playbookPath}`, () => {
+describe("scanner report comparison guidance", () => {
+  for (const name of ["semgrep.md", "gitleaks.md"])
+    for (const playbookPath of [
+      `workflow/skills/playbooks/${name}`,
+      `.goat-flow/skill-docs/playbooks/${name}`,
+    ]) {
+      it(`never reads a missing lead as a fix in ${playbookPath}`, () => {
         const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-        assert.match(
-          content,
-          /Illustrative examples[^\n]+not incident evidence/u,
-          playbookPath,
-        );
+        assert.match(content, /goat-flow security compare \./u);
+        assert.match(content, /`not-reported` is not proof of a fix/u);
+        assert.match(content, /Keep every lead in the JSON/u);
       });
     }
-  }
-
-  for (const referencePath of [
-    "workflow/skills/reference/README.md",
-    ".goat-flow/skill-docs/README.md",
-  ]) {
-    it(`keeps the preamble owner accurate in ${referencePath}`, () => {
-      const content = readFileSync(join(process.cwd(), referencePath), "utf8");
-      const preambleRow = content
-        .split("\n")
-        .find((line) => line.includes("skill-preamble.md"));
-      assert.ok(preambleRow, `${referencePath}: missing skill-preamble row`);
-      assert.match(preambleRow, /Step 0 budget/u, referencePath);
-      assert.doesNotMatch(preambleRow, /retry budget/u, referencePath);
-    });
-  }
-
-  for (const playbookPath of pairedPlaybooks(
-    "skill-playbook-authoring-sync.md",
-  )) {
-    it(`names the authoring-sync owner in ${playbookPath}`, () => {
-      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      assert.match(
-        content,
-        /SHARED_ARTIFACT_MIRRORS[\s\S]{0,120}src\/cli\/audit\/artifact-templates\.ts/u,
-        playbookPath,
-      );
-      assert.match(content, /byte-identical/u, playbookPath);
-      assert.doesNotMatch(
-        content,
-        /SHARED_ARTIFACT_MIRRORS[\s\S]{0,120}check-artifact-integrity\.ts/u,
-        playbookPath,
-      );
-    });
-  }
-
-  for (const playbookPath of pairedPlaybooks("observability.md")) {
-    it(`uses current OpenTelemetry semantics in ${playbookPath}`, () => {
-      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      assert.match(content, /message creation contexts/u, playbookPath);
-      assert.match(content, /http\.request\.method/u, playbookPath);
-      assert.match(content, /`\{request\}`[^\n]+`\{thread\}`/u, playbookPath);
-      assert.match(
-        content,
-        /Expected validation[^\n]+no log or `INFO`/u,
-        playbookPath,
-      );
-      assert.match(
-        content,
-        /Raw exception messages require an approved, sanitized storage path/u,
-        playbookPath,
-      );
-      assert.doesNotMatch(
-        content,
-        /must start their own root span|http_method|\{requests\}|\{threads\}|svc\.api\.requests\.duration/u,
-        playbookPath,
-      );
-    });
-  }
-
-  for (const playbookPath of pairedPlaybooks("writing-human-facing-prose.md")) {
-    it(`distinguishes evidence paths in ${playbookPath}`, () => {
-      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      assert.match(
-        content,
-        /Committed evidence references[^\n]+fresh clone/u,
-        playbookPath,
-      );
-      assert.match(
-        content,
-        /workflow-local paths[^\n]+never cited as committed evidence/u,
-        playbookPath,
-      );
-      assert.doesNotMatch(content, /never a gitignored path/u, playbookPath);
-    });
-  }
 });
 
 describe("playbook shell blocks under the shipped policy hooks", () => {

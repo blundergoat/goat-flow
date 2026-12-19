@@ -34,6 +34,6 @@ Entry bodies are retrieved by agents but verified by people in code review and s
 
 ## Bucket Size
 
-Split a bucket at roughly 200 lines or 10 entries (ADR-033). Split along a real seam in the subject matter, and extract the new bucket **out of** the existing file rather than renaming it, so paths cited from code, ADRs, and sibling entries keep resolving. Re-run `goat-flow index` afterwards and let `stats --check` find any anchor that pointed at a moved entry.
+Split a bucket at roughly 200 lines or 10 entries (ADR-033). Split along a real seam in the subject matter, and extract the new bucket **out of** the existing file rather than renaming it, so paths cited from code, ADRs, and sibling entries keep resolving. Run `goat-flow index` after the move, check buckets and indexes with `goat-flow stats --check`, and run `goat-flow audit . --check-content` to check supported inbound semantic citations in guidance and accepted ADRs. `stats --check` checks bucket health and indexes, not those inbound citations, so a split can pass it and still leave a stale anchor in an ADR, playbook, or instruction file; grep moved entry titles across committed content before regenerating.
 
 Those figures are guidance. The gate that actually blocks is measured in bytes: `stats --check` raises a `bucket-size` finding and fails when a bucket exceeds 40,000 bytes (`src/cli/stats/stats.ts`, search: `BUCKET_SIZE_WARN_BYTES`). A bucket can sit under ten entries and still trip it, so check size after adding a long entry rather than counting headings.

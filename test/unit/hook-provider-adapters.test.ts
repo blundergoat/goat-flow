@@ -1,8 +1,6 @@
 /**
- * Locks the runtime boundary that turns one neutral hook result into host output.
- *
- * Use these fixtures before migrating a detector so malformed or incomplete output cannot become a clean badge.
- * Keep provider feedback bounded, visible where supported and blocking where required.
+ * Check how each provider translates a hook result into an exit status, a message and a decision about continuing the turn.
+ * A provider can show a warning for a limited check without reporting complete coverage or overriding another hook's block.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -28,13 +26,12 @@ import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import type { AgentId } from "../../src/cli/types.js";
 
 /**
- * Build one complete neutral result for the provider and lifecycle under test.
- * Use when a fixture needs to isolate output parsing or final host translation.
+ * Build a provider-neutral fixture with no findings so the adapter must use the reason code for feedback.
  *
- * @param providerIdentifier - registered host; empty text cannot identify an adapter
- * @param hookEvent - registered lifecycle point; empty text cannot select host behavior
- * @param hookOutcome - user-visible meaning; an absent value cannot form a result
- * @returns complete result; an empty findings list means reason-code-only feedback
+ * @param providerIdentifier - host whose adapter will receive the result
+ * @param hookEvent - lifecycle event that determines how the host can respond
+ * @param hookOutcome - only a pass gives this fixture complete coverage
+ * @returns a result with a reason code and no individual findings
  */
 function providerHookResult(
   providerIdentifier: AgentId,
@@ -391,22 +388,163 @@ describe("hook provider adapters", () => {
   });
 
   // One exact repeated infrastructure failure may end the user's provider loop without becoming a clean scan.
+  // Antigravity retains continue at the adapter boundary so the launcher emits an explicit incomplete diagnostic on stderr.
   it("ends a bounded Stop re-entry while retaining its incomplete result", () => {
-    const boundedReentryResult: HookResultEnvelope = {
-      ...providerHookResult("codex", "turn-stop", "incomplete"),
+    for (const [providerIdentifier, expectedStdout] of [
+      ["codex", ""],
+      ["claude", ""],
+      ["copilot", '{"decision":"allow"}\n'],
+    ] as const) {
+      const boundedReentryResult: HookResultEnvelope = {
+        ...providerHookResult(providerIdentifier, "turn-stop", "incomplete"),
+        reasonCode: "bounded-reentry-ended",
+      };
+      const providerOutput = adaptHookResultForProvider(
+        decodeFixtureResult(boundedReentryResult),
+        providerIdentifier,
+        "turn-stop",
+      );
+
+      assert.equal(providerOutput.state, "adapted", providerIdentifier);
+      assert.equal(providerOutput.stdout, expectedStdout, providerIdentifier);
+    }
+
+    const antigravityBounded: HookResultEnvelope = {
+      ...providerHookResult("antigravity", "turn-stop", "incomplete"),
       reasonCode: "bounded-reentry-ended",
     };
-    const providerOutput = adaptHookResultForProvider(
-      decodeFixtureResult(boundedReentryResult),
+    const antigravityOutput = adaptHookResultForProvider(
+      decodeFixtureResult(antigravityBounded),
+      "antigravity",
+      "turn-stop",
+    );
+    assert.equal(antigravityOutput.state, "adapted");
+    const parsed = JSON.parse(antigravityOutput.stdout ?? "");
+    assert.equal(parsed.decision, "continue");
+    assert.match(parsed.reason, /fixture-hook: INCOMPLETE/u);
+    assert.match(parsed.reason, /bounded reentry ended/u);
+  });
+
+  // Vary one field of a valid Stop at a time so contradictory evidence cannot release a block.
+  it("warns only for confirmed binary checks without overriding sibling hooks", () => {
+    const limited: HookResultEnvelope = {
+      ...providerHookResult("codex", "turn-stop", "incomplete"),
+      hookId: "post-turn-safety",
+      reasonCode: "binary-checks-completed",
+      binaryFilesChecked: 25,
+      findings: [
+        { code: "binary-checked", message: "25 WebP", target: "assets" },
+      ],
+    };
+    for (const provider of ["codex", "claude"] as const) {
+      const result = {
+        ...limited,
+        execution: { ...limited.execution, provider },
+      };
+      const reply = adaptHookResultForProvider(
+        decodeFixtureResult(result),
+        provider,
+        "turn-stop",
+      );
+      assert.equal(reply.state, "adapted", provider);
+      assert.equal(reply.exitCode, 0, provider);
+      assert.deepEqual(
+        JSON.parse(reply.stdout ?? ""),
+        {
+          systemMessage:
+            "25 binary files checked for embedded secrets. No findings. Full text coverage unavailable. No action required.",
+        },
+        provider,
+      );
+    }
+    assert.deepEqual(validateHookResultEnvelope(limited), []);
+    // A controller can have more limited roots than it can list. The verified count still covers every file.
+    const capped = {
+      ...limited,
+      coverage: { ...limited.coverage, attemptedUnits: 22, skippedUnits: 21 },
+      findings: Array.from(
+        { length: HOOK_RESULT_FINDING_LIMIT },
+        (_, index) => ({
+          code: "binary-checked",
+          message: "Checked for embedded secrets",
+          target: `assets-${index}`,
+        }),
+      ),
+    };
+    const warning = adaptHookResultForProvider(
+      decodeFixtureResult(capped),
       "codex",
       "turn-stop",
     );
-
-    assert.equal(providerOutput.state, "adapted");
-    assert.equal(providerOutput.stdout, "");
+    assert.equal(warning.state, "adapted");
+    assert.equal(warning.exitCode, 0);
+    assert.match(
+      JSON.parse(warning.stdout ?? "").systemMessage,
+      /^25 binary files checked/u,
+    );
+    assert.deepEqual(validateHookResultEnvelope(capped), []);
+    for (const [label, changes] of [
+      ["missing count", { binaryFilesChecked: undefined }],
+      ["zero", { binaryFilesChecked: 0 }],
+      ["fewer files than limited roots", { ...capped, binaryFilesChecked: 20 }],
+      ["wrong event", { event: "pre-tool" }],
+      ["other hook", { hookId: "other" }],
+      ["other result", { reasonCode: "coverage-incomplete" }],
+      ["pass", { outcome: "pass" }],
+      [
+        "negative completed repository count",
+        {
+          coverage: {
+            ...limited.coverage,
+            attemptedUnits: 0,
+            completedUnits: -1,
+          },
+        },
+      ],
+      [
+        "complete",
+        {
+          coverage: {
+            status: "complete",
+            attemptedUnits: 1,
+            completedUnits: 1,
+            skippedUnits: 0,
+          },
+        },
+      ],
+      ["hazard", { findings: [{ code: "safety-hazard", message: "blocked" }] }],
+      ["missing evidence", { findings: [] }],
+      [
+        "omitted finding",
+        {
+          summary: {
+            detectedFindings: 2,
+            envelopeOmittedFindings: 1,
+            presentationOmittedFindings: 0,
+          },
+        },
+      ],
+      [
+        "infrastructure",
+        { execution: { ...limited.execution, failureClass: "infrastructure" } },
+      ],
+    ] as const) {
+      const invalid = { ...limited, ...changes } as HookResultEnvelope;
+      assert.equal(
+        decodeHookResultOutput(JSON.stringify(invalid)).state,
+        "invalid",
+        label,
+      );
+      assert.ok(validateHookResultEnvelope(invalid).length > 0, label);
+      assert.equal(
+        adaptHookResultForProvider(invalid, "codex", "turn-stop").state,
+        "invalid",
+        label,
+      );
+    }
   });
 
-  // An unchanged binary gap ends its replay with a visible warning that cannot override another hook's block.
+  // A legacy replay warning must remain visible and leave other hooks free to block.
   it("delivers the coverage-gap terminal warning as a Codex system message without continue false", () => {
     const gapFinding = {
       code: "coverage-gap",
@@ -436,7 +574,7 @@ describe("hook provider adapters", () => {
         JSON.parse(providerOutput.stdout ?? ""),
         {
           systemMessage:
-            "post-turn-safety: coverage-gap-reentry-ended; no clean scan was recorded; coverage none. Unscanned binary paths: 2.",
+            "Full text coverage unavailable for 2 binary files. This check remains incomplete.",
         },
         `${providerIdentifier}`,
       );
@@ -450,6 +588,32 @@ describe("hook provider adapters", () => {
         `${providerIdentifier}`,
       );
     }
+  });
+
+  // Earlier scanners reported one row per file and did not transmit a total beyond the cap.
+  it("qualifies the file count when a legacy binary replay fills the diagnostic limit", () => {
+    const result: HookResultEnvelope = {
+      ...providerHookResult("codex", "turn-stop", "incomplete"),
+      hookId: "post-turn-safety",
+      reasonCode: "coverage-gap-reentry-ended",
+      findings: Array.from(
+        { length: HOOK_RESULT_FINDING_LIMIT },
+        (_, index) => ({
+          code: "coverage-gap",
+          message: "binary changed path not scanned",
+          target: `asset-${index}.webp`,
+        }),
+      ),
+    };
+    const reply = adaptHookResultForProvider(
+      decodeFixtureResult(result),
+      "codex",
+      "turn-stop",
+    );
+    assert.match(
+      JSON.parse(reply.stdout ?? "").systemMessage,
+      /at least 20 binary files/u,
+    );
   });
 
   // Hosts without a Stop registration keep the ordinary block, so no support claim changes.
@@ -494,7 +658,7 @@ describe("hook provider adapters", () => {
     );
   });
 
-  // HK-NA: each supported host delivers the non-source finding on one line.
+  // HK-NA: Show one line when Gruff confirms the edit touched no supported source files.
   for (const provider of ["claude", "codex", "copilot"] as const) {
     it(`compacts only the verified non-source Gruff advisory for ${provider}`, () => {
       const fixture = gruffNonApplicableResult();
@@ -518,7 +682,7 @@ describe("hook provider adapters", () => {
     });
   }
 
-  // HK-CONTROLS: every neighbouring envelope must keep the detailed rendering and its distinct meaning.
+  // HK-CONTROLS: Keep the detailed message when the result differs from the verified non-source advisory.
   it("keeps the detailed path for every envelope near the compact predicate", () => {
     const detailedCases: ReadonlyArray<[string, HookResultEnvelope]> = [
       [

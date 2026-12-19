@@ -1,6 +1,6 @@
 ---
 category: skill-guidance
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-18
 ---
 
 **Scope:** Editing shipped skill and playbook guidance: behavioural wording, authority alignment, contract caps, and load-budget signals. Skill candidacy and runtime authoring traps live in [skill-authoring.md](skill-authoring.md); mirror sync lives in [skills.md](skills.md). Review records and snapshots live in [review-evidence.md](review-evidence.md).
@@ -145,6 +145,8 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 ## Footgun: The drift audit reads a `references/<file>.md` token in shared guidance as a path beside that file
 
 **Status:** active | **Created:** 2026-09-11 | **Evidence:** ACTUAL_MEASURED
+**Severity:** INTEGRATION
+**Incident count:** 3 | **Latest occurrence:** 2026-12-18
 **Decision changed:** Name another skill's reference by description in shared guidance and playbooks; never write a bare `references/<file>.md` token outside that skill's own root.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -156,3 +158,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Why it happens:** `src/cli/audit/resource-references.ts` (search: `references missing canonical resource`) extracts reference tokens from shared guidance and requires each resolved path to exist in the canonical workflow package. A token that reads to an agent as "the goat-plan reference" is a relative path to the checker.
 
 **Evidence:** 2026-09-11: the first shared-conventions pointer read `references/milestone-examples.md` → Status reason and produced `workflow/skills/reference/skill-conventions.md references missing canonical resource workflow/skills/reference/references/milestone-examples.md`; rewording to `its milestone-examples reference → Status reason` returned the audit to `drift: pass, findings: 0, checked: 250`. The accepted wording is pinned by `test/contract/skill-hardening-plan-2.test.ts` (search: `its milestone-examples reference`).
+
+**Recurrence 2026-12-16:** Two new playbooks pointed at goat-security's references as `references/supply-chain-and-cicd.md`, `references/common-threats.md` and `references/identity-and-data.md`. The drift audit reported all three as missing canonical resources. Writing goat-security's `supply-chain-and-cicd.md` reference, with no folder, returned it to `drift: pass` with 0 findings.
+
+**Recurrence 2026-12-18:** The Dependabot guide installed successfully, but two consumer audits failed in `test/integration/setup-quality-lifecycle.test.ts` (search: `assertCliSucceeded(audit, "aggregate audit")`, `assertCliSucceeded(auditResult, "consumer audit")`). The paths in `workflow/skills/playbooks/dependabot.md` (search: `Related References`) resolved under `playbooks/references/`. Name goat-security and each reference by filename, then check drift before the package tests.

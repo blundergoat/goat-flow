@@ -5,13 +5,12 @@
  * The agent receives the combined result for those roots within one time budget.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detachHookHelper } from "../process-tree.mjs";
-import type { PostTurnContext } from "./context.mjs";
+import { binaryCheckWarning, type PostTurnContext } from "./context.mjs";
 import type * as NativeHookSupervisor from "../hook-supervisor.mjs";
 import { clearStopReentryState } from "./recovery.mjs";
 
@@ -24,11 +23,6 @@ const allowedOutcomes = new Set<unknown>([
   "unavailable",
 ]);
 const allowedCoverage = new Set<unknown>(["complete", "partial", "none"]);
-// Terminal child reasons that may end a controller replay, mapped to the unchanged cause the warning names.
-const TERMINAL_REPLAY_CAUSES: Record<string, string | undefined> = {
-  "bounded-reentry-ended": "infrastructure failure",
-  "coverage-gap-reentry-ended": "coverage gap",
-};
 
 /** Identity that every accepted child result must share with its parent Stop. */
 interface ControllerIdentity {
@@ -65,6 +59,7 @@ interface ChildResult {
     skippedUnits: number;
   };
   reasonCode: string;
+  binaryFilesChecked?: number;
   findings: ChildFinding[];
   summary?: { detectedFindings?: number; envelopeOmittedFindings?: number };
   execution: Record<string, unknown> & {
@@ -88,6 +83,7 @@ interface ChildExecution {
 
 /** Shared result compaction and byte-budget constants for a managed controller. */
 interface ManagedRuntime {
+  /** Fit the combined findings into the provider's response limit before returning them to the agent. */
   compactHookResultEnvelope(result: unknown): unknown;
   HOOK_RESULT_ENVELOPE_LIMIT_BYTES: number;
   HOOK_STDERR_RETENTION_LIMIT_BYTES: number;
@@ -113,6 +109,7 @@ interface ControllerSettings {
 interface ScanUnit {
   name: string;
   root: string;
+  directoryId: string;
 }
 
 /** Child result paired with the name that identifies its findings in the aggregate. */
@@ -121,11 +118,10 @@ interface NamedResult {
   result: ChildResult;
 }
 
-/** Controller exit status, any provider stdout and roots whose replay records need clearing. */
+/** Controller exit status and any provider stdout. */
 interface ControllerRun {
   status: number;
   stdout: string;
-  resetCoverageGapRoots?: string[];
 }
 
 /** Verified Stop context and selected controller workspace supplied by the caller. */
@@ -143,6 +139,7 @@ function isRecord(
   candidateRecord: unknown,
 ): candidateRecord is Record<string, unknown> {
   return (
+    // A missing scan result cannot supply any coverage evidence.
     candidateRecord !== null &&
     typeof candidateRecord === "object" &&
     !Array.isArray(candidateRecord)
@@ -208,16 +205,13 @@ function isValidChildCoverage(coverage: unknown): boolean {
   );
 }
 
-/**
- * Each retained finding needs a readable code, message and any supplied target.
- *
- * The result schema requires a nonempty code and message, and a nonempty target when present.
- */
+/** Each finding must have a code and message. A supplied path must also be readable in the combined Stop feedback. */
 function isValidChildFinding(finding: unknown): boolean {
   return (
     isRecord(finding) &&
     isNonEmptyText(finding.code) &&
     isNonEmptyText(finding.message) &&
+    // The root name identifies project-wide findings. A supplied path must tell the reader where to look.
     (finding.target === undefined || isNonEmptyText(finding.target))
   );
 }
@@ -233,6 +227,52 @@ function isThisHookDecision(decision: Record<string, unknown>): boolean {
   );
 }
 
+// A limited child accounts for exactly one repository, regardless of how many paths it checked.
+function hasCompletedBinaryChecks(child: ChildResult): boolean {
+  return (
+    child.outcome === "incomplete" &&
+    child.coverage.status === "none" &&
+    child.coverage.skippedUnits === 1 &&
+    Number.isSafeInteger(child.binaryFilesChecked) &&
+    // A missing file count cannot support a warning that says binary checks finished.
+    (child.binaryFilesChecked ?? 0) > 0 &&
+    child.findings.length === 1 &&
+    child.findings[0]?.code === "binary-checked"
+  );
+}
+
+// A child with a failed capture or recovery state cannot certify a completed check.
+function hasChildFailure(child: ChildResult): boolean {
+  const { execution } = child;
+  return (
+    execution.failureClass !== undefined ||
+    execution.recovery !== undefined ||
+    (isRecord(execution.output) &&
+      execution.output.failureStage !== undefined) ||
+    (isRecord(execution.childOutput) &&
+      execution.childOutput.failureStage !== undefined)
+  );
+}
+
+// A contradictory pass must not let another root's binary warning end the whole workspace's Stop.
+function childDecisionIsConsistent(child: ChildResult): boolean {
+  const limited = child.reasonCode === "binary-checks-completed";
+  // Only the binary warning can claim checked files alongside a result other than a pass.
+  if (!limited && child.outcome !== "pass")
+    return child.binaryFilesChecked === undefined;
+  // A clean scan or a binary-only warning must be free of capture failures and finding summaries.
+  if (child.summary !== undefined || hasChildFailure(child)) return false;
+  // Accept a warning without retry only when its count, coverage and finding agree.
+  if (limited) return hasCompletedBinaryChecks(child);
+  return (
+    child.reasonCode === "completed-clean" &&
+    child.coverage.status === "complete" &&
+    child.coverage.completedUnits === 1 &&
+    child.findings.length === 0 &&
+    child.binaryFilesChecked === undefined
+  );
+}
+
 // Accept only the expected scanner contract before a child can contribute coverage or findings.
 function isValidChildResult(
   childReply: unknown,
@@ -240,8 +280,8 @@ function isValidChildResult(
 ): childReply is ChildResult {
   // Empty or non-object output cannot describe a completed repository scan.
   if (!isRecord(childReply) || !isThisHookDecision(childReply)) return false;
-  // The child must supply a bounded finding list before its details reach provider feedback.
   const findings = childReply.findings;
+  // Reject a missing or oversized list before its findings reach the provider.
   if (!Array.isArray(findings) || findings.length > 20) return false;
   const execution = childReply.execution;
   return (
@@ -260,10 +300,41 @@ function prefixTarget(childName: string, target: string | undefined): string {
   return `${childName}/${target}`;
 }
 
+/**
+ * Attribute a finding to its configured root.
+ * Invariant: all 20 binary warnings fit the 64 KiB provider limit after JSON escaping.
+ * Dropping a row would leave the adapter unable to confirm the checked roots.
+ */
+function controllerFinding(
+  childName: string,
+  rootIndex: number,
+  finding: ChildFinding,
+) {
+  const row = {
+    code: finding.code,
+    message: finding.message,
+    target: prefixTarget(childName, finding.target),
+  };
+  if (
+    row.code === "binary-checked" &&
+    Buffer.byteLength(JSON.stringify(row)) > 2048
+  ) {
+    return {
+      code: row.code,
+      message: "Binary checks completed. Full text coverage unavailable.",
+      target: `scan root ${rootIndex + 1}`,
+    };
+  }
+  return row;
+}
+
 // Read the saved root list with the same YAML semantics as the CLI config reader.
 function configuredScanRoots(
   controllerRoot: string,
-  yaml: { load(text: string): unknown },
+  yaml: {
+    /** Read the root list from the same YAML settings the user edits in this checkout. */
+    load(text: string): unknown;
+  },
 ): string[] | null {
   try {
     const config = yaml.load(
@@ -272,13 +343,14 @@ function configuredScanRoots(
       hooks?: Record<string, { "scan-roots"?: unknown } | undefined>;
     } | null;
     const roots = config?.hooks?.["post-turn-safety"]?.["scan-roots"];
+    // A missing, empty or partially invalid list cannot identify the set of repositories the user expects Stop to check.
     return Array.isArray(roots) &&
       roots.length > 0 &&
       roots.every((root) => isNonEmptyText(root))
       ? (roots as string[])
       : null;
   } catch {
-    // Invalid YAML after a user edits config cannot establish scan roots; leave controller coverage unavailable.
+    // A missing config file or a YAML typo can hide the user's root list. Let the caller handle unresolved coverage.
     return null;
   }
 }
@@ -294,7 +366,9 @@ function staysInside(relativePath: string): boolean {
 
 /** Recognize Windows short-path aliases only when both resolved paths identify one directory. */
 function samePhysicalDirectory(left: string | null, right: string): boolean {
+  // A failed Git lookup leaves no repository root to match.
   if (left === null) return false;
+  // Equivalent path spellings should count as one repository even when Git uses different letter case.
   if (relative(left, right) === "" && relative(right, left) === "") return true;
   try {
     const leftIdentity = statSync(left, { bigint: true });
@@ -307,15 +381,13 @@ function samePhysicalDirectory(left: string | null, right: string): boolean {
       leftIdentity.ino === rightIdentity.ino
     );
   } catch {
-    // Missing or unreadable identities cannot establish that two aliases name the same directory.
+    // If a directory disappears while Stop is running, its alias can no longer establish coverage for that root.
     return false;
   }
 }
 
 /**
- * Each root must name a whole Git repository rather than part of a different checkout.
- *
- * Spawns a bounded Git root query and resolves the resulting directory's physical path.
+ * Starts Git to locate the physical repository root within the scan deadline. Null leaves this directory unverified.
  */
 function gitTopLevel(directory: string, maximumMilliseconds: number) {
   const rootLookup = spawnSync(
@@ -329,6 +401,7 @@ function gitTopLevel(directory: string, maximumMilliseconds: number) {
   );
   // Failed Git lookup cannot establish scanned coverage for this configured root.
   if (rootLookup.error || rootLookup.status !== 0) return null;
+  // Blank Git output must never send a scan to the current directory by default.
   if (rootLookup.stdout.trim().length === 0) return null;
   try {
     return realpathSync(rootLookup.stdout.trim());
@@ -336,6 +409,14 @@ function gitTopLevel(directory: string, maximumMilliseconds: number) {
     // A repository moved after Git lookup cannot establish a verified root for this scan.
     return null;
   }
+}
+
+// Use the real path on filesystems without stable file IDs, including some Windows volumes.
+function directoryIdentity(path: string): string | null {
+  const directory = statSync(path, { bigint: true });
+  // A file listed by mistake cannot serve as a repository root.
+  if (!directory.isDirectory()) return null;
+  return directory.ino === 0n ? path : `${directory.dev}:${directory.ino}`;
 }
 
 // Verify one declared repository stays inside the selected controller workspace.
@@ -353,19 +434,23 @@ function resolveScanUnit(
   )
     return null;
   const childPath = resolve(controllerRoot, configuredRoot);
+  // Reject a relative path that climbs outside the workspace before opening it.
   if (!staysInside(relative(controllerRoot, childPath))) return null;
   let childRealPath: string;
+  let directoryId: string | null;
   try {
     childRealPath = realpathSync(childPath);
+    directoryId = directoryIdentity(childRealPath);
     // A listed file cannot stand in for a repository directory.
-    if (!statSync(childRealPath).isDirectory()) return null;
+    if (directoryId === null) return null;
   } catch {
-    // A configured repository may have been removed or become unreadable before this Stop scan.
+    // A user may have moved a repository listed in the config. Reject the selection before scanning any roots.
     return null;
   }
   const physicalRelative = relative(controllerRoot, childRealPath);
   // Linked paths must also remain physically inside the selected workspace.
   if (!staysInside(physicalRelative)) return null;
+  // A subfolder of a Git checkout cannot stand in for a separately configured repository.
   if (
     !samePhysicalDirectory(
       gitTopLevel(childRealPath, maximumMilliseconds),
@@ -373,7 +458,11 @@ function resolveScanUnit(
     )
   )
     return null;
-  return { name: physicalRelative.split(sep).join("/"), root: childRealPath };
+  return {
+    name: physicalRelative.split(sep).join("/"),
+    root: childRealPath,
+    directoryId,
+  };
 }
 
 /**
@@ -387,11 +476,12 @@ async function controllerSettings(
 ): Promise<ControllerSettings> {
   const startedAt = Date.now();
   const environment = options.environment;
-  // Empty settings fall back like unset ones, as in the Bash controller, so these defaults use || rather than ??.
+  // An empty provider setting defaults to Claude. An empty time limit allows one minute for the workspace.
   const provider = environment.GOAT_FLOW_HOOK_PROVIDER || "claude";
   const configuredSeconds = Number(
     environment.GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS || "60",
   );
+  // Only managed runs need the supervisor and the provider's response limits.
   const managed = options.parentMigrated
     ? {
         runtime: (await import(
@@ -412,10 +502,12 @@ async function controllerSettings(
       new URL("../post-turn-safety.mjs", import.meta.url),
     ),
     startedAt,
+    // Invalid time settings give all repositories the same shared one-minute budget as the default.
     maximumMilliseconds:
       Number.isInteger(configuredSeconds) && configuredSeconds > 0
         ? configuredSeconds * 1000
         : 60_000,
+    // Without a session fingerprint there is no Stop identity to pass to a child.
     childPayload:
       options.sessionFingerprint.length > 0
         ? JSON.stringify({
@@ -511,8 +603,10 @@ function abortedChildResult(
   const hasOutputOverflow =
     execution.hasExceededOutputLimit || execution.error?.code === "ENOBUFS";
   let message = "Child safety scan could not start";
+  // A timeout tells the operator that this root ran out of the shared budget.
   if (reasonCode === "execution-timeout")
     message = "Child safety scan exceeded the controller deadline";
+  // Excess output can prevent a complete reply even when the scanner started normally.
   else if (hasOutputOverflow)
     message = "Child safety scan exceeded its output limit";
   return syntheticResult(identity, reasonCode, message);
@@ -521,14 +615,15 @@ function abortedChildResult(
 /**
  * Treat empty or partial JSON as an unavailable scanner reply.
  *
- * @param stdout - captured structured output from one scanner process
+ * @param stdout - one scanner's structured output. Missing or empty output leaves this repository without a verdict.
  * @returns decoded output for schema validation, or null when no readable envelope exists
  */
 function parseChildResult(stdout: string | undefined): unknown {
   try {
+    // A missing stream and a blank reply both leave this repository without a verdict.
     return JSON.parse((stdout ?? "").trim());
   } catch {
-    // A child that emits empty or partial JSON cannot report a completed repository scan.
+    // If the child stops partway through writing JSON, let the caller report one unavailable scan for this repository.
     return null;
   }
 }
@@ -545,6 +640,7 @@ function childResultFrom(
   identity: ControllerIdentity,
 ): ChildResult {
   let result: ChildResult;
+  // A partial reply from an interrupted process cannot certify coverage, even when it contains readable JSON.
   if (
     execution.error ||
     execution.launchError ||
@@ -558,7 +654,8 @@ function childResultFrom(
     result =
       execution.status === 0 &&
       !execution.hasInvalidUtf8Output &&
-      isValidChildResult(parsed, identity)
+      isValidChildResult(parsed, identity) &&
+      childDecisionIsConsistent(parsed)
         ? parsed
         : syntheticResult(
             identity,
@@ -600,46 +697,47 @@ async function scanControllerChild(
 /**
  * A blocked child determines the verdict before incomplete or unavailable coverage is considered.
  *
- * @param childResults - all root results in configured order
+ * @param pending - roots still needing attention. An empty list leaves only clean scans and any validated binary warnings.
+ * @param binaryFilesChecked - total files with completed binary checks. Zero means there is no binary warning to show.
  * @returns the combined outcome and the most specific reason supported by all relevant children
  */
-function aggregateDecision(childResults: NamedResult[]) {
-  const outcomes = childResults.map((child) => child.result.outcome);
-  const nonPassResults = childResults.filter(
-    (child) => child.result.outcome !== "pass",
-  );
+function aggregateDecision(pending: NamedResult[], binaryFilesChecked: number) {
+  // When every root passed or finished its binary checks, any binary warning keeps the overall result incomplete.
+  if (pending.length === 0)
+    return binaryFilesChecked > 0
+      ? { outcome: "incomplete", reasonCode: "binary-checks-completed" }
+      : { outcome: "pass", reasonCode: "completed-clean" };
+  const outcomes = pending.map((child) => child.result.outcome);
   // A genuine child finding determines the controller block even when another root was unavailable.
   if (outcomes.includes("block"))
     return { outcome: "block", reasonCode: "policy-blocked" };
   // An unavailable child prevents a clean aggregate even when the other declared repositories passed.
   if (outcomes.includes("unavailable"))
     return { outcome: "unavailable", reasonCode: "hook-unavailable" };
-  if (nonPassResults.length === 0)
-    return { outcome: "pass", reasonCode: "completed-clean" };
-  // Remaining incomplete or advisory children keep their non-clean outcome; a terminal reason survives only when every one shares it.
-  const outcome = outcomes.includes("incomplete") ? "incomplete" : "advisory";
-  const sharedTerminalReason = Object.keys(TERMINAL_REPLAY_CAUSES).find(
-    (terminalReason) =>
-      nonPassResults.every(
-        (child) =>
-          child.result.outcome === "incomplete" &&
-          child.result.reasonCode === terminalReason,
-      ),
-  );
-  let reasonCode = "coverage-incomplete";
-  if (sharedTerminalReason !== undefined) reasonCode = sharedTerminalReason;
-  else if (outcome === "advisory") reasonCode = "findings-reported";
-  return { outcome, reasonCode };
+  // End the repeated Stop only when every remaining gap has already reached its retry limit.
+  if (
+    pending.every(
+      ({ result }) =>
+        result.outcome === "incomplete" &&
+        result.reasonCode === "bounded-reentry-ended",
+    )
+  )
+    return { outcome: "incomplete", reasonCode: "bounded-reentry-ended" };
+  return outcomes.includes("incomplete") || binaryFilesChecked > 0
+    ? { outcome: "incomplete", reasonCode: "coverage-incomplete" }
+    : { outcome: "advisory", reasonCode: "findings-reported" };
 }
 
-// Shared runtime limits keep a future budget change from invalidating every controller aggregate.
+/** Summarize output sizes and truncation for managed scans. Null means the provider receives no byte totals. */
 function childOutputSummary(
   childResults: NamedResult[],
   runtime: ManagedRuntime | undefined,
 ) {
+  // A repository without recorded output contributes no measurements to the displayed totals.
   const measurements = childResults
     .map((child) => child.result.execution.output)
     .filter((output): output is OutputMeasurement => output !== undefined);
+  // Direct runs and scans with no capture data must omit output totals so readers can tell that measurements are unavailable.
   if (runtime === undefined || measurements.length === 0) return null;
   return {
     envelopeLimitBytes: runtime.HOOK_RESULT_ENVELOPE_LIMIT_BYTES,
@@ -662,19 +760,18 @@ function childOutputSummary(
 }
 
 /**
- * Keep outcome-deciding findings first so the user sees why the aggregate blocks; preserve declared order for all remaining details.
- *
- * Stable ordering keeps outcome-deciding findings first and preserves the configured root order within each group.
+ * Show findings that explain the decision first. Keep the configured repository order stable within each group.
+ * Track omitted findings so a short response still accounts for everything the children reported.
  */
 function aggregateFindings(childResults: NamedResult[], outcome: string) {
-  const collected = childResults.flatMap((child) =>
+  const collected = childResults.flatMap((child, rootIndex) =>
     child.result.findings.map((finding) => ({
-      isDecisive: child.result.outcome === outcome,
-      finding: {
-        code: finding.code,
-        message: finding.message,
-        target: prefixTarget(child.name, finding.target),
-      },
+      // A blocking root can also report coverage gaps. Keep hazards from every root ahead of those gaps.
+      isDecisive:
+        child.result.outcome === outcome &&
+        finding.code !== "binary-checked" &&
+        (outcome !== "block" || finding.code !== "coverage-gap"),
+      finding: controllerFinding(child.name, rootIndex, finding),
     })),
   );
   const findings = [
@@ -683,6 +780,7 @@ function aggregateFindings(childResults: NamedResult[], outcome: string) {
   ]
     .slice(0, 20)
     .map((entry) => entry.finding);
+  // If a child gave no totals, count its visible findings without assuming it omitted any more.
   const summary = {
     detectedFindings: childResults.reduce(
       (total, child) =>
@@ -725,23 +823,37 @@ function aggregateResult(
     }),
     { attemptedUnits: 0, completedUnits: 0, skippedUnits: 0 },
   );
+  // A scan that finished no repositories has no complete coverage to report.
   let coverageStatus = coverage.completedUnits === 0 ? "none" : "partial";
+  // Every attempted root must finish without skips before the user sees complete coverage.
   if (
     coverage.completedUnits === coverage.attemptedUnits &&
     coverage.skippedUnits === 0
   )
     coverageStatus = "complete";
-  const { outcome, reasonCode } = aggregateDecision(childResults);
-  const nonPassResults = childResults.filter(
-    (child) => child.result.outcome !== "pass",
+  // A validated binary warning still contributes findings and incomplete coverage, but needs no retry.
+  const pending = childResults.filter(
+    ({ result }) =>
+      result.outcome !== "pass" &&
+      result.reasonCode !== "binary-checks-completed",
   );
-  const isEveryNonPassInfrastructure =
-    nonPassResults.length > 0 &&
-    nonPassResults.every(
+  // A completed binary check in another root must not prevent recovery from a scanner failure.
+  const infrastructureOnly =
+    pending.length > 0 &&
+    pending.every(
       (child) =>
         ["incomplete", "unavailable"].includes(child.result.outcome) &&
         child.result.execution.failureClass === "infrastructure",
     );
+  // Only children that report a checked-file count contribute to the binary warning.
+  const binaryFilesChecked = childResults.reduce(
+    (total, child) => total + (child.result.binaryFilesChecked ?? 0),
+    0,
+  );
+  const { outcome, reasonCode } = aggregateDecision(
+    pending,
+    binaryFilesChecked,
+  );
   const { findings, summary } = aggregateFindings(childResults, outcome);
   const childOutput = childOutputSummary(
     childResults,
@@ -754,6 +866,7 @@ function aggregateResult(
     outcome,
     coverage: { status: coverageStatus, ...coverage },
     reasonCode,
+    ...(reasonCode === "binary-checks-completed" ? { binaryFilesChecked } : {}),
     findings,
     ...(outcome === "block" ? { summary } : {}),
     execution: {
@@ -763,36 +876,38 @@ function aggregateResult(
       adapterName: `${settings.identity.provider}-turn-stop`,
       adapterVersion: settings.identity.adapterVersion,
       durationMs: Date.now() - settings.startedAt,
-      ...(isEveryNonPassInfrastructure
-        ? { failureClass: "infrastructure" }
-        : {}),
+      ...(infrastructureOnly ? { failureClass: "infrastructure" } : {}),
+      // Omit the measurement section when no child output was measured.
       ...(childOutput === null ? {} : { childOutput }),
     },
   };
 }
 
 /**
- * Direct terminal users receive each retained finding with its declared repository target.
- *
- * The direct-result contract prints each retained target and returns a status independent of provider encoding.
+ * Direct runs must print findings to stderr and return the status that tells the terminal whether the turn can finish.
  */
 function reportDirectResult(
-  outcome: string,
-  reasonCode: string,
-  findings: ChildFinding[],
+  result: ReturnType<typeof aggregateResult>,
 ): number {
+  const { outcome, reasonCode, findings, binaryFilesChecked } = result;
   // Complete clean legacy coverage ends without a terminal warning.
   if (outcome === "pass") return 0;
+  // In a direct run, a completed binary check can end the turn with a warning about missing text coverage.
+  if (binaryFilesChecked !== undefined) {
+    process.stderr.write(
+      `post-turn-safety: ${binaryCheckWarning(binaryFilesChecked)}\n`,
+    );
+    return 0;
+  }
+  // Include the repository name so the user can distinguish the same relative path in different checkouts.
   for (const finding of findings)
     process.stderr.write(
       `post-turn-safety: ${finding.target}: ${finding.message}\n`,
     );
   // End a terminal replay here because this legacy host has no structured-result adapter.
-  // The unchanged child failure or binary gap remains incomplete; the warning names which one ended the replay.
-  const terminalCause = TERMINAL_REPLAY_CAUSES[reasonCode];
-  if (terminalCause !== undefined) {
+  if (reasonCode === "bounded-reentry-ended") {
     process.stderr.write(
-      `post-turn-safety: ending repeated Stop after unchanged ${terminalCause}; no clean scan was recorded.\n`,
+      `post-turn-safety: ending repeated Stop after unchanged infrastructure failure; no clean scan was recorded.\n`,
     );
     return 0;
   }
@@ -806,24 +921,25 @@ function reportDirectResult(
 }
 
 /**
- * Run the configured-root controller; status 3 means no wholly valid root list exists and nothing was scanned.
- *
- * The coverage contract refuses the whole list before scanning if any declared root cannot be verified.
+ * Validate the entire configured root list before scanning. Return status 3 without scanning if any root is unusable.
  *
  * @param options - selected controller root, starting environment and validated Stop identity
- * @returns the aggregate status and output, with any roots whose bounded replay must be reset
+ * @returns The status and provider reply. Direct runs and unresolved root lists leave stdout empty.
  */
 export async function runControllerProgram(
   options: ControllerOptions,
 ): Promise<ControllerRun> {
   const settings = await controllerSettings(options);
   const yaml = createRequire(import.meta.url)("../vendor/js-yaml.cjs") as {
+    /** Parse the selected project's settings before accepting any child repository for this Stop. */
     load(text: string): unknown;
   };
   const configuredRoots = configuredScanRoots(options.controllerRoot, yaml);
-  // Missing or empty roots leave controller coverage unavailable; the caller handles root recovery.
+  // Missing or empty roots leave the caller responsible for Git-root recovery.
   if (configuredRoots === null) return { status: 3, stdout: "" };
   const scanUnits: ScanUnit[] = [];
+  const directories = new Set<string>();
+  // Validate the entire selection before scanning, so a bad path cannot silently reduce coverage.
   for (const configuredRoot of configuredRoots) {
     const scanUnit = resolveScanUnit(
       options.controllerRoot,
@@ -832,6 +948,9 @@ export async function runControllerProgram(
     );
     // One invalid root refuses the whole list rather than partially scanning the approved set.
     if (scanUnit === null) return { status: 3, stdout: "" };
+    // For example, listing both a repository and its `./` alias must not double the file count.
+    if (directories.has(scanUnit.directoryId)) continue;
+    directories.add(scanUnit.directoryId);
     scanUnits.push(scanUnit);
   }
   const childResults: NamedResult[] = [];
@@ -842,44 +961,26 @@ export async function runControllerProgram(
       result: await scanControllerChild(settings, scanUnit),
     });
   const aggregate = aggregateResult(childResults, settings);
-  // A sibling finding must not pre-arm a binary release; after that finding is fixed, the gap must block once itself.
-  const resetCoverageGapRoots =
-    aggregate.outcome === "block"
-      ? scanUnits
-          .filter((_, index) =>
-            childResults[index]?.result.findings.some(
-              (finding) =>
-                finding.code === "coverage-gap" &&
-                finding.message.startsWith("binary "),
-            ),
-          )
-          .map((unit) => unit.root)
-      : [];
   // Managed callers receive one structured aggregate for the provider adapter.
   if (settings.managed !== null)
     return {
       status: 0,
       stdout: `${JSON.stringify(settings.managed.runtime.compactHookResultEnvelope(aggregate))}\n`,
-      resetCoverageGapRoots,
     };
   return {
-    status: reportDirectResult(
-      aggregate.outcome,
-      aggregate.reasonCode,
-      aggregate.findings,
-    ),
+    status: reportDirectResult(aggregate),
     stdout: "",
-    resetCoverageGapRoots,
   };
 }
 
 /**
  * Compare physical paths so a linked working directory still counts as its repository's top level.
  *
- * @param root - Git's reported root to compare with the current directory
+ * @param root - Git's reported root. An empty path cannot verify the current directory.
  * @returns true when both paths resolve to the same repository directory
  */
 export function isGitTopLevel(root: string): boolean {
+  // No Git root was reported, so this directory cannot be treated as a verified checkout.
   if (root === "") return false;
   try {
     return samePhysicalDirectory(
@@ -887,12 +988,13 @@ export function isGitTopLevel(root: string): boolean {
       realpathSync(root),
     );
   } catch {
+    // If a user moves the checkout during Stop, the hook can no longer confirm that it is running at the repository root.
     return false;
   }
 }
 
 /**
- * Scan a non-Git controller's configured roots; status 3 leaves bounded Git-root recovery authoritative.
+ * Scan the repositories selected in a non-Git workspace. Status 3 returns control to the caller's Git-root recovery step.
  *
  * @param context - current Stop event, managed mode and recovery ownership
  * @returns the scanner aggregate status, or three when no complete root list can be checked
@@ -904,7 +1006,7 @@ export async function runControllerChildScans(
   try {
     controllerRoot = realpathSync(process.cwd());
   } catch {
-    // An inaccessible controller directory leaves its child scope unresolved.
+    // If the user removes the workspace during a turn, return to Git-root recovery without claiming any child coverage.
     return 3;
   }
   let run: ControllerRun;
@@ -918,25 +1020,17 @@ export async function runControllerChildScans(
       environment: context.environment,
     });
   } catch {
-    // A crashed controller would otherwise exit non-blocking, silently skipping every child.
+    // An incomplete hook installation can prevent a required module from loading. Report the failure and keep Stop blocked.
     process.stderr.write(
       "post-turn-safety: controller scan could not complete.\n",
     );
     run = { status: 2, stdout: "" };
   }
+  // An unresolved root list leaves the caller responsible for Git-root recovery.
   if (run.status === 3) return 3;
-  // Children hash the parent's fingerprint as their session id, so clear only that derived session's regular owned record.
-  const childContext = {
-    ...context,
-    sessionFingerprint: createHash("sha256")
-      .update(context.sessionFingerprint)
-      .digest("hex"),
-    statePaths: null,
-  };
-  for (const root of run.resetCoverageGapRoots ?? [])
-    clearStopReentryState(childContext, root);
   // Once child scope is established, stale single-root failure state cannot affect this topology.
   clearStopReentryState(context, controllerRoot);
+  // Only forward a structured reply when present. Direct runs have already reported findings on stderr.
   if (run.stdout !== "") process.stdout.write(run.stdout);
   return run.status;
 }

@@ -1,7 +1,7 @@
 ---
 name: goat-review
 description: "Use when reviewing a diff, PR, or set of code changes, or auditing a codebase area for quality issues. Triggers: 'review this', 'code review', 'audit X', 'look at these changes'."
-goat-flow-skill-version: "1.21.0"
+goat-flow-skill-version: "1.22.0"
 ---
 # /goat-review
 
@@ -15,7 +15,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md`; on full-depth read `.goat-flow/s
 - **ALWAYS:** Reconstruct intent; run both passes; disprove suspicions; record Review Integrity and verdict.
 - **DEFER TO:** Named security, debug, QA, planning, or dispatcher tasks.
 
-Address your PR's bot comments (`.goat-flow/skill-docs/playbooks/answering-review-comments.md`).
+Answer PR bot comments (`.goat-flow/skill-docs/playbooks/answering-review-comments.md`).
 
 ## Step 0 - Scope, Size, Spec
 
@@ -76,8 +76,6 @@ Quick runs Pass 1 then Pass 2. Full continues into Pass 2.5, then offers Spec Dr
 
 ### Pass 1 - Blind Suspicion (diff only)
 
-Read the diff only.
-
 Scan auth/secrets, SQL/shell/API, mutation/state, boundaries/defaults, concurrency/errors, contracts, observability. Opaque async/retry/state without visible success is `needs-signal`.
 
 Capture unresolved, diff-grounded `file + semantic anchor` suspicions.
@@ -128,7 +126,7 @@ Use preamble retrieval for footguns; read `references/review-traps.md`.
 
 **BLOCKING GATE:** Follow Output Format and pause. Pending Pass 3 may use `PENDING REFUTER/HUMAN` only without an active MUST/intent-mismatch; final output requires a terminal verdict.
 
-**Review DoD gate:** For reporting-only review, verify findings, references, scope and applicable tests. Implementation requires repository DoD.
+**Review DoD gate:** For reporting-only review, verify findings, references, scope and tests; implementation requires repository DoD.
 
 **Convergence:** recheck a repair per `references/review-traps.md` → Repair rechecks. After two review→fix cycles without fewer findings, stop, re-test the original defect, and re-scope with the human.
 
@@ -152,9 +150,9 @@ On request, emit advisory opportunity output with repo-grounded evidence; it doe
 
 ## Spec Drift (opt-in)
 
-For live milestones emit `Spec drift: checked M[NN]`, otherwise `unavailable`.
+Run only when selected. Emit `Spec drift: checked M[NN]` only after running against a live milestone; `skipped` when unselected, `unavailable` without prerequisites.
 
-- `## Spec Drift` lists unsupported completed criteria `[advisory]` and satisfied open criteria `[ready-to-tick]` without severity. Humans tick milestones.
+- `## Spec Drift` lists unsupported completed criteria `[advisory]` and satisfied open criteria `[ready-to-tick]` without severity (humans tick).
 - `## Findings` labels falsified assumptions `[MUST:needs-decision]`.
 
 If none, emit "No drift detected against M[NN]".
@@ -215,10 +213,10 @@ Standalone review remains report-only. Invoking milestones may resume already-au
 
 ## Output Format
 
-Validate the complete report even with zero findings. Apply the Proof Gate before final delivery.
+Validate the complete report even with zero findings. Apply Proof Gate before delivery.
 
 - For parent agents, headless runs or explicit report requests, return the complete report.
-- Otherwise give interactive readers a plain-language summary. Lead with the verdict and conditions. Include every finding with severity, anchors and harm, risks, checked scope, literal check results, skipped checks, validator status and limitations. Keep integrity JSON in the report.
+- Otherwise give interactive readers a plain-language summary. Lead with verdict and conditions. Include every finding with severity, anchors and harm, risks, checked scope, literal check results, skipped checks, validator status and limitations. Keep integrity JSON in the report.
 
 Emit `## Top 5 Risks` only above five surfaced findings. Render only populated `Systemic Patterns`, `Spec Drift`, `Pre-existing Nearby`, `Pre-existing Issues`, and `Breaking Changes`. `What's Good` needs substantive evidence, never generic praise. Clean PR or local diff: `references/examples.md` (search: `Clean review compact surface`).
 

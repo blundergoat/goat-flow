@@ -2,27 +2,13 @@
 # shellcheck disable=SC2317
 # The EXIT trap calls report helpers that shellcheck cannot trace, so its unreachable-code warning is disabled here.
 
-# preflight-checks.sh
+# Run bash scripts/preflight-checks.sh before accepting a change or preparing a release.
 #
-# Runs the local quality gate a developer uses before accepting risky work or a release.
-# Use it to see one phased verdict for shell policy, source checks, tests, drift, and links.
+# - Review the phased report for shell and source checks, tests, policy, documentation drift and broken links.
+# - Use --verbose to expand every section. Interactive runs also show elapsed time during long checks.
+# - Redirect the report to save it without progress messages. Any failing check returns a nonzero status to the shell or CI job.
 #
-# Interactive long-running checks show bounded progress while output stays captured for diagnostics.
-# Redirected and CI runs keep a deterministic report that automation can parse safely.
-#
-# Usage:
-# bash scripts/preflight-checks.sh
-#
-# Behavior:
-# - runs project quality gates
-# - runs shell and CLI syntax checks
-# - checks formatting and project-specific quality signals
-#
-# Exit:
-# 0 when all checks pass, non-zero on any failing check.
-#
-# Requirements:
-# - bash, node, npm, git
+# Requires Bash, Node, npm and Git. Use --help for options and timeouts.
 
 set -euo pipefail
 
@@ -30,7 +16,7 @@ ROOT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$ROOT_DIR" || exit 1
 MANIFEST_PATH="$ROOT_DIR/workflow/manifest.json"
 
-# ── Output mode flags ──────────────────────────────────────────────── Parsed before anything else so capability detection can use them.
+# Read display preferences before choosing terminal colours, symbols and line widths.
 verbose=0
 no_color=
 ascii_mode=
@@ -83,12 +69,14 @@ HELP
     esac
 done
 
-# Read the manifest-owned inventory used by preflight so checks follow supported agents and managed files.
-
+# Read the manifest's lists of skills, references and agent instructions so preflight checks what this version actually ships.
 manifest_eval() {
     local key="$*" index
+    # A worker can reuse the parent's manifest results without starting Node for each check.
     if [[ "${manifest_cache_ready:-0}" -eq 1 ]]; then
+        # Find the requested inventory, including the skill name for a list of bundled references.
         for index in "${!manifest_cache_keys[@]}"; do
+            # An exact match keeps this worker on the same list as its peers. A miss reads the manifest below.
             if [[ "${manifest_cache_keys[index]}" == "$key" ]]; then
                 printf '%s\n' "${manifest_cache_values[index]}"
                 return 0
@@ -102,6 +90,7 @@ const manifestPath = process.argv[2];
 const mode = process.argv[3];
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 
+// Find every installed skill folder that preflight must compare with the workflow source.
 if (mode === "skill-roots") {
   const roots = [
     ...new Set(
@@ -114,10 +103,12 @@ if (mode === "skill-roots") {
         .filter(Boolean),
     ),
   ];
+  // A folder shared by several agents needs only one comparison.
   for (const root of roots) console.log(root);
   process.exit(0);
 }
 
+// Use the instruction files the manifest assigns to agents so a new agent joins the same checks.
 if (mode === "instruction-files") {
   const files = [
     ...new Set(
@@ -130,23 +121,29 @@ if (mode === "instruction-files") {
         .filter(Boolean),
     ),
   ];
+  // List each shared instruction file once to avoid duplicate warnings.
   for (const file of files) console.log(file);
   process.exit(0);
 }
 
+// Use the canonical list to decide which skills each installation must provide.
 if (mode === "supported-skills") {
+  // Each name becomes a separate installation check. An absent list supplies no names.
   for (const skill of manifest.skills?.canonical || []) console.log(skill);
   process.exit(0);
 }
 
+// Check the references shipped with a skill alongside its main instructions.
 if (mode === "skill-files") {
   const skillName = process.argv[4];
   const canonical = manifest.skills?.canonical;
   const references = manifest.skills?.references || {};
+  // An unknown skill must fail discovery before an empty result can hide missing files.
   if (!Array.isArray(canonical) || !canonical.includes(skillName)) {
     process.stderr.write(`unknown skill: ${skillName}\n`);
     process.exit(2);
   }
+  // A skill with no listed references still needs its SKILL.md.
   const referenceFiles = Array.isArray(references[skillName])
     ? references[skillName].filter((value) => typeof value === "string")
     : [];
@@ -154,6 +151,7 @@ if (mode === "skill-files") {
     "SKILL.md",
     ...referenceFiles,
   ];
+  // Report paths separately so the shell can identify exactly which installed file is missing.
   for (const file of files) console.log(file);
   process.exit(0);
 }
@@ -163,22 +161,28 @@ process.exit(1);
 NODE
 }
 
-# Snapshot manifest inventories once; uncached readers retain their original behaviour.
+# Workers share these manifest responses for the duration of one preflight run.
 manifest_cache_keys=()
 manifest_cache_values=()
 manifest_cache_ready=0
+# Collect the common lists before parallel checks begin so each worker checks the same set of files.
 cache_manifest_inventory() {
     local mode skill key value
     manifest_cache_ready=0
+    # The version and consistency checks need the installed skill roots, instruction files and supported skills.
     for mode in skill-roots instruction-files supported-skills; do
+        # Cache only successful reads so a failed lookup cannot be mistaken for an empty inventory.
         if value=$(manifest_eval "$mode"); then
             manifest_cache_keys+=("$mode")
             manifest_cache_values+=("$value")
         fi
     done
+    # Collect the files for each shipped skill, including any references installed alongside it.
     while IFS= read -r skill; do
+        # An empty list means there is no skill to look up.
         [[ -n "$skill" ]] || continue
         key="skill-files $skill"
+        # If a skill cannot be read now, let the worker retry when it compares installed copies.
         if value=$(manifest_eval skill-files "$skill"); then
             manifest_cache_keys+=("$key")
             manifest_cache_values+=("$value")
@@ -187,14 +191,12 @@ cache_manifest_inventory() {
     manifest_cache_ready=1
 }
 
-# ── Output formatter (M-preflight-redesign) ────────────────────────── Buffer-then-render: helpers append rows to a TSV ledger; render_report walks
-# the ledger at the end and emits a phased summary.
+# Workers record results in separate files. The parent prints them in report order, expanding warnings and failures even without --verbose.
 #
-# Default output collapses each section to one row; --verbose or any FAIL/WARN expands the section under an indent guide.
-# Adding a new check needs three things: (1) call section "Display Name" before the sub-checks run; (2) call pass/fail/warn/skip from inside each
-#
-# sub-check; (3) add an entry to phase_for / display_for / collapsed_desc_for so the section lands under the right phase heading with a meaningful
-# summary line.
+# To include a new check in the report
+# - Call section with its display name, then record each result with pass, fail, warn or skip.
+# - Add the phase, title and summary to phase_for, display_for and collapsed_desc_for.
+# - Include the section in _compute_widths so its label fits the terminal layout.
 
 # ── Capability detection ─────────────────────────────────────────────
 _is_tty=0
@@ -235,7 +237,7 @@ elif [[ "${LANG:-}${LC_ALL:-}" != *UTF-8* ]] && [[ "${LANG:-}${LC_ALL:-}" != *ut
     _use_ascii=1
 fi
 
-# Choose portable separators and verdict markers when the user requested ASCII output.
+# Use portable status symbols when --ascii or the terminal locale rules out UTF-8.
 if [[ "$_use_ascii" -eq 1 ]]; then
     GLYPH_PASS='+'; GLYPH_FAIL='x'; GLYPH_WARN='!'; GLYPH_SKIP='-'
     RULE_TOP='='; RULE_MID='-'; GUIDE='|'
@@ -263,20 +265,16 @@ LEDGER_DIR=$(mktemp -d -t preflight.XXXXXX)
 LEDGER="$LEDGER_DIR/ledger.tsv"
 : > "$LEDGER"
 
-# render_report runs from the EXIT trap so the report still prints when set -e + pipefail kills the script mid-check (e.g. a failure-detail pipeline
-# tripping pipefail).
-#
-# Cleanup follows render.
-# We override the exit code to FAIL when errors were recorded, since set -e may exit the script before the explicit exit statement runs.
+# Even a failed diagnostic pipeline can end preflight early. The EXIT trap prints the remaining results before cleanup.
 _render_done=0
 # Finish the captured report and preserve a failing exit when any check failed or the command was interrupted.
 # shellcheck disable=SC2329 # -- Called by the EXIT trap below.
 _on_exit() {
-    # NB: variable name avoids `rc` because bash uses dynamic scoping for locals; sub-functions like _emit_section_row's `read -r ...` would otherwise
-    # clobber it on every row and `exit "$rc"` ends up as `exit ""`.
+    # Bash functions share callers' local names. Using rc here would let _emit_section_row overwrite the exit status while printing the report.
     local _exit_rc=$?
     [[ "$_exit_rc" =~ ^[0-9]+$ ]] || _exit_rc=0
     stop_preflight_workers
+    # A crash or interruption can end the run before a check records a failure. Make the incomplete run visible in the report.
     if [[ "$_exit_rc" -ne 0 && "${errors:-0}" -eq 0 ]]; then
         section "Preflight runner"
         fail "Preflight stopped before every check completed (exit $_exit_rc)"
@@ -284,8 +282,7 @@ _on_exit() {
     # Render the final report once even when a failed check exits through the shell trap.
     if [[ "$_render_done" -eq 0 ]]; then
         _render_done=1
-        # Render anything left over: the just-finished section's row (if not yet emitted) and the footer.
-        # Wrap in `|| true` so a render error doesn't mask the script's real exit code.
+        # A display error must leave the original failure status intact.
         {
             _emit_header_once
             _record_section_elapsed
@@ -314,22 +311,20 @@ checks=0
 
 # Millisecond-precision timing with portable fallback (macOS date lacks %N).
 if date +%s%N 2>/dev/null | grep -qv N; then
-    # Read the available clock in milliseconds for elapsed-time labels in the developer's report.
+    # Use the system clock to give the developer subsecond timings without starting another process for Node.
     now_ms() { echo $(( $(date +%s%N) / 1000000 )); }
 # Node supplies timing when the preferred shell clock is unavailable.
 elif command -v node >/dev/null 2>&1; then
-    # Read the available clock in milliseconds for elapsed-time labels in the developer's report.
+    # On systems such as macOS, retain millisecond timing using Node's clock.
     now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
 else
-    # Read the available clock in milliseconds for elapsed-time labels in the developer's report.
+    # With only whole seconds available, the report still uses its usual time units.
     now_ms() { echo $(( $(date +%s) * 1000 )); }
 fi
-# Format elapsed milliseconds as a compact seconds label; backwards clock movement is clamped to zero.
+# Show elapsed time in seconds with one decimal place next to each check.
 fmt_elapsed() {
-    # one-decimal seconds, e.g. 5.1s, 0.0s. now_ms is wall clock, which can step backwards mid-run (WSL2/NTP correction), so clamp negative deltas to
-    # 0.0s instead of rendering "-1.0s" in the evidence output.
     local ms=$(( $1 ))
-    # Clamp a backwards clock difference so the report never shows negative elapsed time.
+    # A clock correction during a run can move time backwards. Show 0.0s in that case.
     if (( ms < 0 )); then ms=0; fi
     local secs=$(( ms / 1000 ))
     local frac=$(( (ms % 1000) / 100 ))
@@ -340,7 +335,7 @@ preflight_start=$(now_ms)
 section_start=$(now_ms)
 current_section=""
 
-# ── Helpers ──────────────────────────────────────────────────────────
+# Capture the duration for the report before a worker starts a new section or finishes.
 _record_section_elapsed() {
     # Record elapsed time only after a real report section has started.
     if [[ -n "$current_section" ]]; then
@@ -352,10 +347,10 @@ _record_section_elapsed() {
     return 0
 }
 
-# Close the previous timing interval and select the next section in this worker ledger.
-
+# Finish timing the current section and select the next one in this job's report.
 section() {
     _record_section_elapsed
+    # Only the parent writes to the terminal. Workers save their results for the combined report.
     if [[ "${preflight_worker:-0}" -eq 0 ]]; then
         _emit_header_once
     fi
@@ -368,14 +363,14 @@ section() {
     printf 'SECTION\t%s\n' "$current_section" >> "$LEDGER"
     local phase
     phase=$(phase_for "$1")
+    # Workers can finish in any order, so only the parent decides when to print a new group heading.
     if [[ "${preflight_worker:-0}" -eq 0 ]]; then
         _emit_phase_if_changed "$phase"
     fi
     return 0
 }
 
-# Keep a multi-line diagnostic in one report row by replacing newlines with a visible separator.
-# Use before writing verdict messages to the temporary report ledger.
+# Keep a multiline diagnostic in one report row by replacing newlines with a visible separator.
 _one_line() { printf '%s' "${1//$'\n'/ | }"; }
 # Record one successful check for the current report section and final tally.
 # shellcheck disable=SC2329 # -- Invoked by check_* functions in the generated worker.
@@ -392,10 +387,7 @@ skip()  { printf 'ROW\tSKIP\t%s\t%s\n' "$current_section" "$(_one_line "$1")" >>
 # shellcheck disable=SC2329 # -- Invoked by check_* functions in the generated worker.
 note()  { warnings=$((warnings + 1)); printf 'ROW\tWARN\t%s\t%s\n' "$current_section" "$(_one_line "$1")" >> "$LEDGER"; }
 
-# Detail lines belong to the current section.
-#
-# They render under the failure expansion (verbose mode, or any failed/warned section).
-# Pipe any multi-line output through details_pipe to attach it to the row.
+# Attach command output to the current section for --verbose runs and for sections with a failure or warning.
 details_pipe() {
     # Preserve captured diagnostic lines under the section the developer will expand.
     while IFS= read -r line; do
@@ -403,7 +395,7 @@ details_pipe() {
     done
 }
 
-# Run one long command while retaining final diagnostics and showing bounded TTY liveness.
+# Capture a long command's diagnostics and exit status while enforcing the configured timeout.
 # shellcheck disable=SC2329 # -- Invoked by check_* functions in the generated worker.
 run_command_capture_with_timeout() {
     local __output_var="$1"
@@ -420,7 +412,7 @@ run_command_capture_with_timeout() {
         --label "$progress_label"
     )
 
-    # e.g. a developer ran preflight before release; long checks show liveness outside captured CI output.
+    # A terminal can show elapsed time separately so the test parser sees only the command's output.
     if [[ "$_is_tty" -eq 1 ]]; then
         exec {operator_progress_fd}>&1
         command_runner_arguments+=(--progress-fd "$operator_progress_fd")
@@ -429,7 +421,7 @@ run_command_capture_with_timeout() {
 
     output="$(node "${command_runner_arguments[@]}" 2>&1)" && status=0 || status=$?
 
-    # No descriptor means redirected output stayed quiet; an interactive descriptor closes after this command.
+    # Close the progress channel after this command. Redirected runs never opened one.
     if [[ -n "$operator_progress_fd" ]]; then
         exec {operator_progress_fd}>&-
     fi
@@ -438,8 +430,7 @@ run_command_capture_with_timeout() {
     printf -v "$__status_var" '%s' "$status"
 }
 
-# Group a report section under its visible phase heading.
-# Sections drive phase order as they execute, so the displayed headings follow the actual check sequence.
+# Group related checks under a heading in the final report, regardless of which worker finished first.
 phase_for() {
     case "$1" in
         "Shell Scripts"|"TypeScript") printf 'STATIC' ;;
@@ -453,8 +444,7 @@ phase_for() {
     esac
 }
 
-# Choose the readable section label shown in the compact terminal report.
-
+# Choose the short name shown beside each section's status in the terminal.
 display_for() {
     case "$1" in
         "Shell Scripts") printf 'Shell scripts' ;;
@@ -484,8 +474,7 @@ display_for() {
     esac
 }
 
-# Describe a section's checks before the developer expands its captured details.
-
+# Summarise what ran when the terminal shows just one row per section.
 collapsed_desc_for() {
     case "$1" in
         "Shell Scripts") printf 'bash syntax + shellcheck' ;;
@@ -515,14 +504,8 @@ collapsed_desc_for() {
     esac
 }
 
-# ── Ordered renderer ─────────────────────────────────────────────────
-# Completed worker ledgers are rendered in the established section order.
-# Failed or warning sections expand their own captured diagnostics.
-# The header prints once before the first collected section.
-# Phase headings print whenever the phase changes between two consecutive sections.
-#
-# Widths are computed once from a fixed list of known sections, so the columns stay aligned across all rows regardless of which sections end up
-# running.
+# Keep the title and column widths consistent across the report.
+# Measure the full set of known sections once, even if this checkout skips some of the checks.
 
 _widths_computed=0
 _header_printed=0
@@ -536,18 +519,16 @@ SHOW_ELAPSED=1
 RULE_TOP_LINE=""
 RULE_MID_LINE=""
 
-# Build a repeated separator sized for the current terminal report.
-
+# Draw the horizontal rules around the preflight title and final verdict.
 _repeat() {
     local ch="$1" n="$2" out=""
     local i=0
-    # Build a separator sized to the visible report rather than a fixed terminal width.
+    # Match the chosen report width so the separator stays on one terminal line.
     while (( i < n )); do out+="$ch"; i=$((i + 1)); done
     printf '%s' "$out"
 }
 
-# printf %-*s measures bytes, so multi-byte UTF-8 (·, …) breaks alignment. _pad_right / _pad_left use ${#s} (character count in UTF-8 locales) and pad
-# with explicit spaces.
+# Pad labels by character count in UTF-8 locales because printf measures the bytes in the middle dot and ellipsis.
 _pad_right() {
     local s="$1" w="$2" len=${#1}
     printf '%s' "$s"
@@ -562,8 +543,7 @@ _pad_left() {
     printf '%s' "$s"
 }
 
-# Truncate $1 to width $2 (character count) with an ellipsis if it would overflow.
-# Bash slicing is character-aware in UTF-8 locales.
+# Shorten long report labels to the column width and mark the cut where space allows.
 _truncate() {
     local s="$1" w="$2"
     # A label that already fits can be shown without losing information.
@@ -583,10 +563,9 @@ _truncate() {
     fi
 }
 
-# In ASCII mode (or when LANG is non-UTF-8 and we auto-fell-back to ASCII), strip `·` from labels so padding via ${#str} (byte count under LANG=C)
-# matches what's displayed on screen.
+# Keep columns aligned in ASCII locales, where a middle dot can count as two bytes.
 _ascii_safe() {
-    # Replace decorative middle dots when the user selected ASCII output.
+    # A plus sign keeps each separator one character wide when --ascii is set or UTF-8 is unavailable.
     if [[ "$_use_ascii" -eq 1 ]]; then
         printf '%s' "${1//·/+}"
     else
@@ -594,8 +573,7 @@ _ascii_safe() {
     fi
 }
 
-# Computed once from a hardcoded list of known sections.
-# Adding a new section means adding it here AND to phase_for / display_for / collapsed_desc_for.
+# Choose a layout once so the same columns line up throughout the report.
 _compute_widths() {
     [[ "$_widths_computed" -eq 1 ]] && return 0
     _widths_computed=1
@@ -642,8 +620,7 @@ _compute_widths() {
     RULE_MID_LINE=$(_repeat "$RULE_MID" "$BLOCK_W")
 }
 
-# Print the report title and version once, after the first real section is ready to display.
-
+# Identify the checkout at the top of the report, even if a failure stops preflight early.
 _emit_header_once() {
     [[ "$_header_printed" -eq 1 ]] && return 0
     _header_printed=1
@@ -656,9 +633,11 @@ _emit_header_once() {
     # Read the project version when a package manifest is available for the heading.
     if [[ -f package.json ]]; then
         pkg_version=$(grep -oE '"version":[[:space:]]*"[^"]+"' package.json | head -1 | sed -E 's/.*"([^"]+)"$/\1/' || true)
+        # A package without a readable version still gets a heading, with the version label omitted.
         [[ -n "${pkg_version:-}" ]] && version_label="v$pkg_version"
     fi
     title=" preflight · $repo_name"
+    # Keep the repository name visible even when Git cannot supply a branch.
     [[ -n "$branch" ]] && title+=" · $branch"
     title=$(_ascii_safe "$title")
 
@@ -678,11 +657,10 @@ _emit_header_once() {
     printf '%s%s%s\n' "$DIM" "$RULE_TOP_LINE" "$RST"
 }
 
-# Print a phase heading only when the report enters a different group of checks.
-
+# Separate groups of checks such as TESTS and DRIFT in the terminal report.
 _emit_phase_if_changed() {
     local phase="$1"
-    # Print a phase heading only when the report moves into a different group of checks.
+    # Adjacent sections in the same phase share a single heading.
     if [[ "$phase" != "$_last_phase" ]]; then
         printf '\n %s%s%s\n' "$DIM" "$phase" "$RST"
         _last_phase="$phase"
@@ -690,10 +668,10 @@ _emit_phase_if_changed() {
     return 0
 }
 
-# Aggregate the just-completed section's status from its ledger rows and print: collapsed row + (if FAIL/WARN, or --verbose) the indent- guide
-# expansion of every sub-row and detail line.
+# Show the section's most severe result. Expand individual checks and diagnostics for failures, warnings and --verbose runs.
 _emit_section_row() {
     local sec="$1"
+    # An empty section name means there is no row ready to print.
     [[ -z "$sec" ]] && return 0
     _compute_widths
 
@@ -719,6 +697,7 @@ _emit_section_row() {
     rc="${agg##*$'\t'}"
 
     el=$(awk -F '\t' -v target="$sec" '$1=="ELAPSED" && $2==target { print $3; exit }' "$LEDGER")
+    # A job that stopped before it recorded its duration gets the default elapsed label.
     [[ -z "$el" ]] && el=0
 
     local glyph color disp desc elapsed_str
@@ -782,8 +761,7 @@ _emit_section_row() {
     return 0
 }
 
-# Show the final verdict, warning and error totals, and elapsed time after the captured sections.
-
+# Show the final verdict, check and warning counts, and elapsed time after the last section.
 # shellcheck disable=SC2329 # -- Called by _on_exit through the EXIT trap.
 _emit_footer() {
     _compute_widths
@@ -809,11 +787,12 @@ _emit_footer() {
     printf '%s%s%s\n' "$DIM" "$RULE_MID_LINE" "$RST"
 }
 
+# Check shell scripts for syntax and lint errors before relying on them for setup or maintenance.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_shell() {
 # ── Shell Scripts ────────────────────────────────────────────────────
 section "Shell Scripts"
-# Only a successful syntax check earns a pass for project scripts.
+# Include Bash's diagnostics when a broken script prevents the syntax check from completing.
 if syntax_output=$(bash scripts/maintenance/check-shell-syntax.sh 2>&1); then
     pass "Bash syntax (scripts)"
 else
@@ -821,9 +800,9 @@ else
     printf '%s\n' "$syntax_output" | details_pipe
 fi
 
-# Run the installed shell linter when it is available to inspect project scripts.
+# A missing ShellCheck leaves lint unverified and adds installation guidance to the report.
 if command -v shellcheck >/dev/null 2>&1; then
-    # Report script lint success only after shellcheck completes successfully.
+    # A lint failure points to the command developers can rerun for the full list of issues.
     if shellcheck --exclude=SC2001 scripts/*.sh scripts/maintenance/*.sh scripts/installers/*.sh >/dev/null 2>&1; then
         pass "Shellcheck (scripts)"
     else
@@ -837,6 +816,7 @@ fi
 return 0
 }
 
+# Compare installed agent settings, skill versions and instruction files with the rules shipped in this checkout.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_contracts() {
 # ── Agent Config Parity ──────────────────────────────────────────────
@@ -849,21 +829,27 @@ const path = require("node:path");
 const manifestPath = process.argv[2];
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 
+// Treat a missing or blank path as an unavailable config so the report can name the affected agent.
 function exists(file) {
   return typeof file === "string" && file.length > 0 && fs.existsSync(file);
 }
 
+// Match the installed settings format to the template shipped for this agent.
 function templateForSettings(agentId, settingsPath) {
   const ext = path.posix.extname(settingsPath).replace(/^\./, "");
   return `workflow/hooks/agent-config/${agentId}.${ext}`;
 }
 
+// Locate the shipped template when hooks have a separate configuration file.
 function templateForHookConfig(agentId) {
   return `workflow/hooks/agent-config/${agentId}-hooks.json`;
 }
 
+// Render a missing setting consistently so differences in key order cannot change the diagnostic.
 function stableJson(value) {
+  // Preserve the order of list settings when showing the expected value.
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  // Sort object keys so repeated runs show the same expected setting.
   if (value && typeof value === "object") {
     return `{${Object.keys(value)
       .sort()
@@ -873,13 +859,16 @@ function stableJson(value) {
   return JSON.stringify(value);
 }
 
+// Decide whether an installed setting meets the template while allowing the user's additional entries.
 function covers(actual, required) {
+  // The installed list may contain local additions and still needs every required entry, in any order.
   if (Array.isArray(required)) {
     return (
       Array.isArray(actual) &&
       required.every((item) => actual.some((candidate) => covers(candidate, item)))
     );
   }
+  // An extra local setting is fine as long as each required key still has the expected value.
   if (required && typeof required === "object") {
     return (
       actual &&
@@ -893,30 +882,41 @@ function covers(actual, required) {
   return Object.is(actual, required);
 }
 
+// Format the value the user needs to restore in an installed config.
 function describeValue(value) {
+  // Show text as it appears in the settings, without an extra layer of JSON quoting.
   if (typeof value === "string") return value;
   return stableJson(value);
 }
 
+// Collect all missing settings with their locations so one preflight run can guide the repair.
 function collectMissing(required, actual, location, missing) {
+  // List settings can include local choices alongside the required template entries.
   if (Array.isArray(required)) {
+    // A missing or replaced list needs a single location in the report before individual items can be checked.
     if (!Array.isArray(actual)) {
       missing.push(`${location} is not an array`);
       return;
     }
+    // Check each required entry independently so users can keep other items in their list.
     for (const item of required) {
+      // Only an entry missing from the entire installed list needs to be restored.
       if (!actual.some((candidate) => covers(candidate, item))) {
         missing.push(`${location} missing ${describeValue(item)}`);
       }
     }
     return;
   }
+  // Nested settings need a path that tells the user which group to edit.
   if (required && typeof required === "object") {
+    // A missing group makes its child settings unavailable. Report the group once.
     if (!actual || typeof actual !== "object" || Array.isArray(actual)) {
       missing.push(`${location} is not an object`);
       return;
     }
+    // Inspect only keys the template requires so unrelated settings remain the user's choice.
     for (const [key, value] of Object.entries(required)) {
+      // Report a missing key by name. For an existing key, check the setting itself.
       if (!Object.hasOwn(actual, key)) {
         missing.push(`${location}.${key} missing`);
       } else {
@@ -925,11 +925,13 @@ function collectMissing(required, actual, location, missing) {
     }
     return;
   }
+  // A changed scalar can disable a required setting even when its key is still present.
   if (!Object.is(actual, required)) {
     missing.push(`${location} expected ${describeValue(required)}`);
   }
 }
 
+// Compare installed JSON settings with the shipped requirements. An empty result means all required entries are present.
 function compareJson(templatePath, installedPath) {
   const required = JSON.parse(fs.readFileSync(templatePath, "utf8"));
   const installed = JSON.parse(fs.readFileSync(installedPath, "utf8"));
@@ -938,9 +940,11 @@ function compareJson(templatePath, installedPath) {
   return missing;
 }
 
+// Read simple TOML settings in a common format so differences in spacing do not hide a missing setting.
 function normalizeTomlEntries(file) {
   let section = "";
   const entries = [];
+  // Ignore comments and blank lines when comparing the settings an agent will use.
   for (const line of fs
     .readFileSync(file, "utf8")
     .split(/\r?\n/)
@@ -948,6 +952,7 @@ function normalizeTomlEntries(file) {
     .filter(Boolean)
     .map((line) => line.replace(/\s*=\s*/g, " = ").replace(/\s+/g, " "))) {
     const sectionMatch = line.match(/^\[([A-Za-z0-9_.-]+)\]$/);
+    // Keep the section name so a key in a different settings group cannot satisfy this requirement.
     if (sectionMatch) {
       section = sectionMatch[1];
       entries.push(`[${section}]`);
@@ -959,6 +964,7 @@ function normalizeTomlEntries(file) {
   return entries;
 }
 
+// List required TOML settings absent from the installed file, allowing additional local settings.
 function compareToml(templatePath, installedPath) {
   const installed = new Set(normalizeTomlEntries(installedPath));
   return normalizeTomlEntries(templatePath)
@@ -966,31 +972,39 @@ function compareToml(templatePath, installedPath) {
     .map((line) => `$ missing ${line}`);
 }
 
+// Read quoted path and mode pairs from an inline TOML table for the workspace check.
 function parseTomlInlineStringTable(value) {
   const entries = [];
   const entryPattern = /"((?:\\.|[^"\\])*)"\s*=\s*"((?:\\.|[^"\\])*)"/gu;
+  // A single settings line can grant access to multiple project paths.
   for (const match of value.matchAll(entryPattern)) {
     entries.push({ pattern: match[1], mode: match[2] });
   }
   return entries;
 }
 
+// Find the workspace paths Codex uses whether the user lists them inline or under a TOML section.
 function collectCodexWorkspaceRootEntries(file) {
   const entries = [];
   let section = "";
+  // Read the installed settings in order so a workspace rule stays attached to the right section.
   for (const rawLine of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
     const line = rawLine.replace(/#.*/, "").trim();
+    // An empty line or a comment cannot name a project folder.
     if (!line) continue;
     const sectionMatch = line.match(/^\[([^\]]+)\]$/);
+    // After a heading, interpret following entries in the new settings group.
     if (sectionMatch) {
       section = sectionMatch[1];
       continue;
     }
     const inlineMatch = line.match(/^":workspace_roots"\s*=\s*(\{.*\})$/);
+    // An inline workspace table supplies all its path rules on this line.
     if (inlineMatch) {
       entries.push(...parseTomlInlineStringTable(inlineMatch[1]));
       continue;
     }
+    // In a dedicated workspace section, each following setting can name another project path.
     if (section.endsWith('filesystem.":workspace_roots"')) {
       entries.push(...parseTomlInlineStringTable(line));
     }
@@ -998,6 +1012,7 @@ function collectCodexWorkspaceRootEntries(file) {
   return entries;
 }
 
+// Report exact workspace paths that no longer exist. Skip the current folder and patterns that can match multiple locations.
 function collectMissingCodexExactWorkspaceRootPaths(installedPath) {
   return collectCodexWorkspaceRootEntries(installedPath)
     .map((entry) => entry.pattern)
@@ -1005,8 +1020,11 @@ function collectMissingCodexExactWorkspaceRootPaths(installedPath) {
     .filter((pattern) => !fs.existsSync(pattern));
 }
 
+// Compare each configuration in its own format and return an empty list when it meets the template.
 function compareConfig(templatePath, installedPath) {
+  // JSON agents may keep extra local entries alongside the required settings.
   if (templatePath.endsWith(".json")) return compareJson(templatePath, installedPath);
+  // TOML settings can satisfy the template even when the user changes spacing or adds comments.
   if (templatePath.endsWith(".toml")) return compareToml(templatePath, installedPath);
   return fs.readFileSync(templatePath, "utf8").trimEnd() ===
     fs.readFileSync(installedPath, "utf8").trimEnd()
@@ -1014,11 +1032,13 @@ function compareConfig(templatePath, installedPath) {
     : ["$ content differs from template"];
 }
 
+// Keep the status separate from the explanation so the shell can count and display each check.
 function emit(status, message) {
   console.log(`${status}\t${message}`);
 }
 
 let checked = 0;
+// Check only agents the manifest supports. A missing agent list leaves this section with nothing to compare.
 for (const [agentId, agent] of Object.entries(manifest.agents || {})) {
   const settingsPath =
     typeof agent.settings === "string" ? agent.settings : "";
@@ -1026,6 +1046,7 @@ for (const [agentId, agent] of Object.entries(manifest.agents || {})) {
     typeof agent.hook_config_file === "string" ? agent.hook_config_file : "";
   const specs = [];
 
+  // An agent without a settings path can still have a separate hook configuration.
   if (settingsPath) {
     specs.push({
       agentId,
@@ -1033,6 +1054,7 @@ for (const [agentId, agent] of Object.entries(manifest.agents || {})) {
       installedPath: settingsPath,
     });
   }
+  // Compare hooks separately only when the agent stores them outside its main settings file.
   if (hookConfigPath && hookConfigPath !== settingsPath) {
     specs.push({
       agentId,
@@ -1041,23 +1063,29 @@ for (const [agentId, agent] of Object.entries(manifest.agents || {})) {
     });
   }
 
+  // Report each required file independently so a missing hook config does not hide a settings problem.
   for (const spec of specs) {
     checked += 1;
+    // A missing shipped template prevents comparison even if the user has local settings.
     if (!exists(spec.templatePath)) {
       emit("FAIL", `${spec.agentId}: missing template ${spec.templatePath}`);
       continue;
     }
+    // A shipped template alone cannot tell the user that setup installed the configuration.
     if (!exists(spec.installedPath)) {
       emit("FAIL", `${spec.agentId}: missing installed config ${spec.installedPath}`);
       continue;
     }
     try {
       const missing = compareConfig(spec.templatePath, spec.installedPath);
+      // A Codex configuration can match its template but still point to a project that has moved.
       if (spec.agentId === "codex" && spec.installedPath.endsWith("config.toml")) {
+        // Name every missing workspace path so the user can correct stale entries together.
         for (const missingPath of collectMissingCodexExactWorkspaceRootPaths(spec.installedPath)) {
           missing.push(`${spec.installedPath} lists absent exact workspace root ${missingPath}`);
         }
       }
+      // A match means the installed config meets the checks for this format, including any required workspace paths.
       if (missing.length === 0) {
         emit(
           "PASS",
@@ -1072,6 +1100,7 @@ for (const [agentId, agent] of Object.entries(manifest.agents || {})) {
         );
       }
     } catch (error) {
+      // Malformed JSON after a manual edit can prevent comparison. Name both files and let the other checks continue.
       emit(
         "FAIL",
         `${spec.agentId}: could not compare ${spec.templatePath} to ${spec.installedPath}: ${error.message}`,
@@ -1080,6 +1109,7 @@ for (const [agentId, agent] of Object.entries(manifest.agents || {})) {
   }
 }
 
+// Without declared config files, report a skip so the user knows no settings were verified.
 if (checked === 0) emit("SKIP", "No agent config files declared in manifest");
 NODE
 )
@@ -1151,10 +1181,10 @@ else
             reference_fail=1
         fi
     done < <(find workflow/skills/reference -type f -name '*.md' -print0)
-    # Check every canonical playbook version before comparing installed references.
+    # Check the references bundled with individual skills in addition to the shared guides.
     while IFS= read -r -d '' f; do
         ver=$(grep -o 'goat-flow-reference-version: "[^"]*"' "$f" | grep -o '"[^"]*"' | tr -d '"' || true)
-        # A playbook template version must agree with the package that ships it.
+        # A bundled reference with a missing or mismatched version can give a skill instructions from the wrong release.
         if [[ "$ver" != "$skill_version" ]]; then
             fail "Reference template $f has version '$ver', expected '$skill_version'"
             reference_fail=1
@@ -1201,10 +1231,8 @@ else
         pass "All installed references at version $skill_version"
     fi
 
-    # Shipped test fixtures: the installer round-trip integration test copies these into a temp repo and runs preflight there.
-    #
-    # Catching stale versions here avoids a 30s+ round-trip just to learn the fixture drifted.
-    # Dynamic stale-version fixtures created programmatically inside tests are not on disk under test/fixtures/, so this scan only hits real ones.
+    # Check fixture versions here so maintainers can spot stale files before the installer round-trip test copies them to a temporary project.
+    # Tests that create deliberately stale versions at runtime leave no files in this directory.
     if [[ -d test/fixtures ]]; then
         fixtures_fail=0
         # Check fixture skill versions so tests exercise the release being validated.
@@ -1292,12 +1320,14 @@ bad_goat_critique_patterns=(
 goat_critique_files=("workflow/skills/goat-critique/SKILL.md")
 # Include every installed agent copy when checking delegated critique requirements.
 while IFS= read -r agent_dir; do
+    # An agent that was never installed has no local critique workflow to inspect.
     [[ -d "$agent_dir" ]] || continue
     goat_critique_files+=("${agent_dir}/goat-critique/SKILL.md")
 done < <(manifest_eval skill-roots)
 
 # Check canonical and installed critique skills for retired routing exceptions.
 for f in "${goat_critique_files[@]}"; do
+    # Leave missing files to the separate skill parity check.
     [[ -f "$f" ]] || continue
     # Each retired exception must stay absent from the current critique contract.
     for pattern in "${bad_goat_critique_patterns[@]}"; do
@@ -1313,13 +1343,11 @@ if [[ "$contract_ok" == true ]]; then
     pass "goat-critique direct invocation has no obsolete Codex delegation exception"
 fi
 
-# Deployed HTML must never resolve the deprecated unscoped `goat-flow` npm package.
-#
-# Keep this direct grep in preflight even though the TypeScript contract suite also covers user-facing command surfaces: this fails early with the
-# exact deployed file and line.
+# Check deployed HTML directly so a developer can find the exact line pointing at the deprecated unscoped npm package.
 site_package_commands_ok=true
 # Inspect published HTML pages for commands that could invoke the wrong npm package.
 for f in docs/site/*.html; do
+    # An empty site directory has no published commands to inspect.
     [[ -f "$f" ]] || continue
     unscoped_site_commands=$(grep -nE 'npx[[:space:]]+goat-flow([[:space:]]|$)' "$f" || true)
     # An unscoped package command can send a reader to an unrelated executable.
@@ -1360,6 +1388,7 @@ const files = [
       "changelog.md",
       "code-comments.md",
       "github-bug-issues.md",
+      "ticket-notes.md",
       "gruff-code-quality.md",
       "hook-policy-testing.md",
       "manual-test-gif.md",
@@ -1367,8 +1396,17 @@ const files = [
       "observability.md",
       "page-capture.md",
       "release-notes.md",
+      "semgrep.md",
+      "gitleaks.md",
+      "security-regression-testing.md",
+      "passive-runtime-evidence.md",
+      "dependabot.md",
+      "vulnerability-report-triage.md",
+      "security-incident-handoff.md",
+      "actionlint.md",
       "skill-playbook-authoring-sync.md",
       "test-selection.md",
+      "agent-instruction-files.md",
       "writing-agent-facing-instructions.md",
       "writing-fidelity-audit.md",
       "writing-sentence-diagnostics.md",
@@ -1401,16 +1439,21 @@ const files = [
   ].map((name) => `workflow/skills/${name}/SKILL.md`) },
 ];
 
+// Measure the instructions an agent reads after removing the document's opening metadata.
 function bodyWordCount(file) {
   const text = fs.readFileSync(file, "utf8").replace(/^---\n[\s\S]*?\n---\n?/, "");
   return text.split(/\s+/).filter(Boolean).length;
 }
 
 const near = [];
+// Each type of reference has its own word allowance.
 for (const tier of files) {
+  // Check every file against its own allowance so a short reference cannot hide a longer one.
   for (const file of tier.paths) {
+    // A missing file has no text to measure. This check reports only references near their limit.
     if (!fs.existsSync(file)) continue;
     const words = bodyWordCount(file);
+    // List references that have used at least 90 percent of their budget so maintainers know where space is tight.
     if (words / tier.cap >= 0.9) {
       near.push({ file, words, cap: tier.cap, ratio: words / tier.cap });
     }
@@ -1429,10 +1472,10 @@ else
     pass "No ADR-023 reference files above 90% of their tier cap"
 fi
 
-# ── Cross-Agent Loop Consistency ─────────────────────────────────────
+# Comparing execution loops and router tables requires at least two installed instruction files.
 if [[ ${#agent_files[@]} -ge 2 ]]; then
     section "Cross-Agent Consistency"
-    # Extract execution loop (READ→Autonomy) from each file, normalize, compare word sets
+    # Normalise the execution instructions for a word-count comparison across agents.
     extract_loop() {
         sed -n '/\*\*READ\*\*\|^##.*READ/,/^## \(Autonomy\|Router\|Hard Rules\|Working Memory\|Definition of Done\)/p' "$1" \
             | tr '[:upper:]' '[:lower:]' | tr -cs '[:alnum:]' ' ' | tr -s ' '
@@ -1442,7 +1485,7 @@ if [[ ${#agent_files[@]} -ge 2 ]]; then
     # Compare each agent's execution loop against the first available instruction surface.
     for af in "${agent_files[@]:1}"; do
         other_loop=$(extract_loop "$af")
-        # Simple word-count divergence check (structural drift detection)
+        # A large length difference can reveal a missing step even when agents use different formatting.
         ref_words=$(echo "$ref_loop" | wc -w)
         other_words=$(echo "$other_loop" | wc -w)
         # An absent execution loop cannot establish instruction consistency.
@@ -1450,10 +1493,9 @@ if [[ ${#agent_files[@]} -ge 2 ]]; then
             fail "Execution loop missing in $af - copy from ${agent_files[0]}"
             loop_ok=false
         else
-            # Check word count ratio - >40% divergence = structural drift
             diff_pct=$(( (ref_words - other_words) * 100 / ref_words ))
             abs_diff=${diff_pct#-}
-            # Large word-count divergence flags a possible workflow mismatch for inspection.
+            # Flag a difference over 40% so a maintainer can check whether the two agents still follow the same workflow.
             if [[ "$abs_diff" -gt 40 ]]; then
                 fail "Execution loop in $af diverges from ${agent_files[0]} (${abs_diff}% word count difference)"
                 loop_ok=false
@@ -1471,69 +1513,89 @@ if [[ ${#agent_files[@]} -ge 2 ]]; then
 const fs = require("node:fs");
 const files = process.argv.slice(2);
 
+// Read shared resource paths from one agent's Router Table for comparison with its peers.
 function extractRouterPaths(filepath) {
     const lines = fs.readFileSync(filepath, "utf8").split(/\r?\n/);
     let inSection = false;
     const paths = new Set();
+    // Track section boundaries so paths from unrelated examples stay out of the comparison.
     for (const line of lines) {
+        // Start at the routing heading where the agent looks up project resources.
         if (/^##\s+Router\s+Table/i.test(line)) { inSection = true; continue; }
+        // The next section ends the list of resources this table promises.
         if (inSection && /^##\s/.test(line)) break;
+        // Ignore links that appear before the Router Table.
         if (!inSection) continue;
+        // One table row can name several files or folders that peers also need to find.
         for (const m of line.matchAll(/`([^`]+)`/g)) {
             const raw = m[1];
             const wasDir = raw.endsWith("/");
             const p = raw.replace(/\/+$/, "");
+            // Agent-specific configuration folders can legitimately differ between instruction files.
             if (/^\.(claude|github|agents|codex)\//.test(p)) continue;
+            // Keep file and folder references while ignoring code labels that do not direct the reader to a resource.
             if (p.includes("/") || p.endsWith(".md") || p.endsWith(".yaml") || wasDir) paths.add(p);
         }
     }
     return paths;
 }
 
+// With fewer than three instruction files, report the limited comparison without warning about a missing majority path.
 if (files.length < 3) {
     console.log("PASS\tRouter Table parity: " + files.length + " files present, requires 3+ (noted)");
     process.exit(0);
 }
 
 const filePaths = new Map();
+// Keep each file's list separate so a warning can tell the maintainer which agent lacks a route.
 for (const f of files) filePaths.set(f, extractRouterPaths(f));
 
+// A route covers a resource when it names the file itself or a folder containing it.
 function hasCoverage(pathSet, target) {
+    // An exact reference already gives the agent a direct route to the resource.
     if (pathSet.has(target)) return true;
     // Parent-directory coverage: .goat-flow/skill-docs/ covers
     // .goat-flow/skill-docs/README.md
     for (const p of pathSet) {
+        // A slash boundary keeps a similarly named folder from counting as a route to this file.
         if (target.startsWith(p + "/")) return true;
     }
     return false;
 }
 
 const allPaths = new Set();
+// Compare every distinct path once, even when several agents list it.
 for (const paths of filePaths.values()) for (const p of paths) allPaths.add(p);
 
 const total = files.length;
 const majority = Math.ceil(total / 2);
 let ok = true;
 
+// Use a stable path order so maintainers can compare warnings across runs.
 for (const p of [...allPaths].sort()) {
     const presentIn = files.filter((f) => hasCoverage(filePaths.get(f), p));
+    // Flag a gap only when at least half the files cover the resource and another file omits it.
     if (presentIn.length >= majority && presentIn.length < total) {
         const missing = files.filter((f) => !hasCoverage(filePaths.get(f), p));
+        // Report each missing route against the file its maintainer needs to change.
         for (const m of missing) {
             // Skip self-reference warnings (CLAUDE.md doesn't list itself
             // in its own Peer instructions row)
             const basename = require("node:path").basename(m);
+            // An instruction file need not list itself among its peers.
             if (p === basename || p.endsWith("/" + basename)) continue;
             console.log("WARN\tRouter Table path '" + p + "' present in " + presentIn.length + "/" + total + " but missing from " + m);
             ok = false;
         }
     }
 }
+// Report parity only if no shared path needs attention.
 if (ok) console.log("PASS\tRouter Table path parity across " + total + " agent files");
 NODE
     )
     # Render each instruction-safety diagnostic without losing its assigned status.
     while IFS=$'\t' read -r status message; do
+        # Ignore a blank response so the report does not gain a spurious check.
         [[ -z "${status:-}" ]] && continue
         case "$status" in
             PASS) pass "$message" ;;
@@ -1562,10 +1624,8 @@ fi
 # ── Instruction File Quality ────────────────────────────────────────
 section "Instruction File Quality"
 
-# Line-count check (thresholds from manifest, not hard-coded)
-#
-# String() is load-bearing: console.log of a bare number is inspected, and Node colourizes inspected numbers when FORCE_COLOR is set, which injects
-# ANSI codes into the arithmetic comparisons below and silently skips every per-file verdict.
+# Use the manifest's line budgets for agent instructions.
+# String() is load-bearing because FORCE_COLOR can add ANSI codes to numbers and silently prevent Bash from comparing the counts.
 line_target=$(node -e "console.log(String(require('./workflow/manifest.json').instruction_file.line_target))" 2>/dev/null || echo "125")
 line_limit=$(node -e "console.log(String(require('./workflow/manifest.json').instruction_file.line_limit))" 2>/dev/null || echo "150")
 
@@ -1610,9 +1670,10 @@ fi
 return 0
 }
 
+# Build the CLI for dependent jobs and report the results of type checks, lint, unused-code analysis and formatting.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_typescript() {
-# ── TypeScript ───────────────────────────────────────────────────────
+# A TypeScript project needs a compiled CLI before dependent checks can use its output.
 if [[ -f tsconfig.json ]]; then
     section "TypeScript"
 
@@ -1623,6 +1684,7 @@ if [[ -f tsconfig.json ]]; then
         fail "Typecheck/build - run npx tsc for details"
     fi
 
+    # The compiler has finished. Dependent jobs can start while lint runs, and any build failure remains in this worker's report.
     : > "$PREFLIGHT_BUILD_READY"
 
     # Dashboard TypeScript (excluded from main tsconfig.json)
@@ -1637,6 +1699,7 @@ if [[ -f tsconfig.json ]]; then
 
     # Typed hooks are checked without producing dist/hooks.
     if [[ -f tsconfig.hooks.json ]]; then
+        # A hook can typecheck while its installed JavaScript is stale, so verify the generated copies as well.
         if node scripts/generate-hook-runtime.mjs --check >/dev/null 2>&1 && npx tsc -p tsconfig.hooks.json --noEmit 2>/dev/null; then
             pass "Hooks generation + typecheck (tsconfig.hooks.json)"
         else
@@ -1644,7 +1707,7 @@ if [[ -f tsconfig.json ]]; then
         fi
     fi
 
-    # ESLint (type-checked rules)
+    # Without npx or a project configuration, record ESLint as skipped.
     if command -v npx >/dev/null 2>&1 && [[ -f eslint.config.mjs ]]; then
         lint_targets=(src/cli src/dashboard src/hooks)
         lint_output=$(npx eslint "${lint_targets[@]}" 2>&1) && lint_exit=0 || lint_exit=$?
@@ -1676,15 +1739,10 @@ if [[ -f tsconfig.json ]]; then
         skip "ESLint (not configured)"
     fi
 
-    # Knip (unused exports, dead code - breaking error).
+    # The project graph exceeds Node 20's default 4 GiB heap when large scratch directories are present.
     #
-    # The project graph exceeds Node's default 4 GiB heap on the supported Node 20 runtime. --no-gitignore keeps Knip from walking the whole checkout
-    # to collect every nested .gitignore.
-    #
-    # That walk, not the analysis, is what exhausts the heap when a developer keeps large gitignored trees under .goat-flow/scratchpad, and Knip's own
-    #
-    # `ignore` option cannot help because it filters the report rather than the file walk.
-    # Nothing under src/, test/, or scripts/ is gitignored, so the analysed set is unchanged.
+    # --no-gitignore keeps Knip from walking the entire checkout for nested ignore files. Knip's report filters cannot prevent this traversal.
+    # If Knip is absent, the report marks unused-code analysis as skipped.
     if command -v npx >/dev/null 2>&1 && npx knip --version >/dev/null 2>&1; then
         knip_command=(
             node
@@ -1694,7 +1752,7 @@ if [[ -f tsconfig.json ]]; then
             --no-gitignore
         )
         knip_output=$("${knip_command[@]}" 2>&1) && knip_exit=0 || knip_exit=$?
-        # Unused-code analysis passes only after its tool completes successfully.
+        # On failure, show the command with the same heap limit so the developer can reproduce this check.
         if [[ "$knip_exit" -eq 0 ]]; then
             pass "Knip (no unused exports or deps)"
         else
@@ -1705,10 +1763,10 @@ if [[ -f tsconfig.json ]]; then
         skip "Knip (not installed)"
     fi
 
-    # Prettier format check
+    # Skip the format check when the project's local Prettier is unavailable.
     if command -v npx >/dev/null 2>&1 && [[ -f node_modules/.bin/prettier ]]; then
         prettier_output=$(bash scripts/prettier-check.sh 2>&1) && prettier_exit=0 || prettier_exit=$?
-        # Formatting passes only when the repository-owned formatter check succeeds.
+        # Include formatter diagnostics on failure so the developer can see which files to inspect.
         if [[ "$prettier_exit" -eq 0 ]]; then
             pass "Prettier (all formatted)"
         else
@@ -1719,31 +1777,33 @@ if [[ -f tsconfig.json ]]; then
         skip "Prettier (not installed)"
     fi
 
-    # Quality checks (warnings, not failures) console.log is fine - this is a local CLI tool, not a library
-
+    # Explicit any types in the CLI warrant a note without failing the build.
     any_hits=$(grep -rn ': any\b' src/cli/ --include='*.ts' || true)
+    # An empty search leaves the warning count unchanged.
     [[ -n "$any_hits" ]] && note "Explicit 'any' types ($(echo "$any_hits" | wc -l) hits)"
 
-    # TODO/FIXME check removed (false-positive rate too high in string literals)
 fi
 
 
+# Release waiting jobs even in a checkout without a TypeScript configuration.
 : > "$PREFLIGHT_BUILD_READY"
 
 return 0
 }
 
+# Run the selected test suite and distinguish failed assertions, cancelled tests and problems starting or finishing the runner.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_tests() {
-# ── Tests ────────────────────────────────────────────────────────────
+# A project with a test script runs it here unless the caller assigned tests to a separate job.
 if [[ "$skip_tests" -ne 1 ]] && [[ -f package.json ]] && grep -q '"test"' package.json; then
     section "Tests"
     test_reports_coverage=false
     coverage_output=""
-    # Prefer the retirement-aware suite when the project declares it.
+    # Use the project's dedicated preflight selection first.
     if grep -q '"test:preflight"' package.json; then
         test_command=(npm run test:preflight)
         test_label="Preflight suite"
+    # Without a dedicated preflight command, prefer the fast suite to keep local checks short.
     elif grep -q '"test:fast"' package.json; then
         test_command=(npm run test:fast)
         test_label="Fast suite"
@@ -1759,7 +1819,7 @@ if [[ "$skip_tests" -ne 1 ]] && [[ -f package.json ]] && grep -q '"test"' packag
     test_output=""
     test_exit=1
     test_timeout_seconds="${GOAT_FLOW_PREFLIGHT_TEST_TIMEOUT_SECONDS:-600}"
-    # A numeric timeout is required before launching the potentially long test suite.
+    # An invalid timeout triggers a warning and restores the ten-minute default. Zero lets the suite run without a deadline.
     if [[ "$test_timeout_seconds" =~ ^[0-9]+$ ]]; then
         :
     else
@@ -1769,27 +1829,41 @@ if [[ "$skip_tests" -ne 1 ]] && [[ -f package.json ]] && grep -q '"test"' packag
     run_command_capture_with_timeout \
         test_output test_exit "$test_timeout_seconds" "Tests" "${test_command[@]}"
 
-    test_count=$(echo "$test_output" | grep '# tests' | grep -oE '[0-9]+' || echo "?")
-    pass_count=$(echo "$test_output" | grep '# pass' | grep -oE '[0-9]+' || echo "?")
-    fail_count=$(echo "$test_output" | grep '# fail' | grep -oE '[0-9]+' || echo "?")
+    # Sum top-level TAP totals only. Missing fields stay unknown so an empty run cannot earn a pass.
+    read -r test_count pass_count fail_count cancelled_count < <(
+        awk '
+            # Return a question mark for a missing TAP count so an unreported result stays distinct from zero.
+            function total(key) { return key in counts ? counts[key] : "?" }
+            /^# (tests|pass|fail|cancelled) [0-9]+[[:space:]]*$/ { counts[$2] += $3 }
+            END { print total("tests"), total("pass"), total("fail"), total("cancelled") }
+        ' <<< "$test_output"
+    )
+    cancellation_detail=""
+    # For example, a dashboard setup failure can cancel every test while the assertion failure count stays at zero.
+    if [[ "$cancelled_count" =~ ^[1-9][0-9]*$ ]]; then
+        cancellation_detail=", $cancelled_count cancelled"
+    fi
 
-    # Tests pass only when the process succeeded and reported a real non-zero test count.
-    if [[ "$test_exit" -eq 0 ]] && [[ "$test_count" != "0" ]] && [[ "$test_count" != "?" ]]; then
-        pass "$test_label passing ($pass_count/$test_count)"
-        coverage_output="$test_output"
-    # A successful process with no confirmed tests is an evidence gap, shown as a warning.
-    elif [[ "$test_exit" -eq 0 ]] && [[ "$test_count" == "0" || "$test_count" == "?" ]]; then
-        warn "No tests found ($pass_count/$test_count) - test suite needs rebuilding"
-    # A timed-out suite fails instead of treating partial output as a completed run.
-    elif [[ "$test_exit" -eq 124 ]]; then
+    # A timeout leaves the run incomplete even if all results printed so far were successful.
+    if [[ "$test_exit" -eq 124 ]]; then
         fail "$test_label timed out after ${test_timeout_seconds}s"
         printf '%s\n' "$test_output" | tail -20 | details_pipe || true
     # A test command that could not start fails separately from a failing assertion.
     elif [[ "$test_exit" -eq 127 ]] && [[ "$test_output" == *"[preflight] command failed to start:"* ]]; then
         fail "$test_label unavailable: command failed to start"
         printf '%s\n' "$test_output" | tail -20 | details_pipe || true
-    # Zero assertion failures cannot override a failed runner or missing coverage report.
-    elif [[ "$fail_count" == "0" && "$test_count" =~ ^[1-9][0-9]*$ ]]; then
+    # A successful wrapper cannot override failures or cancellations in the runner's totals.
+    elif [[ "$test_exit" -eq 0 && ! "$fail_count" =~ ^[1-9] && -z "$cancellation_detail" ]]; then
+        # Require a nonempty run and known pass and failure counts. Missing totals leave a warning for the developer.
+        if [[ "$test_count" =~ ^[1-9][0-9]*$ && "$pass_count" != "?" && "$fail_count" == "0" ]]; then
+            pass "$test_label passing ($pass_count/$test_count)"
+            coverage_output="$test_output"
+        else
+            warn "No tests found ($pass_count/$test_count) - test suite needs rebuilding"
+        fi
+    # The runner can still fail after reporting zero assertion failures.
+    elif [[ "$fail_count" == "0" && -z "$cancellation_detail" && "$test_count" =~ ^[1-9][0-9]*$ ]]; then
+        # When coverage was requested, tell the developer if producing the report caused the failed run.
         if [[ "$test_reports_coverage" == true && "$test_output" == *"Warning: Could not report code coverage."* ]]; then
             fail "Coverage reporting failed (exit $test_exit; tests reported $fail_count/$test_count failures)"
         else
@@ -1797,32 +1871,42 @@ if [[ "$skip_tests" -ne 1 ]] && [[ -f package.json ]] && grep -q '"test"' packag
         fi
         printf '%s\n' "$test_output" | tail -20 | details_pipe || true
     else
-        fail "Tests failed ($fail_count/$test_count failures)"
-        # Startup errors or a different reporter still need visible diagnostics when no TAP failure record exists.
+        fail "Tests failed ($fail_count/$test_count failures$cancellation_detail)"
+        # A startup failure or a different reporter may have no TAP failure record. Show the command's last lines instead.
         if ! grep -qE '^[[:space:]]*not ok [0-9]' <<< "$test_output"; then
-            # A runner can fail before TAP starts, or select a different reporter. Keep its actual diagnostic.
             printf '%s\n' "$test_output" | tail -30 | cut -c1-200 | details_pipe || true
         fi
-        # Name up to five failing tests, then show the first failure's diagnostic without its stack so the maintainer sees why Tests stopped.
-        # The line and byte caps stop one flooded assertion message from burying the report.
+        # Show up to five failing test names and the first useful diagnostic. Skip children cancelled by a failed setup hook to find the cause.
+        # Omit the stack and limit lines and bytes so a large assertion cannot bury the rest of the report.
         LC_ALL=C awk -v max_lines=30 -v max_bytes=200 '
             /^[ \t]*not ok [0-9]/ {
+                # List at most five failures to leave room for the first useful explanation.
                 if (names < 5) name[names++] = $0
+                # Once a failure is selected, later failures cannot replace its diagnostic.
                 if (!first_failure_found) { first_failure_found = 1; awaiting_block = 1 }
                 next
             }
             awaiting_block {
                 awaiting_block = 0
+                # Only a TAP diagnostic block belongs to this failure. Ordinary output must stay out of the report.
                 if ($0 ~ /^[ \t]*---$/) { indent = index($0, "-") - 1; in_block = 1 }
                 next
             }
             in_block {
                 text = substr($0, indent + 1)
+                # A failed setup hook follows its cancelled children. Keep looking for the cause.
+                if (text ~ /^failureType: .cancelledByParent./) {
+                    first_failure_found = in_block = blocks = 0
+                    next
+                }
+                # Stop before the stack trace so a long call chain cannot crowd out the assertion.
                 if (text ~ /^(\.\.\.|stack:)/) { in_block = 0; next }
                 block[blocks++] = text
             }
             END {
+                # Show the failing test names first so a developer knows which cases to rerun.
                 for (i = 0; i < names && shown < max_lines; i++) { print substr(name[i], 1, max_bytes); shown++ }
+                # Use the remaining space for the first failure and cap each line to keep the report readable.
                 for (i = 0; i < blocks && shown < max_lines; i++) { print substr(block[i], 1, max_bytes); shown++ }
             }
         ' <<< "$test_output" | details_pipe || true
@@ -1863,15 +1947,18 @@ fi
 return 0
 }
 
+# ── Dependency Audit ─────────────────────────────────────────────────
+
+# Run npm audit within the configured timeout and surface its advisory summary or the reason the check could not finish.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_dependency() {
-# ── Dependency Audit ─────────────────────────────────────────────────
+# A project with a package manifest can check its dependencies for published advisories.
 if [[ -f package.json ]]; then
     section "Dependency Audit"
     audit_output=""
     audit_exit=1
     audit_timeout_seconds="${GOAT_FLOW_PREFLIGHT_AUDIT_TIMEOUT_SECONDS:-120}"
-    # A numeric timeout is required before launching the dependency advisory check.
+    # An invalid timeout restores the two-minute default with a warning. Zero disables this deadline.
     if [[ "$audit_timeout_seconds" =~ ^[0-9]+$ ]]; then
         :
     else
@@ -1907,6 +1994,7 @@ fi
 return 0
 }
 
+# Flag retired project conventions and compare Gruff warnings with the list maintainers reviewed.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_gruff() {
 # ── Removed Patterns (ADR Enforcement) ───────────────────────────────
@@ -1932,15 +2020,11 @@ for pattern in "${removed_patterns[@]}"; do
 done
 $adr_clean && pass "No removed patterns found"
 
-# ── Gruff Policy ───────────────────────────────────────────────────── Enforces the project rule "never disable gruff-ts rules" structurally instead
-# of relying on agent memory (see feedback_gruff_never_disable.md and the gruff cleanup work).
-#
-# Findings get fixed, tuned via thresholds/allowlists, or baselined with rationale - never silenced via `enabled: false`.
-# A single line in .gruff-ts.yaml setting `enabled: false` on any rule fails this check.
+# A project with Gruff configured must keep its rules enabled. A line setting `enabled: false` fails preflight.
 if [[ -f .gruff-ts.yaml ]]; then
     section "Gruff Policy"
     disabled_lines=$(grep -nE '^[[:space:]]*enabled:[[:space:]]*false' .gruff-ts.yaml || true)
-    # An empty disabled-rule list confirms analyzer policy was not weakened to pass checks.
+    # Check the explicit disable switch separately from the warnings produced by enabled rules.
     if [[ -z "$disabled_lines" ]]; then
         pass "No gruff-ts rules disabled (satisfy or tune)"
     else
@@ -1948,14 +2032,11 @@ if [[ -f .gruff-ts.yaml ]]; then
         printf '%s\n' "$disabled_lines" | head -5 | details_pipe
     fi
 
-    # Reviewed warning-debt ratchet: run the repo-local analyzer once and compare warning stableIdentity debt against the reviewed manifest.
-    # Fails closed on analyzer errors, new or duplicated warnings, worsened metadata, stale accepted debt, or degraded scan coverage; unchanged
-    #
-    # accepted debt stays visible in the row details.
-    # Never satisfy this gate by disabling a rule or raising a threshold.
+    # Compare each warning's stableIdentity and repeat count with the reviewed list. Keep unchanged warnings visible in the report.
+    # New, duplicated or worse warnings, stale accepted debt, reduced coverage and analyzer errors all fail this check.
     if [[ -f scripts/check-gruff-warning-ratchet.mjs ]]; then
         ratchet_output=$(node scripts/check-gruff-warning-ratchet.mjs 2>&1) && ratchet_exit=0 || ratchet_exit=$?
-        # The analyzer ratchet passes only when warnings stay within accepted debt.
+        # Show the comparison summary so maintainers can see which accepted warnings remain.
         if [[ "$ratchet_exit" -eq 0 ]]; then
             pass "Gruff warning ratchet: accepted debt unchanged or reduced"
             printf '%s\n' "$ratchet_output" | tail -3 | details_pipe
@@ -1978,9 +2059,10 @@ fi
 return 0
 }
 
+# Run the project audit against this checkout and include the first diagnostics if it fails.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_audit() {
-# ── GOAT Flow Audit ────────────────────────────────────────────────────
+# Without a compiled CLI, preflight reports a skip for this checkout.
 if [[ -f dist/cli/cli.js ]]; then
     section "GOAT Flow Audit"
     audit_output=$(node dist/cli/cli.js audit . --format text 2>&1) && audit_exit=0 || audit_exit=$?
@@ -1999,17 +2081,19 @@ fi
 return 0
 }
 
+# ── Learning-Loop Schema ──────────────────────────────────────────────
+
+# Report schema errors and warning counts from the footgun and lesson files.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_memory() {
-# ── Learning-Loop Schema ────────────────────────────────────────────── Gates footgun schema rules: machine-simple status (active|resolved),
-# file:line or (search:) evidence on active entries, resolved-below-section.
+# Use the built stats command to validate the learning loop. A missing build leaves the schema check unverified.
 if [[ -f dist/cli/cli.js ]]; then
     section "Learning-Loop Schema"
     stats_output=$(node dist/cli/cli.js stats . --check --format text 2>&1) && stats_exit=0 || stats_exit=$?
     # A successful memory check still needs its warning summary preserved.
     if [[ "$stats_exit" -eq 0 ]]; then
         stats_summary=${stats_output%%$'\n'*}
-        # The memory checker's warning receipt supplies the number shown to the maintainer.
+        # A warning count in the first line means maintainers also need the detailed entries below it.
         if [[ "$stats_summary" =~ ^stats\ --check:\ PASS\ \(([0-9]+)\ warnings?\)$ ]]; then
             stats_warning_count="${BASH_REMATCH[1]}"
             stats_warning_label="warning"
@@ -2020,7 +2104,7 @@ if [[ -f dist/cli/cli.js ]]; then
             if [[ "$stats_warning_count" -gt 1 ]]; then
                 warnings=$((warnings + stats_warning_count - 1))
             fi
-        # The exact clean receipt confirms schema validation completed without memory warnings.
+        # Recognise the clean summary exactly. Unexpected output can hide a warning even when stats exits successfully.
         elif [[ "$stats_summary" == "stats --check: PASS" ]]; then
             pass "Footgun/lesson schema passes"
         else
@@ -2039,19 +2123,18 @@ fi
 return 0
 }
 
+# ── Content Drift ────────────────────────────────────────────────────
+
+# Check the documentation users follow and include a short list of issues that block preflight.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_content() {
-# ── Content Drift ──────────────────────────────────────────────────── Sibling auditor: surface `audit --check-content` (cold-path content lint +
-#
-# dashboard view-name drift) in the preflight gate so a green preflight cannot hide warning-severity drift in code-map.md, docs/dashboard.md, or
-# skill-playbook prose.
+# Use the built CLI to find stale guidance in the code map, dashboard guides and playbooks. A missing CLI leaves this check skipped.
 if [[ -f dist/cli/cli.js ]]; then
     section "Content Drift"
     content_output=$(node dist/cli/cli.js audit . --check-content --format text 2>&1) && content_exit=0 || content_exit=$?
-    # A successful content scan means no blocking drift; informational findings may remain.
+    # An audit warning blocks preflight here. Informational notices alone leave the check green.
     if [[ "$content_exit" -eq 0 ]]; then
-        # exit 0 = no warning-severity drift.
-        # INFO findings (e.g. non-actionable-remember) are surfaced inside the audit text but do not gate preflight on their own.
+        # Count the notices so developers know there is more to read in the full audit output.
         info_count=$(printf '%s\n' "$content_output" | grep -cE '^\s*\[?(33mINFO|INFO)' || true)
         # Keep informational findings visible without promoting them to lint failures.
         if [[ "${info_count:-0}" -gt 0 ]]; then
@@ -2075,6 +2158,7 @@ return 0
 # shellcheck disable=SC2329 # -- Invoked by check_drift in the generated worker.
 check_server_code_map() {
     local rows row listed actual
+    # An unreadable or empty server list leaves maintainers without a usable inventory, so stop this comparison.
     if ! rows=$(awk '
         /^## / { cli = ($2 == "src/cli/") }
         cli && /^(├──|└──) server\/[[:space:]]/ { server = 1; next }
@@ -2099,6 +2183,7 @@ check_server_code_map() {
     done <<< "$rows" | sort -u)
     actual=$(find src/cli/server -maxdepth 1 -type f -name '*.ts' -printf '%f\n' | sort -u)
 
+    # If the two lists differ, show both undocumented files and entries that no longer have a file.
     if [[ "$listed" == "$actual" ]]; then
         pass "code-map.md src/cli/server/ inventory matches filesystem"
     else
@@ -2108,13 +2193,15 @@ check_server_code_map() {
     fi
 }
 
+# Check that the setup guides, code map and dashboard describe the commands, files and checks this build provides.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_drift() {
 # ── Doc/Code Drift ───────────────────────────────────────────────────
 section "Doc/Code Drift"
+# Only the compiled registry can confirm which checks are present in this build.
 if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
 
-    # B.8a: Architecture count validation Pipe through grep to strip any stray node diagnostics down to a bare number.
+    # Compare the totals in the architecture guide with the compiled registries. Ignore any extra Node diagnostics when reading the numbers.
     build_count=$(node --input-type=module -e "const s=await import('./dist/cli/audit/check-goat-flow.js');const a=await import('./dist/cli/audit/check-agent-setup.js');console.log(s.SETUP_CHECKS.length+a.AGENT_CHECKS.length)" 2>/dev/null | grep -oE '^[0-9]+$' | tail -1 || echo "")
     quality_count=$(node --input-type=module -e "const q=await import('./dist/cli/audit/harness/index.js');console.log(q.HARNESS_CHECKS.length)" 2>/dev/null | grep -oE '^[0-9]+$' | tail -1 || echo "")
 
@@ -2143,11 +2230,8 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
         skip "Architecture count validation (dist/ not fully built or architecture.md missing)"
     fi
 
-    # B.8a3: Downstream doc sub-breakdown drift Architecture.md validated above.
-    # This catches stale sub-breakdown numbers in other current-state docs that reference the same counts.
-    #
-    # Excludes: CHANGELOG.md and workflow/manifest-snapshots/** (frozen per release), .goat-flow/logs/ (historical), .goat-flow/scratchpad/ (WIP),
-    # .goat-flow/learning-loop/lessons/ (narrative may include historical numbers).
+    # Check current setup guidance only when the registry provided a count.
+    # Release snapshots, logs and learning-loop entries can legitimately describe older totals.
     if [[ -n "$setup_count" ]]; then
         b8a3_ok=true
         # Check downstream instructions and orientation docs for stale setup-check totals.
@@ -2166,7 +2250,7 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
         fi
     fi
 
-    # B.8b: Setup doc check ID validation
+    # Ask the same compiled checks for their IDs so setup guides cannot direct a user to a retired check.
     if [[ -n "$build_count" ]]; then
         check_ids=$(node --input-type=module -e "const s=await import('./dist/cli/audit/check-goat-flow.js');const a=await import('./dist/cli/audit/check-agent-setup.js');[...s.SETUP_CHECKS,...a.AGENT_CHECKS].forEach(c=>console.log(c.id))" 2>/dev/null || echo "")
         b8b_ok=true
@@ -2185,7 +2269,7 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
         fi
     fi
 
-    # B.8d: code-map.md scripts list matches filesystem (catches drift like code-map listing 3 scripts when scripts/ actually has 14).
+    # Verify that the code-map.md scripts list matches filesystem entries so readers can find the available commands.
     if [[ -f .goat-flow/code-map.md ]]; then
         listed_scripts=$(awk '
             /^## scripts\/ -- Shell scripts/ { in_section=1; next }
@@ -2202,8 +2286,9 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
         fi
     fi
 
-    # B.8e: code-map.md hook inventories match the filesystem so every committed policy-store member stays discoverable.
+    # The code map lists both the shipped hooks and the copies used in this checkout.
     if [[ -f .goat-flow/code-map.md ]]; then
+        # Check each tree separately so the report identifies whether the source or the installed hooks need attention.
         for hook_dir in workflow/hooks .goat-flow/hooks; do
             [[ -d "$hook_dir" ]] || continue
             # Each child row under the section's hooks/ node names one member in its third whitespace-delimited field.
@@ -2225,7 +2310,7 @@ if [[ -f dist/cli/audit/check-goat-flow.js ]]; then
     fi
 fi
 
-# B.8f: Server rows and top-level TypeScript files must cover each other.
+# Keep server routes discoverable even when preflight could not load the audit registry.
 check_server_code_map
 
 # Check the full setup prompt independently of upgrade instructions that mention some of the same files.
@@ -2234,24 +2319,31 @@ import { readFileSync, statSync } from "node:fs";
 
 const source = readFileSync("src/cli/prompt/compose-setup.ts", "utf8");
 const agents = Object.keys(JSON.parse(readFileSync("workflow/manifest.json", "utf8")).agents);
+// If the setup file list disappears, the empty result below must expose the missing agent guides.
 const guideBlock = source.match(/^const SETUP_FILES\b[^{]*\{([^}]*)\}/mu)?.[1] ?? "";
 const guides = new Map(
   [...guideBlock.matchAll(/^\s*(\w+):\s*["'](workflow\/setup\/agents\/[\w.-]+\.md)["']/gmu)]
     .map(([, agent, path]) => [agent, path]),
 );
+// If the renderer cannot be found, every required step needs a discovery error.
 const renderer = source.match(/^function renderFullSetup\b[\s\S]*?^\}/mu)?.[0] ?? "";
 const steps = [...renderer.matchAll(/\b(\d{2})-[\w-]+\.md\b/gu)];
 const problems = [];
+// An empty or out-of-date guide list can leave an agent without setup instructions.
 if (!agents.length || agents.length !== guides.size || agents.some(agent => !guides.has(agent))) {
   problems.push("SETUP_FILES must name a guide for every agent in workflow/manifest.json");
 }
 // Step 03 is handled by the install command before the prompt sends users to the numbered guides.
 for (const number of ["01", "02", "04", "05", "06"]) {
+  // Name the missing step even when its Markdown file still exists on disk.
   if (!steps.some(match => match[1] === number)) problems.push("renderFullSetup is missing step " + number);
 }
+// Check that each guide and setup step named by the prompt leads to a real file.
 for (const path of [...guides.values(), ...steps.map(match => "workflow/setup/" + match[0])]) {
+  // A folder or missing path leaves the person running setup without a guide.
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) problems.push("Missing: " + path);
 }
+// Show all broken setup references together and fail the check so a partial guide cannot pass.
 if (problems.length) {
   console.log(problems.join("\n"));
   process.exitCode = 1;
@@ -2264,7 +2356,7 @@ else
     printf '%s\n' "$setup_doc_check" | details_pipe
 fi
 
-# B.8d: Dashboard concern key sync
+# Compare the dashboard's concern list with the compiled audit when both sources are available.
 if [[ -f dist/cli/audit/harness/index.js ]] && [[ -f src/dashboard/views/home.html ]]; then
     code_keys=$(node --input-type=module -e "
       const q=await import('./dist/cli/audit/harness/index.js');
@@ -2286,7 +2378,7 @@ if [[ -f dist/cli/audit/harness/index.js ]] && [[ -f src/dashboard/views/home.ht
     fi
 fi
 
-# B.8e: Dashboard view-name prose sync
+# Use the manifest as the reference for the view names documented in the architecture guide.
 if [[ -f workflow/manifest.json ]] && [[ -f .goat-flow/architecture.md ]]; then
     # Validate documented dashboard view names against current navigation.
     if dashboard_view_doc_check=$(node --input-type=module <<'NODE'
@@ -2302,8 +2394,10 @@ const requiredSnippets = [
 ];
 const missing = requiredSnippets.filter((snippet) => !architecture.includes(snippet));
 
+// The architecture names dashboard views in two places. Report the expected list when either description drifts.
 if (missing.length > 0) {
   console.log(`Expected dashboard views: ${expected}`);
+  // Show the exact wording needed at each stale location.
   for (const snippet of missing) {
     console.log(`Missing architecture snippet: ${snippet}`);
   }
@@ -2322,13 +2416,14 @@ fi
 return 0
 }
 
+# Compare local skill guides and references with the templates users receive when they install the package.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_sync() {
 # ── Skill Docs Sync ─────────────────────────────────────────────────
 section "Skill Docs Sync"
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# A checkout missing either reference index gets a skip for this comparison.
 if [[ -f workflow/skills/reference/README.md ]] && [[ -f .goat-flow/skill-docs/README.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A stale index can send an installed agent to a different guide from the one in the package.
     if diff -q workflow/skills/reference/README.md .goat-flow/skill-docs/README.md >/dev/null 2>&1; then
         pass "skill-docs README.md: template and installed copy match"
     else
@@ -2337,9 +2432,9 @@ if [[ -f workflow/skills/reference/README.md ]] && [[ -f .goat-flow/skill-docs/R
 else
     skip "skill-docs README.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Compare the shared preamble only when both copies are available to read.
 if [[ -f workflow/skills/reference/skill-preamble.md ]] && [[ -f .goat-flow/skill-docs/skill-preamble.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A difference changes the instructions an agent sees before any skill runs.
     if diff -q workflow/skills/reference/skill-preamble.md .goat-flow/skill-docs/skill-preamble.md >/dev/null 2>&1; then
         pass "skill-preamble.md: template and installed copy match"
     else
@@ -2348,9 +2443,9 @@ if [[ -f workflow/skills/reference/skill-preamble.md ]] && [[ -f .goat-flow/skil
 else
     skip "skill-preamble.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Skip the conventions check if either the template or the installed guide is absent.
 if [[ -f workflow/skills/reference/skill-conventions.md ]] && [[ -f .goat-flow/skill-docs/skill-conventions.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A local edit can give this checkout different rules for delegating and reporting work.
     if diff -q workflow/skills/reference/skill-conventions.md .goat-flow/skill-docs/skill-conventions.md >/dev/null 2>&1; then
         pass "skill-conventions.md: template and installed copy match"
     else
@@ -2359,9 +2454,9 @@ if [[ -f workflow/skills/reference/skill-conventions.md ]] && [[ -f .goat-flow/s
 else
     skip "skill-conventions.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Compare the playbook indexes when setup has provided a local copy alongside the source.
 if [[ -f workflow/skills/playbooks/README.md ]] && [[ -f .goat-flow/skill-docs/playbooks/README.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Users need the same list of tools and guides after installation.
     if diff -q workflow/skills/playbooks/README.md .goat-flow/skill-docs/playbooks/README.md >/dev/null 2>&1; then
         pass "skill-docs playbooks README.md: template and installed copy match"
     else
@@ -2370,26 +2465,80 @@ if [[ -f workflow/skills/playbooks/README.md ]] && [[ -f .goat-flow/skill-docs/p
 else
     skip "skill-docs playbooks README.md sync (one or both files missing)"
 fi
-# A built-in playbook needs both the source and the installed copy.
+# Image creation needs both guides. A missing copy fails this check just like a mismatched one.
 if cmp -s workflow/skills/playbooks/ai-image-creation.md .goat-flow/skill-docs/playbooks/ai-image-creation.md; then
     pass "ai-image-creation.md: template and installed copy match"
 else
     fail "ai-image-creation.md: template and installed copy differ or a copy is missing"
 fi
+# A missing or altered bug guide can change how agents prepare GitHub issues.
 if cmp -s workflow/skills/playbooks/github-bug-issues.md .goat-flow/skill-docs/playbooks/github-bug-issues.md; then
     pass "github-bug-issues.md: template and installed copy match"
 else
     fail "github-bug-issues.md: template and installed copy differ or a copy is missing"
 fi
+if cmp -s workflow/skills/playbooks/ticket-notes.md .goat-flow/skill-docs/playbooks/ticket-notes.md; then
+    pass "ticket-notes.md: template and installed copy match"
+else
+    fail "ticket-notes.md: template and installed copy differ or a copy is missing"
+fi
+# Compare the review response guide separately from issue filing so reviewers can identify which workflow differs.
 if cmp -s workflow/skills/playbooks/answering-review-comments.md .goat-flow/skill-docs/playbooks/answering-review-comments.md; then
     pass "answering-review-comments.md: template and installed copy match"
 else
     fail "answering-review-comments.md: template and installed copy differ or a copy is missing"
 fi
+# Both copies of the GIF instructions must match the procedure users follow to record a manual test.
 if cmp -s workflow/skills/playbooks/manual-test-gif.md .goat-flow/skill-docs/playbooks/manual-test-gif.md; then
     pass "manual-test-gif.md: template and installed copy match"
 else
     fail "manual-test-gif.md: template and installed copy differ or a copy is missing"
+fi
+# Flag missing or changed Semgrep instructions before an agent relies on them for a local scan.
+if cmp -s workflow/skills/playbooks/semgrep.md .goat-flow/skill-docs/playbooks/semgrep.md; then
+    pass "semgrep.md: template and installed copy match"
+else
+    fail "semgrep.md: template and installed copy differ or a copy is missing"
+fi
+# The installed Gitleaks guide must describe the same file and history scans as the shipped copy.
+if cmp -s workflow/skills/playbooks/gitleaks.md .goat-flow/skill-docs/playbooks/gitleaks.md; then
+    pass "gitleaks.md: template and installed copy match"
+else
+    fail "gitleaks.md: template and installed copy differ or a copy is missing"
+fi
+# Keep the procedure for testing a security fix consistent between local and newly installed projects.
+if cmp -s workflow/skills/playbooks/security-regression-testing.md .goat-flow/skill-docs/playbooks/security-regression-testing.md; then
+    pass "security-regression-testing.md: template and installed copy match"
+else
+    fail "security-regression-testing.md: template and installed copy differ or a copy is missing"
+fi
+# A mismatched guide can change how an agent handles runtime evidence supplied by the user.
+if cmp -s workflow/skills/playbooks/passive-runtime-evidence.md .goat-flow/skill-docs/playbooks/passive-runtime-evidence.md; then
+    pass "passive-runtime-evidence.md: template and installed copy match"
+else
+    fail "passive-runtime-evidence.md: template and installed copy differ or a copy is missing"
+fi
+# Both guides are required. A missing copy must fail preflight so installed agents get the same dismissal and private reply rules as the source.
+if cmp -s workflow/skills/playbooks/dependabot.md .goat-flow/skill-docs/playbooks/dependabot.md; then
+    pass "dependabot.md: template and installed copy match"
+else
+    fail "dependabot.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/vulnerability-report-triage.md .goat-flow/skill-docs/playbooks/vulnerability-report-triage.md; then
+    pass "vulnerability-report-triage.md: template and installed copy match"
+else
+    fail "vulnerability-report-triage.md: template and installed copy differ or a copy is missing"
+fi
+if cmp -s workflow/skills/playbooks/security-incident-handoff.md .goat-flow/skill-docs/playbooks/security-incident-handoff.md; then
+    pass "security-incident-handoff.md: template and installed copy match"
+else
+    fail "security-incident-handoff.md: template and installed copy differ or a copy is missing"
+fi
+# The repository and installed actionlint guides must agree on how to check a workflow.
+if cmp -s workflow/skills/playbooks/actionlint.md .goat-flow/skill-docs/playbooks/actionlint.md; then
+    pass "actionlint.md: template and installed copy match"
+else
+    fail "actionlint.md: template and installed copy differ or a copy is missing"
 fi
 # The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
 if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then
@@ -2397,9 +2546,9 @@ if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-
 else
     fail "manual-test-gif-capture.py: template and installed copy differ or a copy is missing"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# If either browser guide is absent, preflight reports the comparison as skipped.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Differences here can change how an agent checks a page the user asked it to inspect.
     if diff -q workflow/skills/playbooks/browser-use.md .goat-flow/skill-docs/playbooks/browser-use.md >/dev/null 2>&1; then
         pass "browser-use.md: template and installed copy match"
     else
@@ -2408,9 +2557,9 @@ if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-d
 else
     skip "browser-use.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Check the comment guide only where both versions are present.
 if [[ -f workflow/skills/playbooks/code-comments.md ]] && [[ -f .goat-flow/skill-docs/playbooks/code-comments.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Local changes to this guide can alter what an agent documents about a return value or failure.
     if diff -q workflow/skills/playbooks/code-comments.md .goat-flow/skill-docs/playbooks/code-comments.md >/dev/null 2>&1; then
         pass "code-comments.md: template and installed copy match"
     else
@@ -2419,9 +2568,9 @@ if [[ -f workflow/skills/playbooks/code-comments.md ]] && [[ -f .goat-flow/skill
 else
     skip "code-comments.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# The Gruff instructions can only be compared with an installed copy.
 if [[ -f workflow/skills/playbooks/gruff-code-quality.md ]] && [[ -f .goat-flow/skill-docs/playbooks/gruff-code-quality.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A mismatch can give users a different procedure for reviewing analyzer findings.
     if diff -q workflow/skills/playbooks/gruff-code-quality.md .goat-flow/skill-docs/playbooks/gruff-code-quality.md >/dev/null 2>&1; then
         pass "gruff-code-quality.md: template and installed copy match"
     else
@@ -2430,9 +2579,9 @@ if [[ -f workflow/skills/playbooks/gruff-code-quality.md ]] && [[ -f .goat-flow/
 else
     skip "gruff-code-quality.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Skip this comparison if the naming guide is absent from either location.
 if [[ -f workflow/skills/playbooks/naming-and-placement.md ]] && [[ -f .goat-flow/skill-docs/playbooks/naming-and-placement.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A local rename should follow the same compatibility rules as a rename in a newly installed project.
     if diff -q workflow/skills/playbooks/naming-and-placement.md .goat-flow/skill-docs/playbooks/naming-and-placement.md >/dev/null 2>&1; then
         pass "naming-and-placement.md: template and installed copy match"
     else
@@ -2441,9 +2590,9 @@ if [[ -f workflow/skills/playbooks/naming-and-placement.md ]] && [[ -f .goat-flo
 else
     skip "naming-and-placement.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Compare the observability playbooks when both copies exist.
 if [[ -f workflow/skills/playbooks/observability.md ]] && [[ -f .goat-flow/skill-docs/playbooks/observability.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Divergent guidance can change which diagnostics an agent records for an operator.
     if diff -q workflow/skills/playbooks/observability.md .goat-flow/skill-docs/playbooks/observability.md >/dev/null 2>&1; then
         pass "observability.md: template and installed copy match"
     else
@@ -2452,9 +2601,9 @@ if [[ -f workflow/skills/playbooks/observability.md ]] && [[ -f .goat-flow/skill
 else
     skip "observability.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# A missing changelog guide leaves this comparison unverified.
 if [[ -f workflow/skills/playbooks/changelog.md ]] && [[ -f .goat-flow/skill-docs/playbooks/changelog.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A contributor following the local guide should describe a release the same way the shipped guide requests.
     if diff -q workflow/skills/playbooks/changelog.md .goat-flow/skill-docs/playbooks/changelog.md >/dev/null 2>&1; then
         pass "changelog.md: template and installed copy match"
     else
@@ -2463,9 +2612,9 @@ if [[ -f workflow/skills/playbooks/changelog.md ]] && [[ -f .goat-flow/skill-doc
 else
     skip "changelog.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Check page capture instructions if the checkout includes the template and the local guide.
 if [[ -f workflow/skills/playbooks/page-capture.md ]] && [[ -f .goat-flow/skill-docs/playbooks/page-capture.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A mismatch can change how the agent records visual evidence for the user.
     if diff -q workflow/skills/playbooks/page-capture.md .goat-flow/skill-docs/playbooks/page-capture.md >/dev/null 2>&1; then
         pass "page-capture.md: template and installed copy match"
     else
@@ -2474,9 +2623,9 @@ if [[ -f workflow/skills/playbooks/page-capture.md ]] && [[ -f .goat-flow/skill-
 else
     skip "page-capture.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Compare available release-note guides separately from the changelog instructions.
 if [[ -f workflow/skills/playbooks/release-notes.md ]] && [[ -f .goat-flow/skill-docs/playbooks/release-notes.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Different guidance here can change what a user learns about upgrading.
     if diff -q workflow/skills/playbooks/release-notes.md .goat-flow/skill-docs/playbooks/release-notes.md >/dev/null 2>&1; then
         pass "release-notes.md: template and installed copy match"
     else
@@ -2485,9 +2634,9 @@ if [[ -f workflow/skills/playbooks/release-notes.md ]] && [[ -f .goat-flow/skill
 else
     skip "release-notes.md sync (one or both files missing)"
 fi
-# Routed writing diagnostics must match the installed copies users load on demand.
+# Compare sentence guidance where both copies exist. An absent copy leaves the comparison skipped.
 if [[ -f workflow/skills/playbooks/writing-sentence-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A stale guide can change the advice a writer receives about a single sentence.
     if diff -q workflow/skills/playbooks/writing-sentence-diagnostics.md .goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md >/dev/null 2>&1; then
         pass "writing-sentence-diagnostics.md: template and installed copy match"
     else
@@ -2496,9 +2645,9 @@ if [[ -f workflow/skills/playbooks/writing-sentence-diagnostics.md ]] && [[ -f .
 else
     skip "writing-sentence-diagnostics.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# Review the structure guide separately because it addresses whole passages.
 if [[ -f workflow/skills/playbooks/writing-structure-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A local revision can change how an agent organises a document for readers.
     if diff -q workflow/skills/playbooks/writing-structure-diagnostics.md .goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md >/dev/null 2>&1; then
         pass "writing-structure-diagnostics.md: template and installed copy match"
     else
@@ -2507,9 +2656,14 @@ if [[ -f workflow/skills/playbooks/writing-structure-diagnostics.md ]] && [[ -f 
 else
     skip "writing-structure-diagnostics.md sync (one or both files missing)"
 fi
-# Consumers receive agent-document authoring guidance; a drifted copy teaches the wrong ladder.
+if cmp -s workflow/skills/playbooks/agent-instruction-files.md .goat-flow/skill-docs/playbooks/agent-instruction-files.md; then
+    pass "agent-instruction-files.md: template and installed copy match"
+else
+    fail "agent-instruction-files.md: template and installed copy differ or a copy is missing"
+fi
+# Compare the agent-facing guide when both copies are present.
 if [[ -f workflow/skills/playbooks/writing-agent-facing-instructions.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Changes here can affect instructions a skill author writes for another agent.
     if diff -q workflow/skills/playbooks/writing-agent-facing-instructions.md .goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md >/dev/null 2>&1; then
         pass "writing-agent-facing-instructions.md: template and installed copy match"
     else
@@ -2518,9 +2672,9 @@ if [[ -f workflow/skills/playbooks/writing-agent-facing-instructions.md ]] && [[
 else
     skip "writing-agent-facing-instructions.md sync (one or both files missing)"
 fi
-# Consumers receive prose-style guidance; a drifted copy teaches the wrong scope gate.
+# Check prose intended for people separately from instructions intended for agents.
 if [[ -f workflow/skills/playbooks/writing-human-facing-prose.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-human-facing-prose.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A different installed guide can change when an agent rewrites a reader's text.
     if diff -q workflow/skills/playbooks/writing-human-facing-prose.md .goat-flow/skill-docs/playbooks/writing-human-facing-prose.md >/dev/null 2>&1; then
         pass "writing-human-facing-prose.md: template and installed copy match"
     else
@@ -2529,8 +2683,9 @@ if [[ -f workflow/skills/playbooks/writing-human-facing-prose.md ]] && [[ -f .go
 else
     skip "writing-human-facing-prose.md sync (one or both files missing)"
 fi
+# Check the guide for preserving meaning when both the local and shipped versions are available.
 if [[ -f workflow/skills/playbooks/writing-fidelity-audit.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-fidelity-audit.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A mismatch can change how a writer checks that a rewrite preserves the original claims.
     if diff -q workflow/skills/playbooks/writing-fidelity-audit.md .goat-flow/skill-docs/playbooks/writing-fidelity-audit.md >/dev/null 2>&1; then
         pass "writing-fidelity-audit.md: template and installed copy match"
     else
@@ -2563,7 +2718,7 @@ else
 fi
 # Test decisions must not differ between maintainers and installed consumers.
 if [[ -f workflow/skills/playbooks/test-selection.md ]] && [[ -f .goat-flow/skill-docs/playbooks/test-selection.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # A local change can alter which tests agents recommend keeping or replacing.
     if diff -q workflow/skills/playbooks/test-selection.md .goat-flow/skill-docs/playbooks/test-selection.md >/dev/null 2>&1; then
         pass "test-selection.md: template and installed copy match"
     else
@@ -2572,9 +2727,9 @@ if [[ -f workflow/skills/playbooks/test-selection.md ]] && [[ -f .goat-flow/skil
 else
     skip "test-selection.md sync (one or both files missing)"
 fi
-# Matching canonical and installed bytes keep the agent's reference guidance consistent.
+# The installed skill-testing index uses README.md, so compare it with the source playbook under its original name.
 if [[ -f workflow/skills/playbooks/skill-quality-testing.md ]] && [[ -f .goat-flow/skill-docs/skill-quality-testing/README.md ]]; then
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # An outdated index can send skill authors to the wrong test procedure.
     if diff -q workflow/skills/playbooks/skill-quality-testing.md .goat-flow/skill-docs/skill-quality-testing/README.md >/dev/null 2>&1; then
         pass "skill-quality-testing.md: template and installed copy match"
     else
@@ -2587,9 +2742,9 @@ fi
 for topical in tdd-iteration adversarial-framing deployment; do
     tpl="workflow/skills/playbooks/skill-quality-testing/${topical}.md"
     inst=".goat-flow/skill-docs/skill-quality-testing/${topical}.md"
-    # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+    # Missing guides are reported by topic, so one absent guide does not skip the others.
     if [[ -f "$tpl" ]] && [[ -f "$inst" ]]; then
-        # Matching canonical and installed bytes keep the agent's reference guidance consistent.
+        # A changed topic can alter the checks an installed agent runs before deployment.
         if diff -q "$tpl" "$inst" >/dev/null 2>&1; then
             pass "skill-quality-testing/${topical}.md: template and installed copy match"
         else
@@ -2600,10 +2755,8 @@ for topical in tdd-iteration adversarial-framing deployment; do
     fi
 done
 
-# ── Skill SKILL.md Parity ──────────────────────────────────────────── Byte-exact diff (bash) for speed.
-#
-# For semantic comparison (frontmatter key reorder, trailing whitespace), see `goat-flow audit --check-drift` which adds YAML-aware normalisation.
-# Both paths coexist for backward compatibility.
+# Skill SKILL.md Parity compares file bytes, including whitespace and frontmatter order.
+# Use `goat-flow audit --check-drift` for a comparison that normalises YAML.
 section "Skill SKILL.md Parity"
 skill_parity_ok=true
 # Check supported skills for installed workflows that diverge from canonical source.
@@ -2620,10 +2773,7 @@ while IFS= read -r skill_name; do
         fi
         # Compare installed agent roots while leaving absent runtimes out of this parity check.
         while IFS= read -r agent_dir; do
-            # Skip manifest-declared agent roots that aren't installed in this project.
-            #
-            # Single-agent consumer installs (only .claude/ or only .agents/) would otherwise get "Skill file missing" failures for every uninstalled
-            # agent tree - phantom drift.
+            # A project with only one agent installed needs no copies for the other agents.
             [[ -d "$agent_dir" ]] || continue
             installed="${agent_dir}/${skill_name}/${relative_file}"
             # A missing installed skill file leaves the agent without part of its declared workflow.
@@ -2649,6 +2799,7 @@ fi
 return 0
 }
 
+# Report broken project paths, Markdown links and package README links separately so maintainers know which copy to repair.
 # shellcheck disable=SC2329 # -- Invoked through check_$1 in the generated worker.
 check_links() {
 # ── Path Integrity ───────────────────────────────────────────────────
@@ -2657,11 +2808,7 @@ section "Path Integrity"
 if pi_output=$(bash scripts/check-path-integrity.sh . 2>&1); then
     pass "All internal path references resolve"
 else
-    # Process substitution keeps the `while` body in the current shell, so fail() correctly increments the global error counter (cmd | while reads in
-    #
-    # a subshell and counter mutations get lost).
-    # The first invocation captures stdout into a variable so set -e + pipefail don't kill the script when the helper exits non-zero.
-    # Show each broken internal reference as an actionable preflight failure.
+    # Process substitution keeps fail() in the current shell so each broken reference contributes to the final error count.
     while IFS= read -r line; do
         fail "$line"
     done < <(printf '%s\n' "$pi_output" | grep "^FAIL:" || true)
@@ -2700,33 +2847,33 @@ fi
 return 0
 }
 
-# Each worker owns its counters, ledger and captured diagnostics. The parent only
-# combines completed results, so parallel checks cannot overwrite another verdict.
+# Save the worker's totals on exit so the parent can include the checks that finished before an interruption.
 # shellcheck disable=SC2329 # -- Invoked by the generated worker EXIT trap.
 finish_preflight_worker() {
     local status=$?
     trap - EXIT
     _record_section_elapsed
+    # A successful final command must still leave the job failed if an earlier check recorded an error.
     if [[ "$errors" -gt 0 && "$status" -eq 0 ]]; then status=1; fi
     printf '%s %s %s %s\n' "$status" "$checks" "$errors" "$warnings" > "$PREFLIGHT_WORKER_RESULT"
     exit "$status"
 }
 
-# The command runner handles the worker's complete process group, including test
-# grandchildren. Wait for it before removing any worker files.
+# Stop each active runner and wait for it to clean up its test processes before removing the report files.
 # shellcheck disable=SC2329 # -- Invoked by _on_exit during EXIT handling.
 stop_preflight_workers() {
     local pid
+    # On interruption, ask all active runners to stop before waiting for any one of them.
     for pid in "${preflight_pids[@]:-}"; do
         [[ -z "$pid" ]] || kill -TERM "$pid" 2>/dev/null || true
     done
+    # Wait for shutdown so a cancelled test cannot keep writing into the next run.
     for pid in "${preflight_pids[@]:-}"; do
         [[ -z "$pid" ]] || wait "$pid" 2>/dev/null || true
     done
 }
 
-# Record every helper and only the configuration needed by workers; no inherited
-# environment values are serialized into the temporary script.
+# Give each worker the same checks and project settings without copying the entire environment into the temporary script.
 write_preflight_worker() {
     {
         printf '#!/usr/bin/env bash\nset -euo pipefail\n'
@@ -2751,8 +2898,7 @@ WORKER
     } > "$LEDGER_DIR/worker.sh"
 }
 
-# Keep four outer workers active. The package runner separately limits test-file
-# concurrency; build consumers become eligible only after the compiler finishes.
+# Run up to four preflight jobs at a time. The package test runner separately limits how many test files run together.
 run_preflight_workers() {
     local -a names=(typescript shell contracts tests dependency gruff audit memory content drift sync links)
     local -a started=() finished=()
@@ -2760,10 +2906,14 @@ run_preflight_workers() {
     preflight_pids=()
     cache_manifest_inventory
     write_preflight_worker
+    # Keep scheduling until every check has a result, including checks delayed by the build.
     while (( remaining > 0 )); do
+        # Collect finished jobs first so waiting checks can use their places.
         for index in "${!names[@]}"; do
             [[ "${started[$index]:-0}" -eq 1 && "${finished[$index]:-0}" -eq 0 ]] || continue
+            # A stopped process may have crashed before saving its totals. Retain its exit status separately.
             if ! kill -0 "${preflight_pids[index]}" 2>/dev/null; then
+                # Capture a failed job's status without letting it end the rest of preflight.
                 if wait "${preflight_pids[index]}"; then status=0; else status=$?; fi
                 printf '%s\n' "$status" > "$LEDGER_DIR/${names[$index]}.exit"
                 preflight_pids[index]=""
@@ -2772,15 +2922,18 @@ run_preflight_workers() {
                 remaining=$((remaining - 1))
             fi
         done
+        # Start each outstanding check once, up to the four-job limit.
         for index in "${!names[@]}"; do
             [[ "${started[$index]:-0}" -eq 0 && "$active" -lt 4 ]] || continue
             name="${names[$index]}"
             case "$name" in
                 tests|audit|memory|content|drift|gruff|links)
+                    # Wait for compilation and CLI permissions, or for the build worker to exit if it never signalled readiness.
                     [[ -f "$LEDGER_DIR/build.ready" || "${finished[0]:-0}" -eq 1 ]] || continue ;;
             esac
             local -a runner=(scripts/preflight-command-runner.mjs --timeout-seconds 0 --heartbeat-seconds "$preflight_heartbeat_seconds" --label "Preflight $name")
             progress_fd=""
+            # An interactive run can show elapsed time immediately while the job's diagnostics stay with its final report.
             if [[ "$_is_tty" -eq 1 ]]; then
                 exec {progress_fd}>&1
                 runner+=(--progress-fd "$progress_fd")
@@ -2795,17 +2948,20 @@ run_preflight_workers() {
     done
 }
 
-# Return to the established display order regardless of which worker completed
-# first. Counter receipts retain warnings that intentionally count more than once.
+# Present sections in a fixed order and use each worker's totals, since one report row can represent several warnings.
 merge_preflight_workers() {
     local name status worker_status worker_checks worker_errors worker_warnings label
     local -a order=(shell contracts typescript tests dependency gruff audit memory content drift sync links)
+    # Read the sections in report order so timing differences cannot rearrange the output.
     for name in "${order[@]}"; do
         status=$(cat "$LEDGER_DIR/$name.exit")
+        # Give a job that stopped before its first check a heading so its failure has a visible location.
         if [[ ! -s "$LEDGER_DIR/$name.tsv" ]] && { [[ "$status" -ne 0 ]] || [[ ! -f "$LEDGER_DIR/$name.result" ]]; }; then
             printf 'SECTION\tPreflight %s\n' "$name" > "$LEDGER_DIR/$name.tsv"
         fi
+        # Keep any completed rows even if the worker stopped before recording its totals.
         if [[ -f "$LEDGER_DIR/$name.tsv" ]]; then cat "$LEDGER_DIR/$name.tsv" >> "$LEDGER"; fi
+        # Use recorded totals when available. A missing result means the worker failed to finish.
         if [[ -f "$LEDGER_DIR/$name.result" ]]; then
             read -r worker_status worker_checks worker_errors worker_warnings < "$LEDGER_DIR/$name.result"
             checks=$((checks + worker_checks))
@@ -2816,16 +2972,20 @@ merge_preflight_workers() {
             worker_status=1
         fi
         current_section=$(awk -F '\t' '$1=="SECTION" { section=$2 } END { print section }' "$LEDGER_DIR/$name.tsv" 2>/dev/null || true)
+        # Either the command runner or the check itself can signal a failed job.
         if [[ "$status" -ne 0 || "$worker_status" -ne 0 ]]; then
+            # Add a general failure only if the checks left no specific error for the user.
             if [[ "$worker_errors" -eq 0 ]]; then
                 [[ -n "$current_section" ]] || section "Preflight $name"
                 fail "Preflight $name worker failed (exit $status)"
             fi
         fi
+        # Attach unexpected process output to the worker's section so a startup error remains visible.
         if [[ -s "$LEDGER_DIR/$name.output" ]]; then
             details_pipe < "$LEDGER_DIR/$name.output"
         fi
         current_section=""
+        # A single job can produce several sections, each with its own verdict and details.
         while IFS= read -r label; do
             _emit_header_once
             _emit_phase_if_changed "$(phase_for "$label")"
@@ -2836,5 +2996,6 @@ merge_preflight_workers() {
 
 run_preflight_workers
 merge_preflight_workers
+# Report failure to the shell or CI job after all sections have printed.
 if [[ "$errors" -gt 0 ]]; then exit 1; fi
 exit 0

@@ -54,6 +54,16 @@ import {
 import type { CanonicalSkillRead } from "../../src/cli/skill-doctor.js";
 import { pinnedGoatFlowCommand } from "../../src/cli/advised-command.js";
 import {
+  assertNoEventLogGrowth,
+  readEventLogOffsets,
+} from "./hook-registration-history.helpers.js";
+import {
+  verifyMultiRowTombstoneUnknownAndObservationBoundaries,
+  verifyRegistrationNoWriteSameByteAndExternalSave,
+  verifyRegistrationPartialReleaseAndUnreadableFailures,
+  verifyRegistrationUnavailableLogWarning,
+} from "./managed-divergence-messaging.helpers.js";
+import {
   HOOK_STUB,
   setupFixture,
   writeHookFixtures,
@@ -763,6 +773,7 @@ describe("guarded hook sync", () => {
     ]);
     try {
       const stateBefore = readFileSync(join(projectPath, targetPath), "utf-8");
+      const offsetsBefore = readEventLogOffsets(projectPath);
       // Both public commands must refuse the same claim before reaching their different apply paths.
       for (const command of [
         ["hooks", "sync", projectPath],
@@ -787,6 +798,11 @@ describe("guarded hook sync", () => {
           readFileSync(join(projectPath, targetPath), "utf-8"),
           stateBefore,
           command[0],
+        );
+        assertNoEventLogGrowth(
+          projectPath,
+          offsetsBefore,
+          `${command[0]} claim contention`,
         );
       }
     } finally {
@@ -1042,5 +1058,27 @@ describe("hook operation recovery boundaries", () => {
       syncBuiltinESMExports();
       rmSync(projectPath, { recursive: true, force: true });
     }
+  });
+
+  it("distinguishes no-write, same-byte rewrite, and excludes external saves", (context) => {
+    verifyRegistrationNoWriteSameByteAndExternalSave(
+      context,
+      createClaudeProject,
+    );
+  });
+
+  it("retains observed writes and unknowns after partial apply, release, and unreadable-state failures", (context) => {
+    verifyRegistrationPartialReleaseAndUnreadableFailures(
+      context,
+      createClaudeProject,
+    );
+  });
+
+  it("warns once via sanitized onWarning when event logging is unavailable and never retries", (context) => {
+    verifyRegistrationUnavailableLogWarning(context, createClaudeProject);
+  });
+
+  it("records multi-row Gruff edits, tombstone removals, unknown baselines, and Claude permission migrations", () => {
+    verifyMultiRowTombstoneUnknownAndObservationBoundaries(createClaudeProject);
   });
 });

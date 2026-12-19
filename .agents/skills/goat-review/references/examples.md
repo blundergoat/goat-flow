@@ -1,5 +1,5 @@
 ---
-goat-flow-reference-version: "1.21.0"
+goat-flow-reference-version: "1.22.0"
 ---
 # goat-review Reference Examples
 
@@ -146,14 +146,14 @@ Evidence: 0 OBSERVED / 0 INFERRED
 Verdicts: 0/0/0/0
 Refutations logged: 0
 Gates: run
-Gate evidence: pass=<commands>, changed-code=0, pre-existing=0, infrastructure=0, unresolved=0
+Gate evidence: pass=<N>, changed-code=0, pre-existing=0, infrastructure=0, unresolved=0
 Size: <n> files, <m> changed lines (source coverage: <n>/<n> exactly once)
 Degradation evidence: {}
 Automated-review provenance: no-automated-review-present
 What I Didn't Examine: `<one-line unexamined surface or "none">`.
 ```
 
-Validate this report, never the interactive summary. Compact requires a complete diff/PR, no findings, no refutations, no history or refuter work, and confident integrity. Include provenance only for PRs. Disclosures may replace `no degradation flags` with `flags=intent-unstated, base-fetch-skipped` and matching Degradation evidence. Missing metadata needs repair; other ineligibility needs full output. Exact flag/disposition/receipt rules: `docs/cli.md` (search: `Review integrity contract`). Do not emit empty headings or generic `What's Good` praise.
+Validate this report, never the interactive summary. Gate evidence counts distinct credited commands (`pass=<N>`). Compact requires a complete diff/PR, no findings, no refutations, no history or refuter work, and confident integrity. Include provenance only for PRs. Disclosures may replace `no degradation flags` with `flags=intent-unstated, base-fetch-skipped` and matching Degradation evidence. Missing metadata needs repair; other ineligibility needs full output. Exact flag/disposition/receipt rules: `docs/cli.md` (search: `Review integrity contract`). Do not emit empty headings or generic `What's Good` praise.
 
 ### More than five surfaced findings
 

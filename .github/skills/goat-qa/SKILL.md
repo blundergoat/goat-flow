@@ -1,7 +1,7 @@
 ---
 name: goat-qa
 description: "Use when running existing tests, evaluating coverage gaps, planning test strategy, assessing testing risk for code changes, or verifying that an applied fix works."
-goat-flow-skill-version: "1.21.0"
+goat-flow-skill-version: "1.22.0"
 ---
 # /goat-qa
 
@@ -29,7 +29,7 @@ goat-qa maps risk to coverage. In Standard mode it also runs the target project'
 
 | Level | Meaning |
 |-------|---------|
-| NONE | No current automated assertion or manual plan found for the named behaviour after a bounded search |
+| NONE | No current automated assertion or documented run found after a bounded search; unexecuted plans stay NONE |
 | STRUCTURAL | Imports, constructs, snapshots, or collaborator choreography only - no behaviour assertion |
 | PARTIAL-BEHAVIOURAL | Happy path or narrow behaviour only; error/edge paths untested |
 | BEHAVIOURAL | Meaningful output, side-effect, error-path, or invariant coverage |
@@ -45,7 +45,7 @@ Assign one tier per risk/coverage pair in Standard and Audit.
 | MEDIUM | High-value | High-value | High-value | Defer |
 | LOW | Defer | Defer | Defer | Defer |
 
-Standard maps Blocking to Must test, High-value to Should test, and Defer to Safe to skip. Audit uses the matrix labels directly.
+Standard maps Blocking to Must test, High-value to Should test, and Defer to Safe to skip. Audit uses the matrix labels directly. Unexecuted plans stay NONE (CRITICAL stays Blocking / Must test) as separate pending work; documented runs credit only exercised behaviour (partial stays PARTIAL-BEHAVIOURAL, never untested siblings).
 
 ## Test Selection Contract
 
@@ -96,13 +96,13 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 Retain the selected PR number, URL, target branch and head SHA at intake. Record the checkout branch, commit and working-tree state before the first project check, or at intake for assessment only. Metadata reads do not count as checks.
 
-**No automated tests:** check manual plans before assigning `NONE`. Report planned coverage separately from executed checks.
+**No automated tests:** check documented runs and plans; keep unexecuted plans at `NONE` and report them separately.
 
 **CHECKPOINT:** Regression Guard: "Mapping [N] invariants against [prior fix evidence / unavailable evidence]." Standard: "Analysing [N] changed files against [existing test plan / no test plan]." Audit: "Auditing [scope] against [existing tests / no tests]." Proceed unless scope, audience, or test plan is ambiguous.
 
 ## Phase 1 - Change Risk Analysis
 
-Read the diff and every changed file. Classify each change by impact.
+Read the diff and every changed file; classify by impact.
 
 | Risk | What it means | Examples |
 |------|-------------|---------|
@@ -128,7 +128,7 @@ Compare risk and coverage bidirectionally:
 - With a test plan, map every case and CRITICAL/HIGH/MEDIUM change in both directions.
 - Without one, map every changed behaviour to automated tests and flag gaps.
 - Read each matched test file and classify coverage depth; record unavailable tests in Verification Integrity.
-- Apply the exhaustive priority matrix to every changed behaviour. Blocking/High-value gaps are **Undertested risk**; evidence-backed test-to-risk mismatches are **Misaligned effort**.
+- Apply the exhaustive priority matrix to every changed behaviour. Blocking/High-value gaps are **Undertested risk**; evidence-backed test-to-risk mismatches are **Misaligned effort**. Unexecuted plans stay `NONE` (pending; CRITICAL Must test).
 - Apply the test-selection value gate and record one applicable playbook disposition for every assessed or proposed test; incomplete evidence is `UNRESOLVED`, not omission; use the matching change-state qualifier.
 
 For CRITICAL items with no coverage, annotate why: new path / missed coverage on existing path / hard-to-test.
@@ -137,7 +137,7 @@ For CRITICAL items with no coverage, annotate why: new path / missed coverage on
 
 | Expected Behaviour | Observed Code Behaviour | Gap | Risk |
 
-Map each stated expectation to the code path that implements it. Gaps between intent and code are undertested-risk candidates.
+Map each expectation to its code path. Intent-code gaps are undertested-risk candidates.
 
 **BLOCKING GATE (auto-released on explicit test-plan intent):** Run Existing-Test Execution and the Candidate Disproval Pass, then present gap analysis, test results, Refuted Candidates, and Verification Integrity. Ask "Continue to Phase 3, or adjust first?" unless the invocation explicitly requested what to test or a test plan; then treat it as a CHECKPOINT and continue. Reserve diagrams for Phase 3, then suggest `/goat-plan`.
 
@@ -147,7 +147,7 @@ Map each stated expectation to the code path that implements it. Gaps between in
 
 ## Phase 3 - Targeted Testing Plan
 
-Produce a focused plan ordered by risk. When it includes steps for a person, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
+Order recommendations by risk. For human steps, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
 
 **Must test (matrix Blocking):** value-gated recommendations with dispositions, what breaks, and grounded effort estimate; if effort is unknown, write `unknown - needs harness/project context`
 **Should test if time allows (matrix High-value):** same record, lower priority
@@ -160,14 +160,14 @@ Produce a focused plan ordered by risk. When it includes steps for a person, fol
 
 ## Audit Mode
 
-For a codebase area with no recent change: analyse load-bearing files, coverage depth, and structural-vs-behavioural gaps. It does NOT read a diff; skip Phase 1.
+For an area with no recent change: analyse load-bearing files and coverage depth. Do NOT read a diff; skip Phase 1.
 
 ### A1 - Scope
 
-Declare the audit boundary. Supported shapes:
-- A directory (e.g. `src/payments/`) - every source file inside.
-- A module (e.g. `src/reporting/`) - the module's entry point and direct callees.
-- A risk class (e.g. "everything touching auth tokens") - files you would need to read to verify the claim.
+Declare the audit boundary:
+- Directory (`src/payments/`): all source files inside.
+- Module (`src/reporting/`): entry point and direct callees.
+- Risk class ("auth tokens"): files required to verify the claim.
 
 If unsure, ask before A1.5.
 
@@ -194,7 +194,7 @@ File role sets inspection priority, not risk. Assign risk from each named behavi
 For each in-scope file:
 1. Inventory named behaviours/invariants with a code anchor and risk before coverage; CRITICAL/HIGH/MEDIUM inventory must be exhaustive.
 2. Create one row per named behaviour; files may have multiple rows/labels.
-3. Search all tests and exported-symbol references. No matching test/manual plan → coverage `NONE`.
+3. Search all tests, documented runs, and exported-symbol references. No assertion or documented run → coverage `NONE`; note unexecuted plans separately.
 4. Read matches; classify assertions for that behaviour. Mock choreography stays STRUCTURAL and skipped real boundaries stay explicit.
 
 A file summary cannot promote a row. BEHAVIOURAL applies only to the named behaviour/invariant actually asserted.
@@ -203,7 +203,7 @@ Misaligned effort is an observed test-to-risk mismatch. Evidence must show dupli
 
 ### A4 - Gap Report
 
-Rank each behaviour row by `Risk × uncovered fraction` within its matrix tier: CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1; NONE=1.0, STRUCTURAL=0.66, PARTIAL-BEHAVIOURAL=0.33, BEHAVIOURAL=0. Output:
+Rank each behaviour row by `Risk × uncovered fraction` within its matrix tier: CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1; NONE=1.0, STRUCTURAL=0.66, PARTIAL-BEHAVIOURAL=0.33, BEHAVIOURAL=0 (unexecuted plans use NONE=1.0). Output:
 
 - **Blocking gaps** - every matrix Blocking pair. One line per behaviour/invariant: file + code anchor, missing assertion, value-gated disposition, and intended owning surface or next evidence check.
 - **High-value additions** - every matrix High-value pair; describe the untested path and value-gated disposition.

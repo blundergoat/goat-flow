@@ -39,6 +39,7 @@ import {
   assertInstalledCodexShellPolicy,
 } from "./hook-command-spawn-matrix.helpers.js";
 import {
+  assertInstalledSecurityGuidance,
   CODEX_GRUFF_LAUNCHER_DEADLINE_MS,
   installPackedCanaryBytes,
   runPackageNpm,
@@ -990,9 +991,9 @@ require("node:module").syncBuiltinESMExports();
     }
   });
 
-  // Complete released state proves the archived upgrade keeps saved opt-outs and user files.
-  // The install-state schema must stay at v2 across the upgrade.
-  // It spawns Git and the archived CLIs and writes the project files.
+  // The CLI from the pinned Git archive writes a complete 1.18.0 install into a disposable Codex project.
+  // Run the candidate tarball's installer against that project so it encounters the earlier release's files and receipts.
+  // The upgrade must refresh the security guides while preserving the v2 install schema, hook opt-outs and user files.
   it("upgrades a complete pinned 1.18.0 install while preserving disabled choices and user files", (t) => {
     const predecessor = "bd800f792968b0243eecd6983bc6f0ad9f84af3c";
     // A shallow clone may lack the prior release this upgrade builds from; CI then fails until it fetches that commit, and a local run skips.
@@ -1056,7 +1057,7 @@ require("node:module").syncBuiltinESMExports();
     const priorState = JSON.parse(readFileSync(statePath, "utf8"));
     assert.equal(priorState.schemaVersion, "goat-flow.install-state.v2");
     const { packedPackageRoot, packedCliLaunchPath } = preparePackedCliLaunch();
-    const pinnedCli = readFileSync(packedCliLaunchPath);
+    const candidateCliBytes = readFileSync(packedCliLaunchPath);
     const restricted = restrictedConsumerEnvironment(
       makeDisposablePackageWorkspace("upgrade-spawn-proof"),
     );
@@ -1068,6 +1069,11 @@ require("node:module").syncBuiltinESMExports();
     );
     assert.equal(upgraded.status, 0, upgraded.stderr || upgraded.stdout);
     assert.match(upgraded.stdout, /Install verified for codex/u);
+    assertInstalledSecurityGuidance(
+      project,
+      packedPackageRoot,
+      ".agents/skills",
+    );
     assert.equal(
       readFileSync(userPath, "utf8"),
       "User notes survive the supported upgrade.\n",
@@ -1103,7 +1109,7 @@ require("node:module").syncBuiltinESMExports();
     assert.equal(disabled.status, 0, disabled.stderr || disabled.stdout);
     assert.equal(disabled.stdout, "");
     assert.equal(disabled.stderr, "");
-    assert.deepEqual(readFileSync(packedCliLaunchPath), pinnedCli);
+    assert.deepEqual(readFileSync(packedCliLaunchPath), candidateCliBytes);
     assert.deepEqual(
       readFileSync(join(project, ".goat-flow/hooks/run-hook.mjs")),
       readFileSync(join(packedPackageRoot, "workflow/hooks/run-hook.mjs")),

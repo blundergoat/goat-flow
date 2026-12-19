@@ -8,10 +8,12 @@ import {
   hookScriptShapeFailure,
   policyChoiceBeforeNativeLaunch,
   prepareHookLaunchRuntime,
+  readNativeAntigravityGruffContext,
   readNativeManagedStopContext,
   renderNativeHookExecutionResult,
   reportNativeLauncherUnavailable,
   runNativeHookProcessUntilDeadline,
+  type AntigravityGruffContext,
   type ManagedStopContext,
   type PreparedHookLaunchRuntime,
 } from "./hook-launch.mjs";
@@ -22,61 +24,99 @@ interface NativeHookInvocation {
   mode: string;
   hookIdentifier: string;
   stopContext: ManagedStopContext | null;
+  gruffContext: AntigravityGruffContext | null;
   runtime: PreparedHookLaunchRuntime | null;
 }
 
-/** Deliver a startup refusal using verified Stop recovery or the existing host fallback. */
+/** Supply the verified Codex Stop contract fallback when the adapter module did not load. */
+function codexStopFallbackContract(stopContext: ManagedStopContext | null) {
+  if (stopContext === null) return null;
+  return {
+    providerIdentifier: "codex",
+    responseKind: "post-turn",
+    hookEvent: "turn-stop",
+    resultProtocol: "goat-flow.hook-result.v1",
+    adapterVersion: "1",
+    launcherDeadlineMs: 75000,
+  };
+}
+
+/** Extract prepared adapter and contract fields when runtime preparation succeeded. */
+function preparedDeliveryTarget(
+  runtime: PreparedHookLaunchRuntime | null,
+  stopContext: ManagedStopContext | null,
+) {
+  if (runtime?.failureReason === null) {
+    return {
+      adapter: runtime.providerAdapterRuntime,
+      contract: runtime.launchContract,
+    };
+  }
+  return {
+    adapter: null,
+    contract: codexStopFallbackContract(stopContext),
+  };
+}
+
+/** Deliver a startup refusal using verified Stop recovery, deferred Gruff phase, or the existing host fallback. */
 async function reportStartupFailure(
   invocation: NativeHookInvocation,
   reason: string,
   code = "hook-unavailable",
 ): Promise<number> {
-  const { mode, root, hookIdentifier, stopContext, runtime } = invocation;
-  const ready = runtime?.failureReason === null ? runtime : null;
-  const fallback =
-    stopContext === null
-      ? null
-      : {
-          providerIdentifier: "codex",
-          responseKind: "post-turn",
-          hookEvent: "turn-stop",
-          resultProtocol: "goat-flow.hook-result.v1",
-          adapterVersion: "1",
-          launcherDeadlineMs: 75000,
-        };
+  const { mode, root, hookIdentifier, stopContext, gruffContext, runtime } =
+    invocation;
+  const target = preparedDeliveryTarget(runtime, stopContext);
   const context =
     mode === "post-turn"
       ? await readNativeManagedStopContext(mode, root)
       : stopContext;
   return reportNativeLauncherUnavailable(
     mode,
-    ready?.providerAdapterRuntime ?? null,
-    ready?.launchContract ?? fallback,
+    target.adapter,
+    target.contract,
     hookIdentifier,
     {
       unavailableReasonCode: code,
       userFacingReason: reason,
       stopContext: context,
+      antigravityGruffPhase: gruffContext?.phase ?? null,
     },
   );
 }
 
-/** Start one validated evaluator within the original Stop deadline and return its translated status. */
+/** Build the child environment, forwarded stdin bytes and remaining deadline for one validated launch. */
+function buildExecutionSettings(
+  invocation: NativeHookInvocation,
+  ready: Extract<PreparedHookLaunchRuntime, { failureReason: null }>,
+) {
+  const { mode, stopContext, gruffContext } = invocation;
+  const environment = { ...ready.hookEnvironment };
+  delete environment.GOAT_FLOW_STOP_RECOVERY_OWNER;
+  if (stopContext?.state === "valid")
+    environment.GOAT_FLOW_STOP_RECOVERY_OWNER = "launcher";
+  const activeContext = stopContext ?? gruffContext;
+  const deadlineAt = activeContext?.deadlineAt ?? Infinity;
+  return {
+    environment,
+    timeout: Math.min(ready.launchTimeout, deadlineAt - Date.now()),
+    shouldCaptureResult:
+      ready.providerAdapterRuntime !== null ||
+      ["policy", "antigravity", "copilot"].includes(mode),
+    acceptedStopInput: activeContext?.acceptedInput ?? null,
+    invocationContext: activeContext,
+  };
+}
+
+/** Start one validated evaluator within the original deadline and return its translated status. */
 async function executeHook(
   invocation: NativeHookInvocation,
   ready: Extract<PreparedHookLaunchRuntime, { failureReason: null }>,
   script: string,
 ): Promise<number> {
-  const { root, mode, stopContext, hookIdentifier } = invocation;
-  const environment = { ...ready.hookEnvironment };
-  delete environment.GOAT_FLOW_STOP_RECOVERY_OWNER;
-  if (stopContext?.state === "valid")
-    environment.GOAT_FLOW_STOP_RECOVERY_OWNER = "launcher";
-  const timeout = Math.min(
-    ready.launchTimeout,
-    (stopContext?.deadlineAt ?? Infinity) - Date.now(),
-  );
-  if (timeout <= 0)
+  const { root, mode, hookIdentifier } = invocation;
+  const settings = buildExecutionSettings(invocation, ready);
+  if (settings.timeout <= 0)
     return reportStartupFailure(
       invocation,
       "hook exceeded its deadline before the scanner could start",
@@ -85,14 +125,12 @@ async function executeHook(
   const execution = await runNativeHookProcessUntilDeadline(
     script,
     root,
-    environment,
-    timeout,
+    settings.environment,
+    settings.timeout,
     process.platform,
     {
-      shouldCaptureResult:
-        ready.providerAdapterRuntime !== null ||
-        ["policy", "antigravity", "copilot"].includes(mode),
-      acceptedStopInput: stopContext?.acceptedInput ?? null,
+      shouldCaptureResult: settings.shouldCaptureResult,
+      acceptedStopInput: settings.acceptedStopInput,
     },
   );
   return renderNativeHookExecutionResult(
@@ -100,13 +138,13 @@ async function executeHook(
     ready.providerAdapterRuntime,
     ready.launchContract,
     execution,
-    timeout,
+    settings.timeout,
     hookIdentifier,
-    stopContext,
+    settings.invocationContext,
   );
 }
 
-/** Prepare independent invocation state while preserving the existing Stop and startup ordering. */
+/** Prepare independent invocation state while preserving the existing Stop, deferred Gruff and startup ordering. */
 async function prepareNativeHookInvocation(
   scriptArgument: string,
   responseMode: string | undefined,
@@ -120,16 +158,31 @@ async function prepareNativeHookInvocation(
     mode === "post-turn"
       ? null
       : await readNativeManagedStopContext(mode, root);
+  const gruffContext = await readNativeAntigravityGruffContext(mode);
   return {
     root,
     mode,
     hookIdentifier,
     stopContext,
+    gruffContext,
     runtime:
-      stopContext === null
+      stopContext === null && gruffContext === null
         ? null
         : await prepareHookLaunchRuntime(mode, process.env),
   };
+}
+
+/** Return a pre-launch stdin validation failure when Stop or deferred Gruff input cannot be forwarded safely. */
+function preLaunchInputFailure(
+  invocation: NativeHookInvocation,
+): { code: string; reason: string } | null {
+  if (invocation.stopContext?.state === "invalid") {
+    return {
+      code: "input-invalid",
+      reason: "Stop context is missing, oversized or invalid",
+    };
+  }
+  return invocation.gruffContext?.readFailure ?? null;
 }
 
 /**
@@ -152,12 +205,13 @@ export async function runHookNative(
     responseMode,
     options,
   );
-  const { root, mode, stopContext, hookIdentifier } = invocation;
-  if (stopContext?.state === "invalid")
+  const { root, mode, hookIdentifier } = invocation;
+  const inputFailure = preLaunchInputFailure(invocation);
+  if (inputFailure !== null)
     return reportStartupFailure(
       invocation,
-      "Stop context is missing, oversized or invalid",
-      "input-invalid",
+      inputFailure.reason,
+      inputFailure.code,
     );
   const script = resolve(root, scriptArgument);
   const pathFailure =
