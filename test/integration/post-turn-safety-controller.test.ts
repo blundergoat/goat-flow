@@ -2,7 +2,7 @@
  * Controller-root integration coverage for post-turn-safety.
  *
  * These cases use real independent Git repositories beneath one non-Git directory.
- * Use them to verify that a controller reports every configured project's findings without scanning unlisted workspaces.
+ * They check that Stop combines results from configured roots, prioritizes blocking findings and leaves unlisted workspaces alone.
  */
 import { selectedHookPath, hookTreeRoot } from "../helpers/hook-entrypoint.js";
 import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
@@ -749,6 +749,31 @@ describe("post-turn-safety hook: controller binary checks", () => {
       ),
     );
 
+  it(
+    "keeps long binary warning targets within the managed output budget",
+    { skip: process.platform !== "linux" },
+    () => {
+      // A single Linux path can fit on disk yet exceed the space available per warning when the controller fills its reply.
+      const name = [...Array(17).fill("a".repeat(196)), "assets"].join("/");
+      withTempController([name], (root, children) => {
+        writeFile(children[name] as string, "asset.glb", glbBytes);
+        const result = managedStop(root, "long-root", false);
+        assert.equal(result.reasonCode, "binary-checks-completed");
+        assert.equal(result.binaryFilesChecked, 1);
+        assert.equal(result.summary, undefined);
+        assert.equal(result.findings.length, 1);
+        assert.equal(result.findings[0].code, "binary-checked");
+        assert.equal(result.findings[0].target, "scan root 1");
+        // Repeat the actual warning up to the row limit to check its serialized size without creating 20 repositories.
+        const fullReply = {
+          ...result,
+          findings: Array(20).fill(result.findings[0]),
+        };
+        assert.ok(Buffer.byteLength(JSON.stringify(fullReply)) <= 64 * 1024);
+      });
+    },
+  );
+
   it("warns when each root passes or completes its binary checks", () => {
     withTempController(["clean", "assets"], (controllerRoot, childRoots) => {
       writeFile(childRoots.assets as string, "asset.glb", glbBytes);
@@ -798,7 +823,7 @@ describe("post-turn-safety hook: controller binary checks", () => {
     });
   });
 
-  // Spawns a disposable controller whose child claims a pass while retaining its finding, without a provider validator.
+  // The test writes a preload script that makes Git fail in one root. Completing the other root's binary check must still allow one retry.
   it("keeps a sibling command failure recoverable beside a completed binary check", () => {
     withTempController(["assets", "broken"], (controllerRoot, childRoots) => {
       writeFile(childRoots.assets as string, "asset.glb", glbBytes);
@@ -841,6 +866,7 @@ describe("post-turn-safety hook: controller binary checks", () => {
     });
   });
 
+  // The test writes a child hook that reports a pass alongside a blocking finding. The controller must reject that contradiction.
   it("rejects a contradictory pass beside a completed binary check", () => {
     withTempController(["assets", "broken"], (controllerRoot, childRoots) => {
       writeFile(childRoots.assets as string, "asset.glb", glbBytes);

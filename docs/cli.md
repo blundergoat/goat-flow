@@ -693,13 +693,13 @@ Install only the scanner you want to run. Importing a report requires neither sc
 - **Semgrep CE** requires 1.128.0 or a later 1.x release. Install it outside the project with `uv tool` or `pipx`.
 - **Gitleaks** requires 8.30.0 or a later 8.x release. The current user or root must install it outside the project. A history scan also needs `/usr/bin/git` owned by root.
 
-**What gets scanned.** The packaged Semgrep rules look for shell commands built from changing values in TypeScript, Python and PHP. Dependency folders, version-control data, links, files over 1 MB and other file types are left out and counted in the preview. `.gitignore` is not used. To scan with your own rules, run Semgrep yourself and use `import`.
+**What gets scanned.** The packaged Semgrep rules look for shell commands built from changing values in TypeScript (`.ts`, `.tsx`), Python (`.py`, `.pyi`) and PHP (`.php`, `.phtml`, `.tpl`). Semgrep skips `.mts` and `.cts`. Dependency folders, version-control data, links, files over 1 MB and other file types are left out and counted in the preview. `.gitignore` is not used. To scan with your own rules, run Semgrep yourself and use `import`.
 
-Gitleaks uses the rules built into its program. A files scan reads every file type, though dependency folders, version-control data, links and files over 1 MB are still left out. The project's `.gitleaks.toml` and `.gitleaksignore` are left out and counted, and `gitleaks:allow` comments are ignored. A history scan copies only the repository's objects and refs into a new bare repository, so the project's hooks and Git settings are never used. The copy overrides the project's `.gitattributes` so Git can show changes even in files marked as binary. Linked worktrees, borrowed objects and Git format extensions are refused. A shallow clone gives a `partial` result, and so does any error Gitleaks reports. A lead keeps the rule, path, lines and, for history, the commit. The secret, the matched text and the commit's author and message are dropped.
+Gitleaks uses the rules built into its program. A files scan reads every file type, though dependency folders, version-control data, links and files over 1 MB are still left out. The project's `.gitleaks.toml` and `.gitleaksignore` are left out and counted, and `gitleaks:allow` comments are ignored. A history scan copies only the repository's objects and refs into a new bare repository, so the project's hooks and Git settings are never used. The copy overrides the project's `.gitattributes` so Git can show changes even in files marked as binary. The scan includes file type changes and compares each merge with its first parent while walking all branches. Linked worktrees, borrowed objects and Git format extensions are refused. A shallow clone gives a `partial` result, and so does any error Gitleaks reports. A lead keeps the rule, path, lines and, for history, the commit. The secret, the matched text and the commit's author and message are dropped.
 
 Gitleaks history scans and imports drop leads whose paths contain spaces or non-ASCII characters. These entries count towards `coverage.droppedEntries` and make the result incomplete.
 
-**Limits.** A scan stops at 5 minutes, 4 GiB of memory, 64 processes or 16 MiB of output. The scope may hold up to 5,000 files and 64 MiB. A larger scope is refused, so narrow `--scope`. A history scan may copy up to 50,000 object files, 256 MiB and 10,000 distinct refs. History scans accept ref names containing only ASCII letters, digits, dots, hyphens, underscores and slashes. A tag containing `@`, for example, prevents a history scan.
+**Limits.** A scan stops at 5 minutes, 4 GiB of memory, 64 processes or 16 MiB of output. For file scans, the preview walks up to 100,000 directory entries, including excluded entries. It can select up to 5,000 files and 64 MiB. If you exceed a limit, narrow `--scope`. A history scan may copy up to 50,000 object files, 256 MiB and 10,000 distinct refs. History scans accept ref names containing only ASCII letters, digits, dots, hyphens, underscores and slashes. A tag containing `@`, for example, prevents a history scan.
 
 **Exit codes.** `run` and `import` exit 0 for complete evidence, with or without leads, and 1 for incomplete evidence. A refusal or usage error exits 2. `tools`, `preview` and `compare` exit 0 when they can describe the state, including a withheld scan or a skipped report.
 
@@ -719,11 +719,11 @@ Mark a lead `verified` only when you can supply every finding field, including `
 |---|---|
 | `reported` | The newest scan of this kind still lists it |
 | `not-reported` | A later scan with the same settings finished without this lead. Equal file counts cannot prove it checked the same path. |
-| `possibly-moved` | That later scan lists the same rule in a new place. `movedTo` shows the path, or the commit for a history scan |
+| `possibly-moved` | That later scan lists the same rule in a new place. `movedTo` lists up to five paths or commits per lead, sharing an 8 MiB budget across the comparison. `reason` gives the total when the list is shortened. |
 | `ambiguous` | Several matches shared one identity, so none can be followed |
 | `not-compared` | No later scan did the same work, the later one read fewer files, or the lead is in a report without a scan time |
 
-Two scans did the same work when both were approved and complete, with the same scanner, version, scope, rules and limits. **No value means fixed.** A scanner can stop matching code that is still unsafe, so confirm the change in code and with a test. Files that `compare` cannot use, such as assessments, notes or reports that no longer fit the format, are named under `skipped`. Anyone who can edit the project can also edit a saved report, so use the result to guide a review, not as proof.
+Two scans did the same work when both were approved and complete, with the same scanner, version, scope, rules and limits. A report with a redacted scope still contributes sightings, but it cannot establish that a later scan omitted a lead. **No value means fixed.** A scanner can stop matching code that is still unsafe, so confirm the change in code and with a test. Files that `compare` cannot use, such as assessments, notes or reports that no longer fit the format, are named under `skipped`. Anyone who can edit the project can also edit a saved report, so use the result to guide a review, not as proof.
 
 **In CI.** This is optional. Run your own pinned scanner, then let goat-flow read its JSON:
 
@@ -737,7 +737,7 @@ goat-flow security import . --scanner semgrep --input semgrep.json > security-re
 | 1 | The report is incomplete or could not be read as a scan | Fail as a broken check |
 | 2 | The request or the input file was refused | Fail as a broken check |
 
-A Gitleaks import cannot tell which files or commits the scanner read. Even `[]` is a complete report and returns 0. Check the original job's exit status and coverage before treating the check as successful.
+A Gitleaks import uses history mode if any valid lead has a commit, even beyond the first 1,000 leads shown. Otherwise it uses files mode. The import cannot tell which files or commits the scanner read. Even `[]` is a complete report and returns 0. Check the original job's exit status and coverage before treating the check as successful.
 
 Never copy a `previewDigest` into `run` from a job: that approves a scan nobody looked at. The installed playbook `security-regression-testing.md` covers permissions, pinning and pull requests from forks.
 

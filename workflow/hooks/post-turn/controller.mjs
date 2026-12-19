@@ -158,6 +158,27 @@ function prefixTarget(childName, target) {
         return childName;
     return `${childName}/${target}`;
 }
+/**
+ * Attribute a finding to its configured root.
+ * Invariant: all 20 binary warnings fit the 64 KiB provider limit after JSON escaping.
+ * Dropping a row would leave the adapter unable to confirm the checked roots.
+ */
+function controllerFinding(childName, rootIndex, finding) {
+    const row = {
+        code: finding.code,
+        message: finding.message,
+        target: prefixTarget(childName, finding.target),
+    };
+    if (row.code === "binary-checked" &&
+        Buffer.byteLength(JSON.stringify(row)) > 2048) {
+        return {
+            code: row.code,
+            message: "Binary checks completed. Full text coverage unavailable.",
+            target: `scan root ${rootIndex + 1}`,
+        };
+    }
+    return row;
+}
 // Read the saved root list with the same YAML semantics as the CLI config reader.
 function configuredScanRoots(controllerRoot, yaml) {
     try {
@@ -496,16 +517,12 @@ function childOutputSummary(childResults, runtime) {
  * Track omitted findings so a short response still accounts for everything the children reported.
  */
 function aggregateFindings(childResults, outcome) {
-    const collected = childResults.flatMap((child) => child.result.findings.map((finding) => ({
+    const collected = childResults.flatMap((child, rootIndex) => child.result.findings.map((finding) => ({
         // A blocking root can also report coverage gaps. Keep hazards from every root ahead of those gaps.
         isDecisive: child.result.outcome === outcome &&
             finding.code !== "binary-checked" &&
             (outcome !== "block" || finding.code !== "coverage-gap"),
-        finding: {
-            code: finding.code,
-            message: finding.message,
-            target: prefixTarget(child.name, finding.target),
-        },
+        finding: controllerFinding(child.name, rootIndex, finding),
     })));
     const findings = [
         ...collected.filter((entry) => entry.isDecisive),

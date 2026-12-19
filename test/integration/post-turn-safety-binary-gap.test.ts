@@ -85,14 +85,13 @@ function runStop(
 }
 
 /**
- * List the replay records the scanner saved to allow a later release.
+ * Check for both saved and temporary Stop state. A blocked binary check must leave neither behind.
  *
  * @param root - fixture repository whose scratchpad holds the records
- * @returns record file names; empty means no release is armed
+ * @returns matching file names, or an empty list when the scratchpad is absent or contains no replay state
  */
 function replayRecords(root: string) {
   const directory = join(root, ".goat-flow/scratchpad");
-  // No scratchpad yet means the scanner never armed a release.
   return existsSync(directory)
     ? readdirSync(directory).filter((name) =>
         name.startsWith("post-turn-safety-reentry-v1-"),
@@ -398,6 +397,47 @@ describe("binary coverage gaps cannot release secrets", () => {
       });
     });
   }
+
+  // The test writes a binary file, stages it and replaces or removes the working copy.
+  // Only the staged copy contains the marker that must still block Stop.
+  it("checks staged content when the working copy becomes text or disappears", () => {
+    withTempRepo((root) => {
+      writeFile(
+        root,
+        "scene.glb",
+        Buffer.concat([
+          BINARY_GLB_HEADER,
+          Buffer.from(`\nAPI_KEY=${TEST_API_TOKEN}\n`),
+        ]),
+      );
+      runGit(root, ["add", "scene.glb"]);
+      writeFile(root, "scene.glb", "replacement text\n");
+      const replaced = runStop(root, false);
+      assert.equal(replaced.status, 2, replaced.stderr);
+      assert.match(String(replaced.stderr), /blocked API token/u);
+      rmSync(join(root, "scene.glb"));
+      const removed = runStop(root, true);
+      assert.equal(removed.status, 2, removed.stderr);
+      assert.match(String(removed.stderr), /blocked API token/u);
+    });
+  });
+
+  it("explains how to recover a missing working copy of a staged binary", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      runGit(root, ["add", "scene.glb"]);
+      rmSync(join(root, "scene.glb"));
+      const result = runStop(root, false);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        String(result.stderr),
+        /scene\.glb: The working copy is missing.*Restore the file/u,
+      );
+      assert.deepEqual(replayRecords(root), []);
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      assert.equal(runStop(root, true).status, 0);
+    });
+  });
 
   it("blocks forced-binary text even after a successful binary check", () => {
     withTempRepo((root) => {

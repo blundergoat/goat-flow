@@ -9,6 +9,8 @@ import { chmodSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
+import { SCAN_LIMITS } from "../../src/cli/security/contract.js";
+import { importGitleaksReport } from "../../src/cli/security/evidence-import.js";
 import {
   gitleaksArguments,
   parseGitleaksOutput,
@@ -139,7 +141,7 @@ describe("Gitleaks arguments", () => {
         args.filter((arg) => arg.startsWith("--log-opts=")),
         mode === "history"
           ? [
-              "--log-opts=--full-history --all --diff-filter=tuxdb --diff-merges=first-parent",
+              "--log-opts=--full-history --all --diff-filter=uxdb --diff-merges=first-parent",
             ]
           : [],
       );
@@ -281,6 +283,30 @@ describe("Gitleaks output", () => {
 });
 
 describe("Gitleaks report import", () => {
+  it("classifies mixed imports before truncating and ignores rejected commits", () => {
+    const files = Array.from({ length: SCAN_LIMITS.leads }, (_, index) =>
+      gitleaksFinding(`src/file-${index}.ts`),
+    );
+    const historical = gitleaksFinding("previous.ts", { Commit: COMMIT });
+    // Put the sole commit on either side of the display limit. Both orders describe the same history import.
+    for (const entries of [
+      [historical, ...files],
+      [...files, historical],
+    ]) {
+      const result = importGitleaksReport(report(entries));
+      assert.equal(result.run.mode, "history");
+      assert.equal(result.state, "truncated");
+      assert.equal(result.leadCount, SCAN_LIMITS.leads);
+      assert.equal(result.coverage.droppedEntries, 0);
+    }
+    // The only commit belongs to a rejected path, so it cannot turn the remaining file match into a history import.
+    const partialImport = importGitleaksReport(
+      report([files[0], gitleaksFinding("../outside", { Commit: COMMIT })]),
+    );
+    assert.equal(partialImport.run.mode, "files");
+    assert.equal(partialImport.coverage.droppedEntries, 1);
+  });
+
   it("accepts relative paths, refuses absolute ones and keeps no secret field", () => {
     const parsed = parseGitleaksReport(
       report([

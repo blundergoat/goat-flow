@@ -1,8 +1,7 @@
 /**
- * Read a Semgrep or Gitleaks JSON report that a person produced elsewhere and keep only fields that are safe to show.
- *
- * goat-flow did not run that scan, so it cannot say which files, rules or program produced the report.
- * The result is always marked `UNVERIFIED`. Nothing inside the report is opened, fetched or followed.
+ * Import Semgrep or Gitleaks JSON as leads for review. Paths in the report are data and are never opened.
+ * Semgrep can supply a version and scanned paths, but goat-flow cannot verify the original selection, rules or program.
+ * Imported results stay `UNVERIFIED` and have no scan time for ordering later comparisons.
  */
 import { fstatSync } from "node:fs";
 
@@ -152,7 +151,8 @@ function importedResult(
 /**
  * Import one Semgrep report as unverified leads.
  *
- * A `complete` import lists scanned files with no warnings, errors or dropped entries. Its origin remains unverified.
+ * A `complete` Semgrep import accounts for at least one scanned file and has no warnings, errors or dropped entries.
+ * The original selection remains unknown, so even a complete import cannot establish that a lead disappeared.
  *
  * @param bytes - bounded input from a file or standard input. Empty input gives a malformed result.
  * @returns the same result shape as a run, with every digest that goat-flow cannot vouch for set to null
@@ -165,17 +165,13 @@ export function importSemgrepReport(bytes: Buffer): SecurityScanResult {
 /**
  * Import one Gitleaks report as unverified leads.
  *
- * A commit on any retained lead selects history mode. An empty list defaults to file mode.
- * Gitleaks supplies neither its version nor a list of files scanned, so coverage stays unknown in both modes.
+ * A commit on any valid lead selects history mode, including leads beyond the display limit. Otherwise the import uses files mode.
+ * Gitleaks supplies neither its version nor a list of files scanned. Even an empty list says nothing about which files were checked.
  *
  * @param bytes - bounded input from a file or standard input. Empty input is malformed, while `[]` is a valid report.
  * @returns the same result shape as a run, with every digest that goat-flow cannot vouch for set to null
  */
 export function importGitleaksReport(bytes: Buffer): SecurityScanResult {
-  const parsed = parseGitleaksReport(bytes);
-  // Without a retained commit, even an empty Gitleaks report is treated as a files import.
-  const mode = parsed.leads.some((lead) => lead.commit !== undefined)
-    ? "history"
-    : "files";
+  const { mode, ...parsed } = parseGitleaksReport(bytes);
   return importedResult("gitleaks", mode, parsed, null);
 }

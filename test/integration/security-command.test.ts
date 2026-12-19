@@ -79,8 +79,8 @@ function security(
   );
 }
 
-/** Preview the stand-in and return the digest a person would approve. */
-function approvedDigest(
+/** Require a runnable preview. Only the later run command passes its digest as authorization. */
+function runnablePreviewDigest(
   target: string,
   searchPath: string,
   env?: Record<string, string>,
@@ -390,7 +390,7 @@ describe("security run", { skip: sandboxSkip }, () => {
     chmodSync(legacy, 0o777);
     const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")));
     const target = disposable(makeScanTarget());
-    const digest = approvedDigest(target, tool.binDirectory, env);
+    const digest = runnablePreviewDigest(target, tool.binDirectory, env);
     const result = security(runArguments(target, digest), tool.binDirectory, {
       env,
     });
@@ -401,7 +401,7 @@ describe("security run", { skip: sandboxSkip }, () => {
   it("returns a lead from an approved scan and removes its copy", () => {
     const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")));
     const target = disposable(makeScanTarget());
-    const digest = approvedDigest(target, tool.binDirectory);
+    const digest = runnablePreviewDigest(target, tool.binDirectory);
     const result = security(runArguments(target, digest), tool.binDirectory);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const scan = JSON.parse(result.stdout);
@@ -422,7 +422,7 @@ describe("security run", { skip: sandboxSkip }, () => {
       script: "echo CANARY-STDOUT; printf '\\033[31mCANARY-STDERR' >&2; exit 2",
     });
     const target = disposable(makeScanTarget());
-    const digest = approvedDigest(target, tool.binDirectory);
+    const digest = runnablePreviewDigest(target, tool.binDirectory);
     const result = security(runArguments(target, digest), tool.binDirectory);
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).state, "failed");
@@ -443,13 +443,13 @@ describe("security run", { skip: sandboxSkip }, () => {
       assert.equal(scan.run.provenance, "UNVERIFIED", change);
       assert.equal(scan.run.previewDigest, null, change);
     };
-    const digest = approvedDigest(target, tool.binDirectory);
+    const digest = runnablePreviewDigest(target, tool.binDirectory);
     const widened = runArguments(target, digest);
     widened[widened.indexOf("src")] = ".";
     assertRefused(widened, "wider scope");
     writeFileSync(join(target, "src", "run.ts"), "export {};\n");
     assertRefused(runArguments(target, digest), "changed source");
-    const fresh = approvedDigest(target, tool.binDirectory);
+    const fresh = runnablePreviewDigest(target, tool.binDirectory);
     writeFileSync(tool.entryPath, "echo swapped\n");
     assertRefused(runArguments(target, fresh), "replaced program");
   });
@@ -459,7 +459,7 @@ describe("security run", { skip: sandboxSkip }, () => {
     // Changing a program before copying must stop the scan. A later edit must leave the verified private copy in use.
     for (const timing of ["before", "after"]) {
       const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")));
-      const digest = approvedDigest(target, tool.binDirectory);
+      const digest = runnablePreviewDigest(target, tool.binDirectory);
       // Replace the disposable entry at the copy boundary. Only the private copy may run.
       const preload = `
         import fs from "node:fs";
@@ -496,7 +496,7 @@ describe("security run", { skip: sandboxSkip }, () => {
     const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")), {
       script: "sleep 5",
     });
-    const digest = approvedDigest(target, tool.binDirectory);
+    const digest = runnablePreviewDigest(target, tool.binDirectory);
     const preload = `
       import fs from "node:fs";
       import { syncBuiltinESMExports } from "node:module";
@@ -524,7 +524,7 @@ describe("security run", { skip: sandboxSkip }, () => {
       script: "sleep 43",
     });
     const target = disposable(makeScanTarget());
-    const digest = approvedDigest(target, tool.binDirectory);
+    const digest = runnablePreviewDigest(target, tool.binDirectory);
     const child = spawn(
       process.execPath,
       ["--import", "tsx", CLI, "security", ...runArguments(target, digest)],
@@ -564,7 +564,11 @@ describe("security run", { skip: sandboxSkip }, () => {
       const env = {
         XDG_CACHE_HOME: disposable(makePrivateFolder("second-cache")),
       };
-      const secondDigest = approvedDigest(target, other.binDirectory, env);
+      const secondDigest = runnablePreviewDigest(
+        target,
+        other.binDirectory,
+        env,
+      );
       const run = security(
         runArguments(target, secondDigest),
         other.binDirectory,
@@ -660,7 +664,7 @@ describe("security import and report", { skip: linuxSkip }, () => {
       join(target, ".goat-flow", "logs", "security", "README.md"),
       join(target, ".goat-flow", "logs", "security", "report.json"),
       join(target, ".goat-flow", "logs", "security", "..", "escape.md"),
-      "/tmp/report.md",
+      join(disposable(makePrivateFolder("outside")), "report.md"),
     ]) {
       const result = security(
         ["report", target, "--input", "-", "--output", output],
@@ -673,7 +677,7 @@ describe("security import and report", { skip: linuxSkip }, () => {
     }
   });
 
-  // This writes one saved import and one assessment, the two kinds of file a real project mixes, and the folder must stay as it was.
+  // The test writes an imported scan and a separate assessment. Comparing saved reports must leave both files intact.
   it("compares saved reports without changing the project", () => {
     const target = disposable(makeScanTarget());
     const imported = security(
@@ -704,7 +708,7 @@ describe("security import and report", { skip: linuxSkip }, () => {
         lead.path,
         lead.presence,
       ]),
-      // An import carries no scan time, so nothing can be concluded from it.
+      // The import records a sighting, but its missing scan time prevents a comparison with later scans.
       [["src/run.ts", "not-compared"]],
     );
     assert.deepEqual(

@@ -22,11 +22,31 @@ import {
   HISTORY_LIMITS,
   selectHistory,
 } from "../../src/cli/security/git-history.js";
+import { gitleaksArguments } from "../../src/cli/security/gitleaks-adapter.js";
 import { readRevision } from "../../src/cli/security/scan-preview.js";
 import { commitHistoryProbe } from "../helpers/security-fake-gitleaks.js";
 import { makePrivateFolder } from "../helpers/security-fake-scanner.js";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 
 const folders: string[] = [];
+const gitEnv = {
+  PATH: process.env.PATH,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+};
+
+/**
+ * Run Git in the disposable repository and return its standard output. Fixture setup writes to the index and creates commits.
+ * Error behavior: fail the test on a nonzero exit so later checks cannot use an incomplete fixture.
+ */
+function runGit(root: string, args: string[]): string {
+  const result = spawnSync("git", ["-C", root, ...args], {
+    encoding: "utf8",
+    env: gitEnv,
+  });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  return result.stdout;
+}
 
 /** Register a disposable folder so the suite removes it even when its case fails. */
 function disposable(folder: string): string {
@@ -50,23 +70,40 @@ function makeRepository(): { root: string; added: string } {
  * Side effects: starts Git once; `log` reads the copy and writes nothing.
  */
 function commitsIn(repository: string): string[] {
-  const result = spawnSync(
-    "git",
-    ["-C", repository, "log", "--all", "--format=%H"],
-    {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-      },
-    },
-  );
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim().split("\n");
+  return runGit(repository, ["log", "--all", "--format=%H"]).trim().split("\n");
 }
 
 describe("history selection", () => {
+  it(
+    "keeps type changes from a link to a regular file in history",
+    symlinkTestOptions(),
+    () => {
+      const root = disposable(makePrivateFolder("type-change"));
+      writeFileSync(join(root, "regular"), "ordinary file\n");
+      symlinkSync("regular", join(root, "link"), "file");
+      // Use the actual history filter with Git so the test checks which changes it retains, even if the option text changes.
+      const options = gitleaksArguments("history").find((arg) =>
+        arg.startsWith("--log-opts="),
+      );
+      const filter = options
+        ?.split(" ")
+        .find((option) => option.startsWith("--diff-filter="));
+      assert.ok(filter);
+      const result = spawnSync(
+        "git",
+        ["diff", "--no-index", "--name-status", filter, "link", "regular"],
+        {
+          cwd: root,
+          env: gitEnv,
+          encoding: "utf8",
+        },
+      );
+      // Unlike the setup commands, this diff must exit 1. The T status distinguishes a type change from a content edit.
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stdout, /^T\s/u);
+    },
+  );
+
   it("copies a nested branch without changing its name", () => {
     const { root, added } = makeRepository();
     const folder = join(root, ".git", "refs", "heads", "release");
@@ -186,7 +223,6 @@ describe("history selection", () => {
     assert.equal(selectHistory(root).digest, first.digest);
     assert.notEqual(first.refs[0]?.id, added);
     writeFileSync(join(root, "later.txt"), "later\n");
-    const git = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
     for (const args of [
       ["add", "later.txt"],
       [
@@ -199,9 +235,7 @@ describe("history selection", () => {
         "later",
       ],
     ])
-      spawnSync("git", ["-C", root, ...args], {
-        env: { PATH: process.env.PATH, ...git },
-      });
+      runGit(root, args);
     assert.notEqual(selectHistory(root).digest, first.digest);
   });
 
@@ -274,11 +308,6 @@ describe("sanitised history copy", () => {
     const { root } = makeRepository();
     // Git reads a bare repository's attributes from HEAD, so this commit would otherwise hide every earlier change too.
     writeFileSync(join(root, ".gitattributes"), "* binary\n");
-    const env = {
-      PATH: process.env.PATH,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-    };
     for (const args of [
       ["add", ".gitattributes"],
       [
@@ -291,17 +320,12 @@ describe("sanitised history copy", () => {
         "mark everything binary",
       ],
     ])
-      spawnSync("git", ["-C", root, ...args], { env });
+      runGit(root, args);
     const copy = join(disposable(makePrivateFolder("copy")), "repo");
     copyHistory(root, selectHistory(root), copy);
-    const patches = spawnSync(
-      "git",
-      ["-C", copy, "log", "-p", "-U0", "--all"],
-      { encoding: "utf8", env },
-    );
-    assert.equal(patches.status, 0, patches.stderr);
-    assert.doesNotMatch(patches.stdout, /^Binary files/mu);
-    assert.match(patches.stdout, /^\+TOKEN=CANARY-HISTORY-TOKEN$/mu);
+    const patches = runGit(copy, ["log", "-p", "-U0", "--all"]);
+    assert.doesNotMatch(patches, /^Binary files/mu);
+    assert.match(patches, /^\+TOKEN=CANARY-HISTORY-TOKEN$/mu);
   });
 
   it("refuses to copy history that changed after it was selected", () => {

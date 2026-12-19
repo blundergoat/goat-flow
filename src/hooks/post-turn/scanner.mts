@@ -1127,6 +1127,7 @@ function createBinaryTextScan(state: ScanState, path: string) {
  * @returns False if the copy or scan cannot finish. The turn remains blocked until the staged version can be checked.
  */
 function scanStagedBlob(state: ScanState, path: string, blob: string): boolean {
+  if (!budgetCheck(state)) return false;
   try {
     return withStagedCopy(state.maxSeconds, (descriptor) => {
       const copied = spawnSync("git", ["cat-file", "blob", blob], {
@@ -1195,9 +1196,13 @@ function scanBinaryDescriptor(
 }
 
 // Retain the working file's identity until all working and staged reads have finished.
-function scanWorkingBinary(state: ScanState, path: string): Stats | null {
+function scanWorkingBinary(
+  state: ScanState,
+  path: string,
+): Stats | "missing" | null {
   try {
-    const before = lstatSync(path);
+    const before = lstatSync(path, { throwIfNoEntry: false });
+    if (before === undefined) return "missing";
     // A path now pointing to a link or directory no longer identifies a readable asset.
     if (!before.isFile()) return null;
     const descriptor = openSync(path, "r");
@@ -1226,6 +1231,24 @@ function workingBinaryIsStable(path: string, before: Stats): boolean {
   }
 }
 
+// Keep the working file's identity for the final check, or give the user the reason to retry.
+function scanBinaryCopies(
+  state: ScanState,
+  path: string,
+  blob: string | undefined,
+): Stats | string {
+  const before = scanWorkingBinary(state, path);
+  // Check the staged asset even if the user removed the working copy or replaced it with text.
+  if (blob !== undefined && !scanStagedBlob(state, path, blob))
+    return "binary check could not finish for the staged copy. Check that Git can read the staged file and that temporary storage is available.";
+  // A changing file or text with its Git diff disabled needs review before the turn can end.
+  if (before === null)
+    return "binary check could not finish for the working copy. Check that the file is stable and readable. For text, check the Git diff attributes.";
+  if (before === "missing")
+    return "The working copy is missing. Restore the file or update the index if you intended to delete it, then retry.";
+  return before;
+}
+
 // A check applies to this invocation only. Never infer completion from Git classification or a previous Stop.
 function checkBinaryFiles(state: ScanState): void {
   const paths = [...state.binaryPaths];
@@ -1239,24 +1262,9 @@ function checkBinaryFiles(state: ScanState): void {
   const checked = [];
   // Check each distinct path against both the working file and any staged version.
   for (const path of paths) {
-    const blob = blobs.get(path);
-    const before = scanWorkingBinary(state, path);
-    // A changing file or text with its Git diff disabled needs review before the turn can end.
-    if (before === null) {
-      markCoverageGap(
-        state,
-        path,
-        "binary check could not finish for the working copy. Check that the file is stable and readable. For text, check the Git diff attributes.",
-      );
-      return;
-    }
-    // A user can stage an asset and then edit it again. The saved version must also finish its check.
-    if (blob !== undefined && !scanStagedBlob(state, path, blob)) {
-      markCoverageGap(
-        state,
-        path,
-        "binary check could not finish for the staged copy. Check that Git can read the staged file and that temporary storage is available.",
-      );
+    const before = scanBinaryCopies(state, path, blobs.get(path));
+    if (typeof before === "string") {
+      markCoverageGap(state, path, before);
       return;
     }
     checked.push({ path, before });

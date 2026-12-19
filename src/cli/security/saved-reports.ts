@@ -51,7 +51,8 @@ export type ReviewStatus = keyof typeof REPORT_SECTIONS;
 
 /**
  * One lead read from a saved report.
- * Invariant: `id` was derived again from the rule, path and commit, so a report that changed one of them but not its identity is refused.
+ * Invariant: the saved ID must match the scanner, rule, original path and optional commit.
+ * Comparison displays the escaped path but checks the ID against the path before Markdown escaping.
  */
 export interface SavedLead {
   id: string;
@@ -176,7 +177,7 @@ function patternValue(written: string, pattern: RegExp): string {
 }
 
 /**
- * Read a file or folder path; its length is capped because any other character can be part of a real name.
+ * Check the length of the decoded path against the writer's limit. Escaping a character can make the displayed name longer.
  *
  * @throws {ReportFormatError} when the path is too long or is not a code span
  */
@@ -236,7 +237,7 @@ function choice<Value extends string>(
 /**
  * Read the saved identity and check it against the identity derived again from the lead's own fields.
  *
- * @throws {ReportFormatError} when the two differ, because the lead can then not be matched with other reports
+ * @throws {ReportFormatError} when the saved ID would link this lead to a different identity or has an invalid format
  */
 function readIdentity(
   written: string,
@@ -402,6 +403,8 @@ function readScanner(values: Map<string, string>) {
  * @throws {ReportFormatError} with a fixed reason when the format, required fields, lead count or identities fail validation
  */
 function readReport(file: string, text: string): SavedReport {
+  // Normalize Windows line endings before matching the report title and splitting Markdown sections.
+  text = text.replaceAll("\r\n", "\n");
   // A note in the same folder belongs on the skipped list, even if it mentions scanner fields.
   if (text.split("\n", 1)[0] !== REPORT_TITLE)
     throw new ReportFormatError(
@@ -521,7 +524,7 @@ function reportNames(projectRoot: string): string[] {
  *
  * @param projectRoot - real path of the selected project
  * @returns readable reports and skipped files. An empty reports list can mean every candidate was skipped.
- * @throws {Error} when the folder is linked or holds too many files
+ * @throws {Error} when the report folder cannot be read, a path component is a link or a file, or there are too many Markdown entries
  */
 export function loadSavedReports(projectRoot: string): {
   reports: SavedReport[];

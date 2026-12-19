@@ -71,12 +71,12 @@ function preview(target: string, searchPath: string, scopes = ["src"]) {
 }
 
 /**
- * Find processes by their marker argument across the whole host, so a detached worker cannot hide behind a new parent.
- * Error behavior: swallows a process that exits during the search, because it is no longer a survivor.
+ * Find the test's sleep processes by their marker, even after a worker detaches from its parent.
+ * Error behavior: skip unreadable command lines because the test cannot identify those processes.
  */
-function survivors(marker: string): string[] {
+function workerPids(marker: string): string[] {
   return readdirSync("/proc").filter((id) => {
-    // Only numbered process entries can identify a worker that survived cancellation.
+    // Only numeric entries in /proc represent process IDs.
     if (!/^\d+$/u.test(id)) return false;
     try {
       const argv = readFileSync(`/proc/${id}/cmdline`, "utf8").split("\0");
@@ -88,9 +88,8 @@ function survivors(marker: string): string[] {
   });
 }
 
-/** Wait until a condition holds or two seconds pass; the caller asserts the final state. */
-async function settle(condition: () => boolean): Promise<void> {
-  // Give the operating system time to finish cleanup before reporting a worker that outlived the scan.
+/** Poll for worker startup or cleanup. Exhausting the retries returns normally so the caller can assert the observed process count. */
+async function pollForWorkers(condition: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 40 && !condition(); attempt += 1) {
     await delay(50);
   }
@@ -210,6 +209,32 @@ describe("trusted scanner discovery", { skip: linuxSkip }, () => {
     }
   });
 
+  // Move the fixture interpreter out of /usr so discovery needs the virtual environment's home setting.
+  it("requires an ordinary, bounded config file for managed Python", () => {
+    const target = disposable(makeScanTarget());
+    const root = disposable(makePrivateFolder("python"));
+    const tool = installFakeSemgrep(root);
+    const home = join(root, ".pyenv", "versions", "3.12", "bin");
+    mkdirSync(home, { recursive: true });
+    const interpreter = join(home, "python3");
+    writeFileSync(interpreter, "stand-in\n", { mode: 0o755 });
+    const link = join(tool.installation, "bin", "python");
+    rmSync(link);
+    symlinkSync(interpreter, link);
+
+    const config = join(tool.installation, "pyvenv.cfg");
+    const settings = `home = ${home}\n`;
+    writeFileSync(config, settings);
+    assert.equal(discover(target, tool.binDirectory).state, "available");
+    writeFileSync(config, settings + " ".repeat(64 * 1024));
+    assert.equal(discover(target, tool.binDirectory).state, "unsupported");
+    const outside = join(root, "other.cfg");
+    writeFileSync(outside, settings);
+    rmSync(config);
+    symlinkSync(outside, config);
+    assert.equal(discover(target, tool.binDirectory).state, "unsupported");
+  });
+
   it("never mounts a Python folder that could expose the home folder", () => {
     const root = disposable(makePrivateFolder("home"));
     const tool = installFakeSemgrep(root);
@@ -323,6 +348,21 @@ describe("source selection", { skip: linuxSkip }, () => {
       assert.equal(selected.excluded["dependency-folder"], 1);
       assert.equal(selected.excluded["version-control"], 1);
     }
+  });
+
+  it("limits directory entries across folders even when every file is excluded", () => {
+    const target = disposable(makePrivateFolder("entries"));
+    mkdirSync(join(target, "docs"));
+    writeFileSync(join(target, "docs", "first.md"), "one");
+    writeFileSync(join(target, "second.md"), "two");
+    const scopes = [".", "docs"];
+    const limits = { ...SCAN_LIMITS, directoryEntries: 3 };
+    const selection = selectScanFiles(target, scopes, limits);
+    assert.equal(selection.excluded["unsupported-type"], 2);
+    assert.throws(
+      () => selectScanFiles(target, scopes, { ...limits, directoryEntries: 2 }),
+      /2 directory entries.*narrower --scope/u,
+    );
   });
 
   it("stops for a narrower scope instead of dropping files quietly", () => {
@@ -576,8 +616,8 @@ describe("sealed execution", { skip: sandboxSkip }, () => {
       { wallClockSeconds: 1 },
     );
     assert.equal(outcome.ending, "timed-out");
-    await settle(() => survivors(marker).length === 0);
-    assert.deepEqual(survivors(marker), []);
+    await pollForWorkers(() => workerPids(marker).length === 0);
+    assert.deepEqual(workerPids(marker), []);
   });
 
   it("stops every worker when the user cancels", async () => {
@@ -588,12 +628,22 @@ describe("sealed execution", { skip: sandboxSkip }, () => {
       {},
       cancel.signal,
     );
-    await settle(() => survivors(marker).length === 2);
-    assert.equal(survivors(marker).length, 2, "both workers must have started");
-    cancel.abort();
-    assert.equal((await running).ending, "cancelled");
-    await settle(() => survivors(marker).length === 0);
-    assert.deepEqual(survivors(marker), []);
+    let result;
+    try {
+      await pollForWorkers(() => workerPids(marker).length === 2);
+      assert.equal(
+        workerPids(marker).length,
+        2,
+        "both workers must have started",
+      );
+    } finally {
+      // Even a failed startup assertion must stop the sandbox and wait for the supervisor to finish cleanup.
+      cancel.abort();
+      result = await running;
+    }
+    assert.equal(result.ending, "cancelled");
+    await pollForWorkers(() => workerPids(marker).length === 0);
+    assert.deepEqual(workerPids(marker), []);
   });
 
   it("stops output floods on either stream without keeping the excess", async () => {

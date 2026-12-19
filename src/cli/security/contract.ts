@@ -14,6 +14,8 @@ export const SCAN_LIMITS = {
   cpuSeconds: 600,
   stdoutBytes: 16 * 1024 * 1024,
   stderrBytes: 256 * 1024,
+  // The directory limit includes excluded entries. The file and byte limits apply only to selected files.
+  directoryEntries: 100_000,
   files: 5_000,
   totalBytes: 64 * 1024 * 1024,
   fileBytes: 1_000_000,
@@ -26,6 +28,7 @@ export const SCAN_LIMITS = {
 /** Limits in force for one scan; tests tighten single values to reach a ceiling quickly. */
 export type ScanLimits = Readonly<Record<keyof typeof SCAN_LIMITS, number>>;
 
+/** Identifies the run and import results that `security report` can read. */
 export const SCAN_SCHEMA = "goat-flow.security-scan.v1";
 
 /** Scanners goat-flow knows how to preview, run and import. */
@@ -80,7 +83,8 @@ export interface ScannerLead {
 
 /**
  * What the evidence covered.
- * A null count means that measurement is unknown. Imports lack a selection, history scans select commits and Gitleaks omits read counts.
+ * A null count means the measurement is unknown. Imports and history scans have no selected file count.
+ * Gitleaks reports matches without listing the files it read.
  */
 export interface ScanCoverage {
   selectedFiles: number | null;
@@ -129,7 +133,7 @@ export interface SecurityScanResult extends ParsedScan {
   evidenceUse: "lead-only";
   /** `executed` identifies the run command, including attempts withheld before the scanner started. */
   origin: "executed" | "imported";
-  /** Leads the scan returned, so a saved report can show that its reviewer kept every one. */
+  /** Number of leads retained after validation and truncation. The reviewer must account for each one when saving the report. */
   leadCount: number;
   run: ScanRunIdentity;
   /** Bytes of scanner error text discarded by this command. Null means the command recorded no scanner error count, as with an import. */
@@ -179,7 +183,8 @@ export function asRecord(candidate: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Normalise a path used only to count distinct files in an import. Ordinary spaces and non-English names count towards coverage.
+ * Normalize a reported path before counting scanned files or checking whether it can identify a lead.
+ * Paths with spaces or non-ASCII characters count toward Semgrep coverage even when the stricter lead check rejects them.
  *
  * @param path - scanner path, including any leading `./`. An empty name cannot identify a scanned file.
  * @returns a relative name for the coverage count, or null to exclude an unusable entry

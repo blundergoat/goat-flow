@@ -420,12 +420,14 @@ describe("skill playbook safety and evidence contracts", () => {
       const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
       const commands = [...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu)]
         .flatMap((match) => (match[1] ?? "").split("\n"))
-        .filter((line) => line.startsWith("actionlint "));
+        // Include indented commands and bare invocations so the checks below can catch missing file arguments.
+        .map((line) => line.trim())
+        .filter((line) => /^actionlint(?:\s|$)/u.test(line));
       const lintRuns = commands.filter(
         (line) => !/^actionlint -(?:version|help)$/u.test(line),
       );
       assert.ok(lintRuns.length > 0, `${playbookPath}: no lint command`);
-      // A plain run starts ShellCheck and Pyflakes when they are on PATH, and one without a file checks the whole repository.
+      // A bare run checks the whole repository and may launch ShellCheck and Pyflakes. Each example must limit the check to one workflow.
       for (const command of lintRuns)
         assert.match(
           command,

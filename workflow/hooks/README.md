@@ -32,7 +32,9 @@ The packaged timing reminder delivered a selected milestone filename in Codex CL
 
 Antigravity CLI uses direct command rows for `PreInvocation` and `Stop`. Only tool events use matcher groups. A malformed lifecycle row can disable the whole file even when `/hooks` lists its entries. Use the conversation ID as the timing session ID. See [Antigravity hooks](https://antigravity.google/docs/hooks/).
 
-After a successful edit, Gruff saves the edited paths in `.goat-flow/state/gruff-antigravity/` using rollback-compatible hashed markers. On the next `PreInvocation`, Gruff collects this conversation's pending paths into one active claim (up to 16 KiB) and removes the claim only after emitting the result. Live overlapping invocations skip work already held by an active owner (up to a 2-minute lease); if an invocation is interrupted before emitting, a later `PreInvocation` for the same conversation recovers the abandoned claim or reports `incomplete-edit-queue` when its record is damaged. If there is no further invocation, queued entries remain on disk until swept.
+After a successful edit, Gruff saves the edited paths in `.goat-flow/state/gruff-antigravity/` using hashed markers. On the next `PreInvocation`, Gruff collects this conversation's pending paths into one active claim (up to 16 KiB) and removes the claim only after emitting the result. Overlapping invocations skip work held by a live owner for up to 2 minutes. After an interruption, a later `PreInvocation` for the same conversation recovers the abandoned claim or reports `incomplete-edit-queue` if the record is damaged. Recovery scans the current contents of each path. If there is no further invocation, queued entries remain on disk until swept.
+
+Older hooks can read pending markers but cannot recover an active claim. Before rolling back, let the current hook finish or run the project's Gruff analyzer directly on the affected paths.
 
 Antigravity Gruff accepts up to 4 MiB per event. If the launcher reports that the input exceeded this limit, it did not queue that edit or start a scan. Run the project’s Gruff analyzer directly on the affected paths.
 
@@ -204,7 +206,7 @@ Every listed path must be a contained Git top level. One invalid sibling invalid
 
 Tracked and staged text is scanned from added hunks, including files above the whole-file cap. Non-ignored untracked text above the cap and binary changed paths return explicit incomplete results. New content cannot authorize its own suppression: inline allow markers on a new finding still block. Move intentional scanner fixtures to split synthetic values, or leave a reviewed committed fixture unchanged.
 
-Stop uses a private per-user temporary directory for staged copies. If that directory is unavailable, Stop uses a separate private fallback. Later scans check both locations for abandoned copies. Older top-level temporary directories have no reliable ownership record and are left alone.
+Stop uses a private per-user temporary directory for staged copies. If that directory is unavailable, Stop uses a separate private fallback. Later scans check both locations for abandoned copies. Upgrades leave old top-level `goat-flow-staged-blob-*` directories alone because they lack reliable ownership records. After a rollback, older hooks cannot clean up the newer `goat-flow-post-turn-staged-v1` directories or their fallbacks. Before removing any leftover copy manually, confirm that you own it and that no scan is using it.
 
 If only full text coverage is missing, the hook checks each binary working file and any staged copy for embedded secrets on every Stop. When those checks finish without findings, the hook reports `incomplete` with `binary-checks-completed` and lets the turn end. You can leave the files alone. This warning counts distinct paths per repository. The diagnostic breakdown groups them by extension. Extensions never decide which files qualify.
 

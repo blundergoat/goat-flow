@@ -13,6 +13,9 @@ import {
 } from "./saved-reports.js";
 
 const COMPARISON_SCHEMA = "goat-flow.security-comparison.v1";
+// A rename of a whole folder can give every old lead the same long list of destinations.
+const MOVE_SAMPLE_SIZE = 5;
+const MOVE_OUTPUT_BYTES = 8 * 1024 * 1024;
 const NOTE =
   "Reports are compared as saved. A lead that a later scan does not list is not proof of a fix: confirm the change in code and with a test.";
 
@@ -34,7 +37,7 @@ interface Sighting {
 interface Judgement {
   presence: Presence;
   reason: string;
-  /** Paths where the same rule newly appears, or commits for a history lead; empty unless the lead may have moved. */
+  /** A bounded sample of new paths, or commits for a history lead. The reason reports any omissions. */
   movedTo: string[];
 }
 
@@ -102,6 +105,13 @@ interface Entry {
 interface History {
   reports: readonly SavedReport[];
   workDigests: ReadonlyMap<SavedReport, string>;
+  /** Cache the destinations for each earlier report and the latest comparable scan used with it. */
+  moves: Map<
+    SavedReport,
+    { newest: SavedReport; places: Map<string, string[]> }
+  >;
+  /** Shared by all leads in this comparison. Exhaustion shortens suggestions but leaves sightings intact. */
+  remainingMoveBytes: number;
 }
 
 /** Order text the same way on every machine, whatever its language settings. */
@@ -139,6 +149,9 @@ function semgrepCoverageProblem(report: SavedReport): string | null {
 /** Only Semgrep reports which files it read. For Gitleaks, unknown counts are expected even after a complete scan. */
 function coverageLimitation(report: SavedReport): string | null {
   const { selectedFiles, scannedFiles, unscannedFiles } = report;
+  // Different paths can share the same redacted display name, including in reports written by earlier versions.
+  if (report.scope.some((path) => path.includes("[REDACTED:")))
+    return "The scope contains a redacted path, so the selections cannot be compared.";
   // For a files scan, reviewers need both the requested scope and the size of the selection.
   if (
     report.mode === "files" &&
@@ -194,7 +207,7 @@ function limitationOf(report: SavedReport): string | null {
  * Group scans by the settings that determine what they check. Repeating a scope or changing its order leaves the selection unchanged.
  * Invariant: the source digest and revision stay out of this key so a code change can be compared with the previous scan.
  */
-function workOf(report: SavedReport): string {
+function scanSettingsDigest(report: SavedReport): string {
   return canonicalDigest([
     report.scanner,
     report.version,
@@ -229,31 +242,78 @@ function equivalentPair(
   return null;
 }
 
+/** Group file matches by rule so a rename can cross paths. History matches also need the same path to suggest a rewritten commit. */
+function moveGroupKey(mode: ScanMode, lead: SavedLead): string {
+  return mode === "history" ? `${lead.rule}\0${lead.path}` : lead.rule;
+}
+
 /**
- * Suggest a move only when the same rule appears under an identity absent from the earlier report.
- * Invariant: file scans suggest new paths. History scans suggest new commits at the same path, as can happen after a history rewrite.
+ * Index the paths or commits that first appear in the later report.
+ * Invariant: a destination counts once even when several matches in that report share an identity.
  */
-function possibleMoves(
+function indexMoves(
+  earlier: SavedReport,
+  newest: SavedReport,
+): Map<string, string[]> {
+  const seenLeadIds = new Set(earlier.leads.map((candidate) => candidate.id));
+  const groups = new Map<string, string[]>();
+  for (const candidate of newest.leads) {
+    const place = newest.mode === "history" ? candidate.commit : candidate.path;
+    // Ignore earlier identities and duplicates in this scan. A history match also needs a commit to suggest.
+    if (place === undefined || seenLeadIds.has(candidate.id)) continue;
+    seenLeadIds.add(candidate.id);
+    const key = moveGroupKey(newest.mode, candidate);
+    const places = groups.get(key) ?? [];
+    places.push(place);
+    groups.set(key, places);
+  }
+  for (const places of groups.values()) places.sort();
+  return groups;
+}
+
+/**
+ * Return null when there is no candidate move. A move can still have an empty destination list if earlier leads used the byte budget.
+ * The reason gives the full count whenever the displayed list is shorter.
+ */
+function possibleMove(
+  history: History,
   lead: SavedLead,
   earlier: SavedReport,
   newest: SavedReport,
-): string[] {
-  const known = new Set(earlier.leads.map((candidate) => candidate.id));
-  const moved = newest.leads.filter(
-    (candidate) => candidate.rule === lead.rule && !known.has(candidate.id),
-  );
-  // After a history rewrite, the same path can have a new commit ID. For a files scan, look for a new path instead.
-  const places =
-    newest.mode === "history"
-      ? moved
-          .filter((candidate) => candidate.path === lead.path)
-          .flatMap((candidate) => candidate.commit ?? [])
-      : moved.map((candidate) => candidate.path);
-  return [...new Set(places)].sort();
+): Judgement | null {
+  let index = history.moves.get(earlier);
+  if (index?.newest !== newest) {
+    index = { newest, places: indexMoves(earlier, newest) };
+    history.moves.set(earlier, index);
+  }
+  const places = index.places.get(moveGroupKey(newest.mode, lead));
+  if (!places) return null;
+  const movedTo: string[] = [];
+  for (const place of places) {
+    // Allow for the indentation, comma and newline in the CLI's pretty-printed JSON.
+    const bytes = Buffer.byteLength(JSON.stringify(place)) + 12;
+    if (
+      movedTo.length === MOVE_SAMPLE_SIZE ||
+      bytes > history.remainingMoveBytes
+    )
+      break;
+    history.remainingMoveBytes -= bytes;
+    movedTo.push(place);
+  }
+  const detail =
+    movedTo.length < places.length
+      ? ` Showing ${movedTo.length} of ${places.length} possible destinations.`
+      : "";
+  return {
+    presence: "possibly-moved",
+    reason: `${newest.file} does not list it here, but lists the same rule in a new place.${detail}`,
+    movedTo,
+  };
 }
 
 /** Decide what one equivalent later scan shows about a lead it does not list. */
 function judgeAbsence(
+  history: History,
   entries: readonly Entry[],
   lead: SavedLead,
   pair: { earlier: SavedReport; newest: SavedReport },
@@ -274,14 +334,8 @@ function judgeAbsence(
       reason: `${newest.file} read fewer files than ${earlier.file}, so this file may have left the scan.`,
       movedTo: [],
     };
-  const movedTo = possibleMoves(lead, earlier, newest);
-  // Point reviewers to the new locations without claiming the match there is the original one.
-  if (movedTo.length > 0)
-    return {
-      presence: "possibly-moved",
-      reason: `${newest.file} does not list it here, but lists the same rule in a new place.`,
-      movedTo,
-    };
+  const move = possibleMove(history, lead, earlier, newest);
+  if (move) return move;
   // Matching settings establish an omission only. They cannot confirm that anyone fixed the underlying issue.
   return {
     presence: "not-reported",
@@ -336,7 +390,7 @@ function judge(
       "not-compared",
       "No later scan did the same work: the scope, version, rules or limits differ, or it did not finish.",
     );
-  return judgeAbsence(entries, lead, pair);
+  return judgeAbsence(history, entries, lead, pair);
 }
 
 /** Describe one lead from all of its entries, which are in scan order. */
@@ -376,12 +430,18 @@ function describeLead(
 export function compareSavedReports(projectRoot: string): SecurityComparison {
   const { reports, skipped } = loadSavedReports(projectRoot);
   reports.sort(byScanTime);
-  // A report can contain up to 1,000 leads. Calculate its comparison key once for all of them.
+  // Compute the settings digest once per comparable report. All reports still contribute sightings below.
   const workDigests = new Map(
     reports
       .filter((report) => limitationOf(report) === null)
-      .map((report) => [report, workOf(report)]),
+      .map((report) => [report, scanSettingsDigest(report)]),
   );
+  const history: History = {
+    reports,
+    workDigests,
+    moves: new Map(),
+    remainingMoveBytes: MOVE_OUTPUT_BYTES,
+  };
   const entriesById = new Map<string, Entry[]>();
   // Retain sightings from incomplete runs and imports even when those reports cannot establish an omission.
   for (const report of reports) {
@@ -399,9 +459,7 @@ export function compareSavedReports(projectRoot: string): SecurityComparison {
       entries.filter((entry) => entry.report.scannedAt !== null).at(-1) ??
       entries.at(-1);
     // Without a sighting there is no location or review history to show for this lead.
-    return newest === undefined
-      ? []
-      : [describeLead(entries, newest, { reports, workDigests })];
+    return newest === undefined ? [] : [describeLead(entries, newest, history)];
   });
   // For the same path and rule, reviewers see leads without a commit before those tied to a revision.
   leads.sort(

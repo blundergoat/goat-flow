@@ -1,14 +1,14 @@
 /**
  * Choose the source files for one scan and copy exactly those bytes to a private folder.
  *
- * The scanner never sees the project itself. It sees a copy without `.git`, links or the files that would steer it, such as Gitleaks settings.
- * That keeps project settings from steering the scan and keeps the scanned bytes equal to the approved ones.
+ * Preview records each selected path, size and content hash. The run checks the bytes again before copying each file.
+ * The scanner sees the private copy, which excludes links, version control folders and scanner settings.
  */
 import { createHash } from "node:crypto";
 import {
   lstatSync,
   mkdirSync,
-  readdirSync,
+  opendirSync,
   realpathSync,
   writeFileSync,
   type Dirent,
@@ -285,6 +285,40 @@ function countLanguages(
 }
 
 /**
+ * Walk each folder once across overlapping scopes. Count entries before filtering so even a tree of unsupported files has a limit.
+ * @throws {Error} when a folder is unreadable or the scan would exceed its limits
+ */
+function visitFolders(progress: SelectionProgress, pending: string[]): void {
+  const { limits } = progress;
+  const visited = new Set<string>();
+  let entriesVisited = 0;
+  for (let folder = pending.pop(); folder; folder = pending.pop()) {
+    // Overlapping scopes must not count the same folder's exclusions twice.
+    if (visited.has(folder)) continue;
+    visited.add(folder);
+    // Reading one entry at a time lets a wide directory hit the limit without loading its full listing.
+    const directory = opendirSync(folder);
+    try {
+      for (
+        let entry = directory.readSync();
+        entry;
+        entry = directory.readSync()
+      ) {
+        entriesVisited += 1;
+        if (entriesVisited > limits.directoryEntries) {
+          throw new Error(
+            `The scope contains more than ${limits.directoryEntries} directory entries. Choose a narrower --scope.`,
+          );
+        }
+        visitEntry(progress, folder, entry, pending);
+      }
+    } finally {
+      directory.closeSync();
+    }
+  }
+}
+
+/**
  * Read the requested scopes and bind every supported file to its current bytes.
  *
  * A `.gitignore` entry alone never excludes a file. Explicit scopes through links fail. Directory walks count links as skipped.
@@ -292,11 +326,10 @@ function countLanguages(
  *
  * @param targetRoot - real path of the selected project
  * @param scopes - project-relative files or folders the person asked to scan
- *
- * @param limits - file and byte ceilings; a selection above them stops instead of shrinking
+ * @param limits - oversized files are counted and skipped. Exceeding the directory entry, selected file or total byte limit stops selection.
  * @param profile - what the files are for; every profile leaves out its scanner's own settings
  * @returns sorted files, coverage counts and one digest over the sorted list of paths, byte counts and content hashes
- * @throws {Error} when a scope is unsafe, a file cannot be read safely or a limit is exceeded
+ * @throws {Error} when a scope is unsafe, a path cannot be read safely or the traversal or selection exceeds its limits
  */
 export function selectScanFiles(
   targetRoot: string,
@@ -325,14 +358,7 @@ export function selectScanFiles(
     if (isFolder) pending.push(path);
     else selectFile(progress, path);
   }
-  const visited = new Set<string>();
-  for (let folder = pending.pop(); folder; folder = pending.pop()) {
-    // Overlapping scopes must not count the same folder's exclusions twice.
-    if (visited.has(folder)) continue;
-    visited.add(folder);
-    for (const entry of readdirSync(folder, { withFileTypes: true }))
-      visitEntry(progress, folder, entry, pending);
-  }
+  visitFolders(progress, pending);
   const files = [...progress.files.values()].sort((left, right) =>
     left.path < right.path ? -1 : 1,
   );

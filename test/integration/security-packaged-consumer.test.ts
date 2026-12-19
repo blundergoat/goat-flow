@@ -1,5 +1,5 @@
 /**
- * Checks the security playbooks and the optional tools guide on fresh install and upgrade from the npm package.
+ * Checks the security playbooks and the optional tools guide on fresh install and reinstall from the npm package.
  * The CLI cases cover skipping both scanners, keeping an unsupported version and previewing both Gitleaks modes without Gitleaks.
  * Where the sandbox is available, they also follow Semgrep leads through review, saving and comparison.
  *
@@ -37,7 +37,7 @@ import {
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..", "..");
 // This guide is for workflow files, so the index links it and goat-security does not.
 const WORKFLOW_GUIDE = ".goat-flow/skill-docs/playbooks/actionlint.md";
-const INDEX = ".goat-flow/skill-docs/playbooks/README.md";
+const PLAYBOOK_INDEX_PATH = ".goat-flow/skill-docs/playbooks/README.md";
 const GUIDE_POINTER =
   /Optional tools in \.goat-flow\/skill-docs\/playbooks\/README\.md \(added by goat-flow install\)/u;
 const sandboxSkip = sandboxSkipReason();
@@ -76,9 +76,10 @@ function packed(args: string[], searchPath = "", input = "") {
 }
 
 /**
- * Install the agent files into one project through the packaged CLI and require success.
+ * Run the packaged Claude installer in the disposable project and require success.
+ * Calling it again exercises reinstalling the same package version.
  *
- * @param target - project folder to install into or upgrade
+ * @param target - project folder for a fresh install or reinstall
  * @returns the installer's printed output
  */
 function installInto(target: string): string {
@@ -89,7 +90,7 @@ function installInto(target: string): string {
 
 /** Read the installed index's Optional tools section, which every missing-scanner message names. */
 function optionalToolsGuide(target: string): string {
-  const index = readFileSync(join(target, INDEX), "utf8");
+  const index = readFileSync(join(target, PLAYBOOK_INDEX_PATH), "utf8");
   const start = index.indexOf("\n## Optional tools\n");
   assert.notEqual(
     start,
@@ -209,7 +210,7 @@ describe("packaged security tools", () => {
 
   // The fixture writes a custom playbook, report and settings that must survive installation of the new guides.
   // On Linux the fixture also checks that the installer leaves an unsupported scanner version alone.
-  it("adds the playbooks on upgrade and keeps the user's files", () => {
+  it("adds the playbooks on reinstall and keeps the user's files", () => {
     const tool =
       process.platform === "linux"
         ? installFakeSemgrep(disposable(makePrivateFolder("tool")), {
@@ -229,9 +230,13 @@ describe("packaged security tools", () => {
     writeFileSync(config, settings);
     const recordPath = join(target, ".goat-flow/state/install/managed.json");
     const installState = JSON.parse(readFileSync(recordPath, "utf8"));
-    const missingPaths = [...SECURITY_PLAYBOOKS, WORKFLOW_GUIDE, INDEX];
-    // Simulate an install that predates the guides by removing their hashes and each agent's receipt entries.
-    // Deleting only the files would exercise repair of a known installation.
+    const missingPaths = [
+      ...SECURITY_PLAYBOOKS,
+      WORKFLOW_GUIDE,
+      PLAYBOOK_INDEX_PATH,
+    ];
+    // Remove the guides from the installation record and every receipt so the next install sees them as new.
+    // Deleting the files alone would test repair of an existing installation.
     for (const record of [installState, ...installState.receipts]) {
       const priorFileCount = record.files.length;
       record.files = record.files.filter(
@@ -256,7 +261,7 @@ describe("packaged security tools", () => {
       ["mine.md"],
     );
     assert.equal(readFileSync(note, "utf8"), "user-owned report\n");
-    // The upgrade leaves the user's scanner alone; its next use names the local version beside the packaged range.
+    // Reinstalling leaves the user's scanner alone. Its next use names the local version beside the packaged range.
     if (!tool) return;
     assert.equal(readFileSync(tool.entryPath, "utf8"), toolBytes);
     const guide = optionalToolsGuide(target);
@@ -338,7 +343,7 @@ describe("packaged security tools", () => {
   });
 
   it(
-    "compares two approved scans after an upgrade without calling a missing lead fixed",
+    "compares two approved scans after reinstalling without calling a missing lead fixed",
     { skip: sandboxSkip },
     () => {
       const target = disposable(makeScanTarget());

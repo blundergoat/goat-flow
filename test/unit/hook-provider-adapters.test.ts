@@ -1,8 +1,6 @@
 /**
- * Locks the runtime boundary that turns one neutral hook result into host output.
- *
- * Use these fixtures before migrating a detector so malformed or incomplete output cannot become a clean badge.
- * Keep provider feedback bounded, visible where supported and blocking where required.
+ * Check how each provider translates a hook result into an exit status, a message and a decision about continuing the turn.
+ * A provider can show a warning for a limited check without reporting complete coverage or overriding another hook's block.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -28,13 +26,12 @@ import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import type { AgentId } from "../../src/cli/types.js";
 
 /**
- * Build one complete neutral result for the provider and lifecycle under test.
- * Use when a fixture needs to isolate output parsing or final host translation.
+ * Build a provider-neutral fixture with no findings so the adapter must use the reason code for feedback.
  *
- * @param providerIdentifier - registered host; empty text cannot identify an adapter
- * @param hookEvent - registered lifecycle point; empty text cannot select host behavior
- * @param hookOutcome - user-visible meaning; an absent value cannot form a result
- * @returns complete result; an empty findings list means reason-code-only feedback
+ * @param providerIdentifier - host whose adapter will receive the result
+ * @param hookEvent - lifecycle event that determines how the host can respond
+ * @param hookOutcome - only a pass gives this fixture complete coverage
+ * @returns a result with a reason code and no individual findings
  */
 function providerHookResult(
   providerIdentifier: AgentId,
@@ -449,6 +446,8 @@ describe("hook provider adapters", () => {
         provider,
         "turn-stop",
       );
+      assert.equal(reply.state, "adapted", provider);
+      assert.equal(reply.exitCode, 0, provider);
       assert.deepEqual(
         JSON.parse(reply.stdout ?? ""),
         {
@@ -477,6 +476,8 @@ describe("hook provider adapters", () => {
       "codex",
       "turn-stop",
     );
+    assert.equal(warning.state, "adapted");
+    assert.equal(warning.exitCode, 0);
     assert.match(
       JSON.parse(warning.stdout ?? "").systemMessage,
       /^25 binary files checked/u,
@@ -543,7 +544,7 @@ describe("hook provider adapters", () => {
     }
   });
 
-  // An unchanged binary gap ends its replay with a visible warning that cannot override another hook's block.
+  // A legacy replay warning must remain visible and leave other hooks free to block.
   it("delivers the coverage-gap terminal warning as a Codex system message without continue false", () => {
     const gapFinding = {
       code: "coverage-gap",
@@ -657,7 +658,7 @@ describe("hook provider adapters", () => {
     );
   });
 
-  // HK-NA: each supported host delivers the non-source finding on one line.
+  // HK-NA: Show one line when Gruff confirms the edit touched no supported source files.
   for (const provider of ["claude", "codex", "copilot"] as const) {
     it(`compacts only the verified non-source Gruff advisory for ${provider}`, () => {
       const fixture = gruffNonApplicableResult();
@@ -681,7 +682,7 @@ describe("hook provider adapters", () => {
     });
   }
 
-  // HK-CONTROLS: every neighbouring envelope must keep the detailed rendering and its distinct meaning.
+  // HK-CONTROLS: Keep the detailed message when the result differs from the verified non-source advisory.
   it("keeps the detailed path for every envelope near the compact predicate", () => {
     const detailedCases: ReadonlyArray<[string, HookResultEnvelope]> = [
       [

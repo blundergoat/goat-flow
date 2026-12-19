@@ -1,9 +1,7 @@
 /**
- * Find an installed Semgrep and decide whether goat-flow may start it, without starting anything.
- *
- * The version comes from the installation's own folders, because even `semgrep --version` contacts the network by default.
- * A scanner is trusted only when neither the scanned project nor another user of this computer could have replaced it.
- * The Gitleaks discovery reuses this module's PATH and trust checks and its missing-scanner and version notices.
+ * Check whether goat-flow can use a local Semgrep installation without starting it.
+ * Read the version from installer metadata so discovery never needs to run the candidate program.
+ * Gitleaks discovery shares the PATH lookup, ownership checks and installation guidance.
  */
 import {
   accessSync,
@@ -12,7 +10,6 @@ import {
   lstatSync,
   openSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
@@ -26,7 +23,7 @@ import {
   sep,
 } from "node:path";
 
-import { hashDescriptorSha256 } from "../project-file.js";
+import { hashDescriptorSha256, readProjectTextFile } from "../project-file.js";
 
 /** Semgrep releases whose flags and JSON shape were checked; discovery and import both use this range. */
 export const SEMGREP_VERSIONS = ">=1.128.0 <2.0.0";
@@ -54,7 +51,7 @@ export const OUTSIDE_RANGE_NOTICE = `goat-flow starts only a release in that ran
 export const UNKNOWN_VERSION_NOTICE =
   "goat-flow cannot tell whether it is compatible, so it will not start it. The review can still read the code.";
 
-/** Host facts that decide which scanner is found; the command reads them once so a preview and its run agree. */
+/** Host and project details for one lookup. A run repeats discovery when it rebuilds the preview. */
 export interface DiscoveryRequest {
   /** Real path of the project being scanned. */
   targetRoot: string;
@@ -67,7 +64,7 @@ export interface DiscoveryRequest {
 
 /**
  * Programs and folders one trusted scan needs.
- * Invariant: every path is absolute, resolved through links and outside the scanned project.
+ * Invariant: program paths are resolved outside the project. A mount can also name the path recorded by the Python environment.
  */
 export interface TrustedProgram {
   entryPath: string;
@@ -107,11 +104,12 @@ export function isInside(parent: string, child: string): boolean {
 /**
  * Explain why another user could replace a program, or return null when only root and the current user can.
  *
- * A sticky folder such as `/tmp` is accepted, because only an entry's owner may replace that entry, and the walk checks that owner too.
+ * In a sticky directory such as `/tmp`, write permission alone does not allow replacing another user's entry.
+ * The walk still checks who owns the directory and the entry.
  *
  * @param path - real path of a program or folder
  * @param userId - user who runs goat-flow
- * @returns reason to show the user, or null when every folder down to the path is safe
+ * @returns the first ownership or permission problem, or null when the path and its parents pass these checks
  * @throws the filesystem error when a component cannot be inspected
  */
 export function replaceableByOthers(
@@ -147,25 +145,26 @@ export function programDigest(path: string): string {
 }
 
 /**
- * Return the first runnable program with this name on PATH, as a shell would choose it.
- * Error behavior: swallows missing and non-runnable candidates and moves to the next folder.
+ * Search absolute PATH entries in order. Relative entries could select a program from the current project.
+ * Error behavior: skip missing or inaccessible candidates and keep searching.
  *
  * @param searchPath - PATH value to search; undefined finds nothing
  * @param name - program file name, such as `semgrep`
- * @returns absolute path as PATH spells it, or null when no folder holds a runnable file with that name
+ * @returns the first executable file found before resolving links, or null when no absolute entry supplies one
  */
 export function findOnPath(
   searchPath: string | undefined,
   name: string,
 ): string | null {
   for (const folder of (searchPath ?? "").split(delimiter)) {
-    // A relative entry depends on the current folder, which is often the project being scanned.
+    // An empty PATH entry can also mean the current directory.
     if (!isAbsolute(folder)) continue;
     const candidate = join(folder, name);
     try {
       accessSync(candidate, constants.X_OK);
       if (statSync(candidate).isFile()) return candidate;
     } catch {
+      // Missing commands are normal in a PATH search. Discovery reports one result after checking the remaining folders.
       continue;
     }
   }
@@ -177,6 +176,7 @@ function entryNames(folder: string): string[] {
   try {
     return readdirSync(folder);
   } catch {
+    // An unreadable directory gives discovery no evidence of an installer, version or certificate bundle.
     return [];
   }
 }
@@ -208,11 +208,9 @@ function recordedVersion(sitePackages: string): string | null {
 }
 
 /**
- * Work out which folders the scanner's Python needs inside the sandbox.
- *
- * Only system Python and the version folders managed by uv or pyenv are accepted, because each holds one Python and nothing else.
- * A Python such as `~/bin/python3` would require mounting a personal folder, so it returns null.
- * Error behavior: returns null when the configuration or its folder cannot be read.
+ * Choose the extra read-only mounts for the scanner's Python. System Python under `/usr` needs none.
+ * Restrict other mounts to a uv or pyenv version folder containing the interpreter so a personal folder such as `~/bin` stays private.
+ * Error behavior: return null if the configuration is unreadable or the layout is unsupported. Discovery then withholds the program.
  */
 function interpreterMounts(
   installation: string,
@@ -220,21 +218,27 @@ function interpreterMounts(
 ): Array<readonly [string, string]> | null {
   if (isInside("/usr", interpreterPath)) return [];
   try {
-    const path = join(installation, "pyvenv.cfg");
-    if (statSync(path).size > MAX_CONFIG_BYTES) return null;
-    const home = /^home\s*=\s*(\/\S.*)$/mu.exec(readFileSync(path, "utf8"));
-    const recorded = dirname(home?.[1]?.trim() ?? "/");
-    const real = realpathSync(recorded);
-    const isManaged = /\/(?:uv\/python|\.pyenv\/versions)\/[^/]+$/u.test(real);
-    if (!isManaged || !isInside(real, interpreterPath)) return null;
+    const config = readProjectTextFile(
+      installation,
+      "pyvenv.cfg",
+      MAX_CONFIG_BYTES,
+    );
+    const homeMatch = /^home\s*=\s*(\/\S.*)$/mu.exec(config);
+    const configuredRoot = dirname(homeMatch?.[1]?.trim() ?? "/");
+    const resolvedRoot = realpathSync(configuredRoot);
+    const isManaged = /\/(?:uv\/python|\.pyenv\/versions)\/[^/]+$/u.test(
+      resolvedRoot,
+    );
+    if (!isManaged || !isInside(resolvedRoot, interpreterPath)) return null;
     // The installation may name Python through a versionless link, which must also resolve inside the sandbox.
-    return recorded === real
-      ? [[real, real]]
+    return configuredRoot === resolvedRoot
+      ? [[resolvedRoot, resolvedRoot]]
       : [
-          [real, real],
-          [real, recorded],
+          [resolvedRoot, resolvedRoot],
+          [resolvedRoot, configuredRoot],
         ];
   } catch {
+    // A missing pyvenv.cfg or broken home link leaves no verified mount. Discovery reports the unsupported installation.
     return null;
   }
 }
@@ -261,10 +265,14 @@ function readInstallation(entryPath: string): Installation {
   const pythonFolders = entryNames(join(installation, "lib")).filter((name) =>
     /^python3\.\d+$/u.test(name),
   );
-  const unreadable: Installation = { installer, version: null, program: null };
+  const incompleteInstallation: Installation = {
+    installer,
+    version: null,
+    program: null,
+  };
   const [pythonFolder] = pythonFolders;
   if (pythonFolders.length !== 1 || pythonFolder === undefined)
-    return unreadable;
+    return incompleteInstallation;
   const sitePackages = join(installation, "lib", pythonFolder, "site-packages");
   const version = recordedVersion(sitePackages);
   try {
@@ -290,11 +298,12 @@ function readInstallation(entryPath: string): Installation {
           };
     return { installer, version, program };
   } catch {
-    return { ...unreadable, version };
+    // A broken Python link or missing core prevents a run. Keep the recorded version for the installation diagnostic.
+    return { ...incompleteInstallation, version };
   }
 }
 
-/** Explain which part of the installation falls outside the contract; an empty list means it can be used. */
+/** Explain incompatible versions or layouts. An empty list lets discovery proceed to the ownership and location checks. */
 function unsupportedReasons(found: Installation): string[] {
   const reasons: string[] = [];
   if (found.installer === null)
@@ -348,7 +357,7 @@ function untrustedReasons(
 /**
  * Find Semgrep and decide whether it may be started, reading files only.
  *
- * The first match on PATH decides. A rejected first match is reported instead of skipped, so the user learns which copy their shell would run.
+ * The first executable found in an absolute PATH entry decides. If discovery rejects it, the user sees why that copy was refused.
  *
  * @param request - project, PATH and user facts captured by the command
  * @returns scanner details; `program` is set only when the state is `available`
@@ -387,7 +396,7 @@ export function discoverSemgrep(request: DiscoveryRequest): ScannerDiscovery {
 
 /**
  * Classify the program that PATH selected.
- * Error behavior: an unreadable installation is reported as untrusted rather than thrown.
+ * Error behavior: missing installation metadata makes the program unsupported. A failed path or ownership check makes it untrusted.
  */
 function inspectCandidate(
   candidate: string,
@@ -425,6 +434,7 @@ function inspectCandidate(
       ? { ...details, state: "untrusted", problems: untrusted }
       : { ...details, state: "available", program: found.program };
   } catch {
+    // If the executable disappears after the PATH lookup, report one inspection failure without exposing the filesystem error.
     return {
       ...base,
       path: basename(candidate),

@@ -29,6 +29,7 @@ import {
 } from "../../src/cli/security/security-report.js";
 import { gitleaksFinding } from "../helpers/security-fake-gitleaks.js";
 import { makePrivateFolder } from "../helpers/security-fake-scanner.js";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 
 const RULE = "goat-flow.command-injection.typescript";
 const FIRST = "2026-12-01T09:00:00.000Z";
@@ -221,6 +222,40 @@ describe("saved report comparison", () => {
     assert.doesNotMatch(JSON.stringify(result), /"(?:fixed|closed|safe)"/u);
   });
 
+  it("compares a review saved with Windows line endings", () => {
+    const project = projectWith({
+      "first.md": scan(FIRST, { leads: [lead("src/run.ts")] }),
+      "later.md": scan(SECOND, { leads: [lead("src/other.ts")] }),
+    });
+    const file = logPath(project, "later.md");
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll("\n", "\r\n"));
+    const comparison = compareSavedReports(project);
+    assert.deepEqual(comparison.skipped, []);
+    assert.deepEqual(leadAt(project, "src/run.ts").movedTo, ["src/other.ts"]);
+  });
+
+  it("keeps sightings but cannot compare scopes that redact to the same text", () => {
+    const project = projectWith({
+      "first.md": scan(FIRST, {
+        run: { scope: ["src", "TOKEN=demo-a"] },
+        leads: [lead("src/run.ts")],
+      }),
+      "second.md": scan(SECOND, { run: { scope: ["src", "TOKEN=demo-b"] } }),
+    });
+    const comparison = compareSavedReports(project);
+    assert.deepEqual(comparison.skipped, []);
+    assert.equal(comparison.reports.length, 2);
+    assert.deepEqual(
+      comparison.reports[0]?.scope,
+      comparison.reports[1]?.scope,
+    );
+    assert.match(comparison.reports[0]?.limitation ?? "", /redacted/u);
+    assert.match(comparison.reports[1]?.limitation ?? "", /redacted/u);
+    assert.doesNotMatch(JSON.stringify(comparison), /demo-[ab]/u);
+    assert.equal(comparison.leads[0]?.presence, "not-compared");
+    assert.equal(comparison.leads[0]?.sightings.length, 1);
+  });
+
   it("compares an older report that recorded the same scope twice", () => {
     const project = projectWith({
       "first.md": scan(FIRST, {
@@ -360,6 +395,72 @@ describe("saved report comparison", () => {
     assert.equal(old.presence, "possibly-moved");
     assert.deepEqual(old.movedTo, ["src/tools/run.ts"]);
     assert.equal(leadAt(project, "src/tools/run.ts").presence, "reported");
+  });
+
+  // A directory rename gives every old match the same destinations, including one repeated path.
+  it("bounds repeated move suggestions without dropping leads or counting duplicates", () => {
+    const paths = Array.from({ length: 1000 }, (_, i) =>
+      String(i).padStart(4, "0"),
+    );
+    const coverage = {
+      selectedFiles: paths.length,
+      scannedFiles: paths.length,
+    };
+    const project = projectWith({
+      "first.md": scan(FIRST, {
+        coverage,
+        leads: paths.map((name) => lead(`src/old/${name}.ts`)),
+      }),
+      "second.md": scan(SECOND, {
+        coverage,
+        leads: paths
+          .map((name) => lead(`src/new/${name === "0999" ? "0000" : name}.ts`))
+          .reverse(),
+      }),
+    });
+    const result = compareSavedReports(project);
+    assert.equal(result.leads.length, 1999);
+    const moved = result.leads.filter(
+      (entry) => entry.presence === "possibly-moved",
+    );
+    assert.equal(moved.length, 1000);
+    const sample = paths.slice(0, 5).map((name) => `src/new/${name}.ts`);
+    for (const entry of moved) {
+      assert.deepEqual(entry.movedTo, sample, entry.path);
+      assert.match(entry.reason, /Showing 5 of 999/u, entry.path);
+    }
+  });
+
+  // Five long UTF-8 paths repeated for 1,000 matches would exceed the shared 8 MiB display budget.
+  it("keeps possible moves open when the destination byte budget runs out", () => {
+    const coverage = { selectedFiles: 1000, scannedFiles: 1000 };
+    const pathSegment = "路".repeat(100) + "/";
+    const project = projectWith({
+      "first.md": scan(FIRST, {
+        coverage,
+        leads: Array.from({ length: 1000 }, (_, i) => lead(`src/old/${i}.ts`)),
+      }),
+      "second.md": scan(SECOND, {
+        coverage,
+        leads: Array.from({ length: 5 }, (_, i) =>
+          lead(`src/${pathSegment.repeat(6)}${i}.ts`),
+        ),
+      }),
+    });
+    const moved = compareSavedReports(project).leads.filter(
+      (entry) => entry.presence === "possibly-moved",
+    );
+    assert.equal(moved.length, 1000);
+    // The byte limit removes suggestions from the display. The lead and its possible move must still be visible.
+    const moveWithoutSuggestions = moved.find(
+      (entry) => entry.movedTo.length === 0,
+    );
+    assert.match(moveWithoutSuggestions?.reason ?? "", /Showing 0 of 5/u);
+    const suggestions = moved.flatMap((entry) => entry.movedTo);
+    assert.ok(suggestions.length > 0);
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(suggestions)) <= 8 * 1024 * 1024,
+    );
   });
 
   it("keeps a possible move open when the later scan covered fewer files", () => {
@@ -563,7 +664,7 @@ describe("saved report loading", () => {
     );
   });
 
-  // This writes every kind of unusable file beside a valid report, because one bad file must not hide the good one.
+  // The test writes invalid reports and creates a directory ending in `.md`. The valid report must remain available for comparison.
   it("names each unusable file and still compares the valid ones", () => {
     const project = projectWith({
       "valid.md": scan(FIRST, { leads: [lead("src/run.ts")] }),
@@ -579,7 +680,6 @@ describe("saved report loading", () => {
       "# Security Assessment\n\n- Conclusion: cleared\n",
     );
     writeFileSync(logPath(project, "README.md"), "# Security Review History\n");
-    symlinkSync(logPath(project, "valid.md"), logPath(project, "linked.md"));
     mkdirSync(logPath(project, "folder.md"));
     writeFileSync(
       logPath(project, "large.md"),
@@ -593,7 +693,7 @@ describe("saved report loading", () => {
     );
     assert.deepEqual(
       result.skipped.map((entry) => entry.file),
-      ["assessment.md", "edited.md", "folder.md", "large.md", "linked.md"],
+      ["assessment.md", "edited.md", "folder.md", "large.md"],
     );
     // Every skipped file needs an explanation so the reviewer knows which evidence the comparison left out.
     for (const { file, reason } of result.skipped)
@@ -714,6 +814,28 @@ describe("saved report loading", () => {
     assert.equal(found?.path, "src/a\\u0060b\\u005cc.ts");
   });
 
+  it(
+    "skips a linked report even when its target is valid",
+    symlinkTestOptions(),
+    () => {
+      const project = projectWith({ "valid.md": scan(FIRST) });
+      symlinkSync(
+        logPath(project, "valid.md"),
+        logPath(project, "linked.md"),
+        "file",
+      );
+      const result = compareSavedReports(project);
+      assert.deepEqual(
+        result.reports.map((entry) => entry.file),
+        ["valid.md"],
+      );
+      assert.deepEqual(
+        result.skipped.map((entry) => entry.file),
+        ["linked.md"],
+      );
+    },
+  );
+
   it("refuses a linked log folder and writes nothing", () => {
     const outside = projectWith({ "first.md": scan(FIRST) });
     const project = makePrivateFolder("history-linked");
@@ -722,10 +844,14 @@ describe("saved report loading", () => {
     symlinkSync(
       join(outside, ".goat-flow", "logs", "security"),
       join(project, ".goat-flow", "logs", "security"),
+      process.platform === "win32" ? "junction" : "dir",
     );
-    assert.throws(() => compareSavedReports(project), /link/u);
-
+    // Check both the listing and the saved bytes. An in-place edit would leave the file names unchanged.
     const before = readdirSync(logPath(outside, ""));
+    const bytes = readFileSync(logPath(outside, "first.md"));
+    assert.throws(() => compareSavedReports(project), /link/u);
+    assert.deepEqual(readdirSync(logPath(outside, "")), before);
+    assert.deepEqual(readFileSync(logPath(outside, "first.md")), bytes);
     compareSavedReports(outside);
     assert.deepEqual(readdirSync(logPath(outside, "")), before);
   });

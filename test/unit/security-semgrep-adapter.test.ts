@@ -34,6 +34,7 @@ import {
   semgrepDocument,
   semgrepFinding,
 } from "../helpers/security-fake-scanner.js";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 
 const RULE = "goat-flow.command-injection.typescript";
 const SCANNED = "/scan/src/src/run.ts";
@@ -336,18 +337,25 @@ describe("imported reports", () => {
     assert.equal(result.state, "unsupported");
   });
 
-  // Writes four inputs to a project and an outside folder; each looks like an ordinary path, so the importer must refuse it unopened.
-  it("refuses links, folders, outside files and oversized reports", async () => {
+  it("refuses a linked report", symlinkTestOptions(), async () => {
+    const target = makeScanTarget();
+    folders.push(target);
+    const file = join(target, "report.json");
+    const link = join(target, "linked.json");
+    writeFileSync(file, "{}");
+    symlinkSync(file, link, "file");
+    await assert.rejects(readSuppliedBytes(target, link, "import"), /import/u);
+  });
+
+  it("refuses folders, outside files and oversized reports", async () => {
     const target = makeScanTarget();
     const outside = makePrivateFolder("outside");
     folders.push(target, outside);
     writeFileSync(join(outside, "report.json"), "{}");
-    symlinkSync(join(outside, "report.json"), join(target, "linked.json"));
     mkdirSync(join(target, "folder.json"));
     writeFileSync(join(target, "big.json"), Buffer.alloc(16 * 1024 * 1024 + 1));
     // A report must be an ordinary file within the project and fit the import limit before the CLI reads it.
     for (const path of [
-      join(target, "linked.json"),
       join(target, "folder.json"),
       join(target, "big.json"),
       join(outside, "report.json"),
@@ -411,7 +419,7 @@ describe("reviewed report", () => {
     assert.match(report, /incomplete result/u);
   });
 
-  // A reviewer's shortcut must fail before a file exists, because the saved report is what later reviews trust.
+  // The renderer must reject a decision that lacks its required evidence before the CLI can save it.
   const refused: Array<[string, Record<string, unknown>]> = [
     ["verified without a finding", { status: "verified" }],
     [
@@ -426,6 +434,13 @@ describe("reviewed report", () => {
       },
     ],
     ["refuted without a reason", { status: "refuted", refutation: {} }],
+    [
+      "refuted without an anchor",
+      {
+        status: "refuted",
+        refutation: { reason: "Reviewed a local fixture." },
+      },
+    ],
     ["an edited identity", { id: "0".repeat(64) }],
     ["an unknown status", { status: "cleared" }],
   ];
@@ -436,10 +451,9 @@ describe("reviewed report", () => {
     });
   }
 
-  // A shorter list would be saved as fewer scanner leads, and a later comparison would then call the missing one not reported.
+  // An edited list can hide or duplicate a lead. The renderer checks the count before the report reaches comparison.
   it("refuses a review that left out, added or uncounted a lead", () => {
     const reviewed = reviewedDocument();
-    // An edited list can misstate which leads the scanner returned even when every remaining lead looks valid.
     for (const changed of [
       { ...reviewed, leads: [] },
       { ...reviewed, leads: [...reviewed.leads, ...reviewed.leads] },
