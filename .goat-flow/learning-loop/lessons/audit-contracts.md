@@ -1,6 +1,6 @@
 ---
 category: audit-contracts
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-19
 ---
 
 **Scope:** The audit's own contracts - skip semantics, renderer defaults for new report fields, repair paths sourced from target evidence, and boundary behaviour of inverse metrics. Tests that pin wording and serialization are [contract-testing.md](contract-testing.md); the CLI surface is [cli-contracts.md](cli-contracts.md).
@@ -77,13 +77,15 @@ last_reviewed: 2026-11-25
 
 **Status:** active | **Created:** 2026-05-27 | **Merged during:** learning-loop consolidation | **Evidence:** ACTUAL_MEASURED
 **Severity:** CORRECTNESS
-**Incident count:** 6 | **Latest occurrence:** 2026-10-08
+**Incident count:** 7 | **Latest occurrence:** 2026-12-19
 
 **Prevention:** For fixture-driven audit tests, reproduce the failing audit/check output first, capture the current check ids, then update test assertions and fixture metadata together. A healthy virtual filesystem must also satisfy every newly enforced content invariant; existence-only stubs are no longer healthy after a content detector lands. Do not trust older expected ids or fixture bodies after check-contract work. Recurrence anchor: `test/fixtures/projects/index.ts` (search: "healthyPlaybook").
 
 **What happened:** Historical scanner/rubric changes and current audit detector changes both invalidated "known failing" fixture expectations even when the implementation was correct. The failure mode recurs whenever a check is renamed or tightened, or when responsibility moves to a different detector.
 
 **Root cause:** I treated expected check ids as stable facts instead of outputs of the current detector contract.
+
+**Recurrence 2026-12-19:** I expected a missing guide to produce a zero in the dashboard test. The fixture also told the agent to run a check. Verification earned its full weight of 15, while Discoverability earned zero out of 10, giving 60 overall. Assert the contributing categories first. A separate case with a bare command reference now checks zero. See `test/integration/dashboard-instruction-evaluator.test.ts` (search: `withholds private instruction content`) and `src/cli/quality/instruction-evaluator.ts` (search: `scoreInstructions`).
 
 **Recurrence 2026-10-08:** Adding the exact `credentials.json` deny pair to the Claude template broke the Git-credentials isolation test, which inherited the template but removed only key-extension rules. The audit already accepted a dedicated credentials path as alternative coverage. Removing that alternative from this negative fixture restored its intended isolation without changing the audit contract. When fixtures derive from a live template, review every inherited positive condition before expecting a negative result. Evidence: `src/cli/facts/agent/settings.ts` (search: `const hasKeys`), `test/unit/audit-command/codex-settings.test.ts` (search: `Exclude the audit's other key/credential alternatives`).
 

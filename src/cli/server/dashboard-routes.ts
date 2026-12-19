@@ -6,6 +6,7 @@
  */
 import { createAuditRouteHandlers } from "./dashboard-audit-routes.js";
 import { createIndexRouteHandlers } from "./dashboard-index-routes.js";
+import { createInstructionRouteHandlers } from "./dashboard-instruction-routes.js";
 import { createDashboardRouteContext } from "./dashboard-route-context.js";
 import type { DashboardRouteDependencies } from "./dashboard-route-types.js";
 import { createProjectRouteHandlers } from "./dashboard-project-routes.js";
@@ -17,7 +18,7 @@ import { createSkillQualityRouteHandlers } from "./dashboard-skill-quality-route
  * Build the non-terminal dashboard route handlers for one server instance.
  *
  * @param deps - Server-owned dependencies and IO hooks shared by the route handlers.
- * @returns the shell, audit, quality, skill-quality, project and index route handlers, all sharing one route context
+ * @returns the non-terminal handlers, all sharing one route context
  */
 export function createDashboardRouteHandlers(deps: DashboardRouteDependencies) {
   const ctx = createDashboardRouteContext(deps);
@@ -26,6 +27,7 @@ export function createDashboardRouteHandlers(deps: DashboardRouteDependencies) {
     ...createAuditRouteHandlers(ctx),
     ...createQualityRouteHandlers(ctx),
     ...createSkillQualityRouteHandlers(ctx),
+    ...createInstructionRouteHandlers(ctx),
     ...createProjectRouteHandlers(ctx),
     ...createIndexRouteHandlers(ctx),
   };

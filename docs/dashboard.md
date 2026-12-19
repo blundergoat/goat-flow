@@ -12,7 +12,7 @@ Successful dashboard operations append redacted evidence-envelope records to `.g
 
 ## Views
 
-The collapsible side menu opens Home, Prompts and Workspace. **Managers** contains Hooks, Plans and Skill Evaluator. **Operations** contains Projects, Quality and Setup. Use the header to switch or rename the project, select a Runner, open Settings or About, or switch themes.
+The collapsible side menu opens Home, Prompts and Workspace. **Managers** contains Hooks, Plans, Skill Evaluator and Instruction Evaluator. **Operations** contains Projects, Quality and Setup. Use the header to switch or rename the project, select a Runner, open Settings or About, or switch themes.
 
 ### Home
 
@@ -37,6 +37,16 @@ Guided setup flow. Detects your project stack and existing configuration, lets y
 ### Skills
 
 Open **Skill Evaluator** under **Managers**. Paste Markdown or upload local files to evaluate a draft skill, reference or bundle before installing it. Below the evaluator, inspect structural scores, warnings and metric profiles for installed skills and shared references. Use `Re-audit all` to refresh the cached scores.
+
+### Instruction Evaluator
+
+Open **Managers → Instruction Evaluator** to check the selected project’s root `AGENTS.md` and `CLAUDE.md`. The dashboard fetches a fresh report from `GET /api/instruction-evaluator?path=<project>` when you enter the page or switch projects. Expand a finding to see the evidence, the proposed change or decision, and how to verify it. Return to the page after changing a file to check the result.
+
+**Scoring guide** shows the checks that contributed to each file. The weights are 25% for npm scripts, 20% for permissions, 15% each for workflow steps, verification and context length, and 10% for local Markdown links. Each file uses only categories with confirmed passes or failures. The overall score averages the contributing file scores. A dash means no score. Zero means every assessed check failed. Amber marks scores below 80.
+
+Check the coverage label even at 100. A file or rule may be unavailable or unverified. Conflicting permissions still need your decision and carry no automatic penalty. The checks cannot predict how an agent will follow your instructions.
+
+Choose **Any agent**, **Claude** or **Codex** independently of the Runner. Use **Edit** to tailor the review, then **Copy prompt** and paste it into your agent. Copying never launches a session or sends the prompt to the server. The prompt excludes report data and works even if the report fails to load. Each recipient keeps a separate draft in memory. **Reset prompt** restores the selected draft after confirmation. Switching projects or reloading clears all edits.
 
 ### Hooks
 
@@ -123,6 +133,7 @@ All `/api/*` requests require the dashboard token described in [Local Access Bou
 | `/api/quality/evaluate` | POST | Score pasted Markdown or an uploaded bundle and return a report with improvement tips |
 | `/api/skill-quality/inventory` | GET | List installed skill/reference artifacts the dashboard can score |
 | `/api/skill-quality` | GET | Score one installed skill/reference artifact and return the metric breakdown plus a runner-prompt preview |
+| `/api/instruction-evaluator` | GET | Check root project instructions and return scores, coverage, evidence and priority findings |
 | `/api/agents/installed` | GET | Detect installed agent runtimes |
 | `/api/browse` | GET | List non-hidden subdirectories and flag detected projects for the path picker |
 | `/api/index/regenerate` | POST | Rebuild the selected project's learning-loop indexes and return their freshness |

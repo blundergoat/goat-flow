@@ -65,6 +65,9 @@
           d="m12 3 2.4 5 5.6.8-4 3.9 1 5.5-5-2.6-5 2.6 1-5.5-4-3.9 5.6-.8z"
         />
       </symbol>
+      <symbol id="gf-side-icon-instructions" viewBox="0 0 24 24">
+        <path d="M5 3h9l5 5v13H5zM14 3v6h5M9 14l2 2 4-4" />
+      </symbol>
       <symbol id="gf-side-icon-hooks" viewBox="0 0 24 24">
         <path d="M7 7a4 4 0 0 1 5.7 0l1.3 1.3" />
         <path d="M10 14.7 8.7 16A4 4 0 1 1 3 10.3l1.3-1.3" />
@@ -276,10 +279,22 @@
 
     <div
       class="gf-app-shell"
-      :class="{ 'gf-side-collapsed': sideNavCollapsed }"
+      :class="{ 'gf-side-collapsed': sideNavCollapsed, 'gf-ie-shell': activeView === 'instruction-evaluator', 'gf-ie-menu-open': instructionMenuOpen }"
+      @keydown.escape.window="if (instructionMenuOpen) { instructionMenuOpen = false; $nextTick(() => $refs.instructionMenu.focus()) }"
+      @resize.window="if (instructionMenuOpen && window.innerWidth > 960) instructionMenuOpen = false"
     >
       <!-- ═══ Side Navigation ═══ -->
-      <aside class="no-print gf-side-nav" aria-label="Primary navigation">
+      <button
+        type="button"
+        class="gf-ie-scrim"
+        aria-label="Close navigation"
+        @click="instructionMenuOpen = false; $nextTick(() => $refs.instructionMenu.focus())"
+      ></button>
+      <aside
+        class="no-print gf-side-nav"
+        aria-label="Primary navigation"
+        id="gf-side-menu"
+      >
         <div class="gf-side-top">
           <button
             @click="activeView = 'home'"
@@ -396,6 +411,19 @@
               </svg>
               <span class="gf-side-link-label">Skill Evaluator</span>
             </button>
+            <button
+              @click="activeView = 'instruction-evaluator'; instructionMenuOpen = false"
+              class="gf-side-link"
+              :class="activeView === 'instruction-evaluator' && 'gf-side-link-active'"
+              data-short="I"
+              aria-label="Instruction Evaluator"
+              x-ref="instructionNavLink"
+            >
+              <svg class="gf-side-icon" aria-hidden="true">
+                <use href="#gf-side-icon-instructions"></use>
+              </svg>
+              <span class="gf-side-link-label">Instruction Evaluator</span>
+            </button>
           </section>
 
           <section class="gf-side-nav-group" aria-label="Operations">
@@ -440,9 +468,29 @@
         </nav>
       </aside>
 
-      <div class="gf-main-shell">
+      <div class="gf-main-shell" :inert="instructionMenuOpen ? true : null">
         <!-- ═══ Header ═══ -->
         <header class="no-print gf-header shrink-0 z-30">
+          <button
+            class="gf-ib gf-ie-menu"
+            x-ref="instructionMenu"
+            type="button"
+            aria-label="Open navigation"
+            aria-controls="gf-side-menu"
+            :aria-expanded="instructionMenuOpen"
+            @click="instructionMenuOpen = true; $nextTick(() => $refs.instructionNavLink.focus())"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M3 6h18M3 12h18M3 18h18" />
+            </svg>
+          </button>
           <span
             x-show="!editingProjectTitle"
             class="gf-header-proj"
@@ -654,6 +702,7 @@
           <!-- include: views/prompts.html -->
           <!-- include: views/quality.html -->
           <!-- include: views/skills.html -->
+          <!-- include: views/instruction-evaluator.html -->
           <!-- include: views/setup.html -->
           <!-- include: views/hooks.html -->
           <!-- include: views/home.html -->
@@ -682,6 +731,7 @@
     <script src="/assets/dashboard-app-data-loading-fragments.js"></script>
     <script src="/assets/dashboard-app-hook-setup-fragments.js"></script>
     <script src="/assets/dashboard-app-skill-quality-fragments.js"></script>
+    <script src="/assets/dashboard-app-instruction-evaluator.js"></script>
     <script src="/assets/dashboard-app-project-terminal-fragments.js"></script>
     <script src="/assets/app.js"></script>
   </body>

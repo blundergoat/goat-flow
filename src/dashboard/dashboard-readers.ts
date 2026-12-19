@@ -806,3 +806,128 @@ function readInjectedReport(): DashboardClientReport | null {
     return null;
   }
 }
+
+/**
+ * Decode the selected project's report, preserving unassessed scores as null.
+ * The scoring guide matches categories by position under fixed file headings.
+ * @throws If a measurement is malformed or the file or category order changes.
+ */
+function readInstructionReport(payload: unknown): InstructionReport {
+  const invalid = () => {
+    throw new Error("Invalid instruction report");
+  };
+  const row = (value: unknown) => readRecord(value, "Instruction Evaluator");
+  const text = (value: unknown) =>
+    typeof value === "string" ? value : invalid();
+  const flag = (value: unknown) =>
+    typeof value === "boolean" ? value : invalid();
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : invalid();
+  const metric = (value: unknown) => (value === null ? null : count(value));
+  const score = (value: unknown) => {
+    const result = metric(value);
+    return result === null || result <= 100 ? result : invalid();
+  };
+  const fileName = (value: unknown) =>
+    readEnum(value, ["AGENTS.md", "CLAUDE.md"] as const) ?? invalid();
+  const rows = (value: unknown): unknown[] =>
+    Array.isArray(value) ? value : invalid();
+  const categories = (value: unknown) => {
+    const items = rows(value).map(row);
+    const ids = [
+      "accuracy",
+      "permissions",
+      "actionability",
+      "verification",
+      "context",
+      "discoverability",
+    ];
+    if (items.length !== ids.length || items.some((c, i) => c.id !== ids[i]))
+      invalid();
+    return items;
+  };
+  const category = (c: JsonRecord): InstructionCategory => ({
+    id: text(c.id),
+    name: text(c.name),
+    weight: count(c.weight),
+    score: score(c.score),
+  });
+  const report = row(payload);
+  const files = rows(report.files)
+    .map(row)
+    .map((file): InstructionFileReport => ({
+      file: fileName(file.file),
+      state:
+        readEnum(file.state, [
+          "readable",
+          "missing",
+          "blank",
+          "unavailable",
+        ] as const) ?? invalid(),
+      score: score(file.score),
+      lines: file.state === "readable" ? count(file.lines) : metric(file.lines),
+      estimatedTokens:
+        file.state === "readable"
+          ? count(file.estimatedTokens)
+          : metric(file.estimatedTokens),
+      incomplete: flag(file.incomplete),
+      assessed: count(file.assessed),
+      categories: categories(file.categories).map((c) => ({
+        ...category(c),
+        passed: count(c.passed),
+        assessed: count(c.assessed),
+        checks: rows(c.checks)
+          .map(row)
+          .map((check) => ({
+            id: text(check.id),
+            category: text(check.category),
+            name: text(check.name),
+            outcome:
+              readEnum(check.outcome, [
+                "pass",
+                "fail",
+                "unverified",
+                "inapplicable",
+              ] as const) ?? invalid(),
+            evidence: text(check.evidence),
+          })),
+      })),
+    }));
+  if (
+    files.length !== 2 ||
+    files[0]?.file !== "AGENTS.md" ||
+    files[1]?.file !== "CLAUDE.md"
+  )
+    invalid();
+  return {
+    files,
+    score: score(report.score),
+    incomplete: flag(report.incomplete),
+    contributors: rows(report.contributors).map(fileName),
+    categories: categories(report.categories).map((c) => ({
+      ...category(c),
+      contributors: rows(c.contributors).map(fileName),
+    })),
+    findings: rows(report.findings)
+      .map(row)
+      .map((f) => ({
+        id: text(f.id),
+        file: fileName(f.file),
+        title: text(f.title),
+        anchor: text(f.anchor),
+        kind:
+          readEnum(f.kind, [
+            "decision",
+            "stale",
+            "coverage",
+            "cleanup",
+          ] as const) ?? invalid(),
+        evidence: text(f.evidence),
+        impact: text(f.impact),
+        recommendation: text(f.recommendation),
+        verification: text(f.verification),
+      })),
+  };
+}

@@ -569,3 +569,51 @@ interface Window {
   Terminal?: new (options: Record<string, unknown>) => XTermInstance;
   FitAddon?: { FitAddon: new () => FitAddonInstance };
 }
+
+/** Wire values from the authenticated GET. Null means the server had no measurement. */
+type InstructionFileName = "AGENTS.md" | "CLAUDE.md";
+type InstructionRecipient = "any" | "claude" | "codex";
+interface InstructionCategory {
+  id: string;
+  name: string;
+  weight: number;
+  score: number | null;
+}
+interface InstructionFileReport {
+  file: InstructionFileName;
+  state: "readable" | "missing" | "blank" | "unavailable";
+  lines: number | null;
+  estimatedTokens: number | null;
+  score: number | null;
+  incomplete: boolean;
+  assessed: number;
+  categories: (InstructionCategory & {
+    passed: number;
+    assessed: number;
+    checks: {
+      id: string;
+      category: string;
+      name: string;
+      outcome: "pass" | "fail" | "unverified" | "inapplicable";
+      evidence: string;
+    }[];
+  })[];
+}
+interface InstructionReport {
+  score: number | null;
+  contributors: InstructionFileName[];
+  incomplete: boolean;
+  categories: (InstructionCategory & { contributors: InstructionFileName[] })[];
+  files: InstructionFileReport[];
+  findings: {
+    id: string;
+    kind: "decision" | "stale" | "coverage" | "cleanup";
+    file: InstructionFileName;
+    title: string;
+    anchor: string;
+    evidence: string;
+    impact: string;
+    recommendation: string;
+    verification: string;
+  }[];
+}

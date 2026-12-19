@@ -38,7 +38,7 @@ Mixed-policy ownership upgrades require independent policy consent before write 
 | Local scanner evidence | `src/cli/security-command.ts`, `src/cli/security/`, `workflow/security/` | Preview, sandboxed run, import, report and saved-report comparison for local Semgrep and Gitleaks evidence under ADR-079 and ADR-080. The npm package supplies Semgrep rules. Gitleaks uses its built-in rules. |
 | Managed setup | `src/cli/install-command.ts`, `src/cli/managed-setup-command.ts`, `src/cli/managed-setup-preview.ts`, `src/cli/managed-setup-state.ts`, `src/cli/managed-setup-write-set.ts`, `src/cli/managed-setup-authority.ts`, `src/cli/managed-setup-admission.ts` | The install command flow, hash-only dry-run classification for manifest-managed templates, the user-owned and generated destinations completing the install write set, scoped replace authority, the pre-write admission gate, and local recovery state |
 | Reviewed upgrade | `src/cli/upgrade-command.ts`, `src/cli/upgrade-preview.ts`, `src/cli/upgrade-review.ts`, `src/cli/upgrade-apply.ts` | One review for all enrolled agents. Confirmation covers listed replacements and policy choices under ADR-078. Inherited decisions guides still require named adoption under ADR-060 D4. |
-| Dashboard | `src/cli/server/` (server modules), `src/dashboard/` (HTML, views, and ~20 client TypeScript modules) | HTML dashboard with views for about, home, hooks, plans, projects, prompts, quality, settings, setup, skills, workspace; `dashboard.ts` owns bootstrap/dispatch/live reload, `dashboard-routes.ts` composes non-terminal route modules, `dashboard-index-routes.ts` owns learning-loop index maintenance, `dashboard-{audit,project,quality,shell,skill-quality}-routes.ts` own route groups, and `dashboard-terminal.ts` owns terminal HTTP/WebSocket wiring |
+| Dashboard | `src/cli/server/` (server modules), `src/dashboard/` (HTML, views, and ~20 client TypeScript modules) | HTML dashboard with views for about, home, hooks, instruction-evaluator, plans, projects, prompts, quality, settings, setup, skills, workspace; `dashboard.ts` owns bootstrap/dispatch/live reload, `dashboard-routes.ts` composes non-terminal route modules, `dashboard-index-routes.ts` owns learning-loop index maintenance, `dashboard-{audit,instruction,project,quality,shell,skill-quality}-routes.ts` own route groups, and `dashboard-terminal.ts` owns terminal HTTP/WebSocket wiring |
 | Hook registration, contracts, and proof | `src/cli/hooks-command.ts`, `src/cli/hook-contracts.ts`, `src/cli/hooks-runtime-evidence.ts`, `src/cli/server/hooks-registry.ts`, `src/cli/server/hook-registrar.ts`, `src/cli/server/hook-operation.ts`, `src/cli/server/agent-hook-writer.ts` | Provider-neutral evidence/result contracts, CLI/dashboard hook toggles, and explicit bounded managed-hook classifier proof backed by manifest specs, installed-agent detection, and per-agent config state |
 | Plan export and effort check | `src/cli/plans-export.ts`, `src/cli/plans-effort.ts`, `src/cli/plans-check.ts` | Redacted milestone export, shared estimate/Actual/work-unit grammar, and user-invoked `plans check`; supplied basis arithmetic and forecast ranges are checked in both modes, `--strict` adds the split, coverage, and Actual gates, while receipt calibration and the rough mix stay advisory, and neither mode joins audit because plans are optional local state |
 | Maintenance scripts | `scripts/maintenance/` | Repo hygiene: git cleanup, secret scanning, Zone.Identifier removal |
@@ -92,7 +92,7 @@ src/cli/
   install-command.ts       # Install flow: preview, admission, installer launch, post-install writes
   upgrade-*.ts             # Project-wide preview, confirmation, application and receipt verification
   prompt/             # Setup, quality, artifact, commit, and learning-loop composers; compose-quality-contract.ts owns the shared report schema and persistence instructions
-  quality/            # Quality report schema, positional ids, history, and diff
+  quality/            # Instruction scores, quality report schema, positional ids, history and diff
   audit/              # Build checks, quality checks, render.ts (output formatters: text, json, markdown)
   server/             # Dashboard server modules:
                      #   dashboard.ts (bootstrap, dispatch, live reload)
@@ -100,7 +100,7 @@ src/cli/
                      #   dashboard-index-routes.ts (learning-loop index maintenance)
                      #   dashboard-audit-routes.ts, dashboard-project-routes.ts,
                      #   dashboard-quality-routes.ts, dashboard-shell-routes.ts,
-                     #   dashboard-skill-quality-routes.ts (route groups)
+                     #   dashboard-instruction-routes.ts, dashboard-skill-quality-routes.ts (route groups)
                      #   dashboard-terminal.ts (terminal HTTP/WebSocket wiring)
                      #   dashboard-assets.ts (HTML shell + bundled asset loading)
                      #   hooks-registry.ts, hook-registrar.ts, agent-hook-writer.ts
@@ -118,11 +118,11 @@ src/dashboard/
   styles.css          # Dashboard stylesheet
   preset-prompts.json  # Preset configurations
   dashboard-app-*.ts  # Alpine app fragments: init, merge, state, data loading,
-                      #   project/terminal, prompts/audit, skill-quality
+                      #   project/terminal, prompts/audit, instruction-evaluator, skill-quality
   dashboard-terminal*.ts # xterm client plus connect, paste, and runtime helpers
   dashboard-*.ts      # Feature modules: custom prompts (+actions), projects, prompts,
                       #   readers, model readers, setup/quality
-  views/              # Page views (about, home, hooks, plans, projects, prompts, quality, settings, setup, skills, workspace)
+  views/              # Page views (about, home, hooks, instruction-evaluator, plans, projects, prompts, quality, settings, setup, skills, workspace)
 ```
 
 Per-file descriptions for both `src/cli/server/` and `src/dashboard/` live in `.goat-flow/code-map.md`; this block names module families only.
