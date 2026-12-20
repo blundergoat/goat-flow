@@ -107,21 +107,23 @@ function payloadRanges(request: EditRequest): string {
 /** Follow a file back through its old names, stopping at creation or an earlier occupant of the same path. */
 function editsForDestination(
   root: string,
-  patches: EditRequest["patches"],
+  { patches, patchAliases }: EditRequest,
   absolute: string,
 ): EditRequest["patches"] {
+  // Moved-away names may no longer exist. Keep their original spelling when tracing a move.
+  const key = (path: string) => resolve(root, patchAliases?.get(path) ?? path);
   const edits: EditRequest["patches"] = [];
   let name = absolute;
   for (let index = patches.length - 1; index >= 0; index--) {
     const section = patches[index];
     if (!section) continue;
-    if (resolve(root, section.path) !== name) {
-      if (section.movedFrom && resolve(root, section.movedFrom) === name) break;
+    if (key(section.path) !== name) {
+      if (section.movedFrom && key(section.movedFrom) === name) break;
       continue;
     }
     edits.push(section);
     if (section.operation === "Add") break;
-    if (section.movedFrom) name = resolve(root, section.movedFrom);
+    if (section.movedFrom) name = key(section.movedFrom);
   }
   return edits.reverse();
 }
@@ -577,18 +579,18 @@ export function changedRanges(
   allowCached: boolean,
 ): EditRanges {
   const absolute = resolve(root, path);
-  const sections = editsForDestination(root, request.patches, absolute);
+  const sections = editsForDestination(root, request, absolute);
+  const moved = sections.some((section) => section.movedFrom !== undefined);
+  // A unified edit can shift earlier hunks and flat provider ranges for this file.
+  if (
+    sections.length > 1 &&
+    sections.some(({ operation }) => operation === "Unified")
+  )
+    return gitRanges(absolute, allowCached, moved);
   const patch = patchRanges(sections, absolute);
   if (patch) return patch;
   const text = count === 1 ? payloadRanges(request) : "";
   if (text) return { text, status: "ready" };
   const event = count === 1 ? claudeRanges(request, root, absolute) : null;
-  return (
-    event ??
-    gitRanges(
-      absolute,
-      allowCached,
-      sections.some((section) => section.movedFrom !== undefined),
-    )
-  );
+  return event ?? gitRanges(absolute, allowCached, moved);
 }

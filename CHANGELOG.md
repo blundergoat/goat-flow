@@ -6,7 +6,18 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Added
 
+- `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
+- Codex can remind you to start or resume a milestone clock. [Set up automatic or manual selection](docs/cli.md#milestone-clock-reminders).
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
+
+### Changed
+
+- **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#1-establish-the-installed-baseline) in a matching framework checkout.
+- `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
+
+### Fixed
+
+- Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
 
 ## v1.22.0 - 2026-12-19
 

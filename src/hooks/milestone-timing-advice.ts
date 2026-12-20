@@ -495,9 +495,12 @@ function invocationAdvice(root: string, input: PreToolInput): string | null {
   return claimTimingAdvice(root, "antigravity", input.conversationId);
 }
 
-/** A delegated tool call can carry the owner's session ID. Either role field reserves the reminder for the owner. */
-function isDelegatedCall(input: PreToolInput): boolean {
-  return "agent_id" in input || "agent_type" in input;
+/** Claude sets agent_type for an owner started with --agent. Codex can send it alone for a child. */
+function isDelegatedCall(
+  provider: TimingProvider,
+  input: PreToolInput,
+): boolean {
+  return "agent_id" in input || (provider === "codex" && "agent_type" in input);
 }
 
 /**
@@ -517,7 +520,7 @@ export function preToolTimingAdvice(
   try {
     // Antigravity can start a turn without calling a tool, so check the conversation before the model runs.
     if (provider === "antigravity") return invocationAdvice(root, input);
-    if (isDelegatedCall(input)) return null;
+    if (isDelegatedCall(provider, input)) return null;
     // Only supported pre-tool events with a working directory and session can produce advice.
     if (
       input.hook_event_name !== "PreToolUse" ||

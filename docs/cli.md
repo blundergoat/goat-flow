@@ -1102,7 +1102,9 @@ Both guards allow the first example. In the second, `deny-dangerous` allows the 
 
 An evaluator failure exits `1` without verdicts. If the command needs an alias lookup, check that Git can start. Invalid usage, including a missing project directory, exits `2`. Put options before `--` if the command text starts with a dash.
 
-The project defaults to the current directory. The preview reads `.goat-flow/config.yaml` when present and can make bounded, read-only Git config lookups for aliases. It evaluates both guards even if one is disabled. JSON contains `scope` and a `guards` array. Each entry gives the `guard`, its `verdict` (`ALLOW` or `BLOCK`), the block `reason` (null for an allow) and the project `setting` (`enabled`, `disabled` or `unreadable`). Use `hooks list` to inspect the actual registrations.
+The preview shows the selected project, which defaults to the current directory. It reads `.goat-flow/config.yaml` when present and evaluates both guards even if one is disabled. Bounded, read-only Git alias lookups use the selected repository and Git's usual global and system config files. The preview ignores inherited Git config file redirects and injected config entries.
+
+JSON contains the resolved `project` path, `scope` and a `guards` array. Each entry gives the `guard`, its `verdict` (`ALLOW` or `BLOCK`), the block `reason` (null for an allow) and the project `setting` (`enabled`, `disabled` or `unreadable`). Use `hooks list` to inspect the actual registrations.
 
 ### `goat-flow hooks <list|enable|disable|sync|verify> [hook-id] [path]`
 

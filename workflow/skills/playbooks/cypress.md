@@ -69,11 +69,15 @@ cy-cloud run list --projectId "${project_id:?}" --branch "${branch:?}" --limit 1
 
 Take `run_number` from the list and use the project ID and run number together in later queries. For every list, check `pagination` and request further pages with `--page` before reporting totals. When filtering locally, count matches across pages even if one page has none.
 
-**Narrow down a branch regression.** Find the last passing run and the first failing run. Verify that both `run get` results name the requested branch before setting `last_passing_sha` and `first_failing_sha` from their `gitSha` values. Git silently substitutes `HEAD` for a missing endpoint.
+**Narrow down a branch regression.** Find the last passing run and the first failing run. Verify that both `run get` results name the requested branch before setting `last_passing_sha` and `first_failing_sha` from their `gitSha` values. A rerun can target an older commit. List changes only when the passing commit is a distinct ancestor of the failing commit.
 
 ```bash
-git log --oneline "${last_passing_sha:?}..${first_failing_sha:?}" --
+test "${last_passing_sha:?}" != "${first_failing_sha:?}" &&
+  git merge-base --is-ancestor "$last_passing_sha" "$first_failing_sha" &&
+  git log --oneline "${last_passing_sha}..${first_failing_sha}" --
 ```
+
+For the same commit, compare attempts and environments. If ancestry fails or history is incomplete, report the range as unverified and look for a passing run on the failing commit's history.
 
 **Check every failed attempt, including passing retries.** Start with the unfiltered test list. `--status failed` hides tests that passed on retry. For each affected test, record which attempts failed and its final result.
 

@@ -39,11 +39,11 @@ Gruff stores edited paths under `.goat-flow/state/gruff-antigravity/` using hash
 - **Before Gruff writes its result**, a later invocation can recover an abandoned claim and scan the current file contents. A damaged record can produce `incomplete-edit-queue`.
 - **After Gruff writes its result**, it removes the claim. The launcher can still reject the result or fail to write the reply. Once the claim is gone, the next invocation cannot replay it. A successful write does not confirm that the model saw the feedback.
 
-Queued paths expire after 10 minutes. Only the owning conversation receives the `expired-edit-queue` warning alongside any fresh results. Expiry notices contain no paths or raw conversation IDs. A later sweep discards notices older than 24 hours. If an edit has no usable path, Gruff does not scan unrelated changes.
+Queued paths expire after 10 minutes. Only the owning conversation receives the `expired-edit-queue` warning alongside any fresh results. If another worker is still publishing the warning, the current invocation can finish quietly. Check again after the worker finishes or its 2-minute lease expires. Expiry notices contain no paths or raw conversation IDs. A later sweep discards notices older than 24 hours. If an edit has no usable path, Gruff does not scan unrelated changes.
 
 Antigravity Gruff accepts up to 4 MiB per event. If the launcher reports that the input exceeded this limit, it did not queue that edit or start a scan. Recheck those files directly.
 
-**Before rolling back to 1.21.0**, let a compatible 1.22.0 hook finish pending checks in each affected conversation. Version 1.21.0 reads ordinary pending markers but skips `.claiming`, `.claim.json` and `.expired.json`. If you need to roll back immediately, preserve the queue and recheck the affected files directly. Leave live records in place without deleting or converting them.
+**Before rolling back**, let the current hook finish pending checks in each affected conversation. Version 1.22.0 cannot recover interrupted `.notice.<id>.claiming` warnings. Version 1.21.0 reads ordinary pending markers but skips `.claiming`, `.claim.json` and `.expired.json`. If you need to roll back immediately, preserve the queue and recheck the affected files directly. Leave live records in place without deleting or converting them.
 
 See the [Windows and WSL delivery captures](#windows-and-wsl-delivery-captures) for the tested versions and limits.
 

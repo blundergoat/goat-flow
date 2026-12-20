@@ -70,6 +70,10 @@ classify text and does not execute that command.
 Run the Availability Check before editing. Consumer installs include only the smoke cases.
 Bare `--self-test` and `--self-test=full` exit `1` on that data. For policy changes
 and releases, run the full suites from the matching goat-flow framework checkout.
+If you changed an installed policy, use an isolated checkout of that version
+with the changed runtime files in `workflow/hooks/`. Keep the framework's full
+reference corpus. If you cannot test those exact files, report full verification
+as unavailable.
 
 ```bash
 node workflow/hooks/deny-dangerous.mjs --self-test=full
@@ -286,7 +290,8 @@ A policy proof belongs to its exact hook and current complete runtime. Old combi
 After any hook-policy or registration change, require all of the following:
 
 - both installed smoke suites pass;
-- framework policy changes and releases also pass both full suites and installed parity in a framework checkout;
+- every policy change and release passes both full suites against the runtime under review, as described in step 1;
+- framework policy changes and releases also pass the installed parity check in step 4, including startup failures;
 - every new deny case has a nearby allow control;
 - in a framework checkout, the installed runtime files and smoke corpus match their package templates;
 - configured agents register each enabled policy separately;

@@ -297,6 +297,19 @@ it("leaves the owner's only reminder available after delegated Codex calls", asy
     }
     assert.match(preToolTimingAdvice(root, "codex", owner) ?? "", /M01-clock/u);
     assert.equal(preToolTimingAdvice(root, "codex", owner), null);
+
+    // A Claude owner started with --agent has a type. Its subagents also carry an ID.
+    const namedOwner = { ...owner, agent_type: "reviewer" };
+    selectTimingMilestone(root, "claude", owner.session_id, path);
+    assert.equal(
+      preToolTimingAdvice(root, "claude", { ...namedOwner, agent_id: "child" }),
+      null,
+    );
+    assert.match(
+      preToolTimingAdvice(root, "claude", namedOwner) ?? "",
+      /M01-clock/u,
+    );
+    assert.equal(preToolTimingAdvice(root, "claude", namedOwner), null);
   });
 });
 

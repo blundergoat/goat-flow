@@ -134,6 +134,25 @@ describe("terminal hook status", () => {
     assert.match(text, /Configure valid scan roots/u);
     assert.ok(text.indexOf("review local edits") < text.indexOf("hooks sync"));
     assert.doesNotMatch(text, /local customization/u);
+
+    // Turning off Stop does not protect its customized command from a shared Sync.
+    writeFileSync(
+      join(root, ".goat-flow/config.yaml"),
+      "hooks: {post-turn-safety: {enabled: false}}\n",
+    );
+    const disabled = hookStatus(root, "list");
+    assert.match(
+      disabled,
+      /post-turn-safety +disabled +codex: command differs/u,
+    );
+    assert.match(
+      disabled,
+      /post-turn-safety\/codex.*review local edits before Sync/u,
+    );
+    assert.doesNotMatch(
+      disabled,
+      /Configure valid scan roots|local customization/u,
+    );
   });
 
   it("keeps all Sync rows and just the toggled policy, including a respected off choice", () => {

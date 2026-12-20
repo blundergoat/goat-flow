@@ -1061,13 +1061,13 @@ function invocationAdvice(root, input) {
   if (!isCheckoutWorkPath(root, cwd)) return null;
   return claimTimingAdvice(root, "antigravity", input.conversationId);
 }
-function isDelegatedCall(input) {
-  return "agent_id" in input || "agent_type" in input;
+function isDelegatedCall(provider, input) {
+  return "agent_id" in input || provider === "codex" && "agent_type" in input;
 }
 function preToolTimingAdvice(root, provider, input) {
   try {
     if (provider === "antigravity") return invocationAdvice(root, input);
-    if (isDelegatedCall(input)) return null;
+    if (isDelegatedCall(provider, input)) return null;
     if (input.hook_event_name !== "PreToolUse" || !input.cwd || !input.session_id || !WORK_TOOLS.has(input.tool_name ?? ""))
       return null;
     if (!isLocalWorkCall(root, input.cwd, input)) return null;

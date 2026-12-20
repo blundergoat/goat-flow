@@ -147,7 +147,7 @@ test("a synchronous Git launch fault produces no preview verdict", () => {
   assert.doesNotMatch(result.stderr, /ALLOW|BLOCK/u);
 });
 
-// Side effects: creates and removes an empty PATH directory and launches the CLI and native guards.
+// Side effects: starts the CLI and native guards with an empty temporary directory on PATH, then removes it.
 test("missing Git fails an alias preview but native enforcement still denies", (t) => {
   const empty = mkdtempSync(join(tmpdir(), "goat-no-git-"));
   t.after(() => rmSync(empty, { recursive: true, force: true }));
@@ -203,12 +203,13 @@ test("preview reads project settings without executing the command or loading pr
     },
   );
   assert.equal(initial.status, 0, initial.stderr);
+  assert.equal(JSON.parse(initial.stdout).project, project);
   assert.equal(existsSync(commandMarker), false);
   assert.equal(existsSync(marker), false);
   assert.equal(existsSync(config), false);
-  for (const guard of JSON.parse(initial.stdout).guards) {
-    assert.equal(guard.setting, "enabled");
-    assert.equal(guard.verdict, "ALLOW");
+  for (const { guard, setting, verdict } of JSON.parse(initial.stdout).guards) {
+    assert.equal(setting, "enabled", guard);
+    assert.equal(verdict, "ALLOW", guard);
   }
   writeFileSync(config, "hooks: {deny-git-mutations: {enabled: false}}\n");
   const disabled = check(["gh pr merge 1", project, "--format", "text"]);
@@ -226,7 +227,7 @@ test("preview reads project settings without executing the command or loading pr
   assert.equal(existsSync(marker), false);
 });
 
-// Side effects: creates and removes two Git repositories with different aliases to expose an inherited directory redirect.
+// Side effects: writes conflicting Git aliases in two temporary repositories, then removes both.
 test("Git alias inspection starts in the selected project despite inherited overrides", (t) => {
   const parent = mkdtempSync(join(tmpdir(), "goat-check-alias-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
@@ -244,14 +245,49 @@ test("Git alias inspection starts in the selected project despite inherited over
       directory === selected ? "push" : "status",
     ]);
   }
-  const result = check(["git previewfixture", selected, "--format", "json"], {
-    GIT_DIR: join(other, ".git"),
-    GIT_WORK_TREE: other,
-    GOAT_FLOW_ROOT: other,
-    GOAT_HOOK_LIB_DIR: other,
-  });
+  const otherGit = join(other, ".git");
+  const preview = ["git previewfixture", selected, "--format", "json"];
+  for (const env of [
+    {},
+    {
+      GIT_DIR: otherGit,
+      GIT_WORK_TREE: other,
+      GOAT_FLOW_ROOT: other,
+      GOAT_HOOK_LIB_DIR: other,
+    },
+    { GIT_COMMON_DIR: otherGit },
+    { GIT_CONFIG: join(otherGit, "config") },
+    {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "alias.previewfixture",
+      GIT_CONFIG_VALUE_0: "status",
+    },
+    { GIT_CONFIG_PARAMETERS: "'alias.previewfixture=status'" },
+  ]) {
+    const source = Object.keys(env)[0] ?? "no override";
+    const result = check(preview, env);
+    assert.equal(result.status, 0, `${source}: ${result.stderr}`);
+    const git = JSON.parse(result.stdout).guards[1];
+    assert.equal(git.verdict, "BLOCK", source);
+    assert.match(git.reason, /Git alias can publish/u, source);
+  }
+
+  // A repository alias would mask a redirect to a lower-priority global or system file.
+  for (const key of ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]) {
+    const result = check(["git previewfixture", parent, "--format", "json"], {
+      HOME: parent,
+      XDG_CONFIG_HOME: parent,
+      GIT_CONFIG_NOSYSTEM: undefined,
+      [key]: join(selected, ".git", "config"),
+    });
+    assert.equal(result.status, 0, `${key}: ${result.stderr}`);
+    assert.equal(JSON.parse(result.stdout).guards[1].verdict, "ALLOW", key);
+  }
+});
+
+test("the preview identifies a directory parsed as the project argument", () => {
+  const result = check(["ls", "docs", "--format", "text"]);
   assert.equal(result.status, 0, result.stderr);
-  const git = JSON.parse(result.stdout).guards[1];
-  assert.equal(git.verdict, "BLOCK");
-  assert.match(git.reason, /Git alias can publish/u);
+  assert.ok(result.stdout.includes(join(root, "docs")));
+  assert.match(result.stdout, /quote the whole command/iu);
 });

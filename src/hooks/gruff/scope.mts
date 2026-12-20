@@ -47,7 +47,7 @@ const skippedDirectories =
 
 /** A decoded provider or config object whose fields still need individual validation. */
 export type JsonObject = Record<string, unknown>;
-/** An apply_patch operation and the file its new-side lines belong to. */
+/** A patch operation and the file its new-side lines belong to. */
 interface PatchSection {
   operation: string;
   path: string;
@@ -60,6 +60,8 @@ export interface EditRequest {
   tool: string;
   paths: string[];
   patches: PatchSection[];
+  /** Path selection records aliases so range attribution uses the same physical files. */
+  patchAliases?: Map<string, string>;
   wrappedPatch: boolean;
   session: string;
 }
@@ -143,15 +145,30 @@ function patchPath(path: string): string {
   return path.replaceAll("\\", "/").replace(/^\.\//u, "");
 }
 
-/** A move header belongs only to the update immediately above it. Stop before the next file or shell text. */
+/** Keep both patch formats in execution order so a later edit can recreate a moved source. */
 function patchSections(patch: string): PatchSection[] {
+  let inPatch = false;
   const headers = [
     ...patch.matchAll(
-      /^\*\*\* (?:(Add|Update|Delete) File: (.+)|End Patch["']?)$/gmu,
+      /^(?:\*\*\* (?:(Add|Update|Delete) File: (.+)|End Patch["']?)|\+\+\+ (?:b\/)?(.+))$/gmu,
     ),
-  ];
+  ].filter(([, operation, , unified]) => {
+    // Inside apply_patch, an added line starting with "++ " is source text.
+    if (unified) return !inPatch && unified !== "/dev/null";
+    inPatch = !!operation;
+    return true;
+  });
   return headers.flatMap((header, index) => {
-    const [, operation, source] = header;
+    const [, operation, source, unified] = header;
+    if (unified)
+      return [
+        {
+          operation: "Unified",
+          path: patchPath(unified),
+          movedFrom: undefined,
+          diff: "",
+        },
+      ];
     if (!operation || !source) return [];
     const diff = patch.slice(
       header.index + header[0].length,
@@ -170,20 +187,6 @@ function patchSections(patch: string): PatchSection[] {
       },
     ];
   });
-}
-
-/** A file header starts the patch body even when the shell quotes the opening marker on the command line. */
-function unifiedPaths(patch: string): string[] {
-  const paths: string[] = [];
-  let inPatch = false;
-  for (const [, header, path] of patch.matchAll(
-    /^(?:\*\*\* (.+)|\+\+\+ (?:b\/)?(.+))$/gmu,
-  )) {
-    // An added line starting with "++ " in apply_patch is source, even if it resembles a unified destination.
-    if (header) inPatch = !/^End Patch["']?$/u.test(header);
-    else if (!inPatch && path && path !== "/dev/null") paths.push(path);
-  }
-  return paths;
 }
 
 /** Keep only the names still in use after the patch, including any recreated source files. */
@@ -247,11 +250,7 @@ export function parseEditRequest(bytes: Uint8Array): EditRequest {
       call.name,
       payload.name,
     ),
-    paths: [
-      ...new Set(
-        remainingPaths(paths, patches).concat(patchTexts.flatMap(unifiedPaths)),
-      ),
-    ].sort(),
+    paths: [...new Set(remainingPaths(paths, patches))].sort(),
     patches,
     wrappedPatch: patchTexts.some(
       (patch) =>
@@ -566,7 +565,7 @@ export interface PathSelection {
  * Named paths never fall back to unrelated dirty files; pathless edit tools use all three Git inventories.
  *
  * @param root - entry checkout against which paths and Git queries resolve
- * @param request - provider event with explicit paths when available
+ * @param request - provider event that receives the resolved aliases for its patch sections
  * @returns eligible files and any per-file or whole-inventory Git failure information
  */
 export function selectedPaths(
@@ -575,11 +574,18 @@ export function selectedPaths(
 ): PathSelection {
   if (request.paths.length > 0) {
     const named = remainingPaths(request.paths, request.patches, root);
-    const eligible = new Set(
-      named
-        .map((path) => eligiblePath(root, path))
-        .filter((path): path is string => path !== null),
-    );
+    const eligible = new Set<string>();
+    const targets = new Set<string>();
+    request.patchAliases = new Map();
+    for (const name of named) {
+      const path = eligiblePath(root, name);
+      if (path !== null) {
+        eligible.add(path);
+        if (path !== name) request.patchAliases.set(name, path);
+      }
+      // Physical aliases count once. An unsupported sibling still makes a flat range ambiguous.
+      targets.add(resolve(root, path ?? patchPath(name)));
+    }
     const paths: string[] = [];
     const gitFailures = new Set<string>();
     for (const path of eligible) {
@@ -588,11 +594,7 @@ export function selectedPaths(
       if (status === "failed") gitFailures.add(path);
       paths.push(path);
     }
-    // Even an unsupported sibling makes a flat range ambiguous.
-    const namedCount = new Set(
-      named.map((path) => resolve(root, patchPath(path))),
-    ).size;
-    return { paths, failed: false, namedCount, gitFailures };
+    return { paths, failed: false, namedCount: targets.size, gitFailures };
   }
   const commands = [
     [

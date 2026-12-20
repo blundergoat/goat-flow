@@ -1,6 +1,11 @@
 /** Exercise patch and Claude edit attribution with the packaged analyzer and Git fallback. */
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { changedRanges } from "../../workflow/hooks/gruff/ranges.mjs";
@@ -63,6 +68,53 @@ function evaluate(root: string, payload: unknown, env: NodeJS.ProcessEnv = {}) {
 }
 
 describe("attributing patch edits to their final files", () => {
+  it("keeps a single provider range for two names of the same file", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    symlinkSync(join(root, "src"), join(root, "alias"), "junction");
+    const event = {
+      tool_name: "Edit",
+      tool_input: {
+        file_path: path,
+        path: "alias/sample.ts",
+        changed_ranges: [{ line: 3 }],
+      },
+    };
+    const run = runMigratedHook(root, event, "/usr/bin:/bin");
+    assert.equal(readMigratedGruffResult(run).coverage.completedUnits, 1);
+    assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3\b/u);
+  });
+
+  // The fixture writes the final file. Both paths must contribute to the ranges after the insertion.
+  it("keeps the shifted finding when mixed patches use different names for one file", () => {
+    const root = makeEditedGruffContractProject(
+      FINDING_GRUFF_CONTRACT_ENVELOPE,
+    );
+    tracked(root, "a\nb\nc\nd\n");
+    symlinkSync(join(root, "src"), join(root, "alias"), "junction");
+    writeFileSync(join(root, path), "x\na\ny\nc\nd\n");
+    const command = [
+      "apply_patch <<'PATCH'",
+      "*** Begin Patch",
+      "*** Update File: alias/sample.ts",
+      "@@\n-b\n+y",
+      "*** End Patch",
+      "PATCH",
+      "git apply <<'DIFF'",
+      "--- a/src/sample.ts\n+++ b/src/sample.ts\n@@ -1,2 +1,3 @@\n+x\n a\n y",
+      "DIFF",
+    ].join("\n");
+    const reply = evaluate(root, {
+      tool_name: "Bash",
+      tool_input: { command, changed_ranges: [{ line: 2 }] },
+    });
+    assert.deepEqual(
+      reply.findings.map((finding) => finding.target),
+      [path, path + ":3"],
+    );
+  });
+
   it("keeps unified diff targets when an added string contains a patch marker", () => {
     const root = makeEditedGruffContractProject(
       FINDING_GRUFF_CONTRACT_ENVELOPE,

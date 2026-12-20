@@ -154,8 +154,11 @@ export function retiredPolicyTestAdvice(
  * @returns unsupported commands and their replacements, without the surrounding text
  */
 export function installedFullTests(line: string) {
-  const matches = line.matchAll(
-    /(?:^|[\s`"'])((?:\.\/)?\.goat-flow[\\/]hooks[\\/](?:deny-dangerous|deny-git-mutations))\.mjs["']?[ \t]+(--self-test(?:=full)?)(?=$|[\s`"';|&])/gu,
+  // In package.json scripts, quotes around the hook or its project directory are escaped.
+  const command = line.replaceAll('\\"', '"');
+  // The launcher accepts one --root before or after the mode, including a quoted directory.
+  const matches = command.matchAll(
+    /(?:^|[\s`"'])((?:\.\/)?\.goat-flow[\\/]hooks[\\/](?:deny-dangerous|deny-git-mutations))\.mjs["']?[ \t]+(?:--root(?:=|[ \t]+)(?:"[^"]+"|'[^']+'|[^\s"';|&]+)[ \t]+)?(--self-test(?:=full)?)(?=$|[\s`"';|&).,])/gu,
   );
   const tests = [];
   for (const [, path, option] of matches) {

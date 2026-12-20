@@ -66,10 +66,12 @@ test("framework full checks keep their mode and retired consumer scripts get the
     assert.match(
       advice ?? "",
       /--self-test=smoke.*workflow\/hooks.*--self-test=full/u,
+      mode,
     );
     assert.equal(
       findRetiredPathReferences(script, false, stubFS({}))[0]?.note,
       advice,
+      mode,
     );
   }
 });
@@ -78,6 +80,9 @@ test("warns about installed Node full checks in scripts and instructions without
   const text = [
     "node .goat-flow/hooks/deny-dangerous.mjs --self-test",
     'node "./.goat-flow/hooks/deny-git-mutations.mjs" --self-test=full',
+    'node .goat-flow/hooks/deny-dangerous.mjs --root "my project" --self-test=full',
+    "node .goat-flow/hooks/deny-git-mutations.mjs --root=. --self-test",
+    "node .goat-flow/hooks/deny-dangerous.mjs --root . --self-test=smoke",
     "node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke",
     "node workflow/hooks/deny-dangerous.mjs --self-test=full",
     "node .goat-flow/hooks/post-turn-safety.mjs --self-test",
@@ -88,7 +93,7 @@ test("warns about installed Node full checks in scripts and instructions without
   const scripts = findRetiredPathReferences(text, false, stubFS({}));
   assert.deepEqual(
     scripts.map((row) => row.line),
-    [1, 2],
+    [1, 2, 3, 4],
   );
   assert.match(
     scripts[0]?.note ?? "",
@@ -103,7 +108,7 @@ test("warns about installed Node full checks in scripts and instructions without
   );
   assert.deepEqual(
     instructions.map((row) => row.line),
-    [1, 2],
+    [1, 2, 3, 4],
   );
   assert.match(instructions[0]?.message ?? "", /smoke/u);
 });
@@ -216,7 +221,18 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
     ],
     [
       "package.json",
-      '{ "scripts": { "hooks": "bash ./.goat-flow/hooks/deny-git-mutations.sh --check" } }\n',
+      JSON.stringify(
+        {
+          scripts: {
+            hooks: "bash ./.goat-flow/hooks/deny-git-mutations.sh --check",
+            full: 'node .goat-flow/hooks/deny-dangerous.mjs --root "my project" --self-test=full',
+            smoke:
+              'node .goat-flow/hooks/deny-dangerous.mjs --root "my project" --self-test=smoke',
+          },
+        },
+        null,
+        2,
+      ),
     ],
     [
       ".goat-flow/learning-loop/lessons/hooks.md",
@@ -256,8 +272,13 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
       ],
       [
         "package.json",
-        1,
+        3,
         "Use `node .goat-flow/hooks/deny-git-mutations.mjs --check` instead.",
+      ],
+      [
+        "package.json",
+        4,
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` in a framework checkout.",
       ],
       [
         "scripts/preflight.sh",

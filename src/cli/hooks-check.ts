@@ -77,12 +77,21 @@ async function checkPolicies(command: string, projectPath: string) {
   const inheritedOverrides = new Set([
     "GIT_DIR",
     "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
     "GOAT_FLOW_ROOT",
     "GOAT_HOOK_LIB_DIR",
   ]);
+  // Use the selected repository and Git's normal config files, without the caller's injected pairs.
   const environment = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !inheritedOverrides.has(key.toUpperCase()),
+      ([key]) =>
+        !inheritedOverrides.has(key.toUpperCase()) &&
+        !/^GIT_CONFIG_(?:KEY|VALUE)_[0-9]+$/iu.test(key),
     ),
   );
   const evaluator = pathToFileURL(
@@ -149,14 +158,18 @@ export async function handleHooksCheck(options: ParsedCLI): Promise<void> {
     options.hookCheckCommand,
     options.projectPath,
   );
+  const project = options.projectPath;
   const lines = results.map(
     ({ guard, verdict, reason, setting }) =>
       `${guard}: ${verdict} (project setting: ${setting})${reason ? " — " + reason : ""}`,
   );
+  const report = [`Project: ${project}`, ...lines, scope];
+  if (!/\s/u.test(options.hookCheckCommand) && project !== process.cwd())
+    report.push("Quote the whole command as one argument.");
   writeOutput(
     options,
     options.format === "json"
-      ? JSON.stringify({ scope, guards: results }, null, 2)
-      : [...lines, scope].join("\n"),
+      ? JSON.stringify({ project, scope, guards: results }, null, 2)
+      : report.join("\n"),
   );
 }

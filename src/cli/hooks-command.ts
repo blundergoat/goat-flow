@@ -26,7 +26,21 @@ interface AgentStatusText {
   earlierBuild?: boolean;
 }
 
-/** A retained policy registration is safe to show as disabled only if it honours the saved choice. */
+/** A shared Sync can remove a customized registration even when this hook is off. */
+function disabledStatus(state: HookAgentState): AgentStatusText {
+  if (state.registrationIssue === "command-or-response-mismatch")
+    return commandMismatch(state, "disabled registration differs");
+  if (state.drift === "desired-off-actual-on") {
+    return {
+      label: "still registered",
+      warning:
+        "Disabled but still registered. Review the agent's hook configuration.",
+    };
+  }
+  return { label: "disabled" };
+}
+
+/** Choose the label and any repair guidance for one project agent. */
 function agentStatusText(
   state: HookAgentState | undefined,
   scanIssue: string | null,
@@ -35,13 +49,6 @@ function agentStatusText(
     return {
       label: "unknown",
       warning: "Missing diagnostics. Refresh hook status.",
-    };
-  }
-  if (state.drift === "desired-off-actual-on") {
-    return {
-      label: "still registered",
-      warning:
-        "Disabled but still registered. Review the agent's hook configuration.",
     };
   }
   const { status, severity } = state.effectiveState;
@@ -53,7 +60,8 @@ function agentStatusText(
         }
       : { label: "unsupported" };
   }
-  if (status === "disabled" || status === "effective") return { label: status };
+  if (status === "disabled") return disabledStatus(state);
+  if (status === "effective") return { label: status };
   if (scanIssue) {
     const scanWarning = `${scanIssue} ${state.repairSummary}`;
     // Sync for another hook can remove a customized Stop row while roots are invalid.

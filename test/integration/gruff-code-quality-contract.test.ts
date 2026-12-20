@@ -445,6 +445,34 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     );
   });
 
+  /** Model a single shell call that moves a file before applying a unified diff. */
+  function mixedPatch(patch: string, diff: string) {
+    const command = `apply_patch <<'PATCH'\n${patch}\nPATCH\ngit apply <<'DIFF'\n${diff}\nDIFF`;
+    return {
+      tool_name: "Bash",
+      tool_input: { command, changed_ranges: [{ line: 3 }] },
+    };
+  }
+
+  // Write both final files and run the hook after the second patch recreates the source.
+  it("scans a source recreated by a unified diff after a move", () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    initGit(root);
+    writeFileSync(join(root, "before.ts"), "replacement\n");
+    const event = mixedPatch(
+      movePatch("before.ts", "src/sample.ts", "@@\n-old\n+c"),
+      "--- /dev/null\n+++ b/before.ts\n@@ -0,0 +1 @@\n+replacement",
+    );
+    const result = readMigratedGruffResult(
+      runMigratedHook(root, event, "/usr/bin:/bin"),
+    );
+    assert.equal(result.coverage.completedUnits, 2);
+    assert.equal(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+      "hook --format json before.ts\nhook --format json src/sample.ts\n",
+    );
+  });
+
   it("uses explicit lines for a shell-wrapped move even when the provider names the old path", () => {
     const root = makeEditedGruffContractProject(
       FINDING_GRUFF_CONTRACT_ENVELOPE,
@@ -898,6 +926,21 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
       { tool_name: "apply_patch", tool_input: { patch } },
       "/usr/bin:/bin",
     );
+    assert.equal(readMigratedGruffResult(run).outcome, "advisory");
+    assert.match(String(run.stderr), /src\/moved\.ts edit-ranges=1-1,4-4\b/u);
+  });
+
+  // Move a tracked file and insert a line before running the hook. The edit shifts from line three to four.
+  it("uses final Git ranges when a unified diff shifts a moved edit", () => {
+    const root = committedProject();
+    git(root, ["mv", "src/sample.ts", "src/moved.ts"]);
+    writeFileSync(join(root, "src/moved.ts"), "x\na\nb\ny\nd\n");
+    writeContractGruffBinary(root, FINDING_GRUFF_CONTRACT_ENVELOPE);
+    const event = mixedPatch(
+      movePatch("src/sample.ts", "src/moved.ts", "@@ -3 +3 @@\n-c\n+y"),
+      "--- a/src/moved.ts\n+++ b/src/moved.ts\n@@ -0,0 +1 @@\n+x",
+    );
+    const run = runMigratedHook(root, event, "/usr/bin:/bin");
     assert.equal(readMigratedGruffResult(run).outcome, "advisory");
     assert.match(String(run.stderr), /src\/moved\.ts edit-ranges=1-1,4-4\b/u);
   });
