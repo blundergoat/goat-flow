@@ -55,6 +55,7 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/manual-test-gif.md` from `workflow/skills/playbooks/manual-test-gif.md` - recording a requested GIF of a browser test
 - `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` from `workflow/skills/playbooks/manual-test-gif-capture.py` - the recorder script that playbook runs
 - `.goat-flow/skill-docs/playbooks/page-capture.md` from `workflow/skills/playbooks/page-capture.md` - batch page capture reference for multi-page browser evidence workflows
+- `.goat-flow/skill-docs/playbooks/cypress.md` from `workflow/skills/playbooks/cypress.md` - investigating Cypress Cloud runs, running specs locally and reviewing tests
 - `.goat-flow/skill-docs/playbooks/release-notes.md` from `workflow/skills/playbooks/release-notes.md` - per-release narrative discipline derived from the changelog source of truth
 - `.goat-flow/skill-docs/playbooks/semgrep.md` from `workflow/skills/playbooks/semgrep.md` - local Semgrep scans, imported reports and lead review for goat-security
 - `.goat-flow/skill-docs/playbooks/gitleaks.md` from `workflow/skills/playbooks/gitleaks.md` - local Gitleaks secret scans of files and history, imported reports and lead review for goat-security
@@ -137,6 +138,7 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` exists
 - [ ] `.goat-flow/skill-docs/playbooks/page-capture.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/cypress.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/release-notes.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/semgrep.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/gitleaks.md` exists

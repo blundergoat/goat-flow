@@ -69,6 +69,7 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
       "observability.md",
       "changelog.md",
       "page-capture.md",
+      "cypress.md",
       "release-notes.md",
       "semgrep.md",
       "gitleaks.md",

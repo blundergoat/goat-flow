@@ -40,6 +40,7 @@ const HEALTHY_STANDALONE_PLAYBOOK_FILENAMES = [
   "naming-and-placement.md",
   "observability.md",
   "page-capture.md",
+  "cypress.md",
   "release-notes.md",
   "semgrep.md",
   "gitleaks.md",

@@ -4,6 +4,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+### Added
+
+- The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
+
 ## v1.22.0 - 2026-12-19
 
 ### Added

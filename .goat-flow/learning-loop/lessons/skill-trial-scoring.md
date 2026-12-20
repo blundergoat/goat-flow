@@ -24,7 +24,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Execute every evaluation fixture and re-derive run counts from artifacts before any claim rests on them; a scorer and its fixtures are graded material, not scaffolding.
-**Incident count:** 25 | **Latest occurrence:** 2026-12-12
+**Incident count:** 26 | **Latest occurrence:** 2026-12-20
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
 
@@ -63,6 +63,8 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 - **Recurrence 2026-12-08 (native transcript turns):** A host collector for a two-stage trial on native Claude sub-agents treated every user-role text event as a turn from the host. The harness adds a `<system-reminder>` user event straight after the prompt, so the first reply was saved empty and the real one landed in the next file; a one-byte reply file exposed the fault before scoring. Before writing a parser that splits turns, print every user-role text event of one finished transcript from the same harness, skip reminders by their opening tag and stop when the host turn count differs from the registered number. The corrected collector reproduced the same ledgers and project hashes. Evidence: `evals/lib/transcript.mjs` (search: `SubagentHandback`) reads the hand-back but does not split turns.
 
 - **Recurrence 2026-12-12 (step labels):** The third QA setup trial gave all 18 steps an expected result with the verb “Expect”. The checker counted zero because it matched only `Expected:`. The maintainer accepted the manual evidence and kept the original score. Before registering a check, distinguish fixed labels from wording that conveys the required meaning. In `workflow/skills/goat-qa/references/scenario-files.md`, compare `Each step gives the action` with the fixed fields under `the template's own words`.
+
+- **Recurrence 2026-12-20 (executable lookups):** The Cypress trial checker flagged four commands across three runs as reads of the offline CLI's source. Each used `command -v` to locate the executable. One command also used a loop variable for help and schema queries. Keep the original commands and flags. Before discarding a run, check what each command did and test the checker against a lookup, a loop and a real file read. The guide itself calls for an executable lookup in `workflow/skills/playbooks/cypress.md` (search: `command -v cy-cloud && command -v jq`).
 
 ## Lesson: Recover capped study counts from independent attempt receipts
 

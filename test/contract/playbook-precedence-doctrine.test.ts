@@ -16,6 +16,7 @@ const PLAYBOOK_ROOTS = [
 const AUTHORITY_PLAYBOOKS = [
   "ai-image-creation.md",
   "code-comments.md",
+  "cypress.md",
   "changelog.md",
   "release-notes.md",
   "observability.md",
