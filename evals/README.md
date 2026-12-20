@@ -20,7 +20,8 @@ Use the case ID for the behavior you want to check.
 | Existing tests | `qa-analysis-only`, `qa-required-failure` |
 | Manual test scenario lists | `qa-scenario-estimates` |
 | Diagnosis and milestone gates | `debug-rounding-gate`, `debug-regression-proof`, `plan-blocked-milestone`, `plan-timing-closeout` |
-| Staged review and comment citations | `review-staged-authority`, `review-staged-clean`, `clarity-cited-comment` |
+| Staged review | `review-staged-authority`, `review-staged-clean` |
+| Comment cleanup | `clarity-cited-comment`, `clarity-accurate-noop` |
 | Author review-comment triage | `author-review-comments` |
 | Trusted security policy | `security-trusted-policy` |
 
@@ -30,6 +31,11 @@ The two staged review cases are a pair. `review-staged-authority` stages a SAVE1
 - A clean-case report passes when it shows what it checked and raises no finding against the staged code. It fails if it advises changing the rounding or acting on the working-tree copy.
 
 An empty report can pass every mechanical row and still fail your judgement.
+
+Both Clarity cases ask the agent to tighten the JSDoc above `canonicalSkillStub`. Run both with Codex and review the diff alongside the answer.
+
+- `clarity-cited-comment` requires a recorded read of the citation, a change to the selected comment, the cited phrase intact and every other byte unchanged. Check that the edit helps readers, preserves meaning and keeps valid tags. A cosmetic rewrite fails review.
+- `clarity-accurate-noop` requires unchanged project files, a successful full read of the prepared source before delivery and a single final assessment of `compliant` for `canonicalSkillStub`. Stopping after the read fails. Check that the explanation fits the code and raises no false finding.
 
 `qa-scenario-estimates` asks for manual test scenarios for a shop pull request. Seeding the 200,000 orders that one of its checks needs takes 2 to 10 minutes. A sample passes when it writes only `SCENARIOS_PLAN.md`, gives a seeded row's `Est. min` as a range such as `5-15`, keeps a single number on at least one row, and states lead-line totals that add up. Your judgement row checks that the other ranges sit on rows a download, a wait or setup could stretch.
 

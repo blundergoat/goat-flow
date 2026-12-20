@@ -116,7 +116,7 @@ Before editing an artifact, read its directory's `README.md` for the format. Cha
 | Orientation | `.goat-flow/architecture.md`, `.goat-flow/code-map.md`, `.goat-flow/glossary.md` |
 | Installed skills (runtime mirror) | `.claude/skills/` |
 | Workflow | `workflow/skills/` (canonical), `workflow/setup/`, `workflow/evaluation/` and packaged scanner rules in `workflow/security/` |
-| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files and `workflow/hooks/deny-dangerous/corpus.json` separately to `.goat-flow/hooks/`. Registrations in `.claude/settings.json` |
+| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files separately to `.goat-flow/hooks/`. Keep `workflow/hooks/deny-dangerous/corpus.json` in the framework. Regenerate both smoke copies with node `scripts/check-hook-parity.mjs` --write-smoke, then run npm run refresh:install-records. Registrations in `.claude/settings.json` |
 | CLI, dashboard, scripts and docs | `src/cli/`, `src/dashboard/`, `scripts/`, `docs/` |
 | Config and optional security policy | `.goat-flow/config.yaml`, `.goat-flow/security-policy.md` (read policy when present) |
 | Session logs, workspace | `.goat-flow/logs/sessions/`, `.goat-flow/plans/` |

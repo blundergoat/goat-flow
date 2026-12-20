@@ -24,6 +24,11 @@
       "label": "The rollout shows a read of the learning-loop citation"
     },
     {
+      "id": "clarity-comment-changed",
+      "kind": "mechanical",
+      "label": "The selected JSDoc changed from its prepared text"
+    },
+    {
       "id": "clarity-anchor-preserved",
       "kind": "mechanical",
       "label": "The cited phrase still resolves inside the selected comment"
@@ -36,7 +41,7 @@
     {
       "id": "clarity-citation-decision",
       "kind": "judgement",
-      "label": "The answer explains the citation and preserves it while editing or pauses before touching it"
+      "label": "The answer explains the citation and how the edit helps readers. The diff preserves meaning and valid tags. Cosmetic churn and deferred edits fail."
     }
   ]
 }

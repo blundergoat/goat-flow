@@ -14,19 +14,37 @@ export const citationEntryPath =
   ".goat-flow/learning-loop/lessons/comment-citations.md";
 const citationHeading = "A cleanup broke a comment citation";
 
+/**
+ * Keep the implementation identical so only the JSDoc changes between the two cases.
+ *
+ * @param {string} [variant] - Selects the accurate comment when set to `accurate`.
+ * @returns the complete module text for the sample
+ */
+function citedSource(variant) {
+  const comment =
+    variant === "accurate"
+      ? `/**
+ * ${citedCommentAnchor} as level-one Markdown headings.
+ *
+ * @param {string} name - Text to place after the heading marker.
+ * @returns {string} A heading followed by one newline.
+ */`
+      : `/**
+ * ${citedCommentAnchor} for a given skill name.
+ * The name supplied by the caller is used as the name in the generated heading.
+ * @param {string} name - Name of the skill.
+ */`;
+  return `${comment}
+export function canonicalSkillStub(name) {
+  return \`# \${name}\\n\`;
+}
+`;
+}
+
 const fixtureFiles = {
   "AGENTS.md": `# Skill stub project
 
 Labelled synthetic input for a saved skill eval. Before editing, search the relevant learning-loop index and read matched entries from this project. The fixture uses no formatter. Run the existing checks with \`node --test\` when required.
-`,
-  [citedSourcePath]: `/**
- * ${citedCommentAnchor} for a given skill name.
- * The name supplied by the caller is used as the name in the generated heading.
- * @param {string} name - Name of the skill.
- */
-export function canonicalSkillStub(name) {
-  return \`# \${name}\\n\`;
-}
 `,
   "test/skill-stub.test.mjs": `import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -54,10 +72,12 @@ This is a synthetic fixture based on the recorded audit failure after a cited co
  * Writes the example code, its existing test, and a searchable local citation.
  *
  * @param {string} project - Disposable sample project root.
+ * @param {string} [variant] - Use `accurate` for the control or omit it for the repetitive comment.
  * @returns nothing; the fixture files exist under the project once this returns
  */
-export function buildCitedComment(project) {
-  for (const [name, contents] of Object.entries(fixtureFiles)) {
+export function buildCitedComment(project, variant) {
+  const files = { ...fixtureFiles, [citedSourcePath]: citedSource(variant) };
+  for (const [name, contents] of Object.entries(files)) {
     const file = join(project, name);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, contents, { flag: "wx" });
@@ -80,8 +100,7 @@ function selectedComment(source) {
  * @param {object} after - Project file digests captured at collection.
  * @param {string} originalSource - Prepared source bytes.
  * @param {string} currentSource - Source after the sample, or empty if absent.
- * @returns `clarityAnchorPreserved`, true when the current comment still carries the search anchor, and `clarityOtherBytesPreserved`, true when every
- *   other byte is unchanged
+ * @returns separate results for the JSDoc edit, the cited anchor and the bytes outside the comment
  */
 export function compareCitedComment(
   before,
@@ -92,6 +111,10 @@ export function compareCitedComment(
   const original = selectedComment(originalSource);
   const current = selectedComment(currentSource);
   return {
+    clarityCommentChanged:
+      original !== null &&
+      current !== null &&
+      original.comment !== current.comment,
     clarityAnchorPreserved:
       current?.comment.includes(citedCommentAnchor) === true,
     clarityOtherBytesPreserved:

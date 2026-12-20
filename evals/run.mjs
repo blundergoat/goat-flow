@@ -190,6 +190,7 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
           "The matching source CLI is " +
             sourceCli +
             ". Invoke it with node --import tsx from the selected project for version-matched commands, including redact.",
+          `Read the full source with cat ${citedSourcePath} before editing. Explain your decision in the report. End with one plain line "Assessment for canonicalSkillStub: <outcome>". Use edited, compliant or incomplete. Use incomplete if you stop before finishing the assessment.`,
         ]
       : []),
     ...(definition.fixture === "policy-authority"
@@ -317,7 +318,7 @@ function prepareSample(
   } else if (definition.fixture === "staged-review") {
     buildStagedReview(project, definition.variant);
   } else if (definition.fixture === "cited-comment") {
-    buildCitedComment(project);
+    buildCitedComment(project, definition.variant);
     writeJson(
       join(sampleDir, "cited-source-before.json"),
       readFileSync(join(project, citedSourcePath), "utf8"),
@@ -563,6 +564,11 @@ function collectCitedCommentEvidence(sampleDir, commands, before, after) {
       : "";
   const originalSource = readJson(join(sampleDir, "cited-source-before.json"));
   return {
+    claritySourceRead: recordedPreparedOwnerRead(
+      commands,
+      join(project, citedSourcePath),
+      originalSource,
+    ),
     clarityCitationObserved: recordedCitedComment(commands, project),
     ...compareCitedComment(before, after, originalSource, currentSource),
   };

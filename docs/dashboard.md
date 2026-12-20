@@ -60,7 +60,7 @@ For release checks, expand **Maintainer diagnostics** inside **Agent details**. 
 
 Choose **Needs attention** for missing registrations, outdated files, trust issues, failed delivery or outstanding runtime checks. **Drift** shows where the saved choice and the installation disagree, including a hook that stayed registered after you disabled it.
 
-The optional **Milestone clock reminders** hook prompts you to start or resume the clock. After enabling it, [select a milestone for your Claude, Codex or Antigravity session](cli.md#milestone-clock-reminders). The reminder leaves the timing receipt unchanged.
+**Milestone clock reminders** is off by default. Enabling it registers the hook. Each session still needs a [selected milestone](cli.md#milestone-clock-reminders). In interactive Codex CLI 0.179.0 on WSL2 Linux x64, tell `goat-plan` “I’m in interactive Codex. Use clock reminders for this launch.” Other sessions use manual selection. If activation reports `manual-fallback`, an earlier choice may still apply. Select or release it with the CLI. Disabling reminders clears all saved selections in this checkout. Reminders leave the clock and receipt unchanged.
 
 `Sync official hooks` repairs hook files and registrations while keeping your enabled choices. Review local differences before replacing files. For a project upgrade across all enrolled agents, choose `Review project upgrade`, inspect the changes and select `Apply reviewed upgrade` to confirm.
 

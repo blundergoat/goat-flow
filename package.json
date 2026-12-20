@@ -40,7 +40,8 @@
     "docs/harness-engineering.md",
     "docs/harness-quality.md",
     "docs/assets/dashboard-preview.png",
-    "workflow"
+    "workflow",
+    "!workflow/hooks/deny-dangerous/corpus.json"
   ],
   "engines": {
     "node": ">=20.12.0"

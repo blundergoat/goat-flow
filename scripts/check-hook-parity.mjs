@@ -5,13 +5,14 @@
  * Example: after editing a rule in `src/hooks/` and running `npm run generate:hook-runtime`, run this with `--stage=candidate --require-complete`.
  * CI runs it with `--stage=installed` in the `hook-port-controls` and `hook-port-controls-wsl` jobs, so a regression fails the job log.
  *
- * - The shipped corpus `workflow/hooks/deny-dangerous/corpus.json` is the only source of expected decisions.
+ * - The framework corpus `workflow/hooks/deny-dangerous/corpus.json` is the only source of expected decisions.
+ * - Run `--write-smoke` alone to refresh the package and installed smoke copies after a reviewed change.
  * - Every corpus row runs through the real Node hook in both pinned locales, C and C.UTF-8.
  * - `--list-divergent` prints differences for investigation; it never turns them into accepted expectations.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -145,7 +146,7 @@ function isApprovedException(row) {
 }
 
 /**
- * Check the shipped corpus schema and every row before any hook runs, so a damaged corpus fails fast instead of passing quietly.
+ * Check the full corpus schema and every row before any hook runs, so a damaged corpus fails fast instead of passing quietly.
  * Runs on every stage and from `test/integration/hook-parity.test.ts`, which feeds it deliberately damaged copies.
  *
  * @param corpus - the parsed corpus with its declared `caseCount` and rows
@@ -207,6 +208,8 @@ export function validateCorpus(corpus) {
       );
     }
   }
+  // The original self-test counts omit the contract and regression cases.
+  assert.equal(corpus.rows.length, 2367, "full corpus inventory");
   return { cases: corpus.caseCount, policies: policyNames.length };
 }
 
@@ -251,9 +254,9 @@ export function parseOptions(args) {
 }
 
 /**
- * Require the installed corpus copy to match the shipped one byte for byte, so a stale `.goat-flow/hooks/` copy cannot pass.
+ * Require each smoke copy to match the projection byte for byte.
  *
- * @param canonical - the shipped corpus bytes from `workflow/hooks/`, whitespace included
+ * @param canonical - the projected smoke bytes, whitespace included
  * @param installed - the installed copy's bytes; an empty file never matches a non-empty shipped corpus
  * @returns nothing; a non-buffer argument or any byte difference throws
  */
@@ -265,28 +268,45 @@ export function assertMirrorBytes(canonical, installed) {
   assert(canonical.equals(installed), "corpus mirror bytes");
 }
 
+const fullPath = "workflow/hooks/deny-dangerous/corpus.json";
+const smokePath = "workflow/hooks/deny-dangerous/corpus.smoke.json";
+const smokeCopies = [smokePath, ".goat-flow/hooks/deny-dangerous/corpus.json"];
+
+/** Read and validate the full framework inventory before deriving or checking either consumer copy. */
+function readFullCorpus() {
+  const corpus = JSON.parse(
+    readFileSync(join(repositoryRoot, fullPath), "utf8"),
+  );
+  validateCorpus(corpus);
+  return corpus;
+}
+
+/** Derive the consumer bytes in reference order. Older runners select by membership alone. */
+function smokeBytes(corpus) {
+  const rows = corpus.rows
+    .filter((row) => row.membership.includes("smoke"))
+    .map((row) => ({ ...row, membership: ["smoke"] }));
+  assert.equal(rows.length, 170, "smoke corpus inventory");
+  const smoke = { ...corpus, subset: "smoke", caseCount: rows.length, rows };
+  return Buffer.from(JSON.stringify(smoke, null, 2) + "\n");
+}
+
 /**
- * Load the shipped corpus, validate it, and confirm the installed copy matches; every stage starts here.
+ * Check both consumer copies against the reference projection without repairing them.
  *
- * @returns the validated corpus; a missing file, an invalid row or a stale installed copy throws before any hook runs
+ * @returns the validated full corpus for both parity stages
  */
 export function loadCorpus() {
-  const canonical = readFileSync(
-    join(repositoryRoot, "workflow/hooks/deny-dangerous/corpus.json"),
-  );
-  const corpus = JSON.parse(canonical.toString("utf8"));
-  validateCorpus(corpus);
-  assertMirrorBytes(
-    canonical,
-    readFileSync(
-      join(repositoryRoot, ".goat-flow/hooks/deny-dangerous/corpus.json"),
-    ),
-  );
+  const corpus = readFullCorpus();
+  const expected = smokeBytes(corpus);
+  for (const path of smokeCopies) {
+    assertMirrorBytes(expected, readFileSync(join(repositoryRoot, path)));
+  }
   return corpus;
 }
 
 /**
- * Ask npm what a publish would include, so the shipped corpus is in the package and test fixtures are not.
+ * Ask npm what a publish would include. Only the smoke projection belongs in the package.
  * Runs `npm pack --dry-run` without lifecycle scripts, which reads the real package rules rather than the manifest's intent.
  *
  * @returns how many files the package would contain, after the corpus-included and fixtures-excluded checks pass
@@ -309,10 +329,8 @@ export function checkPackInventory() {
   const packedPaths = JSON.parse(result.stdout)[0].files.map(
     (file) => file.path,
   );
-  assert(
-    packedPaths.includes("workflow/hooks/deny-dangerous/corpus.json"),
-    "shipped corpus packed",
-  );
+  assert(packedPaths.includes(smokePath), "smoke corpus packed");
+  assert(!packedPaths.includes(fullPath), "full corpus excluded from archive");
   assert(
     !packedPaths.some((path) => path.startsWith("test/")),
     "test fixtures excluded from archive",
@@ -325,14 +343,23 @@ export function checkPackInventory() {
 }
 
 /**
- * Run the stage the maintainer asked for; any failure reports one `FAIL: hook parity:` line and leaves exit status 1.
+ * Run the requested parity stage. Only `--write-smoke` writes the package and installed smoke files.
+ * A failure reports one `FAIL: hook parity:` line and leaves exit status 1.
  * The stage runner is imported here, at run time, because it imports this module's helpers too.
  *
  * @returns a promise that settles when the stage finishes; failures set `process.exitCode` instead of rejecting
  */
 async function runCli() {
   try {
-    const options = parseOptions(process.argv.slice(2));
+    const args = process.argv.slice(2);
+    if (args.length === 1 && args[0] === "--write-smoke") {
+      const bytes = smokeBytes(readFullCorpus());
+      for (const path of smokeCopies)
+        writeFileSync(join(repositoryRoot, path), bytes);
+      console.log(`Wrote both smoke copies (${bytes.length} bytes each).`);
+      return;
+    }
+    const options = parseOptions(args);
     const { compareCandidate } =
       await import("./check-hook-parity-candidate.mjs");
     await compareCandidate(options);
