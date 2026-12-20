@@ -16,7 +16,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { release, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { it } from "node:test";
 import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
@@ -26,7 +26,279 @@ import {
   syncHookStates,
 } from "../../src/cli/server/hook-registrar.js";
 import { runGit, withTempProject } from "./hook-registrar.helpers.js";
-import { runPlansCommand } from "./plans-check.helpers.js";
+import { CLI_PATH, runPlansCommand } from "./plans-check.helpers.js";
+
+// Writes a selection and marker in a temporary checkout. Neither disabled timing nor a delegated retry may replace them.
+it("keeps an explicit selection when current-session ownership is ambiguous", async () => {
+  const { preToolTimingAdvice } =
+    await import("../../src/hooks/milestone-timing-state.mjs");
+  withTempProject((dir) => {
+    const root = realpathSync(dir);
+    const plan = join(root, ".goat-flow", "plans", "demo");
+    mkdirSync(plan, { recursive: true });
+    const file = join(plan, "M01-clock.md");
+    const source = "# M01: Clock\n\n**Status:** in-progress\n**Actual:** _\n";
+    writeFileSync(file, source);
+    const event = {
+      cwd: root,
+      session_id: "synthetic-owner",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "cat colour.txt" },
+    };
+    const explicit = runPlansCommand(
+      "time",
+      "select",
+      file,
+      "--agent",
+      "codex",
+      "--session-id",
+      event.session_id,
+    );
+    assert.equal(explicit.status, 0, explicit.stderr);
+    assert.match(preToolTimingAdvice(root, "codex", event) ?? "", /M01-clock/u);
+    const state = join(root, ".goat-flow", "state", "milestone-timing");
+    /** Return both the generation and marker bytes so a silent replacement also fails the test. */
+    const snapshot = () =>
+      readdirSync(state)
+        .sort()
+        .map((name) => [name, readFileSync(join(state, name), "utf8")]);
+    const before = snapshot();
+    /** Spawn the CLI with synthetic identities. Only the declared owner may change this checkout's selection. */
+    const select = (overrides: NodeJS.ProcessEnv = {}, target = file) =>
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          CLI_PATH,
+          "plans",
+          "time",
+          "select",
+          target,
+          "--current-session",
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            SystemRoot: process.env.SystemRoot,
+            GOAT_FLOW_CODEX_MODE: "interactive",
+            CODEX_VERSION: "0.179.0",
+            CODEX_SESSION_ID: event.session_id,
+            CODEX_THREAD_ID: event.session_id,
+            ...overrides,
+          },
+        },
+      );
+    assert.equal(JSON.parse(select()).outcome, "disabled");
+    const config = join(root, ".goat-flow", "config.yaml");
+    writeFileSync(config, "hooks: {milestone-timing: {enabled: false}}\n");
+    assert.equal(JSON.parse(select()).outcome, "disabled");
+    for (const invalid of [
+      "hooks: [",
+      "hooks: {milestone-timing: {enabled: maybe}}",
+    ]) {
+      writeFileSync(config, invalid);
+      const response = JSON.parse(select());
+      assert.equal(response.outcome, "manual-fallback", invalid);
+      assert.match(
+        response.message,
+        /config\.yaml.*milestone-timing.*enabled/u,
+      );
+      assert.doesNotMatch(response.message, /synthetic-owner|maybe/u);
+      assert.deepEqual(snapshot(), before);
+    }
+    writeFileSync(config, "hooks:\n  milestone-timing:\n    enabled: true\n");
+    for (const overrides of [
+      { CODEX_THREAD_ID: "synthetic-child" },
+      { CODEX_THREAD_ID: undefined },
+      { CODEX_SESSION_ID: undefined },
+      { CODEX_VERSION: "unknown" },
+      { GOAT_FLOW_CODEX_MODE: undefined },
+      { GOAT_FLOW_CODEX_MODE: "exec" },
+      { CLAUDE_CODE_SESSION_ID: "conflict" },
+      { ANTIGRAVITY_CONVERSATION_ID: "conflict" },
+      { CODEX_SESSION_ID: "bad/id", CODEX_THREAD_ID: "bad/id" },
+    ]) {
+      const fallback = select(overrides);
+      assert.equal(
+        JSON.parse(fallback).outcome,
+        "manual-fallback",
+        Object.keys(overrides).join(","),
+      );
+      assert.doesNotMatch(fallback, /synthetic-owner|synthetic-child|bad\/id/u);
+      assert.match(fallback, /--session-id/u);
+      assert.deepEqual(snapshot(), before);
+    }
+    const qualified =
+      process.platform === "linux" &&
+      process.arch === "x64" &&
+      release().includes("microsoft-standard-WSL2");
+    assert.equal(
+      JSON.parse(select()).outcome,
+      qualified ? "unchanged" : "manual-fallback",
+    );
+    assert.deepEqual(snapshot(), before);
+    assert.equal(preToolTimingAdvice(root, "codex", event), null);
+    const next = join(plan, "M02-next.md");
+    writeFileSync(next, "Status: complete\n");
+    assert.equal(JSON.parse(select({}, next)).outcome, "manual-fallback");
+    assert.deepEqual(snapshot(), before);
+    if (qualified) {
+      writeFileSync(next, "Status: testing-gate\n");
+      const selected = select({}, next);
+      assert.equal(JSON.parse(selected).outcome, "selected");
+      assert.doesNotMatch(selected, /synthetic-owner/u);
+      assert.match(
+        preToolTimingAdvice(root, "codex", event) ?? "",
+        /M02-next/u,
+      );
+    }
+    assert.equal(readFileSync(file, "utf8"), source);
+  });
+});
+
+// Write two independent selections. A retry, rejected switch or late finalize must leave the current owner's generation intact.
+it("preserves automatic reminder episodes across retries, rejected switches and delayed closes", async () => {
+  const { selectTimingMilestone, preToolTimingAdvice } =
+    await import("../../src/hooks/milestone-timing-state.mjs");
+  withTempProject((dir) => {
+    const root = realpathSync(dir);
+    const plan = join(root, ".goat-flow", "plans", "demo");
+    mkdirSync(plan, { recursive: true });
+    const first = join(plan, "M01-clock.md");
+    const second = join(plan, "M02-clock.md");
+    const source =
+      "# M01: Clock\n\n**Status:** in-progress\n**Effort estimate:** ~1 min agent-time (1 product / 0 proof / 0 other)\n**Actual:** _\n\n## Objective\n\nRead a file.\n";
+    writeFileSync(first, source);
+    /** Save the requested path for a synthetic owner and report whether its binding changed. */
+    const activate = (file: string, session = "one") =>
+      selectTimingMilestone(root, "codex", session, file, "automatic");
+    /** Deliver the next local read. A prompt writes the episode's only marker. */
+    const read = (session = "one") =>
+      preToolTimingAdvice(root, "codex", {
+        cwd: root,
+        session_id: session,
+        hook_event_name: "PreToolUse",
+        tool_name: "Read",
+        tool_input: { file_path: first },
+      });
+    assert.equal(activate(first), "selected");
+    assert.equal(activate(first, "two"), "selected");
+    assert.match(read() ?? "", /M01-clock/u);
+    assert.equal(activate(first), "unchanged");
+    assert.equal(read(), null);
+    for (const status of [
+      "complete",
+      "human-verification-pending",
+      "in-progress\nStatus: testing-gate",
+    ]) {
+      writeFileSync(second, "# M02: Other\n\nStatus: " + status + "\n");
+      assert.throws(() => activate(second), /active milestone status/u, status);
+      assert.equal(activate(first), "unchanged");
+    }
+    applyPlanTimeTransition(first, { action: "start", category: "product" });
+    applyPlanTimeTransition(first, {
+      action: "stop",
+      finalize: false,
+      discardOpen: false,
+    });
+    assert.equal(activate(first), "unchanged");
+    assert.match(read() ?? "", /M01-clock/u);
+    assert.equal(read(), null);
+    assert.match(read("two") ?? "", /M01-clock/u);
+    writeFileSync(
+      second,
+      "# M02: Other\n\nStatus: testing-gate\n\n~~~\nStatus: complete\n~~~\n",
+    );
+    assert.equal(activate(second), "selected");
+    applyPlanTimeTransition(first, {
+      action: "stop",
+      finalize: true,
+      discardOpen: false,
+    });
+    assert.equal(read("two"), null);
+    assert.match(read() ?? "", /M02-clock/u);
+    assert.equal(activate(second), "unchanged");
+    assert.equal(read(), null);
+    selectTimingMilestone(root, "codex", "one", second);
+    assert.match(read() ?? "", /M02-clock/u);
+  });
+});
+
+// A blocked state directory or a redirected milestone must leave the saved selection and the original file untouched.
+it("rejects redirected automatic targets and an unavailable selection store", async (t) => {
+  const { selectTimingMilestone } =
+    await import("../../src/hooks/milestone-timing-state.mjs");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "goat-timing-write-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const plan = join(root, ".goat-flow", "plans", "demo");
+  mkdirSync(plan, { recursive: true });
+  const file = join(plan, "M01-clock.md");
+  const bytes = "# M01: Clock\n\nStatus: in-progress\n";
+  writeFileSync(file, bytes);
+  const state = join(root, ".goat-flow", "state");
+  writeFileSync(state, "unavailable");
+  assert.throws(
+    () => selectTimingMilestone(root, "codex", "owner", file, "automatic"),
+    /unavailable/u,
+  );
+  assert.equal(readFileSync(state, "utf8"), "unavailable");
+  rmSync(state);
+  assert.equal(
+    selectTimingMilestone(root, "codex", "owner", file, "automatic"),
+    "selected",
+  );
+  const alias = join(plan, "M02-link.md");
+  try {
+    symlinkSync(file, alias);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    t.skip("Host prohibits symlinks");
+    return;
+  }
+  assert.throws(
+    () => selectTimingMilestone(root, "codex", "owner", alias, "automatic"),
+    /Invalid timing file/u,
+  );
+  assert.equal(
+    selectTimingMilestone(root, "codex", "owner", file, "automatic"),
+    "unchanged",
+  );
+  assert.equal(readFileSync(file, "utf8"), bytes);
+});
+
+// Save one real binding and submit child events before the first eligible owner event.
+it("leaves the owner's only reminder available after delegated Codex calls", async () => {
+  const { preToolTimingAdvice, selectTimingMilestone } =
+    await import("../../src/hooks/milestone-timing-state.mjs");
+  withTempProject((dir) => {
+    const root = realpathSync(dir);
+    const path = join(root, ".goat-flow", "plans", "demo", "M01-clock.md");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(
+      path,
+      "# M01: Clock\n\n**Status:** testing-gate\n**Actual:** _\n",
+    );
+    const owner = {
+      cwd: root,
+      session_id: "owner",
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "cat colour.txt" },
+    };
+    selectTimingMilestone(root, "codex", owner.session_id, path);
+    for (const child of [{ agent_id: "child" }, { agent_type: "explorer" }]) {
+      assert.equal(
+        preToolTimingAdvice(root, "codex", { ...owner, ...child }),
+        null,
+      );
+    }
+    assert.match(preToolTimingAdvice(root, "codex", owner) ?? "", /M01-clock/u);
+    assert.equal(preToolTimingAdvice(root, "codex", owner), null);
+  });
+});
 
 it("offers opt-in timing for Claude, Codex and Antigravity", () => {
   const hook = getHookSpec("milestone-timing");

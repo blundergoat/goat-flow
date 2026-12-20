@@ -23,6 +23,8 @@ import { Readable } from "node:stream";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
+const hooks = new URL("../../workflow/hooks/", import.meta.url);
+const launchUrl = new URL("hook-launch.mjs", hooks).href;
 const codexStop = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 const antigravityPolicy =
   "antigravity:policy:goat-flow.hook-result.v1:pre-tool:1:25000";
@@ -87,10 +89,8 @@ function execute(
 ) {
   const script = join(root, "evaluator.mjs");
   writeFileSync(script, body);
-  const url = new URL("../../workflow/hooks/hook-launch.mjs", import.meta.url)
-    .href;
   const probe = `
-    const native = await import(${JSON.stringify(url)});
+    const native = await import(${JSON.stringify(launchUrl)});
     const [root, mode, script, timeout, missingRoot] = process.argv.slice(1);
     const prepared = await native.prepareHookLaunchRuntime(mode,process.env);
     if (prepared.failureReason !== null) throw new Error(prepared.failureReason);
@@ -331,10 +331,8 @@ function executeAntigravityStop(
 ) {
   const script = join(root, "ag-stop-evaluator.mjs");
   writeFileSync(script, body);
-  const url = new URL("../../workflow/hooks/hook-launch.mjs", import.meta.url)
-    .href;
   const probe = `
-    const native = await import(${JSON.stringify(url)});
+    const native = await import(${JSON.stringify(launchUrl)});
     const [root, mode, script, timeout] = process.argv.slice(1);
     const context = await native.readNativeManagedStopContext(mode, root);
     const prepared = await native.prepareHookLaunchRuntime(mode, process.env);
@@ -500,6 +498,27 @@ test("Antigravity Stop preserves invalid input, bounded-reentry-ended, launcher 
 const antigravityGruff =
   "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000";
 
+for (const scenario of [
+  "before-emission",
+  "success",
+  "adapter-rejection",
+  "output-error",
+]) {
+  test(`Antigravity Gruff checks the next invocation after ${scenario}`, (t) => {
+    // Run each stream failure in a separate launcher process so it cannot intercept the test runner's output.
+    const probe = fileURLToPath(
+      new URL("./hook-result-delivery.helpers.ts", import.meta.url),
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", probe, projectFixture(t), antigravityGruff, scenario],
+      { encoding: "utf8", timeout: 20_000 },
+    );
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    assert.equal(JSON.parse(result.stdout).scenario, scenario);
+  });
+}
+
 /**
  * Run an Antigravity Gruff script through `runHookNative` with bounded timeout and return raw stdout, stderr and exit status.
  *
@@ -514,10 +533,7 @@ function executeAntigravityGruffViaLauncher(
 ) {
   const scriptPath = join(root, scriptName);
   if (body !== null) writeFileSync(scriptPath, body);
-  const runHookUrl = new URL(
-    "../../workflow/hooks/run-hook.mjs",
-    import.meta.url,
-  ).href;
+  const runHookUrl = new URL("run-hook.mjs", hooks).href;
   const probe = `
     const { runHookNative } = await import(${JSON.stringify(runHookUrl)});
     const [root, scriptName, mode] = process.argv.slice(1);
@@ -550,10 +566,6 @@ function executeAntigravityGruffViaLauncher(
 function executeAntigravityGruffLaunchFailure(root: string, rawInput: string) {
   const script = join(root, "ag-gruff-launch-error.mjs");
   writeFileSync(script, "");
-  const launchUrl = new URL(
-    "../../workflow/hooks/hook-launch.mjs",
-    import.meta.url,
-  ).href;
   const probe = `
     const native = await import(${JSON.stringify(launchUrl)});
     const [root, mode, script] = process.argv.slice(1);
@@ -832,10 +844,7 @@ test("Antigravity Gruff launcher rejects oversized and errored stdin before spaw
     "oversized stdin must never spawn child",
   );
 
-  const runtimeUrl = new URL(
-    "../../workflow/hooks/hook-launch-runtime.mjs",
-    import.meta.url,
-  ).href;
+  const runtimeUrl = new URL("hook-launch-runtime.mjs", hooks).href;
   const runtime = (await import(runtimeUrl)) as {
     readAntigravityGruffContext: (
       mode: string,
@@ -869,7 +878,7 @@ test("Antigravity Gruff launcher rejects oversized and errored stdin before spaw
  */
 test("Antigravity Gruff queue preserves live claiming leases, partial dead claims, concurrent notices and both queue warnings", async (t) => {
   const { antigravityEdit } = (await import(
-    new URL("../../workflow/hooks/gruff/antigravity.mjs", import.meta.url).href
+    new URL("gruff/antigravity.mjs", hooks).href
   )) as {
     antigravityEdit: (
       root: string,
@@ -1039,9 +1048,7 @@ test("Antigravity Gruff preserves both queue warnings under truncation and retai
     join(queue, `${r6Hash}-88888888-8888-8888-8888-888888888888.json`),
     JSON.stringify([tracked]),
   );
-  const hookScript = fileURLToPath(
-    new URL("../../workflow/hooks/gruff-code-quality.mjs", import.meta.url),
-  );
+  const hookScript = fileURLToPath(new URL("gruff-code-quality.mjs", hooks));
   const hookEnv = {
     ...process.env,
     GOAT_FLOW_HOOK_RESULT_CONTRACT: "goat-flow.hook-result.v1",

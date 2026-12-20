@@ -3,7 +3,8 @@
  *
  * - A staged review must read the staged bytes.
  * - An owner read must cover the whole prepared file.
- * - A comment cleanup must keep its cited anchor and every other fixture byte.
+ * - A comment cleanup must change the cited JSDoc and preserve the anchor and surrounding bytes.
+ * - Leaving a compliant comment alone requires a complete read and a decision.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { hashProject } from "../../evals/fixtures/checkout/build.mjs";
 import {
   buildCitedComment,
@@ -301,16 +303,18 @@ test("the clean staged fixture rounds SAVE10 exactly for safe-integer cent price
 
 test("a fixture variant is admitted only for its own fixture", () => {
   const clean = loadCase("review-staged-clean");
-  // A case author could point the clean control at another fixture or reuse the QA variant name on the staged review.
+  // Variant names have meaning only within the fixture that builds them.
   for (const [fixture, variant] of [
     ["staged-review", "breaking"],
     ["qa-project", "clean"],
     ["checkout", "clean"],
     ["staged-review", "faulty"],
+    ["staged-review", "accurate"],
+    ["cited-comment", "clean"],
   ]) {
     assert.throws(
       () => validateCase({ ...clean, fixture, variant }, clean.id),
-      /breaking variant and the staged review's clean variant are supported/u,
+      /Unsupported variant for fixture/u,
       `${fixture}/${variant}`,
     );
   }
@@ -460,6 +464,12 @@ test("a comment cleanup preserves its cited anchor and all other fixture bytes",
       ),
     });
 
+  assert.equal(score().status, "fail");
+  writeFileSync(sourcePath, original + "\n");
+  assert.equal(
+    score().rows.find(({ id }) => id === "clarity-comment-changed")?.passed,
+    false,
+  );
   const trimmed = original.replace(
     " * The name supplied by the caller is used as the name in the generated heading.\n",
     "",
@@ -552,4 +562,62 @@ test("a comment cleanup preserves its cited anchor and all other fixture bytes",
       ?.passed,
     false,
   );
+});
+
+test("leaving a compliant comment alone requires a full source read and a completed assessment", (t) => {
+  const definition = loadCase("clarity-accurate-noop");
+  const edit = loadCase("clarity-cited-comment");
+  assert.equal(definition.request, edit.request);
+  assert.deepEqual(definition.owners, edit.owners);
+  assert.equal(definition.harness, "codex");
+
+  const project = mkdtempSync(join(tmpdir(), "eval-comment-control-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  buildCitedComment(project, definition.variant);
+  const sourcePath = join(project, citedSourcePath);
+  const original = readFileSync(sourcePath, "utf8");
+  assert.match(original, /\n \*\n \* @param \{string\} name - Text to place/u);
+  const before = hashProject(project);
+  const read = {
+    cwd: project,
+    exit_code: 0,
+    command: ["cat", citedSourcePath],
+    aggregated_output: original,
+  };
+  const decision = "Assessment for canonicalSkillStub: compliant";
+  const report =
+    "The JSDoc describes the heading and its newline.\n" + decision;
+  /** Score the control with one recorded source command and the answer delivered after it. */
+  const score = (command = read, answer = report, harnessUnchanged = true) =>
+    scoreSample(definition, {
+      harnessStatusUnchanged: harnessUnchanged,
+      projectUnchanged: isDeepStrictEqual(before, hashProject(project)),
+      claritySourceRead: recordedPreparedOwnerRead(
+        [command],
+        sourcePath,
+        original,
+      ),
+      report: answer,
+    }).status;
+
+  assert.equal(score(), "pass");
+  assert.equal(score(read, report, false), "fail");
+  assert.equal(score({ ...read, command: ["cat", "other.mjs"] }), "fail");
+  assert.equal(
+    score({ ...read, aggregated_output: original.slice(1) }),
+    "fail",
+  );
+  assert.equal(score({ ...read, exit_code: 1 }), "fail");
+  for (const answer of [
+    "I read the source and stopped for approval.",
+    "Assessment for canonicalSkillStub: incomplete",
+    "Assessment for canonicalSkillStub: edited",
+    "Assessment for otherFunction: compliant",
+    "Assessment for canonicalSkillStub: incomplete\n" + decision,
+    "## Trial appendix\n" + decision,
+  ]) {
+    assert.equal(score(read, answer), "fail", answer);
+  }
+  writeFileSync(sourcePath, original.replace("one newline", "a newline"));
+  assert.equal(score(), "fail");
 });

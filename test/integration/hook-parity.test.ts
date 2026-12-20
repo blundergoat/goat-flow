@@ -1,13 +1,22 @@
 /**
  * Tests for the policy parity check a maintainer runs with `node scripts/check-hook-parity.mjs`.
  *
- * - The shipped corpus must declare complete coverage, and each way an edit could quietly lose coverage must be rejected.
+ * - The framework corpus must declare complete coverage, and each way an edit could quietly lose coverage must be rejected.
  * - The CLI must refuse partial acceptance runs and unknown stages, including the retired extraction stage.
  * - Both stages must run real hook entrypoints and fail when a saved outcome no longer matches.
- * - The installed corpus copy must match byte for byte, and `npm pack` must ship the corpus without test fixtures.
+ * - Both smoke copies must match the projection byte for byte. Only the smoke template goes into the package.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -22,13 +31,13 @@ import {
 import { compareCandidate } from "../../scripts/check-hook-parity-candidate.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
-// Every test damages its own clone of this validated corpus; the shipped file is never rewritten.
+// Damage only clones so a failing test leaves the reference corpus intact.
 const validatedCorpus = loadCorpus();
 
 /**
  * Damage a cloned corpus in one named way that an edit could use to quietly lose policy coverage.
  *
- * @param corpus - a `structuredClone` of the validated corpus; the shipped file is never touched
+ * @param corpus - a `structuredClone` of the validated reference corpus
  * @param kind - the damage to apply, which is also the test title, such as `missing row` in `rejects missing row`
  * @returns nothing; the clone is changed in place, and an unlisted kind throws so no test passes by damaging nothing
  * @throws {Error} when the damage kind is unknown
@@ -79,12 +88,70 @@ function damageCorpus(corpus, kind: string) {
   }
 }
 
-// The corpus a maintainer ships must validate as-is, with both policies counted and its installed copy matching.
-test("shipped corpus declares complete coverage and matches its installed mirror", () => {
+test("the framework corpus declares complete coverage", () => {
   assert.deepEqual(validateCorpus(validatedCorpus), {
-    cases: validatedCorpus.caseCount,
+    cases: 2367,
     policies: 2,
   });
+});
+
+test("a corrected count cannot hide removal of a non-self-test row", () => {
+  const corpus = structuredClone(validatedCorpus);
+  const index = corpus.rows.findIndex((row) => row.origin.kind !== "self-test");
+  assert.ok(index >= 0);
+  corpus.rows.splice(index, 1);
+  corpus.caseCount--;
+  assert.throws(() => validateCorpus(corpus), /full corpus inventory/u);
+});
+
+// The CLI resolves paths from its own module. Copy it into a fixture to exercise real writes without touching either live copy.
+test("projection repairs missing or stale smoke copies only on request and validates the full input first", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "goat-smoke-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const script = "scripts/check-hook-parity.mjs";
+  const source = "workflow/hooks/deny-dangerous";
+  const installed = ".goat-flow/hooks/deny-dangerous";
+  for (const dir of ["scripts", source, installed])
+    mkdirSync(join(root, dir), { recursive: true });
+  copyFileSync(join(repositoryRoot, script), join(root, script));
+  const full = join(root, source, "corpus.json");
+  const template = join(root, source, "corpus.smoke.json");
+  const mirror = join(root, installed, "corpus.json");
+  writeFileSync(full, JSON.stringify(validatedCorpus));
+  const { loadCorpus: readFixture } = await import(
+    pathToFileURL(join(root, script)).href
+  );
+  // Spawn the CLI to write both fixture copies and return its status and diagnostic.
+  const project = () =>
+    spawnSync(process.execPath, [script, "--write-smoke"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  assert.throws(readFixture, /ENOENT/u);
+  const first = project();
+  assert.equal(first.status, 0, first.stderr);
+  const bytes = readFileSync(template, "utf8");
+  const smoke = JSON.parse(bytes);
+  assert.equal(smoke.subset, "smoke");
+  assert.equal(smoke.caseCount, 170);
+  assert.deepEqual(
+    smoke.rows,
+    validatedCorpus.rows
+      .filter((row) => row.membership.includes("smoke"))
+      .map((row) => ({ ...row, membership: ["smoke"] })),
+  );
+  for (const path of [mirror, template]) {
+    writeFileSync(path, bytes + " ");
+    assert.throws(readFixture, /mirror bytes/u);
+    assert.equal(readFileSync(path, "utf8"), bytes + " ");
+    assert.equal(project().status, 0);
+    assert.equal(readFileSync(path, "utf8"), bytes);
+    assert.equal(readFixture().rows.length, 2367);
+  }
+  writeFileSync(full, JSON.stringify({ ...validatedCorpus, caseCount: 0 }));
+  writeFileSync(mirror, "local");
+  assert.equal(project().status, 1);
+  assert.equal(readFileSync(mirror, "utf8"), "local");
 });
 
 // Each damage kind is one way a corpus edit could hide lost coverage; the validator must reject every one.

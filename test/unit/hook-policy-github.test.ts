@@ -72,6 +72,14 @@ const booleanOptions: ReadonlyArray<readonly [string, boolean]> = [
 ];
 
 const apiCommands: ReadonlyArray<readonly [string, boolean]> = [
+  ["gh api --help", false],
+  ["gh api -h", false],
+  ["gh api", true],
+  ["gh --repo owner/project api --help", true],
+  ["gh api --help --verbose", true],
+  ["gh api repos/owner/repo --help", false],
+  ["gh api --help repos/owner/repo -X POST", true],
+  ["gh api graphql -h", true],
   [
     'gh api graphql -f \'query={ repository(owner: "blundergoat", name: "goat-flow") { discussions(first: 1) { nodes { title } } } }\'',
     false,

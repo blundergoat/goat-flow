@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import {
+import fs, {
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -16,8 +16,9 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { it, type TestContext } from "node:test";
 import { antigravityEdit } from "../../workflow/hooks/gruff/antigravity.mjs";
 
@@ -70,6 +71,262 @@ function interruptCleanup(root: string, conversationId: string) {
   );
   assert.equal(interrupted.status, 42, interrupted.stderr);
 }
+
+/** Writes private owner notices and one backdated edit in the disposable queue. */
+function seedQueue(
+  queue: string,
+  notices: number,
+  damaged = false,
+  age = 60_000,
+) {
+  const now = Date.now();
+  for (let i = 0; i < notices; i++) {
+    const path = join(queue, owner + "-" + randomUUID() + ".expired.json");
+    const content = damaged
+      ? "{"
+      : JSON.stringify({ v: 1, count: 1, updatedAt: now - age });
+    writeFileSync(path, content, { mode: 0o600, flag: "wx" });
+    const date = new Date(now - age);
+    utimesSync(path, date, date);
+  }
+  const pending = join(queue, owner + "-" + randomUUID() + ".json");
+  writeFileSync(pending, "[]", { mode: 0o600, flag: "wx" });
+  const old = new Date(now - 11 * 60_000);
+  utimesSync(pending, old, old);
+  return pending;
+}
+
+/** Verify the owner sees the complete count only once, including after all leases expire. */
+function checkOnce(
+  t: TestContext,
+  { queue, take }: ReturnType<typeof fixture>,
+  expected: number,
+  start = Date.now(),
+) {
+  // One clock per case. Stacking Date.now mocks can leave the earlier mock active in the next test.
+  let now = start;
+  t.mock.method(Date, "now", () => now);
+  const result = take("owner");
+  assert.equal(result.expiredEdits, expected);
+  result.completeClaim();
+  now += 130_000;
+  assert.equal(take("owner"), null);
+  assert.deepEqual(readdirSync(queue), []);
+}
+
+for (const [count, damaged] of [
+  [19, true],
+  [20, true],
+  [20, false],
+] as const) {
+  it(`counts a missed edit alongside ${count} ${damaged ? "damaged" : "valid"} notices`, (t) => {
+    const run = fixture(t);
+    seedQueue(run.queue, count, damaged);
+    assert.equal(run.take("sibling"), null);
+    assert.equal(readdirSync(run.queue).length, 20);
+    checkOnce(t, run, count + 1);
+  });
+}
+
+/** Use the scoped filesystem mocks in the shipped module, then restore the built-in exports. */
+function withQueueFault(t: TestContext, sweep: () => void) {
+  syncBuiltinESMExports();
+  try {
+    sweep();
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+}
+
+for (const visible of [true, false]) {
+  it(`counts 21 once when the first snapshot ${visible ? "includes" : "misses"} an interrupted publication`, (t) => {
+    const run = fixture(t);
+    const { root, queue, take } = run;
+    seedQueue(queue, 19);
+    const before = readdirSync(queue);
+    interruptCleanup(root, "first");
+    const publication = readdirSync(queue).find(
+      (name) => name.endsWith(".expired.json") && !before.includes(name),
+    );
+    assert.ok(publication);
+    const second = basename(seedQueue(queue, 0));
+    // Replay a listing captured before cleanup. Select the interrupted publication first on the later merge.
+    const read = fs.readdirSync;
+    let initial = true;
+    t.mock.method(fs, "readdirSync", (path: string) => {
+      const names = read(path);
+      if (initial) {
+        initial = false;
+        return visible ? names : [...before, second];
+      }
+      return names.sort(
+        (a, b) => Number(b === publication) - Number(a === publication),
+      );
+    });
+    withQueueFault(t, () => assert.equal(take("second"), null));
+    checkOnce(t, run, 21);
+  });
+}
+
+it("uses the claimed age when damaged notices are merged more than once", (t) => {
+  const run = fixture(t);
+  const { queue, take } = run;
+  const now = Date.now();
+  seedQueue(queue, 20, true, 23 * 3_600_000);
+  assert.equal(take("other"), null);
+  seedQueue(queue, 0);
+  assert.equal(take("other"), null);
+  seedQueue(queue, 0);
+  assert.equal(take("other"), null);
+  assert.equal(readdirSync(queue).length, 20);
+  // Only the three new misses survive. None of the damaged notices gained a day.
+  checkOnce(t, run, 3, now + 2 * 3_600_000);
+});
+
+it("keeps stale damaged notices out of the owner's warning", (t) => {
+  const run = fixture(t);
+  seedQueue(run.queue, 20, true, 25 * 3_600_000);
+  checkOnce(t, run, 1);
+});
+
+for (const ageHours of [1, 23]) {
+  // Interrupt the first rename in a disposable queue, before the worker reads the notice.
+  it(`preserves the age of a damaged ${ageHours}h notice across an interrupted claim`, (t) => {
+    const run = fixture(t);
+    seedQueue(run.queue, 1, true, ageHours * 3_600_000);
+    const rename = fs.renameSync;
+    t.mock.method(fs, "renameSync", (from: string, to: string) => {
+      rename(from, to);
+      if (from.endsWith(".expired.json") && to.endsWith(".claiming"))
+        throw new Error("interrupted claim");
+    });
+    withQueueFault(t, () =>
+      assert.throws(() => run.take("owner"), /interrupted claim/u),
+    );
+    // The pending edit still needs a warning. Only the younger notice survives another two hours.
+    checkOnce(t, run, ageHours === 1 ? 2 : 1, Date.now() + 2 * 3_600_000);
+  });
+}
+
+it("keeps both inputs recoverable when publishing the merged notice fails", (t) => {
+  const run = fixture(t);
+  seedQueue(run.queue, 20, true);
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (from: string, to: string) => {
+    if (to.endsWith(".expired.json")) throw new Error("publication failed");
+    rename(from, to);
+  });
+  withQueueFault(t, () =>
+    assert.throws(() => run.take("other"), /publication failed/u),
+  );
+  const names = readdirSync(run.queue);
+  assert.equal(names.filter((n) => n.endsWith(".claiming")).length, 2);
+  checkOnce(t, run, 21, Date.now() + 130_000);
+});
+
+it("preserves a private damaged notice when its claimed age cannot be read", (t) => {
+  const run = fixture(t);
+  seedQueue(run.queue, 1, true);
+  const before = readdirSync(run.queue);
+  const stat = fs.lstatSync;
+  t.mock.method(fs, "lstatSync", (path: string, options: object) => {
+    if (path.endsWith(".claiming")) throw new Error("metadata unavailable");
+    return stat(path, options);
+  });
+  withQueueFault(t, () =>
+    assert.throws(() => run.take("owner"), /metadata unavailable/u),
+  );
+  assert.deepEqual(readdirSync(run.queue), before);
+  checkOnce(t, run, 2);
+});
+
+// Writes live inputs for all 20 slots so another edit must wait without opening a 21st slot.
+it("leaves 20 live publications in place and recovers the deferred edit after the lease", (t) => {
+  const run = fixture(t);
+  const { queue, take } = run;
+  const now = Date.now();
+  seedQueue(queue, 20);
+  for (const name of readdirSync(queue).filter((n) =>
+    n.endsWith(".expired.json"),
+  )) {
+    const id = name.slice(owner.length + 1, -".expired.json".length);
+    const claiming =
+      owner +
+      "-" +
+      process.pid +
+      "-" +
+      now +
+      "-" +
+      randomUUID() +
+      "." +
+      id +
+      ".claiming";
+    writeFileSync(join(queue, claiming), "[]", { mode: 0o600 });
+  }
+  assert.equal(take("other"), null);
+  const names = readdirSync(queue);
+  assert.equal(names.filter((s) => s.endsWith(".expired.json")).length, 20);
+  assert.equal(names.filter((s) => s.endsWith(".claiming")).length, 21);
+  assert.equal(take("owner"), null);
+  checkOnce(t, run, 21, now + 130_000);
+});
+
+for (const count of [19, 20]) {
+  it(`reserves space for a second publisher with ${count} occupied slots`, (t) => {
+    const run = fixture(t);
+    const { queue, take } = run;
+    seedQueue(queue, count);
+    const rename = fs.renameSync;
+    let interrupted = false;
+    // Run a second conversation just before the first worker publishes to the last slot.
+    t.mock.method(fs, "renameSync", (from: string, to: string) => {
+      if (!interrupted && to.endsWith(".expired.json")) {
+        interrupted = true;
+        seedQueue(queue, 0);
+        assert.equal(take("second"), null);
+      }
+      rename(from, to);
+    });
+    withQueueFault(t, () => assert.equal(take("first"), null));
+    assert.ok(interrupted);
+    assert.equal(readdirSync(queue).length, 20);
+    checkOnce(t, run, count + 2);
+  });
+}
+
+it("recovers the original paths when a replacement claim is malformed", (t) => {
+  const { queue, take } = fixture(t);
+  const id = randomUUID();
+  const input = owner + "-999999-" + randomUUID() + "." + id + ".claiming";
+  const broken = owner + "-999999-" + id + ".claim.json";
+  writeFileSync(join(queue, input), JSON.stringify(["original.ts"]));
+  writeFileSync(join(queue, broken), "{");
+  // Reading the broken claim first must not discard its input or defer its warning to a second turn.
+  t.mock.method(fs, "readdirSync", () => [broken, input], { times: 1 });
+  withQueueFault(t, () => {
+    const recovered = take("owner");
+    assert.deepEqual(recovered.paths, ["original.ts"]);
+    assert.equal(recovered.missedEdits, 1);
+    recovered.completeClaim();
+  });
+  assert.equal(take("owner"), null);
+  assert.deepEqual(readdirSync(queue), []);
+});
+
+it("collects a newly published warning once even when the owner's snapshot missed its input", (t) => {
+  const run = fixture(t);
+  seedQueue(run.queue, 0);
+  interruptCleanup(run.root, "sibling");
+  const read = fs.readdirSync;
+  t.mock.method(
+    fs,
+    "readdirSync",
+    (path: string) => read(path).filter((name) => !name.endsWith(".claiming")),
+    { times: 1 },
+  );
+  withQueueFault(t, () => checkOnce(t, run, 1));
+});
 
 it("counts a published edit once after interruption before input cleanup", (t) => {
   const { root, queue, take } = fixture(t);

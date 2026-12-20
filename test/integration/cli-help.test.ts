@@ -273,6 +273,12 @@ describe("contextual CLI help", () => {
     assert.equal(hooksHelp.status, 0, `stderr: ${hooksHelp.stderr}`);
     assert.match(hooksHelp.stdout, /^Subcommands:$/mu);
     assert.match(hooksHelp.stdout, /^  list\s+/mu);
+    assert.match(hooksHelp.stdout, /^  check\s+Preview both packaged guards/mu);
+    assert.match(hooksHelp.stdout, /exits 0 even for BLOCK/u);
+    assert.match(
+      hooksHelp.stdout,
+      /goat-flow hooks check "git status" --format text/u,
+    );
     assert.match(hooksHelp.stdout, /^  enable\s+/mu);
     assert.match(hooksHelp.stdout, /^  disable\s+/mu);
     assert.match(hooksHelp.stdout, /^  sync\s+/mu);

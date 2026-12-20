@@ -12,6 +12,7 @@ import {
 } from "../../../src/cli/server/agent-hook-command.js";
 import {
   getHookSpec,
+  hookTemplatePath,
   listHookSpecs,
 } from "../../../src/cli/server/hooks-registry.js";
 import { checkHookRuntimeSmoke } from "../../../src/cli/audit/check-agent-deny-runtime.js";
@@ -217,7 +218,7 @@ describe("agent deny hook template comparison", () => {
       listHookSpecs().flatMap((spec) => spec.scriptFiles),
     )) {
       files[`.goat-flow/hooks/${file}`] ??= readFileSync(
-        resolve(PROJECT_ROOT, "workflow/hooks", file),
+        hookTemplatePath(file),
         "utf8",
       );
     }
@@ -465,6 +466,33 @@ describe("agent deny hook template comparison", () => {
       result.howToFix ?? "",
       /outside the child-process-restricted sandbox/,
     );
+  });
+
+  it("audits the installed smoke projection for Codex, including missing or changed bytes", () => {
+    assert.ok(denyCheck);
+    const path = ".goat-flow/hooks/deny-dangerous/corpus.json";
+    const smoke = readFileSync(
+      resolve(PROJECT_ROOT, "workflow/hooks/deny-dangerous/corpus.smoke.json"),
+      "utf8",
+    );
+    // Keep every registration and other runtime file current so only the nested corpus can trigger drift.
+    const audit = (content: string | null) =>
+      denyCheck.run(
+        makeAuditContext({
+          agentFilter: "codex",
+          projectPath: PROJECT_ROOT,
+          agents: [stubAgentFacts({ agent: PROFILES.codex })],
+          fs: stubFS({
+            readFile: installedGuardrailContent(guardrailTemplates(), {
+              [path]: content,
+            }),
+          }),
+          denyMechanismEvidenceLevel: "static",
+        }),
+      )?.message;
+    assert.equal(audit(smoke), undefined);
+    assert.match(audit(smoke + "changed") ?? "", /corpus\.json.*differs/u);
+    assert.match(audit(null) ?? "", /corpus\.json.*missing/u);
   });
 
   it("uses the current Node executable for native syntax checks", () => {

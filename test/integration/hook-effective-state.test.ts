@@ -5,17 +5,14 @@
  * Disposable projects let the tests inspect status and replay hooks without launching an agent.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
@@ -27,21 +24,13 @@ import {
 } from "../../src/cli/audit/render.js";
 import { createFS } from "../../src/cli/facts/fs.js";
 import { renderHooksText } from "../../src/cli/hooks-command.js";
-import {
-  createManagedInstallStateRow,
-  writeManagedInstallStateV2,
-} from "../../src/cli/managed-setup-state.js";
-import { hashFile } from "../../src/cli/managed-setup-write-set.js";
 import { HOOK_VERIFICATION_CONTRACTS } from "../../src/cli/hook-verification-contracts.js";
 import {
   applyHookState,
   HookRegistrarError,
   readAllHookStates,
   syncHookStates,
-  type HookAgentState,
-  type HookState,
 } from "../../src/cli/server/hook-registrar.js";
-import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import {
@@ -54,13 +43,26 @@ import { verifyManagedDenyHook } from "../../src/cli/hooks-runtime-evidence.js";
 import { verifyManagedConfiguredHook } from "../../src/cli/hooks-configured-runtime-evidence.js";
 import { countOwnedCommandRows } from "../unit/hook-registrar.helpers.js";
 import {
+  assertCodexProof,
   assumeReviewedClaudeHooks,
+  claudeHookState,
+  cleanupHookProjects,
+  codexHookState,
+  createClaudeProject,
+  createCodexProject,
+  createDisposableProject,
+  enableGruffForProject,
+  hookStatus,
+  initializeDisposableGitProject,
+  readClaudeHookSettings,
+  recordCanonicalManagedHookBaseline,
+  recordManagedHookBaseline,
+  requiredHook,
   verifyAbsentVsModifiedCodexRows,
   verifyCodexMismatchAcrossRenderers,
+  writeClaudeHookSettings,
   type ClaudeHookSettingsFixture,
 } from "./hook-effective-state.helpers.js";
-
-const disposableProjects: string[] = [];
 
 /**
  * Find the managed deny-dangerous row; the Git policy shares its Bash matcher, so position cannot identify it.
@@ -78,225 +80,11 @@ function denyDangerousEntry(settings: ClaudeHookSettingsFixture) {
   );
 }
 
-/** Remove every project created by this suite after its user-state assertions finish. */
-after(() => {
-  // Each recorded path is a suite-owned temporary directory, never a user workspace.
-  for (const disposableProjectPath of disposableProjects) {
-    rmSync(disposableProjectPath, { recursive: true, force: true });
-  }
-});
-
-/**
- * Create the smallest Claude project that the registrar may safely reconcile.
- * Side effects: creates and writes one disposable project removed by suite cleanup.
- */
-function createClaudeProject(): string {
-  const projectPath = mkdtempSync(join(tmpdir(), "goat-flow-hook-state-"));
-  disposableProjects.push(projectPath);
-  mkdirSync(join(projectPath, ".goat-flow"), { recursive: true });
-  mkdirSync(join(projectPath, ".claude"), { recursive: true });
-  writeFileSync(
-    join(projectPath, ".goat-flow", "config.yaml"),
-    'version: "1.15.0"\n',
-  );
-  writeFileSync(join(projectPath, ".claude", "settings.json"), "{}\n");
-  return projectPath;
-}
-
-/**
- * Create the smallest Codex project whose generated handlers the local host can replay.
- * Side effects: creates and writes one disposable project removed by suite cleanup.
- */
-function createCodexProject(): string {
-  const projectPath = mkdtempSync(join(tmpdir(), "goat-flow-codex-state-"));
-  disposableProjects.push(projectPath);
-  mkdirSync(join(projectPath, ".goat-flow"), { recursive: true });
-  mkdirSync(join(projectPath, ".codex"), { recursive: true });
-  writeFileSync(
-    join(projectPath, ".goat-flow", "config.yaml"),
-    'version: "1.15.0"\n',
-  );
-  writeFileSync(join(projectPath, ".codex", "config.toml"), "\n");
-  return projectPath;
-}
-
-/**
- * Record previous managed hook bytes for one disposable agent install.
- *
- * Filesystem side effects: writes that fixture's hash-only install-state JSON.
- * Invariant: each stored hash represents the exact fixture bytes present when this helper runs.
- */
-function recordManagedHookBaseline(
-  projectPath: string,
-  agentId: "claude" | "codex",
-  managedPaths: readonly string[],
-): void {
-  const stateDirectory = join(projectPath, ".goat-flow", "state", "install");
-  mkdirSync(stateDirectory, { recursive: true });
-  writeFileSync(
-    join(stateDirectory, `${agentId}.json`),
-    `${JSON.stringify(
-      {
-        schemaVersion: "goat-flow.install-state.v1",
-        agent: agentId,
-        goatFlowVersion: "previous-test-version",
-        files: managedPaths.map((managedPath) => ({
-          path: managedPath,
-          expectedSha256: hashFile(join(projectPath, managedPath)),
-        })),
-      },
-      null,
-      2,
-    )}\n`,
-  );
-}
-
-/**
- * Publish canonical v2 rows for the fixture bytes currently present on disk.
- *
- * Filesystem side effects: atomically writes managed.json inside the disposable project.
- * Invariant: retained v1 files cannot override these path-keyed hashes.
- */
-function recordCanonicalManagedHookBaseline(
-  projectPath: string,
-  managedPaths: readonly string[],
-): void {
-  writeManagedInstallStateV2(projectPath, {
-    schemaVersion: "goat-flow.install-state.v2",
-    files: managedPaths.map((managedPath) =>
-      createManagedInstallStateRow({
-        path: managedPath,
-        expectedSha256: hashFile(join(projectPath, managedPath)),
-        provenance: {
-          kind: "verified-install",
-          goatFlowVersion: "previous-test-version",
-        },
-      }),
-    ),
-    receipts: [],
-  });
-}
-
-/** Return one named hook row; a missing registry hook is an immediate fixture failure. */
-function requiredHook(hooks: HookState[], hookId: string): HookState {
-  const hook = hooks.find((hookState) => hookState.id === hookId);
-  // A missing row means the user-facing registry no longer contains the fixture's hook.
-  assert.ok(hook, `missing hook state: ${hookId}`);
-  return hook;
-}
-
-/** Return Claude's state for one hook so each assertion names the visible agent surface. */
-function claudeHookState(projectPath: string, hookId: string): HookAgentState {
-  return requiredHook(readAllHookStates(projectPath), hookId).agents.claude;
-}
-
-/** Return Codex's state for one hook so replay assertions use the host's exact registration. */
-function codexHookState(projectPath: string, hookId: string): HookAgentState {
-  return requiredHook(readAllHookStates(projectPath), hookId).agents.codex;
-}
-
-/** Check saved Codex proof in isolation and the status users see with the actual delivery captures. */
-function assertCodexProof(
-  projectPath: string,
-  hookId: string,
-  expected: "scenario-unverified" | "effective",
-) {
-  const localGate = hookSupportGateAfterLocalProof(
-    projectPath,
-    "codex",
-    hookId,
-    "scenario-unverified",
-  );
-  assert.equal(localGate, expected, hookId);
-  assert.deepEqual(
-    codexHookState(projectPath, hookId).effectiveState,
-    { status: "provider-capture-earlier-build", severity: "neutral" },
-    hookId,
-  );
-}
-
-/**
- * Initialize an empty Git worktree so Stop fixtures have a real change boundary.
- * Side effects: spawns `git init`, which writes metadata inside the disposable project.
- */
-function initializeDisposableGitProject(projectPath: string): void {
-  const gitInitialization = spawnSync("git", ["init", "--quiet"], {
-    cwd: projectPath,
-    encoding: "utf-8",
-  });
-  assert.equal(gitInitialization.status, 0, gitInitialization.stderr);
-}
-
-/** Enable Gruff in the disposable config before sync writes its exact registered command. */
-function enableGruffForProject(projectPath: string): void {
-  writeFileSync(
-    join(projectPath, ".goat-flow", "config.yaml"),
-    [
-      'version: "1.15.0"',
-      "hooks:",
-      "  gruff-code-quality:",
-      "    enabled: true",
-      "",
-    ].join("\n"),
-  );
-}
-
-/** Read the managed Claude fixture after sync so one exact registration field can be changed. */
-function readClaudeHookSettings(
-  projectPath: string,
-): ClaudeHookSettingsFixture {
-  return JSON.parse(
-    readFileSync(join(projectPath, ".claude", "settings.json"), "utf-8"),
-  ) as ClaudeHookSettingsFixture;
-}
-
-/** Write one intentionally drifted Claude fixture; filesystem side effect: replaces disposable settings. */
-function writeClaudeHookSettings(
-  projectPath: string,
-  settings: ClaudeHookSettingsFixture,
-): void {
-  writeFileSync(
-    join(projectPath, ".claude", "settings.json"),
-    `${JSON.stringify(settings, null, 2)}\n`,
-  );
-}
-
-/**
- * Spawns the CLI once per format and compares the JSON with the registrar.
- * Use a disposable project because Sync and toggles write to it on both runs.
- */
-function hookStatus(projectPath: string, ...args: string[]): string {
-  /** Run the source CLI in the requested format and return stdout. Side effects: spawns a Node process. */
-  const run = (format: string) => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        "--import",
-        "tsx",
-        join(import.meta.dirname, "../../src/cli/cli.ts"),
-        "hooks",
-        ...args,
-        projectPath,
-        "--format",
-        format,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout;
-  };
-  const text = run("text");
-  const json = run("json");
-  const hooks = readAllHookStates(projectPath);
-  const expected = args[1] ? { hook: requiredHook(hooks, args[1]) } : { hooks };
-  assert.equal(json, JSON.stringify(expected, null, 2) + "\n");
-  return text;
-}
+after(cleanupHookProjects);
 
 describe("terminal hook status", () => {
   it("points an empty project to agent setup once", () => {
-    const root = mkdtempSync(join(tmpdir(), "no agents "));
-    disposableProjects.push(root);
+    const root = createDisposableProject("no agents ");
     const text = hookStatus(root, "list");
     assert.equal(text.split(root).length, 2);
     assert.match(text, /goat-flow install --help/u);
@@ -1340,17 +1128,11 @@ it("does not present malformed policy config as a trusted disabled state", () =>
 });
 
 describe("Codex launcher mismatch diagnostics across audit renderers", () => {
-  const codexDriftDeps = {
-    createCodexProject,
-    initializeDisposableGitProject,
-    requiredHook,
-  };
-
   it("distinguishes existing mismatched rows from missing registrations without leaking raw commands", () => {
-    verifyCodexMismatchAcrossRenderers(codexDriftDeps);
+    verifyCodexMismatchAcrossRenderers();
   });
 
   it("separates absent Codex rows from changed commandWindows overrides and changed operands", () => {
-    verifyAbsentVsModifiedCodexRows(codexDriftDeps);
+    verifyAbsentVsModifiedCodexRows();
   });
 });

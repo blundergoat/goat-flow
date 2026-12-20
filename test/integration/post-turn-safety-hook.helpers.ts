@@ -465,6 +465,97 @@ process.exit(fault.status ?? 2);
 }
 
 /**
+ * Run the shipped scanner with a monotonic clock that advances 10 ms per Git call.
+ * Writes the clock and trace under .git so the scanner never counts its own output.
+ * Only the restage case updates the fixture index during the scan.
+ *
+ * @param root - disposable repository holding the changes
+ * @param fault - Git call to interrupt, or an empty string for a complete scan
+ * @param seconds - configured scan budget
+ * @param env - optional managed provider settings
+ * @returns scanner response and the time remaining at each Git call
+ */
+export function runWithGitClock(
+  root: string,
+  fault = "",
+  seconds = 60,
+  env: Record<string, string> = {},
+) {
+  writeFile(
+    root,
+    ".git/scan-clock.cjs",
+    `
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const trace = [];
+const fault = process.env.SCAN_FAULT;
+let now = 0;
+let batch = 0;
+Object.defineProperty(performance, "now", { value: () => now });
+if (fault === "expire-before-copy") {
+  const open = fs.openSync;
+  fs.openSync = (file, flags, mode) => {
+    const fd = open(file, flags, mode);
+    if (flags === "wx+" && require("node:path").basename(file) === "blob") now = 60000;
+    return fd;
+  };
+}
+for (const method of ["spawnSync", "spawn"]) {
+  const run = cp[method];
+  cp[method] = (command, args, options) => {
+    if (command !== "git" || args.includes("--show-toplevel")) return run(command, args, options);
+    const index = args.includes("ls-files") && args.includes("-s");
+    const name = index ? "index-" + (++batch) : args.includes("--others") ? "untracked" :
+      args.includes("--numstat") ? "numstat" : args[0];
+    trace.push({ name, now, timeout: options.timeout, paths: index ? args.length - 5 : 0 });
+    now += 10;
+    if (fault === "timeout-" + name) {
+      return { status: null, error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) };
+    }
+    if (fault === "restage" && name === "index-2") {
+      cp.execFileSync("git", ["add", "--", "scene.glb"]);
+    }
+    const result = run(command, args, options);
+    if (fault === "expire-" + name) now = 60000;
+    return result;
+  };
+}
+require("node:module").syncBuiltinESMExports();
+process.on("exit", () => fs.writeFileSync(".git/scan-trace.json", JSON.stringify(trace)));
+`,
+  );
+  const result = runHook(
+    root,
+    {
+      ...env,
+      NODE_OPTIONS: [
+        process.env.NODE_OPTIONS,
+        "--require=./.git/scan-clock.cjs",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS: String(seconds),
+      SCAN_FAULT: fault,
+    },
+    buildStopPayload("git-clock", false),
+  );
+  const trace: { name: string; now: number; timeout: number; paths: number }[] =
+    JSON.parse(readFileSync(join(root, ".git/scan-trace.json"), "utf8"));
+  return { result, trace };
+}
+
+/**
+ * Write 65 binary files and stage one so Git reads a blob and splits each index pass into two batches.
+ * @param root - disposable repository for the scan
+ */
+export function makeBinaryBatches(root: string) {
+  writeFile(root, "scene.glb", Buffer.from([0, 1]));
+  runGit(root, ["add", "scene.glb"]);
+  for (let i = 0; i < 64; i++)
+    writeFile(root, "part-" + i + ".glb", Buffer.from([0, 2]));
+}
+
+/**
  * Make one command misbehave inside the hook's child processes, so a test can check what the user sees when, say, `git` fails mid-scan.
  *
  * Writes a fault driver and a preload to a temporary directory; the preload sends only the declared command to the driver.

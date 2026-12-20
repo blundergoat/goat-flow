@@ -60,9 +60,7 @@ function createFixture() {
         `${root}/${policy}.mjs`,
         `import { appendFileSync } from "node:fs";
 import { relative, sep } from "node:path";
-if (process.argv[2] !== "--self-test=full") process.exit(64);
-appendFileSync("full-suite-runs", relative(process.cwd(), process.argv[1]).split(sep).join("/") + " --self-test=full\\n");
-console.log("PASS: fixture full policy corpus");
+appendFileSync("policy-runs", relative(process.cwd(), process.argv[1]).split(sep).join("/") + " " + process.argv[2] + "\\n");
 `,
       );
     }
@@ -75,6 +73,17 @@ console.log("PASS: fixture full policy corpus");
       writeFixture(directory, `${root}/${path}`, "fixture runtime bytes\n");
     }
   }
+  writeFixture(directory, "workflow/hooks/deny-dangerous/corpus.json", "full");
+  writeFixture(
+    directory,
+    "workflow/hooks/deny-dangerous/corpus.smoke.json",
+    "smoke",
+  );
+  writeFixture(
+    directory,
+    installedDirectory + "/deny-dangerous/corpus.json",
+    "smoke",
+  );
   return directory;
 }
 
@@ -103,7 +112,7 @@ describe("preflight policy retirement", () => {
       "the playbook must supply its runnable verification command",
     );
 
-    // Complete canonical source, and a consumer install that ships none, must both run every policy's full self-test.
+    // Consumers can run only smoke cases. Framework checkouts must also run both reference suites.
     for (const [state, removedPath] of [
       ["complete", null],
       ["consumer", "workflow/hooks"],
@@ -123,14 +132,17 @@ describe("preflight policy retirement", () => {
         `${state}: ${result.stdout}${result.stderr}`,
       );
       assert.deepEqual(
-        readFileSync(join(directory, "full-suite-runs"), "utf8")
+        readFileSync(join(directory, "policy-runs"), "utf8")
           .trim()
           .split("\n")
           .sort(),
         policies
-          .map(
-            (policy) => `${installedDirectory}/${policy}.mjs --self-test=full`,
-          )
+          .flatMap((policy) => [
+            `${installedDirectory}/${policy}.mjs --self-test=smoke`,
+            ...(state === "complete"
+              ? [`workflow/hooks/${policy}.mjs --self-test=full`]
+              : []),
+          ])
           .sort(),
         `fixture ${state}`,
       );
@@ -145,7 +157,20 @@ describe("preflight policy retirement", () => {
     });
     assert.equal(refused.status, 2, `${refused.stdout}${refused.stderr}`);
     assert.match(refused.stderr, /workflow\/hooks\/deny-dangerous\.mjs/u);
-    assert.equal(existsSync(join(incomplete, "full-suite-runs")), false);
+    assert.equal(existsSync(join(incomplete, "policy-runs")), false);
+    const stale = createFixture();
+    writeFixture(
+      stale,
+      installedDirectory + "/deny-dangerous/corpus.json",
+      "full",
+    );
+    const drift = spawnSync("bash", ["-c", command], {
+      cwd: stale,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(drift.status, 1, drift.stdout + drift.stderr);
+    assert.equal(existsSync(join(stale, "policy-runs")), false);
   });
 });
 

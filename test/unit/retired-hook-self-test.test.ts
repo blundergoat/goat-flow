@@ -44,11 +44,68 @@ test("instruction audit warns about both retired policy self-tests, including fe
       findings.map((row) => row.suggestion),
       [
         "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` instead.",
-        "Run `node ./.goat-flow/hooks/deny-git-mutations.mjs --self-test=full` instead.",
-        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test` instead.",
+        "Run `node ./.goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-git-mutations.mjs --self-test=full` in a framework checkout.",
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` in a framework checkout.",
       ],
     );
   }
+});
+
+test("framework full checks keep their mode and retired consumer scripts get the same advice as instructions", () => {
+  const framework = "bash workflow/hooks/deny-dangerous.sh --self-test=full";
+  assert.equal(
+    scanContentQuality("AGENTS.md", framework).find((row) => row.rule === RULE)
+      ?.suggestion,
+    "Run `node workflow/hooks/deny-dangerous.mjs --self-test=full` instead.",
+  );
+  for (const mode of ["--self-test", "--self-test=full"]) {
+    const script = "bash .goat-flow/hooks/deny-git-mutations.sh " + mode;
+    const advice = scanContentQuality("AGENTS.md", script).find(
+      (row) => row.rule === RULE,
+    )?.suggestion;
+    assert.match(
+      advice ?? "",
+      /--self-test=smoke.*workflow\/hooks.*--self-test=full/u,
+    );
+    assert.equal(
+      findRetiredPathReferences(script, false, stubFS({}))[0]?.note,
+      advice,
+    );
+  }
+});
+
+test("warns about installed Node full checks in scripts and instructions without flagging smoke or framework runs", () => {
+  const text = [
+    "node .goat-flow/hooks/deny-dangerous.mjs --self-test",
+    'node "./.goat-flow/hooks/deny-git-mutations.mjs" --self-test=full',
+    "node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke",
+    "node workflow/hooks/deny-dangerous.mjs --self-test=full",
+    "node .goat-flow/hooks/post-turn-safety.mjs --self-test",
+    "node .goat-flow/hooks/deny-dangerous.mjs --self-test=other",
+    "node other/.goat-flow/hooks/deny-dangerous.mjs --self-test",
+    "node .goat-flow/hooks/deny-dangerous.mjs --check 'git status'",
+  ].join("\n");
+  const scripts = findRetiredPathReferences(text, false, stubFS({}));
+  assert.deepEqual(
+    scripts.map((row) => row.line),
+    [1, 2],
+  );
+  assert.match(
+    scripts[0]?.note ?? "",
+    /deny-dangerous\.mjs --self-test=smoke/u,
+  );
+  assert.match(
+    scripts[1]?.note ?? "",
+    /deny-git-mutations\.mjs --self-test=smoke/u,
+  );
+  const instructions = scanContentQuality("AGENTS.md", text).filter(
+    (row) => row.rule === RULE,
+  );
+  assert.deepEqual(
+    instructions.map((row) => row.line),
+    [1, 2],
+  );
+  assert.match(instructions[0]?.message ?? "", /smoke/u);
 });
 
 test("instruction audit keeps native probes, unrelated scripts and historical incident evidence quiet", () => {
@@ -195,7 +252,7 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
       [
         ".github/workflows/ci.yml",
         1,
-        "Use `node .goat-flow/hooks/deny-dangerous.mjs --self-test=full and node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full` instead.",
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` and `node workflow/hooks/deny-git-mutations.mjs --self-test=full` in a framework checkout.",
       ],
       [
         "package.json",
@@ -210,7 +267,7 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
       [
         "scripts/preflight.sh",
         3,
-        "Use `node .goat-flow/hooks/deny-dangerous.mjs --self-test` instead.",
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` in a framework checkout.",
       ],
       [
         "scripts/preflight.sh",

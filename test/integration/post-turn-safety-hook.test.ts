@@ -42,6 +42,7 @@ import {
   writeFile,
   runGit,
   runHook,
+  runWithGitClock,
   runHookCommand,
   commitAll,
   assertHookAllows,
@@ -760,6 +761,126 @@ describe("limited binary coverage", () => {
     GOAT_FLOW_HOOK_ADAPTER_VERSION: "1",
     GOAT_FLOW_HOOK_RESULT_PROTOCOL: "goat-flow.hook-result.v1",
   };
+
+  for (const fault of [
+    "timeout-rev-parse",
+    "timeout-untracked",
+    "expire-untracked",
+  ]) {
+    it(`keeps an empty scan incomplete on ${fault} without infrastructure recovery`, () => {
+      withTempRepo((root) => {
+        const { result, trace } = runWithGitClock(root, fault);
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.equal(trace.at(-1)?.name, fault.replace(/^[^-]+-/u, ""));
+        assert.deepEqual(stateRecords(root), []);
+      });
+    });
+  }
+
+  it("omits an unreliable file count when staged and working paths overlap on timeout", () => {
+    withTempRepo((root) => {
+      writeFile(root, "one.txt", "one change\n");
+      runGit(root, ["add", "one.txt"]);
+      const { result, trace } = runWithGitClock(root, "timeout-numstat");
+      assert.equal(trace.at(-1)?.name, "numstat");
+      assert.equal(result.status, 2);
+      assert.match(
+        String(result.stderr),
+        /scan incomplete.*budget 60s exceeded/u,
+      );
+      assert.doesNotMatch(String(result.stderr), /file\(s\) unscanned/u);
+    });
+  });
+
+  it(
+    "starts no Git blob copy if private staging used up the budget",
+    { skip: process.platform === "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", GLB_BYTES);
+        runGit(root, ["add", "scene.glb"]);
+        const { result, trace } = runWithGitClock(root, "expire-before-copy");
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.ok(!trace.some((call) => call.name === "cat-file"));
+        assert.doesNotMatch(String(result.stderr), /temporary storage/u);
+      });
+    },
+  );
+
+  it(
+    "reports a timed-out staged copy as a budget failure",
+    { skip: process.platform === "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", GLB_BYTES);
+        runGit(root, ["add", "scene.glb"]);
+        const { result, trace } = runWithGitClock(root, "timeout-cat-file");
+        assert.equal(trace.at(-1)?.name, "cat-file");
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.doesNotMatch(String(result.stderr), /temporary storage/u);
+      });
+    },
+  );
+
+  it("retains a blocking binary finding when the second index pass times out", () => {
+    withTempRepo((root) => {
+      writeFile(
+        root,
+        "scene.glb",
+        Buffer.from(`\0API_KEY=${TEST_API_TOKEN}\n`),
+      );
+      const { result, trace } = runWithGitClock(root, "timeout-index-2");
+      assert.equal(trace.at(-1)?.name, "index-2");
+      assert.equal(result.status, 2);
+      assert.match(String(result.stderr), /blocked API token/u);
+      assert.match(String(result.stderr), /budget 60s exceeded/u);
+      assert.doesNotMatch(String(result.stderr), /No action required/u);
+    });
+  });
+
+  for (const finding of [false, true]) {
+    it(`reports a managed verification timeout with ${finding ? "a finding" : "no findings"}`, () => {
+      withTempRepo((root) => {
+        writeFile(
+          root,
+          "scene.glb",
+          finding ? Buffer.from(`\0API_KEY=${TEST_API_TOKEN}\n`) : GLB_BYTES,
+        );
+        const { result, trace } = runWithGitClock(
+          root,
+          "timeout-index-2",
+          60,
+          managed,
+        );
+        assert.equal(result.status, 0);
+        assert.equal(trace.at(-1)?.name, "index-2");
+        const envelope = JSON.parse(String(result.stdout));
+        assert.equal(envelope.outcome, finding ? "block" : "incomplete");
+        assert.equal(
+          envelope.reasonCode,
+          finding ? "policy-blocked" : "coverage-incomplete",
+        );
+        assert.equal(envelope.coverage.status, finding ? "partial" : "none");
+        assert.equal(envelope.binaryFilesChecked, undefined);
+        assert.equal(envelope.execution.recovery, undefined);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.doesNotMatch(
+          String(result.stdout) + String(result.stderr),
+          /No action required/u,
+        );
+        if (finding) assert.equal(envelope.findings[0].target, "scene.glb");
+        else
+          assert.match(
+            envelope.findings[0].message,
+            /budget 60s exceeded.*[Rr]etry/u,
+          );
+        assert.deepEqual(stateRecords(root), []);
+      });
+    });
+  }
 
   it("reports completed checks without claiming full repository coverage", () => {
     withTempRepo((root) => {

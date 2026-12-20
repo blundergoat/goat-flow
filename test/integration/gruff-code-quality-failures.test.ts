@@ -115,6 +115,7 @@ it("identifies a missing hook command and tells the caller to upgrade Gruff", ()
   );
 });
 
+/** The fixture writes twenty Python files without a config. One shared repair must leave room for the TypeScript finding. */
 it("keeps a TypeScript finding visible after twenty files share one setup failure", () => {
   const root = makeEditedGruffContractProject(
     v2GruffEnvelope({
@@ -172,6 +173,7 @@ it("retains a missing-file advisory without a session after twenty Python paths"
   assert.equal(reply.summary, undefined);
 });
 
+/** The fixture writes two owner configs and conflicting Go configs for one owner. Repairs must stay separate by owner and language. */
 it("keeps separate owners, failure codes and language repairs in the same reply", () => {
   const root = makeRoot();
   for (const folder of ["one", "two"]) {

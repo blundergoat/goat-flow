@@ -110,6 +110,29 @@ function assertSelfTestOk(
   assert.match(result.stdout, /gruff-code-quality self-test: ok/u);
 }
 
+// Writes two source files and runs the packaged CLI because its capability flags omit file extensions.
+it("gruff-ts module support covers both TypeScript suffixes with the pinned analyzer", () => {
+  const root = makeRoot();
+  const pkg = join(PROJECT_ROOT, "node_modules/@blundergoat/gruff-ts");
+  const { bin } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+  writeFileSync(
+    join(root, ".gruff-ts.yaml"),
+    "schemaVersion: gruff-ts.config.v0.1\n",
+  );
+  for (const file of ["example.mts", "example.cts"]) {
+    writeFileSync(join(root, file), "export const value = 1;\n");
+    const run = spawnSync(
+      process.execPath,
+      [join(pkg, bin["gruff-ts"]), "hook", "--format", "json", file],
+      { cwd: root, encoding: "utf8" },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const reply = JSON.parse(run.stdout);
+    assert.equal(reply.run.analysedFiles, 1, file);
+    assert.deepEqual(reply.run.paths, [file]);
+  }
+});
+
 describe("gruff-code-quality hook", () => {
   // One named case per hook copy, so a failure names which copy drifted.
   for (const hook of GRUFF_HOOK_COPY_ENTRIES) {
@@ -230,38 +253,22 @@ describe("gruff-code-quality hook", () => {
   it("skips analysis when payload paths are unsupported even though supported files are dirty", () => {
     const root = makeRoot();
     initGit(root);
-    writeMockGruff(root);
+    writeContractGruffBinary(root, v2GruffEnvelope(), {
+      capabilities: V2_GRUFF_CAPABILITIES,
+    });
     writeFileSync(join(root, ".gruff-ts.yaml"), "rules: {}\n");
-    mkdirSync(join(root, "src"), { recursive: true });
-    // gruff-ts 0.6.0 scans no .mts or .cts file, so the hook skips both; sending one would report a coverage gap on every edit.
-    const sources = ["src/fallback.ts", "src/module.mts", "src/module.cts"];
-    for (const source of sources) {
-      writeFileSync(
-        join(root, source),
-        "const existingDebt = true;\nconst unchanged = 1;\nconst touched = 'before';\n",
-      );
-      git(root, ["add", source]);
-      writeFileSync(
-        join(root, source),
-        "const existingDebt = true;\nconst unchanged = 1;\nconst touched = 'after';\n",
-      );
-    }
-
-    for (const filePath of [
-      "package.json",
-      "src/module.mts",
-      "src/module.cts",
-    ]) {
-      const result = runHook(
-        root,
-        { tool_name: "Edit", tool_input: { file_path: filePath } },
-        "/usr/bin:/bin",
-      );
-
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stdout, "", filePath);
-    }
-    assert.deepEqual(readInvocations(root), []);
+    writeFileSync(join(root, "fallback.ts"), "const value = 1;\n");
+    git(root, ["add", "fallback.ts"]);
+    writeFileSync(join(root, "fallback.ts"), "const value = 2;\n");
+    const result = runHook(
+      root,
+      { tool_name: "Edit", tool_input: { file_path: "package.json" } },
+      "/usr/bin:/bin",
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.equal(existsSync(join(root, "gruff-capabilities.log")), false);
+    assert.equal(existsSync(join(root, "gruff-hook-args.log")), false);
   });
 
   it("treats new Write files as fully changed", () => {

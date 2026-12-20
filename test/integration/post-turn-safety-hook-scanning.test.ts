@@ -36,6 +36,8 @@ import {
   runGit,
   commitAll,
   runHook,
+  runWithGitClock,
+  makeBinaryBatches,
   withCommandShim,
   withScannerFileFault,
   assertHookIncomplete,
@@ -846,23 +848,39 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
   });
 
   describe("scan budget", () => {
-    it("reports unscanned files instead of truncating silently", () => {
+    it("gives every Git call the remaining time across both staged index passes", () => {
       withTempRepo((root) => {
-        writeFile(root, "settings.env", "API_KEY=your_api_key_here\n");
-
-        // A zero-second budget forces the bail path on the first check. The
-        // hook must say the scan was incomplete and fail, because a silent
-        // partial scan would look identical to a clean pass.
-        const result = runHook(root, {
-          GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS: "0",
-          [FORCE_BASH3_ENV_KEY]: "0",
-        });
-
-        assert.equal(result.status, 2);
-        assert.match(
-          result.stderr,
-          /post-turn-safety: scan incomplete, \d+ file\(s\) unscanned/u,
+        makeBinaryBatches(root);
+        const { result, trace } = runWithGitClock(root);
+        assert.equal(result.status, 0, String(result.stderr));
+        assert.match(String(result.stderr), /65 binary files checked/u);
+        assert.deepEqual(
+          trace.filter((call) => call.paths).map((call) => call.paths),
+          [64, 1, 64, 1],
         );
+        for (const name of ["rev-parse", "untracked", "numstat", "cat-file"]) {
+          assert.ok(
+            trace.some((call) => call.name === name),
+            name,
+          );
+        }
+        for (const call of trace) {
+          assert.equal(call.timeout, 60000 - call.now, call.name);
+        }
+      });
+    });
+
+    it("starts no scanner Git command at zero budget and reports unknown coverage", () => {
+      withTempRepo((root) => {
+        writeFile(root, "pending.txt", "pending");
+        const { result, trace } = runWithGitClock(root, "", 0);
+        assert.equal(result.status, 2);
+        assert.deepEqual(trace, []);
+        assert.match(
+          String(result.stderr),
+          /scan incomplete.*budget 0s exceeded/u,
+        );
+        assert.doesNotMatch(String(result.stderr), /file\(s\) unscanned/u);
       });
     });
 

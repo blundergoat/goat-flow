@@ -5,7 +5,7 @@
  * The tests send fixture requests to an isolated hook so they can check the decision without running the requested tool.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import fs, { mkdtempSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -62,6 +62,32 @@ async function hook(
 }
 
 describe("native policy provider responses", () => {
+  // Fail only the Git launch boundary. The real evaluator must still refuse and explain how to inspect the project.
+  it("keeps a Git lookup fault distinct from a policy match and points to inspection", async (t) => {
+    const launch = t.mock.method(childProcess, "spawn", () => {
+      throw new Error("fixture Git launch failure");
+    });
+    syncBuiltinESMExports();
+    try {
+      const result = await hook("deny-git-mutations", [
+        "--check=git previewfixture",
+      ]);
+      assert.ok(result.kind === "response");
+      assert.equal(result.exitCode, 2);
+      assert.equal(result.stdout, "");
+      assert.match(
+        result.stderr,
+        /^BLOCKED: Policy deny-git-mutations: Policy hook unavailable: deny-git-mutations\.mjs/u,
+      );
+      assert.match(result.stderr, /project root/u);
+      assert.match(result.stderr, /goat-flow hooks list \. --format text/u);
+      assert.doesNotMatch(result.stderr, /goat-flow setup/u);
+    } finally {
+      launch.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+
   it("renders denials and allows through each provider channel with real JSON", () => {
     const denial = { scope: "secret", reason: 'cat "x"\nnext' };
     assert.deepEqual(renderPolicyResponse("stderr-exit", denial), {
@@ -353,6 +379,46 @@ describe("native policy request routing", () => {
       kind: "self-test",
       mode: "smoke",
     });
+  });
+
+  it("dispatches one self-test mode with an optional project root", async () => {
+    for (const [argv, mode] of [
+      [["--self-test"], "full"],
+      [["--root", repository, "--self-test=full"], "full"],
+      [[`--root=${repository}`, "--self-test=smoke"], "smoke"],
+      [["--self-test", "--root", repository], "full"],
+    ] as const) {
+      assert.deepEqual(await hook("deny-dangerous", [...argv]), {
+        kind: "self-test",
+        mode,
+      });
+    }
+  });
+
+  it("returns a usage failure before dispatching a malformed self-test", async () => {
+    const smoke = "--self-test=smoke";
+    for (const argv of [
+      ["--self-test=bogus"],
+      ["--self-test="],
+      [smoke, smoke],
+      ["--self-test=bogus", smoke],
+      [smoke, "extra"],
+      ["extra", smoke],
+      ["--root", smoke],
+      ["--root", "--check=echo safe", smoke],
+      [smoke, "--root"],
+      ["--root=", smoke],
+      ["--root", repository, "--root", repository, smoke],
+      ["--check", "echo safe", smoke],
+      [smoke, "--check="],
+    ]) {
+      const result = await hook("deny-dangerous", argv);
+      const label = JSON.stringify(argv);
+      assert.ok(result.kind === "response", label);
+      assert.equal(result.exitCode, 1, label);
+      assert.equal(result.stdout, "", label);
+      assert.match(result.stderr, /^FAIL: /u, label);
+    }
   });
 
   // When an agent tries to read a protected Windows file, the denial points to the filename so the user can tell what triggered it.

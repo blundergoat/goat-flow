@@ -30,6 +30,8 @@ import {
   commitAll,
   runGit,
   runHook,
+  runWithGitClock,
+  makeBinaryBatches,
   withScannerFileFault,
   withTempRepo,
   writeFile,
@@ -628,6 +630,46 @@ describe("large binary gaps are scanned, not stuck", () => {
       const retry = runStop(root, true);
       assert.equal(retry.status, 0, retry.stderr);
       assert.match(String(retry.stderr), /Full text coverage unavailable/u);
+    });
+  });
+
+  for (const fault of ["expire-index-1", "expire-index-3"]) {
+    it(`stops between batches at ${fault} without crediting binary checks`, () => {
+      withTempRepo((root) => {
+        makeBinaryBatches(root);
+        const { result, trace } = runWithGitClock(root, fault);
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.equal(trace.at(-1)?.name, fault.slice("expire-".length));
+        assert.doesNotMatch(String(result.stderr), /No action required/u);
+      });
+    });
+  }
+
+  it("requires a retry when the staged binary changes between index passes", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      runGit(root, ["add", "scene.glb"]);
+      writeFile(root, "scene.glb", Buffer.from("\0new"));
+      const { result } = runWithGitClock(root, "restage");
+      assert.equal(result.status, 2);
+      assert.match(
+        String(result.stderr),
+        /scene\.glb.*Retry when it is stable/u,
+      );
+      assert.equal(runStop(root, true).status, 0);
+    });
+  });
+
+  it("blocks a working-only marker while the staged binary stays clean", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      runGit(root, ["add", "scene.glb"]);
+      const working = Buffer.from(`\0\n${TEST_API_TOKEN}\n`);
+      writeFile(root, "scene.glb", working);
+      const result = runStop(root, false);
+      assert.equal(result.status, 2);
+      assert.match(String(result.stderr), /blocked API token/u);
     });
   });
 
