@@ -192,7 +192,8 @@ function checkedMilestone(root: string, path: string): string {
  * @param provider - Agent that owns the session.
  * @param session - Provider session ID supplied during selection.
  * @param milestone - Path to the existing milestone, absolute or relative to the checkout.
- * @returns Nothing. After success the new selection replaces the previous one.
+ * @param mode - explicit selections request a fresh generation. Automatic retries keep a matching binding and its sent markers.
+ * @returns Whether a new selection replaced the previous one or an automatic retry kept it.
  * @throws When the milestone cannot be read or the selection cannot be saved.
  */
 export function selectTimingMilestone(
@@ -200,28 +201,46 @@ export function selectTimingMilestone(
   provider: TimingProvider,
   session: string,
   milestone: string,
-): void {
+  mode: "explicit" | "automatic" = "explicit",
+): "selected" | "unchanged" {
   const key = sessionKey(provider, session);
   const target = checkedMilestone(root, milestone);
   // Read the milestone once, so a missing, linked or oversized file fails before any selection is saved.
-  readRegularFile(target, MAX_MILESTONE_BYTES);
+  const content = readRegularFile(target, MAX_MILESTONE_BYTES);
+  if (mode === "automatic" && !hasActiveTimingStatus(content))
+    throw new Error(
+      "Automatic selection requires one active milestone status.",
+    );
   const state = checkedDirectory(root, join(root, STATE_DIRECTORY), true);
+  const selection = join(state, key + ".json");
+  const path = relative(root, target);
+  if (mode === "automatic") {
+    try {
+      const prior = readSelection(readRegularFile(selection, 8192), root);
+      if (!prior) throw new Error("Invalid prior timing selection.");
+      if (prior.path === path) return "unchanged";
+    } catch (error) {
+      // A first activation has no file. Preserve an unreadable or redirected binding for manual recovery.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
   // A fresh generation ID gives the new selection its own reminder markers, so earlier reminders do not silence it.
   const generation = randomUUID();
   // Write a temp file and rename it into place, so a hook running at the same moment never reads a half-written selection.
   const pendingSelectionPath = join(state, generation + ".tmp");
   writeFileSync(
     pendingSelectionPath,
-    JSON.stringify({ root, path: relative(root, target), generation }),
+    JSON.stringify({ root, path, generation }),
     { flag: "wx", mode: 0o600 },
   );
   try {
-    renameSync(pendingSelectionPath, join(state, key + ".json"));
+    renameSync(pendingSelectionPath, selection);
   } catch (error) {
     // A directory named `<session key>.json` can block the rename. Discard the temporary file so `plans time select` can report the error.
     unlinkSync(pendingSelectionPath);
     throw error;
   }
+  return "selected";
 }
 
 /**
@@ -283,6 +302,8 @@ export function clearTimingSelections(root: string): void {
 
 /** Claude and Codex supply tool details and a session ID. Antigravity supplies a conversation ID before tool selection. */
 interface PreToolInput {
+  agent_id?: unknown;
+  agent_type?: unknown;
   conversationId?: string;
   hookEventName?: string;
   cwd?: string;
@@ -322,6 +343,15 @@ function receiptBody(content: string): string | null {
   return content.slice(start, end < 0 ? content.length : start + end).trim();
 }
 
+/** Match the clock's Start rule for both automatic selection and reminder delivery. */
+function hasActiveTimingStatus(content: string): boolean {
+  const statuses = readRenderedMarkdownFieldValues(content, "Status");
+  return (
+    statuses.length === 1 &&
+    ["in-progress", "testing-gate"].includes(statuses[0]?.toLowerCase() ?? "")
+  );
+}
+
 /**
  * Identifies a missing or paused receipt for reminders on a milestone that is still in progress.
  *
@@ -330,13 +360,7 @@ function receiptBody(content: string): string | null {
  * @throws When multiple visible receipt headings prevent the hook from choosing a clock. The session continues without a reminder.
  */
 function receiptEpisode(content: string): string | null {
-  const statuses = readRenderedMarkdownFieldValues(content, "Status");
-  // Only one active or testing-gate status makes a milestone eligible for a reminder.
-  if (
-    statuses.length !== 1 ||
-    !["in-progress", "testing-gate"].includes(statuses[0]?.toLowerCase() ?? "")
-  )
-    return null;
+  if (!hasActiveTimingStatus(content)) return null;
   const body = receiptBody(content);
   // Without a receipt heading, the hook can suggest starting the clock. An empty heading alone does not count.
   if (body === null) return "missing";
@@ -471,6 +495,11 @@ function invocationAdvice(root: string, input: PreToolInput): string | null {
   return claimTimingAdvice(root, "antigravity", input.conversationId);
 }
 
+/** A delegated tool call can carry the owner's session ID. Either role field reserves the reminder for the owner. */
+function isDelegatedCall(input: PreToolInput): boolean {
+  return "agent_id" in input || "agent_type" in input;
+}
+
 /**
  * Check whether the selected milestone needs a reminder and claim it for this session.
  * Antigravity's PreInvocation event arrives before tool selection, so only the other providers can filter by tool and target.
@@ -488,6 +517,7 @@ export function preToolTimingAdvice(
   try {
     // Antigravity can start a turn without calling a tool, so check the conversation before the model runs.
     if (provider === "antigravity") return invocationAdvice(root, input);
+    if (isDelegatedCall(input)) return null;
     // Only supported pre-tool events with a working directory and session can produce advice.
     if (
       input.hook_event_name !== "PreToolUse" ||

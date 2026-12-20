@@ -16,10 +16,13 @@ import {
 } from "../managed-setup-preview.js";
 import { readManagedInstallStateFacade } from "../managed-setup-state.js";
 import { hashFile } from "../managed-setup-write-set.js";
-import { getTemplatePath } from "../paths.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import { projectIsAheadOfCli } from "../version-compare.js";
-import { listHookSpecs, type HookSpec } from "./hooks-registry.js";
+import {
+  hookTemplatePath,
+  listHookSpecs,
+  type HookSpec,
+} from "./hooks-registry.js";
 import type { PreparedHookChange } from "./hook-operation.js";
 
 /** These files must understand explicit off before a retained policy can be disabled. */
@@ -348,7 +351,7 @@ function managedHookFileContracts(
   // Every registry script must match the bundled bytes before the UI reports current.
   return hookSpec.scriptFiles.map((hookScriptName) => ({
     installedPath: installedHookTarget(projectPath, agent, hookScriptName),
-    templatePath: getTemplatePath(`workflow/hooks/${hookScriptName}`),
+    templatePath: hookTemplatePath(hookScriptName),
   }));
 }
 
@@ -719,10 +722,7 @@ function removeLegacyAgentHookScripts(
 
 /** Read the running CLI's bundled hook bytes; Sync never downloads or upgrades a package. */
 function hookScriptContent(hookScriptName: string): string {
-  return readFileSync(
-    getTemplatePath(`workflow/hooks/${hookScriptName}`),
-    "utf-8",
-  );
+  return readFileSync(hookTemplatePath(hookScriptName), "utf-8");
 }
 
 /**

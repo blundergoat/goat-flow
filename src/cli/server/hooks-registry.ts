@@ -5,6 +5,9 @@
  * Agent profiles describe where a hook can register. The registry's evidence informs the delivery status users see.
  */
 import type { AgentId } from "../types.js";
+import { readManifestJson } from "../manifest/manifest-json.js";
+import type { ManifestJson } from "../manifest/types.js";
+import { getTemplatePath } from "../paths.js";
 import {
   HOOK_RESULT_SCHEMA,
   type HookEffectiveState,
@@ -18,6 +21,21 @@ import {
 } from "../hook-provider-captures.js";
 
 type HookEvent = "PreToolUse" | "PostToolUse" | "Stop";
+
+// Use the raw manifest here. The composed manifest imports the audit checks that read this registry.
+let hookOwnership: ManifestJson["file_ownership"];
+
+/**
+ * Resolve a managed hook through its installed name. The consumer corpus has a different package name.
+ *
+ * @param scriptName - registry path relative to the installed hooks directory
+ * @returns absolute path to the template used by installation, Sync and selected-agent audit
+ */
+export function hookTemplatePath(scriptName: string): string {
+  hookOwnership ??= readManifestJson().file_ownership;
+  const source = hookOwnership?.[`.goat-flow/hooks/${scriptName}`]?.source;
+  return getTemplatePath(source ?? `workflow/hooks/${scriptName}`);
+}
 
 /**
  * Names the result protocol, adapter, and deadline used by a registered hook.
@@ -253,7 +271,7 @@ const HOOKS: HookSpec[] = [
     id: "milestone-timing",
     displayName: "milestone timing",
     description:
-      "Remind Claude, Codex or Antigravity to start or resume the clock before work. Select a milestone for each session with goat-flow plans time select. The reminder never starts the clock.",
+      "Enabling reminders leaves the milestone choice to each session. Use goat-flow plans time select for Claude, Codex or Antigravity. A reminder never starts the clock.",
     event: "PreToolUse",
     matcher: "Read|Edit|Write|Glob|Grep|Bash",
     scriptFiles: [

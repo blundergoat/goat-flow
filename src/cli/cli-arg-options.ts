@@ -67,6 +67,7 @@ export const CLI_ARG_OPTIONS = {
   "band-quantiles": { type: "string" },
   category: { type: "string" },
   "session-id": { type: "string" },
+  "current-session": { type: "boolean" },
   target: { type: "string" },
   "marker-sha256": { type: "string" },
   "confirm-abandoned": { type: "boolean", default: false },

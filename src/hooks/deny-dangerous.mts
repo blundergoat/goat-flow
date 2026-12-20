@@ -6,7 +6,7 @@ import { isatty } from "node:tty";
 /** Preserve the provider's refusal protocol even when the policy modules cannot load. */
 function reportStartupUnavailable(): number {
   const reason =
-    "Policy hook unavailable: deny-dangerous.mjs cannot start: required policy runtime is unavailable. Re-run goat-flow setup so .goat-flow/hooks is installed and tracked.";
+    "Policy hook unavailable: deny-dangerous.mjs cannot start: required policy runtime is unavailable. Request refused. From the affected project root, run `goat-flow hooks list . --format text` to see repair options.";
   let payload = "";
   // Check and self-test arguments own their input; a broken self-test must not wait for stdin.
   if (

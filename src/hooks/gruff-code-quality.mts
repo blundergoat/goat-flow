@@ -158,6 +158,8 @@ function announceHealth(
   request: EditRequest,
   binary: string,
 ): void {
+  // A batch of excluded modules has no verified analyzer to announce.
+  if (!binary) return;
   if (!request.session) {
     process.stderr.write(
       `gruff-code-quality: verified analyzer exchange (${binary}); session id unavailable, so health will be announced again.\n`,
@@ -370,9 +372,9 @@ async function selfTest(): Promise<number> {
       true,
       new Map(),
     );
-    if (outcome.outcome !== "pass" || !outcome.verified)
+    if (outcome?.outcome !== "pass" || !outcome.verified)
       throw new Error(
-        outcome.findings[0]?.message ?? "analyzer did not complete",
+        outcome?.findings[0]?.message ?? "analyzer did not complete",
       );
     process.stdout.write("gruff-code-quality self-test: ok\n");
     return 0;
@@ -388,6 +390,7 @@ async function selfTest(): Promise<number> {
 
 /**
  * Put the decisive failure first so it represents its repair group even at the reply limit.
+ * Contract: grouping setup advice changes the displayed findings but preserves the file counts.
  */
 function prepareReplyFindings(
   root: string,
@@ -492,9 +495,9 @@ function buildCoverageFindings(
 /**
  * Check the files this install can reach and report any remaining coverage gaps in the same reply.
  *
- * Each selected path contributes to the coverage contract even when its Git range could not be resolved.
+ * Contract: excluded modules contribute no coverage units. A failed Git lookup still counts as an attempt.
  *
- * @param selection - Files to count toward coverage, including any whose Git lookup failed.
+ * @param selection - Candidate files and any failures from Git's ignore checks.
  * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
  * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
  * @param expiredEdits - Queued edits retired after the 10-minute expiry window before Gruff checked them.
@@ -513,6 +516,7 @@ async function inspectSelectedFiles(
   let overallResult = skipped
     ? result(60, "incomplete", "coverage-incomplete")
     : result(-1, "pass", "completed-clean");
+  let attemptedFiles = skipped;
   let completedFiles = 0;
   // Only a verified analyzer run can confirm that Gruff is working for this project.
   let lastVerifiedAnalyzer = "";
@@ -523,7 +527,7 @@ async function inspectSelectedFiles(
   const findings = coverageFindings.slice(0, leadingCoverageCount);
   const setupRoots = new Map<Finding, string>();
   // A failed ignore check leaves this file unscanned even when the agent supplied ranges.
-  function inspectPath(path: string): FileResult | Promise<FileResult> {
+  function inspectPath(path: string): FileResult | Promise<FileResult | null> {
     if (gitFailures?.has(path))
       return result(60, "incomplete", "coverage-incomplete", {
         code: "git-scope-failed",
@@ -545,6 +549,9 @@ async function inspectSelectedFiles(
   // For example, an edit across two subprojects can still return findings from the one this install covers.
   for (const path of paths) {
     const fileResult = await inspectPath(path);
+    // Keep the original namedCount for range attribution even when a module is excluded.
+    if (!fileResult) continue;
+    attemptedFiles++;
     // Direct runs print file failures for the terminal user.
     if (!managed) renderDirectFailure(fileResult, path);
     if (fileResult.setupRoot && fileResult.findings[0])
@@ -559,7 +566,7 @@ async function inspectSelectedFiles(
     if (fileResult.verified) lastVerifiedAnalyzer = fileResult.binary;
   }
   // Publish a health signal only when this edit verified an analyzer.
-  if (lastVerifiedAnalyzer) announceHealth(root, request, lastVerifiedAnalyzer);
+  announceHealth(root, request, lastVerifiedAnalyzer);
   findings.push(...coverageFindings.slice(leadingCoverageCount));
   const replyFindings = prepareReplyFindings(
     root,
@@ -570,7 +577,7 @@ async function inspectSelectedFiles(
   );
   await emit(
     overallResult,
-    paths.length + skipped,
+    attemptedFiles,
     completedFiles,
     replyFindings,
     false,

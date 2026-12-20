@@ -290,16 +290,30 @@ export function isEdit(request: EditRequest): boolean {
 }
 
 /**
- * Name the Gruff analyzer that scans a file, or "" when none does.
+ * Identify the two suffixes that require a compatible gruff-ts release.
  *
- * The extension allowlist includes only formats supported by older Gruff TS installations.
+ * @param path - source path from an edit or Git inventory
+ * @returns true for an .mts or .cts candidate, even before the hook knows its owner
+ */
+export function isTypeScriptModule(path: string): boolean {
+  const extension = extname(path);
+  return extension === ".mts" || extension === ".cts";
+}
+
+/**
+ * Name the Gruff analyzer that can check a file, or "" when none does.
+ *
+ * Module candidates still need the selected analyzer's capability advertisement.
  *
  * @param path - source path whose final suffix selects the analyzer
  * @returns the Gruff command name, or an empty string if this hook does not route the extension
  */
 export function variant(path: string): string {
   const extension = extname(path).slice(1);
-  if (["ts", "tsx", "js", "jsx", "mjs", "cjs"].includes(extension))
+  if (
+    isTypeScriptModule(path) ||
+    ["ts", "tsx", "js", "jsx", "mjs", "cjs"].includes(extension)
+  )
     return "gruff-ts";
   return (
     (
@@ -631,9 +645,15 @@ export function unattributedPaths(
 ): string[] {
   // Use Claude's project boundary when available. An unset or empty value uses the selected root.
   const boundary = resolve(process.env.CLAUDE_PROJECT_DIR || root);
+  // This install cannot establish module support for an unreachable owner.
+  const candidates = remainingPaths(
+    request.paths,
+    request.patches,
+    root,
+  ).filter((path) => !isTypeScriptModule(path));
   return [
     ...new Set(
-      remainingPaths(request.paths, request.patches, root).flatMap((path) => {
+      candidates.flatMap((path) => {
         // Skip unsupported file types and files already eligible for this install's own checks.
         if (!variant(path) || eligiblePath(root, path) !== null) return [];
         const absolute = resolve(root, path.replaceAll("\\", "/"));

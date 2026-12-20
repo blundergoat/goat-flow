@@ -5,6 +5,7 @@ import type { DashboardRouteContext } from "./dashboard-route-types.js";
 
 /**
  * Serve a fresh report for an explicit project selection.
+ * The returned handler writes response headers and JSON only for requests to this route.
  *
  * @param ctx - shared path policy and response writer for the current dashboard
  * @returns a handler that leaves unrelated requests for the remaining routes

@@ -424,17 +424,14 @@ function validateClaimsFlags(
 }
 
 /**
- * Reject runtime scenario flags outside the explicit hooks verification route.
- *
- * Error behavior: throws CLIError with exit code 2; a scenario name has no meaning for listing, toggling, or syncing, so accepting it silently would
- * imply a check that never ran.
+ * Keep packaged checks independent of the agent and scenario selected for configured-hook verification.
  *
  * @param command - command the user invoked
- * @param values - parsed flag map; only `--scenario` is inspected here
+ * @param values - parsed flags for scenario, agent and output format validation
  *
  * @param hookSubcommand - hooks subcommand, or null when the command is not `hooks`
- * @returns nothing; returning means no misplaced scenario flag was supplied
- * @throws {CLIError} when --scenario is used outside hooks verify
+ * @returns nothing when the selected hook operation supports the supplied options
+ * @throws {CLIError} for a misplaced verification option or unsupported check format
  */
 function validateHookFlags(
   command: Command,
@@ -442,6 +439,16 @@ function validateHookFlags(
   hookSubcommand: HookSubcommand | null,
 ): void {
   const scenario = parsedString(values, "scenario");
+  if (hookSubcommand === "check") {
+    const format = parsedString(values, "format");
+    if (format !== undefined && format !== "text" && format !== "json")
+      throw new CLIError("hooks check accepts --format text or json.", 2);
+    if (values.agent !== undefined)
+      throw new CLIError(
+        "hooks check uses packaged rules. Use hooks verify to select an agent.",
+        2,
+      );
+  }
   // A scenario name has no meaning for listing, toggling, syncing, or another command.
   if (
     scenario !== undefined &&
@@ -1062,13 +1069,25 @@ function parsePrimaryPositionals(
   };
 }
 
+/** After strict parsing fails, identify the subcommand even when flags precede it. Never dispatch these tokens. */
+function isHooksCheckRequest(command: Command, args: string[]): boolean {
+  if (command !== "hooks") return false;
+  const { positionals } = parseArgs({
+    args,
+    options: CLI_ARG_OPTIONS,
+    allowPositionals: true,
+    strict: false,
+  });
+  return positionals[0] === "check";
+}
+
 /**
- * Security scripts use exit 1 for incomplete evidence, so every option error on that route must exit 2.
+ * Security and hooks check reserve exit 1 for failed runs, so their option errors must exit 2.
  * Other commands keep their existing handling of unrecognised options.
  *
  * @param command - route selected before parsing options
  * @param filteredArgs - argument tokens left after command selection
- * @throws CLIError with exit 2 for invalid security options or a missing or ambiguous value on a listed flag
+ * @throws CLIError with exit 2 for invalid security or hooks check options or a missing or ambiguous value on a listed flag
  */
 function parseCLITokens(command: Command, filteredArgs: string[]) {
   try {
@@ -1081,7 +1100,7 @@ function parseCLITokens(command: Command, filteredArgs: string[]) {
   } catch (error) {
     if (!(error instanceof TypeError) || !("code" in error)) throw error;
     if (
-      command === "security" &&
+      (command === "security" || isHooksCheckRequest(command, filteredArgs)) &&
       String(error.code).startsWith("ERR_PARSE_ARGS_")
     )
       throw new CLIError(error.message, 2);
@@ -1160,6 +1179,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
       : {
           hookSubcommand: null,
           hookId: null,
+          hookCheckCommand: null,
           projectPath: qualityPositionals.projectPath,
         };
   const plansPositionals =
@@ -1274,6 +1294,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
     eventsLimit: parseEventsLimitArg(parsedString(parsedValues, "limit")),
     hookSubcommand: hooksPositionals.hookSubcommand,
     hookId: hooksPositionals.hookId,
+    hookCheckCommand: hooksPositionals.hookCheckCommand,
     hookScenario: parseHookScenarioArg(
       hooksPositionals.hookSubcommand,
       parsedString(parsedValues, "scenario"),
@@ -1297,6 +1318,7 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
       plansPositionals.plansTimeAction,
     ),
     plansTimeSessionId: parsedString(parsedValues, "session-id"),
+    plansTimeCurrentSession: parsedFlag(parsedValues, "current-session"),
     plansTimeFinalize: parsedFlag(parsedValues, "finalize"),
     plansTimeDiscardOpen: parsedFlag(parsedValues, "discard-open"),
     plansTimeConfirmLongSpan: parsedFlag(parsedValues, "confirm-long-span"),

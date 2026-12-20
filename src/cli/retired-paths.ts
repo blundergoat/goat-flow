@@ -11,8 +11,7 @@ const HOOKS = ".goat-flow/hooks";
 const PLAYBOOKS = ".goat-flow/skill-docs/playbooks";
 
 /**
- * Each Bash hook runtime file the Node hooks replaced, with what a caller should run instead. A `node ... .mjs` entrypoint takes the
- * same options the Bash entrypoint took; null means the file was an internal part of the Bash runtime with no direct replacement.
+ * Each Bash runtime file with its direct replacement. Combined policy tests need separate local and framework commands.
  */
 const RETIRED_RUNTIME: readonly (readonly [string, string | null])[] = [
   ["deny-dangerous.sh", `node ${HOOKS}/deny-dangerous.mjs`],
@@ -24,10 +23,7 @@ const RETIRED_RUNTIME: readonly (readonly [string, string | null])[] = [
   ["deny-dangerous/patterns-shell.sh", null],
   ["deny-dangerous/patterns-paths.sh", null],
   ["deny-dangerous/patterns-writes.sh", null],
-  [
-    "deny-dangerous/deny-dangerous-self-test.sh",
-    `node ${HOOKS}/deny-dangerous.mjs --self-test=full and node ${HOOKS}/deny-git-mutations.mjs --self-test=full`,
-  ],
+  ["deny-dangerous/deny-dangerous-self-test.sh", null],
 ];
 
 /** Bash hook runtime files the Node hooks replaced; install removes them once no provider config still runs them. */
@@ -123,7 +119,56 @@ const INTERNAL_NOTE =
   "This file was an internal part of the retired Bash runtime and has no direct replacement; remove the call.";
 
 /**
- * Say what replaces one retired path, keeping a self-test or check option for a hook entrypoint.
+ * Explain how to replace a full policy check when the installed corpus only supports smoke tests.
+ *
+ * @param script - normalized hook path without its extension
+ * @param option - original self-test or check option, if present
+ * @returns local and framework commands, or null if the caller can keep its option
+ */
+export function retiredPolicyTestAdvice(
+  script: string,
+  option?: string,
+): string | null {
+  const combined =
+    script === `${HOOKS}/deny-dangerous/deny-dangerous-self-test`;
+  if (!combined && option !== "--self-test" && option !== "--self-test=full")
+    return null;
+  const policy =
+    /^(\.\/)?\.goat-flow\/hooks\/(deny-dangerous|deny-git-mutations)$/u.exec(
+      script,
+    );
+  if (!combined && !policy) return null;
+  const names = policy ? [policy[2]] : ["deny-dangerous", "deny-git-mutations"];
+  // Give each entrypoint its own copyable command, including for the former combined suite.
+  const commands = (root: string, mode: string) =>
+    names
+      .map((name) => `\`node ${root}/${name}.mjs --self-test=${mode}\``)
+      .join(" and ");
+  return `Run ${commands((policy?.[1] ?? "") + HOOKS, "smoke")} locally. For full coverage, run ${commands("workflow/hooks", "full")} in a framework checkout.`;
+}
+
+/**
+ * Only the installed policy hooks lost full self-tests. The framework still supports them.
+ *
+ * @param line - one script, workflow or instruction line
+ * @returns unsupported commands and their replacements, without the surrounding text
+ */
+export function installedFullTests(line: string) {
+  const matches = line.matchAll(
+    /(?:^|[\s`"'])((?:\.\/)?\.goat-flow[\\/]hooks[\\/](?:deny-dangerous|deny-git-mutations))\.mjs["']?[ \t]+(--self-test(?:=full)?)(?=$|[\s`"';|&])/gu,
+  );
+  const tests = [];
+  for (const [, path, option] of matches) {
+    if (!path || !option) continue;
+    const script = path.replaceAll("\\", "/");
+    const note = retiredPolicyTestAdvice(script, option);
+    if (note) tests.push({ token: `${script}.mjs ${option}`, note });
+  }
+  return tests;
+}
+
+/**
+ * Say what replaces one retired path, keeping a self-test or check option when supported.
  *
  * @param path - retired path from the shared table
  * @param option - `--self-test`, `--self-test=smoke|full` or `--check` written after the path, when present
@@ -136,16 +181,13 @@ function replacementFor(
   const playbook = RENAMED_PLAYBOOKS.get(path);
   // A renamed playbook is replaced by the playbook that took its content.
   if (playbook) return { replacement: playbook, note: null };
+  const note = retiredPolicyTestAdvice(path.replace(/\.sh$/u, ""), option);
+  if (note) return { replacement: null, note };
   const runtime =
     RETIRED_RUNTIME.find(([name]) => `${HOOKS}/${name}` === path)?.[1] ?? null;
   // Internal runtime files had no callers of their own in a supported setup, so the advice is to remove the call.
   if (runtime === null) return { replacement: null, note: INTERNAL_NOTE };
-  // A single Node entrypoint accepts the same options, so a written option carries over.
-  // The combined self-test replacement already names its option, so nothing is appended to it.
-  const keepsOption =
-    option !== undefined &&
-    runtime.startsWith("node ") &&
-    !runtime.includes(" and ");
+  const keepsOption = option !== undefined && runtime.startsWith("node ");
   return {
     replacement: keepsOption ? `${runtime} ${option}` : runtime,
     note: null,
@@ -153,7 +195,7 @@ function replacementFor(
 }
 
 /**
- * Find each call of a retired path on every line of one project file.
+ * Find retired paths and full self-tests that no longer run in installed projects.
  * Report a hook glob when it covers the retired inventory and has no matches outside it.
  *
  * @param text - complete file text
@@ -183,6 +225,8 @@ function retiredReferencesOnLine(
   fs: Pick<ReadonlyFS, "glob">,
 ): (RetiredReplacement & { token: string })[] {
   const found: (RetiredReplacement & { token: string })[] = [];
+  for (const test of installedFullTests(line))
+    found.push({ ...test, replacement: null });
   for (const [, path, option] of line.matchAll(RETIRED_COMMAND)) {
     // The pattern always captures a path; this guard only narrows the type.
     if (path === undefined) continue;

@@ -448,6 +448,13 @@
                     x-show="hook.id === 'milestone-timing'"
                   >
                     <strong>Select a milestone for this session</strong>
+                    <p>
+                      Enabling reminders alone leaves the session unselected. In
+                      interactive Codex 0.179.0 on WSL2 Linux x64, tell
+                      goat-plan “I’m in interactive Codex. Use clock reminders
+                      for this launch.” For manual selection, use the command
+                      below. Start the clock separately.
+                    </p>
                     <code
                       >goat-flow plans time select &lt;milestone-file&gt;
                       --agent &lt;codex|claude|antigravity&gt; --session-id

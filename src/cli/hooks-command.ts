@@ -1,5 +1,5 @@
 /**
- * Present hook list, Sync, toggle and verification results to terminal users.
+ * Present hook checks, list, Sync, toggle and verification results to terminal users.
  *
  * The shared registrar owns project changes; this adapter chooses text or JSON and prints actionable failures.
  * Unknown hooks produce usage exit 2; other registrar failures produce exit 1.
@@ -312,7 +312,7 @@ function renderHookFailure(error: HookRegistrarError): string {
 }
 
 /**
- * Run the user's hook command and render its result through the shared guarded registrar.
+ * Route packaged checks separately from the shared registrar and configured-hook verification.
  *
  * Unknown hooks or subcommands produce usage exit 2; other registrar failures produce exit 1, and unrelated errors propagate.
  *
@@ -321,6 +321,10 @@ function renderHookFailure(error: HookRegistrarError): string {
  * @throws {CLIError} when the registrar reports a hook failure or the subcommand is unknown; any other error is rethrown unchanged
  */
 export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
+  if (options.hookSubcommand === "check") {
+    const { handleHooksCheck } = await import("./hooks-check.js");
+    return handleHooksCheck(options);
+  }
   const {
     applyHookState,
     HookRegistrarError,
@@ -384,7 +388,7 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
   }
 
   throw new CLIError(
-    "Usage: goat-flow hooks <list|sync|enable <hook-id>|disable <hook-id>|verify> [path] [--agent <id>]",
+    "Usage: goat-flow hooks <list|check <command>|sync|enable <hook-id>|disable <hook-id>|verify> [path] [flags]",
     2,
   );
 }

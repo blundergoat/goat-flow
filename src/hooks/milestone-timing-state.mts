@@ -2,7 +2,7 @@
  * Public entry point for milestone timing, shared by the `goat-flow plans time` commands and the installed timing hook.
  *
  * Callers:
- * - `plans time select <milestone-file> --agent <codex|claude> --session-id <id>` and `plans time release` save and remove a session's selection.
+ * - `plans time select --current-session` keeps an existing choice on a retry. Explicit selection renews it and release removes it.
  * - The PreToolUse timing hook asks whether to remind the agent to start the clock before it works.
  * - Turning the timing hook off from the dashboard or CLI clears every saved selection.
  *

@@ -247,10 +247,17 @@ const COMMAND_HELP_CATALOG = {
   hooks: {
     command: "hooks",
     visibility: "advanced",
-    summary: "Inspect, configure, or verify registered hooks.",
-    usage: ["goat-flow hooks <subcommand> [hook-id] [path] [flags]"],
+    summary: "Preview policy decisions or manage registered hooks.",
+    usage: [
+      "goat-flow hooks <subcommand> [hook-id] [path] [flags]",
+      'goat-flow hooks check "<command>" [project-path] [--format text|json]',
+    ],
     subcommands: [
       ["list", "Show desired and per-agent effective hook state."],
+      [
+        "check",
+        "Preview both packaged guards without running the command or project hooks. May read Git aliases. A completed check exits 0 even for BLOCK.",
+      ],
       ["enable", "Enable one hook and synchronize agent configs."],
       ["disable", "Disable one hook and synchronize agent configs."],
       ["sync", "Reapply config.yaml hook state to agent configs."],
@@ -267,6 +274,7 @@ const COMMAND_HELP_CATALOG = {
     ],
     examples: [
       "goat-flow hooks list",
+      'goat-flow hooks check "git status" --format text',
       "goat-flow hooks enable gruff-code-quality",
       "goat-flow hooks verify . --agent codex --scenario deny-hook --trusted-target",
       "goat-flow hooks verify . --agent codex --scenario all --trusted-target",
@@ -511,16 +519,21 @@ const COMMAND_HELP_CATALOG = {
       "goat-flow plans export <plan-path> [flags]",
       "goat-flow plans check <plan-path> [--strict] [--max-active <n>] [--band-quantiles <low,high>]",
       "goat-flow plans time <start|stop|status> <milestone-file> [flags]",
+      "goat-flow plans time select <milestone-file> --current-session",
       "goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>",
       "goat-flow plans time release [checkout] --agent <codex|claude|antigravity> --session-id <id>",
     ],
     subcommands: [
       ["export", "Create a redacted portable preview or artifact."],
       ["check", "Validate milestone structure and effort accounting."],
-      ["time", "Start, stop, or inspect one timing receipt."],
+      ["time", "Manage the clock or select and release a session reminder."],
     ],
     flags: [
       ["--strict", "Apply the current-plan authoring gate on check."],
+      [
+        "--current-session",
+        "With reminders enabled, tell goat-plan you want reminders for this interactive Codex launch (0.179.0, WSL2 Linux x64). Otherwise use --agent and --session-id. Start separately. Release one session or use hooks disable milestone-timing to clear all.",
+      ],
       [
         "--band-quantiles <low,high>",
         "Override plans.forecastBandQuantiles for check (default 10,90); require 0 < low < 50 < high < 100. Historical quantiles do not promise future coverage.",

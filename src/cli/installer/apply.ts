@@ -751,7 +751,7 @@ function reportRetiredPathReferences(
   // A project that calls no retired path gets no heading.
   if (lines.length === 0) return;
   output(
-    "Project files that still call removed goat-flow paths (reported only; nothing was changed):",
+    "Project files that still call removed goat-flow paths or unsupported self-tests (reported only; nothing was changed):",
   );
   for (const line of lines) output(line);
 }

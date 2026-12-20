@@ -54,6 +54,7 @@ export interface PolicyCorpusRow {
  * @returns the declared case count and parsed fixture rows
  */
 export function loadPolicyCorpus(): {
+  subset?: "smoke";
   caseCount: number;
   rows: PolicyCorpusRow[];
 } {
@@ -62,7 +63,7 @@ export function loadPolicyCorpus(): {
       new URL("./deny-dangerous/corpus.json", import.meta.url),
       "utf8",
     ),
-  ) as { caseCount: number; rows: PolicyCorpusRow[] };
+  ) as ReturnType<typeof loadPolicyCorpus>;
 }
 
 /** A row's materialized request: where it runs, its environment and input, and the token for each temporary path. */
@@ -304,7 +305,7 @@ export async function runPolicySelfTest(
   guard: PolicyGuard,
   mode: string,
 ): Promise<number> {
-  if (mode !== "smoke" && mode !== "full") {
+  if (!["smoke", "full"].includes(mode)) {
     process.stderr.write(`FAIL: unsupported self-test mode: ${mode}\n`);
     return 1;
   }
@@ -312,6 +313,12 @@ export async function runPolicySelfTest(
   if (corpus.caseCount !== corpus.rows.length) {
     process.stderr.write(
       "FAIL: policy corpus caseCount differs from the complete row count\n",
+    );
+    return 1;
+  }
+  if (corpus.subset === "smoke" && mode === "full") {
+    process.stderr.write(
+      `FAIL: ${guard} has a smoke-only corpus. Use --self-test=smoke here. For full coverage, run node workflow/hooks/${guard}.mjs --self-test=full in a framework checkout.\n`,
     );
     return 1;
   }

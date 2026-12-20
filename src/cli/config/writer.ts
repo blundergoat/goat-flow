@@ -317,6 +317,27 @@ function readHookConfig(projectPath: string): HookConfigMap {
 }
 
 /**
+ * Automatic selection needs to distinguish disabled reminders from an unreadable choice.
+ * Missing settings default off. Ignore malformed entries for unrelated hooks.
+ *
+ * @param projectPath - checkout containing the reminder configuration
+ * @returns null when the config or the reminder switch needs repair
+ */
+export function readTimingReminderSetting(projectPath: string): boolean | null {
+  try {
+    const config = load(readConfigText(projectPath)) ?? {};
+    if (!isRecord(config)) return null;
+    if (config.hooks === undefined) return false;
+    if (!isRecord(config.hooks)) return null;
+    const entry = config.hooks["milestone-timing"];
+    if (entry === undefined) return false;
+    return readHookEntry("milestone-timing", entry)?.state.enabled ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Return one saved choice; policies validate strict config and default on when absent.
  *
  * @param projectPath - project whose goat-flow config stores hook overrides

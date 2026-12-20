@@ -19,11 +19,13 @@ import {
   writeFileSync,
   type Stats,
 } from "node:fs";
+import { release } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import type { ParsedCLI } from "./cli-types.js";
+import { readTimingReminderSetting } from "./config/writer.js";
 import {
   recordEvidenceEvent,
   type AppendEvidenceEnvelopeResult,
@@ -64,13 +66,16 @@ const timingBindings = (await import(
    * @param provider - agent host the session belongs to
    * @param session - host session id; selecting again for the same session replaces its earlier milestone
    * @param milestone - milestone the session is working on; it must sit inside this project's plans folder
+   * @param mode - automatic selection preserves the generation on retry
+   * @returns Whether the session's selection changed.
    */
   selectTimingMilestone(
     root: string,
     provider: "claude" | "codex" | "antigravity",
     session: string,
     milestone: string,
-  ): void;
+    mode?: "automatic",
+  ): "selected" | "unchanged";
   /**
    * Forget the session's milestone, so the reminder stops watching it.
    *
@@ -1003,17 +1008,91 @@ function physicalCheckoutRoot(checkoutRoot: string): string {
 }
 
 /**
+ * Return the session for a declared interactive Codex launch on the tested WSL2 host.
+ * A child inherits the session ID but gets another thread. Other hosts can inherit both.
+ */
+function currentCodexOwner(): string | undefined {
+  const env = process.env;
+  if (
+    env.GOAT_FLOW_CODEX_MODE !== "interactive" ||
+    env.CODEX_VERSION !== "0.179.0" ||
+    process.platform !== "linux" ||
+    process.arch !== "x64" ||
+    !release().includes("microsoft-standard-WSL2")
+  )
+    return undefined;
+  const otherHost = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_SESSION_ID",
+    "ANTIGRAVITY_AGENT",
+    "ANTIGRAVITY_CONVERSATION_ID",
+  ].some((key) => env[key] !== undefined);
+  if (otherHost || env.CODEX_SESSION_ID !== env.CODEX_THREAD_ID)
+    return undefined;
+  // The shared binding writer validates the session format before creating any state.
+  return env.CODEX_SESSION_ID;
+}
+
+/**
+ * Save a reminder selection in the physical checkout only when timing is enabled.
+ * @param milestone - the owner's chosen milestone after activation or resume
+ * @returns A selection outcome or manual recovery instructions without session IDs or filesystem errors.
+ */
+function selectCurrentSession(milestone: string) {
+  const fallback = {
+    outcome: "manual-fallback",
+    message:
+      "Selection unavailable. A previous selection may still apply. To select manually, run goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>. Start the clock separately.",
+  };
+  try {
+    const target = resolvePlanFileContext(milestone);
+    const root = realpathSync(target.projectRoot);
+    const enabled = readTimingReminderSetting(root);
+    if (enabled === null)
+      return {
+        outcome: "manual-fallback",
+        message:
+          "Could not read reminder settings. Check .goat-flow/config.yaml and set hooks.milestone-timing.enabled to true or false. A previous selection may still apply. Start the clock separately.",
+      };
+    if (!enabled) return { outcome: "disabled" };
+    const session = currentCodexOwner();
+    if (!session) return fallback;
+    const outcome = timingBindings.selectTimingMilestone(
+      root,
+      "codex",
+      session,
+      join(root, relative(target.projectRoot, target.milestonePath)),
+      "automatic",
+    );
+    return { outcome, provider: "codex" };
+  } catch {
+    // A bad path, config or state directory must leave the owner's independent Start available.
+    return fallback;
+  }
+}
+
+/**
  * Bind an agent session to the milestone it is timing, or release it, for the opt-in timing reminder.
  * Neither action touches the milestone's receipt or its clock.
  *
- * @param options - parsed CLI request; it must name the agent host and that host's session id
+ * @param options - current-session selection or an explicit agent and session ID
  * @param action - `select` binds the session to the milestone path given; `release` clears the session's binding
- * @throws {CLIError} when the agent does not support reminders, the session id is missing, or the selected path is not a milestone in a plans folder
+ * @throws {CLIError} when explicit selection or release lacks a valid identity or milestone path
  */
 function handleTimingSelection(
   options: ParsedCLI,
   action: "select" | "release",
 ): void {
+  if (action === "select" && options.plansTimeCurrentSession) {
+    writeOutput(
+      options,
+      JSON.stringify({
+        action,
+        ...selectCurrentSession(options.projectPath),
+      }),
+    );
+    return;
+  }
   const provider = options.agent;
   const session = options.plansTimeSessionId;
   // The reminder is keyed by host and session, so a missing or unsupported value leaves nothing to bind.
@@ -1067,7 +1146,7 @@ export function handlePlansTimeCommand(options: ParsedCLI): void {
   if (action === null) {
     throw new CLIError("plans time requires start, stop, or status.", 2);
   }
-  // Select and release only manage the reminder binding; they never read or change a receipt.
+  // Selection may read the milestone to check eligibility. Neither action changes the clock.
   if (action === "select" || action === "release") {
     handleTimingSelection(options, action);
     return;
