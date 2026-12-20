@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10-11
-**Updated:** 2026-11-15
+**Updated:** 2026-12-20
 
 ## Context
 
@@ -30,7 +30,9 @@ Worker supervision requires a measured limitation and a separate decision; proce
 
 Use full JSON decoding, UTF-8 byte limits, ASCII character classes and ASCII folding. Translate POSIX regular-expression semantics explicitly.
 Reject invalid UTF-8 hook requests through each hook's failure response. Named, reviewed differences from the former Bash behavior remain explicit.
-The shipped policy corpus is the retained oracle after retirement; missing cases and unexplained differences cannot count as successful proof.
+The full framework policy corpus is the retained oracle after retirement. Missing cases and unexplained differences invalidate parity proof.
+
+**2026-12-20.** Keep all 2,367 cases in `workflow/hooks/deny-dangerous/corpus.json`. Package only the 170 smoke cases as `corpus.smoke.json` and install them at the existing `.goat-flow/hooks/deny-dangerous/corpus.json` path. The manifest maps these names for install, Sync and audit. Each projected row has only smoke membership so an older runner also refuses full mode during an upgrade. A subset marker lets the current runner explain where to run the full checks. Check both derived files against the reference before parity.
 
 Ship installation, registrations, runtime retirement and documentation in one 1.19.0 cutover, without an engine selector or automatic Bash fallback.
 Preserve provider descriptor families and process counts under [ADR-053](ADR-053-claude-structured-hook-descriptors.md).
@@ -62,7 +64,9 @@ custom batch wrappers receive an unsupported diagnostic without a shell fallback
 
 Retired runtime files are removed only when their bytes match a stored baseline. Edited or unclassified copies are preserved and reported.
 An edited retired hook that remains registered requires an explicit migration decision before switching it or removing its dependencies.
-Instruction files may retain old self-test commands until their owner updates them; release guidance names the Node replacements.
+Instruction files may retain old self-test commands until their owner updates them. Keep the full-suite commands in the policy playbook. Use repository paths for backticked Router Table entries because `scripts/check-path-integrity.sh` resolves each one.
+
+A full corpus with unknown ownership still needs replacement review. The packaged upgrade test uses `canonicalManagedInstallStateBytes` so Sync can distinguish a missing baseline from malformed state, which blocks review under [ADR-064](ADR-064-one-managed-path-one-baseline.md).
 
 ## Reversibility
 

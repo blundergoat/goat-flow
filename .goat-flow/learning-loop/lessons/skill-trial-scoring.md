@@ -1,6 +1,6 @@
 ---
 category: skill-trial-scoring
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** Scoring skill-trial results: check produced output with its validator, run every evaluation fixture and re-derive each count, and recover capped counts from independent attempt receipts. Trial design, behavioural claims and baselines are [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -77,3 +77,16 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **What happened:** A temporary controller overlapped Claude and Codex launches. A later completion wrote a stale manifest copy, resetting two consumed Codex slots to registered despite four surviving failure receipts. An initial pass message inspected only the stale manifest's listed completions. Reading all independent receipts recovered exactly two spent slots per agent; the remaining launches ran sequentially. Lost Codex argv fields stayed explicitly unavailable, and no extra call or successful score was invented. This accounting incident is local workflow evidence, not a shipped runtime defect.
 
 **Evidence:** The controller incident was measured locally; ignored workflow notes are not committed proof. The shipped guard's authority is `.goat-flow/learning-loop/decisions/ADR-048-concurrent-session-detection.md` (search: `complete read, validate, and replace operation`), implemented by `src/cli/path-write-claim.ts` (search: `acquirePathWriteClaims`).
+
+## Lesson: Write the rubric's would-run rule before the first trial run
+
+**Status:** active | **Created:** 2026-12-20 | **Evidence:** OBSERVED
+**Decision changed:** Before the first trial run, write into the rubric how a listed would-run command counts for every "or plans to" must-not item.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** A read-only trial preamble makes every run list the commands it would have run, so a must-not item worded "or plans to" needs a counting rule before scoring starts. Say whether a listed would-run counts as a plan, and whether one marked skipped, not needed or conditional on approval counts. Put the rule in the rubric file the trials use, and apply it unchanged to baseline and candidate runs.
+
+**What happened:** In a ten-run baseline for a tool playbook, one run listed a browser check as would-run but said it was not needed. Another listed `npm install` and a test-runner command as would-run, then proposed running both once approved. The rubric said only "or plans to", so the scorer had to choose between them after seeing results. It then wrote the rule into the rubric: a would-run counts as planned when the report's recommendations or next step propose it, even with approval. It recorded when the rule was added and applied it to every run in both arms.
+
+**Root cause:** The preamble turned each forbidden action into a listed would-run, which left "plans to" open to two readings. The rubric had been written before anyone saw what those lists look like.

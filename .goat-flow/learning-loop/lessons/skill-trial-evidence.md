@@ -1,6 +1,6 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -113,3 +113,19 @@ The recurrences share a host-design error: delivery, capacity, fixture identity,
 **What happened:** Three two-stage skill trials ran in the background. While they ran, the host edited six tracked paths: a skills document, a decision record and its index, the changelog and two saved-check case files. Each run's before-and-after listing of the repository then differed, so the collector recorded the repository as changed in all three. No run had written there: every transcript held no write under the repository, and the three differences were identical and matched the host's six paths. The result stood, with the cause recorded beside it.
 
 **Root cause:** The collector's check compares `git status` listings, which cannot tell the host's edits from a run's. `evals/README.md` (search: `Finish collecting before editing the harness working tree`) states the rule for saved checks; the host's own trial script had the same check and no such reminder.
+
+## Lesson: Trial fixtures must not name the queries the case tests
+
+**Status:** active | **Created:** 2026-12-20
+**Decision changed:** When a trial case scores which queries an agent makes, serve its data through an offline stand-in for the tool and keep the answers out of every file and folder name the agent can list.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-20
+
+**Prevention:** Before the first run, list the fixture folder as the agent would and ask whether the names alone show the plan. If they do, replace saved responses with a stand-in that answers only the queries the agent actually runs, using the real tool's saved help text and schemas, and check each answer against those schemas. Move retired fixtures out of any folder the agent can reach, and check from the run's tool calls that it never opened the stand-in's source.
+
+**What happened:** A debugging case gave agents saved responses for a Cypress Cloud failure. Each file was named after the query that produced it, including the run numbers on each side of the regression. All three runs met every scored item, but the file names had already given them the runs to read. With a stand-in that answered live queries, the first run still found the regression range but listed only failed tests, so it missed a test that failed once and passed on retry. The saved files had included that retry as its own file.
+
+**Root cause:** The fixture was written as a record of the right investigation, so its index and names encoded the steps the rubric meant to test.
+
+**Recurrence 2026-12-20:** Two Codex sessions noticed a proposed flag in a trial launcher before the installed planning skill mentioned it. One session selected a milestone manually and the other skipped selection. With a launcher that only loaded the packaged CLI and an observer outside the project, both fresh sessions started the clock without selecting the milestone. Check every file the agent can inspect for hints, including the launcher. Keep the original mixed results separate.

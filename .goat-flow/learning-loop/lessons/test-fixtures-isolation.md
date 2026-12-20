@@ -1,9 +1,22 @@
 ---
 category: test-fixtures-isolation
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** Isolated fixtures for focused runs - create every fixture-owned file, browser global, and source input an assertion reaches before running it. Other fixture construction is [test-fixtures.md](test-fixtures.md); runner behaviour is [test-execution-environment.md](test-execution-environment.md).
+
+## Lesson: Advance one clock per test when checking queue recovery
+
+**Status:** active | **Created:** 2026-12-20
+**Severity:** INTEGRATION
+**Decision changed:** A helper that advances time must share the test's clock.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+**Incident count:** 1 | **Latest occurrence:** 2026-12-20
+
+**Prevention:** Install one `Date.now` mock per test. Pass the starting time to the helper and advance a local variable for subsequent reads. Run the whole file after testing a recovery case in isolation.
+
+**Evidence (OBSERVED, 2026-12-20):** I mocked `Date.now` in the caller and again in `test/integration/antigravity-gruff-queue.test.ts` (search: `function checkOnce`). On Node 22.22.1 the next test inherited the first mock. Five later cases failed together and passed in isolation. A two-test probe reproduced the leak. Sharing one clock restored the full queue suite.
 
 ## Lesson: Isolated fixtures must create every dependency they assert
 

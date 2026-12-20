@@ -1,6 +1,6 @@
 ---
 category: gruff-edits
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** Editing comments and keeping files within Gruff’s length limits. For running the analyzer, see [gruff-cleanup.md](gruff-cleanup.md). For proving a fix satisfies the analyzer, see [verification-gruff.md](verification-gruff.md).
@@ -47,7 +47,7 @@ and `src/cli/server/decoders.ts` (search: `This stays explicit because`).
 **Status:** active | **Created:** 2026-10-03
 **Severity:** INTEGRATION
 
-**Incident count:** 19 | **Latest occurrence:** 2026-12-15
+**Incident count:** 21 | **Latest occurrence:** 2026-12-20
 **Decision changed:** Before adding tests, assertions or validation branches to a large file, compare its substantive line count with Gruff's 1,000-line `size.file-length` limit and leave room for Prettier wrapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -97,6 +97,10 @@ The same batch put the controller YAML bundle in every temporary project, which 
 **Recurrence 2026-12-12:** Adding the Codex connector checks took `test/integration/packaged-hook-install.test.ts` (search: `assertInstalledCodexPolicy`) to 1,005 substantive lines. I moved the shell replay beside the saved command runner in `test/integration/hook-command-spawn-matrix.helpers.ts` (search: `assertInstalledCodexShellPolicy`). Gruff then reported zero findings on the two suites and their helper.
 
 **Recurrence 2026-12-15:** My line estimate missed the formatted size of `test/integration/antigravity-hook-delivery.test.ts` and `test/unit/hook-result-delivery.test.ts`. Gruff counted 1,024 and 1,015 substantive lines. I put queue recovery in `test/integration/antigravity-gruff-queue.test.ts` (search: `counts a published edit once`) and stdin handling in `test/unit/hook-launch.test.ts` (search: `rejects premature close`).
+
+**Recurrence 2026-12-20:** Gruff counted 1,030 substantive lines after I added a clock probe to `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `gives every Git call the remaining time`). I moved the probe into `test/integration/post-turn-safety-hook.helpers.ts` (search: `function runWithGitClock`) so the direct and managed tests use the same clock. Prettier also pushed the binary suite to 1,004 lines. Short NUL-containing fixtures kept the two copies independent and brought the suite under the limit. A separate helper for the two index checks pushed `src/hooks/post-turn/scanner.mts` (search: `const lookup =`) to 1,004 lines. A local lookup shared the path batches and cleared both the file limit and ESLint’s complexity check. [Lint the whole file](../patterns/verification.md#pattern-complexity-refactors-need-file-level-lint-before-closeout) before regenerating hooks.
+
+**Recurrence 2026-12-20:** My estimate of the room left in `test/integration/antigravity-hook-delivery.test.ts` missed how Prettier would wrap the new coverage checks. Gruff counted 1,014 substantive lines and a 206-line test. Sharing `GruffFixture` and `systemMessage` removed duplicate setup. The `assertManagedCoverage` helper kept the new assertions together and brought both measures under their limits.
 
 ## Lesson: Check each Gruff-driven comment against the code it describes
 

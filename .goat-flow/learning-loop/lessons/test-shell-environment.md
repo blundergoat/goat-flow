@@ -1,6 +1,6 @@
 ---
 category: test-shell-environment
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** The shell and process layer under a test - stdin and EOF handling, tools that silently skip paths, inherited permission profiles, and why silent output is not proof a child never ran. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md).
@@ -213,9 +213,14 @@ The later quality-save and redaction fixtures stalled for 25 and 20 seconds resp
 **Decision changed:** Separate saved diagnostic logs from temporary reference projects, and verify Git-root isolation before replaying a hook.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-20
 
-**Prevention:** Save scripts and logs in the requested plan directory, but create reference projects outside every Git checkout. Before executing a fixture, run `git -C <fixture> rev-parse --show-toplevel`; a returned parent root invalidates isolation. Record the temporary path separately and preserve failed diagnostic evidence.
+**Prevention:** Save evidence in the plan. Create disposable hook projects in the system temporary directory outside the checkout. For a Git fixture, clear inherited repository overrides, initialize its own repository and compare the canonical `git rev-parse --show-toplevel` result with the fixture root before sending an event. For a non-Git fixture, verify that Git finds no parent checkout.
 
 **What happened:** While investigating a hosted C.UTF-8 extraction timeout, I set TMPDIR beneath this workspace's plan logs to keep receipts together. The frozen smoke group reported two failures. Git queried from the generated reference project returned the controlling goat-flow root, so the run could select live policy dependencies. I stopped only the owned replay processes, retained its log and scratch state, then created an isolated reference directory outside Git. The unchanged smoke group then reported 49 captured assertions and zero failures. The full replay was still running at that checkpoint.
 
 **Evidence and limit:** ~~`scripts/check-hook-parity.mjs` (search: `materializeReference`, `tmpdir()`)~~ (retired at commit `2cc5b6d2`); `test/fixtures/hooks-bash/.goat-flow/hooks/deny-dangerous.sh` (search: `git rev-parse --show-toplevel`, `GOAT_FLOW_ROOT`). This proves a local reproduction setup error. It does not explain the separate hosted Bash timeout, identify its case, or establish complete hosted parity.
+
+**Recurrence 2026-12-20:** I ran a missing-tool event from the checkout's scratchpad. `src/hooks/gruff/scope.mts` (search: `function entryRoot`) resolved the parent repository and wrote an empty pending marker there. I stopped before collection and removed only the verified fixture marker with owner approval. `test/unit/hook-result-delivery.helpers.ts` (search: `realpathSync.native(top.trim())`) now checks the temporary Git root before starting the child. The project queue stayed empty through all four replays.
+
+**Running the isolated helper.** Knip reported the fixture as unused when the parent test built its path with `join`. In `test/unit/hook-result-delivery.test.ts` (search: `new URL("./hook-result-delivery.helpers.ts", import.meta.url)`), resolve the helper relative to the module and pass `fileURLToPath`’s result to the child process. Knip then recognised the dependency without an exclusion.

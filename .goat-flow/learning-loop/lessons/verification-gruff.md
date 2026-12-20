@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -162,10 +162,9 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 **Decision changed:** Search the learning loop for exact wording and symbol names before changing them. The audit checks those references.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 13 | **Latest occurrence:** 2026-12-18
+**Incident count:** 14 | **Latest occurrence:** 2026-12-20
 
-**Prevention:** Search by file path too. Preserve each cited phrase, including case, or update the citation with the edit.
-Put any wording Gruff requires in a second sentence. After a comment edit or a move, run Gruff and either `stats --check` or the harness audit.
+**Prevention:** Search by path. Keep citations exact or update them. Add Gruff text separately. After edits or moves run Gruff and `stats --check` or the harness audit.
 
 **What happened:** Changing “Write” to “Writes” in `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`)
 cleared `docs.missing-side-effect-doc` and passed typecheck. The CLI test then failed.
@@ -225,6 +224,7 @@ which flagged a stale reference to the original wording cited in `.goat-flow/lea
   `src/hooks/post-turn/controller.mts` (search: `isValidChildResult`) (search: `resolveScanUnit`).
   Before writing, compare both syntax trees with comments removed, allowing only intended local renames.
 - **Recurrence 2026-12-18 (test split):** All 89 cases passed after the split, but `stats --check` caught a stale citation. Keep cited tests in place or move their references too. See `test/unit/playbook-contract.test.ts` (search: `pip install --upgrade --quiet browser-use playwright`).
+- **Recurrence 2026-12-20:** `stats --check` caught three lost phrases. Keep citations in tables too. See `workflow/hooks/README.md` (search: `covers shell secrets`).
 
 ---
 

@@ -221,7 +221,7 @@ src/hooks/
 ├── policy-segments.mts            = command segmentation, native blocks/launches, tracked Git context and the prepared segment context
 ├── policy-substitutions.mts     = command, arithmetic and process substitution interiors checked before the outer command
 ├── policy-evaluation.mts        = complete native policy decisions: request routing, segment preparation, rule dispatch and provider responses
-├── policy-corpus.mts            = native self-test: materializes shipped corpus rows and compares each outcome with the parity rule
+├── policy-corpus.mts            = native self-test: materializes smoke or full corpus rows and compares each outcome with the parity rule
 ├── deny-dangerous/patterns-writes.mts = native Git publication, alias and argument primitives
 ├── deny-dangerous/git-command.mts = Git command context, saved aliases, write-policy reasons and Git-hosted command discovery
 ├── deny-dangerous/github-command.mts = GitHub write rules and direct GraphQL classification
@@ -358,7 +358,7 @@ scripts/                         = development, release, test, and maintenance s
 ├── check-gruff-warning-ratchet.mjs = reviewed Gruff warning-debt ratchet: launches the analyzer, prints the verdict
 ├── gruff-warning-ratchet-checks.mjs = ratchet comparison rules: manifest load/validate, scan shape, debt diff
 ├── ratchet-failure-report.mjs   = bounded per-category failure collector shared by the ratchet modules
-├── check-hook-parity.mjs        = policy parity CLI (`--stage=candidate|installed`), shipped corpus validation, mirror and pack checks
+├── check-hook-parity.mjs        = policy parity CLI (`--stage=candidate|installed`), full corpus validation, `--write-smoke` projection, mirror and pack checks
 ├── check-hook-parity-candidate.mjs = runs the canonical or installed Node policy entrypoints against corpus expectations
 ├── check-instruction-parity.mjs = instruction-file section/order parity
 ├── check-touched.mjs            = read-only checks selected from working-tree changes, including deletion and rename triggers
@@ -415,7 +415,7 @@ test/
 
 `.github/workflows/ci.yml` owns native Linux/macOS/Windows floor/LTS controls and a separately identified WSL2 route; both run the installed policy stage and the owning hook suites on Node 20.12.0 and 24.21.0.
 
-The shipped corpus lives at `workflow/hooks/deny-dangerous/corpus.json`, mirrored to `.goat-flow/hooks/deny-dangerous/corpus.json`, and is the only policy oracle. `workflow/manifest.json` declares ownership and required delivery; the Node installer copies it as data.
+`workflow/hooks/deny-dangerous/corpus.json` is the full policy reference and stays in the framework checkout. `node scripts/check-hook-parity.mjs --write-smoke` derives `workflow/hooks/deny-dangerous/corpus.smoke.json` and the installed `.goat-flow/hooks/deny-dangerous/corpus.json`. The installer, Sync and selected-agent audit use the source declared in `workflow/manifest.json`.
 
 ## docs/ -- Documentation
 

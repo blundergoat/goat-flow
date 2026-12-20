@@ -67,11 +67,13 @@ classify text and does not execute that command.
 
 ### 1. Establish the installed baseline
 
-Run the Availability Check before editing. Then run the complete corpus:
+Run the Availability Check before editing. Consumer installs include only the smoke cases.
+Bare `--self-test` and `--self-test=full` exit `1` on that data. For policy changes
+and releases, run the full suites from the matching goat-flow framework checkout.
 
 ```bash
-node .goat-flow/hooks/deny-dangerous.mjs --self-test=full
-node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full
+node workflow/hooks/deny-dangerous.mjs --self-test=full
+node workflow/hooks/deny-git-mutations.mjs --self-test=full
 ```
 
 Record the literal summary line and exit status. A failing baseline is an
@@ -153,7 +155,7 @@ classified rather than trusted as inert wrapper text.
 
 ### Windows host grammar and state paths
 
-Read the native-host rows in `workflow/hooks/deny-dangerous/corpus.json` when available; consumers use the installed counterpart. The measured caret regression and its controls are anchored by `cmd caret-obfuscated publication` and `cmd escaped ampersand stays literal after word normalization`.
+Read the native-host rows in `workflow/hooks/deny-dangerous/corpus.json` in the framework checkout. The installed smoke subset omits many of these cases. The measured caret regression and its controls are anchored by `cmd caret-obfuscated publication` and `cmd escaped ampersand stays literal after word normalization`.
 
 | Surface | Required paired checks |
 | --- | --- |
@@ -166,9 +168,9 @@ For native execution claims, use harmless probes on the named host and record it
 
 ### 4. Verify installed policy and available canonical source
 
-The two entrypoints, shared parser/policy modules, self-test corpus and GraphQL helpers form one
-installable runtime unit. Prove available source/install parity first, then run each installed policy's
-full corpus once:
+Run this block from the project root. A consumer checks both installed guards offline.
+In the framework checkout, compare the runtime files and smoke data before running any tests.
+The framework then runs the full suites against its reference corpus.
 
 ```bash
 # Framework maintainers compare the complete native runtime consumers install.
@@ -177,19 +179,27 @@ if test -d workflow/hooks; then
   diff -q workflow/hooks/deny-git-mutations.mjs .goat-flow/hooks/deny-git-mutations.mjs || exit
   while IFS= read -r runtime_file; do
     diff -q "$runtime_file" ".goat-flow/hooks/${runtime_file#workflow/hooks/}" || exit
-  done < <(find workflow/hooks -type f \( -name '*.mjs' -o -name '*.cjs' -o -name 'corpus.json' \))
+  done < <(find workflow/hooks -type f \( -name '*.mjs' -o -name '*.cjs' \))
+  diff -q workflow/hooks/deny-dangerous/corpus.smoke.json .goat-flow/hooks/deny-dangerous/corpus.json || exit
+  test -f workflow/hooks/deny-dangerous/corpus.json || exit 1
 fi
 
-node .goat-flow/hooks/deny-dangerous.mjs --self-test=full || exit
-node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full || exit
+node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke || exit
+node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke || exit
+if test -d workflow/hooks; then
+  node workflow/hooks/deny-dangerous.mjs --self-test=full || exit
+  node workflow/hooks/deny-git-mutations.mjs --self-test=full || exit
+fi
 ```
 
-Both dispatchers depend on the installed shared policy modules and corpus. Dispatcher
-parity alone is insufficient. A mismatch fails verification; identical complete runtimes need only
-one full run per policy. Run this gate separately from routine pre-merge checks, which may not run the full policy corpus.
-Keep configured-launcher probes for each provider and working directory: identical policy bytes do
-not prove registrations, payload formats or root discovery. Before live rollout of a parser change,
-create a disposable Git root with the complete `.goat-flow/hooks/` store and run both corpora there.
+After an approved reference change, maintainers regenerate both smoke copies with
+`node scripts/check-hook-parity.mjs --write-smoke` and run `npm run refresh:install-records`.
+Run `node scripts/check-hook-parity.mjs --stage=installed --require-complete` from the framework
+checkout to check every reference row, including startup failures, against the installed runtime.
+
+Keep configured-launcher probes for each provider and working directory to verify registrations,
+payload formats and root discovery. Before live rollout of a parser change, run both smoke checks
+in a disposable Git root with the complete `.goat-flow/hooks/` store.
 
 ### 5. Verify agent registration
 
@@ -276,9 +286,9 @@ A policy proof belongs to its exact hook and current complete runtime. Old combi
 After any hook-policy or registration change, require all of the following:
 
 - both installed smoke suites pass;
-- both installed full suites pass once after any available source/install runtime parity checks;
+- framework policy changes and releases also pass both full suites and installed parity in a framework checkout;
 - every new deny case has a nearby allow control;
-- both entrypoint and shared-runtime mirrors are identical;
+- in a framework checkout, the installed runtime files and smoke corpus match their package templates;
 - configured agents register each enabled policy separately;
 - any requested managed-hook proof reports its selected scenario total and recorded events;
 - the manifest check, drift audit, and the project's lint gates pass;

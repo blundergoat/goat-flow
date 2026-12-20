@@ -1,6 +1,6 @@
 ---
 category: milestone-timing
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** Milestone timing receipts - prospective measurement, category changes, activation and finalization. Plan state and release accounting are in [milestone-accounting.md](milestone-accounting.md); estimates are in [milestone-estimates.md](milestone-estimates.md).
@@ -29,7 +29,7 @@ last_reviewed: 2026-12-03
 **Decision changed:** Start a timestamped timing receipt before milestone work; never reconstruct Actual from planned task estimates.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 15 | **Latest occurrence:** 2026-10-16
+**Incident count:** 16 | **Latest occurrence:** 2026-12-20
 
 **Prevention:**
 1. Start the receipt before the first in-scope action and tag the segment with its main work. Pause for human input, interruptions, unrelated work, inactive transitions and passive waits expected to exceed about five minutes. Leave the timer running through short machine waits and foreground checks. Restart before collecting or scoring results. Change categories with `plans time stop` followed by `plans time start --category`.
@@ -64,6 +64,8 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 ---
 
 **Recurrence 2026-10-16:** During the canonical-contract cleanup, owner reads, a touched-file check and a contract replay ran after a sample segment stopped and before timing resumed. The receipt therefore omits real work. Preserve its raw seconds, label Actual incomplete, and exclude it from measured calibration. Resume the appropriate category before follow-up reads or checks, even when a scope decision is approaching. `src/cli/plans-effort.ts` (search: `renderActualLine`) renders receipt totals; it cannot recover unrecorded intervals.
+
+**Recurrence 2026-12-20:** The owner accepted a milestone and asked for a fixture change in the same message. The agent read the milestone rules and the tool's parser and telemetry source, then amended the plan, all before restarting the clock. Session timestamps bounded the missed span at about 4.5 minutes, so Actual became retrospective with that time added. When a requested change reopens a milestone, restart timing before the first read for it.
 
 ## Lesson: A running receipt makes a wrong category split look measured
 
