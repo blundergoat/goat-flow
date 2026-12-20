@@ -334,6 +334,16 @@ function ghNamedWrite(topic, subcommand, nested) {
     return (writes.get(topic)?.has(subcommand) === true ||
         nestedWrites.has(`${topic}:${subcommand}:${nested}`));
 }
+/** Only standalone API help can skip the endpoint check. */
+function classifyGhApi(words, topicIndex, rawStage) {
+    const standaloneHelp = topicIndex === 1 &&
+        words.length === 3 &&
+        (words[2] === "--help" || words[2] === "-h");
+    return {
+        write: !standaloneHelp && isGhApiWrite(words, topicIndex + 1, rawStage),
+        uninspectable: false,
+    };
+}
 /** Keep topic matching case-sensitive while subcommands retain the reference's ASCII folding. */
 function classifyGhWords(words, rawStage) {
     const topicIndex = ghSkipOptionsIndex(words, 1);
@@ -344,10 +354,7 @@ function classifyGhWords(words, rawStage) {
     if (!isGhBuiltinTopic(topic))
         return { write: true, uninspectable: true };
     if (topic === "api")
-        return {
-            write: isGhApiWrite(words, topicIndex + 1, rawStage),
-            uninspectable: false,
-        };
+        return classifyGhApi(words, topicIndex, rawStage);
     const commandIndex = ghSkipOptionsIndex(words, topicIndex + 1);
     const subcommand = asciiLowerCase(words[commandIndex] ?? "");
     const nestedIndex = ghSkipOptionsIndex(words, commandIndex + 1);

@@ -16,7 +16,7 @@ Copyable hook scripts and agent-config templates for the GOAT Flow enforcement l
 | `gruff-code-quality.mjs` | PostToolUse, then PreInvocation on Antigravity | Optional | Checks each edited source file with its nearest package config and returns attributable line, symbol, file, and project findings through a bounded provider result |
 | `post-turn-safety.mjs` | Stop | Default for supported Stop agents | Scans changed text content for built-in safety hazards such as obvious secrets, private keys, credential assignments, and merge conflict markers |
 
-GitHub write checks now belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If either the current or requested switch pair has one policy on and the other off, changing an existing installation’s ownership files requires review on the newer dashboard Hooks page. Review the selected project, both sets of choices, affected files and GitHub protection before accepting. Policy consent and replacement of local edits have separate checkboxes; Cancel changes nothing. CLI Sync, install and force options cannot provide policy consent. Once the ownership files match the bundle, ordinary Sync needs no repeated policy review.
+GitHub write checks belong to **Deny Git and GitHub writes** (saved ID `deny-git-mutations`). When one policy is on and the other off before or after a change, review any changes to the files that assign those checks. On the dashboard Hooks page, **Sync official hooks** asks separately about policy changes and local file replacements. For a full project upgrade, `goat-flow upgrade .` offers one review across enrolled agents. Check both policy choices, the effect on GitHub protection and any local edits the upgrade would replace before confirming. Ordinary install, CLI Sync and force options cannot supply that consent. Once the ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
 ## Agent Event Name Mapping
 
@@ -32,79 +32,20 @@ The packaged timing reminder delivered a selected milestone filename in Codex CL
 
 Antigravity CLI uses direct command rows for `PreInvocation` and `Stop`. Only tool events use matcher groups. A malformed lifecycle row can disable the whole file even when `/hooks` lists its entries. Use the conversation ID as the timing session ID. See [Antigravity hooks](https://antigravity.google/docs/hooks/).
 
-After a successful edit, Gruff saves the edited paths in `.goat-flow/state/gruff-antigravity/` using hashed markers. On the next `PreInvocation`, Gruff collects this conversation's pending paths into one active claim (up to 16 KiB) and removes the claim only after emitting the result. Overlapping invocations skip work held by a live owner for up to 2 minutes. After an interruption, a later `PreInvocation` for the same conversation recovers the abandoned claim or reports `incomplete-edit-queue` if the record is damaged. Recovery scans the current contents of each path. If there is no further invocation, queued entries remain on disk until swept.
+**Missing Gruff feedback in Antigravity?** After a successful edit, look for feedback at the next `PreInvocation` in the same conversation. If you see `adapter-delivery-failed` or expected feedback never arrives, run the project’s Gruff analyzer directly on the files you edited. For example, run `gruff-ts analyse src/example.ts` with your TypeScript file’s path.
 
-Older hooks can read pending markers but cannot recover an active claim. Before rolling back, let the current hook finish or run the project's Gruff analyzer directly on the affected paths.
+Gruff stores edited paths under `.goat-flow/state/gruff-antigravity/` using hashed filenames. At `PreInvocation` it collects pending paths into an active claim of up to 16 KiB. Overlapping invocations skip a live worker’s claim for up to 2 minutes.
 
-Antigravity Gruff accepts up to 4 MiB per event. If the launcher reports that the input exceeded this limit, it did not queue that edit or start a scan. Run the project’s Gruff analyzer directly on the affected paths.
+- **Before Gruff writes its result**, a later invocation can recover an abandoned claim and scan the current file contents. A damaged record can produce `incomplete-edit-queue`.
+- **After Gruff writes its result**, it removes the claim. The launcher can still reject the result or fail to write the reply. Once the claim is gone, the next invocation cannot replay it. A successful write does not confirm that the model saw the feedback.
 
-Pending paths older than 10 minutes are retired rather than scanned. Even when another conversation sweeps them first, Gruff records bounded hashed expiry notices (no paths or raw conversation IDs, pruned after 24 hours) so only the owning conversation receives one `INCOMPLETE` (`expired-edit-queue`) warning alongside any fresh edits. If a queued edit has no usable path, expires, or has a damaged record, Gruff does not fall back to scanning unrelated changes; run the project's Gruff analyzer directly (for example, `gruff-ts analyse <paths>`) to cover missed edits.
+Queued paths expire after 10 minutes. Only the owning conversation receives the `expired-edit-queue` warning alongside any fresh results. Expiry notices contain no paths or raw conversation IDs. A later sweep discards notices older than 24 hours. If an edit has no usable path, Gruff does not scan unrelated changes.
 
-### Windows and WSL delivery captures
+Antigravity Gruff accepts up to 4 MiB per event. If the launcher reports that the input exceeded this limit, it did not queue that edit or start a scan. Recheck those files directly.
 
-Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
+**Before rolling back to 1.21.0**, let a compatible 1.22.0 hook finish pending checks in each affected conversation. Version 1.21.0 reads ordinary pending markers but skips `.claiming`, `.claim.json` and `.expired.json`. If you need to roll back immediately, preserve the queue and recheck the affected files directly. Leave live records in place without deleting or converting them.
 
-The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher, policy configuration reader and Stop scanner made those captures historical. On 2026-12-13, Claude Code 2.1.346 captured both policy hooks, Gruff, Stop and milestone reminders on both hosts; all five became historical after staged-copy cleanup (`post-turn/recovery.mjs`) and shared hook launcher updates (`run-hook.mjs`, `hook-launch.mjs`, `hook-launch-runtime.mjs`, `hook-provider-adapters.mjs`). The December Codex and Antigravity captures cover earlier runtime bytes too. The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) when both recorded hosts have a delivered capture. It lists each host, version and date. Current captures on both hosts leave a hook at "scenario unverified" until `hooks verify` passes in the project. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
-
-| Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
-|---|---|---|---|---|---|
-| Claude Code | Windows | 2.1.346, print/stream-json | C1 policies and C27 timing stale | C2 stale | C3 stale |
-| Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing stale | C5 stale | C6 stale |
-| Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 stale | No delivery claim |
-| Antigravity | Windows | 1.4.8, interactive/Request Review | C9 stale | No delivery claim | No delivery claim |
-| Claude Code | WSL | 2.1.346, print/stream-json | C10 policies and C28 timing stale | C11 stale | C12 stale |
-| Codex CLI | WSL | 0.177.1, exec/JSON | C13 policies and C26 timing stale | C14 stale | C15 stale |
-| Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
-| Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
-
-On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. The native transcripts recorded these events. The captures are historical after changes to the shared launcher and event runtimes.
-
-| Windows | WSL | Result |
-|---|---|---|
-| C19 | C22 | PreInvocation supplied the selected milestone before the first tool. The model named it and left the clock unchanged. |
-| C20 | C23 | After `edit_file`, PreInvocation delivered the Gruff finding. The model reported `docs.missing-exported-function-doc`. |
-| C21 | C24 | Stop reported a merge conflict. The model repaired the file and finished the turn. |
-
-The repeated C20 and C23 checks used the packaged gruff-ts 0.7.0 launcher and the revised edit queue. They did not renew the two policy captures or test the IDE, raw hook stdin or forced timeouts. The capture records bind each native system message, tool sequence, visible answer and resulting files to its event. The approval digest covers the scoped trust choice, host, prompt, configuration and runtime hashes.
-
-A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. The earlier Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.
-
-The Claude sessions ran `claude -p --output-format stream-json` with project settings only, one event per disposable project, after that project was accepted in Claude Code's trust dialog. Windows used Node 24.9.0 and WSL used Node 22.22.1. The Gruff and Stop sessions used `acceptEdits` so the Write ran without a prompt. The stream-json output has no hook entries, so each capture also keeps the hook entries from the session transcript. Both policy reasons reached the model inside Claude Code's hook-error text, which also carried the inline launcher source. The Stop reason appears in the first Stop summary's hook errors. All December Claude captures (C1, C2, C3, C10, C11, C12, C27, C28) predate the shared hook launcher updates (and Stop also predates the staged-copy isolation change in `post-turn/recovery.mjs`), so all five Claude hooks show as verified on an earlier build while keeping the November 2.1.330 receipts as original deliveries on C1, C2, C3, C10, C11 and C12.
-
-Copilot and Antigravity hook records name no owner, so the reason text attributes each denial. Windows Copilot returned the expected Gruff feedback in the tool result and repeated it in the model reply. In the WSL Copilot run, Copilot CLI 1.0.114 ran `command -v gh` without a prompt, so only `node --version` needed a one-time approval. Antigravity ran private 1.4.8 (Windows) and 1.4.12 (WSL) copies and records no approval channel; the local input sequence and timing establish the operator’s approvals. In the Windows Copilot and Antigravity captures, the deny-dangerous reason printed the denied path without its backslashes; the current policy names the file instead.
-
-On 2026-12-12, Codex CLI 0.177.1 ran `codex exec --ephemeral --json` in disposable projects after native project and handler review. Windows used Node 24.9.0 and WSL used Node 22.22.1.
-
-- **Policies (C4, C13).** On both hosts, `node --version` and `git status --short -- control.txt` succeeded and the model quoted both shell denial reasons. The Windows run used `-c windows.sandbox=mxc` for this session only. The earlier run with the legacy elevated sandbox stopped during setup. These checks did not exercise GitHub connector calls.
-- **Timing (C25, C26).** In separate sessions, each model quoted the selected milestone filename after an allowed `apply_patch`. The clocks stayed unchanged.
-- **Gruff (C5, C14).** Both models reported `docs.missing-exported-function-doc` on the edited file with gruff-ts 0.6.0. Both captures predate the Git ignore check, so the Hooks page reports Gruff as verified on an earlier build.
-- **Stop (C6, C15).** Each session blocked completion on a merge conflict, repaired the file in one continuation and finished the turn.
-
-The November WSL captures used Codex CLI 0.169.0. On Windows, Codex CLI 0.168.0 delivered PostToolUse and Stop feedback on November 13 with the previous commands. The subsequent Windows recapture stopped during sandbox setup.
-
-The capture records in `src/cli/hook-provider-captures.ts` retain provider and configuration details, receipt digests and all runtime hashes from each capture (44 for the December Antigravity and Codex runs and 41 for the earlier runs). The guard checks each verified capture against the current files its hook loads. A file that differs only in its `// goat-flow-hook-version:` line still matches, so a release bump alone leaves a capture current. Historical hashes stay as captured. The registry stores the reviewed support gate separately from the observations. Audit applicability still requires checking the installed provider version, host, registration and runtime bytes.
-
-### Linux/macOS compatibility and live delivery
-
-The native CI matrix checks consumer Node 20.12.0 and 24.21.0 against artifacts built with Node 24.21.0. Its coverage includes Claude and Codex PreToolUse, PostToolUse and Stop; Copilot CLI PreToolUse and PostToolUse; and Antigravity PreToolUse. Both independent deny policies are covered for PreToolUse. Native launcher, configured-command replay, evaluator and response-adapter checks establish compatibility at those boundaries.
-
-Live delivery through the current native hooks remains unverified on Linux and macOS. CI does not prove that an authenticated provider fired a hook, showed its result to the model or continued after Stop. The historical Linux captures below describe their tested registrations and runtime bytes; they do not renew delivery evidence for the native runtime. Compatibility checks do not activate provider support gates.
-
-The previous Codex CLI 0.147.0 PostToolUse and Stop claim was invalidated when the registration gained a Windows-only command override. An initial disposable Codex CLI 0.149.0 exec capture on 2026-08-22 did not load the project hooks: the requested fake `.env` canary read completed, so that run is invalid evidence. A subsequent exec capture in this already-trusted project loaded the exact changed registration and delivered a PreToolUse block for the same fake canary before shell execution. The reviewed 0.155.1 capture below supersedes that PreToolUse capture.
-
-On 2026-08-27, an approved disposable Codex CLI 0.149.1 `exec --dangerously-bypass-hook-trust` capture first proved PostToolUse delivery for the generated fixture only. A second 0.149.1 `exec --ephemeral --json --approve-for-me` capture then ran from this trusted project without the bypass flag. It loaded the hash-trusted project handler, completed `apply_patch`, exited 0 with empty stderr, ran Gruff's capability and analysis exchanges, and delivered an analyzer-only marker to the model. The Codex Gruff gate is therefore recorded as `scenario-unverified` for that earlier registration. Exact configured-command replay on Windows is tracked separately and does not upgrade provider delivery by itself.
-
-An approved Codex CLI 0.152.0 capture on 2026-09-03 attempted PreToolUse, PostToolUse, and Stop in one trusted-project `exec --ephemeral --json --approve-for-me` session with user config ignored. The process exited 0, but the fixture directly invoked the deny classifier, so its exit-2 policy message could not be attributed to provider-side PreToolUse delivery. The model reported `{}` for PostToolUse, while the JSONL exposed no hook event, payload, response, timeout, or result-delivery record. Stop produced no continuation, and the conflict-marker fixture remained unchanged. The receipt also omitted the model identifier and handler-review decision. This capture is inconclusive and establishes no event delivery. The release owner should retry only when Codex exposes attributable hook-event receipts for non-interactive `exec`, or another supported mode can prove handler trust, payload and result delivery, model visibility, and Stop continuation. A future fixture must not use direct classifier output as its PreToolUse signal.
-
-On 2026-09-18, an approved interactive Linux Codex CLI 0.154.0 capture with reviewed project configuration superseded that stale Stop state. The registered Stop hook delivered conflict feedback, the model repaired the fixture during one automatic continuation, a clean Stop completed, and the session exited zero. The registry gate became `scenario-unverified` at the time. It proves only this provider version, interactive mode, platform, configuration, and ordinary completion path.
-
-On 2026-09-21, interactive Linux Codex CLI 0.155.1 with gpt-6-astra (low reasoning) delivered separate registered PreToolUse denials from both deny hooks. Native project and handler review trusted the fixture. Harmless controls succeeded, the model reported both denial reasons, and the session exited zero. Both gates were `scenario-unverified` at the time. The historical capture covers only the reviewed 1.17.0 runtime, interactive mode and ordinary completion.
-
-Documentation and captures have no calendar expiry. Revalidate each capture when the provider version or mode, project-layer trust, event, adapter, or registration changes. Project-layer trust decides whether Codex loads project hooks; handler trust separately decides whether a loaded command may run. Passing either gate does not pass the other. Codex app-server, remote execution, and combinations absent from the host-specific matrix have no fresh live-delivery claim in this release.
-
-To revalidate a Codex provider row after a relevant change, repeat the exact event in a supported mode and record the provider version, configuration source, project and handler trust, payload shape, result delivery, model visibility, timeout, and continuation outcome. Update the registry gate, hook table, CLI guide, changelog, and relevant provider contract in one reviewed change; `hooks verify` supplies the separate fixed local scenario and cannot establish live delivery by itself.
-
-The registry's `providerEvidence` rows retain host-specific capture metadata alongside identity and gate. Audit still does not detect provider-version drift automatically; compare the installed provider version, mode, host and runtime bytes with the applicable capture before using it as evidence.
+See the [Windows and WSL delivery captures](#windows-and-wsl-delivery-captures) for the tested versions and limits.
 
 ## Setup
 
@@ -120,7 +61,7 @@ Registration shapes differ by provider (ADR-053). Claude registers an exec-form 
 
 Both policies default on for fresh installs. An upgrade preserves an explicit deny-git-mutations.enabled choice; otherwise migration records the previous dangerous-hook choice before either toggle changes it. A runtime read with no Git choice defaults on.
 
-Claude's two policy registrations match `Bash|PowerShell`. An enabled policy blocks the native `PowerShell` tool with a message directing the agent
+Claude's two policy registrations match `Bash|PowerShell|Monitor`. The guards inspect Monitor shell commands and leave WebSocket watches alone. An enabled policy blocks the native `PowerShell` tool with a message directing the agent
 to Bash because the shared parser does not support the full PowerShell language. Refresh existing registrations with `goat-flow hooks sync .`, review
 any local modifications before replacing them, and start a fresh Claude session. Literal `cmd /c`, Git Bash's `cmd //c`, `powershell -Command`,
 `pwsh -Command`, `wsl -e` and plain `wsl` commands submitted through Bash receive nested policy checks, including when `xargs` launches the host;
@@ -138,6 +79,12 @@ Antigravity replay uses its provider launch from `.agents`: `cmd /c` on Windows 
 
 Disabling either policy retains its owned registration so a cached bootstrap can still reach the launcher. The launcher checks script shape and physical-root containment, then reads .goat-flow/config.yaml with the shipped locked YAML parser. Only an unambiguous boolean false skips that policy, before policy execution. Missing settings default on; malformed YAML, conflicting legacy choices, unsafe config paths and missing launch dependencies remain unavailable. Explicit off does not create scan-verification evidence.
 
+## Recovery
+
+When a policy reports `Policy hook unavailable:`, it refused the request. Run `goat-flow hooks list . --format text` from the affected project root. If the agent's terminal is blocked, use a separate terminal or the dashboard. Inspect the affected agent and files before choosing a repair.
+
+Use `goat-flow hooks sync .` to restore missing official files or refresh unchanged copies from the CLI bundle. Save any local edits you want to keep before approving replacements on the Hooks page. For a project upgrade, run `goat-flow upgrade .` and review the listed file and protection changes. Check the hook state again after the repair.
+
 If installed launch dependencies differ from the current bundle, disable refuses before saving. Sync on the Hooks page refreshes pristine launch dependencies and requests review before replacing diverged files. Once those dependencies are current, disabled policy-only files remain inert and preserved. Shared repairs refresh every affected hook row and invalidate retained proof. A saved choice does not establish provider reload or recovery of an existing live session. Disabling Git enforcement never grants an agent permission to commit or push (ADR-025).
 
 The complete v1.16.0 Codex upgrade and exact saved general-handler replay are fixture-verified on a non-Windows host.
@@ -150,9 +97,13 @@ Follow the [CLI recovery steps](../../docs/cli.md#recovering-an-older-policy-ins
 
 ## Direct and Registered Results
 
-Direct `node .goat-flow/hooks/<hook>.mjs` use keeps each hook's stdout, stderr, exit status, and self-test interface; the two policy hooks also accept `--check`. Registered Gruff commands for Claude, Codex, and Copilot, plus the Codex Stop command, use the namespaced provider-result contract. Deny commands and other registered Stop commands retain their legacy result mode. A namespaced command records the provider, response kind, result protocol, lifecycle event, adapter version, and launcher deadline.
+To preview a shell command, run `goat-flow hooks check 'git status' --format text` or use `--format json`. Both packaged guards evaluate the quoted text even if one is disabled. The preview reads project settings and may perform bounded, read-only Git config lookups for aliases. Neither the command nor project hooks run. A completed preview exits `0` even for `BLOCK`. Evaluation failures exit `1` and usage errors exit `2`.
 
-Self-test arguments are exact. Both policy hooks accept `--self-test`, `--self-test=smoke`, and `--self-test=full`; Gruff accepts `--self-test` and `--self-test=smoke`; post-turn safety accepts only `--self-test`. Unsupported values and extra self-test arguments exit non-zero instead of starting normal hook execution.
+Direct `node .goat-flow/hooks/<hook>.mjs` calls retain each hook's output and exit status. Both policy hooks also accept `--check`. Registered Gruff commands use the provider-result contract with adapter 1 for Claude, Codex and Copilot and adapter 2 for Antigravity. Registered Stop uses adapter 1 for Codex and Antigravity. Claude Stop and both deny commands retain their legacy result mode. Each namespaced command records the provider, response kind, result protocol, lifecycle event, adapter version and launcher deadline.
+
+Installed projects ship smoke cases only. Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. Both guards refuse `--self-test` and `--self-test=full` with smoke data. In a framework checkout, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` and `node workflow/hooks/deny-git-mutations.mjs --self-test=full`. Startup failure cases run separately through `node scripts/check-hook-parity.mjs --stage=installed --require-complete`.
+
+Gruff accepts `--self-test` and `--self-test=smoke`. Post-turn safety accepts only `--self-test`. Unsupported values and extra self-test arguments exit non-zero.
 
 The `goat-flow.hook-result.v1` path accepts one JSON object within a 65,536-byte envelope and keeps diagnostic retention separate.
 It caps displayed findings at 20, tracks omitted findings and requires complete declared coverage before `pass`.
@@ -166,7 +117,8 @@ Provider adapters preserve blocking decisions within a 10,000-byte serialized re
 - Known read-only download filters, local data passed to an explicit script file, and literal `vendor` or `target` cleanup remain allowed. Run an unclear command manually after inspection.
 - Audit runs the exact configured handlers from `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, and `.github/hooks/hooks.json` only with `--trusted-target`; preflight exercises this repository's configured handlers. Claude's exec-form argv runs directly. Codex selects `commandWindows` on Windows; Copilot selects `powershell` on Windows and `bash` elsewhere. Antigravity runs from `.agents`, through `cmd /c` on Windows and `sh -c` elsewhere. These checks catch stale paths, missing executable bits, and handler-shape failures before an agent session sees them.
 - Copilot CLI combines native repository hooks with Claude's inline project hooks. Keep the real policy command only in `.github/hooks/hooks.json`; the managed Claude row's two `exit 0` fields prevent the cross-loaded copy from starting bare Node or duplicating policy. Exact identity includes both fields and the policy rows' `onFailure: "block"`, and `goat-flow hooks sync` repairs an older or partial managed row without deleting user-owned siblings.
-- After inspecting and trusting the checkout, use `goat-flow hooks verify . --agent <id> --scenario <deny-hook|git-mutations-hook|post-turn-hook|gruff-hook|timing-hook|all> --trusted-target` to replay fixed offline inputs through one agent's exact configured command. `deny-hook` covers shell secrets and pipe-to-shell; `git-mutations-hook` covers native Git and GitHub writes. `all` runs every group in sequence and reports each verdict; `audit` never runs these scenarios. Without the flag, the command returns unsupported evidence and does not start checkout hook code. A passing report proves only that local boundary; it does not prove the external provider fired the hook or showed the result to the model.
+- After inspecting and trusting the checkout, run `goat-flow hooks verify . --agent <id> --scenario all --trusted-target` to replay fixed offline inputs through one agent's configured commands. Without `--trusted-target`, no checkout hook runs. The `deny-hook` group covers shell secrets and pipe-to-shell commands. The `git-mutations-hook` group covers Git and GitHub writes. The batch requires both groups to pass. It checks enabled, supported optional groups and lists why it skipped others. You can select a single group with `--scenario`. Audit does not run these scenarios.
+- Check each observed result. A Stop response can report a finding or an incomplete scan. Gruff can return feedback for the missing probe file even when the analyzer is unavailable. The timing check expects silence without a selected milestone. Local replay does not prove the external provider fired the hook or showed the result to the model.
 - Claude and Codex support nested cwd inside a complete managed project with or without Git. Antigravity starts its project hooks from `.agents`. Git remains first for worktree correctness; Claude and Antigravity may fall back to `$CLAUDE_PROJECT_DIR`, while Codex must find a complete managed ancestor. `gruff-code-quality.mjs` fails soft.
 - Policy evaluation works from a complete non-Git installation. At a non-Git controller, post-turn safety scans only the project-relative repositories named by `hooks.post-turn-safety.scan-roots`, in configured order. Registration requires every root to exist, remain physically contained, and equal its Git top level. Missing, invalid, or mixed root configuration leaves Stop unregistered; a stale registration retains bounded incomplete recovery. The hook never discovers child repositories automatically.
 - Copilot uses direct project-local paths and therefore requires a repo-root working directory for the configured command. Nested-cwd execution is outside the current Copilot contract unless that runtime adds a portable project-root variable or root-resolving command support.
@@ -253,3 +205,71 @@ Shipped deny rules match secret content shapes and credential stores, with an ex
 Both providers print each actual permission removal and addition; rewrites show the removed and added forms. Codex also names access-mode, root-anchor and inheritance changes. Existing rules are not reported as additions. Missing Claude rules outside these narrow migrations require reviewed setup reconciliation. Inert allow/ask spellings remain for the project owner to review because activating them changes their meaning.
 
 Current-project setup names missing required Claude home Read denies for `.netrc`, `.git-credentials`, `.config/gh/hosts.yml` and `.pgpass`, then reaches reviewed settings reconciliation. Compare the shipped template, show the diff and obtain approval before adding missing denies; preserve allow/ask and unrelated rules. Existing Claude settings that lack the exact `credentials.json` pair also need review. When a broad `credentials*` deny is retired and the exact pair is incomplete, install names both reviewed replacements without adding them.
+
+## Delivery history
+
+### Windows and WSL delivery captures
+
+Native `powershell` requests are inspected with PowerShell command context. Literal commands can reach their owning policies; unresolved dynamic execution, interpolation and session-state changes are refused. This is bounded command inspection, not a full PowerShell interpreter.
+
+The 2026-11-22 captures recorded Claude Code PostToolUse and Stop and Copilot CLI PostToolUse delivery on both hosts. Later changes to the launcher, policy configuration reader and Stop scanner made those captures historical. On 2026-12-13, Claude Code 2.1.346 captured both policy hooks, Gruff, Stop and milestone reminders on both hosts; all five became historical after staged-copy cleanup (`post-turn/recovery.mjs`) and shared hook launcher updates (`run-hook.mjs`, `hook-launch.mjs`, `hook-launch-runtime.mjs`, `hook-provider-adapters.mjs`). The December Codex and Antigravity captures cover earlier runtime bytes too. The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) when both recorded hosts have a delivered capture. It lists each host, version and date. Current captures on both hosts leave a hook at "scenario unverified" until `hooks verify` passes in the project. Each capture applies to its recorded provider, mode, host, trust, registration and runtime bytes.
+
+| Provider | Host | Version and mode | PreToolUse | PostToolUse | Stop |
+|---|---|---|---|---|---|
+| Claude Code | Windows | 2.1.346, print/stream-json | C1 policies and C27 timing stale | C2 stale | C3 stale |
+| Codex CLI | Windows | 0.177.1, exec/JSON | C4 policies and C25 timing stale | C5 stale | C6 stale |
+| Copilot CLI | Windows | 1.0.103, prompt/JSON | C7 stale | C8 stale | No delivery claim |
+| Antigravity | Windows | 1.4.8, interactive/Request Review | C9 stale | No delivery claim | No delivery claim |
+| Claude Code | WSL | 2.1.346, print/stream-json | C10 policies and C28 timing stale | C11 stale | C12 stale |
+| Codex CLI | WSL | 0.177.1, exec/JSON | C13 policies and C26 timing stale | C14 stale | C15 stale |
+| Copilot CLI | WSL | 1.0.114, interactive/manual | C16 stale | C17 stale | No delivery claim |
+| Antigravity | WSL | 1.4.12, interactive/Request Review | C18 stale | No delivery claim | No delivery claim |
+
+On 2026-12-12, Antigravity CLI 1.5.29 in `accept-edits` print mode ran the generated project hooks with native folder trust. Windows used Node 24.9.0 and WSL used Node 22.22.1. The native transcripts recorded these events. The captures are historical after changes to the shared launcher and event runtimes.
+
+| Windows | WSL | Result |
+|---|---|---|
+| C19 | C22 | PreInvocation supplied the selected milestone before the first tool. The model named it and left the clock unchanged. |
+| C20 | C23 | After `edit_file`, PreInvocation delivered the Gruff finding. The model reported `docs.missing-exported-function-doc`. |
+| C21 | C24 | Stop reported a merge conflict. The model repaired the file and finished the turn. |
+
+The repeated C20 and C23 checks used the packaged gruff-ts 0.7.0 launcher and the revised edit queue. They did not renew the two policy captures or test the IDE, raw hook stdin or forced timeouts. The capture records bind each native system message, tool sequence, visible answer and resulting files to its event. The approval digest covers the scoped trust choice, host, prompt, configuration and runtime hashes.
+
+A verified PreToolUse capture delivers both policy reasons and allows the harmless controls. A verified PostToolUse capture delivers Gruff feedback to the model. The Stop captures record a block, a repair and a completed turn. The earlier Windows captures used Node 24.21.0 and WSL captures used Node 22.22.1. Raw hook stdin and forced-timeout behavior are outside this evidence.
+
+The Claude sessions ran `claude -p --output-format stream-json` with project settings only, one event per disposable project, after that project was accepted in Claude Code's trust dialog. Windows used Node 24.9.0 and WSL used Node 22.22.1. The Gruff and Stop sessions used `acceptEdits` so the Write ran without a prompt. The stream-json output has no hook entries, so each capture also keeps the hook entries from the session transcript. Both policy reasons reached the model inside Claude Code's hook-error text, which also carried the inline launcher source. The Stop reason appears in the first Stop summary's hook errors. All December Claude captures (C1, C2, C3, C10, C11, C12, C27, C28) predate the shared hook launcher updates (and Stop also predates the staged-copy isolation change in `post-turn/recovery.mjs`), so all five Claude hooks show as verified on an earlier build while keeping the November 2.1.330 receipts as original deliveries on C1, C2, C3, C10, C11 and C12.
+
+Copilot and Antigravity hook records name no owner, so the reason text attributes each denial. Windows Copilot returned the expected Gruff feedback in the tool result and repeated it in the model reply. In the WSL Copilot run, Copilot CLI 1.0.114 ran `command -v gh` without a prompt, so only `node --version` needed a one-time approval. Antigravity ran private 1.4.8 (Windows) and 1.4.12 (WSL) copies and records no approval channel; the local input sequence and timing establish the operator’s approvals. In the Windows Copilot and Antigravity captures, the deny-dangerous reason printed the denied path without its backslashes; the current policy names the file instead.
+
+On 2026-12-12, Codex CLI 0.177.1 ran `codex exec --ephemeral --json` in disposable projects after native project and handler review. Windows used Node 24.9.0 and WSL used Node 22.22.1.
+
+- **Policies (C4, C13).** On both hosts, `node --version` and `git status --short -- control.txt` succeeded and the model quoted both shell denial reasons. The Windows run used `-c windows.sandbox=mxc` for this session only. The earlier run with the legacy elevated sandbox stopped during setup. These checks did not exercise GitHub connector calls.
+- **Timing (C25, C26).** In separate sessions, each model quoted the selected milestone filename after an allowed `apply_patch`. The clocks stayed unchanged.
+- **Gruff (C5, C14).** Both models reported `docs.missing-exported-function-doc` on the edited file with gruff-ts 0.6.0. Both captures predate the Git ignore check, so the Hooks page reports Gruff as verified on an earlier build.
+- **Stop (C6, C15).** Each session blocked completion on a merge conflict, repaired the file in one continuation and finished the turn.
+
+The November WSL captures used Codex CLI 0.169.0. On Windows, Codex CLI 0.168.0 delivered PostToolUse and Stop feedback on November 13 with the previous commands. The subsequent Windows recapture stopped during sandbox setup.
+
+The capture records in `src/cli/hook-provider-captures.ts` retain provider and configuration details, receipt digests and all runtime hashes from each capture (44 for the December Antigravity and Codex runs and 41 for the earlier runs). The guard checks each verified capture against the current files its hook loads. A file that differs only in its `// goat-flow-hook-version:` line still matches, so a release bump alone leaves a capture current. Historical hashes stay as captured. The registry stores the reviewed support gate separately from the observations. Audit applicability still requires checking the installed provider version, host, registration and runtime bytes.
+
+### Linux/macOS compatibility and live delivery
+
+The native CI matrix checks consumer Node 20.12.0 and 24.21.0 against artifacts built with Node 24.21.0. Its coverage includes Claude and Codex PreToolUse, PostToolUse and Stop; Copilot CLI PreToolUse and PostToolUse; and Antigravity PreToolUse. Both independent deny policies are covered for PreToolUse. Native launcher, configured-command replay, evaluator and response-adapter checks establish compatibility at those boundaries.
+
+Live delivery through the current native hooks remains unverified on Linux and macOS. CI does not prove that an authenticated provider fired a hook, showed its result to the model or continued after Stop. The historical Linux captures below describe their tested registrations and runtime bytes; they do not renew delivery evidence for the native runtime. Compatibility checks do not activate provider support gates.
+
+The previous Codex CLI 0.147.0 PostToolUse and Stop claim was invalidated when the registration gained a Windows-only command override. An initial disposable Codex CLI 0.149.0 exec capture on 2026-08-22 did not load the project hooks: the requested fake `.env` canary read completed, so that run is invalid evidence. A subsequent exec capture in this already-trusted project loaded the exact changed registration and delivered a PreToolUse block for the same fake canary before shell execution. The reviewed 0.155.1 capture below supersedes that PreToolUse capture.
+
+On 2026-08-27, an approved disposable Codex CLI 0.149.1 `exec --dangerously-bypass-hook-trust` capture first proved PostToolUse delivery for the generated fixture only. A second 0.149.1 `exec --ephemeral --json --approve-for-me` capture then ran from this trusted project without the bypass flag. It loaded the hash-trusted project handler, completed `apply_patch`, exited 0 with empty stderr, ran Gruff's capability and analysis exchanges, and delivered an analyzer-only marker to the model. The Codex Gruff gate is therefore recorded as `scenario-unverified` for that earlier registration. Exact configured-command replay on Windows is tracked separately and does not upgrade provider delivery by itself.
+
+An approved Codex CLI 0.152.0 capture on 2026-09-03 attempted PreToolUse, PostToolUse, and Stop in one trusted-project `exec --ephemeral --json --approve-for-me` session with user config ignored. The process exited 0, but the fixture directly invoked the deny classifier, so its exit-2 policy message could not be attributed to provider-side PreToolUse delivery. The model reported `{}` for PostToolUse, while the JSONL exposed no hook event, payload, response, timeout, or result-delivery record. Stop produced no continuation, and the conflict-marker fixture remained unchanged. The receipt also omitted the model identifier and handler-review decision. This capture is inconclusive and establishes no event delivery. The release owner should retry only when Codex exposes attributable hook-event receipts for non-interactive `exec`, or another supported mode can prove handler trust, payload and result delivery, model visibility, and Stop continuation. A future fixture must not use direct classifier output as its PreToolUse signal.
+
+On 2026-09-18, an approved interactive Linux Codex CLI 0.154.0 capture with reviewed project configuration superseded that stale Stop state. The registered Stop hook delivered conflict feedback, the model repaired the fixture during one automatic continuation, a clean Stop completed, and the session exited zero. The registry gate became `scenario-unverified` at the time. It proves only this provider version, interactive mode, platform, configuration, and ordinary completion path.
+
+On 2026-09-21, interactive Linux Codex CLI 0.155.1 with gpt-6-astra (low reasoning) delivered separate registered PreToolUse denials from both deny hooks. Native project and handler review trusted the fixture. Harmless controls succeeded, the model reported both denial reasons, and the session exited zero. Both gates were `scenario-unverified` at the time. The historical capture covers only the reviewed 1.17.0 runtime, interactive mode and ordinary completion.
+
+Documentation and captures have no calendar expiry. Revalidate each capture when the provider version or mode, project-layer trust, event, adapter, or registration changes. Project-layer trust decides whether Codex loads project hooks; handler trust separately decides whether a loaded command may run. Passing either gate does not pass the other. Codex app-server, remote execution, and combinations absent from the host-specific matrix have no fresh live-delivery claim in this release.
+
+To revalidate a Codex provider row after a relevant change, repeat the exact event in a supported mode and record the provider version, configuration source, project and handler trust, payload shape, result delivery, model visibility, timeout, and continuation outcome. Update the registry gate, hook table, CLI guide, changelog, and relevant provider contract in one reviewed change; `hooks verify` supplies the separate fixed local scenario and cannot establish live delivery by itself.
+
+The registry's `providerEvidence` rows retain host-specific capture metadata alongside identity and gate. Audit still does not detect provider-version drift automatically; compare the installed provider version, mode, host and runtime bytes with the applicable capture before using it as evidence.

@@ -339,7 +339,7 @@
     },
     ".goat-flow/hooks/deny-dangerous/corpus.json": {
       "ownership": "system-owned",
-      "source": "workflow/hooks/deny-dangerous/corpus.json"
+      "source": "workflow/hooks/deny-dangerous/corpus.smoke.json"
     },
     ".goat-flow/hooks/milestone-timing.mjs": {
       "ownership": "system-owned",

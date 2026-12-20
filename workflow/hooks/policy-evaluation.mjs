@@ -546,10 +546,33 @@ export function renderPolicyResponse(mode, denial) {
         };
     return { stdout: "", stderr: `BLOCKED: ${reason}\n`, exitCode: 2 };
 }
+/** A usage error must reach the caller without triggering the entrypoint's startup failure handler. */
+function selfTestUsageError(reason) {
+    return {
+        kind: "response",
+        stdout: "",
+        stderr: `FAIL: ${reason}\n`,
+        exitCode: 1,
+    };
+}
+/** Only a single mode and an optional launcher root may reach the corpus runner. */
+function policySelfTest(args, mode) {
+    const [root] = args.roots;
+    if (args.selfTestModes.length !== 1 ||
+        args.source !== "" ||
+        args.roots.length > 1 ||
+        root === "" ||
+        root?.startsWith("--"))
+        return selfTestUsageError("expected one self-test and at most one --root <directory>");
+    if (mode !== "full" && mode !== "smoke")
+        return selfTestUsageError(`unsupported self-test mode: ${mode || "(empty)"}`);
+    return { kind: "self-test", mode };
+}
 /** Handle requests that finish before provider decoding: self-tests and oversized raw stdin. */
 function policyHookPreflight(run, args, input) {
-    if (args.selfTest !== "")
-        return { kind: "self-test", mode: args.selfTest };
+    const [mode] = args.selfTestModes;
+    if (mode !== undefined)
+        return policySelfTest(args, mode);
     const refusal = rawPolicyInputRefusal(args, input);
     if (refusal === null)
         return null;
@@ -630,7 +653,7 @@ async function evaluatePolicyCommand(run, command, host = "") {
     }
     catch {
         // An evaluation fault leaves no trustworthy decision, so the request is refused rather than allowed.
-        return guardDenial(`Policy hook unavailable: ${run.guard}.mjs could not evaluate the command. Re-run goat-flow setup.`);
+        return guardDenial(`Policy hook unavailable: ${run.guard}.mjs could not evaluate the command. Request refused. From the affected project root, run \`goat-flow hooks list . --format text\` to see repair options.`);
     }
 }
 /**
@@ -709,7 +732,7 @@ export async function runPolicyEntrypoint(guard, runSelfTest) {
     const argv = process.argv.slice(2);
     const outcome = await runPolicyHook({
         guard,
-        directory: readPolicyArguments(argv).root || process.cwd(),
+        directory: readPolicyArguments(argv).roots.at(-1) || process.cwd(),
         deadlineAt: policyDeadlineAt(process.env),
         homeDirectory: homedir(),
         environment: process.env,
