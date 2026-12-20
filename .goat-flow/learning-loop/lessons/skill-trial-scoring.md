@@ -24,7 +24,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Execute every evaluation fixture and re-derive run counts from artifacts before any claim rests on them; a scorer and its fixtures are graded material, not scaffolding.
-**Incident count:** 26 | **Latest occurrence:** 2026-12-20
+**Incident count:** 27 | **Latest occurrence:** 2026-12-20
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
 
@@ -65,6 +65,8 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 - **Recurrence 2026-12-12 (step labels):** The third QA setup trial gave all 18 steps an expected result with the verb “Expect”. The checker counted zero because it matched only `Expected:`. The maintainer accepted the manual evidence and kept the original score. Before registering a check, distinguish fixed labels from wording that conveys the required meaning. In `workflow/skills/goat-qa/references/scenario-files.md`, compare `Each step gives the action` with the fixed fields under `the template's own words`.
 
 - **Recurrence 2026-12-20 (executable lookups):** The Cypress trial checker flagged four commands across three runs as reads of the offline CLI's source. Each used `command -v` to locate the executable. One command also used a loop variable for help and schema queries. Keep the original commands and flags. Before discarding a run, check what each command did and test the checker against a lookup, a loop and a real file read. The guide itself calls for an executable lookup in `workflow/skills/playbooks/cypress.md` (search: `command -v cy-cloud && command -v jq`).
+
+- **Recurrence 2026-12-20 (Clarity assessments):** The scorer credited a fenced example, overlooked a conflicting numbered assessment and stripped literal underscores from a backticked function name. Test formatted decisions alongside examples, conflicts and different identifiers. Replay the saved answers before relying on the score. See `evals/lib/case.mjs` (search: `reportsCompliantComment`) and `test/unit/evals-reference-boundaries.test.ts` (search: `leaving a compliant comment alone`).
 
 ## Lesson: Recover capped study counts from independent attempt receipts
 
