@@ -1395,6 +1395,7 @@ const files = [
       "naming-and-placement.md",
       "observability.md",
       "page-capture.md",
+      "cypress.md",
       "release-notes.md",
       "semgrep.md",
       "gitleaks.md",
@@ -2539,6 +2540,12 @@ if cmp -s workflow/skills/playbooks/actionlint.md .goat-flow/skill-docs/playbook
     pass "actionlint.md: template and installed copy match"
 else
     fail "actionlint.md: template and installed copy differ or a copy is missing"
+fi
+# Both copies must give the same instructions for preserving evidence before a Cypress run.
+if cmp -s workflow/skills/playbooks/cypress.md .goat-flow/skill-docs/playbooks/cypress.md; then
+    pass "cypress.md: template and installed copy match"
+else
+    fail "cypress.md: template and installed copy differ or a copy is missing"
 fi
 # The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
 if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then

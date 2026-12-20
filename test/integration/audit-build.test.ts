@@ -55,6 +55,7 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
   ".goat-flow/skill-docs/playbooks/observability.md",
   ".goat-flow/skill-docs/playbooks/page-capture.md",
+  ".goat-flow/skill-docs/playbooks/cypress.md",
   ".goat-flow/skill-docs/playbooks/release-notes.md",
   ".goat-flow/skill-docs/playbooks/semgrep.md",
   ".goat-flow/skill-docs/playbooks/gitleaks.md",

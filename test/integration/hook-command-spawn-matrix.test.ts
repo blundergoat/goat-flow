@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { after, describe, it } from "node:test";
 import { PROFILES } from "../../src/cli/detect/agents.js";
@@ -29,6 +29,7 @@ import {
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
   getHookSpec,
+  hookTemplatePath,
   listHookSpecs,
 } from "../../src/cli/server/hooks-registry.js";
 import {
@@ -51,8 +52,6 @@ import {
   runWindowsDiagnosticControls,
 } from "./hook-command-spawn-matrix.helpers.js";
 
-const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
-const WORKFLOW_HOOKS = join(PROJECT_ROOT, "workflow", "hooks");
 const SHARED_HOOK_FILES = [
   ...new Set(listHookSpecs().flatMap((spec) => spec.scriptFiles)),
 ];
@@ -138,18 +137,16 @@ function createRegisteredHostileProject(
 }
 
 /**
- * Copies the exact repository hook bytes into one project so replays cover real launch code.
+ * Copies the shipped hook templates, including the smoke corpus used by consumer installs.
  * It writes the managed hook files only; registration stays with the caller.
  *
  * @param projectRoot - existing project directory that receives `.goat-flow/hooks`
  */
 function installShippedHookFiles(projectRoot: string): void {
-  for (const file of new Set(
-    listHookSpecs().flatMap((spec) => spec.scriptFiles),
-  )) {
+  for (const file of SHARED_HOOK_FILES) {
     const installedPath = join(projectRoot, ".goat-flow/hooks", file);
     mkdirSync(join(installedPath, ".."), { recursive: true });
-    cpSync(join(WORKFLOW_HOOKS, file), installedPath);
+    cpSync(hookTemplatePath(file), installedPath);
   }
 }
 

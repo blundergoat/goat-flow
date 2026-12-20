@@ -302,7 +302,7 @@ workflow/                        = packaged template source copied into target p
 │   ├── goat-qa/references/       = progressive output templates loaded only when rendering QA results
 │   ├── goat-clarity/SKILL.md    = bounded comment, naming, and private-placement remediation template
 │   ├── reference/               = skill-preamble.md and skill-conventions.md templates
-│   └── playbooks/               = ai-image-creation, answering-review-comments, browser-use, changelog, code-comments, github-bug-issues, ticket-notes, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, manual-test-gif, page-capture, release-notes, semgrep, gitleaks, security-regression-testing, passive-runtime-evidence, dependabot, vulnerability-report-triage, security-incident-handoff, actionlint, skill-playbook-authoring-sync, test-selection, agent-instruction-files, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
+│   └── playbooks/               = ai-image-creation, answering-review-comments, browser-use, changelog, code-comments, github-bug-issues, ticket-notes, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, manual-test-gif, page-capture, cypress, release-notes, semgrep, gitleaks, security-regression-testing, passive-runtime-evidence, dependabot, vulnerability-report-triage, security-incident-handoff, actionlint, skill-playbook-authoring-sync, test-selection, agent-instruction-files, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
 │
 ├── security/semgrep/            = packaged Semgrep rules and their provenance; read by the CLI and never installed into a project
 │
@@ -512,6 +512,7 @@ docs/                            = user and maintainer documentation
 │       ├── manual-test-gif.md   = Record an authorized browser journey as a GIF on request
 │       ├── manual-test-gif-capture.py = recorder script that manual-test-gif.md runs
 │       ├── page-capture.md      = Playwright/browser page-capture usage tiers
+│       ├── cypress.md           = Cypress Cloud investigations, local runs and spec reviews
 │       ├── release-notes.md     = per-release narrative surfaces derived from changelog
 │       ├── semgrep.md           = local Semgrep scans, imported reports and lead review
 │       ├── gitleaks.md          = local Gitleaks secret scans of files and history, imported reports and lead review

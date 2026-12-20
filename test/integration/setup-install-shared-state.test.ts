@@ -182,7 +182,6 @@ interface CutoverMarker {
 
 /** Captured terminal result from one asynchronously running public install. */
 interface AsyncInstallResult {
-  agent: string;
   status: number | null;
   stdout: string;
   stderr: string;
@@ -391,7 +390,7 @@ function runCliInstallerAsync(
     });
     child.once("error", reject);
     child.once("close", (status) => {
-      resolve({ agent, status, stdout, stderr });
+      resolve({ status, stdout, stderr });
     });
   });
 }
@@ -653,7 +652,6 @@ describe("one baseline per managed path", () => {
       const projectPath = makeTempProject();
       const fixtureDirectory = join(projectPath, ".public-install-barrier");
       const binaryDirectory = join(fixtureDirectory, "bin");
-      const ownerPath = join(fixtureDirectory, "owner");
       const enteredPath = join(fixtureDirectory, "entered");
       const releasePath = join(fixtureDirectory, "release");
       mkdirSync(binaryDirectory, { recursive: true });
@@ -664,12 +662,9 @@ describe("one baseline per managed path", () => {
         `const fs = require("node:fs");
 const allocate = fs.mkdtempSync;
 fs.mkdtempSync = (prefix, ...args) => {
-  if (String(prefix).includes(".goat-flow-stage.")) {
-    try {
-      fs.writeFileSync(process.env.GOAT_FLOW_TEST_OWNER, "", { flag: "wx" });
-      fs.writeFileSync(process.env.GOAT_FLOW_TEST_ENTERED, "");
-      while (!fs.existsSync(process.env.GOAT_FLOW_TEST_RELEASE)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    } catch (error) { if (error.code !== "EEXIST") throw error; }
+  if (String(prefix).includes(".goat-flow-stage.") && !fs.existsSync(process.env.GOAT_FLOW_TEST_RELEASE)) {
+    fs.writeFileSync(process.env.GOAT_FLOW_TEST_ENTERED, "");
+    while (!fs.existsSync(process.env.GOAT_FLOW_TEST_RELEASE)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
   return allocate(prefix, ...args);
 };
@@ -678,51 +673,29 @@ require("node:module").syncBuiltinESMExports();
       );
       const environment = {
         NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(preload)}`,
-        GOAT_FLOW_TEST_OWNER: ownerPath,
         GOAT_FLOW_TEST_ENTERED: enteredPath,
         GOAT_FLOW_TEST_RELEASE: releasePath,
       };
 
-      const installs = (["claude", "antigravity"] as const).map(
-        async (agent) =>
-          await runCliInstallerAsync(projectPath, agent, environment),
-      );
+      // Pause the owner under its write claims so the contender's policy read sees stable directories.
+      const owner = runCliInstallerAsync(projectPath, "claude", environment);
+      let ownerResult: AsyncInstallResult;
+      let contender: ReturnType<typeof runCliInstaller>;
       try {
         await waitForPath(enteredPath);
-        await Promise.race([
-          installs[0],
-          installs[1],
-          new Promise<never>((_resolve, reject) =>
-            setTimeout(
-              () =>
-                reject(
-                  new Error(
-                    "No concurrent installer reached a terminal result",
-                  ),
-                ),
-              20_000,
-            ),
-          ),
-        ]);
+        contender = runCliInstaller(projectPath, "--agent", "antigravity");
       } finally {
         writeFileSync(releasePath, "release\n");
+        ownerResult = await owner;
       }
-      const results = await Promise.all(installs);
-      assert.deepEqual(
-        results.map((result) => result.status).sort(),
-        [0, 1],
-        results.map((result) => `${result.agent}=${result.status}`).join(", "),
-      );
-      const loser = results.find((result) => result.status !== 0);
-      assert.ok(loser, "one public install must lose claim contention");
+      assert.equal(ownerResult.status, 0, ownerResult.stderr);
+      assert.equal(contender.status, 1, contender.stderr || contender.stdout);
       assert.match(
-        loser.stderr,
+        contender.stderr,
         /^Managed install is busy: another process owns ([^\r\n]+)\. No target files were changed\. Inspect the claim before retrying: goat-flow claims inspect '[^'\r\n]+' --target '\1'\.\n$/u,
       );
-      const loserSkillPath =
-        loser.agent === "claude" ? CLAUDE_SKILL_PATH : SHARED_SKILL_PATH;
       assert.equal(
-        existsSync(join(projectPath, loserSkillPath)),
+        existsSync(join(projectPath, SHARED_SKILL_PATH)),
         false,
         "the contender must fail before its first agent-specific target write",
       );
