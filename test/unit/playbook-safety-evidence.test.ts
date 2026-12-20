@@ -20,6 +20,28 @@ describe("skill playbook safety and evidence contracts", () => {
     });
   }
 
+  for (const playbookPath of pairedPlaybooks("cypress.md")) {
+    it(`protects Cloud diagnostics and local artifacts in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const examples = [
+        ...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu),
+      ].map((match) => match[1] ?? "");
+      const queries = examples.filter((block) => /^\s*cy-cloud /mu.test(block));
+      assert.ok(queries.length > 0, "missing Cloud examples");
+      // A successful jq filter can hide a failed request, and it never filters stderr.
+      for (const query of queries) {
+        assert.match(query, /^set -o pipefail$/mu);
+        assert.match(query, /2>\/dev\/null \|\s+jq 2>\/dev\/null /u);
+      }
+
+      const local = examples.find((block) => block.includes("cypress run "));
+      assert.ok(local, "missing local run example");
+      assert.match(local, /env -u CYPRESS_CLOUD_TOKEN /u);
+      assert.match(local, /--config trashAssetsBeforeRuns=false\b/u);
+      assert.doesNotMatch(local, /--record\b/u);
+    });
+  }
+
   for (const playbookName of [
     "README.md",
     "changelog.md",
