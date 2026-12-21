@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   symlinkSync,
   existsSync,
   mkdirSync,
@@ -142,6 +143,52 @@ describe("install-browser-tools ownership and activation", () => {
     },
   );
 
+  // Ubuntu's stock Python can lack venv support. --check must still run, and a capable Python must win.
+  // The test writes stand-in interpreters to the wrapper folder and spawns the launcher twice.
+  it(
+    "prefers a Python that can build a venv and otherwise still runs the helper",
+    { skip: process.platform === "win32" },
+    (t) => {
+      const { root, bin, run } = fixture(t);
+      const real = spawnSync(
+        "python3",
+        ["-I", "-c", "import sys; print(sys.executable)"],
+        { encoding: "utf8" },
+      ).stdout.trim();
+      const ran = join(root, "ran");
+      // Writes an executable stand-in that answers the venv probe itself, records when it runs the helper and
+      // delegates the rest to the real interpreter.
+      const standIn = (name: string, venv: boolean) => {
+        const path = join(bin, name);
+        writeFileSync(
+          path,
+          [
+            "#!/usr/bin/env bash",
+            `case "$*" in *ensurepip*) exit ${venv ? 0 : 1} ;; esac`,
+            `case "$*" in *browser_tools.py*) echo "\${0##*/}" >> ${JSON.stringify(ran)} ;; esac`,
+            `exec ${JSON.stringify(real)} "$@"`,
+            "",
+          ].join("\n"),
+        );
+        chmodSync(path, 0o755);
+      };
+      for (const name of [
+        "python3.13",
+        "python3.12",
+        "python3.11",
+        "python3",
+        "python",
+      ])
+        standIn(name, false);
+      const fallback = run("--check");
+      assert.equal(fallback.status, 1, fallback.stderr);
+      assert.match(fallback.stderr, /missing from PATH/u);
+      standIn("python3.12", true);
+      assert.equal(run("--check").status, 1);
+      assert.equal(readFileSync(ran, "utf8"), "python3.13\npython3.12\n");
+    },
+  );
+
   // The real Python module owns the filesystem transaction. Refuse all external
   // commands so a fixture cannot download a package, elevate or launch Chrome.
   function exercise(t: import("node:test").TestContext, scenario: string) {
@@ -159,13 +206,16 @@ tools.base = Path(os.environ["BROWSER_TOOLS_VENV"])
 tools.bindir = Path(os.environ["BROWSER_TOOLS_BIN_DIR"])
 tools.pointer = tools.base / "current.txt"
 tools.args = SimpleNamespace(deps=False, mode="auto", require_gif=False, install_recording=False)
+real_subprocess_run = tools.subprocess.run
 tools.subprocess.run = lambda *a, **kw: sys.exit("unexpected subprocess")
 tools.ensure_driver = lambda: None
+tools.venv_supported = lambda: True
 calls = []
 def packages(cmd, *args, **kwargs):
     calls.append([str(arg) for arg in cmd])
     if "install-deps" in cmd:
         raise tools.Problem("apt exit 100")
+real_run = tools.run
 tools.run = packages
 def smoke(cli, python, **kwargs):
     if cli.parent == tools.bindir:
@@ -330,6 +380,122 @@ else:
 assert not tools.pointer.exists()
 assert not list(tools.bindir.iterdir())
 assert not list(tools.base.glob("release.*"))
+`,
+    );
+  });
+
+  it(
+    "reports or installs venv support before any other package step",
+    { skip: process.platform === "win32" },
+    (t) => {
+      exercise(
+        t,
+        `
+tools.venv_supported = lambda: False
+tools.shutil.which = lambda name: "/usr/bin/apt-get" if name == "apt-get" else None
+package = "python%d.%d-venv" % sys.version_info[:2]
+for deps in (False, True):
+    tools.args.deps = deps
+    calls.clear()
+    try:
+        tools.main()
+    except tools.Problem as error:
+        assert "sudo apt install " + package in str(error), error
+    else:
+        sys.exit("an interpreter without venv support passed")
+    assert [cmd[-1] for cmd in calls] == ([package] if deps else []), calls
+    assert not list(tools.base.glob("release.*"))
+`,
+      );
+    },
+  );
+
+  it("recovers from an interrupted first install and names a folder it cannot claim", (t) => {
+    exercise(
+      t,
+      `
+tools.base.mkdir()
+(tools.base / ".install.lock").touch()
+stale = tools.base / "release.stale"
+stale.mkdir()
+(stale / ".goat-flow-owner").write_text(tools.MARKER)
+publishing = tools.base / ".gf-release-stale"
+publishing.mkdir()
+(publishing / "incoming").write_text("release.stale\\n")
+note = tools.base / "notes.txt"
+note.write_text("keep")
+try:
+    tools.main()
+except tools.Problem as error:
+    assert error.code == 4 and str(tools.base) in str(error) and "BROWSER_TOOLS_VENV" in str(error), error
+else:
+    sys.exit("an unrecognized file did not stop the install")
+assert stale.is_dir() and note.read_text() == "keep"
+note.unlink()
+tools.main()
+assert tools.pointer.is_file() and not stale.exists() and not publishing.exists()
+`,
+    );
+  });
+
+  it("keeps only the active and replaced environments after each switch", (t) => {
+    exercise(
+      t,
+      `
+tools.base.mkdir()
+for name in ("pyvenv.cfg", "keep.txt"):
+    (tools.base / name).write_text("fixture")
+layout = tools.base / tools.VENV_LAYOUT[0]
+layout.mkdir()
+for name in tools.NAMES:
+    path = tools.bindir / name
+    path.write_bytes(tools.legacy_wrapper(name))
+    path.chmod(0o755)
+seen = {tools.base}
+def versions(cli, python, **kwargs):
+    # An environment reports the pins only on its first probe, during its build, so every upgrade builds again.
+    if cli.parent == tools.bindir:
+        return (*tools.PINS, "ready")
+    env = cli.parent.parent
+    fresh = env not in seen
+    seen.add(env)
+    return (*tools.PINS, "ready") if fresh else ("old", "old", "ready")
+tools.probe = versions
+tools.args.mode = "upgrade"
+releases = []
+for _ in range(3):
+    tools.update(tools.active_environment(tools.discover()[1]))
+    releases.append(tools.pointer.read_text().strip())
+    present = sorted(p.name for p in tools.base.glob("release.*"))
+    assert present == sorted(releases[-2:]), present
+    assert (tools.base / "pyvenv.cfg").exists() == (len(releases) == 1)
+assert (tools.base / "keep.txt").read_text() == "fixture" and not layout.exists()
+`,
+    );
+  });
+
+  it("keeps package output in a private log and shows only a redacted tail", (t) => {
+    exercise(
+      t,
+      `
+import stat
+tools.subprocess.run = real_subprocess_run
+secret = "https://user:s3cret@index.invalid/simple?token=t0ken"
+try:
+    real_run([sys.executable, "-c", f"print('fetch {secret} failed'); raise SystemExit(3)"],
+             "Installing pinned browser-use and Playwright (can take a few minutes)")
+except tools.Problem as error:
+    text = str(error)
+else:
+    sys.exit("a failing command passed")
+try:
+    assert "s3cret" not in text and "t0ken" not in text, text
+    assert "https://<redacted>@index.invalid/simple?<redacted>" in text, text
+    assert secret in (tools.LOGS / "installing-pinned-browser-use-and-playwright.log").read_text()
+    if os.name != "nt":
+        assert stat.S_IMODE(tools.LOGS.stat().st_mode) == 0o700
+finally:
+    tools.shutil.rmtree(tools.LOGS)
 `,
     );
   });
