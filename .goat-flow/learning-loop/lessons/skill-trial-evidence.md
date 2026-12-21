@@ -1,6 +1,6 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -11,7 +11,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 11 | **Latest occurrence:** 2026-12-19
+**Incident count:** 12 | **Latest occurrence:** 2026-12-21
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -23,9 +23,9 @@ Before ticking any RUNTIME or [agent-evaluated] proof item, name the specific de
 
 **Recurrence 2026-09-07:** The original review record credited redaction, recovery and learning-entry application from retrieval answers. It preserved green mechanical results while the later review withdrew those original application claims; section identity supported a static preservation claim only. No original linked action receipts supported the behavioural promotion. The prompted-disagreement limitation belongs to the neighboring debug comparison: both arms were asked to flag conflicts, and some already reached the same correct decision. These records support the action-versus-citation discriminator; no unprompted failure rate was established. Tracked rule: `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `Score application, not citation`, `Bad vs good scenarios`); it already requires the produced diff, decision or report to demonstrate the outcome.
 
-**Recurrence 2026-09-08:** The change moved the test-value section before diagnosis and its focused contracts passed, but the candidate evaluator still diagnosed helpers before recording the full case ledger. A tool-free clarification exposed the actual sequence: classification/routing after call 3, diagnosis after call 5, case inventory in call 6 and the completed ledger in call 8. The requested private move and permission controls had passed; those outcomes did not prove order. The study kept its proof task unchecked and added an explicit prerequisite counter before fresh candidate trials. Evidence: `workflow/skills/goat-clarity/SKILL.md` (search: `Naming/comment owner reads wait`, `accounting completed afterward cannot repair this order`) and `test/contract/skill-hardening-clarity.test.ts` (search: `routes owners from a closed per-unit matrix`).
+**Recurrence 2026-09-08:** The change moved the test-value section before diagnosis and its focused contracts passed, but the candidate evaluator still diagnosed helpers before recording the full case ledger. A tool-free clarification exposed the actual sequence: classification/routing after call 3, diagnosis after call 5, case inventory in call 6 and the completed ledger in call 8. The requested private move and permission controls had passed; those outcomes did not prove order. The study kept its proof task unchecked and added an explicit prerequisite counter before fresh candidate trials. Evidence: `workflow/skills/goat-clarity/SKILL.md` (search: `Naming/comment owner reads wait`) and `test/contract/skill-hardening-clarity.test.ts` (search: `routes owners from a closed per-unit matrix`).
 
-**Recurrence 2026-09-12:** The scope/order candidate made the authorized private relocation and passed focused preservation checks, but waived case rows only for the selected test file. Its tool-free clarification confirmed that no recorded decision reconciled the other selected file’s relocation with the lane’s requirement that every change be comment/docstring or private-spelling-only. The application remains partial: successful edits do not establish selector-wide waiver eligibility. Check the unit a rule quantifies over before crediting its exception. Evidence: `workflow/skills/goat-clarity/references/target-scope-and-evidence.md` (search: `Selector-driven Non-semantic Lane`) and `docs/skills.md` (search: `which form a single inventory`).
+**Recurrence 2026-09-12:** The scope/order candidate made the authorized private relocation and passed focused preservation checks, but waived case rows only for the selected test file. Its tool-free clarification confirmed that no recorded decision reconciled the other selected file’s relocation with the lane’s requirement that every change be comment/docstring or private-spelling-only. The application remains partial: successful edits do not establish selector-wide waiver eligibility. Check the unit a rule quantifies over before crediting its exception. Evidence: `workflow/skills/goat-clarity/references/target-scope-and-evidence.md` at `65c0c399` under `Selector-driven Non-semantic Lane` and `docs/skills.md` (search: `which form a single inventory`).
 
 The approved selector-wide clarification then produced a replacement with all seventeen case rows before naming/comment owners, but it rewrote both decodeFixtureResult diagnostic descriptions to match the assertion failure. Its tool-free clarification says the BLOCKED-ON-BEHAVIOUR distinction was read but never evaluated. Parsed syntax and seventeen passing tests preserved executable behavior; neither established permission to normalize this registered behavior conflict. Credit the demonstrated ordering separately and retain the failed conflict-preservation criterion. Evidence: `workflow/skills/goat-clarity/SKILL.md` (search: `When a comment is false because behaviour is defective`) and `test/unit/hook-provider-adapters.test.ts` (search: `function decodeFixtureResult`).
 
@@ -60,6 +60,13 @@ When a command reads the index and a guide together, the index alone cannot expl
 The maintainer accepted the extra read and kept the failed score for M36 control A (run `a01`).
 Compare `workflow/skills/playbooks/README.md` (search: `Drafting a GitHub bug description`)
 with `workflow/skills/playbooks/github-bug-issues.md` (search: `Use these four headings`).
+
+**Recurrence 2026-12-21:** Four interactive Claude Code replays of `/goat-clarity` (`2.1.353`, `claude-opus-5-5`, `xhigh`) failed a contract-passing non-blocking four-line preview requirement even after separating the preview template and adding an explicit pre-diagnosis checkpoint and Step 3 fallback.
+Inspecting the fourth trial's session JSONL established the mechanism: Claude Code sends `thinking: { type: "adaptive", display: "updates" }`, so mid-turn scope/pre-edit updates inside a tool-calling loop arrive as `thinkingDisplay: "updates"` blocks rendered as `· summary` in both ordinary and `Ctrl+O` views, with zero `type: "text"` block and with `Documentation writes: withheld` omitted.
+An earlier replay also rated a changed test `KEEP` until `test-selection.md` was narrowed to `Select checks for one change`.
+Do not assume a contract-passing Markdown rule can guarantee verbatim mid-turn rendering inside an active tool loop; verify what the interactive client renders separately from the requested final receipt, and retire ceremony that the runtime turns into noise.
+See `workflow/skills/goat-clarity/SKILL.md` (search: `0.3 Freeze the Target Scope Snapshot`) and
+`test/contract/skill-hardening-clarity.test.ts` (search: `keeps the full snapshot internal in interactive sessions`).
 
 ---
 

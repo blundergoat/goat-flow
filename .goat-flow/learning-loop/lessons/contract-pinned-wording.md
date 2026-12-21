@@ -1,6 +1,6 @@
 ---
 category: contract-pinned-wording
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-21
 ---
 
 **Scope:** Changing prose, a path, an adjacent section, or a word budget that tests or semantic anchors already pin, and the full-suite failures that follow when the exact old text was not searched first. Other pinned-contract lessons, such as anchor-preserving compaction and user-visible serialization, are [contract-testing.md](contract-testing.md); instruction and reference word budgets are [instruction-word-budgets.md](instruction-word-budgets.md).
@@ -88,8 +88,8 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 
 - **Recurrence 2026-09-08:** Clarity owner delegation missed public-reader assertions and the explicit selector exception in `docs/skills.md`; the
   optional catalogue rewrite was rewound. `test/contract/skill-hardening-clarity.test.ts` (search: `keeps the reference manifest and public documentation aligned`)
-  caught the mismatch. `stats --check` also caught a historical pointer to `workflow/skills/goat-clarity/SKILL.md` (search:
-  `Added-test dispositions`); retain semantic anchors beside delegated owners and inspect every consumer before deleting its text.
+  caught the mismatch. `stats --check` also caught a historical pointer to `Added-test dispositions` in
+  `workflow/skills/goat-clarity/SKILL.md` at `65c0c399`. Retain semantic anchors beside delegated owners and inspect every consumer before deleting its text.
 
 - **Recurrence 2026-09-09:** The clarity dependency case passed a path to a helper that requires Markdown text and a source label. The missing-heading
   setup exception did not test the intended rule. Correct arguments exposed the actual missing instruction before guidance changed.

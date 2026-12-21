@@ -1,6 +1,6 @@
 ---
 category: policy-runtime-probes
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-21
 ---
 
 ## Lesson: Policy feature changes must include the frozen expectation owner
@@ -46,7 +46,7 @@ last_reviewed: 2026-12-10
 
 **Recurrence 2026-11-29:** A built-in playbook edit overlapped preflight. The fresh-install fixture reported changed inputs after admission, then passed on stable files. Evidence in `test/integration/managed-install-status.test.ts` (search: `renders confirmed and orphan evidence`) and `src/cli/install-command.ts` (search: `Managed install inputs changed after claim admission`).
 
-**Recurrence 2026-12-10:** A Windows installer helper moved and a comment changed after the native proof had run, so the recorded installer hash no longer matched the file. Every native case reran on the final bytes, about nine more minutes. Evidence in `scripts/install-browser-tools.ps1` (search: `function Write-Wrapper`).
+**Recurrence 2026-12-10:** A Windows installer helper moved and a comment changed after the native proof had run, so the recorded installer hash no longer matched the file. Every native case reran on the final bytes, about nine more minutes. When repeating the Windows proof, include both the entry point in `scripts/install-browser-tools.ps1` (search: `Join-Path $PSScriptRoot 'browser_tools.py'`) and the shared wrapper generator in `scripts/browser_tools.py` (search: `def wrapper(name)`).
 
 ## Lesson: Unicode policy probes need valid request encoding
 

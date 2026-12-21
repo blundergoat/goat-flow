@@ -9,8 +9,7 @@
     ".goat-flow/skill-docs/skill-conventions.md",
     "workflow/skills/goat-clarity/references/target-scope-and-evidence.md",
     "workflow/skills/goat-clarity/references/receipt-evidence.md",
-    ".goat-flow/skill-docs/playbooks/code-comments.md",
-    ".goat-flow/skill-docs/playbooks/test-selection.md"
+    ".goat-flow/skill-docs/playbooks/code-comments.md"
   ],
   "rows": [
     {

@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -223,7 +223,7 @@ which flagged a stale reference to the original wording cited in `.goat-flow/lea
   Line-based edits also displaced `killSession` and `clearIdleTimer` in `src/cli/server/terminal.ts` and two guards in
   `src/hooks/post-turn/controller.mts` (search: `isValidChildResult`) (search: `resolveScanUnit`).
   Before writing, compare both syntax trees with comments removed, allowing only intended local renames.
-- **Recurrence 2026-12-18 (test split):** All 89 cases passed after the split, but `stats --check` caught a stale citation. Keep cited tests in place or move their references too. See `test/unit/playbook-contract.test.ts` (search: `pip install --upgrade --quiet browser-use playwright`).
+- **Recurrence 2026-12-18 (test split):** All 89 cases passed, but `stats --check` caught a stale citation. Update references when moving tests. See `test/unit/playbook-contract.test.ts` (search: `keeps both platform installers on the same browser-use and Playwright contract`).
 - **Recurrence 2026-12-20:** `stats --check` caught three lost phrases. Keep citations in tables too. See `workflow/hooks/README.md` (search: `covers shell secrets`).
 
 ---

@@ -14,6 +14,9 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#1-establish-the-installed-baseline) in a matching framework checkout.
 - `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
+- `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
+- `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
+- `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
 
 ### Fixed
 

@@ -72,7 +72,7 @@ function assertIncludesAll(requiredPhrases: readonly string[]): void {
 }
 
 /**
- * Keep the four documentation write-authority rules in first-match order.
+ * Keep read-only intent ahead of every potential documentation grant.
  * A report request must withhold writes before the later documentation-keyword rule can grant them.
  *
  * @param sourcePath - repository-relative skill path named in assertion failures
@@ -80,10 +80,10 @@ function assertIncludesAll(requiredPhrases: readonly string[]): void {
  */
 function assertRulePrecedence(sourcePath: string, guidance: string): void {
   const rules: readonly (readonly [string, string])[] = [
-    ["explicit write intent", "explicit update/edit/fix instruction grants it"],
+    ["explicit report intent", "explicit report/review/check request"],
     [
-      "explicit report intent",
-      "explicit report/review/check request withholds it",
+      "explicit write intent",
+      "explicit update/edit/fix instruction grants write authority",
     ],
     [
       "documentation keyword",
@@ -135,9 +135,11 @@ describe("skill hardening contracts: goat-clarity", () => {
       "cannot be combined with paths",
       "ask for a target when none is supplied",
       "refuse an ambiguous or combined selector",
-      "human documentation is read-only until write authority resolves by first match",
-      "explicit update/edit/fix instruction grants it",
-      "explicit report/review/check request withholds it",
+      "resolve write authority by first match",
+      "explicit report/review/check request makes source code, test source and human documentation read-only",
+      "diagnose and report without asking for edit permission",
+      "for report/review/check requests, freeze an empty writable set and still diagnose all eligible units",
+      "otherwise limit writes to eligible units in the frozen inventory",
       "Report only, or update the documentation?",
       "defaulting to report only when unanswered, including sub-agent mode",
       "without write authority, documentation is diagnosed and reported, never edited",
@@ -146,7 +148,7 @@ describe("skill hardening contracts: goat-clarity", () => {
 
   it("resolves documentation write authority by first match, intent before keyword", () => {
     assertForEachTarget(canonicalSkillPaths("goat-clarity"), (skillPath) => {
-      const guidance = readProjectFile(skillPath)
+      const guidance = readMarkdownSection(skillPath, "Direct Invocation")
         .replace(/\s+/gu, " ")
         .toLowerCase();
       assertRulePrecedence(skillPath, guidance);
@@ -155,16 +157,6 @@ describe("skill hardening contracts: goat-clarity", () => {
         guidance,
         /otherwise, for eligible inventoried human-documentation units, ask once before the snapshot/u,
         skillPath,
-      );
-      assert.ok(
-        guidance.includes("write authority resolves by first match"),
-        `${skillPath}: authority resolution does not declare first-match precedence`,
-      );
-      // The keyword sharing the write-granting clause is what let documentation wording outrank explicit report intent.
-      assert.equal(
-        guidance.includes("keyword before the target, or an explicit"),
-        false,
-        `${skillPath}: the documentation keyword still shares the first grant clause`,
       );
     });
   });
@@ -208,121 +200,42 @@ describe("skill hardening contracts: goat-clarity", () => {
     ]);
   });
 
-  it("reports test-value dispositions without mutating test meaning", () => {
-    assertIncludesAll([
-      "test-value pass",
-      "For a PR or uncommitted selector, assess every added, removed, relocated, or materially changed test case",
-      "For a folder or file selector, assess every test case in selected test-source units",
-      "four-part value gate",
-      "Each assessed test gets one row",
-      "report-only",
-      "`test-selection.md`'s four-part value gate and replacement safeguards",
-      "Before assessing cases, load `.goat-flow/skill-docs/playbooks/test-selection.md` (`Decision Record and Handoff`)",
-      "disposition meanings and equations",
-      "every existing, added, removed, relocated, and materially changed row",
-      "missing proof keeps the matching unresolved disposition",
-    ]);
-    const selectionPath = "workflow/skills/playbooks/test-selection.md";
-    assertGuidanceIncludesAll(readProjectFile(selectionPath), selectionPath, [
-      "Plausible regression",
-      "User or business impact",
-      "Current overlap",
-      "Stable contract",
-      "KEEP",
-      "CONSOLIDATE",
-      "MOVE LEVEL",
-      "PRUNE CANDIDATE",
-      "UNRESOLVED",
-      "no replacement is required",
-      "keep the original until replacement coverage proves the same invariant and passes",
-      "added-test, or removed-test disposition",
-    ]);
-    const testSelectionRecord = readMarkdownSection(
-      "workflow/skills/playbooks/test-selection.md",
-      "Decision Record and Handoff",
-    );
-    assertGuidanceIncludesAll(testSelectionRecord, "test-selection.md", [
-      "assessed_existing = KEEP + CONSOLIDATE + MOVE LEVEL + PRUNE CANDIDATE + UNRESOLVED",
-      "assessed_added = ADDED_KEEP + ADDED_CONSOLIDATE + ADDED_MOVE_LEVEL + ADDED_DROP_CANDIDATE + ADDED_UNRESOLVED",
-      "assessed_removed = REMOVAL_SUPPORTED + RESTORE + REPLACE + REMOVAL_UNRESOLVED",
-      "assessed_materially_changed = KEEP + CONSOLIDATE + MOVE_LEVEL + PRUNE_CANDIDATE + UNRESOLVED",
-      "assessed_relocated = RELOCATED",
-      "assessed_pr_or_uncommitted = assessed_added + assessed_removed + assessed_materially_changed + assessed_relocated",
-    ]);
-
-    const targetEvidence = readProjectFile(SCOPE_REFERENCE_PATH);
-    assertGuidanceIncludesAll(targetEvidence, SCOPE_REFERENCE_PATH, [
-      "test-case manifest checkpoint",
-      "Before broader clarity diagnosis, enumerate every in-scope test case",
-      "expected case count",
-      "no more than 20 cases",
-      "filter provider data before it reaches the evidence response",
-      "batch_expected = KEEP + CONSOLIDATE + MOVE LEVEL + PRUNE CANDIDATE + UNRESOLVED",
-      "batch_expected = assessed_added + assessed_removed + assessed_materially_changed",
-      "baseline/current presence for a PR or uncommitted selector",
-      "relocation mapping",
-      "case-level anchor and assertion equivalence",
-      "Read removed-test evidence from the bound comparison baseline without fetching or materializing it into the worktree",
-      "`UNRESOLVED`, `ADDED UNRESOLVED`, or `REMOVAL UNRESOLVED`",
-      "drop, deletion, restore, or replacement recommendation",
-      "every case must reconcile",
-      "reserve the final provider lookup for head-drift revalidation",
+  it("checks changed test spans against the incoming work", () => {
+    const testSource = readMarkdownSection(SCOPE_REFERENCE_PATH, "Test Source");
+    assertGuidanceIncludesAll(testSource, SCOPE_REFERENCE_PATH, [
+      "only comments, docstrings and private names may change",
+      "selected spans and baseline and current identities",
+      "test case presence, stable identity, title, registration, and parametrized membership",
+      "assertions, expectations, snapshots, and failure semantics",
+      "fixture values, setup and teardown, mocks, stubs, fakes, data builders, and environment controls",
+      "grouping, execution level, skip or focus state, coverage intent, observable output, and user-visible meaning",
+      "reconcile every changed span and prove untouched bytes remain untouched",
+      "leave the affected bytes unchanged and report the gap",
     ]);
   });
 
-  it("routes proven comment or private-name-only selectors around case rows", () => {
-    assertForEachTarget(canonicalSkillPaths("goat-clarity"), (skillPath) => {
-      const clarityPass = readMarkdownSection(skillPath, "Clarity Pass");
-      const testValuePass = readMarkdownSubsection(
-        clarityPass,
-        "1. Run the test-value pass",
-        skillPath,
-      );
-      assertGuidanceIncludesAll(testValuePass, skillPath, [
-        "For a folder or file selector, assess every test case in selected test-source units unless",
-        "selector-driven non-semantic lane",
-        "comment/private-name-only equivalence",
-        "waives only per-case value and disposition rows",
-        "otherwise the full case-level manifest and four-part value gate apply",
-      ]);
-      assert.ok(
-        clarityPass.indexOf(testValuePass) <
-          clarityPass.indexOf("### 2. Diagnose naming and placement"),
-        `${skillPath}: complete applicable case accounting before broader diagnosis`,
-      );
-    });
-
-    assertForEachTarget(
-      canonicalSkillReferencePaths(
-        "goat-clarity",
-        "references/target-scope-and-evidence.md",
-      ),
-      (referencePath) => {
-        const reference = readProjectFile(referencePath);
-        assertGuidanceIncludesAll(reference, referencePath, [
-          "selector-driven non-semantic lane",
-          "explicit folder or file selector",
-          "baseline, current bytes, and explicit request",
-          "comments or docstrings, or local or private identifier spelling",
-          "test case presence, stable identity, title, registration, and parametrized membership",
-          "assertions, expectations, snapshots, and failure semantics",
-          "fixture values, setup and teardown, mocks, stubs, fakes, data builders, and environment controls",
-          "grouping, execution level, skip or focus state, coverage intent, observable output, and user-visible meaning",
-          "a change to any preserved item is semantic and forces the full lane",
-          "existing PR or uncommitted diff contains a semantic test change",
-          "equivalence is uncertain",
-          "full case-level manifest and four-part value gate",
-          "selected test-source units, selected spans, baseline and current identity, write set, and focused verification command",
-          "reconcile every changed span and prove untouched bytes remain untouched",
-          "waives only per-case value and disposition rows",
-        ]);
-      },
+  it("routes only focused test choices to test selection and keeps required gates", () => {
+    const routes = clarityGuidance
+      .split("\n")
+      .filter((line) => line.includes("test-selection.md"));
+    assert.equal(
+      routes.length,
+      1,
+      "Selecting tests must not trigger a second audit",
     );
-
-    assert.match(
-      readMarkdownSection("docs/skills.md", "/goat-clarity"),
-      /every test in selected folder or file test-source units.*except.*comment.*private.*name.*only/isu,
-      "docs/skills.md",
+    assertGuidanceIncludesAll(routes[0]!, SKILL_PATH, [
+      "writable edits need a focused test choice from a broader suite",
+      "skip on read-only runs",
+      "only `Select checks for one change`",
+    ]);
+    assertIncludesAll([
+      "run required project gates and applicable focused checks",
+      "never audit test value or assign case dispositions",
+      "send test-primary coverage analysis to `goat-qa`",
+    ]);
+    assert.doesNotMatch(
+      clarityGuidance + readProjectFile(SCOPE_REFERENCE_PATH),
+      /test-value pass|test-selection record:|test-case manifest checkpoint|selector-driven non-semantic lane|case accounting/iu,
     );
   });
 
@@ -346,7 +259,8 @@ describe("skill hardening contracts: goat-clarity", () => {
       "protected-byte evidence",
       "clarity assessment `NOT_CHECKED`",
       "zero writes",
-      "skip unrelated owners, formatter discovery, and test-value work",
+      "skip unrelated owners and formatter discovery",
+      "diagnose eligible source code, test source and human documentation even under read-only intent",
       "omitted discovery is `NOT_CHECKED`, not `NOT_FOUND`",
       "an empty writable set alone does not select this exit",
     ]);
@@ -362,8 +276,35 @@ describe("skill hardening contracts: goat-clarity", () => {
     );
   });
 
-  it("freezes selector authority before any write", () => {
-    assertIncludesAll([
+  it("keeps the full snapshot internal in interactive sessions without hiding Scope v2", () => {
+    const snapshot = readMarkdownSubsection(
+      readMarkdownSection(SKILL_PATH, "Step 0 - Resolve Authority and Target"),
+      "0.3 Freeze the Target Scope Snapshot",
+      SKILL_PATH,
+    );
+    assertGuidanceIncludesAll(snapshot, SKILL_PATH, [
+      "freeze the full snapshot internally",
+      "`Full Snapshot` in `references/target-scope-and-evidence.md`",
+      "keep the full snapshot private unless the user asks for it",
+      "proceed to Safe apply without an extra confirmation prompt",
+      "full snapshot on request and on every headless or delegated run",
+      "disclose all Scope v2 details before seeking approval",
+    ]);
+    // Non-blocking mid-turn previews cannot render reliably across clients that summarize tool-loop updates.
+    assert.doesNotMatch(
+      clarityGuidance,
+      /print these four lines as the preview|do not edit until all four lines are visible|record authority hashes now|emit a per-unit owner routing matrix/iu,
+      `${SKILL_PATH}: retired mid-turn preview and interactive ceremony must not return`,
+    );
+  });
+
+  it("keeps the full scope template out of the interactive instructions", () => {
+    assert.doesNotMatch(clarityGuidance, /^Target Scope Snapshot$/mu);
+    const fullSnapshot = readMarkdownSection(
+      SCOPE_REFERENCE_PATH,
+      "Full Snapshot",
+    );
+    assertGuidanceIncludesAll(fullSnapshot, SCOPE_REFERENCE_PATH, [
       "Target Scope Snapshot",
       "Identity:",
       "Documentation writes: <granted | withheld>",
@@ -376,21 +317,19 @@ describe("skill hardening contracts: goat-clarity", () => {
       "Formatter check:",
       "Formatter write:",
       "Formatter capability:",
-      "membership drift",
-    ]);
-    assert.doesNotMatch(
-      clarityGuidance,
-      /^Exclusions:.*\b(?:protected|context-only)\b/mu,
-      `${SKILL_PATH}: protected selection must not also be counted as excluded`,
-    );
-  });
-
-  it("binds authority provenance and reconciles the frozen inventory", () => {
-    assertIncludesAll([
       "Authority:",
       "Reconciliation: inventory",
       "Pre-existing dirty paths:",
     ]);
+    assert.doesNotMatch(
+      fullSnapshot,
+      /^Exclusions:.*\b(?:protected|context-only)\b/mu,
+      `${SCOPE_REFERENCE_PATH}: protected selection must not also be counted as excluded`,
+    );
+  });
+
+  it("binds authority provenance and reconciles the frozen inventory", () => {
+    assertIncludesAll(["membership drift"]);
 
     const targetEvidence = [
       readProjectFile(SCOPE_REFERENCE_PATH),
@@ -398,8 +337,7 @@ describe("skill hardening contracts: goat-clarity", () => {
     ].join("\n");
     assertGuidanceIncludesAll(targetEvidence, SCOPE_REFERENCE_PATH, [
       "committed, modified, untracked, or absent",
-      "current authority bytes",
-      "comparison baseline",
+      "provenance and comparison baseline",
       "semantic authority drift",
       "fails closed",
       "literal integers",
@@ -479,8 +417,15 @@ describe("skill hardening contracts: goat-clarity", () => {
   });
 
   it("requires an evidence-backed defect before rewriting an incumbent", () => {
-    assertIncludesAll([
-      "name the incumbent's concrete false, missing, or misleading claim",
+    const pass = readMarkdownSection(SKILL_PATH, "Clarity Pass");
+    assert.doesNotMatch(pass, /before changing a name or comment/iu);
+    assertGuidanceIncludesAll(pass, SKILL_PATH, [
+      "Before a rename, name the incumbent's concrete false, missing, or misleading claim",
+      "a concrete `code-comments.md` defect for each comment edit",
+      "`RESTATES` or `VERBOSE`",
+      "demonstrate the reader benefit",
+      "keep compliant comments unchanged",
+      "preserve valid tags and cited anchors",
       "preference for different synonyms",
       "keep its bytes",
     ]);
@@ -505,6 +450,15 @@ describe("skill hardening contracts: goat-clarity", () => {
     ]);
   });
 
+  it("updates stale comments after an incoming rename without editing unselected mentions", () => {
+    assertIncludesAll([
+      "Reserve `BLOCKED-ON-BEHAVIOUR` for defective behaviour",
+      "not an unupdated comment after an intentional incoming rename",
+      "update the stale in-scope comment while leaving still-valid uses of the old name intact",
+      "report any stale mention in unselected files with path and semantic anchor without editing them",
+    ]);
+  });
+
   it("keeps safe edits separate from scope expansion", () => {
     const placementDecision = readMarkdownSection(
       SCOPE_REFERENCE_PATH,
@@ -525,7 +479,7 @@ describe("skill hardening contracts: goat-clarity", () => {
     // Every decision point must use the same placement owner before authorizing a user's requested move.
     for (const section of [
       "0.2 Classify selected units",
-      "2. Diagnose naming and placement",
+      "1. Diagnose naming and placement",
       "Safe apply",
       "Scope v2",
     ]) {
@@ -666,9 +620,8 @@ describe("skill hardening contracts: goat-clarity", () => {
       "do not load every clarity owner unconditionally",
       "candidate-specific owners stay pending until the first supported candidate",
       "load them before judging that candidate",
-      "naming/comment owner reads wait until Snapshot v1 is frozen and applicable case accounting is complete",
+      "naming/comment owner reads wait until Snapshot v1 is frozen",
       "do not diagnose names or comments while collecting the inventory",
-      "accounting completed afterward cannot repair this order",
       "naming-and-placement.md",
       "code-comments.md",
       "gruff-code-quality.md",
@@ -703,10 +656,19 @@ describe("skill hardening contracts: goat-clarity", () => {
   });
 
   it("freezes repository formatter commands and proof before mutation", () => {
+    const stepZero = readMarkdownSection(
+      SKILL_PATH,
+      "Step 0 - Resolve Authority and Target",
+    );
     assert.match(
-      clarityGuidance,
-      /Target Scope Snapshot[\s\S]*Baseline proof:[^\n]*\nFormatter check:[^\n]*\nFormatter write:[^\n]*[\s\S]*\*\*CHECKPOINT:\*\*/u,
-      `${SKILL_PATH}: formatter commands must be part of the pre-mutation snapshot`,
+      stepZero,
+      /`Full Snapshot`[\s\S]*run the frozen formatter check before mutation[\s\S]*\*\*CHECKPOINT:\*\*/u,
+      `${SKILL_PATH}: freeze formatter commands before the checkpoint`,
+    );
+    assert.match(
+      readMarkdownSection(SCOPE_REFERENCE_PATH, "Full Snapshot"),
+      /Baseline proof:[^\n]*\nFormatter check:[^\n]*\nFormatter write:/u,
+      SCOPE_REFERENCE_PATH,
     );
 
     assertIncludesAll([
@@ -736,12 +698,14 @@ describe("skill hardening contracts: goat-clarity", () => {
     assertGuidanceIncludesAll(dependencyAuthority, SCOPE_REFERENCE_PATH, [
       "permissions, surface classification, formatter ownership, and exact commands",
       "even outside the selected inventory",
-      "canonical identity, existence/type, current bytes or digest, and provenance",
+      "canonical identity, existence/type, and provenance",
       "bounded absence/discovery evidence",
       "rediscovery stays within the original scope",
+      "stay byte-identical from freeze through the final diff",
     ]);
     assertGuidanceIncludesAll(batchDriftRules, SCOPE_REFERENCE_PATH, [
-      "Recheck these governing inputs and bounded discovery before every batch",
+      "Revalidate repository HEAD in every selector",
+      "Recheck whether governing inputs or bounded discovery changed before every batch",
       "unchanged selected bytes or HEAD do not prove they are current",
       "invalidates the old snapshot and command decision",
       "requires rebinding before continuation",
@@ -757,10 +721,10 @@ describe("skill hardening contracts: goat-clarity", () => {
       "a file selector remains exactly one canonical file",
       "Deduplicate exact path bytes across the list",
       "A listed ignored file stays in inventory; its baseline attribution is `NOT_CHECKED`",
-      "content digest",
+      "content state",
       "file type",
       "containment",
-      "before every edit batch",
+      "before each edit batch",
       "drift stops mutation",
     ]);
   });
@@ -878,13 +842,15 @@ describe("skill hardening contracts: goat-clarity", () => {
     );
   });
 
-  it("attributes every mechanical check against an equivalent bound baseline", () => {
+  it("attributes failing mechanical checks against an equivalent bound baseline without duplicating passing runs", () => {
     const statusAndClaimEvidence = readMarkdownSection(
       RECEIPT_REFERENCE_PATH,
       "Status and Claim Evidence",
     );
     assertGuidanceIncludesAll(statusAndClaimEvidence, RECEIPT_REFERENCE_PATH, [
-      "Baseline attribution applies to every mechanical check",
+      "Baseline attribution applies whenever a mechanical check fails",
+      "pre-mutation formatter check when a formatter is `READY`",
+      "A passing final check needs no duplicate run against baseline bytes",
       "exact same check",
       "bound comparison baseline bytes",
       "equivalent scope, configuration, and path context",
@@ -914,7 +880,8 @@ describe("skill hardening contracts: goat-clarity", () => {
       "protected and context-only units never enter excluded counts",
       "preserved protected requires a byte comparison; clarity assessment stays `NOT_CHECKED`",
       "compliant unchanged requires an applicable clarity assessment with no finding",
-      "read-only human prose may be assessed without write permission",
+      "any eligible read-only unit may be assessed without write permission",
+      "report findings on any eligible read-only unit here",
     ]);
   });
 
@@ -1017,41 +984,41 @@ describe("skill hardening contracts: goat-clarity", () => {
       "/goat-clarity",
     );
     assertGuidanceIncludesAll(publicGuidance, "docs/skills.md", [
+      "which form a single inventory",
       "/goat-clarity path/to/folder path/to/file.ext",
+      "findings with zero edits across source code, tests, and human documentation",
       "Report only, or update the documentation?",
-      "most restrictive applicable class wins",
-      "naming and comment owners wait until the snapshot is frozen and applicable test-case accounting is complete",
-      "private symbol and its destination",
-      "wholly inside one frozen writable file",
-      "cross-file or uncertain placement still needs second approval",
-      "enumerated public/exported identifier renames plus mechanical references",
-      "second approval",
-      "initial request does not satisfy",
-      "every identifier",
-      "exact affected writable paths",
-      "one approval covers only the disclosed set",
-      "explicit user acceptance for each compatibility break",
-      "selected-unit, changed-span, and command-evidence ledgers",
-      "remote report-only",
-      "test-selection record",
-      "ADDED KEEP",
-      "REMOVAL SUPPORTED",
-      "RELOCATED",
       "BLOCKED-ON-BEHAVIOUR",
+      "updates stale in-scope comments",
+      "reports stale mentions in unselected files without editing them",
+      "test identity, registration, titles, parameters, fixtures, setup, mocks, assertions, snapshots, coverage, and meaning remain protected",
+      "test value or coverage analysis",
+      "/goat-qa",
+      "remote report-only",
+      "Git state and GitHub state stay strictly read-only",
+      "enumerated public/exported identifier rename plus mechanical reference updates",
+      "second explicit approval",
+      "per-identifier compatibility impact",
       "named arguments",
-      "formatter capability",
-      "classification and outcome totals each reconcile to the inventory",
-      "protected preservation does not claim clarity assessment",
-      "omitted discovery is not a no-owner result",
-      "an unavailable owned command remains `UNAVAILABLE`",
-      "PR and uncommitted work",
-      "the full receipt follows only when you ask for it",
+      "/goat-plan",
+      "blocking human gate even in delegated sub-agent runs",
+      "plain-language summary",
+      "full frozen scope snapshot or remediation receipt",
+      "headless and delegated runs receive both automatically",
+      "workflow/skills/goat-clarity/references/target-scope-and-evidence.md",
+      "workflow/skills/goat-clarity/references/receipt-evidence.md",
     ]);
+    assert.doesNotMatch(
+      publicGuidance,
+      /four-line preview|literal inventory reconciliation|commit-OID equality/iu,
+      "docs/skills.md: user guide must not promise the retired mid-turn preview or expose internal ledger jargon",
+    );
   });
 
   it("routes adjacent work without becoming a review or redesign skill", () => {
     assertIncludesAll([
-      "goat-review",
+      "Keep explicit clarity checks here",
+      "Send report-only code review of a diff, PR or area to `goat-review`",
       "goat-debug",
       "goat-qa",
       "goat-security",

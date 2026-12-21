@@ -16,7 +16,7 @@ Read the detailed templates in `workflow/skills/` (each skill is a directory con
 4. **goat-plan/SKILL.md** - Milestone planner and manager. Routes to read-only, small file-write, or full file-write mode by scope and authorization: authorized hotfix/small features get one or two compact milestone files, Standard+ gets an `ISSUE.md` overview plus milestones.
 5. **goat-critique/SKILL.md** - Multi-perspective critique using sub-agent orchestration. Phases 1-5 plus mandatory Phase 5.5 meta-audit and Phase 5.6 outcome capture; 3 critique agents (risk, alternatives, fresh eyes), up to 3 conditional cross-exam agents, and 1 mandatory meta-agent. The host owns the lifecycle and human gates; spawned agents perform only their bounded roles.
 6. **goat-qa/SKILL.md** - Testing gap analyser. Compares code changes against testing coverage to find undertested risks and misaligned test effort.
-7. **goat-clarity/SKILL.md** - Bounded comment, documentation, naming, and private-placement remediation for one pull request, uncommitted set, folder, or source file.
+7. **goat-clarity/SKILL.md** - Bounded comment, documentation, naming, and private-placement remediation for one pull request, uncommitted files, or one or more folder or file paths.
 8. **goat/SKILL.md** - Dispatcher. Routes natural language to the right skill. Required - audit checks for it (audit check: agent-skills).
 
 ## Requirements for each skill

@@ -1,13 +1,11 @@
 /**
- * Safety regressions for the browser-tool venv rebuild, plus the wrapper-replacement and browser-download order of every run.
- *
- * Every candidate path stays inside a suite-owned temporary directory.
- * Python, sudo and apt-get shims log or refuse instead of installing, so the tests never reach the network or a user environment.
+ * Exercise the real wrapper files and release switch in disposable directories.
+ * Only package commands and the browser session are simulated.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
+  symlinkSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -26,32 +24,6 @@ const installerPath = resolve(
   "scripts",
   "install-browser-tools.sh",
 );
-
-/**
- * Write the minimum Python discovery shim; any attempted venv creation exits 99.
- * Filesystem side effects: creates one directory and executable inside the caller's disposable fixture.
- *
- * @param fixtureRoot - suite-owned temporary root that contains the shim
- * @returns the fixture-local binary directory to prepend to PATH
- */
-function writePythonShim(fixtureRoot: string): string {
-  const binaryDirectory = join(fixtureRoot, "bin");
-  const pythonPath = join(binaryDirectory, "python3.13");
-  mkdirSync(binaryDirectory, { recursive: true });
-  writeFileSync(
-    pythonPath,
-    `#!/usr/bin/env bash
-set -euo pipefail
-if [[ "\${1:-}" == "-c" ]]; then
-  if [[ "\${2:-}" == *"print("* ]]; then printf '3.11\\n'; fi
-  exit 0
-fi
-exit 99
-`,
-  );
-  chmodSync(pythonPath, 0o755);
-  return binaryDirectory;
-}
 
 describe("install-browser-tools venv rebuild cleanup", () => {
   for (const protectedRelation of ["checkout", "home"] as const) {
@@ -78,7 +50,6 @@ describe("install-browser-tools venv rebuild cleanup", () => {
         mkdirSync(installRoot, { recursive: true });
         writeFileSync(join(protectedTarget, "pyvenv.cfg"), "home = fixture\n");
         writeFileSync(sentinelPath, "keep\n");
-        const shimDirectory = writePythonShim(fixtureRoot);
 
         const result = spawnSync("bash", [installerPath, "--no-system-deps"], {
           cwd: checkoutPath,
@@ -86,7 +57,7 @@ describe("install-browser-tools venv rebuild cleanup", () => {
           env: {
             ...process.env,
             HOME: homePath,
-            PATH: `${shimDirectory}${delimiter}${process.env.PATH ?? ""}`,
+            PIP_NO_INDEX: "1",
             BROWSER_TOOLS_HOME: installRoot,
             BROWSER_TOOLS_VENV: protectedTarget,
             BROWSER_TOOLS_BIN_DIR: wrapperDirectory,
@@ -107,123 +78,259 @@ describe("install-browser-tools venv rebuild cleanup", () => {
   }
 });
 
-/**
- * Run the installer over an earlier install: an old venv holding a sentinel file, and a browser-use wrapper another installer wrote.
- * Filesystem/process side effects: creates and removes one temp root. The PATH Python shim creates the new venv as a logging shim
- * whose `playwright install-deps` exits 100, the way apt-get does when a package source fails; `sudo` and `apt-get` shims refuse.
- * The fixture installs no browser-use entry point, so a run that gets through the install stops at that check with exit 1.
- *
- * @param systemDepsFlag - the installer's system-dependency option for this run
- * @returns the installer result, the new venv's Python calls in order, and whether the old venv's sentinel survived
- */
-function runOverEarlierInstall(
-  systemDepsFlag: "--no-system-deps" | "--with-system-deps",
-): {
-  result: ReturnType<typeof spawnSync>;
-  calls: string[];
-  oldVenvSentinelSurvived: boolean;
-} {
-  const fixtureRoot = mkdtempSync(join(tmpdir(), "goatflow-browser-rerun-"));
-  const venvPath = join(fixtureRoot, "venv");
-  const oldVenvSentinel = join(venvPath, "old-install.txt");
-  const wrapperDirectory = join(fixtureRoot, "wrappers");
-  const shimDirectory = join(fixtureRoot, "shims");
-  const callLog = join(fixtureRoot, "venv-python-calls.log");
-
-  try {
-    mkdirSync(venvPath, { recursive: true });
-    writeFileSync(join(venvPath, "pyvenv.cfg"), "home = fixture\n");
-    writeFileSync(oldVenvSentinel, "old\n");
-    mkdirSync(wrapperDirectory, { recursive: true });
-    writeFileSync(
-      join(wrapperDirectory, "browser-use"),
-      '#!/usr/bin/env bash\nexec /opt/other-tool/browser-use "$@"\n',
-    );
-    mkdirSync(shimDirectory, { recursive: true });
-    const shims: Record<string, string> = {
-      "python3.13": `#!/usr/bin/env bash
-set -euo pipefail
-if [[ "\${1:-}" == "-c" ]]; then
-  if [[ "\${2:-}" == *"print("* ]]; then printf '3.11\\n'; fi
-  exit 0
-fi
-if [[ "\${1:-}" == "-m" && "\${2:-}" == "venv" ]]; then
-  mkdir -p "$3/bin"
-  printf 'home = fixture\\n' > "$3/pyvenv.cfg"
-  cat > "$3/bin/python" <<'VENV'
-#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$BROWSER_TOOLS_TEST_LOG"
-if [[ "\${1:-} \${2:-} \${3:-}" == "-m playwright install-deps" ]]; then exit 100; fi
-if [[ "\${1:-}" == "-m" && ( "\${2:-}" == "pip" || "\${2:-}" == "playwright" ) ]]; then exit 0; fi
-exit 99
-VENV
-  chmod +x "$3/bin/python"
-  exit 0
-fi
-exit 99
-`,
-      sudo: "#!/usr/bin/env bash\nexit 1\n",
-      "apt-get": "#!/usr/bin/env bash\nexit 1\n",
+describe("install-browser-tools ownership and activation", () => {
+  function fixture(t: import("node:test").TestContext) {
+    const root = mkdtempSync(join(tmpdir(), "gf browser "));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const bin = join(root, "bin");
+    const base = join(root, "venv");
+    mkdirSync(bin);
+    const env = {
+      ...process.env,
+      HOME: root,
+      PATH: [
+        bin,
+        process.platform === "win32" ? process.env.PATH : "/usr/bin:/bin",
+      ].join(delimiter),
+      BROWSER_TOOLS_HOME: join(root, "tools"),
+      BROWSER_TOOLS_VENV: base,
+      BROWSER_TOOLS_BIN_DIR: bin,
+      PIP_NO_INDEX: "1",
     };
-    for (const [name, body] of Object.entries(shims)) {
-      writeFileSync(join(shimDirectory, name), body);
-      chmodSync(join(shimDirectory, name), 0o755);
-    }
-
-    const result = spawnSync("bash", [installerPath, systemDepsFlag], {
-      cwd: fixtureRoot,
-      encoding: "utf-8",
-      env: {
-        ...process.env,
-        HOME: fixtureRoot,
-        PATH: `${shimDirectory}${delimiter}${process.env.PATH ?? ""}`,
-        BROWSER_TOOLS_HOME: join(fixtureRoot, "install-root"),
-        BROWSER_TOOLS_VENV: venvPath,
-        BROWSER_TOOLS_BIN_DIR: wrapperDirectory,
-        BROWSER_TOOLS_TEST_LOG: callLog,
-      },
-    });
-    const calls = existsSync(callLog)
-      ? readFileSync(callLog, "utf-8").trim().split("\n")
-      : [];
-    return {
-      result,
-      calls,
-      oldVenvSentinelSurvived: existsSync(oldVenvSentinel),
-    };
-  } finally {
-    rmSync(fixtureRoot, { recursive: true, force: true });
+    const run = (...args: string[]) =>
+      spawnSync("bash", [installerPath, ...args], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+      });
+    return { root, bin, base, run, env };
   }
-}
 
-describe("install-browser-tools rerun over an earlier install", () => {
-  it("replaces another installer's wrapper and rebuilds the venv", () => {
-    const { result, calls, oldVenvSentinelSurvived } =
-      runOverEarlierInstall("--no-system-deps");
-    const output = `${String(result.stdout)}${String(result.stderr)}`;
-
-    assert.match(output, /Replacing wrapper from another installer/u);
-    assert.doesNotMatch(output, /Refusing/u);
-    assert.equal(oldVenvSentinelSurvived, false, output);
-    assert.deepEqual(
-      calls.filter((call) => call.startsWith("-m playwright")),
-      ["-m playwright install chromium"],
-    );
-    assert.equal(result.status, 1, output);
-    assert.match(output, /Expected browser-use entry point was not installed/u);
+  it("leaves foreign wrappers and the previous venv intact even on upgrade", (t) => {
+    const { bin, base, run } = fixture(t);
+    mkdirSync(base);
+    writeFileSync(join(base, "pyvenv.cfg"), "home = fixture\n");
+    const sentinel = join(base, "old.txt");
+    writeFileSync(sentinel, "keep");
+    const cli = join(bin, "browser-use");
+    writeFileSync(cli, "# goatflow-browser-tools-wrapper\nexit 98\n");
+    const result = run("--upgrade", "--no-system-deps");
+    assert.equal(result.status, 3, result.stderr);
+    assert.equal(readFileSync(sentinel, "utf8"), "keep");
+    assert.match(readFileSync(cli, "utf8"), /exit 98/u);
+    assert.equal(existsSync(join(base, ".install.lock")), false);
   });
 
-  // A failing third-party apt source made `playwright install --with-deps` exit 100 before downloading, with every library present.
-  it("downloads the browser before system libraries and survives a failed library install", () => {
-    const { result, calls } = runOverEarlierInstall("--with-system-deps");
-    const output = `${String(result.stdout)}${String(result.stderr)}`;
+  it("check and conflicting flags never create an environment", (t) => {
+    const { base, run } = fixture(t);
+    assert.equal(run("--check").status, 1);
+    assert.equal(run("--check", "--upgrade").status, 2);
+    assert.equal(run("--with-system-deps", "--no-system-deps").status, 2);
+    assert.equal(run("--force").status, 2);
+    assert.equal(existsSync(base), false);
+  });
 
-    assert.deepEqual(
-      calls.filter((call) => call.startsWith("-m playwright")),
-      ["-m playwright install chromium", "-m playwright install-deps chromium"],
+  it(
+    "refuses even a dangling wrapper symlink",
+    { skip: process.platform === "win32" },
+    (t) => {
+      const { bin, base, run } = fixture(t);
+      symlinkSync("missing", join(bin, "browser-use-python"));
+      const result = run("--repair", "--no-system-deps");
+      assert.equal(result.status, 3, result.stderr);
+      assert.equal(existsSync(base), false);
+    },
+  );
+
+  // The real Python module owns the filesystem transaction. Refuse all external
+  // commands so a fixture cannot download a package, elevate or launch Chrome.
+  function exercise(t: import("node:test").TestContext, scenario: string) {
+    const { root, env } = fixture(t);
+    const program = String.raw`
+import importlib.util, os, sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location("tools", sys.argv[1])
+tools = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tools)
+tools.root = Path(os.environ["BROWSER_TOOLS_HOME"])
+tools.base = Path(os.environ["BROWSER_TOOLS_VENV"])
+tools.bindir = Path(os.environ["BROWSER_TOOLS_BIN_DIR"])
+tools.pointer = tools.base / "current.txt"
+tools.args = SimpleNamespace(deps=False, mode="auto", require_gif=False, install_recording=False)
+tools.subprocess.run = lambda *a, **kw: sys.exit("unexpected subprocess")
+tools.ensure_driver = lambda: None
+calls = []
+def packages(cmd, *args, **kwargs):
+    calls.append([str(arg) for arg in cmd])
+    if "install-deps" in cmd:
+        raise tools.Problem("apt exit 100")
+tools.run = packages
+def smoke(cli, python, **kwargs):
+    if cli.parent == tools.bindir:
+        assert cli.is_file() and python.is_file()
+    return (*tools.PINS, "ready")
+tools.probe = smoke
+`;
+    const result = spawnSync(
+      process.platform === "win32" ? "python" : "python3",
+      [
+        "-I",
+        "-B",
+        "-c",
+        program + scenario,
+        join(import.meta.dirname, "../../scripts/browser_tools.py"),
+      ],
+      { cwd: root, env, encoding: "utf8" },
     );
-    assert.match(output, /Could not install Chromium's system libraries/u);
-    assert.equal(result.status, 1, output);
-    assert.match(output, /Expected browser-use entry point was not installed/u);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return result;
+  }
+
+  it("downloads the browser before system libraries and survives a failed library install", (t) => {
+    const result = exercise(
+      t,
+      `
+tools.args.deps = True
+tools.shutil.which = lambda name: "/fake/" + name if name in ("ffmpeg", "ffprobe") else None
+tools.main()
+ops = [cmd[-2:] for cmd in calls if "playwright" in cmd]
+assert ops == ([["install", "chromium"], ["install-deps", "chromium"]] if sys.platform.startswith("linux") else [["install", "chromium"]])
+assert tools.pointer.is_file()
+`,
+    );
+    if (process.platform === "linux")
+      assert.match(result.stderr, /apt exit 100/u);
+  });
+
+  it("reuses the release, repairs one launcher and rejects a check off PATH", (t) => {
+    exercise(
+      t,
+      `
+tools.main()
+assert [cmd[-2:] for cmd in calls if "playwright" in cmd] == [["install", "chromium"]]
+old = tools.pointer.read_bytes()
+cli = tools.bindir / "browser-use"
+before = cli.stat().st_mtime_ns
+calls.clear()
+tools.main()
+assert cli.stat().st_mtime_ns == before
+(tools.bindir / "browser-use-python").unlink()
+tools.args.mode = "repair"
+tools.main()
+assert not calls and tools.pointer.read_bytes() == old
+assert (tools.bindir / "browser-use-python").exists()
+tools.args.mode = "check"
+tools.shutil.which = lambda name: None
+try:
+    tools.main()
+except tools.Problem as error:
+    assert "PATH" in str(error)
+else:
+    sys.exit("check accepted invisible wrappers")
+`,
+    );
+  });
+
+  it("restores the previous release on a failed download or post-switch smoke", (t) => {
+    exercise(
+      t,
+      `
+tools.main()
+old = tools.pointer.read_bytes()
+before = {p.name: p.read_bytes() for p in tools.bindir.iterdir()}
+tools.args.mode = "upgrade"
+def upgrade_probe(cli, python):
+    if cli.parent == tools.bindir and tools.pointer.read_bytes() != old:
+        raise tools.Problem("published probe failed")
+    return (*tools.PINS, "ready") if cli.parent.parent.name != old.decode().strip() and cli.parent != tools.bindir else ("old", "old", "ready")
+tools.probe = upgrade_probe
+for stage in ("download", "publication"):
+    try:
+        with patch.object(tools, "install_playwright_chromium", side_effect=tools.Problem("download") if stage == "download" else None):
+            tools.main()
+    except tools.Problem as error:
+        assert str(error) == ("download" if stage == "download" else "published probe failed")
+    else:
+        sys.exit("upgrade unexpectedly succeeded")
+    assert tools.pointer.read_bytes() == old
+    assert len(list(tools.base.glob("release.*"))) == 1
+    assert before == {p.name: p.read_bytes() for p in tools.bindir.iterdir()}
+`,
+    );
+  });
+
+  it("honours an explicit recording repair without downloading Python packages", (t) => {
+    exercise(
+      t,
+      `
+tools.main()
+calls.clear()
+tools.probe = lambda *a: (*tools.PINS, "system ffmpeg or ffprobe unavailable")
+sys.argv = ["installer", "--with-system-deps"]
+tools.args = tools.options()
+with patch.object(tools, "prepare_recording") as prepare:
+    tools.main()
+    prepare.assert_called_once()
+sys.argv.append("--require-gif")
+tools.args = tools.options()
+with patch.object(tools, "prepare_recording"), patch.object(tools.shutil, "which", return_value=None):
+    try:
+        tools.main()
+    except tools.Problem as error:
+        assert "ffprobe" in str(error)
+    else:
+        sys.exit("a missing command passed a required recording check")
+assert not calls
+`,
+    );
+  });
+
+  it("migrates legacy launchers without deleting the old environment", (t) => {
+    exercise(
+      t,
+      `
+tools.base.mkdir()
+sentinel = tools.base / "pyvenv.cfg"
+sentinel.write_text("home = fixture")
+for name in tools.NAMES:
+    path = tools.bindir / name
+    path.write_bytes(tools.legacy_wrapper(name))
+    path.chmod(0o755)
+tools.args.mode = "upgrade"
+def legacy_probe(cli, python):
+    if cli.parent.parent == tools.base or (cli.parent == tools.bindir and not tools.pointer.exists()):
+        return ("0.13.14", "1.65.3", "ready")
+    return (*tools.PINS, "ready")
+tools.probe = legacy_probe
+tools.main()
+assert tools.pointer.is_file() and sentinel.read_text() == "home = fixture"
+assert all((tools.bindir / n).read_bytes() == tools.wrapper(n) for n in tools.NAMES)
+`,
+    );
+  });
+
+  it("rolls back the first wrapper when the second write fails", (t) => {
+    exercise(
+      t,
+      `
+replace = os.replace
+def fail_second(src, dest):
+    if dest.name == "browser-use-python":
+        raise OSError("second write")
+    replace(src, dest)
+try:
+    with patch.object(os, "replace", fail_second):
+        tools.main()
+except OSError as error:
+    assert str(error) == "second write"
+else:
+    sys.exit("expected publication failure")
+assert not tools.pointer.exists()
+assert not list(tools.bindir.iterdir())
+assert not list(tools.base.glob("release.*"))
+`,
+    );
   });
 });

@@ -1,6 +1,6 @@
 ---
 category: setup
-last_reviewed: 2026-12-13
+last_reviewed: 2026-12-21
 ---
 
 ## Footgun: An interrupted upgrade can lose an agent before its first receipt
@@ -164,7 +164,7 @@ last_reviewed: 2026-12-13
 
 **Why it happens:** `--with-deps` installs operating-system packages before browsers, and that step starts with `apt-get update`. A failure in any configured source, including third-party sources unrelated to Chromium, aborts the whole command.
 
-**Evidence:** `scripts/install-browser-tools.sh` (search: `install_playwright_chromium`) downloads first and reports a failed `install-deps`. `test/unit/install-browser-tools.test.ts` (search: `downloads the browser before system libraries`) simulates the exit 100.
+**Evidence:** `scripts/browser_tools.py` (search: `def install_playwright_chromium`) downloads first and reports a failed `install-deps`. `test/unit/install-browser-tools.test.ts` (search: `downloads the browser before system libraries`) simulates the exit 100.
 
 ## Resolved Entries
 
