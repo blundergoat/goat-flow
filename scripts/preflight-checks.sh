@@ -437,7 +437,7 @@ phase_for() {
         "ADR Enforcement"|"Gruff Policy") printf 'POLICY' ;;
         "Agent Config Parity"|"Skill and Reference Versions"|"Version Consistency") printf 'CONFIG INTEGRITY' ;;
         "Skill Static Contracts"|"Reference Budgets"|"Cross-Agent Consistency"|"Instruction Parity Contract"|"Instruction File Quality") printf 'CONTRACTS' ;;
-        "Tests"|"Dependency Audit") printf 'TESTS' ;;
+        "Tests"|"Dependency Audit"|"Browser Tool Pins") printf 'TESTS' ;;
         "GOAT Flow Audit"|"Learning-Loop Schema"|"Doc/Code Drift"|"Content Drift"|"Skill Docs Sync"|"Skill SKILL.md Parity") printf 'DRIFT' ;;
         "Path Integrity"|"Markdown Links"|"Package README Links") printf 'LINKS' ;;
         *) printf 'OTHER' ;;
@@ -461,6 +461,7 @@ display_for() {
         "Instruction File Quality") printf 'Instruction quality' ;;
         "Tests") printf 'Test suite' ;;
         "Dependency Audit") printf 'Dependency audit' ;;
+        "Browser Tool Pins") printf 'Browser pins' ;;
         "GOAT Flow Audit") printf 'GOAT flow audit' ;;
         "Learning-Loop Schema") printf 'Learning-loop schema' ;;
         "Content Drift") printf 'Content drift' ;;
@@ -491,6 +492,7 @@ collapsed_desc_for() {
         "Instruction File Quality") printf 'within line budget · no encyclopedia' ;;
         "Tests") printf 'selected package test command' ;;
         "Dependency Audit") printf 'npm audit' ;;
+        "Browser Tool Pins") printf 'browser-use · Playwright vs PyPI' ;;
         "GOAT Flow Audit") printf 'all checks' ;;
         "Learning-Loop Schema") printf 'footguns + lessons valid' ;;
         "Content Drift") printf 'cold-path content lint · view-name drift' ;;
@@ -585,7 +587,7 @@ _compute_widths() {
         "Skill Static Contracts" "Cross-Agent Consistency"
         "Reference Budgets"
         "Instruction Parity Contract" "Instruction File Quality"
-        "Tests"
+        "Tests" "Browser Tool Pins"
         "GOAT Flow Audit" "Learning-Loop Schema" "Content Drift" "Doc/Code Drift"
         "Skill Docs Sync" "Skill SKILL.md Parity"
         "Path Integrity" "Markdown Links" "Package README Links"
@@ -1988,6 +1990,43 @@ if [[ -f package.json ]]; then
             fail "npm audit failed (exit $audit_exit)"
         fi
         printf '%s\n' "$audit_output" | sed -n '1,20p' | details_pipe
+    fi
+fi
+
+# ── Browser Tool Pins ────────────────────────────────────────────────
+
+# No manifest tool reads the pins in browser_tools.py, so compare them with PyPI. A known security advisory warns at once.
+# A newer release warns after 3 days (patch) or 7 days (minor or major). An unreachable index skips the check because pins
+# that are behind never block a merge.
+if [[ -f scripts/browser_tools.py ]] && [[ -f scripts/check-browser-pins.mjs ]]; then
+    section "Browser Tool Pins"
+    pins_output=""
+    pins_exit=1
+    pins_rows=0
+    run_command_capture_with_timeout \
+        pins_output pins_exit 30 "Browser Tool Pins" node scripts/check-browser-pins.mjs
+    while IFS=$'\t' read -r pins_verdict pins_message; do
+        case "$pins_verdict" in
+            # A current pin, or a newer release still inside its wait, passes.
+            PASS) pass "$pins_message" ;;
+            # A known advisory, or a newer release past its wait, shows the bump steps.
+            WARN) warn "$pins_message" ;;
+            # An unreachable index leaves that pin unchecked.
+            SKIP) skip "$pins_message" ;;
+            # An unreadable PINS line means the check itself is broken.
+            FAIL) fail "$pins_message" ;;
+            # Output that is not a verdict row is diagnostic text from the command runner.
+            *) continue ;;
+        esac
+        pins_rows=$((pins_rows + 1))
+    done <<< "$pins_output"
+    # A timeout produces no rows and is treated like an unreachable index.
+    if [[ "$pins_rows" -eq 0 ]] && [[ "$pins_exit" -eq 124 ]]; then
+        skip "PyPI check timed out after 30s; browser pins not checked"
+    # Any other run without verdict rows means the checker crashed before it could report.
+    elif [[ "$pins_rows" -eq 0 ]]; then
+        fail "Browser pin check failed (exit $pins_exit)"
+        printf '%s\n' "$pins_output" | tail -20 | details_pipe || true
     fi
 fi
 

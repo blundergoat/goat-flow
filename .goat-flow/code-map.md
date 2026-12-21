@@ -355,6 +355,7 @@ scripts/                         = development, release, test, and maintenance s
 ├── build-dashboard-assets.mjs   = copies dashboard assets/views/vendor files into dist
 ├── bump-version.sh              = version sync across package/config/skills/docs
 ├── capture-command.mjs         = bounded asynchronous tool output with live byte limits and a deadline
+├── check-browser-pins.mjs      = preflight warning when the browser-use or Playwright pins in browser_tools.py trail PyPI or have a security advisory
 ├── check-gruff-warning-ratchet.mjs = reviewed Gruff warning-debt ratchet: launches the analyzer, prints the verdict
 ├── gruff-warning-ratchet-checks.mjs = ratchet comparison rules: manifest load/validate, scan shape, debt diff
 ├── ratchet-failure-report.mjs   = bounded per-category failure collector shared by the ratchet modules

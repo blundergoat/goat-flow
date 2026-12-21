@@ -166,6 +166,36 @@ last_reviewed: 2026-12-21
 
 **Evidence:** `scripts/browser_tools.py` (search: `def install_playwright_chromium`) downloads first and reports a failed `install-deps`. `test/unit/install-browser-tools.test.ts` (search: `downloads the browser before system libraries`) simulates the exit 100.
 
+## Footgun: The browser installer's piped output can print a warning before the report it follows
+
+**Status:** active | **Created:** 2026-12-21 | **Evidence:** OBSERVED
+**Decision changed:** Whether new output in the browser tools installer may rely on Python's default stdout buffering.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Keep stdout line-buffered at the start of the installer's main block, and check new messages by running the installer with both streams piped together, as an agent reads them.
+
+**Symptoms:** A piped `--check` run printed its closing PATH error first and the version and probe lines after it, so the reader saw the conclusion before its evidence.
+
+**Why it happens:** Python block-buffers stdout when it is a pipe and leaves stderr unbuffered, so stderr lines overtake stdout lines in merged output. A terminal hides this because stdout is line-buffered there.
+
+**Evidence:** `scripts/browser_tools.py` (search: `Agents read stdout and stderr merged`) fixed the Linux order. A native Windows run captured from WSL still interleaves the two streams, which cross the interop layer as separate pipes; a native Windows console run has not been checked.
+
+## Footgun: A ~/.bashrc PATH block lists ~/.local/bin twice in a WSL terminal
+
+**Status:** active | **Created:** 2026-12-21 | **Evidence:** OBSERVED
+**Decision changed:** Which bash startup modes a PATH change must be tested in before it ships.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Test PATH changes in `bash -lic` as well as `-lc`, `-ic` and `-c`, because a WSL terminal is an interactive login shell that reads both the login file and `~/.bashrc`. When the login file already adds the folder, guard the `~/.bashrc` block so login shells skip it. In tests, spawn `bash -lic` with `cwd` set to the fixture and `MOTD_SHOWN=1`, because Ubuntu's `/etc/profile.d/update-motd.sh` runs an unquoted `touch $stamp` that splits a spaced fixture home into stray files.
+
+**Symptoms:** On stock Ubuntu, every new WSL terminal would list the command folder twice in PATH, while separate tests of login and interactive shells each showed one entry. The first `bash -lic` test also left empty `browser` and `/tmp/gf` files from its `/tmp/gf browser …` fixture home.
+
+**Why it happens:** Ubuntu's stock `~/.profile` runs `~/.bashrc` first and then always prepends `~/.local/bin`. A `~/.bashrc` block therefore adds the folder before that line runs, and the line adds it again.
+
+**Evidence:** `test/unit/install-browser-tools.test.ts` (search: `lists the command folder once in every bash shell`) found 2 entries in `bash -lic` until `scripts/browser_tools.py` (search: `def login_covers`) added the guard. The same file (search: `keeps the ~/.bashrc block for login shells`) catches a guard on every `~/.bashrc`.
+
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.

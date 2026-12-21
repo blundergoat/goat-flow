@@ -25,10 +25,14 @@ if ($Help) {
     @'
 Usage: scripts\install-browser-tools.ps1 [-Check | -Repair | -Upgrade] [OPTIONS]
 
-Default: reuse working tools or install/repair managed .cmd and Git Bash wrappers.
-  -Check          Offline diagnostics only. The commands must already be on PATH.
-  -Repair         Fix missing or broken managed components.
-  -Upgrade        Stage and verify the pinned browser-use and Playwright versions.
+Default: install, repair or move the managed .cmd and Git Bash wrappers up to the
+pinned browser-use and Playwright versions. Each pin is a minimum: a working install
+at or above it is reused, and a newer package is never downgraded.
+After a verified switch, unused Chromium builds and the old single venv's
+packages are removed. The previous versioned release is kept.
+  -Check          Read-only diagnostics: versions, command locations and PATH.
+  -Repair         Repair broken components. Leave a working pair at its installed versions.
+  -Upgrade        Same as the default.
   -RequireGif     Require viewport capture, FFmpeg and a verified five-frame GIF.
   -NoSystemDeps   Skip winget installation of FFmpeg (includes ffprobe).
   -NoModifyPath   Leave the user PATH unchanged.
@@ -40,7 +44,9 @@ Overrides (relative directories resolve against the current folder):
   BROWSER_TOOLS_BIN_DIR  Default %USERPROFILE%\.local\bin
 
 Unknown commands are preserved. GIF support is optional unless -RequireGif is set.
-Exit codes: 0 ready, 1 check/install failed, 2 usage, 3 command conflict, 4 unsafe path.
+Exit codes: 0 ready, 1 check/install failed, 2 usage, 3 conflict or busy lock,
+            4 unsafe path or version, 5 working but off PATH or shadowed,
+            6 upgrade requires the owning installer.
 '@ | Write-Host
     exit 0
 }
@@ -130,8 +136,9 @@ if (-not $python) {
 }
 
 # PowerShell's current directory can differ from the native process directory.
+$profileDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
 $bin = Resolve-FolderSetting $(if ($env:BROWSER_TOOLS_BIN_DIR) { $env:BROWSER_TOOLS_BIN_DIR } else {
-    Join-Path ([Environment]::GetFolderPath('UserProfile')) '.local\bin'
+    Join-Path $profileDir '.local\bin'
 })
 foreach ($name in 'browser-use', 'browser-use-python') {
     $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -141,8 +148,25 @@ foreach ($name in 'browser-use', 'browser-use-python') {
     }
 }
 
-& $python -I -B (Join-Path $PSScriptRoot 'browser_tools.py') @options
-if ($LASTEXITCODE -ne 0 -or $Check) { exit $LASTEXITCODE }
+# Give Python the same absolute paths that PowerShell used for discovery.
+# Restore process settings even when called from an existing terminal.
+$originalFolders = @{}
+try {
+    foreach ($name in 'BROWSER_TOOLS_HOME', 'BROWSER_TOOLS_VENV', 'BROWSER_TOOLS_BIN_DIR') {
+        $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+        if ($value) {
+            $originalFolders[$name] = $value
+            [Environment]::SetEnvironmentVariable($name, (Resolve-FolderSetting $value), 'Process')
+        }
+    }
+    & $python -I -B (Join-Path $PSScriptRoot 'browser_tools.py') @options
+    $result = $LASTEXITCODE
+} finally {
+    foreach ($name in $originalFolders.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $originalFolders[$name], 'Process')
+    }
+}
+if ($result -ne 0 -or $Check) { exit $result }
 
 # Never persist a path to a failed installation.
 if (-not $NoModifyPath -and (Add-UserPathEntry $bin)) {

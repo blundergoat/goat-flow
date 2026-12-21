@@ -9,9 +9,14 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - Codex can remind you to start or resume a milestone clock. [Set up automatic or manual selection](docs/cli.md#milestone-clock-reminders).
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
+- Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
+- `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
 
 ### Changed
 
+- **BREAKING: Browser tool installers delete the old single venv after the first verified upgrade.** Call `browser-use-python`, not that venv's own Python.
+- **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
+- A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#1-establish-the-installed-baseline) in a matching framework checkout.
 - `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
@@ -21,6 +26,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Fixed
 
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
+- The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
+- Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
 
 ## v1.22.0 - 2026-12-19
 

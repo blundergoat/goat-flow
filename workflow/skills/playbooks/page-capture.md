@@ -17,45 +17,43 @@ Check if these tools are callable: `browser_navigate`, `browser_take_screenshot`
 
 **Tier 2 - Project-local Playwright** (good: carries project config, fixtures, and browser version expectations)
 
-Check if the project has Playwright installed as a dependency:
+Run this from the directory where the Node capture script will run, and use the package that resolves.
 
 ```bash
-node -e "require.resolve('@playwright/test')" 2>/dev/null && echo "ok"
-# or:
-npm ls @playwright/test playwright --depth=0
-command -v playwright
-playwright --version
+node -p "require.resolve('playwright')" 2>/dev/null || node -p "require.resolve('@playwright/test')"
 ```
 
-Do not use `npx`, `pnpm dlx`, or another package runner as an availability probe; it may fetch a missing package. A failed existing-path check means this tier is unavailable, not that installation is authorized.
+If neither package resolves, continue to Tier 3. Avoid package runners such as `npx` and `pnpm dlx` for discovery because they can fetch missing packages.
 
 For JS/TS projects, prefer this tier over the Python wrapper - project-local Playwright may carry storage-state conventions, browser version pins, or test fixtures that the generic Python path won't have. The agent writes a Node.js capture script and executes it.
 
 **Tier 3 - Python Playwright** (good: works for any coding agent that can run shell commands)
 
+Run the discovery check under `Availability Check` in [browser-use.md](./browser-use.md). Set `BROWSER_USE_PYTHON` to the printed `browser-use-python` path, including when the result says `folder not on PATH`.
+
 ```bash
-browser-use-python -c "from playwright.sync_api import sync_playwright; print('ok')"
-# or the standard Playwright CLI if the venv wrapper is not present:
-python -m playwright --version
+"$BROWSER_USE_PYTHON" -c "from playwright.sync_api import sync_playwright; print('ok')"
 ```
 
-If a Python venv exposes Playwright through a `browser-use-python` wrapper (some environments place one on `PATH`, e.g. at `~/.local/bin/browser-use-python`), check it before declaring Playwright unavailable. If no Python Playwright path is available, offer to install it with `pip install playwright && python -m playwright install chromium`; never install it without approval.
+If the wrapper is missing or its import fails, run the same `-c` probe with the intended Python interpreter. If neither can import Playwright, offer to install it in a user-approved environment with that interpreter's `-m pip install playwright` and `-m playwright install chromium`. Keep other tools' managed environments untouched.
 
-The agent writes a Python capture script using `playwright.sync_api`, executes it, and reads the output. See "Writing a capture script" below.
+Write the capture script with `playwright.sync_api` and run it with the same absolute interpreter or wrapper path that passed the probe. See "Writing a capture script" below.
 
 **Tier 4 - browser-use CLI** (downgrade: no project Playwright config or fixtures)
 
+Use the `browser-use` path from the same discovery check. Set `BROWSER_USE_CLI` to that absolute path.
+
 ```bash
-command -v browser-use && browser-use --help
+"$BROWSER_USE_CLI" --help
 ```
 
 Only use browser-use for batch capture if no Playwright path (MCP, Node, or Python) is available AND the user explicitly accepts the downgrade. Ask: "No Playwright path found. Use the detected browser-use interface instead, without project Playwright config or fixtures?" Do not silently fall back. Read `browser-use.md` and apply its browser-state approval boundary before controlling the user's browser.
 
-Choose the branch shown by `browser-use --help`:
+Choose the interface from that help output and keep using the same quoted path in every shell.
 
 - **Python-stdin harness:** follow the task-tab rules in `browser-use.md`. Check `wait_for_load()` and the content anchor. Use `capture_screenshot(path, full=True)` with a fresh temporary path per page when supported. Verify full-page coverage. The default call reuses a viewport screenshot path.
   For an isolated run, clear `drain_events()` before navigation. Count only `Runtime.consoleAPICalled` errors for the task's CDP session ID. Report uncaught exceptions separately. If the shared buffer overflowed, another helper drained it or attribution is uncertain, mark the count incomplete.
-- **Legacy commands:** use `browser-use open`, `browser-use state`, and `browser-use screenshot` only when help lists those subcommands. This branch cannot capture console errors; record `Console errors: not captured (legacy commands)` and the reduced evidence quality.
+- **Legacy commands:** use `"$BROWSER_USE_CLI" open`, `"$BROWSER_USE_CLI" state`, and `"$BROWSER_USE_CLI" screenshot` only when help lists those subcommands. Record `Console errors: not captured (legacy commands)`.
 - **Unknown shape:** do not guess. Use manual fallback or ask how to proceed.
 
 **Tier 5 - Manual fallback** (last resort: human provides evidence)
@@ -111,7 +109,7 @@ In the loop, create the page with `ctx.new_page()`. Record a failure and try the
 - Tier 1 (MCP): context-level configuration, tool-dependent
 - Tier 2 (Node): `browser.newContext({ storageState: "path/to/state.json" })`
 - Tier 3 (Python): `browser.new_context(storage_state="path/to/state.json")`
-- Tier 4 (browser-use): the Python-stdin harness uses the approved local Chrome/CDP session and has no local profile-selection flag; legacy commands may use `browser-use --profile <name>` only when help lists it and the user approves access to that profile
+- Tier 4 (browser-use): the Python-stdin harness uses the approved local Chrome/CDP session. Profile selection is available on the legacy branch only when help lists `--profile`. Run `"$BROWSER_USE_CLI" --profile <name>` only with approval for that profile.
 
 ## Project Reference Pattern
 
@@ -269,7 +267,7 @@ If Playwright is unavailable and tier 4 is unavailable or declined, ask for a re
 
 ## Troubleshooting
 
-- **`command -v playwright` fails but Playwright is installed** - use the existing-path checks above: `node -e "require.resolve('@playwright/test')"`, `npm ls @playwright/test playwright --depth=0`, or `browser-use-python -c "from playwright.sync_api import sync_playwright; print('ok')"`. Do not switch to a package runner
+- **Playwright works in one shell but capture fails in another** - repeat the Tier 2 probe from the capture script's directory or launch the script with the exact Python path that passed the Tier 3 probe.
 - **Page seems loaded but screenshot is blank** - JS init not complete. Wait for a known late-rendered element from the project reference, or wait for a network idle window
 - **Screenshot crops the modal or content** - viewport too short. Resize to `1280x800` or larger and re-capture; document the size used
 - **Auth state not persisting between pages** - storage state file path wrong, or login session has IP/UA binding. Recapture storage state at run start

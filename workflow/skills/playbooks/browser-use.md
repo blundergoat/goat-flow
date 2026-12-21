@@ -9,15 +9,39 @@ Use this when a task involves a URL, local HTML file, localhost page, screenshot
 
 ## Availability Check
 
-Before first use in a session:
+Find each executable separately in Bash. An installer can provide either one alone, and a shell that skips startup files can miss a working install. Search PATH first, then the usual user command folders.
 
+<!-- browser-tools-discovery -->
 ```bash
-command -v browser-use || command -v browser-use-python
+for tool in browser-use browser-use-python; do
+  if found="$(type -P "$tool")"; then
+    [[ "$found" = /* ]] || found="$PWD/$found"
+    printf '%s %s\n' "$tool" "$found"
+    continue
+  fi
+  matches=()
+  for dir in "${BROWSER_TOOLS_BIN_DIR:-}" "$HOME/.local/bin" "$HOME/bin"; do
+    [[ "$dir" = /* ]] || continue
+    candidate="$dir/$tool"
+    [[ -f "$candidate" && -x "$candidate" ]] || continue
+    for seen in "${matches[@]}"; do
+      [[ "$seen" -ef "$candidate" ]] && continue 2
+    done
+    matches+=("$candidate")
+  done
+  case "${#matches[@]}" in
+    0) printf '%s missing\n' "$tool" ;;
+    1) printf '%s %s (folder not on PATH)\n' "$tool" "${matches[0]}" ;;
+    *) printf '%s conflict: %s\n' "$tool" "${matches[*]}" ;;
+  esac
+done
 ```
 
-If `browser-use` exists, run `browser-use --version` and `browser-use --help` separately. A rejected version flag is diagnostic information, not an availability failure; continue to help. Run `browser-use doctor` when advertised; if help advertises only `--doctor`, use that spelling. Diagnostics do not authorize installation, browser access, or automated repair.
+Use the printed absolute path in every later command, including when the result says `folder not on PATH`. A `conflict` lists distinct copies. Ask which one to use before invoking it. A `missing` result covers PATH and the listed folders.
 
-If only the venv wrapper exists, run `browser-use-python -c "import browser_use; print('ok')"`. This Python wrapper is not a substitute shell CLI; follow `page-capture.md` for its Playwright capability. Do not use profile commands for discovery: some versions download an extra helper. If the tool is missing, offer installation or manual evidence; never install without approval.
+Set `BROWSER_USE_CLI` to the selected `browser-use` path for the commands below. Set it again in each fresh shell, or substitute the quoted absolute path directly. Run `"$BROWSER_USE_CLI" --version` separately from the help check below. Continue to the help check even if the version flag fails. Run `"$BROWSER_USE_CLI" doctor` when advertised. If help advertises only `--doctor`, use that spelling. Diagnostics do not authorize installation, browser access, or automated repair.
+
+If only `browser-use-python` was found, it provides Python Playwright, not the browser-use CLI: run its path with `-c "from playwright.sync_api import sync_playwright; print('ok')"` and follow `page-capture.md`. Do not use profile commands for discovery: some versions download an extra helper. If a tool is missing or fails its check, offer installation or manual evidence; never install without approval.
 
 The repository installer keeps its two wrappers distinct: `browser-use` controls an approved user/system Chrome or explicit CDP endpoint, while `browser-use-python` exposes Python Playwright and its Playwright-managed Chromium. Its isolated smoke connects the CLI to that managed browser through an explicit loopback CDP endpoint; normal CLI use does not select the Playwright browser automatically.
 
@@ -25,7 +49,7 @@ Choose commands from the observed help shape, not a remembered version number. W
 
 <!-- browser-interface-selection -->
 ```bash
-browser_help="$(browser-use --help 2>&1)" || {
+browser_help="$("$BROWSER_USE_CLI" --help 2>&1)" || {
   printf '%s\n' 'help-failed'
   exit 2
 }
@@ -48,7 +72,7 @@ else
 fi
 ```
 
-- **Python-stdin harness:** read `browser-use skill` before executing the primary workflow below. Helpers are pre-imported. The upstream label “CLI 3.0” describes this interface, not a version predicate.
+- **Python-stdin harness:** run `"$BROWSER_USE_CLI" skill` before executing the primary workflow below. Helpers are pre-imported. The upstream label “CLI 3.0” describes this interface.
 - **Legacy commands:** use only the labelled compatibility section below. Older documentation calls this “CLI 0.12”; select it by capabilities and verify optional commands in help.
 - **Unknown or failed help:** retain bounded diagnostics and report the unsupported interface. An unknown subcommand means interface mismatch, not proof that browser automation is unavailable. Do not guess or install a different release.
 
@@ -67,7 +91,7 @@ The current local CLI attaches to the user's running Chrome, or may launch Chrom
 Illustrative public-page smoke; the URL is a placeholder, not incident evidence. Run only against the approved browser. Pass untrusted URLs as data rather than interpolating them into Python; keep the heredoc delimiter quoted:
 
 ```bash
-BH_RECORD=0 BROWSER_TARGET_URL='https://example.com' browser-use <<'PY'
+BH_RECORD=0 BROWSER_TARGET_URL='https://example.com' "$BROWSER_USE_CLI" <<'PY'
 import os
 
 task_tab = new_tab(os.environ["BROWSER_TARGET_URL"])
@@ -86,7 +110,7 @@ Use `new_tab(url)` for first navigation. The daemon starts automatically and pre
 For screenshots, choose a fresh temporary path. Illustrative capture of an already approved, non-sensitive page:
 
 ```bash
-BH_RECORD=0 browser-use <<'PY'
+BH_RECORD=0 "$BROWSER_USE_CLI" <<'PY'
 from pathlib import Path
 import tempfile
 
@@ -157,7 +181,7 @@ If a form submission or `goto_url()` is followed by a `wait_for_load()` or `js()
 
 Bound both helper polling and the outer tool invocation: a polling deadline may not interrupt a blocked CDP call. If one fresh inspection also times out, report unresolved state and run the help-advertised diagnostics. Preserve the original action/result so retrying cannot duplicate a submission.
 
-If the daemon itself is unresponsive, use `browser-use --reload` only when advertised and after checking that no other task owns its connection. It releases daemon state, not the user's Chrome. Re-select the task tab after recovery. Do not create arbitrary daemon names to work around timeouts.
+If the daemon itself is unresponsive, use `"$BROWSER_USE_CLI" --reload` only when advertised and after checking that no other task owns its connection. It releases daemon state, not the user's Chrome. Re-select the task tab after recovery. Do not create arbitrary daemon names to work around timeouts.
 
 At completion, use `close_tab(target)` only for task-created tabs no longer needed; keep tabs required by the user or containing unsaved work. Never close the user's Chrome. For remote work, follow the installed skill's named-daemon selection and cleanup instructions. If it documents `start_remote_daemon(name)` / `stop_remote_daemon(name)`, retain the exact resource name and apply agreed cleanup; ask only when cleanup was not already authorized. Cloud browsers may continue billing until stopped or timed out; resetting a local daemon does not stop a cloud browser.
 
@@ -167,20 +191,20 @@ Enter this section only when help advertises the `open`, `state`, `input`, and `
 
 | Action | Legacy command |
 |---|---|
-| Navigation | `browser-use open <url>`, `browser-use back` |
-| State and screenshot | `browser-use state`, `browser-use screenshot <path.png>` |
-| Targeted DOM | `browser-use get text <index>`, `browser-use get value <index>`, `browser-use get attributes <index>`, `browser-use get bbox <index>` |
-| Click and fill | `browser-use click <index>`, `browser-use input <index> "text"` |
-| Keys and options | `browser-use keys "Enter"`, `browser-use select <index> "option"` |
-| Scroll and wait | `browser-use scroll down --amount 800`, `browser-use wait selector "css"`, `browser-use wait text "text"` |
-| Sessions and tabs | `browser-use sessions`, `browser-use switch <tab>`, `browser-use close-tab <tab>` |
-| Cleanup | `browser-use close` for the selected session |
+| Navigation | `"$BROWSER_USE_CLI" open <url>`, `"$BROWSER_USE_CLI" back` |
+| State and screenshot | `"$BROWSER_USE_CLI" state`, `"$BROWSER_USE_CLI" screenshot <path.png>` |
+| Targeted DOM | `"$BROWSER_USE_CLI" get text <index>`, `"$BROWSER_USE_CLI" get value <index>`, `"$BROWSER_USE_CLI" get attributes <index>`, `"$BROWSER_USE_CLI" get bbox <index>` |
+| Click and fill | `"$BROWSER_USE_CLI" click <index>`, `"$BROWSER_USE_CLI" input <index> "text"` |
+| Keys and options | `"$BROWSER_USE_CLI" keys "Enter"`, `"$BROWSER_USE_CLI" select <index> "option"` |
+| Scroll and wait | `"$BROWSER_USE_CLI" scroll down --amount 800`, `"$BROWSER_USE_CLI" wait selector "css"`, `"$BROWSER_USE_CLI" wait text "text"` |
+| Sessions and tabs | `"$BROWSER_USE_CLI" sessions`, `"$BROWSER_USE_CLI" switch <tab>`, `"$BROWSER_USE_CLI" close-tab <tab>` |
+| Cleanup | `"$BROWSER_USE_CLI" close` for the selected session |
 
 Indices come from the latest state output. Refresh state after navigation and significant interactions, and pair visual claims with screenshots or scoped DOM evidence. The login, evidence, and browser-ownership boundaries above still apply; never pass credentials to the legacy input command's arguments.
 
 Only when help advertises them: `--headed` selects visible managed browsing, `--session` names a local daemon, and `--connect`, `--cdp-url`, or `--profile` access an existing browser/profile and require approval. Do not discover profiles by invoking commands that download a helper. Never assume a standalone connect command exists.
 
-On a legacy startup failure, inspect diagnostics first; close and retry only the task-owned session. In a confirmed root/container sandbox startup failure, `IN_DOCKER=true` may be required by that runtime; it is not a generic timeout remedy. Use `browser-use close --all` only when every session is in scope, and `browser-use tunnel stop --all` only for tunnels you own. Cloud use still needs explicit approval, installed documentation, and confirmed cleanup.
+On a legacy startup failure, inspect diagnostics first. Close and retry only the task-owned session. Use `IN_DOCKER=true` only for a confirmed root/container sandbox startup failure that requires it. Use `"$BROWSER_USE_CLI" close --all` only when every session is in scope, and `"$BROWSER_USE_CLI" tunnel stop --all` only for tunnels you own. Cloud use still needs explicit approval, installed documentation, and confirmed cleanup.
 
 ## Verification Gate
 

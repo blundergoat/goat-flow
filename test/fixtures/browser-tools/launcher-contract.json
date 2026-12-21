@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "about": "The standalone browser tools layout that other installers match exactly. Change any value only together with a version bump, and tell those installers.",
+  "base": "/FIXTURE",
+  "marker": "goatflow-browser-tools-wrapper",
+  "ownerFile": ".goat-flow-owner",
+  "ownerText": "goatflow-browser-tools-wrapper",
+  "pointerFile": "current.txt",
+  "pointerPattern": "^release\\.[A-Za-z0-9_-]+\\n$",
+  "lockFile": ".install.lock",
+  "launchers": {
+    "browser-use": "#!/usr/bin/env bash\n# goatflow-browser-tools-wrapper\nset -e\nbase=/FIXTURE\nif [[ -f \"$base/current.txt\" ]]; then read -r release < \"$base/current.txt\"; base=\"$base/$release\"; fi\nexec \"$base/bin/browser-use\" \"$@\"\n",
+    "browser-use-python": "#!/usr/bin/env bash\n# goatflow-browser-tools-wrapper\nset -e\nbase=/FIXTURE\nif [[ -f \"$base/current.txt\" ]]; then read -r release < \"$base/current.txt\"; base=\"$base/$release\"; fi\nif [[ -z \"${IN_DOCKER:-}\" && $EUID == 0 ]]; then export IN_DOCKER=true; fi\nexec \"$base/bin/python\" \"$@\"\n"
+  },
+  "defaultBin": ".local/bin",
+  "unixSetupLock": "flock($HOME)",
+  "pathOptOut": "--no-modify-path",
+  "pathAlias": "--no-shell-config",
+  "exitCodes": {
+    "ready": 0,
+    "broken": 1,
+    "usage": 2,
+    "conflict": 3,
+    "unsafe": 4,
+    "offPath": 5,
+    "ownerAction": 6
+  },
+  "modes": {
+    "repair": "keep-healthy",
+    "upgrade": "per-package-minimum"
+  },
+  "pathBlock": "# >>> browser-tools PATH >>>\n# Lets new shells find browser-use and browser-use-python. The browser tools installer maintains this block.\ncase \":${PATH:-}:\" in\n    *:\"$HOME/.local/bin\":*) ;;\n    *) export PATH=\"$HOME/.local/bin${PATH:+:${PATH}}\" ;;\nesac\n# <<< browser-tools PATH <<<\n"
+}
