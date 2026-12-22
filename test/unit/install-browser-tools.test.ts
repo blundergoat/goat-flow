@@ -105,6 +105,9 @@ describe("install-browser-tools ownership and activation", () => {
       // A developer's own Playwright cache and shell must never reach a fixture.
       PLAYWRIGHT_BROWSERS_PATH: join(root, "browsers"),
       SHELL: "/bin/bash",
+      // GitHub's runners set XDG_CONFIG_HOME. Either variable moves a shell's startup file outside this home.
+      XDG_CONFIG_HOME: join(root, ".config"),
+      ZDOTDIR: root,
       PIP_NO_INDEX: "1",
     };
     const run = (...args: string[]) =>
@@ -230,6 +233,7 @@ def smoke(cli, python, **kwargs):
     if cli.parent == tools.bindir:
         assert cli.is_file() and python.is_file()
     return (*tools.PINS, "ready")
+real_probe = tools.probe
 tools.probe = smoke
 `;
     const result = spawnSync(
@@ -1386,7 +1390,7 @@ assert len(calls) == 1, "cleanup repeated after success"
 
   // An unversioned native install stays with Forge.
   it(
-    "reports DevGoat's versions against the minimum and leaves its files alone",
+    "checks DevGoat's own Chromium folder, reports its versions against the minimum and leaves its files alone",
     { skip: process.platform === "win32" },
     (t) => {
       const result = exercise(
@@ -1425,6 +1429,27 @@ assert tools.native_cli_version(cli) is None
 (tools.DEV / "lib/python3.12/site-packages/browser_use-1.0.20.dist-info").mkdir(parents=True)
 (tools.DEV / "pyvenv.cfg").touch()
 assert tools.native_cli_version(cli) == "1.0.20"
+# The installed wrapper records its Chromium folder, so a shell with another cache setting must not redirect the check.
+dev.mkdir()
+(dev / "browser-use").write_text("""#!/bin/sh
+echo "browser-use 1.0.13 accepts browser-use <<'PY' and page_info()"
+""")
+(dev / "python").write_text("""#!/bin/sh
+printf %s "$PLAYWRIGHT_BROWSERS_PATH" > "$HOME/checked"
+echo PACKAGES 1.0.13 1.66.1
+echo GIF=ready
+""")
+for path in dev.iterdir():
+    path.chmod(0o755)
+tools.subprocess.run, tools.probe, tools.args.mode = real_subprocess_run, real_probe, "check"
+chosen = os.environ.pop("PLAYWRIGHT_BROWSERS_PATH")
+os.environ["XDG_CACHE_HOME"] = str(tools.HOME / "moved")
+tools.main()
+checked = (tools.HOME / "checked").read_text()
+assert checked == str(tools.HOME / ".cache/ms-playwright"), checked
+os.environ["PLAYWRIGHT_BROWSERS_PATH"] = chosen
+tools.main()
+assert (tools.HOME / "checked").read_text() == chosen
 assert {p: p.read_bytes() for p in (cli, python)} == before
 assert not tools.base.exists() and not calls
 `,

@@ -1,6 +1,6 @@
 ---
 category: test-fixtures-isolation
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-22
 ---
 
 **Scope:** Isolated fixtures for focused runs - create every fixture-owned file, browser global, and source input an assertion reaches before running it. Other fixture construction is [test-fixtures.md](test-fixtures.md); runner behaviour is [test-execution-environment.md](test-execution-environment.md).
@@ -25,7 +25,7 @@ last_reviewed: 2026-12-20
 **Decision changed:** Before a focused run, enumerate and create every fixture-owned file, browser global, and source input the assertion reaches.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 41 | **Latest occurrence:** 2026-12-12
+**Incident count:** 42 | **Latest occurrence:** 2026-12-22
 
 **Prevention:** Create every dependency, keep controls valid and prove the intended failure without borrowing checkout state. List each file, global, module, Git ref, build output and policy input the assertion reaches. Prove the intact control first, and assert that the mutation changed the fixture. Build stored state with the production builder and writer, and run from a disposable root.
 
@@ -75,3 +75,4 @@ last_reviewed: 2026-12-20
 - **Recurrence 2026-11-29 (playbook discovery):** Adding `ai-image-creation.md`, which sorts before `browser-use.md`, made the empty README fixture report it first; the fixture now holds a complete index minus the browser row. Evidence: `test/unit/playbook-contract.test.ts` (search: `fails when the README omits a registered playbook row`).
 - **Recurrence 2026-12-05 (staged review trials):** The comment-triage fixture reproduced three test failures and produced the intended staged diff. Its sparse checkout still put skip-worktree entries in the index, which blocked review authority in three native trials. The replacement kept a full stage-0 index and materialized only the selected files. Run the version-matched review snapshot on the prepared fixture before dispatch. Evidence is in `src/cli/review-validate-anchors.ts` (search: `sparse index cannot supply review authority`).
 - **Recurrence 2026-12-12 (Quality bindings):** Five grade checks failed before reaching their assertions because the VM called a dashboard method without its Alpine receiver. Evaluate the actual bindings against the merged state so `this.report` resolves as it does in the browser. See `test/unit/dashboard-home.test.ts` (search: `function scorePair`) and `src/dashboard/dashboard-app-state-fragments.ts` (search: `qualityHarnessScore`).
+- **Recurrence 2026-12-22 (installer startup files):** The tests replaced `HOME` but inherited `XDG_CONFIG_HOME`, which GitHub's Ubuntu runners set. The installer skipped the fish startup file because it was outside the fixture home, so the case passed locally and failed in CI. `ZDOTDIR` broke the same case. Run the suite once with each variable the code reads set to an outside folder, then pin the ones that change a result. Evidence: `test/unit/install-browser-tools.test.ts` (search: `GitHub's runners set XDG_CONFIG_HOME`), `scripts/browser_tools.py` (search: `def startup_files`).

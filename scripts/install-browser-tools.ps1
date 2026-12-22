@@ -65,6 +65,9 @@ function Get-NormalPath([string]$Path) {
 }
 
 function Find-Python {
+    # Windows PowerShell 5.1 turns redirected native stderr into a terminating error under 'Stop', so one missing
+    # version would end the search. This setting applies only inside the function.
+    $ErrorActionPreference = 'Continue'
     $candidates = New-Object System.Collections.Generic.List[object]
     foreach ($version in '3.13', '3.12', '3.11') {
         $candidates.Add(@{ File = 'py'; Prefix = @("-$version") })

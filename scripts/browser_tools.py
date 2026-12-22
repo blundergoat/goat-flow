@@ -582,6 +582,9 @@ def probe(cli, python, external=False):
                    XDG_CACHE_HOME=str(work / "cache"), TMPDIR=directory, PYTHONDONTWRITEBYTECODE="1",
                    BROWSER_USE_NO_UPDATE_CHECK="1", ANONYMIZED_TELEMETRY="false", BH_TELEMETRY="0",
                    PLAYWRIGHT_BROWSERS_PATH=cache_dir(), NO_PROXY="localhost,127.0.0.1")
+        # DevGoat's wrapper records its own Chromium folder and uses it when the caller names none.
+        if external and not os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+            del env["PLAYWRIGHT_BROWSERS_PATH"]
         if WINDOWS:
             for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "SYSTEMDRIVE", "USERNAME"):
                 if key in os.environ:
