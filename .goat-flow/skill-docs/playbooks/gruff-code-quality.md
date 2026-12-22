@@ -121,7 +121,7 @@ For machine-readable comparisons:
 4. Reconcile extracted finding rows (preserving duplicate `stableIdentity` occurrence counts, not deduplicated sets) against the report's summary total for that schema (for `gruff.analysis.v3`, `summary.findings.total`).
 5. Group by `ruleId`, file, pillar, and symbol. Prefer `stableIdentity` for finding diffs; line numbers and `fingerprint` move with edits.
 
-Reports carry `schemaVersion` and findings with `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Check `paths.analysedFiles`, ignored/missing paths, `diagnostics`, and display filtering (`minimumSeverity`, show/hide selectors, lowered severities, profiles) before interpreting zero findings as clean. If JSON is empty, non-JSON, unreconciled, stale, incomplete, or unsupported by comparable coverage and settings, classify the result as **unverified** rather than clean; suspect a real diagnostic or config `schemaVersion` failure before assuming schema drift.
+Findings carry `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Check `paths.analysedFiles`, ignored/missing paths, `diagnostics`, and display filtering (`minimumSeverity`, show/hide selectors, lowered severities, profiles) before interpreting zero findings as clean. Equal file counts between runs can hide a swapped file: compare `paths.extensions.<go|rs|ts|php|py>.paths.scanned` where published; otherwise rely on the counts and report that limit. If JSON is empty, non-JSON, unreconciled, stale, incomplete, or unsupported by comparable coverage and settings, classify it as **unverified**, not clean; suspect a real diagnostic or config `schemaVersion` failure before schema drift.
 
 ## Comment and Documentation Passes
 
@@ -202,7 +202,7 @@ cardinality, time, placement, guard, and compatibility boundaries. A Gruff findi
 it never authorizes a rename or structural change. After any separately authorized rename, grep the old
 identifier and run the relevant typecheck and tests.
 
-Use `allowlists.acceptedAbbreviations` for accepted project vocabulary instead of fighting the same naming finding repeatedly.
+Use `allowlists.acceptedAbbreviations` for accepted project vocabulary.
 
 ## Finding-Specific Guardrails
 
@@ -227,7 +227,7 @@ Baselines are debt tracking, not cleanup:
 <gruff-binary> analyse --baseline .gruff-baseline.json
 ```
 
-Generate or update a baseline only after remaining findings are deliberately accepted debt, with notes explaining why. Reports are evidence artifacts, not a substitute for source edits or targeted reruns.
+Generate or update a baseline only after remaining findings are deliberately accepted debt, with notes explaining why. Reports never replace source edits or targeted reruns.
 
 ## Progress Reporting
 
@@ -253,7 +253,7 @@ Remaining:
 
 Before claiming gruff work is done:
 
-1. Show the fresh targeted gruff rerun for every touched cluster (never a historical report or hook summary alone) with comparable scope, `paths.analysedFiles`, clean `diagnostics`, and reconciled before/after rule and duplicate-preserving `stableIdentity` counts (removed and introduced).
+1. Show the fresh targeted gruff rerun for every touched cluster (never a historical report or hook summary alone) with comparable scope, `paths.analysedFiles`, scanned files where published, clean `diagnostics`, and reconciled before/after rule and duplicate-preserving `stableIdentity` counts (removed and introduced).
 2. Show compile/typecheck for the edited language.
 3. Show focused tests for behavior, fixture, or public-shape changes, replaying the original failing case for behaviour claims.
 4. Show lint/format if style or TS/JS changed.

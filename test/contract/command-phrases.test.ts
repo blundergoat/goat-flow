@@ -78,6 +78,16 @@ const WRITE_SCOPE_DECISION_CASES = [
     expectedDecision: "A new in-scope write is deliverable.",
   },
   {
+    userSituation: "a lesson the session is required to record",
+    expectedDecision:
+      "A learning-loop entry required by Definition of Done gate (4), with its regenerated `INDEX.md`, is in scope.",
+  },
+  {
+    userSituation: "the gate that decides which lessons are required",
+    expectedDecision:
+      "4. If VERIFY caught a failure or you corrected course, update the learning loop before handoff.",
+  },
+  {
     userSituation: "a new out-of-scope write",
     expectedDecision:
       "A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.",
@@ -87,6 +97,10 @@ const WRITE_SCOPE_DECISION_CASES = [
     expectedDecision:
       "Do not attribute a starting dirty path to this session unless the session also recorded writing it.",
   },
+] as const;
+const CONVENTIONS_PATHS = [
+  "workflow/skills/reference/skill-conventions.md",
+  ".goat-flow/skill-docs/skill-conventions.md",
 ] as const;
 const USER_FACING_CLI_COMMAND_SURFACE_PATHS = [
   ".github/PULL_REQUEST_TEMPLATE.md",
@@ -103,6 +117,28 @@ const USER_FACING_CLI_COMMAND_SURFACE_PATHS = [
   "src/cli/audit/harness/check-feedback-loop.ts",
   "src/dashboard/views/home.html",
 ] as const;
+
+// Reads the file as a user would find it in this checkout; a missing file fails the test that asked for it.
+function readProjectFile(relativePath: string): string {
+  return readFileSync(resolve(PROJECT_ROOT, relativePath), "utf-8");
+}
+
+// Two answers to one question leave agents to pick, so the retired wording must be gone as well.
+function assertRuleReplaced(
+  relativePath: string,
+  currentRule: string,
+  retiredRule: string,
+): void {
+  const text = readProjectFile(relativePath);
+  assert.ok(
+    text.includes(currentRule),
+    `${relativePath} must say: ${currentRule}`,
+  );
+  assert.ok(
+    !text.includes(retiredRule),
+    `${relativePath} still says: ${retiredRule}`,
+  );
+}
 
 // Agents need these reminders when they start work, so only the ACT section counts.
 function assertMilestoneReminder(
@@ -180,10 +216,7 @@ describe("agent mutation and external-write authority", () => {
   for (const relativePath of POLICY_SURFACE_PATHS) {
     // Covers the repository-mutation policy: every surface must carry the same wording.
     it(`reserves commits and pushes for the user in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
+      const content = readProjectFile(relativePath);
       assert.ok(
         content.includes(MUTATION_POLICY),
         `${relativePath} must carry the unconditional commit/push policy`,
@@ -197,10 +230,7 @@ describe("agent mutation and external-write authority", () => {
 
     // Covers the authorization rule, so pasted third-party text cannot read as user approval.
     it(`requires current-session intent for allowed GitHub comments in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
+      const content = readProjectFile(relativePath);
       assert.ok(
         content.includes(AUTHORIZATION_POLICY),
         `${relativePath} must carry the external-write authorization rule`,
@@ -214,10 +244,7 @@ describe("user-facing CLI package identity", () => {
   for (const relativePath of USER_FACING_CLI_COMMAND_SURFACE_PATHS) {
     // Covers the deprecated unscoped package: a user copying this command must not install it.
     it(`does not let unscoped npx resolve the deprecated package in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
+      const content = readProjectFile(relativePath);
       assert.doesNotMatch(
         content,
         /\bnpx\s+goat-flow\b/u,
@@ -227,14 +254,8 @@ describe("user-facing CLI package identity", () => {
   }
 
   it("keeps a direct preflight grep over deployable-site commands", () => {
-    const preflight = readFileSync(
-      resolve(PROJECT_ROOT, "scripts/preflight-checks.sh"),
-      "utf-8",
-    );
-    const landingPage = readFileSync(
-      resolve(PROJECT_ROOT, "docs/site/goat-flow-landing.html"),
-      "utf-8",
-    );
+    const preflight = readProjectFile("scripts/preflight-checks.sh");
+    const landingPage = readProjectFile("docs/site/goat-flow-landing.html");
 
     assert.match(preflight, /for f in docs\/site\/\*\.html/u);
     assert.ok(
@@ -253,10 +274,7 @@ describe("user-facing CLI package identity", () => {
   });
 
   it("deduplicates manifest instruction paths before preflight quality checks", () => {
-    const preflight = readFileSync(
-      resolve(PROJECT_ROOT, "scripts/preflight-checks.sh"),
-      "utf-8",
-    );
+    const preflight = readProjectFile("scripts/preflight-checks.sh");
     const instructionFilesStart = preflight.indexOf(
       'if (mode === "instruction-files") {',
     );
@@ -296,10 +314,7 @@ describe("bounded hook verification guidance", () => {
   for (const relativePath of hookPolicyPlaybookPaths) {
     // Covers the bounded proof command: the playbook must not promise agent delivery it cannot show.
     it(`documents the managed-hook proof command without claiming agent delivery in ${relativePath}`, () => {
-      const content = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
+      const content = readProjectFile(relativePath);
 
       assert.ok(
         content.includes(
@@ -551,35 +566,20 @@ fi
 });
 
 describe("coding-standard drift", () => {
-  const architecture = readFileSync(
-    resolve(PROJECT_ROOT, ".goat-flow/architecture.md"),
-    "utf-8",
+  const architecture = readProjectFile(".goat-flow/architecture.md");
+  const conventions = readProjectFile("docs/coding-standards/conventions.md");
+  const frontend = readProjectFile("docs/coding-standards/frontend.md");
+  const reviewStandards = readProjectFile(
+    "docs/coding-standards/code-review.md",
   );
-  const conventions = readFileSync(
-    resolve(PROJECT_ROOT, "docs/coding-standards/conventions.md"),
-    "utf-8",
-  );
-  const frontend = readFileSync(
-    resolve(PROJECT_ROOT, "docs/coding-standards/frontend.md"),
-    "utf-8",
-  );
-  const reviewStandards = readFileSync(
-    resolve(PROJECT_ROOT, "docs/coding-standards/code-review.md"),
-    "utf-8",
-  );
-  const tsconfig = JSON.parse(
-    readFileSync(resolve(PROJECT_ROOT, "tsconfig.json"), "utf-8"),
-  ) as { compilerOptions?: { target?: string } };
-  const packageJson = JSON.parse(
-    readFileSync(resolve(PROJECT_ROOT, "package.json"), "utf-8"),
-  ) as {
+  const tsconfig = JSON.parse(readProjectFile("tsconfig.json")) as {
+    compilerOptions?: { target?: string };
+  };
+  const packageJson = JSON.parse(readProjectFile("package.json")) as {
     scripts?: Record<string, string>;
     optionalDependencies?: Record<string, string>;
   };
-  const eslintConfig = readFileSync(
-    resolve(PROJECT_ROOT, "eslint.config.mjs"),
-    "utf-8",
-  );
+  const eslintConfig = readProjectFile("eslint.config.mjs");
 
   it("tracks the configured ECMAScript target and Prettier gate", () => {
     const target = tsconfig.compilerOptions?.target;
@@ -682,10 +682,7 @@ describe("audit text output has no scan references", () => {
 // ---------------------------------------------------------------------------
 describe("step 06 references audit", () => {
   it("step 06 does not use scanner-era language", () => {
-    const content = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/06-final-verification.md"),
-      "utf-8",
-    );
+    const content = readProjectFile("workflow/setup/06-final-verification.md");
     assert.ok(
       !content.includes("## Scanner"),
       "Should not have ## Scanner heading",
@@ -768,18 +765,11 @@ describe("setup truth and evidence contracts", () => {
   });
 
   it("requires content lint before early-stop and final setup completion", () => {
-    const overview = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/01-system-overview.md"),
-      "utf-8",
+    const overview = readProjectFile("workflow/setup/01-system-overview.md");
+    const finalVerification = readProjectFile(
+      "workflow/setup/06-final-verification.md",
     );
-    const finalVerification = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/06-final-verification.md"),
-      "utf-8",
-    );
-    const setupPrompt = readFileSync(
-      resolve(PROJECT_ROOT, "src/cli/prompt/compose-setup.ts"),
-      "utf-8",
-    );
+    const setupPrompt = readProjectFile("src/cli/prompt/compose-setup.ts");
     assert.ok(
       overview.includes(contentAuditCommand),
       "Step 01 early-stop must require the content-aware audit",
@@ -805,10 +795,7 @@ describe("setup truth and evidence contracts", () => {
   });
 
   it("separates manifest ownership policy from the setup write set", () => {
-    const overview = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/01-system-overview.md"),
-      "utf-8",
-    );
+    const overview = readProjectFile("workflow/setup/01-system-overview.md");
     const ownershipHeadings = [
       ...overview.matchAll(/^## (.*ownership.*)$/gimu),
     ].map((match) => match[1]!);
@@ -840,10 +827,7 @@ describe("setup truth and evidence contracts", () => {
   });
 
   it("routes content-audit failures to their reported findings", () => {
-    const setupPrompt = readFileSync(
-      resolve(PROJECT_ROOT, "src/cli/prompt/compose-setup.ts"),
-      "utf-8",
-    );
+    const setupPrompt = readProjectFile("src/cli/prompt/compose-setup.ts");
 
     assert.match(
       setupPrompt,
@@ -856,18 +840,13 @@ describe("setup truth and evidence contracts", () => {
   });
 
   it("keeps git-history correlations as candidates until semantic proof exists", () => {
-    const customise = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/05-customise-to-project.md"),
-      "utf-8",
+    const customise = readProjectFile(
+      "workflow/setup/05-customise-to-project.md",
     );
-    const finalVerification = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/06-final-verification.md"),
-      "utf-8",
+    const finalVerification = readProjectFile(
+      "workflow/setup/06-final-verification.md",
     );
-    const setupPrompt = readFileSync(
-      resolve(PROJECT_ROOT, "src/cli/prompt/compose-setup.ts"),
-      "utf-8",
-    );
+    const setupPrompt = readProjectFile("src/cli/prompt/compose-setup.ts");
 
     assert.match(customise, /History correlations are candidates only\./u);
     assert.match(
@@ -890,9 +869,8 @@ describe("setup truth and evidence contracts", () => {
   });
 
   it("calibrates evidence labels to direct observation and reproduction", () => {
-    const customise = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/05-customise-to-project.md"),
-      "utf-8",
+    const customise = readProjectFile(
+      "workflow/setup/05-customise-to-project.md",
     );
 
     assert.match(
@@ -915,10 +893,7 @@ describe("end-of-run write-scope reconciliation", () => {
   // Each supported instruction surface must capture the same three sets before it can account for the files shown to the user.
   for (const relativePath of WRITE_SCOPE_RECONCILIATION_PATHS) {
     it(`reconciles the three write-scope sets in ${relativePath}`, () => {
-      const instructionText = readFileSync(
-        resolve(PROJECT_ROOT, relativePath),
-        "utf-8",
-      );
+      const instructionText = readProjectFile(relativePath);
       assert.ok(
         instructionText.includes(WRITE_SCOPE_CAPTURE_RULE),
         `${relativePath} must capture the write boundary before work starts`,
@@ -957,10 +932,7 @@ describe("end-of-run write-scope reconciliation", () => {
       expectedDecision,
     } of WRITE_SCOPE_DECISION_CASES) {
       it(`${userSituation} has one decision in ${relativePath}`, () => {
-        const instructionText = readFileSync(
-          resolve(PROJECT_ROOT, relativePath),
-          "utf-8",
-        );
+        const instructionText = readProjectFile(relativePath);
         assert.ok(
           instructionText.includes(expectedDecision),
           `${relativePath} must say: ${expectedDecision}`,
@@ -970,14 +942,32 @@ describe("end-of-run write-scope reconciliation", () => {
   }
 });
 
+describe("rules that decide when work pauses", () => {
+  // A user who asked for a build should not have to approve the plan first.
+  for (const path of POLICY_SURFACE_PATHS)
+    it(`waits for LGTM only on a plan-only request in ${path}`, () => {
+      const rule =
+        "For a plan-only request, exit on LGTM; a build request continues.";
+      assertRuleReplaced(path, rule, "Exit on LGTM.");
+    });
+
+  // Turn counts do not show that anything needs saving, so only compaction triggers a checkpoint.
+  for (const path of WRITE_SCOPE_RECONCILIATION_PATHS)
+    it(`checkpoints only after compaction in ${path}`, () => {
+      assertRuleReplaced(path, "Checkpoint after compaction.", "15+ turns");
+    });
+  for (const path of CONVENTIONS_PATHS)
+    it(`checkpoints only after compaction in ${path}`, () => {
+      const rule = "After context compaction, checkpoint current state.";
+      assertRuleReplaced(path, rule, "15+ turns");
+    });
+});
+
 describe("milestone reminder", () => {
   // Every instruction copy must place the full milestone reminder where an agent begins implementation.
   for (const relativePath of WRITE_SCOPE_RECONCILIATION_PATHS) {
     it(`keeps the complete reminder inside ACT in ${relativePath}`, () => {
-      assertMilestoneReminder(
-        readFileSync(resolve(PROJECT_ROOT, relativePath), "utf-8"),
-        relativePath,
-      );
+      assertMilestoneReminder(readProjectFile(relativePath), relativePath);
     });
   }
 
@@ -1038,15 +1028,11 @@ describe("setup-facing learning-loop retrieval", () => {
   }
 
   it("uses INDEX-first retrieval in the execution-loop reference and quality preset", () => {
-    const executionLoop = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/reference/execution-loop.md"),
-      "utf-8",
+    const executionLoop = readProjectFile(
+      "workflow/setup/reference/execution-loop.md",
     );
     const presets = JSON.parse(
-      readFileSync(
-        resolve(PROJECT_ROOT, "src/dashboard/preset-prompts.json"),
-        "utf-8",
-      ),
+      readProjectFile("src/dashboard/preset-prompts.json"),
     ) as Array<{ id: string; prompt: string }>;
     const qualityPreset = presets.find(
       (preset) => preset.id === "quality-check-goatflow",
@@ -1070,13 +1056,10 @@ describe("setup-facing learning-loop retrieval", () => {
 describe("execution-loop template parity", () => {
   // Setup reads this template beside the agent guides, so a phrase the manifest requires of every instruction file must appear here too.
   it("keeps every manifest parity phrase and the rationalisations pointer", () => {
-    const template = readFileSync(
-      resolve(PROJECT_ROOT, "workflow/setup/reference/execution-loop.md"),
-      "utf-8",
+    const template = readProjectFile(
+      "workflow/setup/reference/execution-loop.md",
     );
-    const manifest = JSON.parse(
-      readFileSync(resolve(PROJECT_ROOT, "workflow/manifest.json"), "utf-8"),
-    ) as {
+    const manifest = JSON.parse(readProjectFile("workflow/manifest.json")) as {
       instruction_file: {
         parity_phrases: Array<{ label: string; phrases: string[] }>;
       };

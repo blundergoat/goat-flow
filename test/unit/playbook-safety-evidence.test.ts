@@ -144,6 +144,8 @@ describe("skill playbook safety and evidence contracts", () => {
         /Rotation cannot refute historical exposure/u,
         /Rotate or revoke the credential first/u,
         /Rewriting Git history is a separate decision/u,
+        /No secret, raw scanner output or matched text was copied to chat, a report, a log or any other file\./u,
+        /An input the user approved can stay where it is, but still ask them to keep an unredacted one out of the repository\./u,
       ])
         assert.match(content, rule, playbookPath);
       // A reader must learn the meaning of every result the command can print.
@@ -164,6 +166,19 @@ describe("skill playbook safety and evidence contracts", () => {
           content.includes(`\`${state}\``),
           `${playbookPath}: ${state}`,
         );
+    });
+  }
+
+  for (const playbookPath of pairedPlaybooks("gruff-code-quality.md")) {
+    it(`compares scanned files instead of trusting equal counts in ${playbookPath}`, () => {
+      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      // Only some ports publish the list, so the guide must also say what the others do.
+      assert.match(
+        content,
+        /Equal file counts between runs can hide a swapped file: compare `paths\.extensions\.[^`]+\.paths\.scanned` where published; otherwise rely on the counts and report that limit\./u,
+        playbookPath,
+      );
+      assert.match(content, /scanned files where published/u, playbookPath);
     });
   }
 
@@ -225,7 +240,10 @@ describe("skill playbook safety and evidence contracts", () => {
         /fails on the vulnerable code/u,
         /distinct roles and tenants/u,
         /permitted outcome and the denied outcome/u,
-        /changed no state/u,
+        /For CI scanning alone, skip them/u,
+        /confirm that protected state is unchanged\. The refused action must have no effect/u,
+        /no side effect other than an accurate denial record or alert/u,
+        /A log entry, audit record or alert that says the request was denied is allowed\. One that claims success fails the test\./u,
         /Never use a real credential/u,
         /proves the control, not an exploit/u,
         /cheapest trustworthy level/u,

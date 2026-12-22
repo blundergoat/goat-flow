@@ -16,6 +16,7 @@ import {
   interpolatedQuantile,
   renderCalibrationSummary,
 } from "../../src/cli/plans-check-summary.js";
+import { validateForecastBasis } from "../../src/cli/plans-effort.js";
 import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
 import {
   runPlansCommand,
@@ -541,36 +542,6 @@ describe("plans check: quantile interpolation", () => {
 });
 
 describe("plans check: forecasts, calibration, and CLI usage", () => {
-  /** Writes a basis-only fixture to guard the missing-range rejection in default mode as well as strict mode. */
-  it("default mode requires the derived range when a forecast basis is supplied", () => {
-    const temporaryRoot = mkdtempSync(
-      join(tmpdir(), "goat-flow-plan-basis-range-"),
-    );
-    const planPath = writeCheckFixture(
-      temporaryRoot,
-      estimatedMilestoneBody(
-        "Effort estimate: ~8 min agent-time (3 product / 3 proof / 2 other)",
-        ["- [ ] Build the thing (est: 3 min product)"],
-        {
-          forecastBasisLine:
-            "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior",
-          planAdminOverhead: "2 min other",
-          testingGateLines: ["- [ ] Run typecheck (est: 3 min proof)"],
-        },
-      ),
-    );
-    try {
-      const result = runPlansCheck(planPath);
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(
-        result.stdout,
-        /Forecast basis requires a derived Forecast range/u,
-      );
-    } finally {
-      rmSync(temporaryRoot, { recursive: true, force: true });
-    }
-  });
-
   // Covers an optional forecast band: writes one sharing the headline's unit and centre and expects a pass.
   it("strict mode accepts an ordered forecast range centred on the headline", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-range-"));
@@ -597,68 +568,211 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
     }
   });
 
-  /**
-   * Fixture purpose: a reviewable basis must agree with three positive agent work units.
-   * Process/filesystem side effects: writes a temporary plan, runs the CLI, then removes it.
-   */
-  it("strict mode accepts a forecast basis that matches the plan and its derived range", () => {
-    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-basis-"));
-    const planPath = writeCheckFixture(
-      temporaryRoot,
-      estimatedMilestoneBody(
-        "Effort estimate: ~8 min agent-time (3 product / 3 proof / 2 other)",
-        ["- [ ] Build the thing (est: 3 min product)"],
-        {
-          forecastBasisLine:
-            "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior",
-          forecastRangeLine:
-            "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; uncalibrated",
-          planAdminOverhead: "2 min other",
-          testingGateLines: ["- [ ] Run typecheck (est: 3 min proof)"],
-        },
-      ),
+  /** Writes a temporary plan with three counted items, checks it, then removes it.
+   * A fixed row adds five reserved minutes to the headline. */
+  const checkForecast = (
+    basis: string,
+    range?: string,
+    hasFixedRow = false,
+    mode = ["--strict"],
+  ) => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-finished-"));
+    const [total, proof] = hasFixedRow ? [13, 8] : [8, 3];
+    const proofRows = ["- [ ] Run typecheck (est: 3 min proof)"];
+    if (hasFixedRow) proofRows.push("- [ ] [FIXED] Soak (est: 5 min proof)");
+    const body = estimatedMilestoneBody(
+      `Effort estimate: ~${total} min agent-time (3 product / ${proof} proof / 2 other)`,
+      ["- [ ] Build the thing (est: 3 min product)"],
+      {
+        forecastBasisLine: basis,
+        forecastRangeLine: range,
+        planAdminOverhead: "2 min other",
+        testingGateLines: proofRows,
+      },
     );
-
     try {
-      const result = runPlansCheck(planPath, "--strict");
-      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return runPlansCheck(writeCheckFixture(root, body), ...mode);
     } finally {
-      rmSync(temporaryRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  // Covers default mode as well as strict: a basis without its range is rejected in both.
+  it("default mode requires the derived range when a forecast basis is supplied", () => {
+    const basis =
+      "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior";
+    const result = checkForecast(basis, undefined, false, []);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(
+      result.stdout,
+      /Forecast basis requires a derived Forecast range/u,
+    );
+  });
+
+  // Covers a reviewable basis: its count and range must agree with the plan's three counted items.
+  it("strict mode accepts a forecast basis that matches the plan and its derived range", () => {
+    const result = checkForecast(
+      "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior",
+      "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; uncalibrated",
+    );
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  });
+
+  // Covers a stale basis: the message must give the plan's current count beside the declared one.
+  it("strict mode rejects a forecast basis that no longer matches plan work units", () => {
+    const result = checkForecast(
+      "Forecast basis: 4 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: stale cold-start prior",
+      "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; stale before implementation",
+    );
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(
+      result.stdout,
+      /forecast basis declares 4 agent work units but the plan contains 3/u,
+    );
+  });
+
+  const countedBasis =
+    "Forecast basis: 3 agent work units; 0.40-2.60-10.00 min/unit low-likely-high; source: advised rates";
+  const rangeText =
+    "agent-time minutes on one recorded-unpaused milestone timeline; likely";
+  const finishedBasis = `**${countedBasis.replace(":", ":**")}`;
+  /** Give the instruction an author reads above the lines, for a corrected total in minutes. */
+  const instructionFor = (totalMinutes: number) =>
+    `If every item has a readable (est: ...) entry, replace the forecast lines in this file with the two below. The Effort estimate and item minutes must total ${totalMinutes} min.`;
+
+  const rejectedForecastCases = [
+    {
+      name: "a missing range",
+      basis: countedBasis,
+      problem: "Forecast basis requires a derived Forecast range",
+      finishedRange: `**Forecast range:** 1-30 ${rangeText} 8`,
+    },
+    {
+      name: "a wrong range",
+      basis: countedBasis,
+      range: `Forecast range: 2-20 ${rangeText} 8; first estimate`,
+      problem:
+        "forecast basis derives 1-30 agent-time minutes; likely 8, but Forecast range says 2-20; likely 8",
+      finishedRange: `**Forecast range:** 1-30 ${rangeText} 8; first estimate`,
+    },
+    {
+      name: "a wrong item count",
+      basis: countedBasis.replace("3 agent", "4 agent"),
+      range: `Forecast range: 1-30 ${rangeText} 8; first estimate`,
+      problem:
+        "forecast basis declares 4 agent work units but the plan contains 3",
+      finishedRange: `**Forecast range:** 1-30 ${rangeText} 8; first estimate`,
+    },
+    {
+      name: "a missing range beside fixed proof minutes",
+      basis: countedBasis,
+      hasFixedRow: true,
+      problem: "Forecast basis requires a derived Forecast range",
+      finishedRange: `**Forecast range:** 6-35 ${rangeText} 13`,
+    },
+  ];
+
+  // Covers what an author pastes after each rejection: both lines print once, under the first forecast message.
+  for (const testCase of rejectedForecastCases) {
+    const { basis, range, problem, finishedRange, hasFixedRow } = testCase;
+    it(`prints both finished forecast lines after ${testCase.name}`, () => {
+      const result = checkForecast(basis, range, hasFixedRow);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assertSourceLabelledErrors(result.stdout);
+      // Nothing may follow the lines: a second error worked out from the rejected count would call them wrong.
+      assert.deepEqual(result.stdout.trimEnd().split("\n").slice(-4), [
+        `error: M01-fixture.md: ${problem}`,
+        instructionFor(hasFixedRow ? 13 : 8),
+        finishedBasis,
+        finishedRange,
+      ]);
+    });
+  }
+
+  it("accepts the printed lines when the author pastes them into the rejected plan", () => {
+    for (const { name, basis, range, hasFixedRow } of rejectedForecastCases) {
+      const rejected = checkForecast(basis, range, hasFixedRow).stdout;
+      const pasted = rejected
+        .split("\n")
+        .filter((line) => line.startsWith("**Forecast "));
+      assert.equal(pasted.length, 2, `${name}: ${rejected}`);
+      const accepted = checkForecast(pasted[0] ?? "", pasted[1], hasFixedRow);
+      assert.equal(accepted.status, 0, `${name}: ${accepted.stdout}`);
     }
   });
 
-  /**
-   * Fixture purpose: a stale four-unit basis must expose the plan's current three-unit scope.
-   * Process/filesystem side effects: writes a temporary plan, runs the CLI, then removes it.
-   */
-  it("strict mode rejects a forecast basis that no longer matches plan work units", () => {
-    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-basis-"));
-    const planPath = writeCheckFixture(
-      temporaryRoot,
+  it("prints no finished lines when the forecast is correct or no valid range exists", () => {
+    const range = `Forecast range: 1-30 ${rangeText} 8`;
+    const reversedRates = countedBasis.replace("0.40-2.60", "2.60-0.40");
+    const likelyAboveHigh = countedBasis.replace("10.00", "1.00");
+    for (const [name, basis, givenRange, status] of [
+      ["correct forecast", countedBasis, range, 0],
+      ["low above likely", reversedRates, undefined, 1],
+      ["likely above high", likelyAboveHigh, undefined, 1],
+    ] as const) {
+      const result = checkForecast(basis, givenRange);
+      assert.equal(result.status, status, `${name}: ${result.stdout}`);
+      assert.doesNotMatch(result.stdout, /\*\*Forecast|replace the/u, name);
+    }
+  });
+
+  it("works out a second problem from the plan's own item count", () => {
+    const stale = countedBasis.replace("3 agent", "4 agent");
+    const { stdout } = checkForecast(
+      stale,
+      `Forecast range: 1-40 ${rangeText} 8`,
+    );
+    assert.match(
+      stdout,
+      /derives 1-30 .* likely 8, but Forecast range says 1-40/u,
+    );
+  });
+
+  /** Fixture purpose: two rejected milestones, each with its own source, show that lines never mix and pasted tokens stay hidden.
+   * Filesystem side effects: writes one temporary plan, then removes it. */
+  it("gives each failing milestone its own redacted lines in default mode", () => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-finished-"));
+    const token = `ghp_${"a1b2".repeat(9)}`;
+    /** Build a one-task milestone whose range is wrong and whose basis cites the given source. */
+    const body = (source: string) =>
       estimatedMilestoneBody(
-        "Effort estimate: ~8 min agent-time (3 product / 3 proof / 2 other)",
+        "Effort estimate: ~3 min agent-time",
         ["- [ ] Build the thing (est: 3 min product)"],
         {
-          forecastBasisLine:
-            "Forecast basis: 4 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: stale cold-start prior",
-          forecastRangeLine:
-            "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; stale before implementation",
-          planAdminOverhead: "2 min other",
-          testingGateLines: ["- [ ] Run typecheck (est: 3 min proof)"],
+          forecastBasisLine: `Forecast basis: 1 agent work units; 1-3-5 min/unit low-likely-high; source: ${source}`,
+          forecastRangeLine: `Forecast range: 2-5 ${rangeText} 3; ${token}`,
         },
-      ),
-    );
-
-    try {
-      const result = runPlansCheck(planPath, "--strict");
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(
-        result.stdout,
-        /forecast basis declares 4 agent work units but the plan contains 3/u,
       );
+    try {
+      const files = { "M01-a.md": body("first"), "M02-b.md": body(token) };
+      const { stdout } = runPlansCheck(writeCheckPlan(root, files));
+      assert.match(stdout, /M01-a\.md: .*\n.*\n.*source: first\n.*REDACTED/u);
+      assert.match(stdout, /M02-b\.md: .*\n.*\n.*REDACTED.*\n.*REDACTED/u);
+      assert.ok(!stdout.includes(token), stdout);
     } finally {
-      rmSync(temporaryRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("handles plans with nothing to count, only fixed proof, or control characters", () => {
+    const basis = {
+      agentWorkUnits: 2,
+      lowMinutesPerUnit: 0.4,
+      likelyMinutesPerUnit: 1,
+      highMinutesPerUnit: 2.125,
+      source: "copied \u001b[31mred",
+    };
+    const range = { lowMinutes: 9, likelyMinutes: 9, highMinutes: 9 };
+    const note = { ...range, rationale: "beep\u0007" };
+    // An empty plan has no valid range, so the author gets the count problem alone.
+    assert.deepEqual(validateForecastBasis(basis, range, 0), [
+      "forecast basis declares 2 agent work units but the plan contains 0",
+    ]);
+    const [problem = ""] = validateForecastBasis(basis, note, 0, 5);
+    assert.deepEqual(problem.split("\n").slice(2), [
+      "**Forecast basis:** 0 agent work units; 0.40-1.00-2.125 min/unit low-likely-high; source: copied  [31mred",
+      `**Forecast range:** 5-5 ${rangeText} 5; beep `,
+    ]);
   });
 
   const forecastRangeFailureCases = [

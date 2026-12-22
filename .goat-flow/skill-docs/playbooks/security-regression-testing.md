@@ -7,7 +7,7 @@ Use this when a verified security finding needs a proof-of-fix test, when the us
 
 ## Availability Check
 
-This is a documentary reference, not a runnable tool. It shapes a test in the project's own framework, so no CLI probe applies. Before writing anything, confirm three facts from the project:
+This is a documentary reference, not a runnable tool. It shapes a test in the project's own framework, so no CLI probe applies. Before writing a regression test, confirm three facts from the project. For CI scanning alone, skip them and follow [Opt-in CI checks](#opt-in-ci-checks).
 
 1. The finding is verified: `CONFIRMED`, with a code or configuration anchor read in this session. A `PROBABLE` lead, or a scanner lead nobody has checked, gets no regression test yet; record the missing check instead.
 2. The user separately asked for a fix or a test. A security assessment stays report-only, and its proof-of-fix field names the test to write.
@@ -39,7 +39,7 @@ Project test conventions and security policy govern the framework, fixture style
 5. **Assert the permitted outcome and the denied outcome.**
    - The permitted actor succeeds, so the fix did not just switch the feature off.
    - The denied actor gets the project's usual refusal, such as 403, or 404 where the project hides that a resource exists.
-   - After the denied request, read the state back and confirm the denied request changed no state: no record written, updated or deleted, no message queued, no file written and no audit entry that claims success.
+   - After the denied request, read the state back and confirm that protected state is unchanged. The refused action must have no effect: no record written, updated or deleted, no message queued and no file written. A log entry, audit record or alert that says the request was denied is allowed. One that claims success fails the test.
 
    For an input-handling finding, the denied case is the hostile input the finding names, and the permitted case is a valid input of the same shape.
 6. **Prove it fails first.** Run the test before applying the fix. Confirm it fails on the vulnerable code for the expected reason and keep the failing line. If the fix is already in place, leave it intact. Use an isolated, authorised copy of the earlier code or record that the failing run is unverified. Never stash, reset or check out files to recreate the failure. Run the same test on the fixed code.
@@ -81,7 +81,7 @@ Before reporting a local fix, check the following. For a deployed fix, also veri
 
 1. The finding was verified before the test was written, and the user asked for the fix or the test.
 2. The test uses synthetic actors and data only, with distinct identifiers for each role and tenant.
-3. It asserts the permitted outcome, the denied outcome and that the denied request changed no state.
+3. It asserts the permitted outcome, the denied outcome, unchanged protected state and no side effect other than an accurate denial record or alert.
 4. The literal failing result on the vulnerable code and the passing result after the fix both come from this session.
 5. The `test-selection.md` record names the level and why a cheaper level could not prove the control.
 

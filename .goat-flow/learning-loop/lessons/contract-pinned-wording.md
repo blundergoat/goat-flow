@@ -1,6 +1,6 @@
 ---
 category: contract-pinned-wording
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-22
 ---
 
 **Scope:** Changing prose, a path, an adjacent section, or a word budget that tests or semantic anchors already pin, and the full-suite failures that follow when the exact old text was not searched first. Other pinned-contract lessons, such as anchor-preserving compaction and user-visible serialization, are [contract-testing.md](contract-testing.md); instruction and reference word budgets are [instruction-word-budgets.md](instruction-word-budgets.md).
@@ -9,13 +9,14 @@ last_reviewed: 2026-12-21
 
 **Status:** active | **Created:** 2026-04-25 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 36 | **Latest occurrence:** 2026-12-18
+**Incident count:** 37 | **Latest occurrence:** 2026-12-22
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
 
 **Prevention:** Before changing prose, a path, or an adjacent command, search the tests and durable semantic anchors for the exact old text; sibling parity proves agreement, not preservation of downstream contracts. Keep fixtures inside their consuming subtest. When fixture size feeds a derived assertion, recompute it with the production formula after every fixture edit. Update a contract only when product semantics change. Before drafting in a near-cap skill, measure the current word budget and pay for additions from unpinned text; before quoting a budget or score outcome, measure the exact sizes with the function the gate uses and state the margin.
 
 Read Markdown helper signatures before calling them; a setup exception is not evidence that the intended contract is missing.
 
+- **Recurrence 2026-12-22:** I added 44 lines of wording tests to a file with room for three, so it passed the 1,000-line limit in `.gruff-ts.yaml` (search: `size.file-length`). Count the file's lines before drafting. Sharing one helper for repeated file reads restored the limit without changing an assertion. `test/contract/command-phrases.test.ts` (search: `function readProjectFile`).
 - **Recurrence 2026-12-18:** I added provenance to the middle of `Keep every lead in the JSON` in `workflow/skills/playbooks/gitleaks.md` and its installed copy. Both failed the shared comparison check in `test/unit/playbook-contract.test.ts` (search: `never reads a missing lead as a fix`). Check shared assertions as well as the scanner's own tests. Put the provenance requirement in a separate sentence.
 - **Recurrence 2026-11-29:** The agent reported a skill reference's `description:` frontmatter as an inconsistency and removed it. A contract requires that line through a regular expression, so a literal search for the removed text found no pin and the focused contract suite failed. Before deleting a line, search the test tree for the file's path and read every assertion on that file; a regular-expression pin need not contain the literal text it matches. Evidence: `test/contract/skill-hardening-skills-1.test.ts` (search: `The discovery pointer must name reduction`) and `workflow/skills/goat-debug/references/diagnostic-techniques.md` (search: `description: "Progressive ranking`).
 - **Recurrence 2026-11-28 (PR #71):** Changing installer advice to a release-pinned npm command left both direct-Bash decisions-guide assertions expecting `goat-flow install`. Slow shard 5/6 failed on both paths, and a focused local replay reproduced both failures. Search the old invocation across integration tests when command guidance changes. Run the affected slow suite and assert the running release, target and provider. Evidence: `src/cli/installer/apply.ts` (search: `decisions guide ownership requires the public CLI`) and `test/integration/setup-install-decisions-readme.test.ts` (search: `refuses direct Bash before mutation when an inherited guide exists`).
