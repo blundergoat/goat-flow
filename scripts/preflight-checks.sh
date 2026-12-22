@@ -272,6 +272,8 @@ _render_done=0
 _on_exit() {
     # Bash functions share callers' local names. Using rc here would let _emit_section_row overwrite the exit status while printing the report.
     local _exit_rc=$?
+    # A worker stopped before Bash replaces its forked shell inherits this trap. Only the main process may print the report and delete its files.
+    [[ "$BASHPID" -eq "$$" ]] || return 0
     [[ "$_exit_rc" =~ ^[0-9]+$ ]] || _exit_rc=0
     stop_preflight_workers
     # A crash or interruption can end the run before a check records a failure. Make the incomplete run visible in the report.
@@ -2948,17 +2950,17 @@ WORKER
 run_preflight_workers() {
     local -a names=(typescript shell contracts tests dependency gruff audit memory content drift sync links)
     local -a started=() finished=()
-    local active=0 remaining=${#names[@]} index name status progress_fd
+    local active=0 remaining=${#names[@]} index name status progress_fd can_start
     preflight_pids=()
     cache_manifest_inventory
     write_preflight_worker
     # Keep scheduling until every check has a result, including checks delayed by the build.
+    # Bash can silently drop a trapped signal that arrives while a loop runs `continue`, so skip jobs with `if` here or an interrupt may be ignored.
     while (( remaining > 0 )); do
         # Collect finished jobs first so waiting checks can use their places.
         for index in "${!names[@]}"; do
-            [[ "${started[$index]:-0}" -eq 1 && "${finished[$index]:-0}" -eq 0 ]] || continue
             # A stopped process may have crashed before saving its totals. Retain its exit status separately.
-            if ! kill -0 "${preflight_pids[index]}" 2>/dev/null; then
+            if [[ "${started[$index]:-0}" -eq 1 && "${finished[$index]:-0}" -eq 0 ]] && ! kill -0 "${preflight_pids[index]}" 2>/dev/null; then
                 # Capture a failed job's status without letting it end the rest of preflight.
                 if wait "${preflight_pids[index]}"; then status=0; else status=$?; fi
                 printf '%s\n' "$status" > "$LEDGER_DIR/${names[$index]}.exit"
@@ -2970,25 +2972,27 @@ run_preflight_workers() {
         done
         # Start each outstanding check once, up to the four-job limit.
         for index in "${!names[@]}"; do
-            [[ "${started[$index]:-0}" -eq 0 && "$active" -lt 4 ]] || continue
             name="${names[$index]}"
+            can_start=1
             case "$name" in
                 tests|audit|memory|content|drift|gruff|links)
                     # Wait for compilation and CLI permissions, or for the build worker to exit if it never signalled readiness.
-                    [[ -f "$LEDGER_DIR/build.ready" || "${finished[0]:-0}" -eq 1 ]] || continue ;;
+                    [[ -f "$LEDGER_DIR/build.ready" || "${finished[0]:-0}" -eq 1 ]] || can_start=0 ;;
             esac
-            local -a runner=(scripts/preflight-command-runner.mjs --timeout-seconds 0 --heartbeat-seconds "$preflight_heartbeat_seconds" --label "Preflight $name")
-            progress_fd=""
-            # An interactive run can show elapsed time immediately while the job's diagnostics stay with its final report.
-            if [[ "$_is_tty" -eq 1 ]]; then
-                exec {progress_fd}>&1
-                runner+=(--progress-fd "$progress_fd")
+            if [[ "$can_start" -eq 1 && "${started[$index]:-0}" -eq 0 && "$active" -lt 4 ]]; then
+                local -a runner=(scripts/preflight-command-runner.mjs --timeout-seconds 0 --heartbeat-seconds "$preflight_heartbeat_seconds" --label "Preflight $name")
+                progress_fd=""
+                # An interactive run can show elapsed time immediately while the job's diagnostics stay with its final report.
+                if [[ "$_is_tty" -eq 1 ]]; then
+                    exec {progress_fd}>&1
+                    runner+=(--progress-fd "$progress_fd")
+                fi
+                node "${runner[@]}" -- bash "$LEDGER_DIR/worker.sh" "$name" "$LEDGER_DIR/$name.tsv" "$LEDGER_DIR/$name.result" "$LEDGER_DIR/build.ready" > "$LEDGER_DIR/$name.output" 2>&1 &
+                preflight_pids[index]=$!
+                [[ -z "$progress_fd" ]] || exec {progress_fd}>&-
+                started[index]=1
+                active=$((active + 1))
             fi
-            node "${runner[@]}" -- bash "$LEDGER_DIR/worker.sh" "$name" "$LEDGER_DIR/$name.tsv" "$LEDGER_DIR/$name.result" "$LEDGER_DIR/build.ready" > "$LEDGER_DIR/$name.output" 2>&1 &
-            preflight_pids[index]=$!
-            [[ -z "$progress_fd" ]] || exec {progress_fd}>&-
-            started[index]=1
-            active=$((active + 1))
         done
         (( remaining == 0 )) || sleep 0.05
     done

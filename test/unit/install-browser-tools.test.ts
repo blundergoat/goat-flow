@@ -104,6 +104,8 @@ describe("install-browser-tools ownership and activation", () => {
       BROWSER_TOOLS_BIN_DIR: bin,
       // A developer's own Playwright cache and shell must never reach a fixture.
       PLAYWRIGHT_BROWSERS_PATH: join(root, "browsers"),
+      // This setting keeps old browsers, so the cleanup cases would fail for a developer who has it set.
+      PLAYWRIGHT_SKIP_BROWSER_GC: undefined,
       SHELL: "/bin/bash",
       // GitHub's runners set XDG_CONFIG_HOME. Either variable moves a shell's startup file outside this home.
       XDG_CONFIG_HOME: join(root, ".config"),

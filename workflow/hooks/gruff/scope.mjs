@@ -96,8 +96,9 @@ function patchPath(path) {
 /** Keep both patch formats in execution order so a later edit can recreate a moved source. */
 function patchSections(patch) {
     let inPatch = false;
+    // A quoted patch can end mid-command, so its last line may carry shell syntax such as `';` or `' &&`.
     const headers = [
-        ...patch.matchAll(/^(?:\*\*\* (?:(Add|Update|Delete) File: (.+)|End Patch["']?)|\+\+\+ (?:b\/)?(.+))$/gmu),
+        ...patch.matchAll(/^(?:\*\*\* (?:(Add|Update|Delete) File: (.+)|End Patch\b.*)|\+\+\+ (?:b\/)?(.+))$/gmu),
     ].filter(([, operation, , unified]) => {
         // Inside apply_patch, an added line starting with "++ " is source text.
         if (unified)

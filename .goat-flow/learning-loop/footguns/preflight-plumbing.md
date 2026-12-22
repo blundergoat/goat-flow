@@ -1,6 +1,6 @@
 ---
 category: preflight-plumbing
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-22
 ---
 
 **Scope:** Data crossing the Node-to-shell boundary inside preflight and CI scripts: command substitution, formatting that shell arithmetic cannot parse, and stdout fed into pattern matchers. What the audit checks mean lives in [auditor.md](auditor.md).
@@ -153,6 +153,21 @@ Keep every generated-file consumer behind that marker. Evidence: `scripts/prefli
 **Why it happens:** Knip reports a program that a test runs by name as a binary dependency unless it already knows that program, and the preflight summary labels every Knip finding as an unused export.
 
 **Evidence:** `test/unit/install-browser-tools.test.ts` (search: `A POSIX sh login shell reads only ~/.profile`) first spawned `dash -lc` and failed preflight; `sh -lc` kept the same coverage and cleared Knip.
+
+## Footgun: Bash can drop a trapped signal while a loop runs `continue`
+
+**Status:** active | **Created:** 2026-12-22 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** In a Bash loop that must respond to Ctrl+C or a CI cancel, skip items with `if` instead of `continue`, and let only the main process run an EXIT trap that deletes shared files.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Keep `continue` out of the polling loops in `scripts/preflight-checks.sh` (search: `run_preflight_workers() {`). Keep the main-process guard at the top of its EXIT trap (search: `"$BASHPID" -eq "$$"`). If the interrupt test fails with exit 0 or 1 instead of 143, treat it as a scheduler fault. Do not raise the timeout or rerun until it passes.
+
+**Symptoms:** `test/integration/preflight-test-diagnostics.test.ts` (search: `terminates running worker descendants`) failed in CI with `0 !== 143` after 21.5 s. Preflight had ignored SIGTERM, waited for the fixture's 20-second sleep and reported success. Stress runs also showed exit 1 with the report printed twice and `ledger.tsv: No such file or directory`.
+
+**Why it happens:** There were two separate faults. A SIGTERM that arrived as the loop ran `continue` was lost, so neither the TERM trap nor the interrupt cleanup ran. Separately, a worker that was stopped after Bash forked it, but before it started Node, ran the parent's EXIT trap and deleted the ledger folder still in use.
+
+**Evidence:** Measured 2026-12-22 on Bash 5.2.21 and 5.3.9. Two polling loops differed only in how they skipped items: the `continue` version lost 20 of 14,689 signals and the `if` version lost 0 of 14,689. Before the fix, 11 of 3,988 interrupted scheduler runs returned the wrong exit code. After it, all 5,025 returned 143.
 
 ## Resolved Entries
 
