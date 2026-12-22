@@ -38,6 +38,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.
 - Stop blocks a merge conflict beside a heading underlined with `=======`. A new opening and closing marker now block even without a separator.
 - Stop finds literal passwords in config files whose names contain a space together with a quote, backslash or tab.
+- `goat-flow plans check` accepts correct forecasts it used to reject by a minute, such as 25 items at 2.30 minutes each. The corrected lines it prints now match.
+- `goat-flow plans check` rejects a forecast basis or range that has no `Effort estimate:` line. It used to pass such a milestone as an older plan.
+- `goat-flow plans check` no longer asks for a forecast basis that is already in the file. It did this beside fixed proof time when the estimate was missing, or when the estimate or basis could not be read.
+- New installs no longer get a stop rule that reads backwards. If your instruction file says "Never: Freeze writes if interrupted", change it to "Do not keep writing after an interruption".
 
 ## v1.22.0 - 2026-12-19
 

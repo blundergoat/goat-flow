@@ -469,12 +469,22 @@ function hasCompleteForecastBasis(
   );
 }
 
+/** Warn when the author reserved fixed proof minutes but wrote no basis; with neither, the plan is an older one and stays silent. */
+function warnAboutMissingBasis(
+  fixedProofMinutes: number,
+  warnings: string[],
+): void {
+  if (fixedProofMinutes > 0) {
+    warnings.push("fixed proof requires a Forecast basis");
+  }
+}
+
 /**
  * Parse the countable units and evidence source behind an optional forecast.
  *
  * @param basisText - text after `Forecast basis:`; empty means a legacy or point estimate
  * @param warnings - record warning sink; a malformed or incomplete basis adds one warning quoting the received text
- * @param fixedProofMinutes - checklist evidence that supports a fixed-only basis
+ * @param fixedProofMinutes - reserved checklist minutes; they support a fixed-only basis, and make an absent basis a warning
  * @returns parsed basis; undefined means the field is absent or cannot be reviewed safely
  */
 function parseForecastBasisValue(
@@ -483,8 +493,11 @@ function parseForecastBasisValue(
   fixedProofMinutes = 0,
 ): PlanEffortForecastBasis | undefined {
   const normalizedBasis = basisText.trim();
-  // No basis is valid compatibility state for plans written before work-unit forecasting.
-  if (normalizedBasis.length === 0) return undefined;
+  // No basis is valid on a plan written before work-unit forecasting, unless fixed proof minutes need one beside them.
+  if (normalizedBasis.length === 0) {
+    warnAboutMissingBasis(fixedProofMinutes, warnings);
+    return undefined;
+  }
 
   const basisMatch = normalizedBasis.match(FORECAST_BASIS_PATTERN);
   const forecastBasisCandidate: ForecastBasisCandidate = {
@@ -560,6 +573,16 @@ export function countAgentWorkUnits(
 }
 
 /**
+ * Multiply an item count by a rate and drop the tiny binary error that can push the result across a rounding boundary.
+ *
+ * Example: 25 items at 2.30 min/unit take 57.5 minutes, but plain multiplication gives 57.49999999999999, which rounds down to 57.
+ * Fifteen significant digits remove that error and still separate real rates that sit just beside a boundary.
+ */
+function multiplyByRate(units: number, minutesPerUnit: number): number {
+  return Number((units * minutesPerUnit).toPrecision(15));
+}
+
+/**
  * Convert one work-unit basis into the whole-minute range shown in a plan.
  *
  * @param basis - ordinary unit count and positive rates
@@ -574,15 +597,17 @@ export function deriveForecastRangeFromBasis(
   const minimum = basis.agentWorkUnits === 0 ? 0 : 1;
   const lowMinutes = Math.max(
     minimum,
-    Math.floor(basis.agentWorkUnits * basis.lowMinutesPerUnit),
+    Math.floor(multiplyByRate(basis.agentWorkUnits, basis.lowMinutesPerUnit)),
   );
   const likelyMinutes = Math.max(
     minimum,
-    Math.round(basis.agentWorkUnits * basis.likelyMinutesPerUnit),
+    Math.round(
+      multiplyByRate(basis.agentWorkUnits, basis.likelyMinutesPerUnit),
+    ),
   );
   const highMinutes = Math.max(
     minimum,
-    Math.ceil(basis.agentWorkUnits * basis.highMinutesPerUnit),
+    Math.ceil(multiplyByRate(basis.agentWorkUnits, basis.highMinutesPerUnit)),
   );
   return {
     lowMinutes: lowMinutes + fixedProofMinutes,
@@ -749,17 +774,30 @@ export function sumTaskEstimates(
   return totals;
 }
 
+/** Warn once when a basis or range has no headline; with neither, the milestone is an older one and stays silent. */
+function warnAboutMissingEstimate(
+  forecastBasis: PlanEffortForecastBasis | undefined,
+  forecastRange: PlanEffortForecastRange | undefined,
+  warnings: string[],
+): void {
+  if (forecastBasis) {
+    warnings.push("Forecast basis requires an Effort estimate");
+  } else if (forecastRange) {
+    warnings.push("Forecast range requires an Effort estimate");
+  }
+}
+
 /**
  * Parse a milestone's `Effort estimate:` field value into agent-time fields.
- * Because a missing line is valid legacy state while a present-but-unreadable one is drifted notation, only the latter warns (fixed string, never
- * user text).
+ * A missing line is valid legacy state unless a forecast basis or range sits beside it; that case and an unreadable line each add a fixed warning,
+ * never user text.
  *
  * @param fieldValue - raw text after the `Effort estimate:` label; empty means the
- *   milestone predates estimation and stays silent
+ *   milestone predates estimation and stays silent, unless it supplies a forecast basis or range
  * @param warnings - record warning sink; effort and Actual warnings are fixed strings, while forecast warnings quote the received text
  * @param actualFieldValue - optional structured Actual text; empty means no completed-work comparison is available
  * @param forecastRangeFieldValue - optional `Forecast range:` text; empty means the milestone forecasts one point
- * @param forecastBasisFieldValue - optional countable forecast inputs; empty preserves legacy plans
+ * @param forecastBasisFieldValue - optional countable forecast inputs; empty preserves legacy plans that reserve no fixed proof minutes
  * @param fixedProofMinutes - reserved checklist minutes that can support a zero-unit basis
  * @returns parsed effort fields; undefined means the line is absent or unusable
  */
@@ -784,8 +822,11 @@ export function parseEffortLineValue(
     warnings,
   );
 
-  // No effort line at all - a legacy milestone, valid and reported nowhere.
-  if (fieldValue.length === 0) return undefined;
+  // No effort line is valid on a legacy milestone, but a basis or range shows that this author was writing a forecast.
+  if (fieldValue.length === 0) {
+    warnAboutMissingEstimate(forecastBasis, forecastRange, warnings);
+    return undefined;
+  }
 
   // Everything before the first `|` is the estimate; the remainder carries `Actual:`.
   // Splitting non-empty plan text always gives the user-visible estimate as its first item.

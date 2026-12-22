@@ -14,7 +14,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 ## Autonomy Tiers
 **Always:** Read any permitted, non-secret file needed for setup. Set up Codex-owned surfaces: `AGENTS.md`, `.codex/`, shared `.agents/skills/`, and shared `.goat-flow/`. `AGENTS.md` and `.agents/skills/` are shared with Antigravity; either setup can create/update content there, but neither should duplicate or stomp the other's content.
 **Ask First:** before modifying a boundary outside Codex ownership, ask and wait for approval; include boundary touched, related code read, footgun checked, local instruction checked, and rollback command.
-**Never:** Freeze writes if interrupted or told no changes. Do not edit `CLAUDE.md`, `.claude/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Codex setup unless the user explicitly widens scope. Do not overwrite existing instruction content.
+**Never:** Do not keep writing after an interruption or a "no changes" instruction. Do not edit `CLAUDE.md`, `.claude/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Codex setup unless the user explicitly widens scope. Do not overwrite existing instruction content.
 
 ## Hard Rules
 - If context is missing, read first. Ask about conflicting sources.

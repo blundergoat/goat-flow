@@ -16,7 +16,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 
 **Ask First:** before modifying a boundary outside Copilot ownership, ask and wait for approval; include boundary touched, related code read, footgun checked, local instruction checked, and rollback command.
 
-**Never:** Freeze writes if interrupted or told no changes. Do not edit `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, or `.agents/` during Copilot setup unless the user explicitly widens scope.
+**Never:** Do not keep writing after an interruption or a "no changes" instruction. Do not edit `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, or `.agents/` during Copilot setup unless the user explicitly widens scope.
 
 ## Hard Rules
 - If context is missing, read first. Ask about conflicting sources.

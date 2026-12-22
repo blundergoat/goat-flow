@@ -961,6 +961,16 @@ describe("rules that decide when work pauses", () => {
       const rule = "After context compaction, checkpoint current state.";
       assertRuleReplaced(path, rule, "15+ turns");
     });
+
+  // Under a "Never" label, "Freeze writes" reads as a ban on stopping. New projects copy these templates, so each one must forbid the writing itself.
+  for (const path of WRITE_SCOPE_RECONCILIATION_PATHS.filter((candidate) =>
+    candidate.startsWith("workflow/setup/"),
+  ))
+    it(`forbids writing after an interruption in ${path}`, () => {
+      const rule =
+        'Do not keep writing after an interruption or a "no changes" instruction.';
+      assertRuleReplaced(path, rule, "Freeze writes");
+    });
 });
 
 describe("milestone reminder", () => {

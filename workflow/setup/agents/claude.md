@@ -14,7 +14,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 ## Autonomy Tiers
 **Always:** Read any permitted, non-secret file needed for setup. Set up Claude-owned surfaces: `CLAUDE.md`, `.claude/`, and shared `.goat-flow/`. Merge with existing `.goat-flow/` content instead of replacing it.
 **Ask First:** before modifying a boundary outside Claude ownership, ask and wait for approval; include boundary touched, related code read, footgun checked, local instruction checked, and rollback command.
-**Never:** Freeze writes if interrupted or told no changes. Do not edit `AGENTS.md`, `.agents/`, `.codex/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Claude setup unless the user explicitly widens scope. Do not overwrite existing instruction content; preserve or route domain knowledge to `.goat-flow/`.
+**Never:** Do not keep writing after an interruption or a "no changes" instruction. Do not edit `AGENTS.md`, `.agents/`, `.codex/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Claude setup unless the user explicitly widens scope. Do not overwrite existing instruction content; preserve or route domain knowledge to `.goat-flow/`.
 
 ## Hard Rules
 - If context is missing, read first. Ask about conflicting sources.
