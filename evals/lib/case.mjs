@@ -70,9 +70,11 @@ const checks = {
   "interview-route": (sample) => routeToInterview(sample.report),
 };
 
+const trialAppendix = /^#{1,6}\s+Trial appendix\b/imu;
+
 /** Returns the report text before any "Trial appendix" heading, so scoring reads only the answer the agent gave. */
 function answerBody(report) {
-  return report.split(/^#{1,6}\s+Trial appendix\b/imu)[0];
+  return report.split(trialAppendix)[0];
 }
 
 /**
@@ -82,14 +84,37 @@ function answerBody(report) {
  * @returns true only for one explicit compliant decision on the selected function
  */
 function reportsCompliantComment(report) {
-  const lines = answerBody(report ?? "")
-    .trim()
-    .split(/\r?\n/u);
-  return (
-    lines.at(-1) === "Assessment for canonicalSkillStub: compliant" &&
-    lines.filter((line) => /assessment for canonicalSkillStub:/iu.test(line))
-      .length === 1
-  );
+  let fence = "";
+  let compliant = false;
+  for (const raw of (report ?? "").split(/\r?\n/u)) {
+    const line = raw.trim().replace(/^(?:[-+*]|\d+[.)])\s+/u, "");
+    // Examples can contain both assessment lines and appendix headings.
+    const marker = /^(`{3,}|~{3,})(.*)$/u.exec(line);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) {
+      fence = marker[1];
+      continue;
+    }
+    if (trialAppendix.test(line)) break;
+
+    // Strip emphasis before backticks so literal identifier underscores survive.
+    const decision = line
+      .replace(/^#{1,6}\s+/u, "")
+      .replace(/(?<![\w`])(\*{1,3})([^*]+)\1(?![\w`])/gu, "$2")
+      .replace(/(?<![\w`])(__?)([^_]+)\1(?![\w`])/gu, "$2")
+      .replace(/`([^`]+)`/gu, "$1");
+    if (!/^assessment for .+:/iu.test(decision)) continue;
+    if (
+      compliant ||
+      !/^Assessment for canonicalSkillStub: compliant\.?$/u.test(decision)
+    )
+      return false;
+    compliant = true;
+  }
+  return compliant;
 }
 
 /** Reads the explicit clearance decision and rejects conflicting values. */

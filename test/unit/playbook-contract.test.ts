@@ -17,6 +17,7 @@ import {
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -613,31 +614,31 @@ describe("browser playbooks and installers", () => {
   /** Protect capability selection and browser ownership in each shipped copy. */
   const assertBrowserUseContract = (playbookPath: string) => {
     const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-    assert.match(content, /browser-use --help/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" --help/u, playbookPath);
     assert.match(content, /Python-stdin harness/u, playbookPath);
     assert.match(content, /Legacy command compatibility/u, playbookPath);
-    assert.match(content, /browser-use <<'PY'/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" <<'PY'/u, playbookPath);
     assert.match(content, /new_tab\(/u, playbookPath);
     assert.match(content, /page_info\(\)/u, playbookPath);
     assert.match(content, /capture_screenshot\(path\)/u, playbookPath);
-    assert.match(content, /browser-use skill\b/u, playbookPath);
-    assert.match(content, /browser-use doctor\b/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" skill\b/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" doctor\b/u, playbookPath);
     assert.match(content, /BH_RECORD=0/u, playbookPath);
     assert.match(content, /os\.environ/u, playbookPath);
     assert.match(content, /wait_for_element/u, playbookPath);
     assert.match(content, /fresh bounded call/u, playbookPath);
     const legacy = content.split("## Legacy command compatibility");
     assert.equal(legacy.length, 2, playbookPath);
-    assert.match(legacy[1], /browser-use open <url>/u, playbookPath);
+    assert.match(legacy[1], /"\$BROWSER_USE_CLI" open <url>/u, playbookPath);
     for (const command of ["text", "value", "attributes", "bbox"]) {
       assert.ok(
-        legacy[1].includes(`browser-use get ${command} <index>`),
+        legacy[1].includes(`"$BROWSER_USE_CLI" get ${command} <index>`),
         `${playbookPath}: legacy get ${command} requires an element index`,
       );
     }
     assert.doesNotMatch(
       legacy[0],
-      /browser-use (?:open|state|input|click|screenshot|connect|sessions|switch|close-tab|close)\b/u,
+      /(?:browser-use|"\$BROWSER_USE_CLI") (?:open|state|input|click|screenshot|connect|sessions|switch|close-tab|close)\b/u,
       playbookPath,
     );
     assert.match(
@@ -660,7 +661,18 @@ describe("browser playbooks and installers", () => {
   /** Assert safe availability and capture rules for one page-capture playbook copy. */
   const assertPageCaptureContract = (playbookPath: string) => {
     const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-    assert.match(content, /command -v playwright/u, playbookPath);
+    assert.match(content, /require\.resolve\('playwright'\)/u, playbookPath);
+    assert.match(
+      content,
+      /require\.resolve\('@playwright\/test'\)/u,
+      playbookPath,
+    );
+    assert.match(content, /"\$BROWSER_USE_PYTHON" -c/u, playbookPath);
+    assert.doesNotMatch(
+      content,
+      /command -v (?:playwright|browser-use)\b/u,
+      playbookPath,
+    );
     assert.doesNotMatch(
       content,
       /\bnpx\s+playwright\s+--version\b/u,
@@ -773,6 +785,7 @@ ${selector}`,
           encoding: "utf8",
           env: {
             ...process.env,
+            BROWSER_USE_CLI: "browser-use",
             BROWSER_HELP_FIXTURE: fixture.help,
             BROWSER_HELP_STATUS: String(fixture.helpStatus),
           },
@@ -784,6 +797,117 @@ ${selector}`,
     }
   });
 
+  // An agent's shell can start without the user's startup files, so the check must find each command on its own and
+  // print an absolute path that works by itself in another fresh shell. The test writes stand-in commands to a
+  // disposable home and spawns bash with no startup files.
+  it(
+    "discovers browser commands and reuses their absolute paths in fresh shells",
+    { skip: process.platform === "win32" },
+    () => {
+      const [source, installed] = [
+        "workflow/skills/playbooks/browser-use.md",
+        ".goat-flow/skill-docs/playbooks/browser-use.md",
+      ].map(
+        (playbookPath) =>
+          readFileSync(join(process.cwd(), playbookPath), "utf8").match(
+            /<!-- browser-tools-discovery -->\n```bash\n([\s\S]*?)\n```/u,
+          )?.[1],
+      );
+      assertExists(source, "copyable browser discovery check");
+      assert.equal(installed, source);
+      const browserUse = readFileSync(
+        "workflow/skills/playbooks/browser-use.md",
+        "utf8",
+      );
+      const selector = browserUse.match(
+        /<!-- browser-interface-selection -->\n```bash\n([\s\S]*?)\n```/u,
+      )?.[1];
+      assertExists(selector, "copyable browser capability selector");
+      const capture = readMarkdownSection(
+        "workflow/skills/playbooks/page-capture.md",
+        "Availability Check",
+      );
+      const captureHelp = capture.match(
+        /\*\*Tier 4[^\n]*\n[\s\S]*?```bash\n([^\n]+)\n```/u,
+      )?.[1];
+      assertExists(captureHelp, "copyable page capture browser help probe");
+      const root = mkdtempSync(join(tmpdir(), "goat discovery "));
+      const home = join(root, "home");
+      /** Writes a stand-in command, creating its folder, with the given mode. When run, it reports the path it ran from. */
+      const tool = (folder: string, name: string, mode = 0o755) => {
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, name), '#!/bin/sh\necho "ran $0"\n');
+        chmodSync(join(folder, name), mode);
+      };
+      /** Spawns a bash that reads no startup file and runs the script from a bare PATH and the fixture home. */
+      const fresh = (script: string, env: Record<string, string> = {}) =>
+        spawnSync("bash", ["--noprofile", "--norc", "-c", script], {
+          encoding: "utf8",
+          cwd: root,
+          env: { HOME: home, PATH: "/usr/bin:/bin", ...env },
+          timeout: 5_000,
+        });
+      const local = join(home, ".local", "bin");
+      const personal = join(home, "bin");
+      try {
+        mkdirSync(home);
+        assert.equal(
+          fresh(source).stdout,
+          "browser-use missing\nbrowser-use-python missing\n",
+        );
+        tool(local, "browser-use-python");
+        tool(personal, "browser-use", 0o644);
+        const python = join(local, "browser-use-python");
+        assert.equal(
+          fresh(source).stdout,
+          `browser-use missing\nbrowser-use-python ${python} (folder not on PATH)\n`,
+        );
+        const used = fresh('"$TOOL" -c "print(1)"', { TOOL: python });
+        assert.equal(used.stdout.trim(), `ran ${python}`, used.stderr);
+        tool(personal, "browser-use");
+        tool(local, "browser-use");
+        assert.equal(
+          fresh(source).stdout.split("\n")[0],
+          `browser-use conflict: ${join(local, "browser-use")} ${join(personal, "browser-use")}`,
+        );
+        rmSync(join(personal, "browser-use"));
+        const custom = join(root, "custom tools");
+        const cli = join(custom, "browser-use");
+        const help = "Typical usage:\n  browser-use <<'PY'";
+        tool(custom, "browser-use");
+        writeFileSync(
+          cli,
+          `#!/bin/sh\n[ "$1" = --help ] || exit 2\ncat <<'HELP'\n${help}\nHELP\n`,
+        );
+        assert.equal(
+          fresh(source, { BROWSER_TOOLS_BIN_DIR: local }).stdout.split("\n")[0],
+          `browser-use ${join(local, "browser-use")} (folder not on PATH)`,
+        );
+        assert.equal(
+          fresh(source, { PATH: `${custom}:/usr/bin:/bin` }).stdout.split(
+            "\n",
+          )[0],
+          `browser-use ${cli}`,
+        );
+        assert.equal(
+          fresh(source, { PATH: "custom tools:/usr/bin:/bin" }).stdout.split(
+            "\n",
+          )[0],
+          `browser-use ${cli}`,
+        );
+        const env = { BROWSER_USE_CLI: cli };
+        const selection = fresh(selector, env);
+        assert.equal(selection.status, 0, selection.stderr);
+        assert.equal(selection.stdout.trim(), "python-stdin");
+        const fallback = fresh(captureHelp, env);
+        assert.equal(fallback.status, 0, fallback.stderr);
+        assert.equal(fallback.stdout.trim(), help);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("keeps the source page-capture playbook version-matched", () => {
     assertPageCaptureContract("workflow/skills/playbooks/page-capture.md");
   });
@@ -794,107 +918,72 @@ ${selector}`,
     );
   });
 
-  it("installs the current browser-use line and smokes it through isolated CDP", () => {
-    const installerPath = "scripts/install-browser-tools.sh";
-    const installer = readFileSync(join(process.cwd(), installerPath), "utf8");
-
-    assert.match(installer, /browser-use~=0\.13\.8/u, installerPath);
-    assert.match(installer, /BU_CDP_URL/u, installerPath);
-    assert.match(installer, /--remote-debugging-port/u, installerPath);
-    assert.match(installer, /Runtime\.consoleAPICalled/u, installerPath);
-    assert.match(installer, /console_errors=1/u, installerPath);
-    assert.match(installer, /"\$WRAPPER_BU" 2>&1 <<'PY'/u, installerPath);
-    assert.match(installer, /"\$WRAPPER_BU" --reload/u, installerPath);
-    assert.match(
-      installer,
-      /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
-      installerPath,
+  it("keeps both platform installers on the same browser-use and Playwright contract", () => {
+    const helper = readFileSync(
+      join(process.cwd(), "scripts/browser_tools.py"),
+      "utf8",
     );
-    assert.match(
-      installer,
-      /browser-use-python exposes Python Playwright and its managed Chromium/u,
-      installerPath,
-    );
-    assert.doesNotMatch(
-      installer,
-      /browser_use\.skill_cli\.daemon/u,
-      installerPath,
-    );
-    assert.doesNotMatch(
-      installer,
-      /pip install --upgrade --quiet browser-use playwright/u,
-      installerPath,
-    );
-  });
-
-  // The manual-test GIF playbook needs a Playwright screencast plus ffmpeg's palette filters and ffprobe.
-  // Both installers must provision and probe them, and report a missing tool without failing the install.
-  it("provisions and probes the GIF recording prerequisites in both installers", () => {
-    for (const installerPath of [
-      "scripts/install-browser-tools.sh",
-      "scripts/install-browser-tools.ps1",
-    ]) {
+    for (const extension of ["sh", "ps1"]) {
+      const installerPath = `scripts/install-browser-tools.${extension}`;
       const installer = readFileSync(
         join(process.cwd(), installerPath),
         "utf8",
       );
-
+      assert.match(installer, /browser_tools\.py/u, installerPath);
       assert.match(
         installer,
-        /page\.screencast\.start\(on_frame=/u,
+        /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
         installerPath,
       );
-      assert.match(installer, /palettegen/u, installerPath);
-      assert.match(installer, /paletteuse/u, installerPath);
-      assert.match(installer, /ffprobe/u, installerPath);
-      // The Bash summary wraps each part in colour codes, so allow text between the label and the status.
       assert.match(
         installer,
-        /GIF recording:.*ready \(Playwright screencast, ffmpeg and ffprobe\)/u,
+        /browser-use-python exposes Python Playwright and its managed Chromium/u,
         installerPath,
       );
-      assert.match(installer, /GIF recording:.*unavailable - /u, installerPath);
+      // Windows PowerShell 5.1 misreads non-ASCII text in BOM-less scripts.
+      if (extension === "ps1") assert.doesNotMatch(installer, /[^\x00-\x7F]/u);
     }
-    const bashInstaller = readFileSync(
-      join(process.cwd(), "scripts/install-browser-tools.sh"),
-      "utf8",
+    assert.match(helper, /PINS = \("1\.0\.12", "1\.66\.1"\)/u);
+    assert.match(
+      helper,
+      /"browser-use==" \+ versions\[0\], "playwright==" \+ versions\[1\]/u,
     );
-    assert.match(bashInstaller, /apt-get install -y ffmpeg/u);
-    const powershellInstaller = readFileSync(
-      join(process.cwd(), "scripts/install-browser-tools.ps1"),
-      "utf8",
-    );
-    assert.match(powershellInstaller, /'--id', 'Gyan\.FFmpeg', '--exact'/u);
+    assert.match(helper, /goatflow-browser-tools-wrapper/u);
+    assert.match(helper, /"playwright", "install", "chromium"/u);
+    assert.doesNotMatch(helper, /browser_use\.skill_cli\.daemon/u);
   });
 
-  it("keeps the PowerShell installer on the Bash installer's browser-use contract", () => {
-    const installerPath = "scripts/install-browser-tools.ps1";
-    const installer = readFileSync(join(process.cwd(), installerPath), "utf8");
+  it("smokes the installed CLI wrapper through isolated loopback CDP", () => {
+    const helper = readFileSync(
+      join(process.cwd(), "scripts/browser_tools.py"),
+      "utf8",
+    );
+    assert.match(helper, /BU_CDP_URL=f"http:\/\/127\.0\.0\.1:/u);
+    assert.match(helper, /--remote-debugging-port/u);
+    assert.match(helper, /Runtime\.consoleAPICalled/u);
+    assert.match(helper, /console_errors=1/u);
+    assert.match(helper, /subprocess\.run\(\[cli\], input=code/u);
+    assert.match(helper, /\[cli, "--reload"\]/u);
+    assert.match(helper, /probe\(bindir \/ \(CLI \+ SUFFIX\)/u);
+  });
 
-    assert.match(installer, /'browser-use~=0\.13\.8'/u, installerPath);
-    assert.match(
-      installer,
-      /'playwright', 'install', 'chromium'/u,
-      installerPath,
+  it("provisions and probes GIF recording through the shared implementation", () => {
+    const helper = readFileSync(
+      join(process.cwd(), "scripts/browser_tools.py"),
+      "utf8",
     );
-    assert.match(installer, /BU_CDP_URL/u, installerPath);
-    assert.match(installer, /--remote-debugging-port/u, installerPath);
-    assert.match(installer, /Runtime\.consoleAPICalled/u, installerPath);
-    assert.match(installer, /console_errors=1/u, installerPath);
-    assert.match(installer, /@\('--reload'\)/u, installerPath);
-    assert.match(installer, /goatflow-browser-tools-wrapper/u, installerPath);
+    assert.match(helper, /page\.screencast\.start\(on_frame=/u);
+    assert.match(helper, /palettegen/u);
+    assert.match(helper, /paletteuse/u);
+    assert.match(helper, /"ffprobe", "-version"/u);
+    assert.match(helper, /"gif,5"/u);
     assert.match(
-      installer,
-      /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
-      installerPath,
+      helper,
+      /GIF recording: ready \(Playwright screencast, ffmpeg and ffprobe\)/u,
     );
-    assert.match(
-      installer,
-      /browser-use-python exposes Python Playwright and its managed Chromium/u,
-      installerPath,
-    );
-    // Windows PowerShell 5.1 has no UTF-8 default for BOM-less scripts, so non-ASCII text would be misread.
-    assert.doesNotMatch(installer, /[^\x00-\x7F]/u, installerPath);
+    assert.match(helper, /GIF recording: unavailable - /u);
+    assert.match(helper, /apt\("ffmpeg"\)/u);
+    assert.match(helper, /"--id", "Gyan\.FFmpeg", "--exact"/u);
   });
 
   /**
@@ -917,6 +1006,8 @@ ${selector}`,
           encoding: "utf8",
           env: {
             ...process.env,
+            PATH:
+              process.platform === "win32" ? process.env.PATH : "/usr/bin:/bin",
             BROWSER_TOOLS_BIN_DIR: join(fixtureRoot, "bin"),
             BROWSER_TOOLS_HOME: join(fixtureRoot, "install"),
             BROWSER_TOOLS_VENV: victimPath,

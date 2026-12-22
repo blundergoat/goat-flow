@@ -174,6 +174,33 @@ describe("attributing patch edits to their final files", () => {
     assert.deepEqual(request.paths, [path]);
   });
 
+  // Shell syntax after the closing quote must still end the patch, or files in a later patch go unchecked.
+  it("finds files patched after a quoted patch that ends mid-command", () => {
+    for (const ending of [
+      "'; git apply <<'EOF'",
+      "' && git apply <<'EOF'",
+      "\" && git apply <<'EOF'",
+      "' \ngit apply <<'EOF'",
+    ]) {
+      const command = [
+        `apply_patch ${ending[0]}*** Begin Patch`,
+        "*** Update File: one.ts",
+        "@@",
+        "+++ counter.ts",
+        `*** End Patch${ending}`,
+        "--- a/two.ts",
+        "+++ b/two.ts",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "EOF",
+      ].join("\n");
+      const event = { tool_name: "Bash", tool_input: { command } };
+      const request = parseEditRequest(Buffer.from(JSON.stringify(event)));
+      assert.deepEqual(request.paths, ["one.ts", "two.ts"], ending);
+    }
+  });
+
   // The hook runs after both moves. Only sample.ts exists, and the first edit carries the warning.
   it("keeps the first warning through two moves and checks only surviving files", () => {
     const root = makeEditedGruffContractProject(

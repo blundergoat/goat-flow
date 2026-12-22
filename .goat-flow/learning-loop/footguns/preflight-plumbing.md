@@ -1,6 +1,6 @@
 ---
 category: preflight-plumbing
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-22
 ---
 
 **Scope:** Data crossing the Node-to-shell boundary inside preflight and CI scripts: command substitution, formatting that shell arithmetic cannot parse, and stdout fed into pattern matchers. What the audit checks mean lives in [auditor.md](auditor.md).
@@ -138,6 +138,36 @@ Keep every generated-file consumer behind that marker. Evidence: `scripts/prefli
 **Why it happens:** npm on Windows is started through `npm.cmd` or `npm.ps1` shims, and `execFileSync` without a shell does not start a `.cmd` file. On Linux, `npm` is directly executable, so CI never reaches this branch.
 
 **Evidence:** Measured 2026-12-19 on Windows 11 with Node 24.9.0 and npm 11.6.0. After the fix, the check printed `Package Markdown link check: PASS (122 relative links checked against 539 packed files)` both when started directly and through `npm run check-package-links`. The old cache default had created `C:\tmp\goat-flow-npm-cache`; the check now uses `os.tmpdir()`. Host-independent cases: `test/unit/package-readme-links.test.ts` (search: `npm launch for npm pack`).
+
+## Footgun: A test that spawns an unusual program name fails preflight's Knip step
+
+**Status:** active | **Created:** 2026-12-21 | **Evidence:** OBSERVED
+**Decision changed:** Which program name a test spawns, and whether a passing `npm run check:touched` means Knip passed.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Spawn `sh` or `bash` in tests rather than a specific shell such as `dash`; `sh` is a POSIX shell on every supported runner. After adding a test that spawns a new program by name, run preflight before handoff, because `npm run check:touched` does not run Knip.
+
+**Symptoms:** Preflight's TypeScript phase reports `Knip: 1 unused exports/types`, while `knip --no-gitignore` lists `Unlisted binaries (1)` with the program and test file.
+
+**Why it happens:** Knip reports a program that a test runs by name as a binary dependency unless it already knows that program, and the preflight summary labels every Knip finding as an unused export.
+
+**Evidence:** `test/unit/install-browser-tools.test.ts` (search: `A POSIX sh login shell reads only ~/.profile`) first spawned `dash -lc` and failed preflight; `sh -lc` kept the same coverage and cleared Knip.
+
+## Footgun: Bash can drop a trapped signal while a loop runs `continue`
+
+**Status:** active | **Created:** 2026-12-22 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** In a Bash loop that must respond to Ctrl+C or a CI cancel, skip items with `if` instead of `continue`, and let only the main process run an EXIT trap that deletes shared files.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Keep `continue` out of the polling loops in `scripts/preflight-checks.sh` (search: `run_preflight_workers() {`). Keep the main-process guard at the top of its EXIT trap (search: `"$BASHPID" -eq "$$"`). If the interrupt test fails with exit 0 or 1 instead of 143, treat it as a scheduler fault. Do not raise the timeout or rerun until it passes.
+
+**Symptoms:** `test/integration/preflight-test-diagnostics.test.ts` (search: `terminates running worker descendants`) failed in CI with `0 !== 143` after 21.5 s. Preflight had ignored SIGTERM, waited for the fixture's 20-second sleep and reported success. Stress runs also showed exit 1 with the report printed twice and `ledger.tsv: No such file or directory`.
+
+**Why it happens:** There were two separate faults. A SIGTERM that arrived as the loop ran `continue` was lost, so neither the TERM trap nor the interrupt cleanup ran. Separately, a worker that was stopped after Bash forked it, but before it started Node, ran the parent's EXIT trap and deleted the ledger folder still in use.
+
+**Evidence:** Measured 2026-12-22 on Bash 5.2.21 and 5.3.9. Two polling loops differed only in how they skipped items: the `continue` version lost 20 of 14,689 signals and the `if` version lost 0 of 14,689. Before the fix, 11 of 3,988 interrupted scheduler runs returned the wrong exit code. After it, all 5,025 returned 143.
 
 ## Resolved Entries
 

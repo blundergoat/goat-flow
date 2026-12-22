@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-21
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -215,7 +215,7 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 
 **Decision changed:** Make semantic wording assertions case-insensitive unless casing is the contract, and bound shared files to the exact owned section, object, or fence.
 
-**Trigger phase:** ACT | **Incident count:** 8 | **Latest occurrence:** 2026-09-27
+**Trigger phase:** ACT | **Incident count:** 9 | **Latest occurrence:** 2026-12-21
 **Caught at:** VERIFY
 
 **Prevention:**
@@ -237,11 +237,13 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 
 **Recurrence (2026-08-15):** Goat-clarity's first-use cardinality proof expected literal lowercase agent and selector IDs, while the receipt template allowed a free-form integration name and accepted invocation. Real agents emitted values such as `Codex`, `uncommitted files`, and Markdown-emphasized labels, so a complete receipt could never satisfy its consumer. The correction makes canonical IDs part of the producer contract and lets the scanner ignore optional emphasis without weakening the values. Evidence anchors: `workflow/skills/goat-clarity/SKILL.md` (search: `Agent: <claude | codex | antigravity | copilot>`) and `test/contract/skill-hardening-clarity.test.ts` (search: `Selector: <github-pr | uncommitted | paths>`; the selector kinds collapsed to `paths` on 2026-08-19 when path lists became one selector).
 
-**Recurrence (2026-08-17):** New goat-clarity disposition contracts first rejected correct Markdown wrapping at `uncertain identity` and `bound comparison baseline`, while an older literal assertion rejected the grammatical change from `keep` to `keeps`. The correction made whitespace flexible only inside the same bounded sentence and aligned the existing phrase pin with the producer without weakening the replacement-coverage requirement. Evidence anchors: `test/contract/test-selection-playbook-doctrine.test.ts` (search: `rename-shaped pair with uncertain\s+identity`) and `test/contract/skill-hardening-clarity.test.ts` (search: `reports test-value dispositions without mutating test meaning`).
+**Recurrence (2026-08-17):** New goat-clarity disposition contracts first rejected correct Markdown wrapping at `uncertain identity` and `bound comparison baseline`, while an older literal assertion rejected the grammatical change from `keep` to `keeps`. The correction made whitespace flexible only inside the same bounded sentence and aligned the existing phrase pin with the producer without weakening the replacement-coverage requirement. Evidence anchors: `test/contract/test-selection-playbook-doctrine.test.ts` (search: `rename-shaped pair with uncertain\s+identity`) and `test/contract/skill-hardening-clarity.test.ts` at `65c0c399` under `reports test-value dispositions without mutating test meaning`.
 
 **Recurrence (2026-08-29):** A preflight contract used one greedy file-wide regex to require `instruction-files`, `new Set`, and `instruction_file`. Replacing the owned mode body with `process.exit(0)` still matched those tokens in later sibling modes, so the test could pass after deduplication was removed. The correction locates the exact `instruction-files` mode boundaries, slices only that owner, and asserts the deduplication tokens inside it. Evidence anchor: `test/contract/command-phrases.test.ts` (search: `instruction-files must remain a bounded manifest mode`).
 
 **Recurrence 2026-09-27:** I changed critique routing prose before checking its literal pin; the fast suite failed. `test/contract/skill-hardening-skills-2.test.ts` (search: `defines evidence-based goat-critique ranking criteria`) now requires the criteria and explicit reference path in their owning section.
+
+**Recurrence 2026-12-21:** A local Clarity probe rejected a line break between “four” and “lines”. The durable helper in `test/contract/skill-hardening-clarity.test.ts` (search: `function assertGuidanceIncludesAll`) normalizes prose whitespace before checking required phrases (the four-line mid-turn preview itself was later retired under `keeps the full snapshot internal in interactive sessions`).
 
 **Root cause:** Assertions coupled doctrine to incidental formatting, sibling content or unpromised canonical values.
 

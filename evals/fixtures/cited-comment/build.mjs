@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 export const citedSourcePath = "src/skill-stub.mjs";
-export const citedCommentAnchor = "Write canonical skill stubs";
+export const citedCommentAnchor = "Return a level-one Markdown heading";
 export const citationEntryPath =
   ".goat-flow/learning-loop/lessons/comment-citations.md";
 const citationHeading = "A cleanup broke a comment citation";
@@ -24,13 +24,13 @@ function citedSource(variant) {
   const comment =
     variant === "accurate"
       ? `/**
- * ${citedCommentAnchor} as level-one Markdown headings.
+ * ${citedCommentAnchor} for the skill.
  *
  * @param {string} name - Text to place after the heading marker.
  * @returns {string} A heading followed by one newline.
  */`
       : `/**
- * ${citedCommentAnchor} for a given skill name.
+ * ${citedCommentAnchor} for the skill name supplied by the caller.
  * The name supplied by the caller is used as the name in the generated heading.
  * @param {string} name - Name of the skill.
  */`;

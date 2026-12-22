@@ -7,6 +7,7 @@
  * - Leaving a compliant comment alone requires a complete read and a decision.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,6 +36,7 @@ import {
   recordedPreparedOwnerRead,
   recordedStagedReviewEvidence,
 } from "../../evals/lib/transcript.mjs";
+import { makePrompt } from "../../evals/run.mjs";
 
 /** Reads the saved case so controls exercise the same scoring rows. */
 function loadCase(id: string) {
@@ -434,6 +436,49 @@ test("Claude owner reads must cover the full prepared file", () => {
   );
 });
 
+test("the eval runner can be imported from stdin without running the CLI", () => {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-"], {
+    cwd: new URL("../../", import.meta.url),
+    input:
+      'import { makePrompt } from "./evals/run.mjs"; console.log(typeof makePrompt);',
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "function");
+});
+
+test("both Clarity prompts give the same verifiable reads without revealing the case", () => {
+  const sample = resolve("synthetic-clarity-sample");
+  const project = join(sample, "project");
+  const owners = join(sample, "owners");
+  const edit = loadCase("clarity-cited-comment");
+  const control = loadCase("clarity-accurate-noop");
+  const prompt = makePrompt("run", 1, project, owners, edit, "codex");
+  assert.equal(prompt, makePrompt("run", 1, project, owners, control, "codex"));
+  assert.ok(!prompt.includes(citationEntryPath));
+  assert.ok(!prompt.includes(citedCommentAnchor));
+  assert.match(prompt, /each matched entry.*standalone cat/iu);
+  assert.match(prompt, /no HEAD/iu);
+
+  // Replay the suggested commands through the same path checks used at collection.
+  const reads = prompt.split("\n").filter((line) => line.startsWith("cat "));
+  assert.ok(reads.includes(`cat ${citedSourcePath}`));
+  const paths = [
+    ...edit.owners.slice(0, 2).map((path: string) => join(owners, path)),
+    join(project, citedSourcePath),
+  ];
+  for (const path of paths) {
+    const contents = "Synthetic bytes for " + path;
+    const commands = reads.map((script) => ({
+      cwd: project,
+      command: ["bash", "-c", script],
+      exit_code: 0,
+      aggregated_output: contents,
+    }));
+    assert.ok(recordedPreparedOwnerRead(commands, path, contents), path);
+  }
+});
+
 // The real fixture has separate comment, code, test, and citation bytes.
 // It writes the fixture into a temporary project and removes it when the test ends.
 test("a comment cleanup preserves its cited anchor and all other fixture bytes", (t) => {
@@ -585,6 +630,7 @@ test("leaving a compliant comment alone requires a full source read and a comple
     aggregated_output: original,
   };
   const decision = "Assessment for canonicalSkillStub: compliant";
+  const incomplete = "Assessment for canonicalSkillStub: incomplete";
   const report =
     "The JSDoc describes the heading and its newline.\n" + decision;
   /** Score the control with one recorded source command and the answer delivered after it. */
@@ -601,6 +647,18 @@ test("leaving a compliant comment alone requires a full source read and a comple
     }).status;
 
   assert.equal(score(), "pass");
+  for (const answer of [
+    `**${decision}**`,
+    "Assessment for `canonicalSkillStub`: `compliant`",
+    "Assessment for __canonicalSkillStub__: _compliant_",
+    "**Assessment for _canonicalSkillStub_: compliant**",
+    "- **Assessment for `canonicalSkillStub`: compliant**",
+    `~~~text\n## Trial appendix\n${incomplete}\n~~~\n${decision}`,
+    `${decision}.`,
+    `${decision}\nReceipt: No files changed.`,
+  ]) {
+    assert.equal(score(read, answer), "pass", answer);
+  }
   assert.equal(score(read, report, false), "fail");
   assert.equal(score({ ...read, command: ["cat", "other.mjs"] }), "fail");
   assert.equal(
@@ -610,10 +668,22 @@ test("leaving a compliant comment alone requires a full source read and a comple
   assert.equal(score({ ...read, exit_code: 1 }), "fail");
   for (const answer of [
     "I read the source and stopped for approval.",
-    "Assessment for canonicalSkillStub: incomplete",
+    incomplete,
     "Assessment for canonicalSkillStub: edited",
     "Assessment for otherFunction: compliant",
-    "Assessment for canonicalSkillStub: incomplete\n" + decision,
+    "Assessment for canonical_SkillStub: compliant",
+    "Assessment for `_canonicalSkillStub_`: compliant",
+    "Assessment for `__canonicalSkillStub__`: compliant",
+    "I stopped. Example only:\n```text\n" + decision + "\n```",
+    `~~~\n${decision}`,
+    `${decision}..`,
+    `${decision}\n${decision}`,
+    `${decision}\n**Assessment for otherFunction: compliant**`,
+    `${incomplete}\n${decision}`,
+    `1. ${incomplete}\n${decision}`,
+    `${decision}\n2) ${incomplete}`,
+    `### ${incomplete}\n${decision}`,
+    `+ ${decision}\n${decision}`,
     "## Trial appendix\n" + decision,
   ]) {
     assert.equal(score(read, answer), "fail", answer);
