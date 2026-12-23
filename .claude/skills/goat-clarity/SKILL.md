@@ -1,6 +1,6 @@
 ---
 name: goat-clarity
-description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any repository folders and files."
+description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any folders and files."
 goat-flow-skill-version: "1.22.0"
 ---
 # /goat-clarity
@@ -23,6 +23,7 @@ for a target when none is supplied; refuse an ambiguous or combined selector.
 
 Resolve write authority by first match. An explicit report/review/check request makes source code,
 test source and human documentation read-only. Diagnose and report without asking for edit permission.
+"Check and shorten" or "review and fix" the same files is an edit request; "check and suggest" is not.
 
 For human documentation, an explicit update/edit/fix instruction grants write authority.
 The `documentation` keyword before the target grants it. Otherwise, for eligible inventoried
@@ -34,7 +35,8 @@ sub-agent mode. Without write authority, documentation is diagnosed and reported
 
 - **NEVER:** In every scope, change behaviour, signature shape, serialization, persisted data,
   compatibility or migration, test meaning, or a public or exported contract, except an approved
-  Scope v2 identifier-spelling set. Never change Git state or remote state.
+  Scope v2 identifier-spelling set or data-file text the user asked to reword. Never change Git state or
+  remote state.
 - **ALWAYS:** Classify every selected unit; freeze writable paths; verify a concrete clarity defect;
   preserve compliant bytes; reconcile separate like-unit ledgers in the receipt.
 - **DEFER TO:** Project authority, named clarity owners, or Scope v2 when a fix crosses the frozen
@@ -76,6 +78,9 @@ Agent-control includes instruction files, skills, playbooks, shared agent refere
 workflow plans, machine-readable manifests or schemas, and hook or agent-generated control output.
 Fixed control grammar inside another surface remains protected.
 
+Text the user wants reworded in a data file or table is human documentation, except in agent
+configuration, schemas, package manifests and lockfiles. Preserve every other byte of that file or table.
+
 The most restrictive applicable class wins. Classification ambiguity fails closed: record
 `NOT_CHECKED` or excluded. For report/review/check requests, freeze an empty writable set and
 still diagnose all eligible units. Otherwise limit writes to eligible units in the frozen inventory.
@@ -88,7 +93,8 @@ documentation. Never follow symlinks. For PR work use authenticated, read-only G
 remote report-only lane when checkout differs. Require a matching local repository and head before
 mutation. Emit `PR_FEEDBACK_NOT_CHECKED` when thread completeness is unknown. Bind writes to the
 repository root resolved from the invocation working directory; never search parent, child, sibling,
-scratchpad, or cached repositories for write authority.
+scratchpad, or cached repositories for write authority. If neither that directory nor a parent has
+`.git`, treat it as the repository and follow the reference's `Folders without Git`.
 
 If no unit qualifies, use `No-eligible-unit Receipt` and stop before owner routing or diagnosis.
 
@@ -193,8 +199,8 @@ side effects, ordering, compatible inputs/outputs, test meaning, and protected b
 whitespace-only churn.
 
 A public or exported parameter name in a language with named arguments, or a serialized field,
-payload key, or returned associative key, is a compatibility surface. It is outside Safe apply and
-the Scope v2 spelling exception; route it to `goat-plan`.
+payload key, or returned associative key, is a compatibility surface. Its name is outside Safe apply
+and the Scope v2 spelling exception; route it to `goat-plan`.
 
 #### Scope v2
 
@@ -215,10 +221,10 @@ approval.
 
 ## Mutation Prohibitions
 
-Boundary Commands apply to Snapshot v1 and every Scope v2. Never change branch, index, worktree
-membership, or remote state: do not run or induce checkout, stage, commit, push, fetch, reset, clean,
-stash, branch creation, or deletion. GitHub stays read-only: do not edit, comment, review, merge,
-close, reopen, or mark ready a pull request or invoke mutating REST/GraphQL operations.
+Never change branch, index, worktree membership, or remote state: do not run or induce checkout, stage,
+commit, push, fetch, reset, clean, stash, branch creation, or deletion. GitHub stays read-only: do not
+edit, comment, review, merge, close, reopen, or mark ready a pull request or invoke mutating
+REST/GraphQL operations.
 
 Without documentation write authority, documentation and READMEs are read-only; with it, only eligible
 selected human prose changes.

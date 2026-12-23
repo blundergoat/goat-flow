@@ -22,6 +22,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
 - `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
+- `/goat-clarity` edits when you ask it to check and shorten. It also works in folders without Git and tells you where your originals are.
+- `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md) compares scanned file lists as well as counts, where the analyzer publishes them.
 - The [Gitleaks](workflow/skills/playbooks/gitleaks.md), [Semgrep](workflow/skills/playbooks/semgrep.md) and [runtime evidence](workflow/skills/playbooks/passive-runtime-evidence.md) guides let an approved report or capture stay where it is. Agents never copy its secrets or raw output.
 - The [security test guide](workflow/skills/playbooks/security-regression-testing.md) accepts records that a request was denied. CI-only scans no longer need a verified finding.
