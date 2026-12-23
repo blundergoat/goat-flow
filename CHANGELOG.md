@@ -28,6 +28,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [skill trial guide](workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md) allows 20 tool calls for runs that must complete a task and five for runs that only decide.
 - Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
 - For a milestone with a forecast basis, `goat-flow plans check` prints corrected lines to paste when its range is missing, or its range or item count is wrong.
+- `goat-flow stats --check` warns, without failing, from 14 days before `audit --harness` fails a lesson or footgun file for an old review.
 - New installs let a build request continue after planning without an LGTM, and count required learning-loop entries as in scope.
 
 ### Fixed

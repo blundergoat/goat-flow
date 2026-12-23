@@ -1,6 +1,6 @@
 ---
 category: platform-verification
-last_reviewed: 2026-10-01
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Platform-dependent test evidence: Windows environment keys and host file-creation permissions. General guidance remains in [verification-testing.md](verification-testing.md).

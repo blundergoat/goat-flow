@@ -15,7 +15,7 @@ Route entries to `.goat-flow/learning-loop/lessons/`, `patterns/`, or `footguns/
 
 Before adding, Extract / Consolidate / Skip: search the relevant INDEX and bucket; update one root cause across symptoms; create only distinct causes; skip non-decision-changing material.
 
-Buckets require `category:` and `last_reviewed: YYYY-MM-DD`; bump material edits. `stats --check` rejects malformed/stale metadata or refs.
+Buckets require `category:` and `last_reviewed: YYYY-MM-DD`; bump material edits. `stats --check` rejects malformed metadata, a review date older than an entry, and stale refs. It warns 14 days before the harness audit fails a review older than 90 days.
 
 Each bucket's `README.md` owns its full entry shape, metadata order, evidence labels, and optional fields; read the one you are writing to. The footgun shape is repeated here because it carries the evidence choice every bucket shares:
 

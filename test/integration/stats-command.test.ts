@@ -56,6 +56,17 @@ The missing source remains visible at \`src/body-order-proof.ts\` (search: \`mis
 `;
 }
 
+/** Build a learning file whose last review was the given number of whole UTC days before the fixture clock. */
+function fileReviewedDaysAgo(
+  daysSinceReview: number,
+  entryKind = "Lesson",
+): string {
+  const reviewDate = new Date(pinnedNow.getTime() - daysSinceReview * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  return `---\ncategory: verification\nlast_reviewed: ${reviewDate}\n---\n\n## ${entryKind}: beta\n\nBody.\n`;
+}
+
 describe("goat-flow stats - happy path", () => {
   it("reports per-bucket freshness and live entry counts", () => {
     const expectedFootgunEntries = 2;
@@ -892,4 +903,109 @@ describe("goat-flow stats --check", () => {
       "expected a missing-evidence finding",
     );
   });
+});
+
+describe("goat-flow stats --check - review age", () => {
+  const footgunsPath = ".goat-flow/learning-loop/footguns/";
+  const lessonsPath = ".goat-flow/learning-loop/lessons/";
+  const repair =
+    "Check the entries against current code, then update last_reviewed.";
+  const boundaryCases = [
+    { days: 76, expected: [] },
+    {
+      days: 77,
+      expected: [
+        `${lessonsPath}: 1 file needs a review: verification.md (harness audit fails from 2026-05-02). ${repair}`,
+      ],
+    },
+    {
+      days: 90,
+      expected: [
+        `${lessonsPath}: 1 file needs a review: verification.md (harness audit fails from 2026-04-19). ${repair}`,
+      ],
+    },
+    {
+      days: 91,
+      expected: [
+        `${lessonsPath}: 1 file needs a review: verification.md (overdue since 2026-04-18). ${repair}`,
+      ],
+    },
+  ];
+  for (const { days, expected } of boundaryCases) {
+    it(`${expected.length === 0 ? "stays silent" : "warns without failing"} ${days} days after a review`, () => {
+      const verdict = checkStats(
+        loadReport({
+          footguns: {},
+          lessons: { "verification.md": fileReviewedDaysAgo(days) },
+        }),
+      );
+      assert.deepEqual(
+        verdict.warnings
+          .filter((warning) => warning.rule === "review-age")
+          .map((warning) => warning.message),
+        expected,
+      );
+      // The owner chose a warning so that a passing date alone can never fail a project's CI.
+      assert.equal(verdict.status, "pass");
+      assert.deepEqual(verdict.findings, []);
+    });
+  }
+
+  it("warns once per directory, naming the three oldest files and counting the rest", () => {
+    const verdict = checkStats(
+      loadReport({
+        footguns: { "hooks.md": fileReviewedDaysAgo(77, "Footgun") },
+        lessons: {
+          "a-due.md": fileReviewedDaysAgo(80),
+          "b-oldest.md": fileReviewedDaysAgo(120),
+          "c-recent.md": fileReviewedDaysAgo(10),
+          "d-overdue.md": fileReviewedDaysAgo(95),
+          "e-overdue.md": fileReviewedDaysAgo(95),
+        },
+      }),
+    );
+    assert.deepEqual(
+      verdict.warnings.filter((warning) => warning.rule === "review-age"),
+      [
+        {
+          file: footgunsPath,
+          rule: "review-age",
+          message: `${footgunsPath}: 1 file needs a review: hooks.md (harness audit fails from 2026-05-02). ${repair}`,
+        },
+        {
+          file: lessonsPath,
+          rule: "review-age",
+          message: `${lessonsPath}: 4 files need a review: b-oldest.md (overdue since 2026-03-20), d-overdue.md (overdue since 2026-04-14), e-overdue.md (overdue since 2026-04-14); +1 more. ${repair}`,
+        },
+      ],
+    );
+  });
+
+  for (const [label, dateField, expectedRules] of [
+    ["missing", "", ["missing-last-reviewed"]],
+    [
+      "malformed",
+      "last_reviewed: April 18 2025\n",
+      ["missing-last-reviewed", "invalid-last-reviewed"],
+    ],
+  ] as const) {
+    it(`reports only the date error when last_reviewed is ${label}`, () => {
+      const verdict = checkStats(
+        loadReport({
+          footguns: {},
+          lessons: {
+            "verification.md": `---\ncategory: verification\n${dateField}---\n\n## Lesson: beta\n\nBody.\n`,
+          },
+        }),
+      );
+      assert.equal(verdict.status, "fail");
+      assert.deepEqual(
+        verdict.findings.map((finding) => finding.rule),
+        expectedRules,
+      );
+      assert.ok(
+        verdict.warnings.every((warning) => warning.rule !== "review-age"),
+      );
+    });
+  }
 });

@@ -143,6 +143,9 @@ export function parseFrontmatterFields(
   return fields;
 }
 
+/** Days a footgun or lesson file may go without a review; the harness audit fails it from the following day. */
+export const REVIEW_AGE_LIMIT_DAYS = 90;
+
 /**
  * Compute days-since-review and a coarse freshness band for a bucket file.
  * Returns `unknown` for missing or non-YYYY-MM-DD values so callers can flag them.
@@ -172,7 +175,7 @@ export function computeFreshness(
   // Bands the dashboard colours: a month is fresh, a quarter is aging, anything older reads as stale.
   if (days <= 30) return { days, band: "fresh" };
   // A review older than a month but within the quarter gets the dashboard's aging band.
-  if (days <= 90) return { days, band: "aging" };
+  if (days <= REVIEW_AGE_LIMIT_DAYS) return { days, band: "aging" };
   return { days, band: "stale" };
 }
 

@@ -228,6 +228,8 @@ npx @blundergoat/goat-flow@latest manifest --check            # Fail if manifest
 
 Report learning-loop health: live entry counts by bucket, stale file refs, and `last_reviewed` freshness. Use `--check` in CI - it exits non-zero if any bucket is missing `last_reviewed`, uses a malformed date, contains stale file references, or has a generated `INDEX.md` that no longer matches its bucket content (`index-stale`; a never-generated index is only an advisory warning).
 
+`--check` also warns when a footgun or lesson file is close to or past its 90-day review limit. The warning starts 14 days before `goat-flow audit --harness` fails the file and never changes the exit status. Each directory gets one warning that names up to three files, oldest first, and counts the rest. To clear it, check the entries against current code, then update `last_reviewed`.
+
 The report also lists **graduation candidates**. The effective incident count is the larger of a valid positive safe-integer `Incident count` and one base incident plus recognized line-start recurrence labels. Only active entries with at least two effective incidents are candidates. Optional `Severity` ranks them globally across lessons and footguns: `SECURITY > CORRECTNESS > INTEGRATION > PERFORMANCE > STYLE`, then effective incident count descending, bucket path and title. Missing or unrecognized severity sorts last and is counted as needing classification. Text and Markdown show at most ten candidates without `Enforced-by`, plus exact counts for the remaining unguarded, guarded, and unclassified entries. Complete JSON retains every candidate, its raw and effective counts, severity, global rank, and enforcement link.
 
 `Enforced-by` names a verified shipped hook, deny rule, audit check, or contract or integration test that covers the failure; a path alone is insufficient. Linked entries remain active and visible in JSON until a human approves resolution. Per the feedback-loop doctrine in [harness-engineering.md](harness-engineering.md), prevention should be promoted to a structural gate (preflight check, CI step, deny pattern) or the entry resolved.
@@ -1299,7 +1301,7 @@ permissions:
   security-events: write
 
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
   - name: Run goat-flow audit as SARIF
     id: goat-flow-audit
     run: |
@@ -1309,7 +1311,7 @@ steps:
       echo "status=$status" >> "$GITHUB_OUTPUT"
       exit 0
   - name: Upload goat-flow SARIF
-    uses: github/codeql-action/upload-sarif@v3
+    uses: github/codeql-action/upload-sarif@v4
     if: always()
     with:
       sarif_file: goat-flow-audit.sarif
