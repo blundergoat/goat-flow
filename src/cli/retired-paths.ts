@@ -9,6 +9,7 @@ import type { ReadonlyFS } from "./types.js";
 
 const HOOKS = ".goat-flow/hooks";
 const PLAYBOOKS = ".goat-flow/skill-docs/playbooks";
+const PLAYBOOK_INDEX = `${PLAYBOOKS}/README.md`;
 
 /**
  * Each Bash runtime file with its direct replacement. Combined policy tests need separate local and framework commands.
@@ -41,6 +42,17 @@ export const RENAMED_PLAYBOOKS: ReadonlyMap<string, string> = new Map([
     `${PLAYBOOKS}/writing-style.md`,
     `${PLAYBOOKS}/writing-human-facing-prose.md`,
   ],
+  // Two guides became one, so both old copies point at it.
+  [
+    `${PLAYBOOKS}/writing-sentence-diagnostics.md`,
+    `${PLAYBOOKS}/writing-diagnostics.md`,
+  ],
+  [
+    `${PLAYBOOKS}/writing-structure-diagnostics.md`,
+    `${PLAYBOOKS}/writing-diagnostics.md`,
+  ],
+  // This one only helped goat-flow's own maintainers. The index tells a project how to add its own playbook.
+  [`${PLAYBOOKS}/skill-playbook-authoring-sync.md`, PLAYBOOK_INDEX],
 ]);
 
 /** Every retired path whose file install may delete and whose record it forgets. */
@@ -87,8 +99,9 @@ export function keptRetiredFileAdvice(
 ): string {
   const replacement = RENAMED_PLAYBOOKS.get(path);
   // A renamed playbook points at its replacement; a retired hook file has none, because the Node hooks replaced the whole runtime.
+  // The next upgrade overwrites the replacement too, so edits belong in a playbook that the project owns.
   const consequence = replacement
-    ? `it will not be updated. Carry over needed edits to ${replacement}`
+    ? `it will not be updated. Use ${replacement} instead. Save needed edits as your own playbook, as ${PLAYBOOK_INDEX} explains`
     : "it no longer runs, is not registered and will not be updated. Carry over needed edits";
   // Install never deletes a linked or unreadable path, so only a regular file can be finished with --force-path.
   return isRegularFile
@@ -200,25 +213,40 @@ function replacementFor(
 /**
  * Find retired paths and full self-tests that no longer run in installed projects.
  * Report a hook glob when it covers the retired inventory and has no matches outside it.
+ * Skip a guide the project marked as its own: install keeps that file, so the line still works.
  *
  * @param text - complete file text
  * @param includeBarePlaybookNames - true for instruction files, where agents are told to read a playbook by name alone
- * @param fs - project filesystem used to distinguish retired and local hook globs
+ * @param fs - project filesystem used to find local hook globs and guides the project owns
  * @returns references in line order; empty when the file calls no retired path
  */
 export function findRetiredPathReferences(
   text: string,
   includeBarePlaybookNames: boolean,
-  fs: Pick<ReadonlyFS, "glob">,
+  fs: Pick<ReadonlyFS, "glob" | "readFile">,
 ): RetiredPathReference[] {
   const references: RetiredPathReference[] = [];
   for (const [index, raw] of text.split(/\r?\n/u).entries()) {
     const found = retiredReferencesOnLine(raw, includeBarePlaybookNames, fs);
     // Each reference keeps its line so the report points the user at the exact place to change.
-    for (const reference of found)
+    for (const reference of found) {
+      if (namesProjectOwnedPlaybook(reference.token, fs)) continue;
       references.push({ line: index + 1, ...reference });
+    }
   }
   return references;
+}
+
+/** Check whether a reference names an old playbook that the project keeps as its own. */
+function namesProjectOwnedPlaybook(
+  token: string,
+  fs: Pick<ReadonlyFS, "readFile">,
+): boolean {
+  // Instruction files can name a guide by file name alone, so match the end of the path.
+  const path = [...RENAMED_PLAYBOOKS.keys()].find(
+    (oldPath) => oldPath === token || oldPath.endsWith(`/${token}`),
+  );
+  return path !== undefined && isUserOwnedPlaybook(fs.readFile(path) ?? "");
 }
 
 /** List the retired paths, globs and bare playbook names one line calls, each with its replacement. */

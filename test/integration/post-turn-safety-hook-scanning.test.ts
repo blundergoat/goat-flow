@@ -7,6 +7,7 @@
  */
 import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   readFileSync,
@@ -85,6 +86,46 @@ function nonUtf8NameTestOptions(): { skip: string | false } {
     rmSync(probeRoot, { recursive: true, force: true });
   }
   return { skip: nonUtf8NameSkipReason };
+}
+
+/**
+ * Merge two branches that renamed the same underlined title, leaving the conflict in the working copy.
+ *
+ * Commits on two branches and starts a merge that stops on the conflict.
+ *
+ * @param root - committed fixture repository
+ * @param underline - heading underline both branches keep; `=======` is also Git's conflict separator
+ */
+function mergeConflictingTitles(root: string, underline: string): void {
+  const writeTitle = (title: string) =>
+    writeFile(root, "guide.md", `${title}\n${underline}\n\nBody\n`);
+  writeTitle("Title");
+  commitAll(root, "add guide");
+  runGit(root, ["checkout", "-q", "-b", "other"]);
+  writeTitle("Their title");
+  commitAll(root, "rename title on other");
+  runGit(root, ["checkout", "-q", "-"]);
+  writeTitle("Our title");
+  commitAll(root, "rename title here");
+  // A conflicting merge exits 1, which the shared Git helper treats as a broken fixture.
+  const settings = [
+    "user.name=goat-flow-test",
+    "user.email=t@example.invalid",
+    // Git for Windows can write the conflicted file with CRLF, which the check below would reject.
+    "core.autocrlf=false",
+    // A contributor's `diff3` or `zdiff3` setting adds a `|||||||` block, which the check below would also reject.
+    "merge.conflictStyle=merge",
+  ];
+  const merge = spawnSync(
+    "git",
+    [...settings.flatMap((value) => ["-c", value]), "merge", "other"],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(merge.status, 1, `${merge.stdout}${merge.stderr}`);
+  assert.match(
+    readFileSync(join(root, "guide.md"), "utf8"),
+    /^<<<<<<< HEAD\nOur title\n=======\nTheir title\n>>>>>>> other\n/u,
+  );
 }
 
 describe("post-turn-safety hook: git states and batched scanning", () => {
@@ -523,6 +564,39 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
       });
     }
 
+    it(
+      "recognizes a config file whose name has both a space and a quote",
+      {
+        skip:
+          process.platform === "win32" && "Windows names cannot hold a quote",
+      },
+      () => {
+        withTempRepo((root) => {
+          // Git quotes this name in the diff and also ends the line with a tab.
+          const path = 'my "prod" db.env';
+          writeFile(root, path, "safe=1\n");
+          commitAll(root, "add quoted name");
+          writeFile(root, path, `DB_PASSWORD=${TEST_CLIENT_SECRET}\n`);
+          assertScannerResult(
+            root,
+            2,
+            /credential assignment \(DB_PASSWORD\) in my "prod" db\.env\n/u,
+          );
+        });
+      },
+    );
+
+    it("does not join conflict markers from two files", () => {
+      withTempRepo((root) => {
+        writeFile(root, "a.txt", "safe\n");
+        writeFile(root, "b.txt", "safe\n");
+        commitAll(root, "add two files");
+        writeFile(root, "a.txt", "safe\n<<<<<<< HEAD\n");
+        writeFile(root, "b.txt", "safe\n>>>>>>> branch\n");
+        assertScannerResult(root, 0);
+      });
+    });
+
     it("pins mnemonic Git diff prefixes", () => {
       withTempRepo((root) => {
         writeFile(root, "mnemonic.env", "safe=1\n");
@@ -559,6 +633,33 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
         );
 
         assertScannerResult(root, 2, /merge conflict marker/u);
+      });
+    });
+
+    for (const underline of ["=======", "-------"]) {
+      it(`blocks a conflicted title above a ${underline} heading underline`, () => {
+        withTempRepo((root) => {
+          mergeConflictingTitles(root, underline);
+          // Git reports a `=======` separator as the unchanged underline, so it never appears among the added lines.
+          assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
+          runGit(root, ["add", "guide.md"]);
+          assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
+        });
+      });
+    }
+
+    it("allows a new heading underline and blocks a marker pair without a separator", () => {
+      withTempRepo((root) => {
+        writeFile(root, "guide.md", "Intro\n");
+        commitAll(root, "add guide");
+        writeFile(root, "guide.md", "Intro\n\nTitle\n=======\n");
+        assertScannerResult(root, 0);
+        // The scanner cannot see a separator that Git leaves out, so an opening and a closing marker are enough.
+        writeFile(root, "guide.md", "Intro\n<<<<<<< HEAD\n>>>>>>> branch\n");
+        assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
+        // Closing text above an opening marker is not a conflict.
+        writeFile(root, "guide.md", "Intro\n>>>>>>> branch\n<<<<<<< HEAD\n");
+        assertScannerResult(root, 0);
       });
     });
 

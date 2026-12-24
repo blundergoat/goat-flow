@@ -3,130 +3,70 @@ goat-flow-reference-version: "1.22.0"
 ---
 # AI Image Creation
 
-Use this playbook to art-direct, prompt, generate, edit, or review AI imagery. Judge creative choices against the brief and the placement where people will see the image.
+Use this to write an image prompt, or to generate, edit or review an image. Judge the result against the brief and the place where people will see it.
 
 ## Availability Check
 
-Choose the route from the requested deliverable. Art direction and prompt writing require no image generator.
+No single command proves that you can make images. Start from what the user wants:
 
-- **Art direction only** - Return the concept, medium, and visual choices that matter for the placement. If the user wants options, explain what each would communicate.
-- **Prompt only** - Return a ready-to-use prompt plus any required inputs and tool settings. Follow the new-image or edit instructions in [Art Direction and Generation](#art-direction-and-generation).
-- **Review only** - Open the supplied image and use the [Visual Quality Gate](#visual-quality-gate). Return findings and suggested changes. If the asset is inaccessible, request an inspectable copy.
-- **Generate or edit** - No single command proves availability. Check in this order and use the first route that supports the operation, inputs, output settings, and retrieval: an image tool or skill the harness lists, then an image integration the project documents, such as a script with a settings example. Run a documented helper as written. A guard that blocks a command naming a secret file does not make the helper unavailable: read its settings example for the supported route, and never work around the guard. If no route supports the request, return a prompt with the required inputs and settings, and name the missing capability. Otherwise follow the full workflow.
+- **A prompt or art direction.** This needs no image tool. Return a ready-to-use prompt with the inputs and settings it needs.
+- **A review.** Open the image and use the [Visual Quality Gate](#visual-quality-gate). If you cannot open it, ask for a copy that you can.
+- **A new or edited image.** Use an image tool or skill the harness lists. Otherwise, run an image script the project documents, exactly as written. If there is neither, return the prompt and say what is missing.
+
+A guard that blocks a command naming a secrets file does not make the project's script unavailable. Read its settings example for the supported way to run it, and never work around the guard.
 
 ## Project Authority
 
-The brief and project visual standards govern creative intent, identity, asset use, and delivery requirements. If no project direction covers a decision, use this playbook's defaults. Active instructions remain controlling. Project conventions and playbook defaults cannot override safety, accepted architecture, asset permissions, verified facts, evidence requirements, or verification gates.
+The brief and the project's visual standards decide style, identity, asset use and delivery. When no project standard covers a point, use this playbook's defaults. Active instructions and the authoritative project hierarchy stay in control. Project conventions and these defaults cannot override safety, accepted architecture, asset permissions, verified facts, evidence requirements or verification gates.
 
-## Intent and Boundary
+## Make or edit an image
 
-Make a clear visual choice about what the image communicates and how it does so. Preserve the brief's subject, required content, and chosen aesthetic. Judge the image against its intended medium and use.
+1. **List the must-haves.** These are the subject, exact text, crop, size, format, transparency and anything an edit must keep. Make the other choices yourself from the placement and project style. Ask only when the answer would change the subject or the deliverable.
+2. **Check what you may upload and show.** Permission to edit a project image is not permission to send it to an outside service. Unless the brief or project already allows it, ask before you depict a real person, a brand or someone else's character, or upload an image that is private, for internal use or licensed from someone else. If people could take the result for a real photo or screenshot, tell the user to label it as an illustration.
+3. **Pick one clear idea.** Show an action, relationship or viewpoint that belongs to this brief. If the image could illustrate fifty other briefs, change the idea before the rendering.
+4. **Write the prompt.** Describe the subject, framing, medium and light. Name each colour and where it goes. Reserve space for any text that goes on top. For an edit, say what to change first, then what must stay the same. Replace vague praise such as `masterpiece` with something people can see. Use the tool's own settings for size, format and transparency where it has them.
+5. **Generate one image first,** unless the user asked for more. Save every attempt under a new name, such as `cover-v1.png` then `cover-v2.png`, so the last good version survives.
+6. **Check it, then fix the worst problem.** Use the [Visual Quality Gate](#visual-quality-gate) and check again after each fix. After three attempts at the same problem, change the prompt, the input or the method once. If that fails too, stop.
+7. **Deliver the file** to the requested place in the requested format. A file left in a tool's cache folder is not delivered. If a required check failed or could not run, call the image provisional and name that check.
 
-Use generation for imagery that benefits from photographic, illustrative, or other raster treatment. For an existing vector asset, edit the source when the result needs scalable geometry or controlled spacing. Build exact diagrams, charts, and labels from verified source content with the appropriate diagram, plotting, or layout tool. A generated concept can inform a production asset.
+**Add exact text, logos, charts and diagrams with a layout tool.** Generate the artwork without lettering, then place the verified text or logo with a design tool, HTML or FFmpeg. When the words belong in the scene, such as a shop sign, quote them exactly in the prompt and say where they go. If a vector file already exists, edit that file instead.
 
-## Art Direction and Generation
+**Do not trust a generated edit to leave the rest alone.** It can shift the whole frame. When the other pixels must stay identical, paste the changed area over the original, save without compression loss and compare the pixels outside the edit. FFmpeg's `overlay` filter changes colours slightly unless you set it to RGB.
 
-1. **Read the brief.** Identify the purpose, audience, subject, desired effect, and placement. Separate requirements such as crop, aspect ratio, dimensions, copy space, exact text, transparency, or preserved features from decisions the brief leaves open. Resolve ambiguity that would materially change the subject, direction, or deliverable. Use the placement and project style for routine choices. Done when the requirements and the open decisions are listed separately.
-2. **Identify the inputs.** Inspect supplied images when accessible. Name the edit target and each reference's role, such as product geometry, layout, or light. Translate an artist reference into visible traits such as brushwork or colour. Request a missing image when it is essential to making or checking the edit. For a series, list the features every image must share and those that may vary. Done when every input has a role.
-3. **Confirm what you may send and depict.** Permission to edit a project image alone does not authorise uploading it. Check that the brief, project policy or user permits sharing that image with the selected provider. Respect asset licences and internal-use restrictions. If sharing is unclear, use a suitable local tool or ask before uploading. For a specific real person, third-party character or brand, follow the project's rule or ask if the brief leaves permission unclear. Supply approved references through the tool's reference control. Done when every upload and named subject has a stated basis.
-4. **Choose a concept and medium.** For conceptual imagery, identify what changes, what depends on what, or where the tension lies. Choose an action, relationship, or viewpoint that makes it visible. Select the medium for this idea and the project's visual identity. For a faithful depiction, use supplied or verified details and identify an illustrative reconstruction when viewers could mistake it for documentary evidence. For a narrow edit, carry the original art direction straight into the edit prompt. When pixels outside an edit must stay exact, plan to composite the changed region over the original or edit the source file, because a generated edit can shift the whole frame. Done when the concept, medium, and edit method are stated.
-5. **Set composition, colour, and light.** Frame the subject for the intended crop and place any copy where it will be readable. Use scale, contrast, edges, and detail to guide attention. For an all-over pattern or abstract field, decide how the eye should move across the frame. Name each colour and where it goes, such as ground, subject, or accent, and set the tonal range for the placement. Where physical realism matters, let shadows, reflections, and surface variation follow from the light sources and materials. Done when the crop, focal point, copy space, and named colours are fixed.
-6. **Write the prompt.** For a new image, describe the subject, framing, medium, and distinguishing details. For a photograph, specify the camera position, light source, or plane of focus when it affects what the viewer sees. Use a specific exclusion when it protects a requirement or corrects an observed defect. For an edit, lead with the target, the change and its extent, and the features to preserve. Quote required lettering exactly and give its placement. If copy will be added in layout, specify the space to reserve. Use documented output controls for size, format, and transparency where supported. For OpenAI image models, open the [OpenAI image prompting guide](https://developers.openai.com/api/docs/guides/image-prompting) for API parameters, reference inputs, and exact-text advice. For Gemini image models, open the [Google DeepMind image prompt guide](https://deepmind.google/models/gemini-image/prompt-guide/) for prompting, exact-text, and aspect-ratio advice. Done when every requirement from step 1 appears in the prompt or the output settings.
-7. **Generate and inspect.** Honour the requested image count. When the count is open, start with one unless comparing two drafts would resolve a creative choice within the time and generation budget. Vary a meaningful decision such as viewpoint and hold shared requirements fixed across variants. Save each attempt under a new versioned name, such as `cover-v1.png` then `cover-v2.png`, so the last good version survives. Compare an edit with the original for both the requested change and the protected features. Apply the [Visual Quality Gate](#visual-quality-gate) to each candidate, and check every mandatory requirement before accepting a first draft. Done when one attempt passes the gate or the gate's revision limit is reached.
-8. **Deliver.** Copy the approved file to the requested destination in the requested format; a file left only in a tool's cache folder is not delivered. Deliver a series as a complete set only after its set check passes; passing images may still go out as a named partial set. If a required check fails or is pending, mark the image provisional and name the check. Done when the destination holds the approved file, or the reply names each provisional image and its check.
-
-## Contextual Visual Diagnostics
-
-Flag a choice when you can state how it harms the brief, medium, or intended placement. Use the diagnosis to request a concrete change. These cues describe visual quality and cannot establish image provenance.
-
-| Symptom | What to check and change |
-|---|---|
-| Background ornament or uniform micro-detail competes with the subject | Give the focal point more contrast or simplify competing edges nearby. Keep ornament when it is part of the brief. |
-| Surfaces look waxy or uniformly polished | Describe material-specific texture and reflectivity. Polished metal can have tight reflections while adjacent fabric diffuses light. |
-| Bloom, HDR, sharpening, or saturation flatten the hierarchy | Recover readable highlights, midtones, and shadows. Concentrate high contrast and saturation where they support attention. |
-| Rim light, lens flare, particles, or shallow focus obscure the scene | Tie the effect to a source, environment, or point of view. Choose a depth of field that keeps required context readable. |
-| Symmetry, neon, chrome, or gradients feel like defaults | Check whether they serve the subject or visual identity. Keep requested symmetry, chrome, or neon and judge its framing, reflections, and light spill on their own terms. |
-| Stock poses, literal metaphors, or borrowed futuristic motifs make the idea interchangeable | Give the subject a purposeful action, an identifiable setting, or a specific relationship that communicates the brief. |
-| Mixed techniques, uniform scratches, or decorative grain distract from the subject | Give each technique a purpose. Put wear where the object was handled, or let the chosen medium explain the marks. |
-| Muted colour or empty space weakens a brief that calls for intensity or abundance | Restore the saturation or density the brief calls for. Use scale, spacing, or contrast to keep key elements readable. |
-
-Translate vague praise such as `masterpiece` or `trending on ArtStation` into a visible choice. Terms such as `cinematic` or `hyperrealistic` can stay when you specify the intended framing, light, or material detail. If `8K` is a delivery requirement, set and verify the actual dimensions.
-
-## Review by Medium
-
-| Medium or use | Inspect first |
-|---|---|
-| Photography | A viewpoint, focus, and light suited to the subject. For people, check gesture and expression |
-| Product imagery | Geometry, proportions, materials, branding, and small markings against the product brief or reference |
-| Editorial illustration | A specific visual idea, a readable silhouette, and economy of marks |
-| Game concept art | Distinct silhouettes, scale, and environmental storytelling. For playable spaces, check specified routes, clearances, and interaction points |
-| Pixel art | Consistent pixel grid, palette discipline, clean clusters, and readability at native scale |
-| Graphic design | Hierarchy, alignment, exact typography, and reproduction at the intended size |
-| Painting | Marks, colour relationships, and edge transitions characteristic of the paint and support |
-| Printmaking | Ink coverage, layering, registration, and paper surface suited to the named process |
-| 3D rendering | Geometry, contact shadows, material response, and coherent reflections |
-| Technical diagram | Fidelity to the source, legible labels, correct relationships, and readable information hierarchy |
-| Logo or app icon | One simple symbol unless the brief asks for a combination, a distinct silhouette, legibility on a real downscale to the smallest display size, monochrome performance, and scalable geometry |
-| Blog cover | A concept tied to the article, a recognisable thumbnail, and a crop that preserves the focal point and copy space |
+For OpenAI image models, the [OpenAI image prompting guide](https://developers.openai.com/api/docs/guides/image-prompting) covers settings, reference images and exact text. For Gemini image models, open the [Google DeepMind image prompt guide](https://deepmind.google/models/nano-banana/prompt-guide/) for prompt wording, exact text and aspect ratios.
 
 ## Visual Quality Gate
 
-Open the supplied image for a review or the final export for delivery. Check it at the intended display size and crop, including any overlay or background. Inspect detail at native resolution for cutout edges, lettering, or a suspected defect. If only a preview is available, report what it shows and identify checks that require the original file.
+Open the final file at the size and crop people will see. Then zoom in on lettering, edges and large plain areas such as sky.
 
-- **Brief and concept** - Does the image communicate the intended idea to the audience? Are required subjects, copy, and brand features present and correct?
-- **Composition** - Does the eye land where intended? Do the crop, subject scale, hierarchy, and negative space work in the target placement?
-- **Coherence** - Do abstraction, mark making, light, materials, perspective, proportions, and object interactions hold together for the chosen medium? Check anatomy, shadows, reflections, and repeated shapes where they matter.
-- **Production fit** - Compare required text, numbers, and source features with the brief or reference. Check the file's actual dimensions and format against the delivery requirements. For a cutout, verify that the intended background pixels are transparent and inspect the edges against light and dark backgrounds.
-- **Series** - For a set, view the images side by side against the shared features from step 2. Hold the set when any image breaks one, even if that image passes on its own.
-- **Measured checks** - Use available tools to verify that a reserved headline or logo crop is plain, compare pixels outside an edit exactly with the original, and read the actual dimensions. An FFmpeg edge filter can check the crop. Name any measurements you could not make. View a symmetric design beside its mirror image. Inspect large plain areas, such as sky, ceiling, or wall, at native resolution for smears, banding, or invented structure.
+- **Must-haves.** Is each one there? Compare text, numbers and logos with the source, character by character.
+- **Idea.** Would someone who has not read the prompt understand it?
+- **Composition.** Does the eye land in the right place, and does it still work at the smallest size it will be shown?
+- **Realism.** Where it matters, look at hands, faces, shadows, reflections, perspective and repeated shapes.
+- **File.** Read the actual width, height and format. For a transparent image, check the edges on light and dark backgrounds.
+- **Set.** View a series side by side. Hold it back if one image breaks a feature they should all share.
 
-For a review, state what you inspected. For each finding, name the affected area, visible defect, effect on the brief, and smallest correction. If the image meets the brief, say which checks support that judgement. Identify your inspection of an image you generated as self-review. Before delivering an image with requirements a measurement cannot settle, such as exact text, a natural-looking edit, or a likeness, have a fresh reviewer check them where the harness allows: a sub-agent or person given only the brief and the image. When audience interpretation matters, a user pick or an authorised independent review can help. Give the reviewer the brief, the image, and any references needed to judge fidelity. Let them interpret the image before explaining the concept.
+Say what you checked and what you could not. If you made the image, call this a self-review. For exact text, a likeness or an edit that should look natural, get a second look where you can, from a person or a sub-agent that sees only the brief, the image and anything it must match.
 
-When revising, correct the most important defect and recheck protected features. The revision limit is three attempts at the same defect, then one change of prompt, input, or production method and one more attempt. If the defect remains, stop and deliver the image marked provisional, naming the failed check. Stop sooner when the required checks pass or further correction is infeasible.
+When the user asked for a review, give each finding as the area, what is wrong, why it matters for the brief and the smallest fix.
 
-## Troubleshooting
+## Common problems
 
-| Problem | Next action |
+| Problem | What to do |
 |---|---|
-| The output is polished but could illustrate many unrelated briefs | Keep the requirements and change the central action, relationship, or viewpoint before changing rendering details. |
-| The image fails at thumbnail size or the placement crops the subject | Adjust the subject scale, framing, and copy space for the actual target. Review the crop again. |
-| The edit changes identity, artwork, or layout beyond the requested region | Restart from the last good input and narrow the edit. If surrounding pixels must match exactly, composite the changed region over the original, export losslessly, and compare pixels outside the edit. Some tools change colour while compositing, such as ffmpeg's overlay filter, which works in YUV unless set to RGB, so a composite is exact only once that comparison passes. |
-| Exact type, a logo, or a diagram drifts | Place verified text, supplied assets, or diagram geometry in the final layout using the source tool and recheck the rendered result. |
-| The generator times out, or only part of a set succeeds | Keep the images that passed the gate. Retry a failed image within the revision limit, then deliver the passing images and name each missing or failed one with its check. |
+| Waxy skin, plastic surfaces, heavy glow or colour | Describe the real material and light source. Keep gloss or neon when the brief asks for it |
+| A busy background competes with the subject | Simplify the area around the subject and give the subject more contrast |
+| A stock pose or a glowing "AI" motif | Give the subject a specific action in a specific place |
+| An edit changed something else | Go back to the last good version and ask for a smaller change, or paste the changed area over the original |
+| A logo or app icon does not read when small | Use one simple shape that works in a single colour, then redraw the chosen design as a vector file |
+| Only some images in a set worked | Keep the good ones, retry the others and name any that are missing |
 
-## Prompt Examples
+## Example prompt
 
-These illustrative prompts show the expected input shape. The first pair addresses a wide article cover about untangling AI-generated software, with space on the left for a headline.
+This illustrative prompt is for a wide article cover about untangling AI-generated software, with space on the left for a headline.
 
-**Generic direction (an example to avoid)**
+> Create a wide editorial illustration about untangling AI-generated software. A small mechanical goat draws one red thread from a tight bundle of black cables. Group the goat and cables on the right, with the thread readable in silhouette and open ivory paper on the left for a headline. Use mid-century screen printing, flat black ink, and a single vermilion accent. Keep the artwork free of lettering.
 
-> Create an epic wide cover about untangling AI-generated software, with space for a headline on the left. Ultra-detailed, cinematic, futuristic, 8K, dramatic lighting, glowing neural networks, masterpiece.
+Avoid a prompt like this one, which names no action, place or colour:
 
-**Directed editorial illustration**
-
-> Create a wide editorial illustration about untangling AI-generated software. A small mechanical goat draws one red thread from a tight bundle of black cables. Group the goat and cables on the right, with the thread readable in silhouette and open ivory paper on the left for a headline. Use mid-century screen printing, flat black ink, and a single vermilion accent. Let slight registration variation show at the edges of the red ink. Keep the artwork free of lettering.
-
-If the thread disappears at thumbnail size, use a local edit prompt.
-
-> On the cover illustration, open a narrow band of ivory around the red thread where it leaves the cable bundle. Preserve the goat, ink palette, framing, and headline space on the left.
-
-Check the revised thread at thumbnail size and compare the surrounding artwork with the original.
-
-**Watercolour editorial illustration**
-
-> Paint an overhead view of a bus queue for an article about urban heat. The queue bends away from the kerb to fit inside the narrow shadow of a street tree. Let ochre and coral washes run together across the empty sunlit paving. Use cool violet for the shade and keep its boundary legible at thumbnail size.
-
-**Studio product image**
-
-> Create a centred, front-on studio photograph of a polished steel wristwatch. Frame the watch symmetrically. Use two long strip lights to trace the case edges, with a dark backdrop and a clear view of the dial markings.
-
-Review the reflections for consistency with the lighting and check that the dial stays legible. Gloss and symmetry are part of this brief.
-
-## Related References
-
-People use these sites to gather references by hand. Some refuse automated requests, so do not fetch them as a workflow step.
-
-- Collect references around a named property, such as palette or visual balance. Record the specific work and creator when known. [Are.na](https://www.are.na/) · [Designspiration](https://www.designspiration.com/)
-- Study finished editorial illustration, typography, and identity projects. [It's Nice That](https://www.itsnicethat.com/) · [Behance](https://www.behance.net/)
-- Study framing and light in film stills, or silhouettes and world-building in environment portfolios. [ShotDeck](https://shotdeck.com/) · [ArtStation](https://www.artstation.com/)
-- Consult digitised books and periodicals for historical illustration, typography, and print techniques. [Internet Archive](https://archive.org/)
+> Create an epic wide cover about untangling AI-generated software. Ultra-detailed, cinematic, futuristic, 8K, dramatic lighting, glowing neural networks, masterpiece.

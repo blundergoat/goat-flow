@@ -21,8 +21,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
+import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import {
   TEST_API_TOKEN,
+  TEST_CLIENT_SECRET,
   TEST_GITHUB_TOKEN,
   TEST_PRIVATE_KEY_HEADER,
   TEST_RSA_PRIVATE_KEY_HEADER,
@@ -32,6 +34,7 @@ import {
   runHook,
   runWithGitClock,
   makeBinaryBatches,
+  withCommandShim,
   withScannerFileFault,
   withTempRepo,
   writeFile,
@@ -54,6 +57,11 @@ const TEST_PGP_PRIVATE_KEY_HEADER = [
 ].join(" ");
 // A key the way JSON credential files store it: header, data and footer on one line, joined by escaped newlines.
 const ONE_LINE_KEY_JSON = `{"private_key": "${TEST_PRIVATE_KEY_HEADER}\\n${TEST_PRIVATE_KEY_DATA}\\n${TEST_PRIVATE_KEY_HEADER.replace("BEGIN", "END")}\\n"}\n`;
+// A whole unresolved merge conflict, the text a commit would publish if the user staged the file too early.
+const CONFLICT_TEXT =
+  "<<<<<<< HEAD\nMODE=left\n=======\nMODE=right\n>>>>>>> branch\n";
+// A literal password only the config-line check recognizes. The binary check looks for token shapes and misses it.
+const PASSWORD_LINE = `DB_PASSWORD=${TEST_CLIENT_SECRET}\n`;
 // The first bytes of a Linux program. The scanner treats a file that starts with a program signature as a compiled program.
 const PROGRAM_START = "\x7fELF\x02\x01\x01\0";
 
@@ -99,6 +107,80 @@ function replayRecords(root: string) {
         name.startsWith("post-turn-safety-reentry-v1-"),
       )
     : [];
+}
+
+/** Why Git prints no text diff for a staged text file: a `-diff` attribute, or a binary copy in the last commit. */
+type HiddenBaseline = "attribute" | "binary-head";
+
+/**
+ * Commit a baseline that makes Git hide the diff of `settings.env`, then stage text over it and leave a binary working copy.
+ *
+ * Writes files, commits and stages inside the fixture repository.
+ *
+ * @param root - fixture repository the agent worked in
+ * @param baseline - which of the two reasons Git has for hiding the staged text
+ * @param staged - text a commit would publish
+ * @param committed - earlier text for the `attribute` baseline; a binary baseline has no earlier lines and ignores it
+ */
+function stageHiddenText(
+  root: string,
+  baseline: HiddenBaseline,
+  staged: string,
+  committed = "MODE=local\n",
+): void {
+  // A `-diff` attribute makes Git report even a text file as binary.
+  if (baseline === "attribute")
+    writeFile(root, ".gitattributes", "settings.env -diff\n");
+  // The committed baseline is either a real binary or text that the attribute makes Git treat as binary.
+  writeFile(
+    root,
+    "settings.env",
+    baseline === "binary-head" ? BINARY_GLB_HEADER : committed,
+  );
+  commitAll(root, "add binary admission baseline");
+  restageHiddenText(root, staged);
+}
+
+/**
+ * Stage new text for `settings.env` and put a different binary back as the working copy, so only the index holds the text.
+ *
+ * @param root - fixture repository prepared by `stageHiddenText`
+ * @param staged - text a commit would publish
+ */
+function restageHiddenText(root: string, staged: string | Buffer): void {
+  writeFile(root, "settings.env", staged);
+  runGit(root, ["add", "settings.env"]);
+  writeFile(
+    root,
+    "settings.env",
+    Buffer.concat([BINARY_GLB_HEADER, Buffer.from([1])]),
+  );
+}
+
+/**
+ * Prove a hidden staged hazard blocks the first Stop and every retry, because a commit would publish it.
+ *
+ * @param root - fixture repository whose index holds the hazard
+ * @param finding - message naming the hazard and its file
+ */
+function assertBlocksEveryStop(root: string, finding: RegExp): void {
+  for (const isReplay of [false, true, true]) {
+    const result = runStop(root, isReplay);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(String(result.stderr), finding);
+  }
+  assert.deepEqual(replayRecords(root), []);
+}
+
+/**
+ * Prove Stop ends the turn with only the limited-coverage warning.
+ *
+ * @param root - fixture repository expected to hold no added hazard
+ */
+function assertWarnsOnly(root: string): void {
+  const result = runStop(root, false);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(String(result.stderr), /Full text coverage unavailable/u);
 }
 
 const GENERATED_RECOVERY_MODULE_URL = pathToFileURL(
@@ -370,35 +452,172 @@ describe("binary coverage gaps cannot release secrets", () => {
 
   // The worktree copy looks binary, but the staged copy the user would commit holds the token.
   for (const baseline of ["attribute", "binary-head"] as const) {
-    it(`blocks staged text hidden by ${baseline} and a binary worktree`, () => {
+    for (const [name, staged, finding] of [
+      [
+        "an API token",
+        `API_KEY=${TEST_API_TOKEN}\n`,
+        /blocked API token in settings\.env/u,
+      ],
+      [
+        "a merge conflict",
+        CONFLICT_TEXT,
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a merge conflict with Windows line endings",
+        CONFLICT_TEXT.replaceAll("\n", "\r\n"),
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a merge conflict whose last line has no line break",
+        CONFLICT_TEXT.trimEnd(),
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a merge conflict longer than one read block",
+        CONFLICT_TEXT.replace("MODE=left\n", "MODE=left\n".repeat(150_000)),
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a literal password",
+        PASSWORD_LINE,
+        /blocked credential assignment \(DB_PASSWORD\) in settings\.env/u,
+      ],
+    ] as const) {
+      it(`blocks ${name} staged behind ${baseline} and a binary worktree`, () => {
+        withTempRepo((root) => {
+          stageHiddenText(root, baseline, staged);
+          assertBlocksEveryStop(root, finding);
+
+          // The user fixes only the staged text. The working copy stays binary, so the limited-coverage warning remains.
+          restageHiddenText(root, "MODE=fixed\n");
+          assertWarnsOnly(root);
+        });
+      });
+    }
+
+    it(`reports no conflict when ${baseline} text stages only the opening marker`, () => {
       withTempRepo((root) => {
-        // A `-diff` attribute makes Git report even a text file as binary.
-        if (baseline === "attribute")
-          writeFile(root, ".gitattributes", "settings.env -diff\n");
-        // The committed baseline is either a real binary or harmless text that the attribute makes Git treat as binary.
-        writeFile(
-          root,
-          "settings.env",
-          baseline === "binary-head" ? BINARY_GLB_HEADER : "MODE=local\n",
+        stageHiddenText(root, baseline, "<<<<<<< HEAD\nMODE=left\n=======\n");
+        // The closing marker exists only on disk. Neither copy holds a whole conflict.
+        writeFile(root, "settings.env", "\0\nMODE=right\n>>>>>>> branch\n");
+        assertWarnsOnly(root);
+      });
+    });
+
+    it(`names a conflict staged behind ${baseline} once when the disk copy repeats or loses it`, () => {
+      withTempRepo((root) => {
+        stageHiddenText(root, baseline, CONFLICT_TEXT);
+        writeFile(root, "settings.env", `\0\n${CONFLICT_TEXT}`);
+        const repeated = runStop(root, false);
+        assert.equal(repeated.status, 2, repeated.stderr);
+        assert.equal(
+          String(repeated.stderr).match(/blocked merge conflict marker/gu)
+            ?.length,
+          1,
+          String(repeated.stderr),
         );
-        commitAll(root, "add binary admission baseline");
-        writeFile(root, "settings.env", `API_KEY=${TEST_API_TOKEN}\n`);
-        runGit(root, ["add", "settings.env"]);
-        writeFile(
+
+        // A missing working copy already blocks. The staged conflict must still be named.
+        rmSync(join(root, "settings.env"));
+        assertBlocksEveryStop(
           root,
-          "settings.env",
-          Buffer.concat([BINARY_GLB_HEADER, Buffer.from([1])]),
+          /blocked merge conflict marker in settings\.env/u,
         );
-        // Every retry must still block, because the staged copy is what a commit would publish.
-        for (const isReplay of [false, true, true]) {
-          const result = runStop(root, isReplay);
-          assert.equal(result.status, 2, result.stderr);
-          assert.match(String(result.stderr), /blocked API token/u);
-        }
-        assert.deepEqual(replayRecords(root), []);
       });
     });
   }
+
+  it("ignores committed hazards when only an unrelated hidden line is staged", () => {
+    withTempRepo((root) => {
+      // The padding pushes the committed text past the size of the scanner's binary probe.
+      const committed = `${CONFLICT_TEXT}${PASSWORD_LINE}${"MODE=old\n".repeat(20_000)}`;
+      stageHiddenText(root, "attribute", `${committed}MODE=new\n`, committed);
+      assertWarnsOnly(root);
+
+      // The same file still blocks once the user adds a new password.
+      restageHiddenText(
+        root,
+        `${committed}${PASSWORD_LINE.replace("DB_", "CACHE_")}`,
+      );
+      assertBlocksEveryStop(
+        root,
+        /blocked credential assignment \(CACHE_PASSWORD\) in settings\.env/u,
+      );
+    });
+  });
+
+  // Each Git call the hidden-text check depends on fails in turn. A failure must never end in "No action required".
+  for (const [failure, failingArguments] of [
+    ["find the committed copy", () => ["diff", "--raw"]],
+    [
+      "read the committed copy",
+      (root: string) => [
+        "cat-file",
+        runGit(root, ["rev-parse", "HEAD:settings.env"]),
+      ],
+    ],
+    ["print the added lines", () => ["diff", "--text"]],
+  ] as const) {
+    it(`blocks clean hidden text when Git cannot ${failure}`, () => {
+      withTempRepo((root) => {
+        stageHiddenText(root, "attribute", "MODE=new\n");
+        withCommandShim(
+          resolveExecutable("git"),
+          { when: { includes: [...failingArguments(root)] }, status: 2 },
+          (env) => {
+            const result = runStop(root, false, env);
+            assert.equal(result.status, 2, result.stderr);
+            assert.match(String(result.stderr), /Git .* failed/u);
+            assert.doesNotMatch(String(result.stderr), /No action required/u);
+          },
+        );
+        assertWarnsOnly(root);
+      });
+    });
+  }
+
+  it("does not blame a hidden file for committed text in a file its name matches as a pattern", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitattributes", "*.env -diff\n");
+      writeFile(root, "s1.env", PASSWORD_LINE);
+      writeFile(root, "s[1].env", BINARY_GLB_HEADER);
+      commitAll(root, "add neighbouring names");
+      writeFile(root, "s[1].env", "MODE=clean\n");
+      runGit(root, ["--literal-pathspecs", "add", "s[1].env"]);
+      writeFile(root, "s[1].env", Buffer.from("\0changed"));
+      assertWarnsOnly(root);
+    });
+  });
+
+  it("compares with the committed text when a file name looks like a Git revision", () => {
+    withTempRepo((root) => {
+      // Git can read a name ending in `-g<commit id>` as that commit instead of as a file.
+      const path = `settings.env.v1-g${runGit(root, ["rev-parse", "--short", "HEAD"])}`;
+      writeFile(root, ".gitattributes", "settings.env.* -diff\n");
+      writeFile(root, path, PASSWORD_LINE);
+      commitAll(root, "add revision-like name");
+      writeFile(root, path, `${PASSWORD_LINE}MODE=new\n`);
+      runGit(root, ["add", path]);
+      writeFile(root, path, BINARY_GLB_HEADER);
+      assertWarnsOnly(root);
+    });
+  });
+
+  it("checks staged text over a committed binary in a SHA-256 repository", () => {
+    withTempRepo((root) => {
+      // Git compares the text with an empty tree, whose ID depends on the repository's hash.
+      rmSync(join(root, ".git"), { recursive: true });
+      runGit(root, ["init", "-q", "--object-format=sha256"]);
+      stageHiddenText(root, "binary-head", CONFLICT_TEXT);
+      assertBlocksEveryStop(
+        root,
+        /blocked merge conflict marker in settings\.env/u,
+      );
+      restageHiddenText(root, "MODE=fixed\n");
+      assertWarnsOnly(root);
+    });
+  });
 
   // The test writes a binary file, stages it and replaces or removes the working copy.
   // Only the staged copy contains the marker that must still block Stop.
@@ -630,6 +849,23 @@ describe("large binary gaps are scanned, not stuck", () => {
       const retry = runStop(root, true);
       assert.equal(retry.status, 0, retry.stderr);
       assert.match(String(retry.stderr), /Full text coverage unavailable/u);
+    });
+  });
+
+  it("checks small staged text that replaces a committed binary over 256 MiB", () => {
+    withTempRepo((root) => {
+      writeFile(root, "settings.env", largeBinary(""));
+      commitAll(root, "add large binary baseline");
+      // Printing the old binary would pass Git's output limit and block text that is clean.
+      restageHiddenText(root, "MODE=clean\n");
+      assertWarnsOnly(root);
+      restageHiddenText(root, CONFLICT_TEXT);
+      const blocked = runStop(root, true);
+      assert.equal(blocked.status, 2, blocked.stderr);
+      assert.match(
+        String(blocked.stderr),
+        /blocked merge conflict marker in settings\.env/u,
+      );
     });
   });
 

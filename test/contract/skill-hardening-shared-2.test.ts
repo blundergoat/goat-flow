@@ -443,8 +443,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /verified facts and safety[\s\S]+user's task, audience, and required meaning[\s\S]+project-documented style and supplied voice/u,
       ]);
       assertSectionPatterns(playbookPath, "Diagnostic Router", [
-        /writing-sentence-diagnostics\.md[\s\S]+sentence-level reader cost/u,
-        /writing-structure-diagnostics\.md[\s\S]+document-level assembly defect/u,
+        /writing-diagnostics\.md[\s\S]+document-level assembly defect[\s\S]+sentence-level reader cost/u,
         /Small edits passing the core checks skip diagnostics/u,
       ]);
       assertSectionPatterns(playbookPath, "Correctness and Meaning", [
@@ -535,8 +534,8 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
   it("owns sentence diagnostics without turning lexical signals into verdicts", () => {
     // Sentence guidance must diagnose reader cost without treating a word choice alone as a defect.
     for (const playbookPath of [
-      "workflow/skills/playbooks/writing-sentence-diagnostics.md",
-      ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
+      "workflow/skills/playbooks/writing-diagnostics.md",
+      ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
     ]) {
       assertSectionPatterns(playbookPath, "Register", [
         /Neutral and conventional are valid voices/u,
@@ -548,7 +547,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /component as the actor when the component performs the action/u,
         /person or team only when responsibility is relevant and evidenced/u,
       ]);
-      assertSectionPatterns(playbookPath, "Candidate Patterns", [
+      assertSectionPatterns(playbookPath, "Sentence Patterns", [
         /verified meaning/u,
         /diagnose reader cost, not authorship/u,
         /Assistant voice/u,
@@ -597,8 +596,9 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /Feelings check/u,
       ]);
 
-      const workedExample = readMarkdownSection(playbookPath, "Worked Example");
-      assert.match(workedExample, /Illustrative example \(not evidence/u);
+      assertSectionPatterns(playbookPath, "Worked Examples", [
+        /Illustrative examples \(not evidence/u,
+      ]);
     }
   });
 
@@ -617,8 +617,8 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
   it("owns document-level structure diagnostics and protects parallel forms", () => {
     // Both structure guides must improve readability while preserving useful tables, lists, and plan grammar.
     for (const playbookPath of [
-      "workflow/skills/playbooks/writing-structure-diagnostics.md",
-      ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
+      "workflow/skills/playbooks/writing-diagnostics.md",
+      ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
     ]) {
       const structure = readMarkdownSection(playbookPath, "Structure");
       // Each structure problem needs named guidance so an agent can diagnose the reader’s actual difficulty.
@@ -643,17 +643,6 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(guards, /Tables and code are intentionally parallel/u);
       assert.match(guards, /Plan uniformity is control grammar/u);
-
-      const workedExamples = readMarkdownSection(
-        playbookPath,
-        "Worked Structural Examples",
-      );
-      assert.match(workedExamples, /Illustrative examples \(not evidence/u);
-      assert.doesNotMatch(
-        readProjectFile(playbookPath),
-        /\u2014/u,
-        playbookPath,
-      );
     }
   });
 
@@ -714,8 +703,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
 
       assertSectionPatterns(playbookPath, "Prose Routing", [
         /writing-human-facing-prose\.md[\s\S]+core prose pass/u,
-        /writing-structure-diagnostics\.md[\s\S]+assembly defect/u,
-        /writing-sentence-diagnostics\.md[\s\S]+sentence-level reader cost/u,
+        /writing-diagnostics\.md[\s\S]+assembly defect[\s\S]+sentence-level reader cost/u,
         /structure first/u,
         /never[^\n]+change version attribution[^\n]+expand the write scope/u,
       ]);
@@ -747,7 +735,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         lengthFallback,
-        /exact heading of the section being edited/u,
+        /lists the long bullets in one section/u,
         playbookPath,
       );
       assert.doesNotMatch(
@@ -804,8 +792,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
 
       assertSectionPatterns(playbookPath, "Prose Routing", [
         /writing-human-facing-prose\.md[\s\S]+core prose pass/u,
-        /writing-structure-diagnostics\.md[\s\S]+assembly defect/u,
-        /writing-sentence-diagnostics\.md[\s\S]+sentence-level reader cost/u,
+        /writing-diagnostics\.md[\s\S]+assembly defect[\s\S]+sentence-level reader cost/u,
         /structure first/u,
         /never[^\n]+add or remove release facts[^\n]+expand the write scope/u,
       ]);
@@ -858,11 +845,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         readme,
-        /writing-sentence-diagnostics\.md[^\n]+sentence-level reader cost/u,
-      );
-      assert.match(
-        readme,
-        /writing-structure-diagnostics\.md[^\n]+document-level assembly/u,
+        /writing-diagnostics\.md[^\n]+document-level assembly[^\n]+sentence-level reader cost/u,
       );
     }
   });

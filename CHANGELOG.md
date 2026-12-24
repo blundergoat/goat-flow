@@ -17,17 +17,60 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Browser tool installers delete the old single venv after the first verified upgrade.** Call `browser-use-python`, not that venv's own Python.
 - **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
-- **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#1-establish-the-installed-baseline) in a matching framework checkout.
+- **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
 - `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
 - `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
+- `/goat-clarity` edits when you ask it to check and shorten. It also works in folders without Git and tells you where your originals are.
+- `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
+- `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
+- The [release notes guide](workflow/skills/playbooks/release-notes.md) sets one GitHub release format with 3-10 one-line highlights, and adds a command to check drafts.
+- The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md) compares scanned file lists as well as counts, where the analyzer publishes them.
+- The [Gitleaks](workflow/skills/playbooks/gitleaks.md), [Semgrep](workflow/skills/playbooks/semgrep.md) and [runtime evidence](workflow/skills/playbooks/passive-runtime-evidence.md) guides let an approved report or capture stay where it is. Agents never copy its secrets or raw output.
+- The [security test guide](workflow/skills/playbooks/security-regression-testing.md) accepts records that a request was denied. CI-only scans no longer need a verified finding.
+- The [skill trial guide](workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md) allows 20 tool calls for runs that must complete a task and five for runs that only decide.
+- Agents open their own headless browser without asking when a task needs one. Using your Chrome still needs approval. [Guide](workflow/skills/playbooks/browser-use.md)
+- Agents ask once before reading a repository's Dependabot alerts, not again for every page and retry. [Guide](workflow/skills/playbooks/dependabot.md)
+- Agents keep detailed records of [test](workflow/skills/playbooks/test-selection.md) and [comment](workflow/skills/playbooks/code-comments.md) changes only for reviews and audits, not for ordinary edits.
+- When Playwright is missing, agents capture pages with browser-use and tell you, without stopping to ask. [Guide](workflow/skills/playbooks/page-capture.md)
+- The [playbook index](workflow/skills/playbooks/README.md) groups guides by task and shows how to add your own.
+- The [hook guide](workflow/skills/playbooks/hook-policy-testing.md) starts with why a command was blocked and what you can do about it.
+- One [writing diagnostics guide](workflow/skills/playbooks/writing-diagnostics.md) replaces two. Upgrades delete unedited old copies and list instruction files that still name them.
+- The [image guide](workflow/skills/playbooks/ai-image-creation.md) is less than half as long and starts from what you asked for: a prompt, a review or an image.
+- The [actionlint guide](workflow/skills/playbooks/actionlint.md) also checks scripts in `run:` steps when ShellCheck or Pyflakes is installed.
+- The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
+- The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
+- The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
+- Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
+- For a milestone with a forecast basis, `goat-flow plans check` prints corrected lines to paste when its range is missing, or its range or item count is wrong.
+- `goat-flow stats --check` warns, without failing, from 14 days before `audit --harness` fails a lesson or footgun file for an old review.
+- New installs let a build request continue after planning without an LGTM, and count required learning-loop entries as in scope.
+
+### Removed
+
+- goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
 
 ### Fixed
 
+- `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
+- `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
 - The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
+- The browser-use guide works with browser-use 1.0.12. Its version check used to report that release as unsupported.
+- The [observability guide](workflow/skills/playbooks/observability.md) recommends a log inside the active span. OpenTelemetry no longer advises span events for new code.
+- The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
+- `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
+- `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.
+- The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md#baselines-and-reports) saves a baseline as `gruff-baseline.json`, which Gruff loads by itself. Rename an old `.gruff-baseline.json`.
 - Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
+- Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.
+- Stop blocks a merge conflict beside a heading underlined with `=======`. A new opening and closing marker now block even without a separator.
+- Stop finds literal passwords in config files whose names contain a space together with a quote, backslash or tab.
+- `goat-flow plans check` accepts correct forecasts it used to reject by a minute, such as 25 items at 2.30 minutes each. The corrected lines it prints now match.
+- `goat-flow plans check` rejects a forecast basis or range that has no `Effort estimate:` line. It used to pass such a milestone as an older plan.
+- `goat-flow plans check` no longer asks for a forecast basis that is already in the file. It did this beside fixed proof time when the estimate was missing, or when the estimate or basis could not be read.
+- New installs no longer get a stop rule that reads backwards. If your instruction file says "Never: Freeze writes if interrupted", change it to "Do not keep writing after an interruption".
 
 ## v1.22.0 - 2026-12-19
 

@@ -14,8 +14,11 @@ import { clearStopReentryState, finishInfrastructureFailure, readBinaryBlocks, r
 const CHUNK_SIZE = 64;
 // An oversized Git response leaves coverage incomplete instead of exhausting hook memory.
 const GIT_OUTPUT_LIMIT_BYTES = 268_435_456;
-// Sample the start of an oversized file to distinguish a text coverage gap from a binary asset.
+// Sample the start of an oversized or committed file to tell text from a binary asset.
 const BINARY_PROBE_BYTES = 32_768;
+// Git's built-in IDs for a tree with no files, one per hash. Git accepts them in every repository without storing them.
+const EMPTY_TREE_SHA1 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const EMPTY_TREE_SHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 // Longest unbroken binary run held in memory; a longer run is scanned, then trimmed to its tail.
 const BINARY_LINE_WINDOW_CHARS = 1_048_576;
 // Tail kept after a trim; longer than any detector needs, so a token cut by the trim still matches.
@@ -53,9 +56,9 @@ const PROGRAM_SIGNATURES = new Set([
 const PLACEHOLDER_ALL_X = /^(gh[pousr]_|github_pat_|npm_|sk-)?x+$/u;
 const PLACEHOLDER_MARKER = /(^|[_-])(example|placeholder|changeme|change-me|change_me|dummy|fake|sample|test|redacted|xxxx|your-token|your_token|your-key|your_key|your-api-key|your_api_key|not-a-secret)([_-]|$)/u;
 // Keep lines that can trigger a detector and the headers needed to attribute findings to a file.
-const DIFF_GLOBAL_CANDIDATE = /^diff --git |^\+\+\+ |^\+<<<<<<< |^\+={7}[\x00-\x1f\x7f]?$|^\+.*(-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,})|^\+>>>>>>> /su;
+const DIFF_GLOBAL_CANDIDATE = /^diff --git |^\+\+\+ |^\+<<<<<<< |^\+.*(-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,})|^\+>>>>>>> /su;
 const DIFF_STEM_CANDIDATE = /^\+.*(token|secret|password|api[-_]?key|private[-_]?key)/isu;
-const CONTENT_GLOBAL_CANDIDATE = /^<<<<<<< |^={7}[\x00-\x1f\x7f]?$|^>>>>>>> |-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/u;
+const CONTENT_GLOBAL_CANDIDATE = /^<<<<<<< |^>>>>>>> |-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/u;
 const CONTENT_STEM_CANDIDATE = /token|secret|password|api[-_]?key|private[-_]?key/iu;
 const ENV_ASSIGNMENT_FILE = /^(\.env.*|.*\.env|.*\.env\..*|dockerfile|dockerfile\..*|.*\.dockerfile|.*\.sh|.*\.bash|.*\.zsh|.*\.ksh|.*\.yaml|.*\.yml|.*\.ini|.*\.toml|.*\.properties|.*\.conf|.*\.cfg)$/su;
 /**
@@ -260,25 +263,26 @@ function reportFinding(state, path, family) {
 // Reset ordered conflict-marker state when scanning moves to another file.
 function resetMergeConflictScan(state, path) {
     state.conflictPath = path;
-    state.conflictState = 0;
+    state.isConflictOpen = false;
 }
-// Track a complete conflict triplet so Markdown headings do not block the user.
+/**
+ * Report a closing conflict marker that follows an opening one in the same file.
+ *
+ * The `=======` separator is not required. When it matches a heading underline, Git reports it as an unchanged line.
+ * A heading underline alone never reports.
+ */
 function scanMergeConflictMarker(state, path, line) {
     // A new file cannot complete a conflict sequence started in the previous file.
     if (state.conflictPath !== path)
         resetMergeConflictScan(state, path);
-    // An opening marker starts a possible conflict. Only the full sequence warrants a warning.
+    // An opening marker starts a possible conflict. It warrants no warning on its own.
     if (line.startsWith("<<<<<<< "))
-        state.conflictState = 1;
-    // The middle marker advances only a conflict already opened in this file.
-    else if (line === "=======" && state.conflictState === 1)
-        state.conflictState = 2;
+        state.isConflictOpen = true;
     // A closing marker ends the sequence so later lines cannot complete a different conflict.
     else if (line.startsWith(">>>>>>> ")) {
-        // A closing marker reports only the complete triplet the user must resolve.
-        if (state.conflictState === 2)
+        if (state.isConflictOpen)
             reportFinding(state, path, "merge conflict marker");
-        state.conflictState = 0;
+        state.isConflictOpen = false;
     }
 }
 // Apply every detector to one changed line the user authored.
@@ -392,14 +396,15 @@ function unquoteGitPath(encoded) {
 }
 // Turn a diff destination header into the repository path the user sees, or null for a deletion.
 function diffDestination(header) {
-    const destination = header.slice("+++ ".length);
+    // Git ends a name that contains a space with a tab, even when it also quotes the name.
+    const destination = header.slice("+++ ".length).replace(/\t$/u, "");
     // Git uses this destination for a removed file, which has no new lines to inspect.
     if (destination === "/dev/null")
         return null;
     // The stream is read as Latin-1 so detectors see raw bytes; paths convert back to their UTF-8 names.
     const decoded = destination.startsWith('"')
         ? unquoteGitPath(destination)
-        : Buffer.from(destination.replace(/\t$/u, ""), "latin1").toString("utf8");
+        : Buffer.from(destination, "latin1").toString("utf8");
     return decoded.replace(/^b\//u, "");
 }
 // Track Git section and destination headers; true means the line was a header rather than added content.
@@ -469,12 +474,16 @@ function recordBinaryPaths(state, inventory) {
             state.binaryPaths.add(record.slice(4));
     }
 }
-// Stream one worktree or staged path batch with pinned prefixes so personal Git settings cannot change attribution.
-function runDiffBatch(state, mode, paths) {
-    // A staged check reads the version the user added to Git, which can differ from the working copy.
-    const cachedFlag = mode === "cached" ? ["--cached"] : [];
-    const headRevision = mode === "cached" ? [] : ["HEAD"];
-    const pinnedOutput = [
+/**
+ * Start one Git diff and scan the lines it adds. Pinned prefixes keep personal Git settings from changing attribution.
+ *
+ * @param state - scan state that records findings, failures and the time budget
+ * @param diffCommand - `diff` with the options and revision that select the user's changes
+ * @param paths - repository paths to compare
+ * @returns False if Git failed or the budget ran out, so some added lines are unchecked
+ */
+function scanAddedLines(state, diffCommand, paths) {
+    const stream = runGit(state, [
         "-c",
         "core.quotepath=off",
         "-c",
@@ -485,7 +494,24 @@ function runDiffBatch(state, mode, paths) {
         "diff.srcprefix=a/",
         "-c",
         "diff.dstprefix=b/",
-    ];
+        ...diffCommand,
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--unified=0",
+        "--",
+        ...paths,
+    ], "Git diff command failed");
+    if (stream === null)
+        return false;
+    scanDiffStream(state, stream.toString("latin1"));
+    return budgetCheck(state);
+}
+// Check one worktree or staged path batch, pairing the text diff with a list of the files Git left out of it.
+function runDiffBatch(state, mode, paths) {
+    // A staged check reads the version the user added to Git, which can differ from the working copy.
+    const cachedFlag = mode === "cached" ? ["--cached"] : [];
+    const headRevision = mode === "cached" ? [] : ["HEAD"];
     // Keep each binary inventory paired with the text diff for the same set of files.
     for (const chunk of chunksOf(paths)) {
         // A spent budget leaves the remaining paths in this batch unverified.
@@ -504,13 +530,9 @@ function runDiffBatch(state, mode, paths) {
         if (inventory === null)
             return;
         recordBinaryPaths(state, inventory);
-        const stream = runGit(state, [...pinnedOutput, "diff", ...cachedFlag]
-            .concat(["--no-ext-diff", "--no-textconv", "--no-color", "--unified=0"])
-            .concat([...headRevision, "--", ...chunk]), "Git diff command failed");
         // A failed diff leaves these paths unchecked even if Git listed their binary files successfully.
-        if (stream === null)
+        if (!scanAddedLines(state, ["diff", ...cachedFlag, ...headRevision], chunk))
             return;
-        scanDiffStream(state, stream.toString("latin1"));
     }
 }
 // Scan eligible files in full before the first commit or when Git has no diff for a new file.
@@ -580,7 +602,7 @@ function createScanState(context) {
         findings: 0,
         reported: new Set(),
         conflictPath: "",
-        conflictState: 0,
+        isConflictOpen: false,
         isBailed: false,
         incompleteKind: "",
         incompleteReason: "",
@@ -894,6 +916,87 @@ function createBinaryTextScan(state, path) {
     };
 }
 /**
+ * Start Git to read the first bytes of one committed file, enough to tell text from a binary asset.
+ *
+ * @param state - scan state that records failures and the time budget
+ * @param blob - blob id from the last commit; never empty
+ * @returns The first bytes, or null when Git failed or the budget ran out
+ */
+function readBlobStart(state, blob) {
+    const result = runScanGit(state, ["cat-file", "blob", blob], {
+        maxBuffer: BINARY_PROBE_BYTES,
+    });
+    if (!result)
+        return markTimeout(state);
+    const { error, status, stdout } = result;
+    // Git stops at the size limit but still returns the first bytes, which are enough here. Any other error is a failure.
+    if (error && "code" in error && error.code === "ENOBUFS")
+        return stdout;
+    if (!error && status === 0)
+        return stdout;
+    markScanIncomplete(state, "command", "Git committed copy read failed");
+    return null;
+}
+/**
+ * Choose what to compare staged text with, so that only lines a commit would add are checked.
+ *
+ * Starts Git to find the committed copy.
+ *
+ * @param state - scan state that records failures and the time budget
+ * @param path - repository path of the staged text
+ * @param blob - staged blob id; its length shows which hash the repository uses
+ * @returns `HEAD` when the last commit holds text, or an empty tree when every staged line is new.
+ * "unchanged" means the staged copy matches the commit. Null means Git failed.
+ */
+function stagedTextBaseline(state, path, blob) {
+    const change = runGit(state, [
+        "--literal-pathspecs",
+        "diff",
+        "--cached",
+        "--raw",
+        "--no-abbrev",
+        "--no-ext-diff",
+        "--no-renames",
+        "-z",
+        "--",
+        path,
+    ], "Git staged comparison failed");
+    if (change === null)
+        return null;
+    if (change.length === 0)
+        return "unchanged";
+    const emptyTree = blob.length === EMPTY_TREE_SHA256.length
+        ? EMPTY_TREE_SHA256
+        : EMPTY_TREE_SHA1;
+    // Example record: ":100644 100644 <old blob> <new blob> M". A new file has mode 000000 and a submodule has 160000.
+    const committedBlob = /^:1[02]0[0-7]{3} [0-7]{6} ([0-9a-f]+) /u.exec(change.toString("latin1"))?.[1];
+    if (committedBlob === undefined)
+        return emptyTree;
+    const start = readBlobStart(state, committedBlob);
+    if (start === null)
+        return null;
+    // A binary copy has no earlier lines. Skipping it also keeps Git from printing a large old asset.
+    return start.includes(0) ? emptyTree : "HEAD";
+}
+/**
+ * Check the added lines of staged text that Git reports as binary, the way an ordinary staged file is checked.
+ *
+ * Text committed earlier cannot block an unrelated edit.
+ *
+ * @param state - scan state that records findings, failures and the time budget
+ * @param path - repository path of the staged text
+ * @param blob - staged blob id from the index; never empty
+ * @returns False if Git could not supply the added lines. The turn remains blocked until they can be checked.
+ */
+function scanHiddenStagedText(state, path, blob) {
+    const baseline = stagedTextBaseline(state, path, blob);
+    if (baseline === null)
+        return false;
+    if (baseline === "unchanged")
+        return true;
+    return scanAddedLines(state, ["--literal-pathspecs", "diff", "--cached", "--text", baseline], [path]);
+}
+/**
  * Start Git to read the staged version through a pipe on Windows or a private temporary file on POSIX.
  *
  * This lets a user stage a large scene export without loading the entire asset into the hook's memory.
@@ -907,14 +1010,22 @@ async function scanStagedBlob(state, path, blob) {
     if (!budgetCheck(state))
         return false;
     const scan = createBinaryTextScan(state, path);
+    const staged = { hasNulByte: false };
     try {
-        const complete = await readStagedBlob(state, blob, (bytes) => budgetCheck(state) && scan.feed(bytes));
+        const complete = await readStagedBlob(state, blob, (bytes) => {
+            staged.hasNulByte ||= bytes.includes(0);
+            return budgetCheck(state) && scan.feed(bytes);
+        });
         if (complete === "timeout")
             markTimeout(state);
         if (!budgetCheck(state))
             return false;
-        if (complete)
-            return scan.finish();
+        if (complete) {
+            if (!scan.finish())
+                return false;
+            // Without a NUL byte the staged copy is text whose diff Git hides, so it also needs the line checks.
+            return staged.hasNulByte || scanHiddenStagedText(state, path, blob);
+        }
     }
     catch {
         // A broken pipe or an unavailable private directory can also consume the last of the budget.

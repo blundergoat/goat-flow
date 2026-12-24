@@ -1,6 +1,19 @@
 ---
 category: plan-fields
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-22
+---
+
+## Lesson: Work out every number in one error report from the same inputs
+
+**Status:** active | **Created:** 2026-12-22
+**Decision changed:** When a check starts printing a correction, derive the errors beside it from the corrected values too, and name every other value the author must change.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Make one realistic mistake of each kind in a copy of a real plan. Follow the printed text literally until the check passes, and read every error shown beside the correction.
+
+**What happened:** `plans check` printed a corrected forecast range, but the next error still used the author's wrong item count and called that range wrong. The output also left out the total that the headline had to reach, so an author could loop between two errors. My tests looked only at the printed lines and passed. A reviewer who followed the output as an author found both. `src/cli/plans-effort.ts` (search: `so this message never disagrees with the finished lines`), `test/unit/plans-check-forecast.test.ts` (search: `works out a second problem from the plan's own item count`).
+
 ---
 
 ## Lesson: Copy machine-parsed forecast fields without shortening their grammar

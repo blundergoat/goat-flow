@@ -21,8 +21,9 @@ A passing final check needs no duplicate run against baseline bytes. When a chec
 matters, run the exact same check against the bound comparison baseline bytes with equivalent scope,
 configuration, and path context. For a Git-backed local selector, read baseline bytes with
 `git show <bound-baseline>:<path>` only when the check accepts stdin or an equivalent repository-owned
-path-context mode; follow an established relocation mapping when identity moved. Never write baseline
-bytes into the worktree; a temporary copy inside the repository is forbidden. If an equivalent baseline
+path-context mode; follow an established relocation mapping when identity moved. In a folder without Git,
+use the copy made before the first edit. Never write baseline bytes into the worktree; a temporary copy
+inside the repository is forbidden. If an equivalent baseline
 execution is unavailable, record the attribution `NOT_CHECKED` rather than infer causality or change
 worktree membership. When the comparison is observed, a failure reproduced at the comparison baseline is
 inherited. A failure absent there but present on current bytes was introduced by the current change.

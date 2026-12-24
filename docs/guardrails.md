@@ -90,7 +90,7 @@ For shell-context problems, distinguish the hook's launcher from the command bei
 
 Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The full framework corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
 
-Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery. See the hook-policy-testing playbook for the grammar and platform checks.
+Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery.
 
 ## Recovering an older installation
 

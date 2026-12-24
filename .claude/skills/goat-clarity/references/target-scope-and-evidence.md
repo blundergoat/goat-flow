@@ -9,7 +9,8 @@ Use this reference after goat-clarity resolves project authority. It grants no w
 Start with the accepted selector's `Selector Inventory` subsection. If no unit is eligible, use
 `No-eligible-unit Receipt` and stop. Otherwise read `Snapshot Records` and `Formatter Capability`.
 
-Read `Placement Decision` for a placement candidate and `Test Source` for selected tests.
+Read `Placement Decision` for a placement candidate, `Test Source` for selected tests and
+`Text in Data Files` when the request covers text in a data file or table.
 
 ## Selector Inventory
 
@@ -72,6 +73,21 @@ committed baseline exists. Preserve ignored, excluded, and unsupported counts. E
 consumers are read-only context unless separately admitted through Scope v2. Stop when no eligible unit
 remains.
 
+### Folders without Git
+
+Use this when neither the invocation folder nor any parent has a `.git` entry. Look for the entry itself,
+because a failed Git command can also mean that Git refused to open a real repository. When `.git` exists
+and Git fails, stop and report the error.
+
+Treat the invocation folder as the repository. It needs no setup or declaration. The path, link,
+containment and drift rules still apply, and `HEAD` is `not applicable`. Ask for a path when the request
+says `uncommitted files`. When the target sits in a Git repository below this folder, ask the user to
+start there instead.
+
+Before the first edit, create one temporary folder outside this one. Copy each file there once, before
+you change it, under the same relative path. Never refresh a copy. The copies replace `HEAD` as the
+baseline and are the only undo, so tell the user where they are before you edit and again in the reply.
+
 ## No-eligible-unit Receipt
 
 After necessary selector safety and classification, report the selector and stop reason, literal classification and outcome counts,
@@ -93,7 +109,7 @@ Every permitted move must preserve behavior and compatibility; the root's perman
 | A general clarity request or placement diagnosis alone | Preserve bytes and propose the exact operation through Scope v2. |
 | Cross-file or uncertain placement, even when both paths are selected | Scope v2; freeze the disclosed paths after second approval. |
 | A public or exported identifier | Root's spelling exception only, with second approval and per-identifier compatibility disclosure. |
-| Named-argument parameters, serialized fields or keys, behavior, signature shape, persisted data, migration, or test meaning | Outside both clarity lanes; route to `goat-plan`. |
+| Named-argument parameters, serialized fields or keys, behavior, signature shape, persisted data, migration, or test meaning | Outside both clarity lanes, except requested data-file text; route to `goat-plan`. |
 
 ## Test Source
 
@@ -108,6 +124,18 @@ baseline and current identities. Compare against the user's incoming work. Prese
 
 Reconcile every changed span and prove untouched bytes remain untouched. If preservation is uncertain,
 leave the affected bytes unchanged and report the gap.
+
+## Text in Data Files
+
+Only the text the user asked to reword is writable. The user need not name the file: "shorten the FAQ
+answers" covers them in every selected data file. That request outranks the prose playbook's exemption
+for tables and fixed fields, for that text only. A general request to improve a folder's writing does not
+cover data files, including translations. Test fixtures stay protected. Leave and report any value that
+code or another service matches on, such as a status label or a required check's name.
+
+Edit each value in place. Never parse a data file and write it back, because that can change spacing,
+escapes and number formats while every value still matches. Afterwards, confirm that the file parses and
+that every other byte is the same as before your first edit, apart from project formatter reflow.
 
 ## Snapshot Records
 

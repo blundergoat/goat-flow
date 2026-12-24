@@ -132,6 +132,55 @@ describe("reviewed project upgrade", () => {
     assert.equal(fs.existsSync(join(project, guide)), false);
   });
 
+  // Deletes one shipped guide so there is work to approve, and names a replaced guide in the instruction file.
+  // An upgrade removes replaced guides, so its result has to say which line now points at nothing.
+  it("lists the instruction line that still names a replaced guide", () => {
+    const project = currentClaudeProject();
+    const guides = ".goat-flow/skill-docs/playbooks";
+    rmSync(join(project, guides, "changelog.md"));
+    write(
+      project,
+      "CLAUDE.md",
+      `# Demo\nRead ${guides}/writing-sentence-diagnostics.md.\n`,
+    );
+    const { reviewId } = upgradeJson(project).preview;
+    assert.ok(reviewId);
+    const result = runUpgrade(project, "text", "--confirm-upgrade", reviewId);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /Project files that still call removed goat-flow paths[^\n]+\nCLAUDE\.md:2: \S+\/writing-sentence-diagnostics\.md → \S+\/writing-diagnostics\.md\n/u,
+    );
+  });
+
+  // A project can keep an old guide by marking it as its own. Telling the user to replace a line that still works would be wrong.
+  it("says it kept the project's own guide and leaves lines that name it alone", () => {
+    const project = currentClaudeProject();
+    const guides = ".goat-flow/skill-docs/playbooks";
+    rmSync(join(project, guides, "changelog.md"));
+    write(
+      project,
+      `${guides}/writing-sentence-diagnostics.md`,
+      '---\ngoat-flow-ownership: "user-owned"\n---\n# Our rules\n',
+    );
+    write(
+      project,
+      "CLAUDE.md",
+      `# Demo\nRead ${guides}/writing-sentence-diagnostics.md.\nThen writing-sentence-diagnostics.md again.\nAlso ${guides}/writing-structure-diagnostics.md.\n`,
+    );
+    const { reviewId } = upgradeJson(project).preview;
+    assert.ok(reviewId);
+    const result = runUpgrade(project, "text", "--confirm-upgrade", reviewId);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /writing-sentence-diagnostics\.md \(kept user-owned playbook; use/u,
+    );
+    assert.deepEqual(result.stdout.match(/^CLAUDE\.md:\d+/gmu), [
+      "CLAUDE.md:4",
+    ]);
+  });
+
   it("accepts four-space YAML and ignores a retired script named only in a permission", () => {
     const project = currentClaudeProject();
     write(project, RETIRED_GUARD, releasedFile("hooks/deny-dangerous.sh"));

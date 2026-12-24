@@ -353,7 +353,7 @@
     "id": "browser-verify",
     "name": "Browser Verification",
     "desc": "Verify UI state using browser-use - observational only, no writes",
-    "prompt": "Verify UI state using browser-use. Read `.goat-flow/skill-docs/playbooks/browser-use.md` first. Run its read-only availability check (`command -v browser-use || command -v browser-use-python`, then `browser-use --help`) and follow the branch matching the observed CLI interface. If missing or unrecognized, offer approved installation or ask for manual evidence (screenshots, DevTools output) instead.\n\nAsk me what to verify: a URL, a feature, or a specific visual state. If I provide expected behaviour, confirm or deny each expectation with browser evidence. If I don't provide expectations, describe what you see and ask what I want to verify.\n\nUse the playbook's version-matched Observation Workflow to navigate, refresh state after navigation or interaction, and capture a screenshot. Apply its approval boundary before accessing the user's browser. For each claim, separate what is OBSERVED (direct browser output) from what is INFERRED (interpretation mapped to code or expectations).\n\nDo not click buttons that mutate state, submit forms, or follow destructive links unless I explicitly ask you to. Follow only the detected branch's cleanup guidance; never close the user's Chrome.",
+    "prompt": "Verify UI state using browser-use. Read `.goat-flow/skill-docs/playbooks/browser-use.md` first. Run its read-only availability check (`command -v browser-use || command -v browser-use-python`, then `browser-use --help`) and follow the branch matching the observed CLI interface. If it is missing or unrecognized, follow the playbook's fallback steps.\n\nAsk me what to verify: a URL, a feature, or a specific visual state. If I provide expected behaviour, confirm or deny each expectation with browser evidence. If I don't provide expectations, describe what you see and ask what I want to verify.\n\nUse the playbook's version-matched Observation Workflow to navigate, refresh state after navigation or interaction, and capture a screenshot. Apply its approval boundary before accessing the user's browser. For each claim, separate what is OBSERVED (direct browser output) from what is INFERRED (interpretation mapped to code or expectations).\n\nDo not click buttons that mutate state, submit forms, or follow destructive links unless I explicitly ask you to. Follow only the detected branch's cleanup guidance; never close the user's Chrome.",
     "cat": "qa",
     "route": "direct",
     "source": "goat-flow-catalog",
@@ -371,7 +371,7 @@
     "mayWriteFiles": false,
     "artifactRequired": false,
     "bestTargetSurfaces": ["ui", "app"],
-    "fallbackPrompt": "No supported browser-use CLI detected. Ask for approval before running the repository's approved installer when present, or request manual evidence: screenshots, DevTools output, console errors.",
+    "fallbackPrompt": "No supported browser-use CLI detected. Follow the playbook's fallback steps. Ask for approval before installing anything, or request manual evidence: screenshots, DevTools output, console errors.",
     "costTier": "low"
   },
   {
@@ -396,7 +396,7 @@
     "mayWriteFiles": true,
     "artifactRequired": false,
     "bestTargetSurfaces": ["ui", "app"],
-    "fallbackPrompt": "If no Playwright path (MCP, Node, or Python) is available, ask whether to use the detected browser-use CLI branch without project Playwright config or fixtures, or use manual fallback. The Python-stdin harness can count Runtime console errors; legacy commands record them as not captured.",
+    "fallbackPrompt": "If no Playwright path (MCP, Node, or Python) is available, use browser-use and say that the project's Playwright config and fixtures were not used. If that is missing too, use manual fallback. The Python-stdin harness can count Runtime console errors; legacy commands record them as not captured.",
     "costTier": "medium"
   },
   {
@@ -646,7 +646,7 @@
     "mayWriteFiles": false,
     "artifactRequired": false,
     "bestTargetSurfaces": ["ui"],
-    "fallbackPrompt": "No supported browser-use CLI detected. Offer the repository's approved installer when present, or use /goat-debug with screenshots and DevTools evidence supplied manually. Never install or upgrade browser tooling without approval.",
+    "fallbackPrompt": "No supported browser-use CLI detected. Follow the playbook's fallback steps, or use /goat-debug with screenshots and DevTools evidence supplied manually. Never install or upgrade browser tooling without approval.",
     "costTier": "low"
   }
 ]

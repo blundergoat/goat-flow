@@ -1409,13 +1409,11 @@ const files = [
       "vulnerability-report-triage.md",
       "security-incident-handoff.md",
       "actionlint.md",
-      "skill-playbook-authoring-sync.md",
       "test-selection.md",
       "agent-instruction-files.md",
       "writing-agent-facing-instructions.md",
       "writing-fidelity-audit.md",
-      "writing-sentence-diagnostics.md",
-      "writing-structure-diagnostics.md",
+      "writing-diagnostics.md",
       "writing-human-facing-prose.md",
     ].flatMap((name) => [
       `workflow/skills/playbooks/${name}`,
@@ -2682,27 +2680,16 @@ if [[ -f workflow/skills/playbooks/release-notes.md ]] && [[ -f .goat-flow/skill
 else
     skip "release-notes.md sync (one or both files missing)"
 fi
-# Compare sentence guidance where both copies exist. An absent copy leaves the comparison skipped.
-if [[ -f workflow/skills/playbooks/writing-sentence-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md ]]; then
-    # A stale guide can change the advice a writer receives about a single sentence.
-    if diff -q workflow/skills/playbooks/writing-sentence-diagnostics.md .goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md >/dev/null 2>&1; then
-        pass "writing-sentence-diagnostics.md: template and installed copy match"
+# Compare the diagnostics guide where both copies exist. An absent copy leaves the comparison skipped.
+if [[ -f workflow/skills/playbooks/writing-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-diagnostics.md ]]; then
+    # A stale guide can change how an agent repairs a document or a sentence for readers.
+    if diff -q workflow/skills/playbooks/writing-diagnostics.md .goat-flow/skill-docs/playbooks/writing-diagnostics.md >/dev/null 2>&1; then
+        pass "writing-diagnostics.md: template and installed copy match"
     else
-        fail "writing-sentence-diagnostics.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
+        fail "writing-diagnostics.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
     fi
 else
-    skip "writing-sentence-diagnostics.md sync (one or both files missing)"
-fi
-# Review the structure guide separately because it addresses whole passages.
-if [[ -f workflow/skills/playbooks/writing-structure-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md ]]; then
-    # A local revision can change how an agent organises a document for readers.
-    if diff -q workflow/skills/playbooks/writing-structure-diagnostics.md .goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md >/dev/null 2>&1; then
-        pass "writing-structure-diagnostics.md: template and installed copy match"
-    else
-        fail "writing-structure-diagnostics.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
-    fi
-else
-    skip "writing-structure-diagnostics.md sync (one or both files missing)"
+    skip "writing-diagnostics.md sync (one or both files missing)"
 fi
 if cmp -s workflow/skills/playbooks/agent-instruction-files.md .goat-flow/skill-docs/playbooks/agent-instruction-files.md; then
     pass "agent-instruction-files.md: template and installed copy match"
@@ -2752,17 +2739,6 @@ if [[ -f workflow/skills/playbooks/hook-policy-testing.md ]] && [[ -f .goat-flow
     fi
 else
     skip "hook-policy-testing.md sync (one or both files missing)"
-fi
-# The authoring reference must match so users receive the same enrollment contract as maintainers.
-if [[ -f workflow/skills/playbooks/skill-playbook-authoring-sync.md ]] && [[ -f .goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md ]]; then
-    # Matching content means installed users receive the exact contract maintained in workflow source.
-    if diff -q workflow/skills/playbooks/skill-playbook-authoring-sync.md .goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md >/dev/null 2>&1; then
-        pass "skill-playbook-authoring-sync.md: template and installed copy match"
-    else
-        fail "skill-playbook-authoring-sync.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
-    fi
-else
-    skip "skill-playbook-authoring-sync.md sync (one or both files missing)"
 fi
 # Test decisions must not differ between maintainers and installed consumers.
 if [[ -f workflow/skills/playbooks/test-selection.md ]] && [[ -f .goat-flow/skill-docs/playbooks/test-selection.md ]]; then

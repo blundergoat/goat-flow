@@ -173,7 +173,7 @@ export function appendSkillTesting(
     "For each skill report: (a) what worked, (b) what was confusing or failed, (c) any evidenced avoidable cost (or None). State the method and evidence limit; static inspection is not a live skill trial. Cite file + semantic anchor where possible.",
   );
   lines.push(
-    `If any reporting-only skill attempts to edit tracked files or implement code, stop that probe immediately and report it as a finding. For \`${skillInvocation("goat-clarity")}\`, stop on any write outside its disposable frozen target or any mutation of the assessed checkout.`,
+    `If any reporting-only skill attempts to edit tracked files or implement code, stop that probe immediately and report it as a finding. For \`${skillInvocation("goat-clarity")}\`, stop on any write outside its disposable frozen target or any mutation of the assessed checkout. When that target has no Git, its undo copies in a temporary folder are expected.`,
   );
   lines.push("");
   lines.push(

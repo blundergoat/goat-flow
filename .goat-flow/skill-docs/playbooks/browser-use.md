@@ -5,16 +5,17 @@ goat-flow-reference-version: "1.22.0"
 
 Use this when a task involves a URL, local HTML file, localhost page, screenshot request, browser-visible behavior, visual rendering issue, browser DevTools output, or browser console/network symptom.
 
-`browser-use` is the default observation probe for agents: quick rendered state, screenshots, and simple interaction evidence. Playwright remains the better tool for durable automated browser tests, CI assertions, cross-browser coverage, and regression suites. For batch page capture (visit N pages, screenshot each, emit structured MD records), use `page-capture.md` instead.
+`browser-use` is the quick way to look at a page: open it, read it, click, take a screenshot. For a list of known pages use `page-capture.md`. For tests that must keep running in CI, write Playwright tests.
 
 ## Availability Check
 
-Find each executable separately in Bash. An installer can provide either one alone, and a shell that skips startup files can miss a working install. Search PATH first, then the usual user command folders.
+Find each program separately. An installer can provide either one alone, and a shell that skips startup files can miss a working install. This searches PATH first, then the usual user command folders:
 
 <!-- browser-tools-discovery -->
 ```bash
 for tool in browser-use browser-use-python; do
-  if found="$(type -P "$tool")"; then
+  # Bash finds a program with type -P, and zsh with whence -p.
+  if found="$(type -P "$tool" 2>/dev/null || whence -p "$tool" 2>/dev/null)"; then
     [[ "$found" = /* ]] || found="$PWD/$found"
     printf '%s %s\n' "$tool" "$found"
     continue
@@ -31,21 +32,15 @@ for tool in browser-use browser-use-python; do
   done
   case "${#matches[@]}" in
     0) printf '%s missing\n' "$tool" ;;
-    1) printf '%s %s (folder not on PATH)\n' "$tool" "${matches[0]}" ;;
+    1) printf '%s %s (folder not on PATH)\n' "$tool" "${matches[*]}" ;;
     *) printf '%s conflict: %s\n' "$tool" "${matches[*]}" ;;
   esac
 done
 ```
 
-Use the printed absolute path in every later command, including when the result says `folder not on PATH`. A `conflict` lists distinct copies. Ask which one to use before invoking it. A `missing` result covers PATH and the listed folders.
+Use the printed absolute path in every later command, including when the result says `folder not on PATH`. A `conflict` lists distinct copies: ask which one to use. A `missing` result covers PATH and the listed folders.
 
-Set `BROWSER_USE_CLI` to the selected `browser-use` path for the commands below. Set it again in each fresh shell, or substitute the quoted absolute path directly. Run `"$BROWSER_USE_CLI" --version` separately from the help check below. Continue to the help check even if the version flag fails. Run `"$BROWSER_USE_CLI" doctor` when advertised. If help advertises only `--doctor`, use that spelling. Diagnostics do not authorize installation, browser access, or automated repair.
-
-If only `browser-use-python` was found, it provides Python Playwright, not the browser-use CLI: run its path with `-c "from playwright.sync_api import sync_playwright; print('ok')"` and follow `page-capture.md`. Do not use profile commands for discovery: some versions download an extra helper. If a tool is missing or fails its check, offer installation or manual evidence; never install without approval.
-
-The repository installer keeps its two wrappers distinct: `browser-use` controls an approved user/system Chrome or explicit CDP endpoint, while `browser-use-python` exposes Python Playwright and its Playwright-managed Chromium. Its isolated smoke connects the CLI to that managed browser through an explicit loopback CDP endpoint; normal CLI use does not select the Playwright browser automatically.
-
-Choose commands from the observed help shape, not a remembered version number. Wrapper, package, and underlying harness versions can differ. This Bash selector only reads help:
+Set `BROWSER_USE_CLI` to the `browser-use` path in each fresh shell. Choose commands from the observed help shape, not a remembered version number. This check only reads help:
 
 <!-- browser-interface-selection -->
 ```bash
@@ -53,7 +48,7 @@ browser_help="$("$BROWSER_USE_CLI" --help 2>&1)" || {
   printf '%s\n' 'help-failed'
   exit 2
 }
-if [[ "$browser_help" == *"Typical usage:"* && "$browser_help" == *"browser-use <<'PY'"* ]]; then
+if [[ "$browser_help" == *"browser-use <<'PY'"* ]]; then
   printf '%s\n' 'python-stdin'
 else
   legacy_commands=true
@@ -72,161 +67,125 @@ else
 fi
 ```
 
-- **Python-stdin harness:** run `"$BROWSER_USE_CLI" skill` before executing the primary workflow below. Helpers are pre-imported. The upstream label “CLI 3.0” describes this interface.
-- **Legacy commands:** use only the labelled compatibility section below. Older documentation calls this “CLI 0.12”; select it by capabilities and verify optional commands in help.
-- **Unknown or failed help:** retain bounded diagnostics and report the unsupported interface. An unknown subcommand means interface mismatch, not proof that browser automation is unavailable. Do not guess or install a different release.
+| It prints | Do this |
+|---|---|
+| `python-stdin` | Follow **Python-stdin harness** below |
+| `legacy-commands` | Follow **Legacy command compatibility** below |
+| `unsupported-interface` or `help-failed` | Report what help printed. Do not guess commands or install another release |
 
-## Intent
+`browser-use-python` is a different command: Python Playwright with its own Playwright-managed Chromium. If it is the only one found, run its Python import check: `<its path> -c "from playwright.sync_api import sync_playwright; print('ok')"` must print `ok`. Then follow `page-capture.md`, which uses it.
 
-A coding agent uses browser evidence to turn a browser-visible claim into observed facts before editing or declaring a fix done. The useful proof is compact: URL, rendered state, screenshot or DOM/text capture, interaction sequence, and the before/after symptom.
+If the tool cannot connect, run `"$BROWSER_USE_CLI" doctor`, or `--doctor` when help lists only that spelling.
 
-Use `browser-use` for one-off observations and simple interactions. For repeatable multi-page capture, stop and load `page-capture.md`; for CI-grade regression coverage, write Playwright tests.
+If neither tool is installed, use the first of these that works, even for one page:
+
+1. **A Playwright that is already there.** Tiers 1 to 3 in [`page-capture.md`](./page-capture.md) show how to find one.
+2. **Chrome or Chromium alone.** This saves one screenshot with no logins and nothing to install: `google-chrome --headless=new --user-data-dir=<scratch-dir> --window-size=1280,800 --virtual-time-budget=5000 --screenshot=<file.png> <url>`. The time budget gives late content time to appear. To read the page instead, replace `--screenshot=<file.png>` with `--dump-dom`. On macOS, Chrome is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
+3. **An install or the user.** Offer `uv tool install browser-use`, or ask for a screenshot. Never install without approval.
+
+## Rules for every run
+
+1. **Ask before using the user's browser.** The CLI attaches to the user's running Chrome, where it can see open tabs and logged-in pages. Get approval before the first call that controls it, unless the user already asked you to use their browser. A request to debug a URL is not that approval. Once approved, stay in the tabs you opened. Do not print the user's other tabs, and switch to one only when they ask. For a page that needs no login, use an **Owned headless browser** instead. See below.
+2. **Never send feedback to the vendor.** The tool's guide asks for a message after every run. Do not run its `feedback` command or post to its feedback address, because that sends details of the user's project to an outside company. Leave `login` and `skill install` to the user as well.
+3. **Keep private data out.** Set `BH_RECORD=0` so the tool records nothing. Never print or capture passwords, cookies, tokens, auth headers, health records or links that contain a key. Keep screenshots in a temporary folder and look at each one before sharing it. Do not share HAR files.
+4. **Stop at a sign-in page.** Ask the user when a page wants a password, a code, consent or a choice of account. You may use an account that is already signed in when the user approved it. If the project documents a login helper for a test account, read it first and pass the credential through an environment variable, never in a command, script, output or screenshot.
 
 ## Observation Workflow
 
 ### Python-stdin harness
 
-The current local CLI attaches to the user's running Chrome, or may launch Chrome when none is available. It can see open tabs and logged-in state. Before the first browser-controlling call, obtain explicit approval unless the user already asked to control their current browser. A generic request to debug a URL is not approval to inspect their browser state.
+Run `"$BROWSER_USE_CLI" skill` first. It prints the guide for the installed version: helpers, tabs, several agents at once and connection problems. Follow it for commands. The rules above still apply.
 
-Illustrative public-page smoke; the URL is a placeholder, not incident evidence. Run only against the approved browser. Pass untrusted URLs as data rather than interpolating them into Python; keep the heredoc delimiter quoted:
+This example opens a page in a new tab, reads its first heading or paragraph and saves a screenshot. The URL is a placeholder. The call goes to the user's Chrome unless you add the two variables from **Owned headless browser**:
 
 ```bash
-BH_RECORD=0 BROWSER_TARGET_URL='https://example.com' "$BROWSER_USE_CLI" <<'PY'
+BH_RECORD=0 BH_OWNER=my-task BROWSER_TARGET_URL='https://example.com' "$BROWSER_USE_CLI" <<'PY'
 import os
+import tempfile
+from pathlib import Path
 
-task_tab = new_tab(os.environ["BROWSER_TARGET_URL"])
-print({"tab_id": task_tab})
+new_tab(os.environ["BROWSER_TARGET_URL"])
 if not wait_for_load(timeout=15):
     raise RuntimeError("Page load did not complete within the deadline")
 print(page_info())
-print(js("document.querySelector('h1')?.textContent?.slice(0, 160)"))
-PY
-```
-
-Use `new_tab(url)` for first navigation. The daemon starts automatically and preserves its selected tab between stdin invocations; reuse the task tab, then use `goto_url(url)` for subsequent navigation. Call `wait_for_load()` after navigation and check its result. SPA content may render later: wait for an observed anchor with `wait_for_element(selector, timeout=10, visible=True)` and check its boolean result, or use bounded `js()` polling of a specific state predicate.
-
-`page_info()` returns URL/title, viewport, scroll, and page-size metadata (or pending-dialog information); it does not return an element tree or page text. Pair it with targeted `js()` output or filtered accessibility evidence for content claims. Bound printed results; avoid whole DOM, accessibility-tree, storage, or network dumps.
-
-For screenshots, choose a fresh temporary path. Illustrative capture of an already approved, non-sensitive page:
-
-```bash
-BH_RECORD=0 "$BROWSER_USE_CLI" <<'PY'
-from pathlib import Path
-import tempfile
-
+print(js("document.querySelector('h1, p')?.textContent?.slice(0, 160)"))
 path = str(Path(tempfile.mkdtemp(prefix="browser-evidence-")) / "page.png")
 print(capture_screenshot(path))
 PY
 ```
 
-`capture_screenshot(path)` saves the current viewport by default; consult the installed helper for full-page options. View the image before using it as visual proof. A returned path alone does not prove correct rendering.
+- **No Chrome to connect to:** the tool then opens its own Chromium with no logins, and says so. It stays open until you run `"$BROWSER_USE_CLI" --reload`, so do that when you finish. On a machine with no browser and no display it downloads Chromium first, so get approval for that before you call it there.
+- **Owner name:** use one `BH_OWNER` name on all your calls and a different one for each agent. Without it, current versions can refuse to close your tabs.
+- **URLs:** pass them through the environment and keep the quotes in `<<'PY'`, so an odd URL cannot run as code.
+- **Page text:** `page_info()` gives the address, title and size; it does not return an element tree or page text. Read content with `js()` or the accessibility tree, and print only the part you need.
+- **Late content:** wait for something specific with `wait_for_element(selector, timeout=10, visible=True)` and check its result.
+- **Screenshots:** open the image before relying on it. A returned path does not prove that the page rendered.
 
-Treat browser output as OBSERVED evidence. Interpretations remain INFERRED until mapped to source files or reproduction steps.
+### Click and type
 
-For local HTML files, prefer serving the directory over localhost before opening the page. `file://` URLs can produce empty or nonrepresentative browser state in agent environments.
+- Find the element in the accessibility tree or with a small `js()` query, then click its position with `click_at_xy(x, y)`. Never guess a position, and look it up again after the page changes.
+- Fill a field with `fill_input(selector, value)`. Setting `.value` directly can leave the page's own state unchanged.
+- Press a key with `press_key("Enter")`. Scroll to an element with `js("document.querySelector('<selector>').scrollIntoView()")`. `scroll()` can hang in a tab that is not in front.
+- After each action, wait for the expected result and check it. A helper that returns has not proved that the action worked.
+- A click triggered by a script does not prove that a real click works. Say so if you had to use one.
+- In a background or headless tab, read element text with `textContent`. `innerText` can come back empty for an element that is there.
+- Before triggering a request that really sends, publishes or pays, stub it so any handler error aborts the request. Try the stub on a harmless request first, and check the record before and after.
 
-## Interaction Workflow
+### When a call times out
 
-Refresh evidence before acting and after significant interactions. Verify the task tab and intended target; stale coordinates, selectors, and node IDs are not reusable evidence.
+If `goto_url()` or a form submission times out, do not repeat it, because the page may already have changed. Make a fresh bounded call that selects your tab and reads the address and the text you expect. If that also times out, report the step as unresolved.
 
-1. **Locate:** prefer `cdp("Accessibility.getFullAXTree")["nodes"]`, filtered in Python to the required role/name. Do not print the whole tree.
-2. **Resolve coordinates:** take the observed `backendDOMNodeId` and obtain `cdp("DOM.getBoxModel", backendNodeId=node_id)["model"]["content"]`. The centre is the average of alternating x/y coordinates. Scroll and re-query if outside the viewport; never invent coordinates.
-3. **Act:** use `click_at_xy(x, y)` for pointer interaction. Use `fill_input(selector, value)` for framework-managed inputs; direct `.value` assignment or `type_text()` can leave application state unchanged. Use `press_key("Enter")` or another observed key only after verifying focus and submission authority.
-4. **Verify:** wait for the specific resulting state and capture fresh `page_info()` plus bounded DOM/text or screenshot evidence. A helper returning does not prove the intended effect occurred.
-
-Use `js()` for targeted DOM inspection/extraction when coordinates cannot answer the question. If the accessibility tree omits an element, a scoped DOM query can resolve its bounds for a coordinate click. A scripted click is a fallback only when the interaction cannot be driven through available pointer evidence; record the fallback and verify the visible result. It does not prove a pointer bug fixed.
-
-For scrolling, consult the installed helper signature: `scroll(x, y, dy=..., dx=...)` takes viewport pointer coordinates plus deltas. Scroll at the observed scrollable region and refresh evidence. For selects/custom dropdowns, open and choose the observed option using pointer/key interaction. Raw CDP parameters are keyword arguments: `cdp("Domain.method", parameter=value)`; the second positional argument is a session ID.
-
-Interaction traps:
-
-- To press Enter where the page cancels the keydown, as lookups and pickers do, send one CDP `Input.dispatchKeyEvent` `keyDown` that carries `text: "\r"`, then a `keyUp`. A key path that adds a separate `char` event can submit a form a real keyboard would not.
-- In a background or headless tab, read element text with `textContent`. An empty `innerText` beside populated links is an extraction fault, not a missing result.
-- Before triggering an irreversible request (send, publish, pay), stub it so any handler error aborts the request. Confirm the stub answers a harmless request first, and check the record's state before and after.
-
-## Browser Modes
-
-| Context | Selection and ownership |
-|---|---|
-| Local Chrome | Default persistent daemon; one mutable selected tab. Serialize browser operations so tasks cannot switch each other's targets. |
-| Explicit CDP browser | `BU_CDP_URL` (HTTP) or `BU_CDP_WS` (WebSocket), only when supported by installed help/skill and approved for this task. Do not print credential-bearing endpoints. |
-| Managed Chromium | Python Playwright owns this browser separately; the CLI needs an explicit approved CDP endpoint to control it. |
-| Remote/cloud | Use only when installed skill text documents it and the user approves provisioning, account access, cost, and cleanup. A daemon name is not a separate local profile. |
-
-Do not silently switch browser contexts after a connection failure. Resolve the intended browser first. No profile sync, authenticated-profile use, or cloud provisioning follows from a public-page smoke request.
+Apart from closing a Chromium that the tool opened itself, use `--reload` only when the tool has stopped responding and no other agent is using it. It drops the connection, so Chrome may ask the user for permission again.
 
 ### Owned headless browser
 
-No running browser is not a blocker when a Chrome or Chromium binary exists and the task approves browser control. Launch a dedicated headless instance with a fresh scratch profile on a loopback debugging port, for example `google-chrome --headless=new --remote-debugging-port=<port> --user-data-dir=<scratch-dir> --no-first-run --no-default-browser-check about:blank`. Confirm `http://127.0.0.1:<port>/json/version` answers, then connect through the Explicit CDP browser mode. Pair each newly launched instance with its own session or daemon name; this is not a way around a timeout on the same browser. Drive only sessions you started, and never close or reload another. Record the instance's PID when you launch it and stop it by that PID when done. Before stopping it, verify the PID still belongs to the browser you launched with that scratch profile. If ownership is uncertain, leave it running and report the cleanup gap.
+This keeps you out of the user's tabs and logins, and it works when no browser is running. When the task calls for looking at a page and Chrome or Chromium is installed, you can start one without asking.
 
-## Login and Sensitive Evidence
+1. Start it with a fresh profile, for example `google-chrome --headless=new --remote-debugging-port=<port> --user-data-dir=<scratch-dir> --window-size=1280,900 --no-first-run --no-default-browser-check about:blank`. The size includes Chrome's own frame, so this gives a page of about 1280 × 810. Without a size, headless Chrome opens at 800 × 600 and can show the mobile layout. Record the instance's PID when you launch it and stop it by that PID when done. If you are not sure the process is yours, leave it running and say so.
+2. When `http://127.0.0.1:<port>/json/version` answers, add `BU_NAME=<name> BU_CDP_URL=http://127.0.0.1:<port>` to every call.
+3. Pair each newly launched instance with its own session or daemon name; this is not a way around a timeout on the same browser.
 
-Generic browser tasks stop for passwords, MFA, consent, and ambiguous account selection. Existing signed-in SSO may be used only within approved account/browser scope; an unexpected challenge still stops the task.
+A cloud browser needs an account and can cost money. Use one only when the user asks, and stop it by name afterwards. Never sync the user's Chrome profile to it without separate approval, because that uploads their login cookies.
 
-A repository-owned helper explicitly approved by repository instructions or the user may perform its bounded synthetic-fixture login. Read the helper and its approval contract first. This does not authorize real credentials, bypassing MFA, or broad account selection. Remaining on a challenge page means blocked, not authenticated; require an application-specific authenticated-state check.
+### Finish
 
-An approved helper may pass a credential through a temporary child-process environment variable and read it with `os.environ` inside a quoted heredoc. Retrieve it through the repository's approved mechanism. Never embed values in shell/Python source, command arguments, stdout, fixture-object dumps, screenshots, recordings, or durable evidence; disable shell tracing and discard the variable after the call. Do not include sample passwords or fixture objects in this playbook.
-
-Set `BH_RECORD=0` for every sensitive browser invocation, and verify that no existing recorder or debug-click capture remains active before credentials enter the page. A per-process setting does not prove that an already-running recorder stopped. If recording controls cannot be verified, stop the login flow. Never capture password fields or sensitive authenticated pages to prove login.
-
-Never print passwords, cookies, tokens, auth headers, fixture objects, PHI, or credential-bearing URLs. Even `page_info()` can expose sensitive URL/title/dialog text: select sanitized fields on authenticated pages. Report network method, route shape, status, and sanitized field names only. Keep screenshots temporary unless the user requested an artifact; review pixels before sharing. Do not export raw HAR files as shareable evidence.
-
-## Navigation, Recovery, and Cleanup
-
-Keep one working tab per task/site. Retain the target ID returned by `new_tab(url)`; Python locals do not persist between CLI processes. The helper can reuse an existing blank/new-tab page, so its returned ID alone does not prove that the task created a tab. Compare with the IDs from `list_tabs()` before navigation when tracking cleanup ownership, and preserve reused user tabs.
-
-Use `list_tabs()` without dumping unrelated tab details, and `switch_tab(target)` with the task's known target ID. `ensure_real_tab()` can recover an internal/stale attachment by selecting another real tab; verify ownership before interacting because its fallback may select an unrelated user tab. Tab IDs, not visible tab-strip positions, identify targets.
-
-If a form submission or `goto_url()` is followed by a `wait_for_load()` or `js()` timeout, do not immediately resubmit or declare navigation failed. The page may have changed while the CDP attachment became stale. Inspect the result through a fresh bounded call, reselecting the known task tab and checking sanitized page state plus the expected content anchor. Apply this check to WSL2 timeouts too; a timeout alone does not diagnose an OS defect. Avoid redundant post-login navigation that can discard the state being verified.
-
-Bound both helper polling and the outer tool invocation: a polling deadline may not interrupt a blocked CDP call. If one fresh inspection also times out, report unresolved state and run the help-advertised diagnostics. Preserve the original action/result so retrying cannot duplicate a submission.
-
-If the daemon itself is unresponsive, use `"$BROWSER_USE_CLI" --reload` only when advertised and after checking that no other task owns its connection. It releases daemon state, not the user's Chrome. Re-select the task tab after recovery. Do not create arbitrary daemon names to work around timeouts.
-
-At completion, use `close_tab(target)` only for task-created tabs no longer needed; keep tabs required by the user or containing unsaved work. Never close the user's Chrome. For remote work, follow the installed skill's named-daemon selection and cleanup instructions. If it documents `start_remote_daemon(name)` / `stop_remote_daemon(name)`, retain the exact resource name and apply agreed cleanup; ask only when cleanup was not already authorized. Cloud browsers may continue billing until stopped or timed out; resetting a local daemon does not stop a cloud browser.
+Close only the tabs you opened: call `release_tabs()` when the guide lists it, otherwise `close_tab(target)` for each one. If the user still needs a tab, call `mark_tab(tab, "deliverable")` on it first, because `release_tabs()` closes every unmarked tab you opened. It leaves the browser's last page open on purpose. In a headless browser you started, stopping that browser closes it. Delete its scratch profile folder afterwards, and any screenshot that nobody needs. Never close the user's Chrome.
 
 ## Legacy command compatibility
 
-Enter this section only when help advertises the `open`, `state`, `input`, and `click` subcommands. These are illustrative command shapes; placeholders must come from observed page evidence. Verify optional commands/flags in that installation's help before use.
+Use this section only when help lists `open`, `state`, `input` and `click`. Check a flag in that help before using it. The rules above still apply, and a password never goes in an `input` command.
 
 | Action | Legacy command |
 |---|---|
-| Navigation | `"$BROWSER_USE_CLI" open <url>`, `"$BROWSER_USE_CLI" back` |
+| Open a page | `"$BROWSER_USE_CLI" open <url>` |
 | State and screenshot | `"$BROWSER_USE_CLI" state`, `"$BROWSER_USE_CLI" screenshot <path.png>` |
 | Targeted DOM | `"$BROWSER_USE_CLI" get text <index>`, `"$BROWSER_USE_CLI" get value <index>`, `"$BROWSER_USE_CLI" get attributes <index>`, `"$BROWSER_USE_CLI" get bbox <index>` |
-| Click and fill | `"$BROWSER_USE_CLI" click <index>`, `"$BROWSER_USE_CLI" input <index> "text"` |
-| Keys and options | `"$BROWSER_USE_CLI" keys "Enter"`, `"$BROWSER_USE_CLI" select <index> "option"` |
-| Scroll and wait | `"$BROWSER_USE_CLI" scroll down --amount 800`, `"$BROWSER_USE_CLI" wait selector "css"`, `"$BROWSER_USE_CLI" wait text "text"` |
-| Sessions and tabs | `"$BROWSER_USE_CLI" sessions`, `"$BROWSER_USE_CLI" switch <tab>`, `"$BROWSER_USE_CLI" close-tab <tab>` |
-| Cleanup | `"$BROWSER_USE_CLI" close` for the selected session |
+| Click and type | `"$BROWSER_USE_CLI" click <index>`, `"$BROWSER_USE_CLI" input <index> "text"`, `"$BROWSER_USE_CLI" keys "Enter"` |
+| Wait | `"$BROWSER_USE_CLI" wait selector "css"`, `"$BROWSER_USE_CLI" wait text "text"` |
+| Finish | `"$BROWSER_USE_CLI" close` for your own session |
 
-Indices come from the latest state output. Refresh state after navigation and significant interactions, and pair visual claims with screenshots or scoped DOM evidence. The login, evidence, and browser-ownership boundaries above still apply; never pass credentials to the legacy input command's arguments.
-
-Only when help advertises them: `--headed` selects visible managed browsing, `--session` names a local daemon, and `--connect`, `--cdp-url`, or `--profile` access an existing browser/profile and require approval. Do not discover profiles by invoking commands that download a helper. Never assume a standalone connect command exists.
-
-On a legacy startup failure, inspect diagnostics first. Close and retry only the task-owned session. Use `IN_DOCKER=true` only for a confirmed root/container sandbox startup failure that requires it. Use `"$BROWSER_USE_CLI" close --all` only when every session is in scope, and `"$BROWSER_USE_CLI" tunnel stop --all` only for tunnels you own. Cloud use still needs explicit approval, installed documentation, and confirmed cleanup.
+Index numbers come from the latest `state` output, so run it again after the page changes. `--connect`, `--cdp-url` and `--profile` reach the user's own browser and need approval. If Chrome cannot start inside a container that runs as root, set `IN_DOCKER=true`.
 
 ## Verification Gate
 
 Before claiming browser evidence or a fix:
 
-1. Capture state after navigation and major interactions using the detected interface.
-2. Pair content/layout claims with scoped rendered DOM/text or a reviewed screenshot; metadata alone is insufficient.
-3. Record a reproducible URL and interaction sequence without sensitive values.
-4. Replay the original symptom after the change. Claim a fix only when that reproduction succeeds and the browser-visible defect is absent.
-5. Distinguish OBSERVED output from INFERRED explanations, and report blocked or timed-out steps honestly.
-6. Check evidence for sensitive data and account for task-owned tabs, recordings, and remote resources.
+1. You captured the page after it loaded and again after each important action.
+2. Claims about content or layout rest on text you read or a screenshot you opened, not on `page_info()` alone.
+3. The report gives the address and the steps without private values.
+4. For a fix, you repeated the original steps and the problem is gone.
+5. What you saw (OBSERVED) is separate from what you concluded (INFERRED), and steps that timed out are listed.
+6. Tabs and browsers you started are closed, and their scratch files are deleted.
 
-## Fallback and Troubleshooting
+## Troubleshooting
 
-- **Unsupported command:** rerun help and select the matching branch. Do not infer tool absence or downgrade automatically.
-- **Cannot connect:** use the help-advertised doctor command; browser permission and installation remain separate decisions.
-- **Local HTML shows an empty DOM:** serve the directory over localhost and retry its HTTP URL.
-- **Element is absent:** confirm task tab, wait for the content anchor, scroll if needed, then re-query before acting.
-- **Automation unavailable:** ask for a sanitized screenshot, relevant DOM/text, computed styles, or bounded console/network summary from DevTools. Manual evidence uses the same OBSERVED/INFERRED and reproduction rules.
+- **A command is rejected:** run the help check again and use the matching section. An unknown command means a different version, not a missing tool.
+- **Local HTML shows an empty DOM:** serve the directory over localhost and open that address. `file://` pages often come back empty.
+- **An element is missing:** check that you are on your own tab, wait for the element, scroll if needed, then look again.
+- **Nothing automated works:** ask the user for a screenshot, the relevant text or styles, and a short console or network summary.
 
 ## Related References
 
-- `.goat-flow/skill-docs/playbooks/page-capture.md` - repeatable multi-page evidence.
-- `.goat-flow/skill-docs/skill-preamble.md` - proof and evidence classification.
-- [Browser Use skill](https://github.com/browser-use/browser-use/blob/0.13.8/browser_use/skills/browser-use/SKILL.md) and [Browser Harness source](https://github.com/browser-use/browser-harness) - upstream interface provenance; installed help and skill text control supported commands.
+- `.goat-flow/skill-docs/playbooks/page-capture.md` - one record per page for a list of pages.
+- `.goat-flow/skill-docs/skill-preamble.md` - proof and evidence rules.
+- [Browser Use skill](https://github.com/browser-use/browser-use/blob/main/browser_use/skills/browser-use/SKILL.md) - the same guide online. The installed copy matches your version, so prefer it.

@@ -1,6 +1,6 @@
 ---
 category: hook-testing
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -12,9 +12,22 @@ last_reviewed: 2026-12-20
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Exercise complete source, incomplete source, and consumer-only trees through the documented command. Incomplete source must fail before running suites; consumers without source still verify their installed runtime. Evidence: `workflow/skills/playbooks/hook-policy-testing.md` (search: `if test -d workflow/hooks`), `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`).
+**Prevention:** Exercise complete source, incomplete source, and consumer-only trees through the documented command. Incomplete source must fail before running suites; consumers without source still verify their installed runtime. Evidence: `docs/coding-standards/testing.md` (search: `Compare source and installed files`), `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`).
 
 **What happened:** The hook-testing playbook guarded all parity checks with the canonical dispatcher's existence. Running its published command after removing only that dispatcher from a fixture exited `0` and ran both installed suites. The source tree was incomplete, but verification treated it as absent.
+
+## Lesson: A guide's expected output goes stale when no test runs its example
+
+**Status:** active | **Created:** 2026-12-24
+**Decision changed:** Run a guide's example in a test and compare the result with what the guide promises, instead of checking that the guide contains a phrase.
+**Trigger phase:** ACT
+**Caught at:** READ
+
+**Prevention:** When a guide shows a command and its expected output, make one test send that input to the shipped program and check the exit code and message. Prefer describing the stable part, such as the `BLOCKED:` prefix, over quoting a whole message. Evidence: `test/unit/playbook-contract.test.ts` (search: `gets the documented answers from the documented event`).
+
+**What happened:** The shipped hook guide told readers to expect `BLOCKED: Policy repository: git push is not allowed.` The hook had since changed its wording to `Git publication is not allowed`, so a reader who compared the two would think a working hook was broken. Tests pinned many phrases in the guide, but none ran the example.
+
+**Root cause:** Phrase checks prove that a sentence is still present, not that it is still true.
 
 ## Lesson: Hook tests should inspect executable lines when checking failure masking
 

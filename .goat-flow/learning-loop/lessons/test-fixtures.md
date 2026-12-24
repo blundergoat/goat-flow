@@ -1,6 +1,6 @@
 ---
 category: test-fixtures
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-23
 ---
 
 **Scope:** Building and keeping fixtures true - collision branches, semantic operands, in-memory against disk-backed corpora, and fixtures that drift from the code they model. Creating every dependency an isolated fixture's assertion reaches is [test-fixtures-isolation.md](test-fixtures-isolation.md). Parser-specific coverage and producer shapes are [test-fixtures-parsers.md](test-fixtures-parsers.md). Runner behaviour is [test-execution-environment.md](test-execution-environment.md); fixtures for skill-evaluation trials are [test-fixtures-evaluators.md](test-fixtures-evaluators.md).
@@ -236,3 +236,19 @@ last_reviewed: 2026-12-10
 **Root cause:** I checked the recorder against the real Playwright package only, and did not read how its owning suite loads it.
 
 **Evidence:** `test/unit/manual-test-gif-recorder.test.ts` (search: `PYTHONPATH: join(fixtureRoot, "stand-in")`); `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `def stop_screencast`).
+
+---
+
+## Lesson: Test rounding with values that land exactly on a boundary
+
+**Status:** active | **Created:** 2026-12-23 | **Evidence:** ACTUAL_MEASURED
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Decision changed:** When code multiplies decimals and then rounds, pick test values whose exact answer is a whole or half number, and check that the unfixed code can fail on them.
+
+**Prevention:** Work out the exact answer from the written digits, then sweep a range of inputs against it before choosing cases. Keep one case on the boundary and one just to each side, so neither plain multiplication nor a loose tolerance passes.
+
+**What happened:** `plans check` rejected a correct forecast of 25 items at 2.30 minutes each. The product is 57.5, but JavaScript gives 57.49999999999999, so the check rounded down to 57 and told the author to paste the wrong total. Every existing case used three items. A sweep of rates from 0.01 to 20.00 found no failure below 15 items and 102 failures in 2,000 rates at 25 items, so those cases could not catch it. My review of the printed lines reused the values of one real plan and missed it too.
+
+**Root cause:** I checked that the printed lines agreed with the calculation, and did not check the calculation against exact arithmetic.
+
+**Evidence:** `src/cli/plans-effort.ts` (search: `function multiplyByRate`); `test/unit/plans-check-forecast.test.ts` (search: `exact whole and half minutes`).

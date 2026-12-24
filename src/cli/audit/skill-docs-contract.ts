@@ -43,13 +43,11 @@ export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
   ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
   ".goat-flow/skill-docs/playbooks/actionlint.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
   ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
+  ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
   ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
 ] as const;
 

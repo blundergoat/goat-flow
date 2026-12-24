@@ -196,7 +196,7 @@ Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `
 **Caught at:** VERIFY
 **Incident count:** 2 | **Latest occurrence:** 2026-09-13
 
-**Prevention:** Bind the focused fixture to semantic anchors around the production block, run that exact block with only the primitives it needs, and assert both final filesystem state and operation order. Do not copy the migration sequence into the test, and keep the full installer run as separate repository proof because it covers unrelated stages. Evidence anchors: `src/cli/installer/apply.ts` (search: `removed renamed playbook`), `test/integration/setup-install-migrations.test.ts` (search: `preserves retired writing playbooks when installing replacements`), `test/integration/setup-install.helpers.ts` (search: `runInstallerWithEnvironment`).
+**Prevention:** Bind the focused fixture to semantic anchors around the production block, run that exact block with only the primitives it needs, and assert both final filesystem state and operation order. Do not copy the migration sequence into the test, and keep the full installer run as separate repository proof because it covers unrelated stages. Evidence anchors: `src/cli/installer/apply.ts` (search: `removed old playbook`), `test/integration/setup-install-migrations.test.ts` (search: `preserves retired writing playbooks when installing replacements`), `test/integration/setup-install.helpers.ts` (search: `runInstallerWithEnvironment`).
 
 **Evidence note:** The current test checks public preview, then executes the production playbook block in isolation. Full installer runs remain separate proof.
 

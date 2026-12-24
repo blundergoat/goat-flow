@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-22
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -215,7 +215,7 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 
 **Decision changed:** Make semantic wording assertions case-insensitive unless casing is the contract, and bound shared files to the exact owned section, object, or fence.
 
-**Trigger phase:** ACT | **Incident count:** 9 | **Latest occurrence:** 2026-12-21
+**Trigger phase:** ACT | **Incident count:** 10 | **Latest occurrence:** 2026-12-22
 **Caught at:** VERIFY
 
 **Prevention:**
@@ -225,6 +225,7 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 4. Rerun the focused contract before expanding verification.
 5. When a downstream check counts prose records, define canonical values in the producer and normalize only presentation wrappers; do not infer identity from unconstrained display text.
 6. In sentence-bounded prose regexes, tolerate Markdown whitespace and grammatical inflection that do not carry policy; keep the semantic actors, action, and boundary pinned.
+7. Pin the words that set a rule's direction, such as `No`, `must` or an exception. Then reverse the rule in a scratch copy and confirm the test fails.
 ---
 
 **What happened:** The first partial GREEN for test-selection rejected correct prose because heading and table capitalization differed; it also stopped a template block at a nested heading before its records and scanned an entire shared preset catalog instead of the four owned prompts. Evidence anchors: `test/contract/test-selection-playbook-doctrine.test.ts` (search: `function templateBlock`) and (search: `affectedPresetIds`).
@@ -244,6 +245,8 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 **Recurrence 2026-09-27:** I changed critique routing prose before checking its literal pin; the fast suite failed. `test/contract/skill-hardening-skills-2.test.ts` (search: `defines evidence-based goat-critique ranking criteria`) now requires the criteria and explicit reference path in their owning section.
 
 **Recurrence 2026-12-21:** A local Clarity probe rejected a line break between “four” and “lines”. The durable helper in `test/contract/skill-hardening-clarity.test.ts` (search: `function assertGuidanceIncludesAll`) normalizes prose whitespace before checking required phrases (the four-line mid-turn preview itself was later retired under `keeps the full snapshot internal in interactive sessions`).
+
+**Recurrence 2026-12-22:** New playbook assertions matched only the middle of each rule. "Secrets may be copied to chat" still passed a pattern meant to forbid it, and two review rounds found seven such gaps. The patterns now include the opening words and exceptions, and reversing each of 13 phrases fails the suite. `test/unit/playbook-safety-evidence.test.ts` (search: `No secret, raw scanner output or matched text was copied`).
 
 **Root cause:** Assertions coupled doctrine to incidental formatting, sibling content or unpromised canonical values.
 

@@ -86,7 +86,7 @@ Source anchors: `src/cli/hooks-configured-runtime-evidence.ts` (search: `WINDOWS
 **Incident count:** 2 | **Latest occurrence:** 2026-09-23
 
 **Prevention:**
-1. When probing policy shapes the hook will deny, keep them out of Bash command text: write the payload to a file and pass it on stdin, as `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` (search: `Write the provider event to a gitignored JSON payload file`) describes, and keep chained commands under the 50-segment cap.
+1. When probing policy shapes the hook will deny, keep them out of Bash command text: write the payload to a file and pass it on stdin, as `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` (search: `save the command to a gitignored file`) describes, and keep chained commands under the 50-segment cap.
 2. Claude policy rows use exit `2` with a stderr reason. The launcher now converts unexpected nonzero child exits to a denial; a child reporting success still means allow. A JSON `permissionDecision` of `deny` on exit `0` would return only the reason, but missing or malformed JSON could then read as an allow. Before switching the response mode, capture a live denial and prove malformed output still blocks.
 
 **Symptoms:** Claude Code reports an exit-2 denial as `PreToolUse:Bash hook error: [<command> <args>]: <stderr>`. Both PreToolUse rows in `.claude/settings.json` pass a 6,190-character inline bootstrap as `args[1]`, so each denial puts the whole bootstrap ahead of the one-line `BLOCKED:` reason. The first 2026-09-23 quality assessment hit it with a pipe-to-shell probe.

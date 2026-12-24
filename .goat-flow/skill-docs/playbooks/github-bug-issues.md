@@ -7,7 +7,7 @@ Use this playbook to draft a GitHub bug description or hand investigation findin
 
 ## Availability Check
 
-Draft from the bug report, reproduction attempts and diagnostic evidence already available. No CLI is required to prepare the text. Post to GitHub only when the user asks you to publish it and disclosure is permitted. For an external vulnerability report, use [private triage](./vulnerability-report-triage.md) before drafting or saving anything. If the report mixes ordinary and confidential findings, use this guide only for the parts cleared for that audience.
+Draft from the bug report, reproduction attempts and diagnostic evidence already available. No CLI is required to prepare the text. Post to GitHub only when the user asks you to publish it and disclosure is permitted. By default goat-flow's hook refuses `gh issue create`, so give the user the title and text to post. A comment with `gh issue comment` works. For an external vulnerability report, use [private triage](./vulnerability-report-triage.md) before drafting or saving anything. If the report mixes ordinary and confidential findings, use this guide only for the parts cleared for that audience.
 
 ## Project Authority
 
@@ -26,7 +26,7 @@ Use these four headings by default. If the project's template already covers the
 | Problem | State what happened and under which conditions. Include the visible error when it identifies the failure. |
 | How is it a problem for users? | Name the affected users and what they lose, cannot do or have to repeat. |
 | Expected behaviour | Describe what those users should see or be able to do under the same conditions. |
-| How to reproduce | Give the starting state, ordered steps and observed result. If reproduction failed, distinguish the reported steps from what you tried and name the missing evidence. |
+| How to reproduce | Give the version and environment, such as the browser, operating system or deployment. Then give the starting state, ordered steps and observed result. If reproduction failed, distinguish the reported steps from what you tried and name the missing evidence. |
 
 ## Investigation depth
 
@@ -79,7 +79,7 @@ Save findings inside the selected plan when its milestones depend on them, so th
 
 **Save.** Draft in memory and use the version-matched redactor; it creates the file and refuses an existing file.
 
-1. From the selected project, run `goat-flow redact --output <report-path>`. From another checkout, pass the project and an absolute path: `goat-flow redact <project> --output <absolute-report-path>`.
+1. From the selected project, send the draft on standard input to `goat-flow redact --output <report-path>`. With no input it saves an empty report. From another checkout, pass the project and an absolute path: `goat-flow redact <project> --output <absolute-report-path>`.
 2. Read the saved report and confirm it holds the complete scrubbed draft.
 3. Scrub the index row through `goat-flow redact` without `--output`, which prints scrubbed text, then add one relative link under `Note | What it answers | Read when` in `investigation-notes/README.md`. Create a missing index the same way. In an existing index, keep unrelated rows and put the header and each row on their own lines.
 
@@ -104,7 +104,7 @@ These excerpts put a reported goat-flow 1.16.0 bug into the handoff format. The 
 
 **Expected behaviour** - A project with neither dashboard views nor a documented view inventory gets no dashboard-view warning.
 
-**How to reproduce** - With goat-flow 1.16.0, run the content audit against a project without a dashboard directory or view inventory. The output includes `code-map-dashboard-view-drift`.
+**How to reproduce** - With goat-flow 1.16.0 (operating system not reported), run the content audit against a project without a dashboard directory or view inventory. The output includes `code-map-dashboard-view-drift`.
 
 ### Investigation comment example
 

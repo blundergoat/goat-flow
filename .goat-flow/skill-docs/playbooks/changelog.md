@@ -26,7 +26,7 @@ Project-documented changelog style and policy govern categories, ordering, links
 
 This playbook owns audience, release state, version attribution, categories, and output shape. Set those here, then apply [`writing-human-facing-prose.md`](./writing-human-facing-prose.md) as the core prose pass.
 
-Load [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) only when a document-level assembly defect remains, and [`writing-sentence-diagnostics.md`](./writing-sentence-diagnostics.md) only when a sentence-level reader cost remains. If both apply, repair structure first. Diagnostics may refine admitted prose but never add or remove release facts, change version attribution, or expand the write scope.
+Load [`writing-diagnostics.md`](./writing-diagnostics.md) only when a document-level assembly defect or a sentence-level reader cost remains. If both apply, repair structure first. Diagnostics may refine admitted prose but never add or remove release facts, change version attribution, or expand the write scope.
 
 ## Intent
 
@@ -101,18 +101,29 @@ The project's established changelog shape and the release surface own entry leng
 
 Never generalise an exact public flag, config key, version, error, or measurement to meet the fallback. Breaking impact, migration commands, verified caveats, and distinct user actions may use a second sentence or sub-bullet. A cap is a scanning aid, not permission to remove facts.
 
-Pass the exact heading of the section being edited so published history does not drown the current candidates. Then judge each hit against the exemptions in this section:
+This lists the long bullets in one section, so published history stays out of the way. Set `section` to `Unreleased` or a version as the file writes it. Leave out square brackets, links and the word `Version`. Then judge each hit against the exemptions above:
 
 ```bash
-awk -v heading='## Unreleased' '
-$0 == heading { active=1; next }
-active && /^## / { exit }
-active && /^- / && length($0)>150 {
+awk -v section='Unreleased' '
+/^##? / {
+  name = (tolower($2) ~ /^(version|release)$/) ? $3 : $2
+  sub(/^\[/, "", name)
+  sub(/\].*/, "", name)
+  sub(/\r$/, "", name)
+  # When versions use one #, a plain ## heading such as "## Added" is a category.
+  if ($1 == "#" && (name == section "" || name ~ /^v?[0-9]/)) single = 1
+  if ($1 == "##" && single && name !~ /^v?[0-9]/) next
+  # The empty string makes awk compare text. As numbers, 1.10 would equal 1.1.
+  active = (name == section "")
+  if (active) found = 1
+  next
+}
+active && /^[-*+] / && length($0) > 150 {
   print FILENAME ":" FNR " (" length($0) ")"
 }
 END {
-  if (!active) {
-    print "Heading not found: " heading > "/dev/stderr"
+  if (!found) {
+    print "Section not found: " section > "/dev/stderr"
     exit 1
   }
 }
@@ -205,11 +216,9 @@ Before merging or tagging:
 ## Related References
 
 - [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) - source-visible meaning review for substantive recomposition or derivation with distinct claims, or unresolved fidelity.
-
 - [`release-notes.md`](./release-notes.md) - user-facing announcement derived from the changelog.
 - [`writing-human-facing-prose.md`](./writing-human-facing-prose.md) - core correctness and routing after audience, category, and version are settled.
-- [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) - optional document-level assembly diagnosis before sentence work.
-- [`writing-sentence-diagnostics.md`](./writing-sentence-diagnostics.md) - optional sentence-level diagnosis after structure is sound.
+- [`writing-diagnostics.md`](./writing-diagnostics.md) - optional diagnosis of document and sentence problems.
 - [keepachangelog.com](https://keepachangelog.com)
 - [semver.org](https://semver.org)
 - Project instruction files (`CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`) may declare project-specific changelog policy.

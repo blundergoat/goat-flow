@@ -3,57 +3,87 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Skill Playbooks
 
-This directory holds **standalone playbooks for tools and capabilities available to coding agents** in this project. Each playbook is self-contained - no skill composes them in. They are loaded on-demand by skills (or by you) when a tool is named.
+Each playbook covers one tool or one kind of work, such as taking a screenshot or writing a changelog. Some goat-* skills open the ones they need, and any agent can open one directly.
 
 For shared meta-references inherited by goat-* skills (preamble on every invocation, conventions on full-depth), see the parent `skill-docs/` directory.
 
-> **Illustrative examples below define shape only; they are not incident evidence.**
+> **Illustrative examples in these playbooks show a format. They are not incident evidence.**
 
-## How agents should use this directory
+## How to use this index
 
-1. When the request names a tool or discipline (browser, screenshots, Cypress, Semgrep, bug tickets, changelog, release notes, logging/instrumentation, naming and placement, code comments, prose and writing style, or writing for agents), check this index for a matching playbook. For skill testing and hardening, load `skill-quality-testing.md` beside this README in the source tree or `../skill-quality-testing/README.md` in an installed project. Open the topical file its table names. Also check this index when the work touches a discipline's surface without naming it: editing `CHANGELOG.md`, release notes, README or `docs/` prose, PR/issue text, a GitHub Actions workflow, a learning-loop entry body, or a skill, playbook, or instruction file an agent reads.
-2. Open the playbook. If it has an **Availability Check** section, run the exact `command -v <tool>` or equivalent it specifies before falling back.
-3. Only after the availability check fails AND the playbook's fallback path also fails, declare the capability unavailable.
+1. Find the row for the tool you were asked to use or the file you are about to change. The request does not have to name it. Editing `CHANGELOG.md`, a README, a test or a GitHub Actions workflow is enough.
+2. Open the playbook and follow its **Availability Check** first.
+3. Call a tool unavailable only after that check and the playbook's fallback have both failed. Do not rely on the harness tool list alone. Many of these tools are ordinary commands, sometimes in `~/.local/bin/`.
 
-**Anti-pattern:** Searching only the harness tool list and declaring the capability unavailable when it returns no match. Check the playbook for project-local tools and fallbacks.
+For skill testing and hardening, load `skill-quality-testing.md` beside this README in the source tree or `../skill-quality-testing/README.md` in an installed project. Open the topical file its table names.
 
 ## Available playbooks
 
-| Playbook | When to use | Tool / capability |
-|---|---|---|
-| [`ai-image-creation.md`](./ai-image-creation.md) | Art-directing, generating, editing, or reviewing AI images using a brief, visual references, and checks at the intended size and crop | An image tool or skill the harness lists, or an image integration the project documents |
-| [`browser-use.md`](./browser-use.md) | One-off browser observation: load a URL, screenshot, click, inspect DOM, capture state mid-investigation | `browser-use` CLI, typically at `~/.local/bin/browser-use` |
-| [`manual-test-gif.md`](./manual-test-gif.md) | Recording a requested GIF of an authorized browser action and its visible result | Python Playwright, FFmpeg and ffprobe |
-| [`page-capture.md`](./page-capture.md) | Batch capture: visit N known pages, screenshot each, emit one MD record per page, for documentation, before/after evidence, or audit snapshots | Playwright (MCP / Node / Python tier), or `browser-use` CLI as a downgrade |
-| [`cypress.md`](./cypress.md) | Requests naming Cypress or Cypress Cloud, Cypress Cloud run URLs, or editing or reviewing `*.cy.{js,jsx,ts,tsx}`, `cypress.config.*` or files under `cypress/` | Optional `cy-cloud` and `cypress` CLIs, manual review without them |
-| [`observability.md`](./observability.md) | Instrumenting code with logs, metrics, span events, or trace context: severity, structured fields, naming, cardinality budget, sensitive-data rules, and the log-vs-metric decision | n/a (instrumentation discipline) |
-| [`code-comments.md`](./code-comments.md) | Writing or editing source code: user-perspective doc comments, self-documenting names, context comments above branches/loops/null checks, null/empty tag meaning, journey anchors, TODO/FIXME/HACK markers, and concise comment cleanup | n/a (commenting discipline) |
-| [`github-bug-issues.md`](./github-bug-issues.md) | Drafting a GitHub bug description or handing investigation findings to a developer | n/a (bug reporting discipline) |
-| [`ticket-notes.md`](./ticket-notes.md) | Drafting ticket notes for kick-off (KO), a developer update, walk-through (WT), a post-deploy plan or result, or a review comment summarising a saved review | n/a (ticket notes) |
-| [`answering-review-comments.md`](./answering-review-comments.md) | Addressing automated comments on your own pull request: verify each claim, apply approved local fixes, and report a disposition per comment | n/a (review feedback) |
-| [`gruff-code-quality.md`](./gruff-code-quality.md) | Running `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, or `gruff-py`; triaging findings and verifying analyzer-driven cleanup without low-value comments or suppressions | gruff CLI family |
-| [`semgrep.md`](./semgrep.md) | Proposing a local Semgrep scan, importing a Semgrep JSON report, or reviewing and saving its leads during a security assessment | Semgrep CE through the goat-flow security command; scans run on Linux and WSL2 only |
-| [`gitleaks.md`](./gitleaks.md) | Proposing a local Gitleaks scan of files or Git history, importing a Gitleaks JSON report, or reviewing and saving its leads during a security assessment | Gitleaks 8.x through the goat-flow security command; scans run on Linux and WSL2 only |
-| [`security-regression-testing.md`](./security-regression-testing.md) | Writing a proof-of-fix test for a verified security finding after the user asks for a fix: synthetic roles and tenants, permitted and denied outcomes, no unintended state change, failing first; or planning an opt-in, report-only security scan in CI | n/a (security proof-of-fix discipline) |
-| [`passive-runtime-evidence.md`](./passive-runtime-evidence.md) | Reviewing a HAR file, proxy log, test trace or ZAP report the owner already produced during a security assessment, without starting a crawl, ZAP scan or active scan | n/a (reading existing runtime evidence) |
-| [`dependabot.md`](./dependabot.md) | Reviewing a Dependabot alert or queue and drafting recommendations for the maintainer | Supplied evidence or approved read-only GitHub access |
-| [`vulnerability-report-triage.md`](./vulnerability-report-triage.md) | Triaging external vulnerability reports, preparing a confidential engineering handoff or drafting private replies | n/a (read-only review of supplied summaries) |
-| [`security-incident-handoff.md`](./security-incident-handoff.md) | Preparing a private handoff for a suspected security incident or checking evidence of containment and recovery | n/a (supplied, sanitised summaries only) |
-| [`actionlint.md`](./actionlint.md) | Editing or reviewing a GitHub Actions workflow (`.github/workflows/*.yml` or `.github/workflows/*.yaml`), or a request that names actionlint; other YAML is out of scope | Optional `actionlint` CLI; manual review without it |
-| [`hook-policy-testing.md`](./hook-policy-testing.md) | Verifying dangerous-shell or native Git policy, paired blocked/allowed grammar, shared-runtime parity, and separate registrations after hook changes | Both policy entrypoints' `--self-test` and `--check` |
-| [`naming-and-placement.md`](./naming-and-placement.md) | Choosing or reviewing where code belongs and what symbols should be called: responsibility-first placement, truthful role/cardinality/time claims, guard legitimacy, and verification | n/a (naming and placement discipline) |
-| [`changelog.md`](./changelog.md) | Writing or editing `CHANGELOG.md`: Keep a Changelog categories, SemVer alignment, breaking-change markers and migration paths, write-at-commit vs write-at-release cadence, version-surface sync | n/a (changelog discipline) |
-| [`release-notes.md`](./release-notes.md) | Writing a per-release narrative for end users (GitHub release body, blog post, email, in-app banner, social): theme identification, user-impact lens, inverted-pyramid structure, multi-surface consistency. Derives from `changelog.md` | n/a (release-notes discipline) |
-| [`skill-playbook-authoring-sync.md`](./skill-playbook-authoring-sync.md) | Adding or materially editing a built-in playbook while keeping source/install mirrors, discovery, audit registration, and manifest ownership aligned | n/a (playbook-authoring discipline) |
-| [`test-selection.md`](./test-selection.md) | Creating, changing, reviewing, consolidating, moving, or pruning tests: value gate, coverage overlap, trustworthy level, dispositions, and mutation handoff | n/a (test-selection discipline) |
-| [`writing-human-facing-prose.md`](./writing-human-facing-prose.md) | Starting any human-read prose edit: compact correctness router, scope and source gates, meaning and precision protection, objective sibling triggers, minimum pass, and early stop. Exempts agent-read control text, plan mechanics, tables, and code | n/a (prose-style discipline) |
-| [`writing-sentence-diagnostics.md`](./writing-sentence-diagnostics.md) | After the writing core identifies sentence-level reader cost: actor choice, reader knowledge, assistant voice, residue, punctuation, social meaning, and non-authorizing lexical or rhythm signals | n/a (sentence-diagnostic discipline) |
-| [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) | After the writing core identifies document-level assembly defects: duplicate representations, append seams, compound entries, parallel lists, causal order, padded triads, and chronology | n/a (structure-diagnostic discipline) |
-| [`agent-instruction-files.md`](./agent-instruction-files.md) | Reviewing, shortening or fixing `AGENTS.md` or `CLAUDE.md`. Check commands, approval rules, scoped instructions and differences between agents. | n/a (project instruction review) |
-| [`writing-agent-facing-instructions.md`](./writing-agent-facing-instructions.md) | Creating or editing text an agent executes from: a skill, playbook, shared preamble or conventions file, instruction file, hook message, or README discovery row. Owns the two loads, pointer wording, the information ladder, completion criteria, leading words, negation, and pruning; the agent-read complement to `writing-human-facing-prose.md`'s exemption | n/a (agent-document authoring discipline) |
-| [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) | Substantive recomposition or derivation with distinct claims, or unresolved fidelity: source-visible two-way meaning review; routine corrections and unchanged prose do not automatically trigger it | n/a (fidelity discipline) |
+### Browser and testing
 
-For other dependency advisories and infrastructure checks, follow the project’s own review or CI process. Semgrep and Gitleaks cover source patterns and exposed credentials.
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`browser-use.md`](./browser-use.md) | You need to look at a page: open a URL, take a screenshot, click, read the DOM or check what is on screen | `browser-use` CLI, usually at `~/.local/bin/browser-use` |
+| [`page-capture.md`](./page-capture.md) | You need a screenshot and a short record for each of several known pages, for docs, before-and-after evidence or an audit | Playwright (MCP, Node or Python), or `browser-use` as a fallback |
+| [`manual-test-gif.md`](./manual-test-gif.md) | Someone asks for a GIF of a browser action and its result | Python Playwright, FFmpeg and ffprobe |
+| [`cypress.md`](./cypress.md) | The request names Cypress or Cypress Cloud or gives a Cypress Cloud run URL, or you edit or review `*.cy.{js,jsx,ts,tsx}`, `cypress.config.*` or files under `cypress/` | Optional `cy-cloud` and `cypress` CLIs |
+| [`test-selection.md`](./test-selection.md) | You create, change, review, move or remove tests, or decide whether a change needs one | Nothing |
+
+### GitHub and releases
+
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`github-bug-issues.md`](./github-bug-issues.md) | You write a GitHub bug description or hand an investigation to a developer | Nothing |
+| [`answering-review-comments.md`](./answering-review-comments.md) | You deal with automated review comments on your own pull request | Optional `gh` |
+| [`ticket-notes.md`](./ticket-notes.md) | You write ticket notes: kick-off (KO), developer update, walk-through (WT), post-deploy plan or result, or a review comment that sums up a saved review | Nothing |
+| [`changelog.md`](./changelog.md) | You write or edit `CHANGELOG.md` | Nothing |
+| [`release-notes.md`](./release-notes.md) | Writing or reviewing release notes for end users (GitHub release body, blog post, email, in-app banner, social): GitHub release template, one-line highlights, breaking changes, upgrade steps, draft check, multi-surface consistency. Derives from `changelog.md` | n/a (release-notes discipline) |
+| [`actionlint.md`](./actionlint.md) | You edit or review a GitHub Actions workflow (`.github/workflows/*.yml` or `.github/workflows/*.yaml`), or the request names actionlint. Other YAML is out of scope | Optional `actionlint` CLI |
+
+### Code
+
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`code-comments.md`](./code-comments.md) | You write or change source code: doc comments, comments above branches and loops, TODO/FIXME/HACK markers and comment cleanup | Nothing |
+| [`naming-and-placement.md`](./naming-and-placement.md) | You name something, or choose or review where code belongs | Nothing |
+| [`gruff-code-quality.md`](./gruff-code-quality.md) | You run `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php` or `gruff-py`, or fix what they report | The gruff CLI for that language |
+| [`observability.md`](./observability.md) | You add or review logs, metrics, traces or span attributes, or choose between them | Nothing |
+
+### Security
+
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`semgrep.md`](./semgrep.md) | You propose a local Semgrep scan, import a Semgrep JSON report, or review its leads | Semgrep CE through the goat-flow security command. Scans run on Linux and WSL2 only |
+| [`gitleaks.md`](./gitleaks.md) | You propose a local Gitleaks scan of files or Git history, import a Gitleaks JSON report, or review its leads | Gitleaks 8.x through the goat-flow security command. Scans run on Linux and WSL2 only |
+| [`dependabot.md`](./dependabot.md) | You review a Dependabot alert or queue and recommend what to do | Alert details from the user, or approved read-only GitHub access |
+| [`security-regression-testing.md`](./security-regression-testing.md) | You write the test that proves a security fix works, or plan an opt-in, report-only security scan in CI | Nothing |
+| [`vulnerability-report-triage.md`](./vulnerability-report-triage.md) | Someone outside the project reports a vulnerability: check the claims, prepare a private handoff or draft private replies | A sanitised summary from the user |
+| [`security-incident-handoff.md`](./security-incident-handoff.md) | You prepare a private handoff for a suspected security incident, or check evidence of containment and recovery | A sanitised summary from the user |
+| [`passive-runtime-evidence.md`](./passive-runtime-evidence.md) | During a security review, you read a HAR file, proxy log, test trace or ZAP report that the owner already has, without starting a crawl or scan | The file |
+
+### Writing
+
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`writing-human-facing-prose.md`](./writing-human-facing-prose.md) | You start any prose that people will read. This is the correctness router: it checks scope, sources and meaning, and says when one of the next two is needed. Agent instructions, tables and code are exempt | Nothing |
+| [`writing-diagnostics.md`](./writing-diagnostics.md) | The facts are right but a document-level assembly problem or a sentence-level reader cost remains | Nothing |
+| [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) | You rewrote or condensed a source and need to prove that its meaning survived | The source text |
+
+### Agent setup
+
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`agent-instruction-files.md`](./agent-instruction-files.md) | You set up, review, shorten or fix `CLAUDE.md`, `AGENTS.md` or another agent instruction file | Nothing |
+| [`writing-agent-facing-instructions.md`](./writing-agent-facing-instructions.md) | You write text that an agent follows: a skill, playbook, shared preamble, instruction file or hook message | Nothing |
+| [`hook-policy-testing.md`](./hook-policy-testing.md) | A hook blocked a command and you need to know why, or you want to check that the deny hooks work | Node.js and the installed hooks |
+
+### Images
+
+| Playbook | Open it when | Needs |
+|---|---|---|
+| [`ai-image-creation.md`](./ai-image-creation.md) | You write an image prompt, or generate, edit or review an image | To generate or edit: an image tool the harness lists, or an image script the project documents |
+
+For other dependency advisories and infrastructure checks, follow the project's own review or CI process.
 
 ## Optional tools
 
@@ -65,40 +95,20 @@ Agents never install, update or remove these tools. Give the user the choices be
 |---|---|---|---|
 | Semgrep CE | Local source-pattern leads during a security review | `>=1.128.0 <2.0.0`, installed by `uv` or `pipx` | `uv tool install semgrep` or `pipx install semgrep` |
 | Gitleaks | Local leaked-credential leads in files or Git history | `>=8.30.0 <9.0.0`, installed outside the project by the user or root; history scans also need a root-owned `/usr/bin/git` | A release archive from `github.com/gitleaks/gitleaks/releases`, checked against its checksums file |
-| actionlint | Mistakes in GitHub Actions workflow files | No set range, because goat-flow never runs it | A release archive from `github.com/rhysd/actionlint/releases`, checked against its checksums file |
+| actionlint | Mistakes in GitHub Actions workflow files | Any release | `brew install actionlint`, `winget install actionlint`, or a release archive from `github.com/rhysd/actionlint/releases`, checked against its checksums file |
 
 Semgrep and Gitleaks scans run only on Linux and WSL2 with `bwrap`, `prlimit` and `flock`. On macOS and Windows, preview, import and report still work.
 
 - **Install:** use the command or archive in the table, then run `goat-flow security tools .` and confirm that the tool's `state` is `available` and the sandbox is `present`. A scan needs both. That command covers the two scanners only; for actionlint, run `actionlint -version`.
-- **Update:** run `goat-flow security tools .` first. It reads the installed `version` and the `supportedVersions` this release accepts without starting the tool. To change release, pick one inside `supportedVersions`, install it with the same installer, then run the command again to confirm. For actionlint, replace it with another release and run `actionlint -version` again.
-- **Skip:** change nothing. That scanner's scans stay unavailable, and the review continues by reading code or importing a report. Without actionlint, agents follow **Manual review** in `actionlint.md`.
+- **Update:** for a scanner, run `goat-flow security tools .` first. It shows the installed `version` and the `supportedVersions` this release accepts. Install a release inside that range with the same installer, then run the command again to confirm. For actionlint, install another release the same way, then run `actionlint -version`.
+- **Skip:** change nothing. The review continues by reading code or importing a report. Without actionlint, agents follow **Manual review** in `actionlint.md`.
 
-A goat-flow upgrade can change the supported ranges; this section always shows the installed release's ranges. If an upgrade excludes the local version, the next `tools`, preview or run shows that version beside the new range. If goat-flow cannot read a version, it says compatibility is unknown and starts nothing.
+A goat-flow upgrade can change the supported ranges. This section always shows the ranges for the installed release.
 
-## Adding a new playbook
+## Add your own
 
-Before adding or materially editing a built-in playbook, load
-[`skill-playbook-authoring-sync.md`](./skill-playbook-authoring-sync.md). It owns
-the frontmatter, first-H2, bundling, README, audit-registration, manifest, and
-verification contract. Keep top-level progressive references below 3,000 body
-words and add the discovery row above in both README mirrors.
+1. Create `.goat-flow/skill-docs/playbooks/<name>.md`. Say when to use it, how to check that the tool works, and the steps.
+2. Put `goat-flow-ownership: "user-owned"` in its frontmatter, so upgrades and audits leave it alone.
+3. Link it from the project's instruction file, such as `CLAUDE.md`. Leave this index alone, because an edited copy can stop the next upgrade until someone reviews it.
 
-## Admission checklist
-
-Use the smallest artifact that fits the evidence:
-
-| Candidate shape | Route to |
-|---|---|
-| First-class workflow with Step 0, modes, gates, or reports | goat-* skill |
-| Tool or capability runbook loaded on demand | `.goat-flow/skill-docs/playbooks/<name>.md` |
-| Shared doctrine every skill inherits | `.goat-flow/skill-docs/` |
-| Real incident or permanent caution | `.goat-flow/learning-loop/lessons/` or `footguns/` |
-| Short always-visible project rule | instruction file |
-| Deterministic transform or validation | CLI/check/script |
-| One-off or speculative advice | no new artifact yet |
-
-## Why this index exists
-
-Illustrative failure pattern: an agent asked to use browser-use searches only its harness tools, finds no browser MCP, and declares browser automation unavailable without checking the project-local wrapper.
-
-This index plus a Router Table pointer prevents that error: agents read project-local capability playbooks before treating harness-tool absence as capability absence.
+Write a playbook for a tool or a way of working that comes up again. A short rule belongs in the instruction file, and a real mistake belongs in `.goat-flow/learning-loop/`.

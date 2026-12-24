@@ -226,7 +226,9 @@ npx @blundergoat/goat-flow@latest manifest --check            # Fail if manifest
 
 ### `goat-flow stats [--check] [--format json|markdown]`
 
-Report learning-loop health: live entry counts by bucket, stale file refs, and `last_reviewed` freshness. Use `--check` in CI - it exits non-zero if any bucket is missing `last_reviewed`, uses a malformed date, contains stale file references, or has a generated `INDEX.md` that no longer matches its bucket content (`index-stale`; a never-generated index is only an advisory warning).
+Report learning-loop health: live entry counts by bucket, stale file refs, and `last_reviewed` freshness. Use `--check` in CI - it exits non-zero if any bucket has a `last_reviewed` date that is missing, malformed, impossible or more than a day in the future, contains stale file references, or has a generated `INDEX.md` that no longer matches its bucket content (`index-stale`; a never-generated index is only an advisory warning).
+
+`--check` also warns when a footgun or lesson file is close to or past its 90-day review limit. The warning starts 14 days before `goat-flow audit --harness` fails the file and never changes the exit status. Each directory gets one warning that names up to three files, oldest first, and counts the rest. To clear it, check the entries against current code, then update `last_reviewed`.
 
 The report also lists **graduation candidates**. The effective incident count is the larger of a valid positive safe-integer `Incident count` and one base incident plus recognized line-start recurrence labels. Only active entries with at least two effective incidents are candidates. Optional `Severity` ranks them globally across lessons and footguns: `SECURITY > CORRECTNESS > INTEGRATION > PERFORMANCE > STYLE`, then effective incident count descending, bucket path and title. Missing or unrecognized severity sorts last and is counted as needing classification. Text and Markdown show at most ten candidates without `Enforced-by`, plus exact counts for the remaining unguarded, guarded, and unclassified entries. Complete JSON retains every candidate, its raw and effective counts, severity, global rank, and enforcement link.
 
@@ -770,7 +772,7 @@ npx @blundergoat/goat-flow@latest plans check .goat-flow/plans/1.15.0
 npx @blundergoat/goat-flow@latest plans check .goat-flow/plans/1.15.0 --strict
 ```
 
-Default mode preserves legacy plans. It errors on malformed notation, a declared split that does not sum to its headline, task estimates exceeding a declared category, or unestimated Tasks beneath a declared effort line; plans without effort fields pass with one informational line.
+Default mode preserves legacy plans. It errors on malformed notation, a declared split that does not sum to its headline, task estimates exceeding a declared category, unestimated Tasks beneath a declared effort line, a forecast basis or range without an effort line, or fixed proof without a basis. Plans with none of these fields pass with one informational line.
 
 Malformed task estimates, plan/admin overhead, forecast bases, and forecast ranges report the accepted grammar beside the JSON-escaped value received. Received text is redacted before CLI or export rendering, so the diagnostic remains useful without exposing a pasted token or terminal control sequence. Milestone templates and forecast field grammar are in [Effort Estimates](../workflow/skills/goat-plan/references/milestone-examples.md#effort-estimates).
 
@@ -798,7 +800,7 @@ Both modes read milestone files only; authors separately reconcile ISSUE likely 
 
 `Actual:` accepts four provenance states: `measured`, `retrospective`, `unavailable`, and `incomplete`. A `measured` Actual must reconcile with a finalized `## Timing Receipt` - its minute allocation and its cited raw seconds both have to match. Untagged legacy numerics classify as `retrospective`, so prose claiming measurement never promotes an Actual the receipt does not back. A malformed receipt fails strict validation when a `measured` Actual claims authority from it or while the receipt is active and controls executing work. Hand-written historical receipts sitting beside retrospective Actuals stay advisory, so finished plans are not invalidated by evidence nothing depends on.
 
-Legacy point-estimate plans need neither `Forecast basis:` nor `Forecast range:`. Supplying a basis requires its derived range in both default and strict modes. A supplied basis counts positive agent-owned Task, Proof, Mid-proof, and admin entries while excluding fixed proof, `[HUMAN]` and zero-minute items. Its positive low-likely-high rates must be ordered; multiplying them by the unit count derives the range by flooring low (minimum one), rounding likely, and ceiling high. The declared unit count, range, and `Effort estimate` headline must all agree. A range without a basis retains its legacy check: `low <= likely <= high`, with likely equal to the headline.
+Legacy point-estimate plans need neither `Forecast basis:` nor `Forecast range:`. Supplying a basis requires an `Effort estimate:` headline and its derived range in both default and strict modes. A supplied basis counts positive agent-owned Task, Proof, Mid-proof, and admin entries while excluding fixed proof, `[HUMAN]` and zero-minute items. Its positive low-likely-high rates must be ordered; multiplying them by the unit count derives the range by flooring low (minimum one), rounding likely, and ceiling high. The declared unit count, range, and `Effort estimate` headline must all agree. When the range is missing, or the unit count or range is wrong, the first of those errors prints both corrected lines to paste, with the total that the headline and item minutes must reach. Items without a readable `(est: ...)` entry are not counted, so fix those first. The lines keep the rates already in the file; after an approved scope change, copy `advised rates:` first. Nothing extra prints when the rates are out of order or the milestone has nothing to count. If the check cannot read the old range, the new line drops its note; copy the note from the parse error. A range without a basis also requires the headline and retains its legacy check: `low <= likely <= high`, with likely equal to the headline.
 
 A proof checkbox beginning with `[FIXED]` reserves its positive `(est: N min proof)` for a measured foreground operation. Use the marker in Proof (or Testing Gate) and Mid-implementation proof. A marked milestone requires a forecast basis counting the remaining ordinary items. Add the reserved minutes once to each rounded bound and include them in the proof split. With only fixed items, a zero-unit basis yields the reserved total for all three bounds. A completed marked milestone can still enter whole-milestone comparisons. Its receipt cannot separate fixed time from ordinary work, so the checker excludes it from work-unit rates, replay and project advice.
 
@@ -967,7 +969,7 @@ Gitignored state is not disposable cache.
 
 Before `managed.json` exists, the public CLI inventories every supported agent's legacy `.goat-flow/state/install/<agent>.json` evidence together. Clean, version-ordered evidence bootstraps receipt-free v2 state. One malformed legacy file, or equal or unrankable versions that disagree on a path hash, blocks every agent because selecting one agent cannot resolve project-wide history. Repair the paths named by `goat-flow status . --format json`, then rerun that command; `--force` cannot choose baseline history. Once `managed.json` exists, legacy hashes never regain baseline authority. A public install publishes the v2 state and replaces every supported agent file with a hashless cutover marker under the complete write claims before target mutation. A missing or incompatible marker is reported as `cutover-incompatible` and repaired only through the public install path.
 
-The preview lists every path an approved install may write: source-backed `system-owned` manifest records and the selected agent's canonical skill mirror. It also lists `.goat-flow/config.yaml`, the agent's settings and hook config, the project root `.gitignore`, seeded policy guidance, the active-plan marker, commit guidance, `.goat-flow/state/install/managed.json`, every supported agent's `.goat-flow/state/install/<agent>.json` cutover marker, and the generated learning-loop indexes. Two rows appear only when install may write them or the file already exists: `.goat-flow/plans/.active`, which install writes only when exactly one version-named plan directory exists, and commit guidance, which it writes only in a Git project. Old goat-flow files (retired Bash hook files and renamed writing playbooks) appear as `remove`, `preserve` or `none` rows; deprecated skill folders that `--clean-deprecated` removes and pre-1.9 path migrations are not listed.
+The preview lists every path an approved install may write: source-backed `system-owned` manifest records and the selected agent's canonical skill mirror. It also lists `.goat-flow/config.yaml`, the agent's settings and hook config, the project root `.gitignore`, seeded policy guidance, the active-plan marker, commit guidance, `.goat-flow/state/install/managed.json`, every supported agent's `.goat-flow/state/install/<agent>.json` cutover marker, and the generated learning-loop indexes. Two rows appear only when install may write them or the file already exists: `.goat-flow/plans/.active`, which install writes only when exactly one version-named plan directory exists, and commit guidance, which it writes only in a Git project. Old goat-flow files (retired Bash hook files and replaced playbooks) appear as `remove`, `preserve` or `none` rows; deprecated skill folders that `--clean-deprecated` removes and pre-1.9 path migrations are not listed.
 
 After managed verification, install-state recording, post-install writes and claim release succeed, public `install` and `setup --apply` print a short closing summary. It counts actual changed preview paths, names replaced local content and observed hook-registration changes by agent and hook, and reports preserved local edits. A disabled Stop registration can be removed; disabled deny policies retain their neutral registrations. Requested force flags alone do not count as completed replacements. Failed or interrupted installs do not print verified completion.
 
@@ -1003,7 +1005,7 @@ npx @blundergoat/goat-flow@1.22.0 install . --agent <id> --dry-run
 npx @blundergoat/goat-flow@1.22.0 install . --agent <id>
 ```
 
-Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
+Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a replaced playbook)
 only when its bytes match the project's install record, including the per-agent records older releases kept.
 It keeps an edited or unrecorded copy, a symlink, or a playbook marked user-owned, and names each kept file in its output; the closing summary lists the ones still to review.
 To delete an edited copy, save any local changes you want to keep, then rerun install with `--force-path <path>` for that exact file.
@@ -1065,7 +1067,7 @@ An agent is enrolled when goat-flow finds its install record or managed hook reg
 - **Unverified replacements** have no install baseline to distinguish local edits from an older release. Check the listed paths and save any changes you need before approving.
 - **Inherited decisions guides** with unrecognized content and no baseline block a project upgrade. Regular `install` keeps your guide. To adopt the package copy, save your changes first, then run `goat-flow install . --agent <id> --force-path .goat-flow/learning-loop/decisions/README.md` and review the upgrade again.
 - **Protections** that a retired Bash guard still enforces stay on for every enrolled agent. The review lists retired Claude rules. When retiring a broad credentials rule, the upgrade adds the exact Read and Edit rules for `credentials.json`. Rules restored after the migration stay in place.
-- **Retired files** are removed only after registrations move and their contents match the install record. Edited or unknown copies stay. The result reports retained files and distinguishes installation from provider verification.
+- **Retired files** are removed only after registrations move and their contents match the install record. Edited or unknown copies stay. The result lists the files it kept, and any line that still names a removed file in your main instruction files, `package.json`, shell scripts in `scripts/` or GitHub workflows. It distinguishes installation from provider verification.
 - **Recovery** starts with the retry command. Stop old writers before moving legacy state. The backup under `.goat-flow/state/install-before-upgrade/` covers install records only. Review the remaining work and confirm it again.
 
 For a read-only preview use `goat-flow upgrade . --format json`. Without an explicit confirmation, redirected input and output also leave the project alone. The `goat-flow.upgrade-preview.v1` result includes `attention`, `agents`, `changes`, `kept`, `localState`, `nextSteps`, `limits`, `confirmationQuestion` and `reviewId`. A `current` preview or successful apply exits 0. An unconfirmed `approval-needed` preview, cancellation, stale review or `blocked` project exits 1.
@@ -1299,7 +1301,7 @@ permissions:
   security-events: write
 
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
   - name: Run goat-flow audit as SARIF
     id: goat-flow-audit
     run: |
@@ -1309,7 +1311,7 @@ steps:
       echo "status=$status" >> "$GITHUB_OUTPUT"
       exit 0
   - name: Upload goat-flow SARIF
-    uses: github/codeql-action/upload-sarif@v3
+    uses: github/codeql-action/upload-sarif@v4
     if: always()
     with:
       sarif_file: goat-flow-audit.sarif

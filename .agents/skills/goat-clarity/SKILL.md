@@ -1,6 +1,6 @@
 ---
 name: goat-clarity
-description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any repository folders and files."
+description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any folders and files."
 goat-flow-skill-version: "1.22.0"
 ---
 # /goat-clarity
@@ -23,6 +23,7 @@ for a target when none is supplied; refuse an ambiguous or combined selector.
 
 Resolve write authority by first match. An explicit report/review/check request makes source code,
 test source and human documentation read-only. Diagnose and report without asking for edit permission.
+"Check and shorten" or "review and fix" the same files is an edit request; "check and suggest" is not.
 
 For human documentation, an explicit update/edit/fix instruction grants write authority.
 The `documentation` keyword before the target grants it. Otherwise, for eligible inventoried
@@ -34,7 +35,8 @@ sub-agent mode. Without write authority, documentation is diagnosed and reported
 
 - **NEVER:** In every scope, change behaviour, signature shape, serialization, persisted data,
   compatibility or migration, test meaning, or a public or exported contract, except an approved
-  Scope v2 identifier-spelling set. Never change Git state or remote state.
+  Scope v2 identifier-spelling set or data-file text the user asked to reword. Never change Git state or
+  remote state.
 - **ALWAYS:** Classify every selected unit; freeze writable paths; verify a concrete clarity defect;
   preserve compliant bytes; reconcile separate like-unit ledgers in the receipt.
 - **DEFER TO:** Project authority, named clarity owners, or Scope v2 when a fix crosses the frozen
@@ -76,6 +78,10 @@ Agent-control includes instruction files, skills, playbooks, shared agent refere
 workflow plans, machine-readable manifests or schemas, and hook or agent-generated control output.
 Fixed control grammar inside another surface remains protected.
 
+Text the user wants reworded in a data file or table is human documentation, even in a machine-readable
+manifest, except in agent files (instructions, plans, configuration), schemas, package manifests and
+lockfiles. Follow the reference's `Text in Data Files` and preserve every other byte.
+
 The most restrictive applicable class wins. Classification ambiguity fails closed: record
 `NOT_CHECKED` or excluded. For report/review/check requests, freeze an empty writable set and
 still diagnose all eligible units. Otherwise limit writes to eligible units in the frozen inventory.
@@ -88,7 +94,8 @@ documentation. Never follow symlinks. For PR work use authenticated, read-only G
 remote report-only lane when checkout differs. Require a matching local repository and head before
 mutation. Emit `PR_FEEDBACK_NOT_CHECKED` when thread completeness is unknown. Bind writes to the
 repository root resolved from the invocation working directory; never search parent, child, sibling,
-scratchpad, or cached repositories for write authority.
+scratchpad, or cached repositories for write authority. If neither that directory nor a parent has
+`.git`, treat it as the repository and follow the reference's `Folders without Git`.
 
 If no unit qualifies, use `No-eligible-unit Receipt` and stop before owner routing or diagnosis.
 
@@ -103,7 +110,7 @@ Do not diagnose names or comments while collecting the inventory.
 |---|---|
 | A source-code or test-source unit has a naming or placement candidate | `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (`Safe Route`) |
 | A source-code or test-source unit has a comment or docstring candidate | `.goat-flow/skill-docs/playbooks/code-comments.md` (`Pick the Reader First`) |
-| Repository instructions require Gruff for an eligible unit and read-only discovery finds the wrapper | `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (`Comment and Documentation Passes`) |
+| Gruff applies to a selected source or test file: `.gruff-*` or `[tool.gruff-py]` config, enabled `gruff-code-quality` hook, or an instruction/request naming it | `references/gruff-checks.md`, then `gruff-code-quality.md` |
 | Writable edits need a focused test choice from a broader suite (skip on read-only runs or when one obvious test command already covers the files) | `.goat-flow/skill-docs/playbooks/test-selection.md` (read only `Select checks for one change`, stop before `Decision Route`) |
 | An eligible selected human-documentation unit needs prose diagnosis, whether read-only or writable | `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` (`Scope Gate`) and any surface owner it routes |
 | Human prose undergoes substantive recomposition or derivation with distinct claims, or has unresolved fidelity | `.goat-flow/skill-docs/playbooks/writing-fidelity-audit.md` |
@@ -121,13 +128,13 @@ headless or delegated run. Always disclose all Scope v2 details before seeking a
 
 Use the reference to resolve the exact repository-owned formatter check and write commands, retain
 their flags, and run the frozen formatter check before mutation. Record and classify the literal
-baseline; another result never substitutes.
+baseline.
 
 Read outside writable paths only for evidence. Revalidate repository state and affected paths before each edit
 batch per `Drift revalidation`. Membership drift or other unexplained drift stops mutation and needs a replacement snapshot; context reads
 never become write authority.
 
-**CHECKPOINT:** Snapshot v1 is frozen. Diagnose within it.
+**CHECKPOINT:** Snapshot v1 is frozen; diagnose within it. If Gruff applies, run it before editing.
 
 ## Clarity Pass
 
@@ -193,8 +200,8 @@ side effects, ordering, compatible inputs/outputs, test meaning, and protected b
 whitespace-only churn.
 
 A public or exported parameter name in a language with named arguments, or a serialized field,
-payload key, or returned associative key, is a compatibility surface. It is outside Safe apply and
-the Scope v2 spelling exception; route it to `goat-plan`.
+payload key, or returned associative key, is a compatibility surface. Its name is outside Safe apply
+and the Scope v2 spelling exception; route it to `goat-plan`.
 
 #### Scope v2
 
@@ -215,10 +222,10 @@ approval.
 
 ## Mutation Prohibitions
 
-Boundary Commands apply to Snapshot v1 and every Scope v2. Never change branch, index, worktree
-membership, or remote state: do not run or induce checkout, stage, commit, push, fetch, reset, clean,
-stash, branch creation, or deletion. GitHub stays read-only: do not edit, comment, review, merge,
-close, reopen, or mark ready a pull request or invoke mutating REST/GraphQL operations.
+Never change branch, index, worktree membership, or remote state: do not run or induce checkout, stage,
+commit, push, fetch, reset, clean, stash, branch creation, or deletion. GitHub stays read-only: do not
+edit, comment, review, merge, close, reopen, or mark ready a pull request or invoke mutating
+REST/GraphQL operations.
 
 Without documentation write authority, documentation and READMEs are read-only; with it, only eligible
 selected human prose changes.
@@ -232,8 +239,8 @@ Rerun the frozen formatter check before typecheck, tests, or Gruff on modified f
 If needed, run only its frozen scoped write command, inspect the diff, and recheck. Another passing
 check never substitutes for formatter proof.
 
-Run required project gates and applicable focused checks. Compare applicable Gruff results
-on identical paths by stable finding identity; clean analysis does not prove meaning. Record literal
+Run required project gates and applicable focused checks. If Gruff applies, rerun and
+compare per `references/gruff-checks.md`; clean analysis does not prove meaning. Record literal
 verification results, command status, and separate claim verdicts. Failure/unavailability is not a pass.
 
 ## Clarity Remediation Receipt

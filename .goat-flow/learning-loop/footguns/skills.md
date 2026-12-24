@@ -54,7 +54,7 @@ last_reviewed: 2026-12-08
 
 **What happened:** On Windows, Python 3.13 run as `browser-use-python -E` with its output piped reported `cp1252` as the output encoding and raised `UnicodeEncodeError` printing U+2713. `-E` ignores `PYTHONUTF8` and `PYTHONIOENCODING`: with both set the encoding stayed `cp1252`, and without `-E` the same print exited 0. The GIF recorder prints the journey's result after the journey has run, so the fault would have cost the observation and the clip. With the reconfigure call the print exited 0. Linux wrote UTF-8 to a pipe under the C locale and did not reproduce the fault.
 
-**Evidence:** `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `sys.stdout.reconfigure`); `workflow/skills/playbooks/manual-test-gif.md` (search: `sys.stdout.reconfigure`). Not measured: `workflow/skills/playbooks/browser-use.md` (search: `document.querySelector('h1')`) prints page text through `browser-use`.
+**Evidence:** `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `sys.stdout.reconfigure`); `workflow/skills/playbooks/manual-test-gif.md` (search: `sys.stdout.reconfigure`). Not measured: `workflow/skills/playbooks/browser-use.md` (search: `document.querySelector('h1, p')`) prints page text through `browser-use`.
 
 ## Resolved Entries
 

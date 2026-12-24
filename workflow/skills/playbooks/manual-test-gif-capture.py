@@ -5,6 +5,9 @@ manual-test-gif.md, beside this file, owns the procedure around it.
 
     browser-use-python -E <path to this file>
 
+Any Python with Playwright 1.61 or later works in place of
+browser-use-python.
+
 Environment:
     JOURNEY_DIR          absolute path of the private directory holding the
                          reviewed journey.py
@@ -36,6 +39,11 @@ from time import monotonic
 from playwright.sync_api import sync_playwright
 
 NOT_RUN = "The journey was not run."
+
+# The page opens at desktop width, so a menu or sidebar that small screens
+# hide stays visible. The clip is saved smaller to keep the file light.
+PAGE_SIZE = {"width": 1280, "height": 720}
+CLIP_SIZE = {"width": 960, "height": 540}
 
 
 def check_before_journey():
@@ -146,11 +154,14 @@ with TemporaryDirectory() as temporary:
     with sync_playwright() as playwright:
         channel = os.environ.get("GIF_BROWSER_CHANNEL") or None
         browser = playwright.chromium.launch(channel=channel)
-        context = browser.new_context(viewport={"width": 640, "height": 360})
+        context = browser.new_context(viewport=PAGE_SIZE)
         try:
             page = context.new_page()
             page.goto(os.environ["APPROVED_URL"])
-            page.screencast.start(on_frame=save_frame, quality=90)
+            # Without a size, Playwright shrinks frames to fit 800 x 800.
+            page.screencast.start(
+                on_frame=save_frame, quality=90, size=CLIP_SIZE
+            )
             try:
                 # Open on the starting page, so the clip shows where it began.
                 page.wait_for_timeout(650)

@@ -469,12 +469,22 @@ function hasCompleteForecastBasis(
   );
 }
 
+/** Warn when the author reserved fixed proof minutes but wrote no basis; with neither, the plan is an older one and stays silent. */
+function warnAboutMissingBasis(
+  fixedProofMinutes: number,
+  warnings: string[],
+): void {
+  if (fixedProofMinutes > 0) {
+    warnings.push("fixed proof requires a Forecast basis");
+  }
+}
+
 /**
  * Parse the countable units and evidence source behind an optional forecast.
  *
  * @param basisText - text after `Forecast basis:`; empty means a legacy or point estimate
  * @param warnings - record warning sink; a malformed or incomplete basis adds one warning quoting the received text
- * @param fixedProofMinutes - checklist evidence that supports a fixed-only basis
+ * @param fixedProofMinutes - reserved checklist minutes; they support a fixed-only basis, and make an absent basis a warning
  * @returns parsed basis; undefined means the field is absent or cannot be reviewed safely
  */
 function parseForecastBasisValue(
@@ -483,8 +493,11 @@ function parseForecastBasisValue(
   fixedProofMinutes = 0,
 ): PlanEffortForecastBasis | undefined {
   const normalizedBasis = basisText.trim();
-  // No basis is valid compatibility state for plans written before work-unit forecasting.
-  if (normalizedBasis.length === 0) return undefined;
+  // No basis is valid on a plan written before work-unit forecasting, unless fixed proof minutes need one beside them.
+  if (normalizedBasis.length === 0) {
+    warnAboutMissingBasis(fixedProofMinutes, warnings);
+    return undefined;
+  }
 
   const basisMatch = normalizedBasis.match(FORECAST_BASIS_PATTERN);
   const forecastBasisCandidate: ForecastBasisCandidate = {
@@ -560,6 +573,16 @@ export function countAgentWorkUnits(
 }
 
 /**
+ * Multiply an item count by a rate and drop the tiny binary error that can push the result across a rounding boundary.
+ *
+ * Example: 25 items at 2.30 min/unit take 57.5 minutes, but plain multiplication gives 57.49999999999999, which rounds down to 57.
+ * Fifteen significant digits remove that error and still separate real rates that sit just beside a boundary.
+ */
+function multiplyByRate(units: number, minutesPerUnit: number): number {
+  return Number((units * minutesPerUnit).toPrecision(15));
+}
+
+/**
  * Convert one work-unit basis into the whole-minute range shown in a plan.
  *
  * @param basis - ordinary unit count and positive rates
@@ -574,15 +597,17 @@ export function deriveForecastRangeFromBasis(
   const minimum = basis.agentWorkUnits === 0 ? 0 : 1;
   const lowMinutes = Math.max(
     minimum,
-    Math.floor(basis.agentWorkUnits * basis.lowMinutesPerUnit),
+    Math.floor(multiplyByRate(basis.agentWorkUnits, basis.lowMinutesPerUnit)),
   );
   const likelyMinutes = Math.max(
     minimum,
-    Math.round(basis.agentWorkUnits * basis.likelyMinutesPerUnit),
+    Math.round(
+      multiplyByRate(basis.agentWorkUnits, basis.likelyMinutesPerUnit),
+    ),
   );
   const highMinutes = Math.max(
     minimum,
-    Math.ceil(basis.agentWorkUnits * basis.highMinutesPerUnit),
+    Math.ceil(multiplyByRate(basis.agentWorkUnits, basis.highMinutesPerUnit)),
   );
   return {
     lowMinutes: lowMinutes + fixedProofMinutes,
@@ -591,11 +616,46 @@ export function deriveForecastRangeFromBasis(
   };
 }
 
+/** Check that the rates run from low to high; any other order gives the user no usable uncertainty band. */
+function hasOrderedRates(basis: PlanEffortForecastBasis): boolean {
+  return (
+    basis.lowMinutesPerUnit <= basis.likelyMinutesPerUnit &&
+    basis.likelyMinutesPerUnit <= basis.highMinutesPerUnit
+  );
+}
+
+/** Write a rate with the two decimals `advised rates:` uses, keeping any extra precision the author gave. */
+function renderAdvisedRate(rate: number): string {
+  const twoDecimals = rate.toFixed(2);
+  return Number(twoDecimals) === rate ? twoDecimals : String(rate);
+}
+
+/**
+ * Write the forecast lines that match the plan, so the author can paste them instead of redoing the arithmetic.
+ *
+ * @param correctedBasis - the author's rates and source with the plan's real item count
+ * @param correctedRange - the minutes that basis gives, plus the author's range note when it could be read
+ * @returns one instruction and two lines to paste
+ */
+function renderFinishedForecastLines(
+  correctedBasis: PlanEffortForecastBasis,
+  correctedRange: PlanEffortForecastRange,
+): string[] {
+  return [
+    // Items without a readable estimate are not counted, and a different headline would fail the next check.
+    `If every item has a readable (est: ...) entry, replace the forecast lines in this file with the two below. The Effort estimate and item minutes must total ${correctedRange.likelyMinutes} min.`,
+    renderForecastBasisLine(correctedBasis, renderAdvisedRate),
+    renderForecastRangeLine(correctedRange),
+    // Source and note text come from the plan file, so control characters must not reach the user's terminal.
+  ].map((line) => line.replace(/\p{Cc}/gu, " "));
+}
+
 /**
  * Validate that a countable basis still matches plan scope and its displayed range.
+ * The first problem also carries finished lines to paste, unless the rates are out of order or the plan has nothing to forecast.
  *
  * @param forecastBasis - parsed units and rates the user supplied
- * @param forecastRange - displayed output; undefined means the user omitted the derived range
+ * @param forecastRange - displayed output; undefined means the range is missing or could not be read
  * @param countedAgentWorkUnits - number of ordinary agent-owned items
  * @param fixedProofMinutes - reserved minutes to reconcile with the displayed range
  * @returns plain user-facing problems; empty means the basis and displayed range agree
@@ -605,6 +665,48 @@ export function validateForecastBasis(
   forecastRange: PlanEffortForecastRange | undefined,
   countedAgentWorkUnits: number,
   fixedProofMinutes = 0,
+): string[] {
+  const correctedBasis = {
+    ...forecastBasis,
+    agentWorkUnits: countedAgentWorkUnits,
+  };
+  // An empty plan has no valid range, so only its count problem helps the author.
+  const correctedRange =
+    countedAgentWorkUnits > 0 || fixedProofMinutes > 0
+      ? {
+          ...forecastRange,
+          ...deriveForecastRangeFromBasis(correctedBasis, fixedProofMinutes),
+        }
+      : undefined;
+  const [firstProblem, ...otherProblems] = findForecastProblems(
+    forecastBasis,
+    forecastRange,
+    countedAgentWorkUnits,
+    correctedRange,
+  );
+  // A forecast that already agrees with the plan needs no replacement lines.
+  if (firstProblem === undefined) return [];
+  const finishedLines =
+    correctedRange && hasOrderedRates(forecastBasis)
+      ? renderFinishedForecastLines(correctedBasis, correctedRange)
+      : [];
+  return [[firstProblem, ...finishedLines].join("\n"), ...otherProblems];
+}
+
+/**
+ * Compare a forecast basis with the counted work and the displayed range.
+ *
+ * @param forecastBasis - parsed units and rates the user supplied
+ * @param forecastRange - displayed output; undefined means the range is missing or could not be read
+ * @param countedAgentWorkUnits - number of ordinary agent-owned items
+ * @param correctedRange - minutes for the plan's real item count; undefined means the plan has nothing to forecast
+ * @returns one message per mismatch, most basic first; empty means everything agrees
+ */
+function findForecastProblems(
+  forecastBasis: PlanEffortForecastBasis,
+  forecastRange: PlanEffortForecastRange | undefined,
+  countedAgentWorkUnits: number,
+  correctedRange: PlanEffortForecastRange | undefined,
 ): string[] {
   const validationProblems: string[] = [];
 
@@ -616,10 +718,7 @@ export function validateForecastBasis(
   }
 
   // Ordered per-unit rates give the user a real low-likely-high uncertainty band.
-  if (
-    forecastBasis.lowMinutesPerUnit > forecastBasis.likelyMinutesPerUnit ||
-    forecastBasis.likelyMinutesPerUnit > forecastBasis.highMinutesPerUnit
-  ) {
+  if (!hasOrderedRates(forecastBasis)) {
     validationProblems.push(
       "forecast basis must satisfy low <= likely <= high minutes per unit",
     );
@@ -631,18 +730,15 @@ export function validateForecastBasis(
     return validationProblems;
   }
 
-  const derivedRange = deriveForecastRangeFromBasis(
-    forecastBasis,
-    fixedProofMinutes,
-  );
-  // Changed units or rates must flow through to all three displayed forecast values.
+  // Compare with the plan's real count, so this message never disagrees with the finished lines.
   if (
-    derivedRange.lowMinutes !== forecastRange.lowMinutes ||
-    derivedRange.likelyMinutes !== forecastRange.likelyMinutes ||
-    derivedRange.highMinutes !== forecastRange.highMinutes
+    correctedRange &&
+    (correctedRange.lowMinutes !== forecastRange.lowMinutes ||
+      correctedRange.likelyMinutes !== forecastRange.likelyMinutes ||
+      correctedRange.highMinutes !== forecastRange.highMinutes)
   ) {
     validationProblems.push(
-      `forecast basis derives ${derivedRange.lowMinutes}-${derivedRange.highMinutes} agent-time minutes; likely ${derivedRange.likelyMinutes}, but Forecast range says ${forecastRange.lowMinutes}-${forecastRange.highMinutes}; likely ${forecastRange.likelyMinutes}`,
+      `forecast basis derives ${correctedRange.lowMinutes}-${correctedRange.highMinutes} agent-time minutes; likely ${correctedRange.likelyMinutes}, but Forecast range says ${forecastRange.lowMinutes}-${forecastRange.highMinutes}; likely ${forecastRange.likelyMinutes}`,
     );
   }
   return validationProblems;
@@ -678,17 +774,30 @@ export function sumTaskEstimates(
   return totals;
 }
 
+/** Warn once when a basis or range has no headline; with neither, the milestone is an older one and stays silent. */
+function warnAboutMissingEstimate(
+  forecastBasis: PlanEffortForecastBasis | undefined,
+  forecastRange: PlanEffortForecastRange | undefined,
+  warnings: string[],
+): void {
+  if (forecastBasis) {
+    warnings.push("Forecast basis requires an Effort estimate");
+  } else if (forecastRange) {
+    warnings.push("Forecast range requires an Effort estimate");
+  }
+}
+
 /**
  * Parse a milestone's `Effort estimate:` field value into agent-time fields.
- * Because a missing line is valid legacy state while a present-but-unreadable one is drifted notation, only the latter warns (fixed string, never
- * user text).
+ * A missing line is valid legacy state unless a forecast basis or range sits beside it; that case and an unreadable line each add a fixed warning,
+ * never user text.
  *
  * @param fieldValue - raw text after the `Effort estimate:` label; empty means the
- *   milestone predates estimation and stays silent
+ *   milestone predates estimation and stays silent, unless it supplies a forecast basis or range
  * @param warnings - record warning sink; effort and Actual warnings are fixed strings, while forecast warnings quote the received text
  * @param actualFieldValue - optional structured Actual text; empty means no completed-work comparison is available
  * @param forecastRangeFieldValue - optional `Forecast range:` text; empty means the milestone forecasts one point
- * @param forecastBasisFieldValue - optional countable forecast inputs; empty preserves legacy plans
+ * @param forecastBasisFieldValue - optional countable forecast inputs; empty preserves legacy plans that reserve no fixed proof minutes
  * @param fixedProofMinutes - reserved checklist minutes that can support a zero-unit basis
  * @returns parsed effort fields; undefined means the line is absent or unusable
  */
@@ -713,8 +822,11 @@ export function parseEffortLineValue(
     warnings,
   );
 
-  // No effort line at all - a legacy milestone, valid and reported nowhere.
-  if (fieldValue.length === 0) return undefined;
+  // No effort line is valid on a legacy milestone, but a basis or range shows that this author was writing a forecast.
+  if (fieldValue.length === 0) {
+    warnAboutMissingEstimate(forecastBasis, forecastRange, warnings);
+    return undefined;
+  }
 
   // Everything before the first `|` is the estimate; the remainder carries `Actual:`.
   // Splitting non-empty plan text always gives the user-visible estimate as its first item.
@@ -871,12 +983,14 @@ export function renderForecastRangeLine(
  * Render the work-unit inputs users can review beside a forecast range.
  *
  * @param basis - parsed count, per-unit rates, and provenance; source must be non-empty
+ * @param renderRate - how to write each rate; exports use the shortest form
  * @returns one standalone `**Forecast basis:**` Markdown line
  */
 export function renderForecastBasisLine(
   basis: PlanEffortForecastBasis,
+  renderRate: (rate: number) => string = String,
 ): string {
-  return `**Forecast basis:** ${basis.agentWorkUnits} agent work units; ${basis.lowMinutesPerUnit}-${basis.likelyMinutesPerUnit}-${basis.highMinutesPerUnit} min/unit low-likely-high; source: ${basis.source}`;
+  return `**Forecast basis:** ${basis.agentWorkUnits} agent work units; ${renderRate(basis.lowMinutesPerUnit)}-${renderRate(basis.likelyMinutesPerUnit)}-${renderRate(basis.highMinutesPerUnit)} min/unit low-likely-high; source: ${basis.source}`;
 }
 
 /**

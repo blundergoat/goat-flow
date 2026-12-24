@@ -119,7 +119,7 @@ function isStrictValidationWarning(
 }
 
 /**
- * Decide which parser warnings become `error:` lines: unreadable estimate or forecast fields fail every run; others can fail only under `--strict`.
+ * Decide which parser warnings become `error:` lines: unreadable or incomplete forecasts fail every run; others can fail only under `--strict`.
  *
  * @param warning - one parser warning from the milestone record
  * @param isStrict - whether strict current-plan validation is selected
@@ -140,8 +140,15 @@ function isValidationWarning(
   if (warning.startsWith("forecast range not parseable")) return true;
   // An unreadable basis hides the work-unit count and provenance behind the headline.
   if (warning.startsWith("forecast basis not parseable")) return true;
-  // Default mode leaves newer structural rules advisory for archived plans.
-  if (!isStrict) return false;
+  // Only the parser knows whether a missing basis was left out or could not be read, so it decides when fixed proof needs one.
+  if (warning === "fixed proof requires a Forecast basis") return true;
+  // Default mode leaves newer structural rules advisory for archived plans, but a forecast field without its estimate is not an archived plan.
+  // Strict mode asks for the estimate itself, so it does not repeat this warning.
+  if (!isStrict) {
+    return /^Forecast (?:basis|range) requires an Effort estimate$/u.test(
+      warning,
+    );
+  }
   return isStrictValidationWarning(warning, isReceiptClaimed, isReceiptActive);
 }
 
@@ -296,20 +303,16 @@ function collectForecastRangeErrors(record: PlanExportRecord): string[] {
 /**
  * Check that the optional `Forecast basis:` line agrees with the milestone's counted work items and the `Forecast range:` it derives.
  *
- * @param record - milestone with a basis or checklist rows that require one
- * @returns source-labelled errors, including one when fixed proof minutes have no basis; empty means the basis is absent or fully reconciled
+ * @param record - milestone whose basis is checked; the parser reports a basis that is missing or unreadable
+ * @returns source-labelled errors; empty means the basis is absent or fully reconciled
  */
 function collectForecastBasisErrors(record: PlanExportRecord): string[] {
   const forecastBasis = record.effort?.forecastBasis;
+  if (!forecastBasis) return [];
   const fixedProofMinutes = sumFixedProofMinutes([
     ...record.testingGateItems,
     ...record.midProofItems,
   ]);
-  if (!forecastBasis) {
-    return fixedProofMinutes > 0
-      ? [`${record.sourceFile}: fixed proof requires a Forecast basis`]
-      : [];
-  }
   const countedAgentWorkUnits = countAgentWorkUnits([
     ...record.tasks,
     ...record.testingGateItems,
@@ -837,8 +840,7 @@ function collectMilestoneErrors(
         `${record.sourceFile}: strict mode requires an Effort estimate with a product/proof/other split`,
       );
     }
-    // Fixed proof minutes still need a Forecast basis when the milestone has no Effort line.
-    return [...errors, ...collectForecastBasisErrors(record)];
+    return errors;
   }
 
   errors.push(...collectSplitErrors(record, isStrict));

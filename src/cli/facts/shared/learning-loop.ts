@@ -21,6 +21,7 @@ import {
   type MarkdownEntry,
   computeFreshness,
   countMatches,
+  describeReviewDateProblem,
   listMarkdownEntries,
   parseFrontmatterFields,
   parseMarkdownFrontmatter,
@@ -199,16 +200,18 @@ function collectCategoryDiagnostic(
 }
 
 /**
- * Reports a bucket whose review date is missing or unreadable, since freshness banding is what tells a user their memory has gone stale.
+ * Reports a bucket whose review date is missing or invalid, since freshness banding is what tells a user their memory has gone stale.
  *
  * @param path - project-relative bucket path named in any diagnostic
  * @param fields - parsed frontmatter fields
- * @param diagnostics - diagnostic list appended to in place; left untouched when the date is present and well formed
+ * @param diagnostics - diagnostic list appended to in place; left untouched when the date can be used
+ * @param now - comparison clock that decides whether the date is in the future
  */
 function collectLastReviewedDiagnostic(
   path: string,
   fields: Record<string, string>,
   diagnostics: string[],
+  now: Date,
 ): void {
   const raw = fields.last_reviewed;
   // No date at all, so the bucket can never be banded and the user is told to add one.
@@ -216,18 +219,16 @@ function collectLastReviewedDiagnostic(
     diagnostics.push(`${path} missing frontmatter last_reviewed`);
     return;
   }
-  // A date in the wrong shape is worse than none, because it reads as reviewed while parsing to nothing.
-  if (!ISO_DATE_REGEX.test(raw)) {
-    diagnostics.push(
-      `${path} has invalid last_reviewed format "${raw}" (expected YYYY-MM-DD)`,
-    );
-  }
+  // An invalid date is worse than none, because the bucket reads as reviewed while its age is unknown.
+  const problem = describeReviewDateProblem(raw, now);
+  if (problem !== null) diagnostics.push(`${path} ${problem}`);
 }
 
-/** Return a format diagnostic when a lesson or footgun bucket is missing required frontmatter. */
-function getMissingFrontmatterDiagnostic(
+/** Return a format diagnostic when a lesson or footgun bucket has missing or invalid required frontmatter. */
+function getFrontmatterDiagnostic(
   path: string,
   content: string,
+  now: Date,
 ): string | null {
   const { frontmatter, body } = parseMarkdownFrontmatter(content);
   if (frontmatter === null) return `${path} missing YAML frontmatter`;
@@ -235,7 +236,7 @@ function getMissingFrontmatterDiagnostic(
   const fields = parseFrontmatterFields(frontmatter);
   const diagnostics: string[] = [];
   const isBucket = collectCategoryDiagnostic(path, body, fields, diagnostics);
-  if (isBucket) collectLastReviewedDiagnostic(path, fields, diagnostics);
+  if (isBucket) collectLastReviewedDiagnostic(path, fields, diagnostics, now);
 
   return diagnostics.length === 0 ? null : diagnostics.join("; ");
 }
@@ -399,7 +400,9 @@ function buildBucketFreshness(
     frontmatter === null ? {} : parseFrontmatterFields(frontmatter);
   const raw = fields.last_reviewed;
   const lastReviewed =
-    raw !== undefined && raw !== "" && ISO_DATE_REGEX.test(raw) ? raw : null;
+    raw !== undefined && describeReviewDateProblem(raw, now) === null
+      ? raw
+      : null;
   const { days, band } = computeFreshness(lastReviewed, now);
   const maxEntryDate = extractMaxEntryDate(body);
   return {
@@ -469,7 +472,7 @@ function summarizeFootgunEntries(
     validRefs += refSummary.validRefs;
     staleRefs.push(...refSummary.staleRefs);
     invalidLineRefs.push(...refSummary.invalidLineRefs);
-    const diagnostic = getMissingFrontmatterDiagnostic(path, content);
+    const diagnostic = getFrontmatterDiagnostic(path, content, now);
     if (diagnostic) diagnostics.push(diagnostic);
     const evidenceLabelDiagnostic = getEvidenceLabelDiagnostic(
       path,
@@ -538,7 +541,7 @@ function summarizeLessonEntries(
     const refSummary = summarizeLessonRefs(fs, content, { sourcePath: path });
     staleRefs.push(...refSummary.staleRefs);
     invalidLineRefs.push(...refSummary.invalidLineRefs);
-    const diagnostic = getMissingFrontmatterDiagnostic(path, content);
+    const diagnostic = getFrontmatterDiagnostic(path, content, now);
     if (diagnostic) diagnostics.push(diagnostic);
     buckets.push(
       buildBucketFreshness(

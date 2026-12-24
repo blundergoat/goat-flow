@@ -65,12 +65,16 @@ function verifyUpgradedAgentReceipt(
   }
 }
 
+/** Installer lines the user needs to see: files it kept, and project lines that still call a removed path. */
+const FOLLOW_UP_LINE =
+  /\(kept[: ]|^Project files that still call |^ {2}.+:\d+: .+ → /u;
+
 /**
  * Install each enrolled agent and publish the project version only after all receipts and indexes are written.
  *
  * @param review - the upgrade rechecked while holding the destination claims
  * @param completed - collects verified agents so a later failure can report partial progress
- * @param retained - collects unique notices about local files the installer kept
+ * @param retained - collects unique notices about kept local files and project lines that call a removed path
  * @throws Error if installation, receipt verification, index generation or the final version write fails
  */
 function installReviewedAgents(
@@ -101,7 +105,7 @@ function installReviewedAgents(
           .filter((item) => item.kind === "edited-retired-hook")
           .flatMap((item) => (item.path ? [item.path] : [])),
         output: (line) => {
-          if (line.includes("(kept:") && !retained.includes(line.trim()))
+          if (FOLLOW_UP_LINE.test(line) && !retained.includes(line.trim()))
             retained.push(line.trim());
         },
         diagnostic: () => {},
@@ -109,6 +113,10 @@ function installReviewedAgents(
     verifyUpgradedAgentReceipt(projectPath, agent, targetVersion);
     completed.push(agent);
   }
+  // Old hooks shared by two agents are kept or removed during the last install. Move that line above the first agent's list of project lines.
+  retained.sort(
+    (a, b) => Number(b.includes("(kept")) - Number(a.includes("(kept")),
+  );
   if (receiptsOnly) return;
   const fs = createFS(projectPath);
   generateIndexes(
@@ -130,7 +138,7 @@ function installReviewedAgents(
  * @param review - confirmed review taken before the legacy state folders moved
  * @param moved - whether this run moved a legacy state folder
  * @param completed - receives each agent whose files were verified
- * @param retained - receives notes about local files that were kept
+ * @param retained - receives notes about kept local files and project lines that call a removed path
  * @throws PathWriteClaimError if a destination cannot be claimed
  * @throws CLIError if the review changed, an installation is incomplete or cleanup failed
  */
@@ -254,7 +262,7 @@ function finalizeUpgradeRegistration(
  * @param options - project selection
  * @param confirmed - review ID explicitly confirmed for this invocation
  * @param registrationContext - caller-derived actor, entry point, and warning sink for local event history
- * @returns release, verified installations and any retained local files
+ * @returns release, verified installations and any notes about kept files or outdated project lines
  * @throws CLIError on a stale confirmation, active claim or incomplete installation
  */
 export function applyUpgrade(

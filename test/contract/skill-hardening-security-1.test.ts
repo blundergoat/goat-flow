@@ -156,7 +156,12 @@ describe("skill hardening contracts: security (1/2)", () => {
       assert.ok(route, `${skillPath}: no route to ${playbook}`);
       assertMatchesAll(
         route,
-        [/Dependabot.*alert.*queue/iu, /Proportional Quick.*no requests/iu],
+        [
+          /Dependabot.*alert.*queue/iu,
+          // The gate asks for an address check before every retry. The guide asks once, so the route has to settle which applies.
+          /`gh` meets this gate's address check, so one approval covers every page and retry/u,
+          /Proportional Quick.*no requests/iu,
+        ],
         skillPath,
       );
     });

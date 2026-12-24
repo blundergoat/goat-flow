@@ -709,7 +709,7 @@ function retireOldPlaybook(
     output(
       playbook.isForced
         ? `  ✗ ${relative} (removed: named by --force-path; Git history can restore committed versions)`
-        : `  ✗ ${relative} (removed renamed playbook; use ${replacement})`,
+        : `  ✗ ${relative} (removed old playbook; use ${replacement})`,
     );
     return 1;
   }
@@ -721,7 +721,8 @@ function retireOldPlaybook(
 
 /**
  * Report each line in the project's instruction files, scripts, CI workflows and `package.json` that calls a retired path, with what
- * to use instead. Those files are only read for this report; install never changes them.
+ * to use instead. Those files are only read for this report; install never changes them. A line that names a guide the project
+ * marked as its own is left out, because install keeps that guide.
  *
  * @param project - installed project root
  * @param output - install log writer

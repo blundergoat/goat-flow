@@ -74,7 +74,7 @@ Before reporting:
 2. Nothing in this session sent traffic to a target.
 3. Every observation is `verified`, `refuted` or `unresolved`, and each verified one has a code or configuration anchor read in this session.
 4. The report lists what the captures did not reach as coverage gaps.
-5. No cookie, token, header value, request body or personal data reached chat or disk.
+5. No cookie value, token, other header value, request body or personal data was copied to chat, a report, a test or any other file. Cookie names and attributes may be quoted, and so may security header values without internal hostnames. The capture can stay where it is.
 
 ## Troubleshooting
 

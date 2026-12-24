@@ -14,7 +14,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 ## Autonomy Tiers
 **Always:** Read any permitted, non-secret file needed for setup. Set up Claude-owned surfaces: `CLAUDE.md`, `.claude/`, and shared `.goat-flow/`. Merge with existing `.goat-flow/` content instead of replacing it.
 **Ask First:** before modifying a boundary outside Claude ownership, ask and wait for approval; include boundary touched, related code read, footgun checked, local instruction checked, and rollback command.
-**Never:** Freeze writes if interrupted or told no changes. Do not edit `AGENTS.md`, `.agents/`, `.codex/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Claude setup unless the user explicitly widens scope. Do not overwrite existing instruction content; preserve or route domain knowledge to `.goat-flow/`.
+**Never:** Do not keep writing after an interruption or a "no changes" instruction. Do not edit `AGENTS.md`, `.agents/`, `.codex/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Claude setup unless the user explicitly widens scope. Do not overwrite existing instruction content; preserve or route domain knowledge to `.goat-flow/`.
 
 ## Hard Rules
 - If context is missing, read first. Ask about conflicting sources.
@@ -78,7 +78,7 @@ For Claude setup, ACT means updating only Claude-owned surfaces from the shared 
 ### VERIFY
 Run the required project checks for changed files and the owning suites for changed tests. Check references after renames. Milestone ticks are Definition of Done gate (7).
 - Reconcile the write allowlist, starting dirty paths, session write paths, and final changed state before delivery.
-- A new in-scope write is deliverable. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
+- A new in-scope write is deliverable. A learning-loop entry required by Definition of Done gate (4), with its regenerated `INDEX.md`, is in scope. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
 - Do not attribute a starting dirty path to this session unless the session also recorded writing it. Preserve other writers' hunks in approved files.
 - Diagnose failure causes before calling them external; an untouched consumer may depend on changed code. Keep mandatory failures visible; touched checks never replace a failed required gate.
 - **Stop-the-line:** Stop the line when tests break, builds fail or behaviour regresses. Preserve evidence. Diagnose isolated failures within scope and re-plan before continuing. Wait for human direction if failure crosses docs or contracts, breaks references, invalidates evidence or requires more write paths. Rewind after two corrections on the same approach.
@@ -91,7 +91,7 @@ Run the required project checks for changed files and the owning suites for chan
 The red-flags above name WHAT not to claim. Apply `.goat-flow/skill-docs/skill-preamble.md` (search: `Rationalisations to reject`) before completion or fix claims.
 
 ## Definition of Done
-Checkpoint after compaction or 15+ turns. Recommend a fresh thread before unrelated work.
+Checkpoint after compaction. Recommend a fresh thread before unrelated work.
 1. Run required lint, type checks and tests for changed files.
 2. Check cross-references.
 3. Confirm all boundary changes were approved.
