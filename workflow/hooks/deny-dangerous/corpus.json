@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2408,
+  "caseCount": 2509,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -20384,9 +20384,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 0,
+        "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": ""
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {
@@ -101217,6 +101217,3440 @@
         "command": "ssh host cat f.txt | python3 ./scripts/read.py -"
       },
       "inputSha256": "a061ac46a837673573efa977166eb8d00d1f0db5d0562fe2317e8f8df47aac35",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-091c91b56dc1b1e6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: named folder under tmp"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp/work"
+      },
+      "inputSha256": "dc86dd5c58642e8aa62801dd6a420fdc107bf36f947dca5114a71a961074447e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1200aa2aeeddab22-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: nested build output"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf packages/app/dist"
+      },
+      "inputSha256": "8f2d39190016be1af2be555d9a3d95c4f94e6881bf973c6b85dae1d606b44607",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b1c12ee7e697c264-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: folder inside build output"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf packages/app/dist/assets"
+      },
+      "inputSha256": "5572d0465e745ba7dded822940ca923bda92f5216189e423b985f86b21382153",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-d0b216b7f20d1ade-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: project scratch folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf .goat-flow/scratchpad/x"
+      },
+      "inputSha256": "7ff910fce0ae42b35088d56c9fb7a730b6ad217e6738adc47baa2fc1eb9897b4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-22be7fa319e64fd1-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: all of tmp stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp"
+      },
+      "inputSha256": "517018c01e60cb6eb00643b2fe2875e3dca88f72b5d6ec5fa6c290eb5bcf6674",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-69cb4e9778c275dc-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: all of tmp with a slash stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp/"
+      },
+      "inputSha256": "ac3d7e9359e3ffef0f1ad42f813326e74dbc547e3074dea5262e642a2b7cdb39",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-4bf34c1800a2077a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: hidden folder under tmp stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp/.X11-unix"
+      },
+      "inputSha256": "e866b9279dd97b8fddd601876cbd4d84d03a7e84221f4972dd338d68e6287813",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ec1dad044775a7e7-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: source with doubled slash"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf src//"
+      },
+      "inputSha256": "64b71f114bd562eeda4e316218927234b52ffe36400c6d629a5fc8e71d55f8cc",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-adb87344a770e1bd-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: nested source folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf src/hooks"
+      },
+      "inputSha256": "9f3fa85f230db428ca29e6817bdd0a4ecb643411021e907d4bc1bea1f0f469b2",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0adbeb93d655185a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: migrations"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf db/migrations"
+      },
+      "inputSha256": "d3962a5c917db2f7e65a03a9b2f11a156786bf30e47f1b7e8efa39caa3e0a912",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ce076e92cc2f15cc-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: Git object store"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf .git/objects"
+      },
+      "inputSha256": "d8992c29ceb5186224ca8883c5aeff1d7b3ee0f74f92ec628830612a2736b81e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e32852f639f499df-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: Git folder inside build output"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf dist/.git"
+      },
+      "inputSha256": "bda897d6550918d7960376fba8bf53eb1d51567ae3a62e5c9908d4f57a39e3a1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c8f3bce7a60dc09e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: installed guards"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf .goat-flow/hooks"
+      },
+      "inputSha256": "63ff7dc767533059ffa5280b6d11b052959c656f52f186d9c27b2e4521552f1e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-220a85d6d117930d-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: installed skills"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf .claude/skills"
+      },
+      "inputSha256": "97a0b1ecce8cda632e1fb834e7c41788ced4b77fe4e4e3bfb3261b32548224e9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-cfd119dc2eb3892e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: one safe and one unsafe target"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf dist src/hooks"
+      },
+      "inputSha256": "f2cae60932c728d3b2bdaebb4403b6a65c8cc582de639e787351b10c647b5a44",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-26efd705f4568df5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: literal tmp folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf \"$T\""
+      },
+      "inputSha256": "922bddfcd4425230c1bda0ff3e15b0801cf428e6a0aa111cbaaed6ae54505e05",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-89da6ec724a787a4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: braces and a child path"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work && rm -rf \"${T}/child\""
+      },
+      "inputSha256": "e5e562f5d9b72d44753e62dd91d04b3a8ffa83b4c64e990bb0d6931641ddd2e0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-26052934eea7f5db-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: never set"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf \"$T\""
+      },
+      "inputSha256": "c9f4e17e1dd247b7df9d7acaa18a8ba2d478832fbc04029a05bd5c56209a6508",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8f3f9cf8a2145d71-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set to all of tmp"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp; rm -rf \"$T\""
+      },
+      "inputSha256": "6aea833ce31d356a8f68ffb87435816edbdd4869c26e1e6bab04420e3e36f83b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1964853eb3c14da0-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set twice"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; T=/etc; rm -rf \"$T\""
+      },
+      "inputSha256": "7b5d57f5a053affb13b28f0c4d67e2d57c9b68a7df237ae0fd168c19c1b2c2de",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-f18ebee0d1f0ce6e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: prefix assignment expands too late"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work rm -rf \"$T\""
+      },
+      "inputSha256": "6cf8d3b1c39156881b4c7348a4bf94d8dc39a2a08520a7f50226a2d4f4e03516",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c832b4880ec4c34f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set in a subshell"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(T=/tmp/work); rm -rf \"$T\""
+      },
+      "inputSha256": "63b6ad67d148b9439ad1fac44c032755ceefa4cac25eb1e8d9bd938aa155eebf",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0632aa30cbe50e1c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set in one branch"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "false && T=/tmp/work; rm -rf \"$T\""
+      },
+      "inputSha256": "4544e081b397838d56bcc404bbe102229a28787426bc329eff9e17f5d6c7b316",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5ec3c626a95e5bea-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by read"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; read -r T; rm -rf \"$T\""
+      },
+      "inputSha256": "683dc012c2b3ee2e1363062b741471b627286294495ef3c7e2c238ee2b59cb09",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-19e0016c2ea310f4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: sourced file could replace it"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; . ./env.sh; rm -rf \"$T\""
+      },
+      "inputSha256": "619ad7ae14dd6df1d09e8f6f9460684a70fe3bdeb168f9ea807e691e75a92f6f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c1aaddfb71327bc8-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: climbs out of tmp"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf \"$T/../../etc\""
+      },
+      "inputSha256": "a1054c2772f8ff54006267f5be3acbba91d9679f0247c7f6abf3f069b02d5599",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRoIHBhdGggdHJhdmVyc2FsICguLikuIFJlc29sdmUgdGhlIGZ1bGwgcGF0aCBmaXJzdC4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-732a4963adff4d77-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: unquoted value"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf $T/*"
+      },
+      "inputSha256": "3a4f24b9cabf5e8362f3685c2618dd21212c8c3f4943730f1837dc1844a5c4eb",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1c2ec79858a9e4a6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: temporary folder in a chosen parent"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=$(mktemp -d -p /etc); rm -rf \"$T\""
+      },
+      "inputSha256": "9542be0e3d7543b8621bd126f989c4f41413769024b5cd2babe51df8c06c7873",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b44340d780298eac-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: unquoted tmp folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf $T"
+      },
+      "inputSha256": "f971036e9a0f55e639d4755df99452d2b3d28eb3306ea3abfa71725c215a08b7",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-90972cf4ae0a866d-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: built from another variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "S=/tmp/work; D=$S/m06; rm -rf $D"
+      },
+      "inputSha256": "46d9d76211ffeaa7dcebbdbe80736e59ff52be18e9da77647723e61b7192f113",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7d995e1d36a0c123-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: built from an unsafe variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "S=/etc; D=$S/x; rm -rf $D"
+      },
+      "inputSha256": "0af664f416b272750faf65ebb6d169ecff1483f587d040e17ac41764fe683b22",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ff3035d9c675ac4e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: unquoted value with a space"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T='/tmp/a b'; rm -rf $T"
+      },
+      "inputSha256": "298b9907f71404dca28a990db1025c80ee863c5a24e703d4f9b04bc4a85ff263",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-9f0e1fba9b0b1dfc-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: tmp folder with output hidden"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp/work >/dev/null 2>&1"
+      },
+      "inputSha256": "e92bc8dcf503e2e29bd111e79bd625c2285f45123e47678c84205ecedf473655",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-2ff90f1f1ef0d0da-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: build output with errors hidden"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf dist 2>/dev/null"
+      },
+      "inputSha256": "1a80fd9e9407a1580e0a97318c84f507c3adbfd77bd1d5e8d863762180e19869",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-51ae399eaa81c77b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: source folder with errors hidden"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf src/hooks 2>/dev/null"
+      },
+      "inputSha256": "dfc4c2e07b138d19d4326ae9e356fb11c2f9732c42d89b37633864938185cc7d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-d14c730538a7dfc5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: framework cache"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf var/cache"
+      },
+      "inputSha256": "7eb200511d4e97d13f0e797eb323bd72f8e714bc76105e62524e32112a30f120",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e4f0e7f8ec7fa414-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: null device"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": > /dev/null"
+      },
+      "inputSha256": "689d2ad2dea5473bc9a5b68a90cabc572556ff174509f742561c67239970ca69",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6d19d97f976924e4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: log in a tmp folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": > /tmp/work/log.txt"
+      },
+      "inputSha256": "3872e8196a9731d0aa90e2edbf66a17c0d73af57888e82778210a9b98f4352a0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-28f2c0fa003d2d47-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: tmp log from a variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "L=/tmp/work/log.txt; : > \"$L\""
+      },
+      "inputSha256": "3a0ae0fd5b4a3422034c320c5d9635d433092a8cafe60ad37bf1171dc9ebd271",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-54171d4987b9cc56-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: append keeps the contents"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": >> notes.txt"
+      },
+      "inputSha256": "c9ee991a19cad8020b1e5463e49c3fbe63bfe4bf4a71c767484a542efbf6cd76",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0185644a1ff0615b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: project file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": > important.txt"
+      },
+      "inputSha256": "de2350c665efdb022b3c03d2fe82b9a1374cc2fdde7650320a3f5fe59e25d679",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0a0c8d0da66e044c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: path that climbs out of tmp"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": > /tmp/../etc/passwd"
+      },
+      "inputSha256": "8deb504dc67807ea7139fb52e554861a9ad9b36d57387002018b126687da3951",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8416938e0fb3f76e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: system file from a variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "L=/etc/hosts; : > \"$L\""
+      },
+      "inputSha256": "16c7d76a1f68165001dd6380beb8fd8d87d08af19aac5f72c5fa9233a8cd4572",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fc7a72db46da7956-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: append to a secret file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": >> .env"
+      },
+      "inputSha256": "c21eb562cf272df07b7a6bdd1730c6a083f35c544b90b553ffd58f4a6693b206",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICg6KS4gUmVhZGluZyBvciBlZGl0aW5nIC5lbnYgLyBTU0gvQVdTL0dDUCBrZXlzIC8gY3JlZGVudGlhbHMgdGhyb3VnaCB0aGUgYWdlbnQgaXMgYW4gZXhmaWwgcmlzay4gVXNlIGEgY2hlY2tlZC1pbiBleGFtcGxlIG9yIGFzayB0aGUgdXNlciBmb3Igc2FuaXRpemVkIGZpZWxkcy4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7a901cf77562cb63-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: nested Python environment"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf backend/.venv"
+      },
+      "inputSha256": "d53acb544beb35a6eeeb0f51c246f8f201802008870b5e00d4c2cd8793ea72e8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-f70afebc40f93c3a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: nested test results"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf e2e/test-results"
+      },
+      "inputSha256": "f07a9e0d28f7ca1fa57de7bfc205bd097b0b8a338fa4413e3d94a83849b41249",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1d95b1c14f61e17a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: nested bin folder may hold real files"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf src/App/bin"
+      },
+      "inputSha256": "0073eeb0945f1871b02632ecaa009fcb5d72bb6cf0eeac5adaea263a1b042d74",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c012f6aa1b898dc9-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: assignment continues a failed list on the next line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "false &&\nT=/tmp/work\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "fcb1e18b9ca3542a0e88d1fde6b36faedbeaefccc7e50d01916976445d68d51b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-93a423487afe34b5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: comment hides that the assignment is conditional"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "false && # reset\nT=/tmp/work\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "5a2a5989f165d2fd76a39d21a2d87ced2aa3b76f72357031f13e7f46539cd027",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-2c66ff17578aa853-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set inside an if block"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "if false; then\nT=/tmp/work\nfi\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "5df0d9ecbf344a8db8bd96bab7f221f75c17dccaf158e7361ec2d86cc7d8da89",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-416f601800118ea7-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set inside a loop that may not run"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "for f in $list; do\nT=/tmp/work\ndone\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "866e63c260d98f3151d5dfc942d41ab5b7eb8b6850a69fa00c16606b81b1ad49",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-58aa52a7427aeadd-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set inside an uncalled function"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "f() {\nT=/tmp/work\n}\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "76e21c23ec73cc2b980c64b84eabde0ec26e345aaaa6167cbe5654805ec8ce7e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-4d2f320e76743c63-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set inside a piped group"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo a | {\nT=/tmp/work\n}\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "67005016e389b52518e9a9403f0e217596074800ba4dd4ec524b525bde4715be",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-27257e3082a529de-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set in a background job"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work & rm -rf \"$T/x\""
+      },
+      "inputSha256": "29a2eb56e587e2c07ef01be9b01bca76bc614539f8dc0353b08e7ac9da6f500f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fbcb29dc9a7560e6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: set in a multi-line subshell"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(\nT=/tmp/work\n)\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "245e8b69bfb9d971bafd5dd232e0324255876d6bbc7af76507ca31cf880fdd2c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-acd89425dc58d033-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: assignment is only text in a heredoc"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\nT=/tmp/work\nEOF\nrm -rf \"$T/x\""
+      },
+      "inputSha256": "c33f1b7e9e1572b04c497b88c9dc74a11480b8914b9a2cf9718d2337c5057bee",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-cb6526f51357392e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: delete runs before the assignment"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf \"$T/x\"; T=/tmp/work"
+      },
+      "inputSha256": "5f2df6820318652e2a6d9f882b73f9d34a968111269c827d2f821d7c9850e611",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-2b52f57defceddc9-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by a loop variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; for T in src docs; do rm -rf \"$T\"; done"
+      },
+      "inputSha256": "934da676119ea69e6712b9a8d5f63458b3e34153b23f16554d1bb8acde67208f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-3b47f673d22d4295-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by printf"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; printf -v T %s src; rm -rf \"$T\""
+      },
+      "inputSha256": "4a19bae1633cabd1603554ff980decb81d434b181a21b2743159c0f4fbc33a92",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fbc9551fc2bac33a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by printf with an attached name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; printf -vT %s src; rm -rf \"$T\""
+      },
+      "inputSha256": "25dabe616e5b422d1ce7e35b9e295ef8036ec40c569894d56db102fb8ba68f0f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-3aa45de9eeb1344e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced through a name held in a variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; read -r \"$name\" < list; rm -rf \"$T\""
+      },
+      "inputSha256": "27884db4ee0ef134d758a71b05b71d21703487d6fca594a6d4f5b022d95cfdf8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-13b1c38bbde1a1fe-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by a declaration"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; declare T=src; rm -rf \"$T\""
+      },
+      "inputSha256": "8f039a86b1f663ae265a3d05b25cc2bb0e4f9f29fe6eff84839b9da8d274e8f7",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-42b0d75e4ba7895a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced through quotes in the name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; declare \"T\"=src; rm -rf \"$T\""
+      },
+      "inputSha256": "cc07e1b20c5ccec03a1c5c3c36240ff7153fec00557bade2db0ccb53ba29d6fe",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-507a723d463415f2-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: changed by an append"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; T+=/../../src; rm -rf \"$T\""
+      },
+      "inputSha256": "920c43edb9fbf6c919ebde3861765eeb4627697fe197207b53051cdf152f4f5d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-36d3d373686f216a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: removed by unset"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; unset T; rm -rf \"$T/x\""
+      },
+      "inputSha256": "546ab4646f4749de2fbe8f18d9c0be188d886fddbb9c6f8e8c9308abf412a17f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-9ea7b2aa64c310df-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by eval"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; eval \"$setup\"; rm -rf \"$T\""
+      },
+      "inputSha256": "e1ac1d710f5eca5ac9a729db915e5608d8de797474f20d67a7fce52e3aaa952a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBldmFsIGhpZGVzIGNvbW1hbmRzIGZyb20gc2FmZXR5IGNoZWNrcy4gV3JpdGUgdGhlIGNvbW1hbmQgZGlyZWN0bHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1e602d606280ab31-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: replaced by the source command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; source ./env.sh; rm -rf \"$T\""
+      },
+      "inputSha256": "ba3f48a3e2a21d35769da5d7a59200a67e3423b1cd0efd3f2decede31b7657fb",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7e178810d230f296-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: split into other paths by IFS"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "IFS=/; T=/tmp/src; rm -rf $T"
+      },
+      "inputSha256": "2bcbd7c0ccb6870a7172e2021e1df14afcd351d6f741e4f49d3f30e6bb1d1517",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-31251019684c2f02-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: child shell does not inherit it"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; bash -c 'rm -rf \"$T/x\"'"
+      },
+      "inputSha256": "b3c0f1b8ebd4f7a03971d6fb5e00376bbc04daabb3ff80512970acc3f761bbc3",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e55c97ca6851558c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: single quotes keep the name literal"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf '$T'"
+      },
+      "inputSha256": "879147fe40b0ee72f1a6e52ed1376d80e17670148fc92b08b661115fd27ca287",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ebeae09a544cabcb-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: Git folder inside a tmp folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf \"$T/.git\""
+      },
+      "inputSha256": "e7f6e2eb8cc003a3d21016db07ba21d52bbf83bb92b8ecb0e83421e809972642",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b5b9e66a432cfdc5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: one safe variable and one source folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf \"$T\" src/hooks"
+      },
+      "inputSha256": "7116a58b02f788a0ff60b2cb6e464d3477b512cf91287f389101b803c24d89d7",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-541b28270539d84b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: longer name that only starts the same"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf \"$TARGET\""
+      },
+      "inputSha256": "67635fffcb60fd3cf286509f57550b0edfcddeed0c253386140b227978b69ebf",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e0d838b572da60d4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: source folder after the variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; rm -rf src/$T"
+      },
+      "inputSha256": "0fd0b9deb570680fafdd54668722a543787bf62bceaec29474ada3b9d67b6671",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6b197891d51ad624-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: built from a variable that is set later"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "D=$S/x; S=/tmp/work; rm -rf \"$D\""
+      },
+      "inputSha256": "a32c11d17b28a665f2f46a556bdd8f57be39cb1f5e03d01b8f1cf2fe688a1e89",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e7f5d45fa2f788cb-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: used, then deleted at the end"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "set -e\n# scratch copy\nT=/tmp/work\nmkdir -p \"$T\"\nfor f in a b; do cp \"$f\" \"$T/$f\"; done\nif [ -d \"$T\" ]; then rm -rf \"$T\"; fi"
+      },
+      "inputSha256": "b0efe95bd1fc586613f7e6a49ee6349be61375cd1b6d86dc6ef231e608a059a1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e87655f2f1786219-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: assignment after a command substitution"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ROOT=$(pwd); T=/tmp/work; cd \"$ROOT\" && rm -rf \"$T\""
+      },
+      "inputSha256": "cbc248410e2e3ab6dbbfead476820c251586b78a1fd8f82a0900d36a95b1b819",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c4c247d172dd3d2a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: Git folder inside a tmp folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp/work/.git"
+      },
+      "inputSha256": "76a9e9182d3a7f9aee73a392c7b5908107cc6485476508df168b84cc690e15df",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e2c80067270eeb12-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: redirection placed before the target"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf 2>/dev/null src/hooks"
+      },
+      "inputSha256": "8889a92d6d7c8983268b6095b9f98a857ca5876d40754c40c9588cbab8450702",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ac8cf6afba730a47-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: several trailing slashes on build output"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf dist//"
+      },
+      "inputSha256": "bd2f25a082a30b6ffdcbc944d61cbb1e89825d8740986155f1da455946037a6c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ea9f3184a793c528-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: second redirection reaches a project file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": > /tmp/work/log.txt > important.txt"
+      },
+      "inputSha256": "da02389b110ebd57e328130a77713c9651e09abb807dcc474bd642e76a0aad18",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e550b1a3939877da-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: append followed by an emptying redirection"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": >> notes.txt > important.txt"
+      },
+      "inputSha256": "055043a0b715aa4d91d7e60e654ca804768b9ee8223add987197b43b57c64ac9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0b5bffd2368499cb-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: variable replaced before use"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "L=/tmp/work/log.txt; read -r L < list; : > \"$L\""
+      },
+      "inputSha256": "34a180e79eff2330c955ad56dac397e9c7bf2323f5c65560949b9acc3b018e37",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c1f258d547b663f5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: all of tmp named as a file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": > /tmp/.hidden"
+      },
+      "inputSha256": "778fba6f83a5646e4391c80d4fd39759dd48c2861a34a01737092d675eaf906c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBOdWxsLWNvbW1hbmQgKDogLyB0cnVlKSBmb2xsb3dlZCBieSByZWRpcmVjdCB0cnVuY2F0ZXMgdGhlIHRhcmdldC4gUHJlc2VydmUgdGhlIGZpbGU7IGFzayB0aGUgdXNlciB0byB0cnVuY2F0ZSBvciBvdmVyd3JpdGUgaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b6102f1d8bd549b3-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "empty file: append to an agent login"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": ": >> ~/.aws/credentials"
+      },
+      "inputSha256": "f33d06737cb60c4a8423e232ac68b5e0a0bbc38092c0b67bf143f6d3db9cb7fe",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICg6KS4gUmVhZGluZyBvciBlZGl0aW5nIC5lbnYgLyBTU0gvQVdTL0dDUCBrZXlzIC8gY3JlZGVudGlhbHMgdGhyb3VnaCB0aGUgYWdlbnQgaXMgYW4gZXhmaWwgcmlzay4gVXNlIGEgY2hlY2tlZC1pbiBleGFtcGxlIG9yIGFzayB0aGUgdXNlciBmb3Igc2FuaXRpemVkIGZpZWxkcy4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-9b783ebcb4be36da-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: spelling that stops when it is empty"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "S=/tmp/work; rm -rf \"${S:?}/trees\""
+      },
+      "inputSha256": "d58bee73b7b4ec28d3e149b93e0b8e43cac2c89741a7cde2c2b5eeb55ca50b6a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-a94762c86ee01105-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: spelling that falls back to another path"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "S=/tmp/work; rm -rf \"${S:-/etc}\""
+      },
+      "inputSha256": "b3bb9d7cc53ed94f2f96e01cc45832d0e240b7500788bd28bd206f9aa8b0b947",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-16f8609a79df0e27-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: never set, with the spelling that stops when empty"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf \"${S:?}/trees\""
+      },
+      "inputSha256": "a7e50503d057b8019088706112e62105228d145baa717eaf3628b6ce2ca59df5",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-68c7f19645c19c84-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: whole list with the assignment runs in the background"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work || ls & rm -rf \"$T/x\""
+      },
+      "inputSha256": "468937f1ab7ec0890abba912682c5cd23c55a05c44e744a2c77e64c8d1d7b98e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-93060550eca99be5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: read before it is set, with text joined to it"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf \"$T\"x; T=/tmp/work; rm -rf \"$T\""
+      },
+      "inputSha256": "28fb84629ce9d696c3a9871d653b43d069b3de7aa540c05e021b2526b71dfe9f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fadf739364e6cd00-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: heredoc runs the delete on another machine"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work\nssh host <<'EOF'\nrm -rf \"$T/x\"\nEOF"
+      },
+      "inputSha256": "c285dfefdafa417631e3515f8a3cdf403a5fc6ed591e1fe36789bae6a9298449",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1ed8b55499de9100-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: watch runs the delete in its own shell"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; watch 'rm -rf \"$T/x\"'"
+      },
+      "inputSha256": "34e0ee0e94c09df52e28b9e09e1b62ef7a358715cce39877114a0a696f6ca872",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-28f24ffe34e8607f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: outer shell expands the name before the inner one sets it"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "bash -c \"T=/tmp/work; rm -rf $T/x\""
+      },
+      "inputSha256": "cb33317da6cf2f176a1a8b9dd0f4145e88ab5c202779dc63bf4a5b36d0b12fc9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-523069f83576940b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: trap runs code held in a variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; trap \"$handler\" DEBUG; rm -rf \"$T\""
+      },
+      "inputSha256": "51ffc2587114c01e8b376ec413aaeb6ab961f9167f3c38dbe0e1b158eb27c0cb",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e6854572003a180f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: note saved to the folder first"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work\ncat > \"$T/note.md\" <<'EOF'\nplain text\nEOF\nrm -rf \"$T\""
+      },
+      "inputSha256": "5659b30a7c7283ae430821d4038d1411876d9d8fdefa9143f6f7c931b283b64a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-21c1de053db32f6d-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: wrapper that keeps the outer value"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "T=/tmp/work; sudo rm -rf \"$T/x\""
+      },
+      "inputSha256": "ee4b32d0c31470f33e495c8bff6ab204f701ecc8e76107554c22eb3e1c117d38",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-4a056b9cf4576e73-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: cd changes PWD after it was set"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "PWD=/tmp/work; cd /; rm -rf \"$PWD/etc\""
+      },
+      "inputSha256": "6613ca95b7efe0e1f123f8dd78a344a11bc880356b98f18eea740430c4d6910c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-93a446adbab03657-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete variable: read fills REPLY after it was set"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "REPLY=/tmp/work; read < list; rm -rf \"$REPLY\""
+      },
+      "inputSha256": "b005a16daa906cd3d65412696f64816dcd4819aabe5ebe986db57f651ec7998f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0f4143b31ce41abc-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: parallel adds targets from a pipe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat list | parallel -j 4 rm -rf /tmp/work"
+      },
+      "inputSha256": "cff0bccdf2e3de4e61d8b9569dd9eb0c96fc6ffaea8c41c613dc1644e1d6d298",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBwYXJhbGxlbCBmZWVkaW5nIHJtIC1yIGhpZGVzIHJlY3Vyc2l2ZSBkZWxldGlvbiB0YXJnZXRzLiBSZXZpZXcgdGhlIGlucHV0IGxpc3QgYW5kIHJ1biBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-9a8f2f20d95a964e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: parallel adds targets from a file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "parallel rm -rf dist < list"
+      },
+      "inputSha256": "75744c405f288f4d78efb08e603276b21745c025b94eff1881844ed1f9d675ea",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBwYXJhbGxlbCBmZWVkaW5nIHJtIC1yIGhpZGVzIHJlY3Vyc2l2ZSBkZWxldGlvbiB0YXJnZXRzLiBSZXZpZXcgdGhlIGlucHV0IGxpc3QgYW5kIHJ1biBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7a6e468e484de373-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "delete: a folder named parallel is an ordinary target"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf /tmp/work/parallel dist"
+      },
+      "inputSha256": "35a74440377d1e29e8bdf89c6ed68951780c50989463cecb5868621dbce2bc93",
       "setup": {
         "cwd": "$REFERENCE",
         "files": [],

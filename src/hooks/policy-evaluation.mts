@@ -49,6 +49,7 @@ import {
 } from "./policy-input.mjs";
 import {
   findPolicyNativeLaunchedCommands,
+  findPolicyTemporaryPaths,
   findPolicyNativeScriptBlockCommands,
   inspectPolicyPowerShellSyntax,
   policyPowerShellPipelineSource,
@@ -103,6 +104,7 @@ interface EvaluationState {
   configEnvUnresolved: boolean;
   nullConfigIsFinal: boolean;
   assignedGitExecutables: Set<string>;
+  temporaryPaths: ReadonlyMap<string, string>;
   inlineCommandHost: string;
   activeScope: string;
   processSubstitution: { denial: PolicyDenial | null };
@@ -163,7 +165,7 @@ function segmentFacts(
   policy: string,
   normalized: string,
   depth: number,
-  host: string,
+  state: EvaluationState,
 ): PolicySegmentContext {
   const word = normalized.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "";
   const unquoted = /['"]/u.test(policy)
@@ -181,7 +183,9 @@ function segmentFacts(
     hasRedirect: redirection.test(unquoted),
     hasPipe: unquoted.replaceAll("||", "").includes("|"),
     depth,
-    inlineCommandHost: host,
+    inlineCommandHost: state.inlineCommandHost,
+    // Quoted or escaped text may be meant for another shell, such as `watch '...'`, which does not know these variables.
+    temporaryPaths: /['\\]/u.test(policy) ? new Map() : state.temporaryPaths,
   };
 }
 
@@ -490,12 +494,7 @@ async function preparePolicySegment(
   )?.replace(/\n+$/u, "");
   if (normalized === undefined)
     return { kind: "denied", denial: { scope, reason: syntaxRefusal } };
-  const context = segmentFacts(
-    policy,
-    normalized,
-    depth,
-    state.inlineCommandHost,
-  );
+  const context = segmentFacts(policy, normalized, depth, state);
   const denial =
     (await checkPipelineStages(policy, context, evaluate)) ??
     (await checkInlineShellBody(context, run, state, scope));
@@ -815,6 +814,8 @@ async function checkPolicyCommandSegments(
   };
   const split = splitInspectedChain(input, depth, run, state);
   if ("reason" in split) return split;
+  // Recomputed for every list, so a child shell such as `bash -c` never relies on a value it does not inherit.
+  state.temporaryPaths = findPolicyTemporaryPaths(input, split.segments, depth);
   state.continuedPipeline.denial ??= checkContinuedPipeline(
     input,
     run.guard,
@@ -1015,6 +1016,7 @@ async function evaluatePolicyCommand(
       configEnvUnresolved: false,
       nullConfigIsFinal: usesOnlyNullGitConfigFiles(command),
       assignedGitExecutables: new Set(),
+      temporaryPaths: new Map(),
       inlineCommandHost: host,
       activeScope: run.guard,
       processSubstitution,

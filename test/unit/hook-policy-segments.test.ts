@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
   findPolicyNativeScriptBlockBodies,
   findPolicyNativeLaunchedCommands,
+  findPolicyTemporaryPaths,
   inspectPolicyPowerShellSyntax,
   splitPolicyCommandSegments,
   splitPolicyTopLevelPipelineStages,
@@ -885,6 +886,72 @@ const directoryContextCases = [
     },
   ],
 ] as const;
+
+describe("variables that hold a temporary path", () => {
+  /** Split a list the way the evaluator does, then return the proven variables. */
+  const provenPaths = (input: string, depth = 0): Record<string, string> => {
+    const split = splitPolicyCommandSegments(input);
+    assert.equal(split.kind, "segments", input);
+    return Object.fromEntries(
+      findPolicyTemporaryPaths(
+        input,
+        split.kind === "segments" ? split.segments : [],
+        depth,
+      ),
+    );
+  };
+
+  it("trusts a value set once, even when its name also appears in paths, options or later reads", () => {
+    for (const [input, expected] of [
+      [
+        "tmp=/tmp/work; mytool --tmp /tmp/other/tmp.log $tmp",
+        { tmp: "/tmp/work" },
+      ],
+      [
+        "# setup\n\nS='/tmp/a'\nD=\"$S/b\" # copy\necho ${D%/*}",
+        { S: "/tmp/a", D: "/tmp/a/b" },
+      ],
+      ["cd x || exit 1\nT=/tmp/work && ls $T", { T: "/tmp/work" }],
+      ["export PATH=$HOME/bin:$PATH; T=/tmp/work", { T: "/tmp/work" }],
+      [
+        "T=/tmp/work\ncat > a <<'EOF'\n__goat_quoted_heredoc_body__\nEOF\nls $T",
+        { T: "/tmp/work" },
+      ],
+    ] as const)
+      assert.deepEqual(provenPaths(input), expected, input);
+  });
+
+  it("drops a variable that any other part of the command could set, skip or hide", () => {
+    for (const input of [
+      "T=/tmp/work; echo a | while read -r T; do ls $T; done",
+      "T=/tmp/work; read -raT < list",
+      "T=/tmp/work; declare -n ref=T; ref=src",
+      "T=/tmp/work; (( T = 1 ))",
+      "T=/tmp/work; case x in x) source ./env.sh;; esac",
+      "T=/tmp/work; if . ./env.sh; then ls; fi",
+      "T=/tmp/work; A=1 eval $code",
+      "T=/tmp/work; unset `cat names`",
+      "T=/tmp/work; read $'\\x54' < list",
+      "ls $T; T=/tmp/work",
+      'ls "$T"x; T=/tmp/work',
+      "T=/tmp/work && sleep 1 & ls $T",
+      "true ||\n\n# note\nT=/tmp/work",
+      "ls |\nT=/tmp/work",
+      "echo 'a\nT=/tmp/work\nb'",
+      "T=/tmp/work; trap $handler DEBUG",
+      "T=/tmp/work\nssh host <<'EOF'\n__goat_quoted_heredoc_body__\nls $T\nEOF",
+      "T=/tmp/work ls",
+      "PWD=/tmp/work; cd /; ls $PWD",
+      "REPLY=/tmp/work; read < list; ls $REPLY",
+      "_=/tmp/work; echo src; ls $_",
+      "T=/tmp",
+      "T=/tmp/../etc",
+      "T=/tmp/work/.git",
+    ])
+      assert.deepEqual(provenPaths(input), {}, input);
+    assert.deepEqual(provenPaths("T=/tmp/work; ls $T", 1), {}, "nested list");
+  });
+});
 
 describe("tracked Git segment context", () => {
   // It writes a temporary folder with spaces, a child folder and a plain file, so each directory-tracking case resolves against real paths.

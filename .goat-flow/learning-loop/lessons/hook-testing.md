@@ -223,3 +223,16 @@ An inventory goes stale. Repeat it for every pending group immediately before ea
 **Recurrence 2026-11-16:** An operator-written transport-check summary gave its run time as an estimate from memory, which placed it before the rehearsal. The controller's own output file showed it ran in packet order. Because the summary was create-only evidence, the correction went into the review ledger. Take any time or digest in operator-written evidence from the artifact itself.
 
 **Evidence:** The Codex WSL Stop row is maintained in `src/cli/hook-provider-captures.ts` (search: `caseId: "C15"`). Later recaptures replace its timestamp and receipt hashes, so use the case ID when citing the maintained row.
+
+## Lesson: Test a guard that trusts shell text against real Bash, including a second shell
+
+**Status:** active | **Created:** 2026-12-25 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When a guard starts to trust a value it reads from shell text, compare its decisions with real Bash before saving the cases, and try each form where another shell runs the command.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Join small command pieces at random, keep the ones the guard allows, and run them in Bash with a PATH that holds only stubs. The `rm` stub prints its arguments, so any target outside the allowed folder is a bypass. Judge each hit with the old guard too, which separates new gaps from older ones. Include stubs for `bash`, `ssh`, `watch`, `env` and `sudo`, because a random search in one shell cannot find a value that a child shell never receives. Vary the variable names too, and include ones that Bash changes itself, such as `PWD` and `REPLY`. Evidence: `src/hooks/policy-segments.mts` (search: `function hidesVariableWrites`), (search: `const shellManagedVariable`), `workflow/hooks/deny-dangerous/corpus.json` (search: `whole list with the assignment runs in the background`), (search: `outer shell expands the name before the inner one sets it`).
+
+**What happened:** The delete rule began to accept a variable set once to a `/tmp` path. All 89 saved cases and 269 owning tests passed. A random search of about 38,000 commands then found two bypasses: a background list that never set the variable, and a use before the assignment hidden by quote removal. A review found four more that the search could not make: a heredoc sent to `ssh`, a quoted `watch` command, `bash -c "..."` with an unescaped `$T`, and a `trap` that runs code from a variable. A second review found that `PWD=/tmp/work; cd /; rm -rf "$PWD/etc"` was still allowed. The search had reported no bypass in 195,000 commands, because its pieces used only plain names. With the special names added, it found 47 bypasses in 20 seconds.
+
+**Root cause:** Each saved case came from a form that its author had already thought of. The rule also treated one command as one shell, although parts of it can run in a shell where the variable has no value.

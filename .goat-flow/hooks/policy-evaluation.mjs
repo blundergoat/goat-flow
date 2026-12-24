@@ -10,7 +10,7 @@ import { checkCommandChainPolicy, checkDestructiveSegment, findHasDestructiveAct
 import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, usesOnlyNullGitConfigFiles, } from "./policy-git.mjs";
 import { largeQualitySaveHeredocIsBoundedData, maskSafeQuotedHeredocBodies, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
 import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
-import { findPolicyNativeLaunchedCommands, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, } from "./policy-segments.mjs";
+import { findPolicyNativeLaunchedCommands, findPolicyTemporaryPaths, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, } from "./policy-segments.mjs";
 import { checkPolicyCommandSubstitutions, } from "./policy-substitutions.mjs";
 import { countPolicySubstitutionOpeners, findPolicyNativeConditionalCommands, findPolicyNativeShellCommand, stripPolicyCasePrefix, findUnmatchedPolicyClosingParen, normalizePolicyCommandCandidate, stripPolicySubshellParentheses, stripUnquotedPolicyShellComments, } from "./policy-syntax.mjs";
 import { dropFirstPolicyShellWord, joinPolicyShellWords, splitPolicyShellWords, stripPolicyXargsPayload, } from "./policy-words.mjs";
@@ -55,7 +55,7 @@ function nestedEvaluator(run, state, activeScope) {
     return (command, depth) => checkPolicyCommandSegments(command, depth, run, { ...state, activeScope });
 }
 /** Read the stripped segment's derived facts: normalized verb, unquoted operators, lowercase text, redirects and pipes. */
-function segmentFacts(policy, normalized, depth, host) {
+function segmentFacts(policy, normalized, depth, state) {
     const word = normalized.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "";
     const unquoted = /['"]/u.test(policy)
         ? policy
@@ -72,7 +72,9 @@ function segmentFacts(policy, normalized, depth, host) {
         hasRedirect: redirection.test(unquoted),
         hasPipe: unquoted.replaceAll("||", "").includes("|"),
         depth,
-        inlineCommandHost: host,
+        inlineCommandHost: state.inlineCommandHost,
+        // Quoted or escaped text may be meant for another shell, such as `watch '...'`, which does not know these variables.
+        temporaryPaths: /['\\]/u.test(policy) ? new Map() : state.temporaryPaths,
     };
 }
 /** Each real pipeline stage runs on its own, so each gets the complete policy before the combined segment is judged. */
@@ -294,7 +296,7 @@ async function preparePolicySegment(segment, depth, run, state, scope) {
     })?.replace(/\n+$/u, "");
     if (normalized === undefined)
         return { kind: "denied", denial: { scope, reason: syntaxRefusal } };
-    const context = segmentFacts(policy, normalized, depth, state.inlineCommandHost);
+    const context = segmentFacts(policy, normalized, depth, state);
     const denial = (await checkPipelineStages(policy, context, evaluate)) ??
         (await checkInlineShellBody(context, run, state, scope));
     return denial === null
@@ -496,6 +498,8 @@ async function checkPolicyCommandSegments(input, depth, run, inherited) {
     const split = splitInspectedChain(input, depth, run, state);
     if ("reason" in split)
         return split;
+    // Recomputed for every list, so a child shell such as `bash -c` never relies on a value it does not inherit.
+    state.temporaryPaths = findPolicyTemporaryPaths(input, split.segments, depth);
     state.continuedPipeline.denial ??= checkContinuedPipeline(input, run.guard, state.inlineCommandHost, depth);
     const chainState = {
         background: split.background,
@@ -644,6 +648,7 @@ async function evaluatePolicyCommand(run, command, host = "") {
             configEnvUnresolved: false,
             nullConfigIsFinal: usesOnlyNullGitConfigFiles(command),
             assignedGitExecutables: new Set(),
+            temporaryPaths: new Map(),
             inlineCommandHost: host,
             activeScope: run.guard,
             processSubstitution,

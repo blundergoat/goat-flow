@@ -50,7 +50,11 @@ const rmIsSafelyScopedCases: ReadonlyArray<readonly [string, boolean]> = [
   ["rm -rf node_modules", true],
   ["rm -rf ./node_modules/", true],
   ['rm -rf "node_modules"', true],
-  ["rm -rf src/old", true],
+  ["rm -rf src/old", false],
+  ["rm -rf ./packages/app/dist// >/dev/null 2>&1", true],
+  ["rm -rf 2>/dev/null src/old", false],
+  ["rm -rf /tmp", false],
+  ["rm -rf dist/.git", false],
   ['rm -rf "src/old dir"', false],
   ["rm -rf /etc", false],
   ['rm -rf "/etc"', false],
@@ -306,6 +310,21 @@ describe("native shell policy primitives", () => {
   it("rmIsSafelyScoped requires explicit targets without wildcard spellings", () => {
     for (const [input, expected] of rmIsSafelyScopedCases)
       assert.equal(rmIsSafelyScoped(input), expected, input);
+  });
+  it("rmIsSafelyScoped fills in only a leading variable that is known to hold a temporary path", () => {
+    const paths = new Map([["T", "/tmp/work"]]);
+    for (const [input, expected] of [
+      ['rm -rf "$T" ${T}/logs "${T:?}/cache"', true],
+      ['rm -rf "$T"/logs', true],
+      ["rm -rf '$T'", false],
+      ["rm -rf \\$T", false],
+      ["rm -rf ${T:-/etc}", false],
+      ["rm -rf $TARGET", false],
+      ["rm -rf src/$T", false],
+      ['rm -rf "$T/.git"', false],
+      ['rm -rf "$T" src', false],
+    ] as const)
+      assert.equal(rmIsSafelyScoped(input, paths), expected, input);
   });
   it("isShellName retains its shell reference decisions", () => {
     for (const [input, expected] of isShellNameCases)

@@ -1,4 +1,4 @@
-/** Split executable segments, inspect native launches and blocks, and track Git context without executing shell text. */
+/** Split executable segments, inspect native launches and blocks, and track Git context and temporary-path variables without executing shell text. */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { asciiLowerCase } from "./policy-input.mjs";
@@ -33,6 +33,8 @@ export interface PolicySegmentContext extends PolicyReadOnlyContext {
   lower: string;
   depth: number;
   inlineCommandHost: string;
+  /** Variables that can only hold a literal path below `/tmp` when this segment runs. */
+  temporaryPaths?: ReadonlyMap<string, string>;
 }
 
 /** Quote and escape state that decides whether a PowerShell brace opens a script block. */
@@ -1111,4 +1113,196 @@ export function trackPolicyGitConfigEnvironment(
     command.slice(command.lastIndexOf("/") + 1),
     words.slice(index + 1),
   );
+}
+
+/**
+ * Recognise a literal path below `/tmp`, e.g. `/tmp/work/log.txt`. `/tmp` itself, the hidden system folders in it, Git data and
+ * paths that climb are not temporary work.
+ *
+ * @param path - decoded path operand
+ * @returns true when deleting or emptying the path only affects temporary files
+ */
+export function isPolicyTemporaryPath(path: string): boolean {
+  return (
+    /^\/tmp\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9._-]+)*$/u.test(path) &&
+    !/\/(?:\.\.?|\.git)(?:\/|$)/u.test(path)
+  );
+}
+
+/**
+ * Replace a leading `$NAME` or `${NAME}` that is known to hold a temporary path, e.g. `"$T/logs"` becomes `/tmp/work/logs`.
+ * `${NAME:?}`, which stops the command when the variable is empty, reads the same value.
+ *
+ * @param word - one raw shell word, still quoted
+ * @param paths - variables already proven to hold a path below `/tmp`
+ * @returns the word with the value filled in, or the unchanged word when single quotes, escapes or an unknown name leave it unproven
+ */
+export function resolvePolicyTemporaryPath(
+  word: string,
+  paths: ReadonlyMap<string, string> = new Map(),
+): string {
+  const variable =
+    /^"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::\?)?\})/u.exec(
+      word,
+    );
+  const knownPath = paths.get(variable?.[1] ?? variable?.[2] ?? "");
+  if (variable === null || knownPath === undefined || /['\\]/u.test(word))
+    return word;
+  return knownPath + word.slice(variable[0].length).replaceAll('"', "");
+}
+
+/** Block, function and heredoc syntax: an assignment after any of it may be skipped, run in another shell or be plain text. */
+const blockSyntax =
+  /<<|(?<![$<>])\(|(?<!\$)\{|(?:^|[^A-Za-z0-9_$./-])(?:if|then|elif|else|for|while|until|select|case|do|function|coproc)(?![A-Za-z0-9_./=-])/u;
+/** An operator, with an optional comment after it, that makes the next line part of the same command. */
+const continuedLine = /(?:&&?|\|\|?|\\)[ \t]*(?:#.*)?$/u;
+/** `eval`, `source` and `.` run text that this check cannot see. */
+const hiddenShellCode =
+  /(?:^|[;&|\n(){!\x60]|(?:^|[^A-Za-z0-9_])(?:if|then|elif|else|while|until|do|time|builtin|command|exec)[ \t])[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^ \t\n;&|]*[ \t]+)*(?:\.|source|eval)[ \t]/u;
+/** A builtin that sets a variable whose name is itself held in a variable, e.g. `read -r "$name"`, or a `trap` that runs unseen code. */
+const dynamicVariableWrite =
+  /(?:^|[^A-Za-z0-9_$./-])(?:(?:read|readarray|mapfile|getopts|unset|let|declare|typeset|local|readonly|export)[ \t](?:[^;&|\n<]*[ \t])?|trap[ \t]+|printf[ \t]+-v[ \t]*|wait[ \t]+-p[ \t]*)[^ \t\n;&|<=]*[$\x60]/u;
+
+/** Tell whether an assignment always runs in the current shell: not in a block, after `&&` or `||`, in a pipe or in the background. */
+function assignmentAlwaysRuns(before: string, after: string): boolean {
+  if (blockSyntax.test(before) || !/(?:^|[;\n])[ \t]*$/u.test(before))
+    return false;
+  // A later `&` puts the whole `&&` or `||` list in the background, including an assignment at its start.
+  if (
+    !/^[ \t]*(?:$|[;\n#]|(?:&&|\|\|)(?![^]*(?<![&<>|])&(?![&>])))/u.test(after)
+  )
+    return false;
+  if (/;[ \t]*$/u.test(before)) return true;
+  // A blank or comment line does not end a list, so `false && # note` still controls the assignment below it.
+  for (const line of before.split("\n").reverse()) {
+    if (continuedLine.test(line)) return false;
+    if (!/^[ \t]*(?:#|$)/u.test(line)) return true;
+  }
+  return true;
+}
+
+/**
+ * Tell whether text uses a variable's name in a way that makes its value uncertain. Any use that could set it counts, e.g. `for T in`,
+ * `unset T`, `T+=x` or `printf -vT`; only longer names, path parts and hyphenated words are ignored.
+ *
+ * @param text - command text before or after the assignment
+ * @param name - the variable name
+ * @param readsAreSafe - false for text that runs before the variable is set
+ * @returns true when the value can no longer be trusted
+ */
+function variableIsUncertain(
+  text: string,
+  name: string,
+  readsAreSafe: boolean,
+): boolean {
+  for (
+    let index = text.indexOf(name);
+    index >= 0;
+    index = text.indexOf(name, index + 1)
+  ) {
+    // Only the neighbouring characters matter, and a long command may repeat a short name thousands of times.
+    const before = text.slice(Math.max(0, index - 40), index);
+    const after = text.slice(index + name.length, index + name.length + 2);
+    if (/^[A-Za-z0-9_]/u.test(after)) continue;
+    if (/\$\{?$/u.test(before)) {
+      if (readsAreSafe) continue;
+      return true;
+    }
+    if (/(?:^|[ \t])-[A-Za-z]*[apv]$/u.test(before)) return true;
+    if (
+      !/[A-Za-z0-9_/.:@%-]$/u.test(before) &&
+      !/^(?:[/.:@%]|-(?!-))/u.test(after)
+    )
+      return true;
+  }
+  return false;
+}
+
+/** A heredoc whose text was replaced by the inert-data placeholder, from its operator to its closing word. */
+const inertHeredoc =
+  /(?<!<)<<-?[ \t]*(["'])([^"'\n]+)\1[^\n]*\n__goat_quoted_heredoc_body__\n\t*\2(?=\n|$)/gu;
+
+/** Join continued lines and drop quoting, because `"T"=x` and `re\ad T` still change `T`. */
+function plainShellText(text: string): string {
+  return text.replaceAll("\\\n", "").replace(/["'\\]/gu, "");
+}
+
+/**
+ * Tell whether a command list could change a variable without naming it: hidden code, a name built at run time or altered word splitting.
+ * A heredoc that is still visible counts too, because its lines may run in another shell, e.g. `ssh host <<'EOF'`.
+ */
+function hidesVariableWrites(input: string): boolean {
+  const plain = plainShellText(input);
+  return (
+    /\$'|(?:^|[ \t=;(])\$"|IFS/u.test(input) ||
+    /(?<!<)<<(?!<)/u.test(input.replace(inertHeredoc, "")) ||
+    hiddenShellCode.test(plain) ||
+    dynamicVariableWrite.test(plain)
+  );
+}
+
+/** Variables that Bash changes by itself, e.g. `PWD` after `cd` or `REPLY` after `read`, so a value set by hand may not last. */
+const shellManagedVariable =
+  /^(?:_|BASH[A-Z0-9_]*|COMP_[A-Z]+|COPROC|DIRSTACK|EPOCH[A-Z]+|E?UID|FUNCNAME|GROUPS|HISTCMD|LINENO|MAPFILE|(?:OLD)?PWD|OPT[A-Z]+|PIPESTATUS|PPID|S?RANDOM|READLINE_[A-Z]+|REPLY|SECONDS|SHELLOPTS|SHLVL)$/u;
+
+/** Read a segment that only sets one variable to a path below `/tmp`, e.g. `T=/tmp/work` or `D="$T/logs"`; anything else is null. */
+function readTemporaryAssignment(
+  assignment: string,
+  paths: ReadonlyMap<string, string>,
+): { name: string; path: string } | null {
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)=([^]+)$/u.exec(assignment);
+  if (match === null || shellManagedVariable.test(match[1] ?? "")) return null;
+  const path = resolvePolicyTemporaryPath(match[2] ?? "", paths).replace(
+    /^(["'])(.*)\1$/u,
+    "$2",
+  );
+  return isPolicyTemporaryPath(path) ? { name: match[1] ?? "", path } : null;
+}
+
+/** Tell whether an assignment is the only place in its command list that decides the variable, and runs before every use. */
+function assignmentIsFinal(
+  input: string,
+  assignment: string,
+  name: string,
+): boolean {
+  const start = input.indexOf(assignment);
+  const before = input.slice(0, start);
+  const after = input.slice(start + assignment.length);
+  // Quotes both hide a name (`"T"=x`) and end one (`"$T"x`), so the text is checked with and without them.
+  return (
+    assignmentAlwaysRuns(before, after) &&
+    ![before, plainShellText(before)].some((text) =>
+      variableIsUncertain(text, name, false),
+    ) &&
+    ![after, plainShellText(after)].some((text) =>
+      variableIsUncertain(text, name, true),
+    )
+  );
+}
+
+/**
+ * Find variables that can only hold a literal path below `/tmp`, e.g. `T` in `T=/tmp/work; rm -rf "$T"`. The value must be set once,
+ * by an assignment that always runs before every use, in a command list that cannot change it out of sight. Anything unclear leaves
+ * the variable out, so a rule still sees `$T` and refuses it.
+ *
+ * @param input - one complete command list
+ * @param segments - the same list split into its segments
+ * @param depth - nesting depth; nested lists prove nothing, because in `bash -c "T=/tmp/a; ls $T"` the outer shell expands `$T` first
+ * @returns each proven variable name with its path
+ */
+export function findPolicyTemporaryPaths(
+  input: string,
+  segments: readonly string[],
+  depth: number,
+): Map<string, string> {
+  const paths = new Map<string, string>();
+  if (depth > 0 || !input.includes("/tmp/") || hidesVariableWrites(input))
+    return paths;
+  for (const segment of segments) {
+    const assignment = segment.replace(/^[ \t\n]+|[ \t\n]+$/gu, "");
+    const found = readTemporaryAssignment(assignment, paths);
+    if (found !== null && assignmentIsFinal(input, assignment, found.name))
+      paths.set(found.name, found.path);
+  }
+  return paths;
 }

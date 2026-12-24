@@ -7,8 +7,8 @@
  * The policy uses these classifications to explain when a command needs manual review.
  */
 import { asciiLowerCase } from "../policy-input.mjs";
-import { isUnredirectedUnpipedPolicyReadOnly, normalizePolicyCommandCandidate, stripLeadingPolicyShellRedirections, } from "../policy-syntax.mjs";
-import { splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, } from "../policy-segments.mjs";
+import { isUnredirectedUnpipedPolicyReadOnly, normalizePolicyCommandCandidate, stripLeadingPolicyShellRedirections, stripPolicyShellRedirections, } from "../policy-syntax.mjs";
+import { isPolicyTemporaryPath, resolvePolicyTemporaryPath, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, } from "../policy-segments.mjs";
 import { dropFirstPolicyShellWord, firstPolicyWordBase, splitPolicyShellWords, splitIfs, stripPolicyXargsPayload, stripPolicyShellQuotesForPathScan, } from "../policy-words.mjs";
 /**
  * Require rm's basename and a recursive option, preserving the reference's short bundles.
@@ -22,22 +22,12 @@ export function rmHasRecursive(command) {
     return (/(^|[ \t\r\n\v\f])--recursive([ \t\r\n\v\f]|$)/u.test(command) ||
         /(^|[ \t\r\n\v\f])-[^- \t\r\n\v\f]*[rR][^ \t\r\n\v\f]*([ \t\r\n\v\f]|$)/u.test(command));
 }
-const disposableDirectories = new Set([
-    "node_modules",
-    "vendor",
-    "target",
-    "dist",
-    "out",
-    "build",
-    "coverage",
-    "__pycache__",
-    ".cache",
-    ".next",
-    ".nuxt",
-    ".turbo",
-]);
+/** Folder names that hold generated output or temporary work. `bin`, `logs` and `views` are left out: people keep real files there. */
+const disposableDirectories = new Set(("node_modules vendor target dist out build coverage __pycache__ cache .cache .next .nuxt .turbo .venv venv .tox " +
+    ".pytest_cache .mypy_cache .ruff_cache .gradle .terraform .svelte-kit .output .angular .parcel-cache .vite " +
+    ".nyc_output test-results playwright-report storybook-static Pods DerivedData obj tmp scratchpad").split(" "));
 /**
- * Require a literal cleanup destination in the approved temporary scope.
+ * Allow a recursive delete only below `/tmp` or inside generated output, e.g. `/tmp/work` or `packages/app/dist`.
  *
  * @param target - decoded deletion operand
  * @returns true only for a literal target covered by the cleanup rule
@@ -49,27 +39,30 @@ function cleanupTargetIsScoped(target) {
         return false;
     if (/\/\.\.?\//u.test("/" + target + "/"))
         return false;
-    if (/^\/tmp\/build-[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/u.test(target))
+    if (isPolicyTemporaryPath(target))
         return true;
     if (/^(?:\/|~|[A-Za-z]:[/\\])/u.test(target))
         return false;
-    return disposableDirectories.has(target) || target.includes("/");
+    const parts = target.split("/");
+    return (!parts.includes(".git") &&
+        parts.some((part) => disposableDirectories.has(part)));
 }
 /**
- * Judge literal cleanup targets; wildcard spellings require manual review rather than filesystem expansion.
+ * Judge cleanup targets, ignoring redirections; wildcard spellings require manual review rather than filesystem expansion.
  *
  * @param command - recursive rm candidate with its original argument boundaries
+ * @param paths - variables that can only hold a path below `/tmp`; any other variable is refused
  * @returns true when every target can be admitted as scoped cleanup
  */
-export function rmIsSafelyScoped(command) {
-    const targets = dropFirstPolicyShellWord(command).replace(/^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu, "");
+export function rmIsSafelyScoped(command, paths) {
+    const targets = stripPolicyShellRedirections(dropFirstPolicyShellWord(command))?.replace(/^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu, "");
     if (!targets)
         return false;
     for (const word of targets.split(/[ \t\n]+/u)) {
-        let target = stripPolicyShellQuotesForPathScan(word).replace(/\n+$/u, "");
+        let target = stripPolicyShellQuotesForPathScan(resolvePolicyTemporaryPath(word, paths));
         if (target.startsWith("-"))
             continue;
-        target = target.replace(/^\.\//u, "").replace(/\/$/u, "");
+        target = target.replace(/^\.\//u, "").replace(/\/+$/u, "");
         if (!cleanupTargetIsScoped(target))
             return false;
     }
@@ -915,15 +908,35 @@ const cmdDestructiveVerbs = new Set(["del", "erase", "rmdir", "rd", "format"]);
 const privilegedPackageChange = /(?:^|[ \t\n\v\f\r;&|])sudo[ \t\n\v\f\r]+(?:apt(?:-get)?|dnf|yum|pacman|brew)[ \t\n\v\f\r]+(?:install|remove|upgrade|update)/u;
 const infrastructureCommand = /(?:^|[ \t\n\v\f\r;&|])(?:docker[ \t\n\v\f\r]+push|terraform[ \t\n\v\f\r]+destroy|terraform[ \t\n\v\f\r]+apply[^;&|]*-auto-approve|aws[ \t\n\v\f\r]+s3[ \t\n\v\f\r]+rm|aws[ \t\n\v\f\r]+ec2[ \t\n\v\f\r]+terminate)/u;
 const leadingInfrastructureCommand = /^(?:docker[ \t\n\v\f\r]+push|terraform[ \t\n\v\f\r]+destroy|terraform[ \t\n\v\f\r]+apply[^;&|]*-auto-approve|aws[ \t\n\v\f\r]+s3[ \t\n\v\f\r]+rm|aws[ \t\n\v\f\r]+ec2[ \t\n\v\f\r]+terminate)/u;
+/** GNU `parallel` launching `rm`, which appends targets from its input just as `xargs` does. */
+const parallelRemoval = /(?:^|[ \t/])parallel(?=[ \t])[^]*[ \t/"']rm[ \t]/u;
 /** Recursive cleanup needs a resolved, scoped target before it can run. */
 function recursiveRemovalReason(context) {
     if (!rmHasRecursive(context.normalized))
         return null;
     if (context.normalized.includes(".."))
         return "rm -r with path traversal (..). Resolve the full path first.";
-    return rmIsSafelyScoped(context.normalized)
+    if (!rmIsSafelyScoped(context.normalized, context.temporaryPaths))
+        return "rm -r without safe scoping. Only for already-approved deletion: use rm on each reviewed literal file, then rmdir on the empty directory. Confirm targets before deleting 5+ files; secret and human-only restrictions still apply.";
+    return parallelRemoval.test(context.trimmed)
+        ? "parallel feeding rm -r hides recursive deletion targets. Review the input list and run manually."
+        : null;
+}
+/** A bare `:` or `true` may append, but may empty only the null device or a temporary file. Every redirection in the command counts. */
+function nullCommandRedirectReason(context) {
+    if (!nullCommandRedirect.test(context.normalized))
+        return null;
+    const remaining = dropFirstPolicyShellWord(context.normalized).replace(/[ \t\n\v\f\r]*[0-9]*(>>?)[ \t\n\v\f\r]*([^ \t\n\v\f\r<>|&;()]+)/gu, (redirect, operator, word) => {
+        const target = stripPolicyShellQuotesForPathScan(resolvePolicyTemporaryPath(word, context.temporaryPaths));
+        return operator === ">>" ||
+            target === "/dev/null" ||
+            isPolicyTemporaryPath(target)
+            ? ""
+            : redirect;
+    });
+    return /^[ \t\n\v\f\r]*$/u.test(remaining)
         ? null
-        : "rm -r without safe scoping. Only for already-approved deletion: use rm on each reviewed literal file, then rmdir on the empty directory. Confirm targets before deleting 5+ files; secret and human-only restrictions still apply.";
+        : "Null-command (: / true) followed by redirect truncates the target. Preserve the file; ask the user to truncate or overwrite it manually.";
 }
 /** Only a write to a real device is refused; `/dev/null`, stdout, stderr and file descriptors stay allowed. */
 function deviceWriteReason(context) {
@@ -1026,7 +1039,7 @@ const destructiveRules = [
     (c) => ruleReason(lockfileRedirect.test(c.trimmed) || lockfileToolWrite.test(c.trimmed), "Direct lockfile modification. Use the package manager (npm install, composer update, etc.)."),
     evalStageReason,
     (c) => ruleReason(bareRedirect.test(c.trimmed), "Redirect to empty file. This truncates the target. Preserve the file; ask the user to truncate or overwrite it manually."),
-    (c) => ruleReason(nullCommandRedirect.test(c.normalized), "Null-command (: / true) followed by redirect truncates the target. Preserve the file; ask the user to truncate or overwrite it manually."),
+    nullCommandRedirectReason,
     (c) => ruleReason(devNullRedirect.test(c.normalized), "cat /dev/null redirected to a file truncates the target. Preserve the file; ask the user to truncate or overwrite it manually."),
     (c) => ruleReason(emptyOutputRedirect.test(c.trimmed), "Empty-output redirect truncates the target file. Preserve the file; ask the user to truncate or overwrite it manually."),
     (c) => ruleReason(c.unquoted.includes(">|"), "Clobber redirect (>|) overrides noclobber and truncates the target. Preserve the file; ask the user to truncate or overwrite it manually."),
