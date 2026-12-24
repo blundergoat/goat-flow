@@ -78,8 +78,9 @@ Agent-control includes instruction files, skills, playbooks, shared agent refere
 workflow plans, machine-readable manifests or schemas, and hook or agent-generated control output.
 Fixed control grammar inside another surface remains protected.
 
-Text the user wants reworded in a data file or table is human documentation, except in agent
-configuration, schemas, package manifests and lockfiles. Preserve every other byte of that file or table.
+Text the user wants reworded in a data file or table is human documentation, even in a machine-readable
+manifest, except in agent files (instructions, plans, configuration), schemas, package manifests and
+lockfiles. Follow the reference's `Text in Data Files` and preserve every other byte.
 
 The most restrictive applicable class wins. Classification ambiguity fails closed: record
 `NOT_CHECKED` or excluded. For report/review/check requests, freeze an empty writable set and
@@ -109,7 +110,7 @@ Do not diagnose names or comments while collecting the inventory.
 |---|---|
 | A source-code or test-source unit has a naming or placement candidate | `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (`Safe Route`) |
 | A source-code or test-source unit has a comment or docstring candidate | `.goat-flow/skill-docs/playbooks/code-comments.md` (`Pick the Reader First`) |
-| Repository instructions require Gruff for an eligible unit and read-only discovery finds the wrapper | `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (`Comment and Documentation Passes`) |
+| Gruff applies to a selected source or test file: `.gruff-*` or `[tool.gruff-py]` config, enabled `gruff-code-quality` hook, or an instruction/request naming it | `references/gruff-checks.md`, then `gruff-code-quality.md` |
 | Writable edits need a focused test choice from a broader suite (skip on read-only runs or when one obvious test command already covers the files) | `.goat-flow/skill-docs/playbooks/test-selection.md` (read only `Select checks for one change`, stop before `Decision Route`) |
 | An eligible selected human-documentation unit needs prose diagnosis, whether read-only or writable | `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` (`Scope Gate`) and any surface owner it routes |
 | Human prose undergoes substantive recomposition or derivation with distinct claims, or has unresolved fidelity | `.goat-flow/skill-docs/playbooks/writing-fidelity-audit.md` |
@@ -127,13 +128,13 @@ headless or delegated run. Always disclose all Scope v2 details before seeking a
 
 Use the reference to resolve the exact repository-owned formatter check and write commands, retain
 their flags, and run the frozen formatter check before mutation. Record and classify the literal
-baseline; another result never substitutes.
+baseline.
 
 Read outside writable paths only for evidence. Revalidate repository state and affected paths before each edit
 batch per `Drift revalidation`. Membership drift or other unexplained drift stops mutation and needs a replacement snapshot; context reads
 never become write authority.
 
-**CHECKPOINT:** Snapshot v1 is frozen. Diagnose within it.
+**CHECKPOINT:** Snapshot v1 is frozen; diagnose within it. If Gruff applies, run it before editing.
 
 ## Clarity Pass
 
@@ -238,8 +239,8 @@ Rerun the frozen formatter check before typecheck, tests, or Gruff on modified f
 If needed, run only its frozen scoped write command, inspect the diff, and recheck. Another passing
 check never substitutes for formatter proof.
 
-Run required project gates and applicable focused checks. Compare applicable Gruff results
-on identical paths by stable finding identity; clean analysis does not prove meaning. Record literal
+Run required project gates and applicable focused checks. If Gruff applies, rerun and
+compare per `references/gruff-checks.md`; clean analysis does not prove meaning. Record literal
 verification results, command status, and separate claim verdicts. Failure/unavailability is not a pass.
 
 ## Clarity Remediation Receipt
