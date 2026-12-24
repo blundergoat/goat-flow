@@ -68,11 +68,11 @@ export function validateSecretReadPreventionGuidance(
 }
 
 /**
- * Verify mixed-policy approval paths in a hook-policy playbook without executing Markdown or relying on Git history.
+ * Verify mixed-policy approval paths in the maintainer testing guide without executing Markdown or relying on Git history.
  * Invariant: rejects the retired dashboard-only phrasing and requires Sync consent, ordinary CLI/install refusal,
  * ADR-078 single reviewed `goat-flow upgrade` confirmation, and Cancel/stale review controls.
  *
- * @param markdown - raw Markdown content of `hook-policy-testing.md`
+ * @param markdown - raw Markdown content of `docs/coding-standards/testing.md`
  * @returns validation diagnostics; empty means all required mixed-policy paths are documented
  */
 export function validateMixedPolicyApprovalGuidance(
@@ -187,39 +187,35 @@ export function assertSecretReadPreventionContract(projectRoot: string): void {
 }
 
 /**
- * Assert that every shipped hook-policy playbook documents mixed-policy approval paths
+ * Assert that the maintainer testing guide documents mixed-policy approval paths
  * and that restoring the retired dashboard-only sentence fails validation in memory.
- * Invariant: all playbook copies satisfy the mixed-policy contract and the negative control fails deterministically.
+ * Invariant: the guide satisfies the mixed-policy contract and the negative control fails deterministically.
  *
- * @param projectRoot - repository root containing the playbook copies
- * @param playbookPaths - project-relative paths to both playbook copies
+ * @param projectRoot - repository root containing the guide
+ * @param guidePath - project-relative path to the guide
  */
 export function assertMixedPolicyApprovalContract(
   projectRoot: string,
-  playbookPaths: readonly string[],
+  guidePath: string,
 ): void {
-  for (const relativePath of playbookPaths) {
-    const content = readFileSync(resolve(projectRoot, relativePath), "utf-8");
-    assert.deepEqual(
-      validateMixedPolicyApprovalGuidance(content),
-      [],
-      `${relativePath} must document Sync consent, ordinary CLI refusal, and reviewed upgrade confirmation`,
-    );
-  }
+  const baseline = readFileSync(resolve(projectRoot, guidePath), "utf-8");
+  assert.deepEqual(
+    validateMixedPolicyApprovalGuidance(baseline),
+    [],
+    `${guidePath} must document Sync consent, ordinary CLI refusal, and reviewed upgrade confirmation`,
+  );
 
   // Negative control in memory: restoring the former dashboard-only sentence without reviewed upgrade guidance must fail.
-  const baseline = readFileSync(
-    resolve(projectRoot, playbookPaths[0] ?? ""),
-    "utf-8",
-  );
-  const sectionStart = baseline.indexOf("### Test mixed policy choices");
-  const boundaryStart = baseline.indexOf("## Boundary", sectionStart);
-  assert.ok(sectionStart !== -1 && boundaryStart !== -1);
+  const heading = "### Test mixed policy choices";
+  const sectionStart = baseline.indexOf(heading);
+  // The section runs to the next heading, or to the end of the guide when it comes last.
+  const nextHeading = baseline.indexOf("\n#", sectionStart + heading.length);
+  const sectionEnd = nextHeading === -1 ? baseline.length : nextHeading + 1;
   const regressed = [
     baseline.slice(0, sectionStart),
     "### Test mixed policy choices\n\n",
     "Mixed existing/requested policy choices require explicit dashboard consent before ownership bytes change; test policy-only review, separate replacement consent, Cancel, stale identities and zero-write CLI/direct-installer refusal.\n\n",
-    baseline.slice(boundaryStart),
+    baseline.slice(sectionEnd),
   ].join("");
   const issues = validateMixedPolicyApprovalGuidance(regressed);
   assert.ok(
@@ -243,7 +239,7 @@ export function assertMixedPolicyApprovalContract(
     "Ordinary CLI and direct installation refuse pending review including force.\n\n",
     "### Sibling mixed-policy note\n\n",
     "Project upgrade via `goat-flow upgrade` uses one confirmation with explicit yes, plus Cancel and stale review ID controls.\n\n",
-    baseline.slice(boundaryStart),
+    baseline.slice(sectionEnd),
   ].join("");
   const siblingIssues = validateMixedPolicyApprovalGuidance(siblingLeaked);
   assert.ok(

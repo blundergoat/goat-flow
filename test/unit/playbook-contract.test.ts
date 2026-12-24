@@ -25,7 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
@@ -55,33 +55,9 @@ const agentFacingInstructionScopePaths = [
   "workflow/skills/playbooks/writing-agent-facing-instructions.md",
 ] as const;
 
-/** The one copyable command a reader runs when a provider denies the quoted `--check` operand first. */
+/** The one copyable command a reader runs when an agent's settings refuse a command line that contains the blocked text. */
 const HOOK_STDIN_PROBE_COMMAND =
   "node .goat-flow/hooks/deny-dangerous.mjs < .goat-flow/scratchpad/payload.json";
-
-/** Guidance that keeps the stdin fallback runnable and tells a reader when the direct examples apply. */
-const HOOK_PROBE_REQUIRED_PHRASES = [
-  HOOK_STDIN_PROBE_COMMAND,
-  "where the provider admits the quoted operand",
-  "route the same shapes through the stdin probe above",
-] as const;
-
-/** Copilot and Antigravity report denials in JSON and exit successfully. Claude signals denial with exit code 2. */
-const HOOK_PROVIDER_ATTRIBUTION_ROWS = [
-  "| Claude | `tool_name` | exits `2`, `BLOCKED:` message on stderr |",
-  "| Copilot | `toolName` | exits `0`, deny JSON on stdout |",
-  "| Antigravity | `toolCall` | exits `0`, deny JSON on stdout |",
-] as const;
-
-/**
- * Observable registration result shown to a user running the playbook command.
- * Output may be empty when the project has no matching registration pointer.
- */
-interface RegistrationCommandResult {
-  exitStatus: number;
-  standardOutput: string;
-  standardError: string;
-}
 
 const playbookContractCheck = SETUP_CHECKS.find(
   (check) => check.id === "instruction-file-skill-docs-pointer",
@@ -132,94 +108,6 @@ goat-flow-reference-version: "${AUDIT_VERSION}"
 |---|---|---|
 ${tableRows.join("\n")}
 `;
-}
-
-/**
- * Extract the Bash command from the hook registration instructions so the test runs what readers copy.
- *
- * @param playbookPath - path to the source or installed hook policy playbook
- * @returns the command text, which must be present and nonempty
- */
-function readRegistrationCommand(playbookPath: string): string {
-  const playbookText = readFileSync(join(process.cwd(), playbookPath), "utf8");
-  const registrationCommandMatch = playbookText.match(
-    /### 5\. Verify agent registration[\s\S]*?```bash\n([\s\S]*?)\n```/u,
-  );
-
-  // Missing or empty command text means users have no executable registration proof.
-  assert.ok(
-    registrationCommandMatch?.[1],
-    `${playbookPath}: missing registration command`,
-  );
-  return registrationCommandMatch[1];
-}
-
-/**
- * Writes the supplied files to a temporary project and spawns Bash there to check the documented registration command.
- * The temporary project is removed even if the command fails.
- *
- * @param playbookPath - playbook whose command runs in the temporary project
- * @param registrationFiles - paths and contents to create, or an empty object to test a project without supported files
- * @returns the exit status and both output streams, either of which may be empty
- */
-function runRegistrationCommand(
-  playbookPath: string,
-  registrationFiles: Readonly<Record<string, string>>,
-): RegistrationCommandResult {
-  const fixtureRoot = mkdtempSync(join(tmpdir(), "goat-flow-registration-"));
-
-  try {
-    // Each fixture file represents a registration surface present in the user's checkout.
-    for (const [registrationPath, registrationText] of Object.entries(
-      registrationFiles,
-    )) {
-      const registrationFilePath = join(fixtureRoot, registrationPath);
-      mkdirSync(dirname(registrationFilePath), { recursive: true });
-      writeFileSync(registrationFilePath, registrationText, "utf8");
-    }
-
-    const registrationRun = spawnSync(
-      "bash",
-      ["-c", readRegistrationCommand(playbookPath)],
-      {
-        cwd: fixtureRoot,
-        encoding: "utf8",
-      },
-    );
-
-    // If Bash fails to start or stops on a signal, -1 distinguishes a missing exit code from the expected exit 1 for missing files.
-    const exitStatus = registrationRun.status ?? -1;
-    return {
-      exitStatus,
-      standardOutput: registrationRun.stdout,
-      standardError: registrationRun.stderr,
-    };
-  } finally {
-    rmSync(fixtureRoot, { recursive: true, force: true });
-  }
-}
-
-/**
- * Check the same registration scenario against the source and installed copies of the hook policy playbook.
- *
- * @param registrationFiles - project files, or an empty object to test the missing configuration error
- * @param assertResult - checks each result and receives the playbook path for failure messages
- * @returns nothing. A failed assertion stops the check at the failing copy
- */
-function assertRegistrationCommandForEachPlaybook(
-  registrationFiles: Readonly<Record<string, string>>,
-  assertResult: (
-    registrationResult: RegistrationCommandResult,
-    playbookPath: string,
-  ) => void,
-): void {
-  for (const playbookPath of hookPolicyPlaybookPaths) {
-    const registrationResult = runRegistrationCommand(
-      playbookPath,
-      registrationFiles,
-    );
-    assertResult(registrationResult, playbookPath);
-  }
 }
 
 /**
@@ -308,42 +196,29 @@ describe("standalone playbook audit contract", () => {
     );
   });
 
-  it("distinguishes settings-layer denials from hook classifier results", () => {
+  it("separates a permission refusal from a hook block and gives a safe way to test it", () => {
     for (const playbookPath of hookPolicyPlaybookPaths) {
-      const guidance = readFileSync(
-        join(process.cwd(), playbookPath),
-        "utf8",
-      ).replace(/\s+/gu, " ");
+      const raw = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const guidance = raw.replace(/\s+/gu, " ");
       for (const requiredPhrase of [
-        "settings-layer denial",
-        "no `BLOCKED:` policy output",
-        "not a hook classifier result",
-        "do not split or reconstruct guarded text",
-        "JSON payload file",
-        "keeps the guarded phrase in stdin",
-        "not provider-matched command text",
+        "A goat-flow refusal names its rule, such as `Policy destructive:`",
+        "Any other refusal came from the agent's own permission settings",
+        "save the command to a gitignored file",
+        "never turn a hook off, edit its files, or break up, encode or disguise blocked text",
       ]) {
         assert.ok(
           guidance.includes(requiredPhrase),
           `${playbookPath}: missing ${requiredPhrase}`,
         );
       }
-      assert.doesNotMatch(
-        guidance,
-        /\.goat-flow\/learning-loop\/(?:footguns|lessons|patterns|decisions)\/[\w.-]+\.md/u,
-        `${playbookPath}: shipped playbooks must not cite framework-only learning-loop files`,
+      assert.ok(
+        raw
+          .split("```")
+          .filter((_section, index) => index % 2 === 1)
+          .some((section) => section.includes(HOOK_STDIN_PROBE_COMMAND)),
+        `${playbookPath}: the file test must sit in a runnable code block`,
       );
-    }
-  });
-
-  it("supplies a runnable stdin probe and conditions the direct examples", () => {
-    // Report missing probe instructions together across both copies. The troubleshooting checks fail on the first mismatch.
-    const gaps = hookPolicyPlaybookPaths.flatMap((playbookPath) => {
-      const raw = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      const guidance = raw.replace(/\s+/gu, " ");
-      const fencedSections = raw
-        .split("```")
-        .filter((_section, index) => index % 2 === 1);
+      // Copilot and Antigravity exit 0 for a block, so a reader who checks only the exit code would call it allowed.
       const troubleshooting = readMarkdownSection(
         playbookPath,
         "Troubleshooting",
@@ -359,28 +234,102 @@ describe("standalone playbook audit contract", () => {
         playbookPath,
       );
       assert.doesNotMatch(
-        troubleshooting,
-        /\| Denied case exits `0`/u,
-        playbookPath,
+        guidance,
+        /\.goat-flow\/learning-loop\/(?:footguns|lessons|patterns|decisions)\/[\w.-]+\.md/u,
+        `${playbookPath}: shipped playbooks must not cite framework-only learning-loop files`,
       );
-      const hasFencedProbe = fencedSections.some((section) =>
-        section.includes(HOOK_STDIN_PROBE_COMMAND),
-      );
-      return [
-        ...HOOK_PROBE_REQUIRED_PHRASES.filter(
-          (phrase) => !guidance.includes(phrase),
-        ),
-        ...HOOK_PROVIDER_ATTRIBUTION_ROWS.filter(
-          (row) => !guidance.includes(row),
-        ),
-        ...(hasFencedProbe
-          ? []
-          : ["the stdin probe must sit in a runnable code block"]),
-      ].map((detail) => `${playbookPath}: ${detail}`);
-    });
-
-    assert.deepEqual(gaps, []);
+    }
   });
+
+  /*
+   * The guide shows one event and says what each exit code means.
+   * This sends that event to the shipped hook with an allowed and a blocked command, so stale instructions fail here.
+   */
+  it("gets the documented answers from the documented event", () => {
+    const guide = readFileSync(
+      join(process.cwd(), hookPolicyPlaybookPaths[0]),
+      "utf8",
+    );
+    const event = /```json\n\s*(\{[^\n]+\})\n/u.exec(guide)?.[1];
+    assertExists(event);
+    for (const [command, exitStatus, message, documented] of [
+      ["git status", 0, /^$/u, "Exit `0` with no output means allowed."],
+      [
+        "rm -rf ./goat-flow-hook-check",
+        2,
+        /^BLOCKED: Policy destructive/u,
+        "Exit `2` with a `BLOCKED:` line means blocked.",
+      ],
+    ] as const) {
+      assert.ok(guide.includes(command), command);
+      assert.ok(guide.includes(documented), documented);
+      const payload = JSON.parse(event);
+      payload.tool_input.command = command;
+      const result = spawnSync(
+        process.execPath,
+        [".goat-flow/hooks/deny-dangerous.mjs"],
+        {
+          cwd: process.cwd(),
+          encoding: "utf8",
+          input: JSON.stringify(payload),
+        },
+      );
+      assert.equal(result.status, exitStatus, `${command}: ${result.stderr}`);
+      assert.match(result.stderr, message, command);
+    }
+  });
+
+  // The check once printed nothing and exited 0 when it could not read a heading or bullet, so agents reported that every entry fitted.
+  // Each case runs the guide's own command on a one-entry changelog in a disposable folder.
+  it("finds a long changelog entry for each common heading, bullet and line ending", () => {
+    const guide = readFileSync(
+      join(process.cwd(), "workflow/skills/playbooks/changelog.md"),
+      "utf8",
+    );
+    const check = /```bash\n(awk -v section='Unreleased'[\s\S]*?)\n```/u.exec(
+      guide,
+    )?.[1];
+    assertExists(check, "copyable changelog length check");
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-changelog-check-"));
+    try {
+      for (const [heading, section, bullet, newline, category] of [
+        ["## [Unreleased]", "Unreleased", "-", "\n", "### Added"],
+        [
+          "## [1.2.2](https://example.com) (2025-12-01)",
+          "1.2.2",
+          "*",
+          "\n",
+          "### Added",
+        ],
+        ["## [1.2.1]", "1.2.1", "-", "\r\n", "### Added"],
+        ["## Version 1.2.0", "1.2.0", "-", "\n", "### Added"],
+        [
+          "# [1.1.0](https://example.com) (2025-11-01)",
+          "1.1.0",
+          "*",
+          "\n",
+          "### Added",
+        ],
+        // Under a one-# version, the category takes two. Reading it as a new version once ended the check before the first bullet.
+        ["# 1.0.0", "1.0.0", "-", "\n", "## Added"],
+      ] as const) {
+        writeFileSync(
+          join(root, "CHANGELOG.md"),
+          [heading, category, `${bullet} ${"x".repeat(200)}`, ""].join(newline),
+        );
+        const result = spawnSync(
+          "bash",
+          ["-c", check.replace("Unreleased", section)],
+          { cwd: root, encoding: "utf8", timeout: 5_000 },
+        );
+        assert.equal(result.status, 0, `${heading}: ${result.stderr}`);
+        assert.match(result.stdout, /^CHANGELOG\.md:3 \(20[23]\)/u, heading);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("registers writing-human-facing-prose.md for audit and consumer discovery", () => {
     assert.ok(
       STANDALONE_PLAYBOOK_FILES.some(
@@ -412,18 +361,13 @@ describe("standalone playbook audit contract", () => {
     );
   });
 
-  it("registers both routed writing diagnostics for audit and discovery", () => {
-    for (const playbookFilename of [
-      "writing-sentence-diagnostics.md",
-      "writing-structure-diagnostics.md",
-    ]) {
-      assert.ok(
-        STANDALONE_PLAYBOOK_FILES.some((playbookPath) =>
-          playbookPath.endsWith(`/${playbookFilename}`),
-        ),
-        `${playbookFilename} must be registered before users can discover it`,
-      );
-    }
+  it("registers writing-diagnostics.md for audit and discovery", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some((playbookPath) =>
+        playbookPath.endsWith("/writing-diagnostics.md"),
+      ),
+      "writing-diagnostics.md must be registered before users can discover it",
+    );
   });
 
   it("registers actionlint.md and routes both workflow extensions to it", () => {
@@ -468,88 +412,6 @@ describe("standalone playbook audit contract", () => {
           playbookPath === ".goat-flow/skill-docs/playbooks/test-selection.md",
       ),
       "test-selection.md must be registered before users can discover it",
-    );
-  });
-
-  /*
-   * A consumer project may register one agent without carrying framework source.
-   * The copied command must still show the central hook path and exit cleanly.
-   */
-  it("runs the documented registration command in a consumer checkout", () => {
-    assertRegistrationCommandForEachPlaybook(
-      {
-        ".claude/settings.json":
-          '{"command":".goat-flow/hooks/deny-dangerous.mjs"}\n',
-      },
-      (registrationResult, playbookPath) => {
-        assert.equal(
-          registrationResult.exitStatus,
-          0,
-          `${playbookPath}: ${registrationResult.standardError}`,
-        );
-        assert.match(
-          registrationResult.standardOutput,
-          /\.claude\/settings\.json.*\.goat-flow\/hooks\/deny-dangerous\.mjs/u,
-          playbookPath,
-        );
-      },
-    );
-  });
-
-  /*
-   * A framework maintainer has agent configs plus the workflow manifest.
-   * The same copied command must inspect every present registration surface.
-   */
-  it("runs the documented registration command in a framework checkout", () => {
-    // Each framework file proves one supported agent or packaging registration surface.
-    const frameworkRegistrationFiles = Object.fromEntries(
-      [
-        ".claude/settings.json",
-        ".codex/hooks.json",
-        ".github/hooks/hooks.json",
-        "workflow/manifest.json",
-      ].map((registrationPath) => [
-        registrationPath,
-        '{"command":".goat-flow/hooks/deny-dangerous.mjs"}\n',
-      ]),
-    );
-
-    assertRegistrationCommandForEachPlaybook(
-      frameworkRegistrationFiles,
-      (registrationResult, playbookPath) => {
-        assert.equal(
-          registrationResult.exitStatus,
-          0,
-          `${playbookPath}: ${registrationResult.standardError}`,
-        );
-        assert.match(
-          registrationResult.standardOutput,
-          /workflow\/manifest\.json/u,
-          playbookPath,
-        );
-      },
-    );
-  });
-
-  /*
-   * A project with no supported config cannot prove that an agent loads the hook.
-   * Users need an explicit failure instead of a misleading empty success.
-   */
-  it("fails the documented registration command when no supported file exists", () => {
-    assertRegistrationCommandForEachPlaybook(
-      {},
-      (registrationResult, playbookPath) => {
-        assert.equal(
-          registrationResult.exitStatus,
-          1,
-          `${playbookPath}: expected empty-selection failure`,
-        );
-        assert.match(
-          registrationResult.standardError,
-          /No supported agent registration files found/u,
-          playbookPath,
-        );
-      },
     );
   });
 
@@ -712,15 +574,24 @@ describe("browser playbooks and installers", () => {
     )?.[1];
     assertExists(selector, "copyable browser capability selector");
 
-    // Minimal excerpts from the published stdin usage and installed command help.
+    // Minimal excerpts from published help. Later releases dropped the "Typical usage:" heading, so only the stdin line can identify them.
     const stdinHelp =
       "Typical usage:\n  browser-use <<'PY'\n  print(page_info())\n  PY";
+    const currentStdinHelp =
+      "Browser Use CLI: your coding agent drives a browser with Python piped on stdin.\n\n  browser-use <<'PY'\n  new_tab(\"https://example.com\")\n  PY\n\nCommands:\n  browser-use --doctor                check install, daemon and browser";
     const legacyHelp =
       "positional arguments:\n    open    Navigate to URL\n    state   Get browser state\n    input   Type text into specific element\n    click   Click element by index or coordinates";
     const cases = [
       {
         name: "stdin",
         help: stdinHelp,
+        helpStatus: 0,
+        status: 0,
+        output: "python-stdin",
+      },
+      {
+        name: "stdin without a usage heading",
+        help: currentStdinHelp,
         helpStatus: 0,
         status: 0,
         output: "python-stdin",

@@ -477,10 +477,13 @@ describe("goat-flow stats --check", () => {
       example,
       "Expected a Markdown bucket example in the lessons prompt",
     );
-    const report = loadReport({
-      footguns: {},
-      lessons: { "verification.md": example },
-    });
+    // The shipped example is dated after the shared fixture clock, so check it on its own review date.
+    const reviewDate = example.match(/^last_reviewed: (\S+)$/mu)?.[1];
+    assertExists(reviewDate, "Expected a review date in the bucket example");
+    const report = loadReport(
+      { footguns: {}, lessons: { "verification.md": example } },
+      new Date(`${reviewDate}T12:00:00Z`),
+    );
     assert.ok(report.lessons.totalEntries > 0);
     const verdict = checkStats(report);
     assert.equal(verdict.status, "pass", renderStatsCheckText(verdict));
@@ -981,31 +984,68 @@ describe("goat-flow stats --check - review age", () => {
     );
   });
 
-  for (const [label, dateField, expectedRules] of [
-    ["missing", "", ["missing-last-reviewed"]],
-    [
-      "malformed",
-      "last_reviewed: April 18 2025\n",
-      ["missing-last-reviewed", "invalid-last-reviewed"],
-    ],
-  ] as const) {
+  const lessonWithDateField = (dateField: string) =>
+    `---\ncategory: verification\n${dateField}---\n\n## Lesson: beta\n\nBody.\n`;
+  const invalidDateCases = [
+    { label: "missing", dateField: "", reason: null },
+    {
+      label: "in the wrong format",
+      dateField: "last_reviewed: April 18 2025\n",
+      reason:
+        'has invalid last_reviewed format "April 18 2025" (expected YYYY-MM-DD)',
+    },
+    {
+      label: "in a month that does not exist",
+      dateField: "last_reviewed: 2025-13-24\n",
+      reason: 'has invalid last_reviewed "2025-13-24" (no such calendar date)',
+    },
+    {
+      label: "on a day that does not exist",
+      dateField: "last_reviewed: 2026-02-30\n",
+      reason: 'has invalid last_reviewed "2026-02-30" (no such calendar date)',
+    },
+    {
+      label: "two days in the future",
+      dateField: "last_reviewed: 2026-04-20\n",
+      reason: 'has invalid last_reviewed "2026-04-20" (in the future)',
+    },
+  ];
+  for (const { label, dateField, reason } of invalidDateCases) {
     it(`reports only the date error when last_reviewed is ${label}`, () => {
       const verdict = checkStats(
         loadReport({
           footguns: {},
-          lessons: {
-            "verification.md": `---\ncategory: verification\n${dateField}---\n\n## Lesson: beta\n\nBody.\n`,
-          },
+          lessons: { "verification.md": lessonWithDateField(dateField) },
         }),
       );
+      const file = `${lessonsPath}verification.md`;
       assert.equal(verdict.status, "fail");
       assert.deepEqual(
-        verdict.findings.map((finding) => finding.rule),
-        expectedRules,
+        verdict.findings.map((finding) => [finding.rule, finding.message]),
+        [
+          [
+            "missing-last-reviewed",
+            `${file}: missing or invalid frontmatter last_reviewed (expected YYYY-MM-DD)`,
+          ],
+          ...(reason === null
+            ? []
+            : [["invalid-last-reviewed", `${file} ${reason}`]]),
+        ],
       );
       assert.ok(
         verdict.warnings.every((warning) => warning.rule !== "review-age"),
       );
     });
   }
+
+  it("accepts a review dated tomorrow in UTC, which is already today in some time zones", () => {
+    const report = loadReport({
+      footguns: {},
+      lessons: {
+        "verification.md": lessonWithDateField("last_reviewed: 2026-04-19\n"),
+      },
+    });
+    assert.deepEqual(checkStats(report).findings, []);
+    assert.equal(report.lessons.buckets[0]?.freshnessDays, 0);
+  });
 });

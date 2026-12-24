@@ -75,24 +75,33 @@ describe("skill playbook safety and evidence contracts", () => {
     });
   }
 
-  for (const playbookPath of pairedPlaybooks(
-    "skill-playbook-authoring-sync.md",
-  )) {
-    it(`names the authoring-sync owner in ${playbookPath}`, () => {
-      const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      assert.match(
-        content,
-        /SHARED_ARTIFACT_MIRRORS[\s\S]{0,120}src\/cli\/audit\/artifact-templates\.ts/u,
-        playbookPath,
+  /*
+   * A maintainer adds a playbook by working down this table.
+   * Each file must already list a shipped playbook and hold the names its row gives, so a list that moves fails here.
+   */
+  it("names only files that hold a playbook list in the authoring guide", () => {
+    const guide = readFileSync(
+      join(process.cwd(), "docs/coding-standards/playbook-authoring.md"),
+      "utf8",
+    );
+    const rows = guide
+      .split("\n")
+      .filter((line) => /^\| `[^`]+\/[^`]+`/u.test(line));
+    assert.ok(rows.length >= 9, `only ${rows.length} places are listed`);
+    for (const row of rows) {
+      const [, place = "", change = ""] = row.split("|");
+      const paths = [...place.matchAll(/`([^`]+)`/gu)].map((match) => match[1]);
+      const names = [...change.matchAll(/`([A-Z_]{4,})`/gu)].map(
+        (match) => match[1],
       );
-      assert.match(content, /byte-identical/u, playbookPath);
-      assert.doesNotMatch(
-        content,
-        /SHARED_ARTIFACT_MIRRORS[\s\S]{0,120}check-artifact-integrity\.ts/u,
-        playbookPath,
-      );
-    });
-  }
+      for (const path of paths) {
+        const content = readFileSync(join(process.cwd(), path ?? ""), "utf8");
+        assert.match(content, /\bactionlint\b/u, path);
+        for (const name of names)
+          assert.ok(content.includes(name ?? ""), `${path}: ${name}`);
+      }
+    }
+  });
 
   for (const playbookPath of pairedPlaybooks("gitleaks.md")) {
     it(`keeps separate history approval, metadata-only leads and rotation first in ${playbookPath}`, () => {
@@ -134,6 +143,8 @@ describe("skill playbook safety and evidence contracts", () => {
         /Never copy a credential into chat/u,
         /Never test whether a credential works/u,
         /Never read the flagged lines[^.]*even through `goat-flow redact`/u,
+        // Asking the person who knows the value is quicker than searching for proof, and the value never leaves their screen.
+        /plus the commit for a lead from Git history, and ask them to open that version and say whether it is a real key, a test value or a placeholder\. Ask for the answer only, never the value/u,
         /independent, non-sensitive evidence/u,
         /A fixture path alone cannot rule out exposure/u,
         /`verified`[^\n]*`CONFIRMED`[^\n]*`OBSERVED`/u,
@@ -456,7 +467,7 @@ describe("skill playbook safety and evidence contracts", () => {
   }
 
   for (const playbookPath of pairedPlaybooks("actionlint.md")) {
-    it(`checks only named workflow files with both helper programs off in ${playbookPath}`, () => {
+    it(`checks only named workflow files and keeps the script checks on in ${playbookPath}`, () => {
       const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
       const commands = [...content.matchAll(/^```bash\n([\s\S]*?)^```$/gmu)]
         .flatMap((match) => (match[1] ?? "").split("\n"))
@@ -471,13 +482,13 @@ describe("skill playbook safety and evidence contracts", () => {
       for (const command of lintRuns)
         assert.match(
           command,
-          /^actionlint -shellcheck= -pyflakes= \.github\/workflows\/\S+\.ya?ml$/u,
+          /^actionlint \.github\/workflows\/\S+\.ya?ml$/u,
           playbookPath,
         );
       for (const rule of [
         /command -v actionlint/u,
         /Never install, update or remove actionlint/u,
-        /Ask separately before turning on ShellCheck or Pyflakes/u,
+        /Leave the script checks on/u,
         /\| 0 \|[^\n]*no problem/iu,
         /\| 1 \|[^\n]*problem/iu,
         /\| 2 \|[^\n]*no file was checked/iu,
@@ -513,6 +524,12 @@ describe("skill playbook safety and evidence contracts", () => {
       assert.match(content, /message creation contexts/u, playbookPath);
       assert.match(content, /http\.request\.method/u, playbookPath);
       assert.match(content, /`\{request\}`[^\n]+`\{thread\}`/u, playbookPath);
+      // Span events are on their way out, so new code should not be told to add them.
+      assert.match(
+        content,
+        /Log written while the span is active[^\n]+instead of span events/u,
+        playbookPath,
+      );
       assert.match(
         content,
         /Expected validation[^\n]+no log or `INFO`/u,

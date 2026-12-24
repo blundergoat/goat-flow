@@ -98,30 +98,36 @@ describe("preflight policy retirement", () => {
     assert.doesNotMatch(source, /section "Deny Policy"/u);
   });
 
-  // Spawns the published command against complete, incomplete and consumer-only fixture trees; each must get its documented verdict.
+  // Spawns both documented commands. An installed project runs its two smoke suites; a goat-flow checkout also runs both full suites.
+  // The checkout command must also refuse incomplete or outdated copies before any suite runs.
   it("requires complete canonical runtime in the documented verification command", () => {
-    const playbook = readFileSync(
-      join(repositoryRoot, "workflow/skills/playbooks/hook-policy-testing.md"),
-      "utf8",
+    // Reads the first Bash block after a phrase, so a renamed heading fails with the file to open.
+    const documentedCommand = (path: string, phrase: string): string => {
+      const guide = readFileSync(join(repositoryRoot, path), "utf8");
+      const block = guide
+        .slice(guide.indexOf(phrase))
+        .match(/```bash\n([\s\S]*?)\n\s*```/u)?.[1];
+      assert.ok(guide.includes(phrase) && block, `${path}: ${phrase}`);
+      return block;
+    };
+    const command = documentedCommand(
+      "docs/coding-standards/testing.md",
+      "**Compare source and installed files, then run every suite.**",
     );
-    const command = playbook.match(
-      /### 4\. Verify installed policy and available canonical source[\s\S]*?```bash\n([\s\S]*?)\n```/u,
-    )?.[1];
-    assert.ok(
-      command,
-      "the playbook must supply its runnable verification command",
+    const installedCommand = documentedCommand(
+      "workflow/skills/playbooks/hook-policy-testing.md",
+      "## Availability Check",
     );
 
-    // Consumers can run only smoke cases. Framework checkouts must also run both reference suites.
-    for (const [state, removedPath] of [
-      ["complete", null],
-      ["consumer", "workflow/hooks"],
+    for (const [state, removedPath, documented] of [
+      ["complete", null, command],
+      ["consumer", "workflow/hooks", installedCommand],
     ] as const) {
       const directory = createFixture();
       // The consumer fixture has no canonical hook source, like a project that only installed goat-flow.
       if (removedPath)
         rmSync(join(directory, removedPath), { recursive: true });
-      const result = spawnSync("bash", ["-c", command], {
+      const result = spawnSync("bash", ["-c", documented], {
         cwd: directory,
         encoding: "utf8",
         timeout: 10_000,

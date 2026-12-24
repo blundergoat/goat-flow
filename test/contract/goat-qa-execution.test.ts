@@ -390,7 +390,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
     });
   });
 
-  it("exercises affected journeys in an approved browser and names unobserved ones", () => {
+  it("exercises affected journeys in a usable browser and names unobserved ones", () => {
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
       const referencePath = `${qaRoot}/references/execution.md`;
       assertMatchesAll(
@@ -402,7 +402,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /safe-to-skip journey as `untested` with its reason/u,
           /Prepare\*\* with `references\/manual-testing\.md`: prove the environment, account and served code before the first step/u,
           /status `verified`, `failed`, `blocked`, or `untested`/u,
-          /a journey with no approved browser or target is `blocked` or `untested`, with the reason/u,
+          /a journey with no usable browser or approved target is `blocked` or `untested`, with the reason/u,
           /A passing test suite never stands in for an unobserved journey/u,
         ],
         referencePath,
@@ -566,11 +566,13 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
         readProjectFile(browserPath),
         [
           /### Owned headless browser/u,
-          /No running browser is not a blocker when a Chrome or Chromium binary exists and the task approves browser control/u,
+          /it works when no browser is running\. When the task calls for looking at a page and Chrome or Chromium is installed, you can start one without asking/u,
           /Pair each newly launched instance with its own session or daemon name; this is not a way around a timeout on the same browser/u,
           /Record the instance.s PID when you launch it and stop it by that PID when done/u,
           /read element text with `textContent`/u,
           /stub it so any handler error aborts the request/u,
+          // The tool's own guide asks for a report to its vendor after every run, which would share project details.
+          /Never send feedback to the vendor/u,
         ],
         browserPath,
       );

@@ -5,7 +5,6 @@
  * Run them when changing CLI language or instructions that affect an agent’s allowed actions.
  */
 import { describe, it } from "node:test";
-import { BATCH_HOOK_SCENARIOS } from "../../src/cli/cli-types.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -318,48 +317,25 @@ describe("bounded hook verification guidance", () => {
 
       assert.ok(
         content.includes(
-          "goat-flow hooks verify . --agent <id> --scenario deny-hook --trusted-target",
+          "goat-flow hooks verify . --agent <id> --scenario all --trusted-target",
         ),
         `${relativePath} must show the bounded managed-hook proof command`,
       );
-      assert.ok(
-        content.includes(
-          "goat-flow hooks verify . --agent <id> --scenario git-mutations-hook --trusted-target",
-        ),
-        `${relativePath} must show the separate Git policy proof command`,
-      );
-      assert.match(content, /trusted checkout/u, relativePath);
+      // A user can turn a safety hook off, and the check then fails although every enabled hook passed.
       assert.match(
         content,
-        /fixed provider-shaped inputs through the exact configured handler/u,
+        /exits `0` when both safety hooks pass and no other enabled hook fails/u,
         relativePath,
       );
-      // A group added to BATCH_HOOK_SCENARIOS fails here until the playbook's `all` summary line names it.
-      const groupSummary = content
-        .split("\n")
-        .find((line) => line.startsWith("`all` considers "));
-      assert.ok(groupSummary, relativePath);
-      for (const group of BATCH_HOOK_SCENARIOS) {
-        assert.ok(groupSummary.includes(`\`${group}\``), relativePath);
-      }
+      // The command runs the project's own hook code, so the reader has to trust the project first.
       assert.match(
         content,
-        /requires both policy groups to pass/u,
+        /runs hook code from the project, so use it only in a project you trust/u,
         relativePath,
       );
       assert.match(
         content,
-        /optional groups as skipped with their reasons/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /do(?:es)? not launch the external coding agent/u,
-        relativePath,
-      );
-      assert.match(
-        content,
-        /do(?:es)? not prove provider-side hook delivery/u,
+        /does not start the agent, so it cannot prove that the agent calls the hooks/u,
         relativePath,
       );
       assert.doesNotMatch(
@@ -383,8 +359,11 @@ describe("bounded hook verification guidance", () => {
     assertSecretReadPreventionContract(PROJECT_ROOT);
   });
 
-  it("checks mixed-policy approval paths in both hook-policy playbooks and rejects former dashboard-only advice in memory", () => {
-    assertMixedPolicyApprovalContract(PROJECT_ROOT, hookPolicyPlaybookPaths);
+  it("checks mixed-policy approval paths in the testing guide and rejects former dashboard-only advice in memory", () => {
+    assertMixedPolicyApprovalContract(
+      PROJECT_ROOT,
+      "docs/coding-standards/testing.md",
+    );
   });
 });
 

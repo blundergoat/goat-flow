@@ -401,21 +401,6 @@ describe("skill hardening contracts: shared surfaces (3/3)", () => {
       );
     }
 
-    // Skill-authoring instructions must identify a consumer install before probing framework-only source paths.
-    for (const playbookPath of [
-      "workflow/skills/playbooks/skill-playbook-authoring-sync.md",
-      ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
-    ]) {
-      const playbook = readProjectFile(playbookPath);
-      assert.match(playbook, /## Applicability Gate/, playbookPath);
-      assert.match(playbook, /@blundergoat\/goat-flow/, playbookPath);
-      assert.match(
-        playbook,
-        /consumer install: stop; do not probe the framework-source paths below/,
-        playbookPath,
-      );
-    }
-
     // Both TDD guides must label illustrative scenarios and avoid claiming framework-only fixtures as consumer evidence.
     for (const tddPath of [
       "workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md",

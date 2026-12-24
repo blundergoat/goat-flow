@@ -20,6 +20,7 @@ const SCOPE_REFERENCE_PATH =
   "workflow/skills/goat-clarity/references/target-scope-and-evidence.md";
 const RECEIPT_REFERENCE_PATH =
   "workflow/skills/goat-clarity/references/receipt-evidence.md";
+const GRUFF_REFERENCE = "references/gruff-checks.md";
 const SHARED_PREAMBLE_PATH = "workflow/skills/reference/skill-preamble.md";
 // Both shared axes enumerate exactly four tokens: OBSERVED/INFERRED/UNVERIFIED/HUMAN-PENDING and RUNTIME/CONTRACT-GREP/STATIC/NOT-REPRODUCED.
 const SHARED_VOCABULARY_TOKEN_COUNT = 4;
@@ -191,12 +192,17 @@ describe("skill hardening contracts: goat-clarity", () => {
       "never refresh a copy",
       "tell the user where they are before you edit and again in the reply",
     ]);
+    assertGuidanceIncludesAll(
+      readProjectFile(RECEIPT_REFERENCE_PATH),
+      RECEIPT_REFERENCE_PATH,
+      ["in a folder without Git, use the copy made before the first edit"],
+    );
   });
 
   it("rewords requested data-file text and preserves the rest of the file", () => {
     assertIncludesAll([
-      "text the user wants reworded in a data file or table is human documentation, except in agent configuration, schemas, package manifests and lockfiles",
-      "preserve every other byte of that file or table",
+      "text the user wants reworded in a data file or table is human documentation, even in a machine-readable manifest, except in agent files (instructions, plans, configuration), schemas, package manifests and lockfiles",
+      "follow the reference's `Text in Data Files` and preserve every other byte",
       // Rules that protect stored data and field names would otherwise stop the edit the user asked for.
       "or data-file text the user asked to reword",
       "its name is outside Safe apply",
@@ -207,11 +213,13 @@ describe("skill hardening contracts: goat-clarity", () => {
     );
     assertGuidanceIncludesAll(textInDataFiles, SCOPE_REFERENCE_PATH, [
       "only the text the user asked to reword is writable",
+      "the user need not name the file",
+      "that request outranks the prose playbook's exemption for tables and fixed fields",
       "a general request to improve a folder's writing does not cover data files",
       "test fixtures stay protected",
       "leave and report any value that code or another service matches on",
       "never parse a data file and write it back",
-      "every other byte is the same as before your first edit",
+      "every other byte is the same as before your first edit, apart from project formatter reflow",
     ]);
     assertGuidanceIncludesAll(
       readMarkdownSection(SCOPE_REFERENCE_PATH, "Placement Decision"),
@@ -450,6 +458,43 @@ describe("skill hardening contracts: goat-clarity", () => {
     ]);
   });
 
+  it("runs Gruff whenever a project uses it and treats every finding as a lead", () => {
+    assertIncludesAll([
+      "Gruff applies to a selected source or test file: `.gruff-*` or `[tool.gruff-py]` config, enabled `gruff-code-quality` hook, or an instruction/request naming it",
+      "`references/gruff-checks.md`, then `gruff-code-quality.md`",
+      "If Gruff applies, run it before editing",
+      "If Gruff applies, rerun and compare per `references/gruff-checks.md`",
+    ]);
+
+    assertForEachTarget(
+      canonicalSkillReferencePaths("goat-clarity", GRUFF_REFERENCE),
+      (referencePath) => {
+        assertGuidanceIncludesAll(
+          readProjectFile(referencePath),
+          referencePath,
+          [
+            "Do not wait for an instruction to require it",
+            "A copy that is only installed on the computer is not a reason to run it",
+            "tell the user the check did not run, and finish the pass",
+            "before the first edit, renames included",
+            "For gruff-php add `--no-cache`",
+            "must match the number of selected files in that run",
+            "Never report its missing findings as fixed",
+            "Comment it only when a project instruction or a required gate demands it",
+            "A finding never justifies a rename by itself",
+            "Report it as moved, neither fixed nor new",
+            "never regenerate the baseline to make the gate pass",
+            "Never change Gruff configuration, thresholds, allowlists, baselines or suppressions in this workflow",
+            "Run once for leads",
+            "Always pass that config with `--config`",
+            "A finding is a lead, never proof and never permission to edit. Read every selected file yourself as well",
+            "which your edits added and which you left",
+          ],
+        );
+      },
+    );
+  });
+
   it("binds naming and comments to verified reader consequences", () => {
     assertIncludesAll([
       "UI, caller, or operator reader",
@@ -601,6 +646,7 @@ describe("skill hardening contracts: goat-clarity", () => {
       authority,
       ".goat-flow/learning-loop/decisions/ADR-009-skill-consolidation.md",
       [
+        "text the user asks to reword in a data file",
         "enumerated set of public or exported identifier spelling changes",
         "second explicit approval",
         "exact write set",
@@ -1036,6 +1082,7 @@ describe("skill hardening contracts: goat-clarity", () => {
     assert.deepEqual(manifest.skills.references["goat-clarity"], [
       "references/target-scope-and-evidence.md",
       "references/receipt-evidence.md",
+      GRUFF_REFERENCE,
     ]);
 
     const publicGuidance = readMarkdownSection(
@@ -1069,6 +1116,8 @@ describe("skill hardening contracts: goat-clarity", () => {
       "headless and delegated runs receive both automatically",
       "workflow/skills/goat-clarity/references/target-scope-and-evidence.md",
       "workflow/skills/goat-clarity/references/receipt-evidence.md",
+      `workflow/skills/goat-clarity/${GRUFF_REFERENCE}`,
+      "runs it before and after editing and tells you which findings it fixed, which moved with a rename and which it left",
     ]);
     assert.doesNotMatch(
       publicGuidance,

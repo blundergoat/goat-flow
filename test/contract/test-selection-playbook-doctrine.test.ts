@@ -607,7 +607,6 @@ const ENROLLMENT_OWNERS = [
     path: "test/integration/audit-drift.helpers.ts",
     required: ["test-selection.md"],
   },
-  { path: ".goat-flow/architecture.md", required: ["test-selection.md"] },
   { path: ".goat-flow/code-map.md", required: ["test-selection.md"] },
 ] as const;
 
