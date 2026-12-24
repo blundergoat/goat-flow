@@ -722,7 +722,7 @@ function dashboardShowUpgradeResponse(
   ctx.upgradeResult = [
     payload.message,
     ...(Array.isArray(payload.retained) ? payload.retained : []),
-  ].join(" ");
+  ].join("\n");
 }
 
 /**

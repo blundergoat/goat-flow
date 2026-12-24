@@ -76,7 +76,7 @@ const BLOCKING_STATES = new Set<ManagedSetupFileState>([
 
 // Caveats every install preview prints, so the user knows which cleanup the listed rows leave out.
 const PREVIEW_LIMITS = [
-  "Old goat-flow files - the retired Bash hook files and the renamed writing playbooks - are listed above as remove, preserve or none rows. Not listed: deprecated skill folders that --clean-deprecated removes, and pre-1.9 path migrations.",
+  "Old goat-flow files - the retired Bash hook files and the replaced playbooks - are listed above as remove, preserve or none rows. Not listed: deprecated skill folders that --clean-deprecated removes, and pre-1.9 path migrations.",
 ] as const;
 
 /**

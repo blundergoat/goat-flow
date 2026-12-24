@@ -397,8 +397,8 @@ function collectFindings(section: BucketSection): StatsFinding[] {
       ) {
         continue;
       }
-      // Invalid date syntax gets a dedicated rule so users can find the exact formatting repair.
-      if (/invalid last_reviewed format/.test(diagnosticMessage)) {
+      // An invalid date gets a dedicated rule so users can see what is wrong with it.
+      if (/invalid last_reviewed/.test(diagnosticMessage)) {
         findings.push({
           file: section.path,
           rule: "invalid-last-reviewed",
@@ -488,7 +488,7 @@ function reviewAgeFailureDate(lastReviewed: string): string {
 function collectReviewAgeWarnings(section: BucketSection): StatsWarning[] {
   const dueReviews = section.buckets
     .flatMap(({ path, lastReviewed, freshnessDays }) =>
-      // Without a readable review date there is no age to warn about. `checkBucketLastReviewed` reports missing and wrongly formatted dates.
+      // Without a readable review date there is no age to warn about. `checkBucketLastReviewed` reports missing and invalid dates.
       lastReviewed !== null &&
       freshnessDays !== null &&
       freshnessDays > REVIEW_AGE_LIMIT_DAYS - REVIEW_AGE_NOTICE_DAYS

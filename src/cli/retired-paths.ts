@@ -9,6 +9,7 @@ import type { ReadonlyFS } from "./types.js";
 
 const HOOKS = ".goat-flow/hooks";
 const PLAYBOOKS = ".goat-flow/skill-docs/playbooks";
+const PLAYBOOK_INDEX = `${PLAYBOOKS}/README.md`;
 
 /**
  * Each Bash runtime file with its direct replacement. Combined policy tests need separate local and framework commands.
@@ -41,6 +42,17 @@ export const RENAMED_PLAYBOOKS: ReadonlyMap<string, string> = new Map([
     `${PLAYBOOKS}/writing-style.md`,
     `${PLAYBOOKS}/writing-human-facing-prose.md`,
   ],
+  // Two guides became one, so both old copies point at it.
+  [
+    `${PLAYBOOKS}/writing-sentence-diagnostics.md`,
+    `${PLAYBOOKS}/writing-diagnostics.md`,
+  ],
+  [
+    `${PLAYBOOKS}/writing-structure-diagnostics.md`,
+    `${PLAYBOOKS}/writing-diagnostics.md`,
+  ],
+  // This one only helped goat-flow's own maintainers. The index tells a project how to add its own playbook.
+  [`${PLAYBOOKS}/skill-playbook-authoring-sync.md`, PLAYBOOK_INDEX],
 ]);
 
 /** Every retired path whose file install may delete and whose record it forgets. */
@@ -87,8 +99,9 @@ export function keptRetiredFileAdvice(
 ): string {
   const replacement = RENAMED_PLAYBOOKS.get(path);
   // A renamed playbook points at its replacement; a retired hook file has none, because the Node hooks replaced the whole runtime.
+  // The next upgrade overwrites the replacement too, so edits belong in a playbook that the project owns.
   const consequence = replacement
-    ? `it will not be updated. Carry over needed edits to ${replacement}`
+    ? `it will not be updated. Use ${replacement} instead. Save needed edits as your own playbook, as ${PLAYBOOK_INDEX} explains`
     : "it no longer runs, is not registered and will not be updated. Carry over needed edits";
   // Install never deletes a linked or unreadable path, so only a regular file can be finished with --force-path.
   return isRegularFile
