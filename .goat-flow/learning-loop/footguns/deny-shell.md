@@ -1,6 +1,6 @@
 ---
 category: deny-shell
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-24
 ---
 
 Command-grammar and parser traps in the deny hook: how a command string is split into segments, stages, substitutions, and heredoc bodies before any policy runs. A miss here silently un-guards every policy layered on top.
@@ -48,7 +48,7 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 
 **Status:** active | **Created:** 2026-05-25 | **Evidence:** ACTUAL_MEASURED
 **Severity:** SECURITY
-**Incident count:** 8 | **Latest occurrence:** 2026-10-19
+**Incident count:** 9 | **Latest occurrence:** 2026-12-24
 
 **Prevention:**
 1. Decide "is the body inert?" with an allowlist of safe consumers, never a blocklist of shells. Mask a quoted heredoc body only when every command in the continuation-joined opener pipeline, including every `<(...)`/`>(...)` interior, is a known non-shell consumer (cat, grep, sed, awk, jq, python, php, node, psql, and similar). Shells, `xargs`/`parallel`, `source`/`.`, `read`/`mapfile`, control keywords, `ssh`, and unknown commands leave the body inspectable. A masking false positive is recoverable ("run manually"); a masking miss is a silent bypass.
@@ -56,6 +56,7 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 3. Every masking edit tests both sides: inert report data is allowed, shell-fed bodies stay inspectable, and commands after `<<-` tab-indented delimiters are scanned. Self-test helpers exercise the same path as runtime, including the 50-segment cap.
 4. Keep workflow, `scripts/`, and installed hook mirrors byte-identical after heredoc edits.
 5. Find the opener as Bash reads it, not with a regex over the raw line. Here-strings, quoted or commented `<<'x'` text, CRLF or concatenated delimiters and arithmetic shifts are not quoted heredocs; when in doubt, leave every later body visible.
+6. The consumer check reads the opener after its quoted words are removed, but Bash still runs those words. Before accepting a new command, match the line as typed and only at top level. Test quoted words before, inside and after the command, and a subshell piped into `bash`.
 
 **Symptoms:** Masking quoted heredoc bodies fixes false positives on inert JSON and prose but bypasses policy whenever the masker's idea of "inert" is wrong. A `<<-` terminator not recognised left a later `rm -rf /` masked; a 60-line inert `python - <<'PY'` body counted as 60 segments and tripped `Command has more than 50 chained segments`; and `xargs -I{} bash -c '{}' <<'X'`, `while read l; do bash -c "$l"; done <<'X'`, `source /dev/stdin <<'X'`, a `cat <<'X' \` line continued into `| bash`, `b"ash"`, `read x <<'X' ... X; bash -c "$x"`, and `cat > >(bash) <<'X'` each masked a body holding `rm -rf /` at some point. On 2026-10-19 the shipped hooks still allowed `rm -rf /` on the line after `cat <<<'x'`, `echo "<<'x'"`, `true # <<'x'`, `cat <<'EO'"F"` or a CRLF opener: the opener regex matched text Bash never reads as a heredoc.
 
@@ -72,6 +73,7 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 - **Recurrence 2026-06-06 (process substitution):** Process-substitution routing plus cap tuning, pipeline 32 to 64 and substitution 64 to 32, so that worst-case allowed time bounds near 2.4s.
 - **Recurrence 2026-06-07:** The process-substitution fork-DoS bound.
 - **Recurrence 2026-10-19:** Opener-regex bypasses found while porting the masker.
+- **Recurrence 2026-12-24:** A one-line change to accept reports sent through `npx` passed both full suites and 13 planned cases, but it also hid the body of `npx '-c' 'bash' --no -- ...`, which Bash runs. A probe caught it before the edit. `src/hooks/policy-heredoc.mts` (search: `Match the line as typed`) now checks the raw line at top level, and `test/unit/hook-policy-primitives.test.ts` (search: `including words hidden in quotes`) covers the refused forms. The same probe showed that the guards still allow `rm -rf /` in the body of `'bash' '-s' cat <<'X'` and of `( cat <<'X' ... ) | bash`, and with `goat-flow redact` in place of `cat`.
 
 ---
 

@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assertForEachTarget,
+  assertMatchesAll,
   canonicalSkillPaths,
   canonicalSkillReferencePaths,
   readMarkdownSection,
@@ -398,20 +399,110 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /Recommended Changes[^\n]+proof class/,
         skillPath,
       );
-      // Readers trace each recommendation to one explanation: findings are explained once, and later sections cite the ID.
+      // Readers trace each recommendation to one explanation: findings are explained once, and every other section cites the ID.
       assert.match(
         skillGuidance,
-        /Explain once:[^\n]+Later sections cite the finding ID and add only what they own/,
+        /Explain once:[^\n]+Other sections cite the finding ID and add only what they own/,
+        skillPath,
+      );
+    });
+  });
+
+  // Readers act on the verdict and changes first, so process tables must not come between them and stay in the saved record.
+  it("leads goat-critique replies with decisions and keeps process sections in the saved record", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
+      const outputFormat = readMarkdownSection(skillPath, "Output Format");
+      const template = /```markdown\n([\s\S]*?)```/u.exec(outputFormat)?.[1];
+      assert.ok(template, `${skillPath}: output template missing`);
+      const [replyPart, recordOnlyPart = ""] = template.split(
+        "<!-- Saved record only",
+      );
+      /**
+       * List the H2 and H3 headings a reader meets in one part of the template, in order and without trailing comments.
+       *
+       * @param templatePart - template text on one side of the record-only line
+       * @returns headings with their leading hashes; empty when the part has none
+       */
+      const listHeadings = (templatePart: string): string[] =>
+        [...templatePart.matchAll(/^(#{2,3} [^<\n]+?)\s*(?:<!--|$)/gmu)].map(
+          ([, heading]) => heading,
+        );
+
+      assert.deepEqual(
+        listHeadings(replyPart),
+        [
+          "## Verdict",
+          "## Recommended Changes",
+          "### Must fix",
+          "### Optional",
+          "## Validated Findings",
+          "## Fact Check",
+          "## Open Questions",
+          "## What Wasn't Critiqued",
+          "## Human Decisions",
+          "## How This Was Checked",
+        ],
+        skillPath,
+      );
+      assert.deepEqual(
+        listHeadings(recordOnlyPart),
+        [
+          "## Delegation Evidence",
+          "## Critique Rubric",
+          "## Sub-Agent Comparison Matrix",
+          "## Rubric Coverage",
+          "## Control Group Delta",
+          "## Cross-Examination Results",
+          "## Auto-Detected Issues",
+          "## Retracted Findings",
+          "## Strengths",
+        ],
+        skillPath,
+      );
+      assertMatchesAll(
+        outputFormat,
+        [
+          /copies the audited record's sections above the record-only line, omitting empty ones except What Wasn't Critiqued/u,
+        ],
+        skillPath,
+      );
+      assertMatchesAll(
+        readMarkdownSection(
+          skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
+          "Reply sections",
+        ),
+        [
+          /\*\*Fact Check\*\* appears only when the request asks about facts, staleness or the current repository/u,
+          /how many facts were checked and how many still hold, then list only the stale or unverifiable ones/u,
+          /`Report checks passed: N of 9`, each failed check by name/u,
+          /When no record was saved, it offers to print the record-only sections/u,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  // Choosing apply authorizes only the required fixes, so optional suggestions never change a user's files without being asked for.
+  it("applies only must-fix goat-critique changes unless the user asks for more", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
+      assertMatchesAll(
+        readMarkdownSection(skillPath, "Phase 5 - Synthesise"),
+        [
+          /`Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`/u,
+          /finding ID, one-line reason and smallest change/u,
+          /\(A\) apply Must fix/u,
+          /authorizing only that group/u,
+          /"apply all" adds Optional; named findings authorize only those/u,
+          /Only chosen changes → accepted/u,
+        ],
         skillPath,
       );
       assert.match(
-        skillGuidance,
-        /## Recommended Changes  <!-- finding IDs from Validated Findings[^\n]+no restatement -->/,
-        skillPath,
-      );
-      assert.doesNotMatch(
-        skillGuidance,
-        /\*\*Integration hooks\.\*\* Populate from surviving findings/,
+        readMarkdownSection(
+          skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
+          "Saved records and recovery",
+        ),
+        /A records the Must fix findings as `accepted` and the rest as `deferred`\. "Apply all" accepts both groups; naming findings accepts only those named/u,
         skillPath,
       );
     });

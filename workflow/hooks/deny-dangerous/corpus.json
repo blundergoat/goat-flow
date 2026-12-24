@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2367,
+  "caseCount": 2371,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -99811,6 +99811,152 @@
         "status": 2,
         "stdoutBase64": "",
         "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IERlc3RydWN0aXZlIGdpdCBvcGVyYXRpb24gKC0tbm8tdmVyaWZ5LCByZXNldCAtLWhhcmQsIGNsZWFuIC1mLCBmb3JjZWQgcm0gb3IgY2hlY2tvdXQtaW5kZXgsIHJlYWQtdHJlZSByZXNldCwgd29ya3RyZWUgcmVtb3ZlLCBidWxrIHJlc3RvcmUgb3IgY2hlY2tvdXQsIGZvcmNlZCBjaGVja291dCBvciBzd2l0Y2gsIHN0YXNoIGRyb3Agb3IgY2xlYXIsIHJlZmxvZyBleHBpcmUgb3IgZGVsZXRlLCBwcnVuZSBvciBnYykgY2FuIHNraXAgY2hlY2tzIG9yIGRpc2NhcmQgd29yay4gRHJvcCAtLW5vLXZlcmlmeSBpZiBpdCBpcyBub3QgbmVlZGVkOyBvdGhlcndpc2UgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-pinned-report-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-pinned-report"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "ef287c4c7d08e8d0318af7cc23f1549fcb67c63be4529cc7782f16d21e3b9888",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-npx-pinned-report-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-pinned-report"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "ef287c4c7d08e8d0318af7cc23f1549fcb67c63be4529cc7782f16d21e3b9888",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-call-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-call"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx '-c' 'bash' --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "dd5bcd98298098efbc783447c7f0c50ce06d78e6e7941423e51635b531af775a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-call-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-call"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx '-c' 'bash' --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "dd5bcd98298098efbc783447c7f0c50ce06d78e6e7941423e51635b531af775a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {

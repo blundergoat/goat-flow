@@ -44,6 +44,8 @@ describe("goat-critique planning intake", () => {
           /A request to be interviewed for a plan, or to check an existing plan for stale facts, selects planning intake instead of critique/iu,
           /spawns no critics, gives no critique verdict and hands answers to goat-plan/iu,
           /read `references\/interactive-intake\.md` and follow it/iu,
+          // A request for stale facts and bad ideas must reach the critique instead of stopping at the fact check.
+          /When the request also asks for problems, bad ideas or improvements, run the critique with a Fact Check/iu,
           /ask one short question before assuming plan-writing authority/iu,
           /A concrete artifact with no planning request goes to Step 0 for full delegated critique/iu,
         ],

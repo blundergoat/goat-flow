@@ -37,7 +37,7 @@ Installed projects include 170 smoke cases shared by the two guards. Run the che
 - `goat-flow hooks list --json`
 - After trusting the selected checkout: `goat-flow hooks verify . --agent <id> --scenario all --trusted-target` to require both policy groups and check the agent's enabled, supported optional hooks. The report names each skipped optional group and its reason
 
-The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,367 cases, including the 16 that need a broken installation.
+The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,371 cases, including the 16 that need a broken installation.
 
 - `node workflow/hooks/deny-dangerous.mjs --self-test=full`
 - `node workflow/hooks/deny-git-mutations.mjs --self-test=full`

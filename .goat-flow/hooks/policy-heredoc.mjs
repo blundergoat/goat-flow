@@ -487,6 +487,12 @@ export function maskSafeQuotedHeredocBodies(input) {
     }
     return output.join("").slice(0, -1);
 }
+/**
+ * Matches the exact `npx` form goat-flow's skills use when the project has no matching install,
+ * e.g. `npx --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'EOF'`.
+ * It must open the line and be typed without quotes, up to and including the data subcommand.
+ */
+const pinnedNpxDataCommand = /^[ \t]*npx[ \t]+--no[ \t]+--[ \t]+@blundergoat\/goat-flow@[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?[ \t]+(?=(?:quality[ \t]+save|review[ \t]+validate|redact)(?:[ \t]|$))/u;
 /** Describe the body after a quoted opener; it is masked only when Bash would read the same body and every consumer is inert. */
 function heredocOpenerBody(logical, real, start) {
     const opener = singleQuotedOpener.exec(logical) ?? doubleQuotedOpener.exec(logical);
@@ -494,10 +500,15 @@ function heredocOpenerBody(logical, real, start) {
         return null;
     const delimiter = opener[2] ?? "";
     const stripTabs = opener[1] === "<<-";
+    // Match the line as typed: the consumer check drops quoted words, so `npx '-c' 'bash' --no -- ...` would look pinned there.
+    // Top level only: `redact` can print the report, and an enclosing `( ... ) | bash` would then run it.
+    const consumers = real?.depth === 0
+        ? logical.replace(pinnedNpxDataCommand, "goat-flow ")
+        : logical;
     const mask = real?.delimiter === delimiter &&
         real.stripTabs === stripTabs &&
         real.operatorLine >= start &&
-        heredocCommandListIsInert(logical);
+        heredocCommandListIsInert(consumers);
     return { delimiter, stripTabs, mask };
 }
 const qualitySaveArguments = /^quality[ \t\n\v\f\r]+save(?:[ \t\n\v\f\r]|$)/u;
