@@ -185,6 +185,34 @@ export function assertCodexGitHubDecision(
     );
 }
 
+/**
+ * Replay both policies through the installed commands after installation or Sync.
+ * Spawns the saved handlers with inert shell and connector inputs.
+ *
+ * @param target - disposable project whose saved Codex hooks are exercised
+ */
+export function assertInstalledCodexPolicy(target: string): void {
+  assertInstalledCodexShellPolicy(target);
+
+  for (const [operation, status] of [
+    ["get_pr_info", 0],
+    ["fetch_pr", 0],
+    ["update_pull_request", 2],
+    ["merge_pull_request", 2],
+    ["add_issue_labels", 2],
+    ["add_comment_to_issue", 2],
+    ["get_pr_info_extra", 2],
+  ] as const) {
+    const name = "mcp__codex_apps__github_" + operation;
+    const git = readInstalledCodexDenyHandler(
+      target,
+      name,
+      "deny-git-mutations.mjs",
+    );
+    assertCodexGitHubDecision(target, git, name, status);
+  }
+}
+
 type ReplayVariant = {
   environment: "full" | "managed";
   values: NodeJS.ProcessEnv;

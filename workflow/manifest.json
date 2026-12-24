@@ -97,6 +97,7 @@
     ".goat-flow/hooks/vendor/graphql.cjs",
     ".goat-flow/hooks/post-turn-safety.mjs",
     ".goat-flow/hooks/post-turn/assignments.mjs",
+    ".goat-flow/hooks/post-turn/binary.mjs",
     ".goat-flow/hooks/post-turn/context.mjs",
     ".goat-flow/hooks/post-turn/controller.mjs",
     ".goat-flow/hooks/post-turn/recovery.mjs",
@@ -484,6 +485,10 @@
       "ownership": "system-owned",
       "source": "workflow/hooks/post-turn/assignments.mjs"
     },
+    ".goat-flow/hooks/post-turn/binary.mjs": {
+      "ownership": "system-owned",
+      "source": "workflow/hooks/post-turn/binary.mjs"
+    },
     ".goat-flow/hooks/post-turn/context.mjs": {
       "ownership": "system-owned",
       "source": "workflow/hooks/post-turn/context.mjs"
@@ -563,7 +568,7 @@
     ".goat-flow/skill-docs/playbooks/": "Committed standalone playbooks for tools and capabilities available to coding agents. Holds README.md as the capability-playbook index, ai-image-creation.md for art direction, generation, editing, and visual review, browser-use.md for browser evidence capture, changelog.md for CHANGELOG.md discipline, code-comments.md for inline-comment discipline, github-bug-issues.md for GitHub bug descriptions and investigation handoffs, ticket-notes.md for ticket notes and review summaries, answering-review-comments.md for handling automated comments on an author’s pull request, gruff-code-quality.md for gruff analyzer triage/fix/verification workflow across gruff-go/gruff-rs/gruff-ts/gruff-php/gruff-py, hook-policy-testing.md for checking the deny hooks and finding out why a command was blocked, naming-and-placement.md for responsibility-first placement and truthful identifier claims, observability.md for instrumentation discipline, manual-test-gif.md for requested browser journey recordings with its recorder script manual-test-gif-capture.py, page-capture.md for Playwright page-capture usage tiers, cypress.md for Cypress Cloud investigations, local runs and spec reviews, release-notes.md for per-release narrative discipline, semgrep.md for local Semgrep scans, imported reports and lead review, gitleaks.md for local Gitleaks secret scans of files and history, imported reports and lead review, security-regression-testing.md for proof-of-fix tests for verified security findings, synthetic roles and tenants, permitted and denied outcomes, passive-runtime-evidence.md for reading runtime captures and ZAP reports the owner already produced, without crawling or active scans, dependabot.md for read-only alert review and dismissal recommendations, vulnerability-report-triage.md for confidential review of external reports and private reply drafts, security-incident-handoff.md for private incident handoff and recovery decisions, actionlint.md for checking GitHub Actions workflow files with optional actionlint or by hand, test-selection.md for value-led test dispositions and placement, writing-fidelity-audit.md for substantive recomposition or derivation with distinct claims, or unresolved fidelity; agent-instruction-files.md for reviewing and improving CLAUDE.md, AGENTS.md and other agent instruction files, writing-agent-facing-instructions.md for authoring agent-read documents (skills, playbooks, shared preamble/conventions, instruction files, hook messages, and README discovery rows), writing-diagnostics.md for document-level assembly defects and sentence-level reader costs, and writing-human-facing-prose.md for the human-read prose correctness router. Loaded on-demand by skills/agents - never composed into a skill at scoring time.",
     ".goat-flow/skill-docs/skill-quality-testing/": "Committed skill-authoring methodology pack. README.md indexes the pack; tdd-iteration.md, adversarial-framing.md, and deployment.md cover skill TDD, pressure-testing, and deployment discipline.",
     ".goat-flow/hooks/": "Committed central hook runtime. Holds the cross-platform launcher, its bounded launch runtime and provider adapters, deny-dangerous.mjs, deny-git-mutations.mjs, gruff-code-quality.mjs, milestone-timing.mjs, post-turn-safety.mjs, and hook-specific policy modules under subdirectories.",
-    ".goat-flow/hooks/post-turn/": "Generated native Stop context, neutral-result, configured-root controller, scanner-recovery, changed-content scanner and credential-assignment modules, kept in lockstep with workflow/hooks/post-turn/.",
+    ".goat-flow/hooks/post-turn/": "Generated native Stop context, neutral-result, configured-root controller, scanner-recovery, changed-content scanner, binary secret-check and credential-assignment modules, kept in lockstep with workflow/hooks/post-turn/.",
     ".goat-flow/hooks/deny-dangerous/": "Committed parser, response and policy store shared by deny-dangerous.mjs and deny-git-mutations.mjs. The Git hook owns native Git mutations and GitHub CLI write policy; deny-dangerous owns destructive shell and secret-path policy. The central self-test routes cases to their policy owner.",
     ".goat-flow/plans/": "Local, gitignored-by-design milestone files and plan subdirs. Session-scoped coordination state; not a persistence gap. Only README.md and .gitignore are committed."
   },

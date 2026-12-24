@@ -1,6 +1,6 @@
 ---
 category: hook-performance
-last_reviewed: 2026-11-02
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Hook execution cost: Windows process creation and PowerShell launch environments, shared policy parsing work, and the context cost of policy denials. Runtime delivery, provider adapters, and policy-module correctness live in [hooks.md](hooks.md); Stop recovery in [hook-stop-recovery.md](hook-stop-recovery.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md).
@@ -58,6 +58,25 @@ Source anchors: `src/cli/hooks-configured-runtime-evidence.ts` (search: `WINDOWS
 **Why it happens:** MSYS2 and Cygwin have no `fork()`; process creation is emulated, so every subshell or external command costs orders of magnitude more than on Linux, and `$(...)` counts even with no external binary. This does not generalise: removing forks from `deny-dangerous.sh` the same day made it slower, as the next entry records.
 
 **Evidence:** Measured 2026-08-01 on Windows 11 Pro 10.0.26200, Git Bash bash 5.3.15, NTFS: one forked pipeline costs about 44ms (200 pipelines = 8.852s) while 20,000 pure-bash loop iterations cost 0.151s, so one fork is worth roughly 2,900 bash operations. On the same workload (25 changed, 22 staged, 375 added lines across 10 env-assignment files, zero findings) the per-line `post-turn-safety.sh` ran 4m22.109s on Windows and 6.465s on Linux WSL2; the batched rewrite runs 0.655s and 0.027s. The pre-fix hot path spawned two `sed` per scanned line plus per-call helpers and one `git diff` per changed path. Current anchors: `src/hooks/post-turn/scanner.mts` (search: `runDiffBatch`), (search: `gateScannableFiles`), and (search: `scanContentFiles`). Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `function runDiffBatch`).
+
+## Footgun: One short gruff-ts command can slow every edit for about a day
+
+**Status:** active | **Created:** 2026-12-24 | **Evidence:** ACTUAL_MEASURED
+**Severity:** PERFORMANCE
+**Decision changed:** When Gruff feedback gets slower and no code changed, look for empty `tsx` cache files before you profile the hook.
+**Trigger phase:** READ
+**Caught at:** VERIFY
+
+**Prevention:**
+1. Count the empty files with `find "${TMPDIR:-/tmp}/tsx-cache-$(id -u)" -type f -size 0 | wc -l`. If there are many, delete only those with `-delete` in place of the pipe. `tsx` writes them again when it needs them.
+2. After you install packages, do not make `gruff-ts --version` or `gruff-ts --help` the first `gruff-ts` command. Any scan is safe.
+3. Time Gruff with your normal temporary folder. A private one starts with a clean cache and hides the problem.
+
+**Symptoms:** Each edit takes about 170 ms longer, although neither the hook nor the analyser changed. It clears up by itself a day or so later.
+
+**Why it happens:** `gruff-ts` 0.8.0 ships TypeScript and starts through `tsx`, which saves compiled files in a shared temporary folder without waiting for the writes. `--version` and `--help` end the process at once, so those files stay empty. `tsx` cannot read an empty file, and it never replaces one made in the same 100,000-second period, which is about 28 hours. The hook feels it twice for each edit, because it starts the analyser once to ask for its options and once to scan.
+
+**Evidence:** Measured on 2026-12-24 with `gruff-ts` 0.8.0, `tsx` 4.23.16 and Node 22.24.0 on WSL2. With fresh folders, a first `--version`, `--help` or `hook --help` left all 63 cache files empty in 12 of 12 tries, and a first scan left none in 12 of 12. On a machine with 20 of the 63 empty, one start took 415 ms, and 320 ms after the empty files were removed from a copy of the cache. A whole edit took 996 ms with the damaged cache and 827 ms with a healthy one. The two starts are in `src/hooks/gruff/feedback.mts` (search: `const probe = await capabilities(`) and (search: `async function scanEligibleFile`). The early exit is in the separate `gruff-ts` repository, so this one cannot fix it.
 
 ## Footgun: Policy modules must share one prepared command context
 

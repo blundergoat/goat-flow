@@ -19,6 +19,8 @@ import {
 import {
   RAW_POLICY_PAYLOAD_LIMIT_BYTES,
   readBoundedPolicyStdin,
+  policyCommandSizeRefusal,
+  policySegmentCountRefusal,
 } from "../../workflow/hooks/policy-input.mjs";
 
 let home = "";
@@ -115,6 +117,43 @@ describe("native policy provider responses", () => {
       stderr: "",
       exitCode: 0,
     });
+  });
+});
+
+describe("policy command inspection limits", () => {
+  it("measures command ceilings in UTF-8 bytes and admits only classified bounded report data", () => {
+    for (const [command, masked, boundedData] of [
+      ["a".repeat(16384), "", false],
+      ["λ".repeat(8192), "", false],
+      ["a".repeat(262144), "short", true],
+      ["a".repeat(20000), "a".repeat(16384), true],
+    ] as const) {
+      assert.equal(
+        policyCommandSizeRefusal(command, masked, boundedData),
+        null,
+      );
+    }
+    for (const [command, masked, boundedData, expectedLimit] of [
+      ["a".repeat(16385), "", false, 16384],
+      ["λ".repeat(8193), "", false, 16384],
+      ["a".repeat(262145), "short", true, 262144],
+      ["a".repeat(20000), "a".repeat(16385), true, 16384],
+    ] as const) {
+      const refusal = policyCommandSizeRefusal(command, masked, boundedData);
+      assert.ok(refusal?.includes(String(expectedLimit) + "-byte"));
+      assert.match(
+        refusal,
+        /smaller independent calls|supported script route/u,
+      );
+    }
+  });
+  it("retains the 50-segment ceiling and names a safe recovery action", () => {
+    assert.equal(policySegmentCountRefusal(50), null);
+    assert.equal(policySegmentCountRefusal(0), null);
+    assert.match(
+      policySegmentCountRefusal(51) ?? "",
+      /50-segment.*smaller independent calls/u,
+    );
   });
 });
 

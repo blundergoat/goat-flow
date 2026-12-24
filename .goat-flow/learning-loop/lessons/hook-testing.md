@@ -1,6 +1,6 @@
 ---
 category: hook-testing
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -131,7 +131,7 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 
 ## Lesson: A shipped-hook change needs every suite that runs the hook, and the pull request's CI
 
-**Status:** active | **Created:** 2026-09-20 | **Incident count:** 6 | **Latest occurrence:** 2026-12-20
+**Status:** active | **Created:** 2026-09-20 | **Incident count:** 7 | **Latest occurrence:** 2026-12-25
 **Severity:** INTEGRATION
 **Decision changed:** After changing a shipped hook's behaviour, search the tests for the hook's file name, run every matching suite, including slow-suite files, and read the pull request's CI result before the human gate.
 **Trigger phase:** VERIFY
@@ -142,6 +142,8 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **What happened:** A milestone taught the Gruff hook to respect a project's saved `enabled: false`. An installer test ran the installed hook in a freshly installed project, whose saved choice is off by default, and still expected analysis. That milestone and the next three ran their named Gruff suites, `npm test` and preflight, all green, while CI's `test-slow (5/5)` job failed on every commit of the pull request. The final milestone's release gate hit the same failure, and the user reported the CI job. The test now enables Gruff before running the hook and proves the hook stays quiet while the choice is off.
 
 **Root cause:** Proof was chosen from the files the change was about, not from the files that run the changed script, and the pull request's own CI was never read.
+
+**Recurrence 2026-12-25:** I tested trial versions of the hooks in scratch copies with 76 test files, picked by searching for module names. All but one known failure passed, and my notes called the versions tested. A later run of one planned command failed five generator tests that the search had missed. The complete fast suite then showed a new Gruff warning, and `npm run check:touched` showed a lesson that quoted a changed line. The complete fast suite takes under a minute here, so run it and `check:touched` before you call any version tested, scratch copies included. The generator tests use small projects without the guards. See `test/integration/hook-runtime-generation.test.ts` (search: `function addSources`).
 
 **Recurrence 2026-12-20:** I regenerated Gruff while the Antigravity installer test was running. The installer detected a change to its preview inputs and stopped before writing. Finish generation before starting the installer suites. If a repair changes those inputs mid-run, repeat the suites with the generated files held steady. See `src/cli/install-command.ts` (search: `function revalidateManagedInstallPreview`) and `test/integration/setup-install-agent-matrix.test.ts` (search: `installs, repairs and converges duplicate deny rows`).
 

@@ -65,6 +65,8 @@ export function installPostTurnHook(root: string, nodeChildCode = ""): void {
   );
   writeFileSync(scannerEntrypoint, instrumented);
 }
+// A minimal GLB header: its NUL bytes make Git and the scanner treat the file as binary.
+export const BINARY_GLB_HEADER = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
 export const TEST_AWS_ACCESS_KEY = `AKIA${"1234567890ABCDEF"}`;
 export const TEST_GITHUB_TOKEN = `ghp_${"abcdefghijklmnopqrsttestuvwxyzABCD"}`;
 export const TEST_FINE_GRAINED_GITHUB_TOKEN = `github_pat_${"a".repeat(20)}`;
@@ -415,6 +417,38 @@ export function buildStopPayload(
     hook_event_name: "Stop",
     stop_hook_active: isStopHookActive,
   });
+}
+
+/**
+ * Run one Stop for the shared fixture session, as if the agent ended its turn.
+ *
+ * @param root - fixture repository the agent worked in
+ * @param isReplay - true means the provider is retrying after the previous Stop blocked
+ * @param env - extra hook environment; empty runs the default scanner
+ * @returns hook process result; status 2 means the turn stays blocked
+ */
+export function runBinaryStop(
+  root: string,
+  isReplay: boolean,
+  env: Record<string, string> = {},
+) {
+  return runHook(root, env, buildStopPayload("binary-secret", isReplay));
+}
+
+/**
+ * Resolve the host-specific private staging root inside an isolated temporary directory.
+ *
+ * @param scratchRoot - temporary directory the hook is told to use
+ * @returns path of the staging folder the hook would use there; the folder may not exist
+ */
+export function expectedPrivateStagingRoot(scratchRoot: string): string {
+  const uid = process.getuid?.();
+  // Platforms without a numeric user ID share the unsuffixed staging folder name.
+  const folderName =
+    uid === undefined
+      ? "goat-flow-post-turn-staged-v1"
+      : `goat-flow-post-turn-staged-v1-${String(uid)}`;
+  return join(scratchRoot, folderName);
 }
 
 /** A command fault names one absolute executable and its observable failure. */

@@ -13,7 +13,6 @@ import {
   makeContext,
   makeLaunchPromptContext,
   makeTerminalSendHarness,
-  resolve,
 } from "./helpers.js";
 
 /** Build a launch harness where xterm readiness is withheld until the test releases it. */

@@ -833,7 +833,8 @@ ${selector}`,
         installerPath,
       );
       // Windows PowerShell 5.1 misreads non-ASCII text in BOM-less scripts.
-      if (extension === "ps1") assert.doesNotMatch(installer, /[^\x00-\x7F]/u);
+      if (extension === "ps1")
+        assert.doesNotMatch(installer, /[^\x00-\x7F]/u, installerPath);
     }
     assert.match(helper, /PINS = \("1\.0\.12", "1\.66\.1"\)/u);
     assert.match(

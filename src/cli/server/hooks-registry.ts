@@ -389,6 +389,7 @@ const HOOKS: HookSpec[] = [
       ...NATIVE_LAUNCH_RUNTIME_FILES,
       "post-turn-safety.mjs",
       "post-turn/assignments.mjs",
+      "post-turn/binary.mjs",
       "post-turn/context.mjs",
       "post-turn/controller.mjs",
       "post-turn/recovery.mjs",

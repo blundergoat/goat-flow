@@ -64,6 +64,7 @@ describe("manual-test GIF recorder script", () => {
 
   // The recorder once used an option that the oldest Playwright named in the guide lacks. The probe passed, then the recording failed.
   it("probes with every recording option the recorder uses", () => {
+    /** Return the option names in a file's first screencast.start call, in a stable order so the guide and recorder can be compared. */
     const optionNames = (path: string): string[] => {
       const call = /screencast\.start\(([\s\S]*?)\)\n\s+try:/u.exec(
         readFileSync(join(process.cwd(), path), "utf8"),

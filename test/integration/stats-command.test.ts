@@ -984,6 +984,7 @@ describe("goat-flow stats --check - review age", () => {
     );
   });
 
+  /** Put the raw review date field, including its line ending, in otherwise valid frontmatter. An empty string omits it. */
   const lessonWithDateField = (dateField: string) =>
     `---\ncategory: verification\n${dateField}---\n\n## Lesson: beta\n\nBody.\n`;
   const invalidDateCases = [

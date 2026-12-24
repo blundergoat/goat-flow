@@ -130,7 +130,7 @@
     "node-pty": "1.1.0"
   },
   "devDependencies": {
-    "@blundergoat/gruff-ts": "0.7.0",
+    "@blundergoat/gruff-ts": "0.8.0",
     "@stryker-mutator/core": "^9.6.1",
     "@tailwindcss/browser": "^4.3.5",
     "@types/js-yaml": "^4.0.9",

@@ -1,6 +1,6 @@
 ---
 category: verification-preflight
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Adding, tuning, and trusting a repo-wide gate - dependency-audit baselines, count locks and provenance dates, what a PASS line does and does not prove, and the shell mechanics of the commands a gate runs. Formatter and lint debt is [verification-formatting.md](verification-formatting.md); an ad-hoc search that corrupts a file is [verification-scanners.md](verification-scanners.md); ordering edits and gate runs during a change, including a transient failure inside preflight, is [verification-gate-runs.md](verification-gate-runs.md).
@@ -230,7 +230,7 @@ last_reviewed: 2026-12-12
 **Status:** active | **Created:** 2026-09-19
 **Decision changed:** Run `goat-flow index` and `stats --check` as the final step after any edit to an ADR, lesson, footgun or pattern, immediately before preflight.
 **Trigger phase:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-12-12
+**Incident count:** 3 | **Latest occurrence:** 2026-12-25
 
 **Prevention:** The generated index carries text from each entry, so a later wording change makes it stale even when no entry was added or removed. Treat every edit to an entry as invalidating the index, and rerun both commands before the release gate.
 
@@ -239,3 +239,5 @@ last_reviewed: 2026-12-12
 **Root cause:** The index was treated as tied to entry creation. It is tied to entry content.
 
 **Recurrence 2026-12-12:** Changing the testing-round anchor in `.goat-flow/learning-loop/footguns/docs-and-crossrefs.md` (search: `^SCENARIOS_TESTED_r`) left the footgun index stale. The Stats step of `npm run check:touched` reported `index-stale`. Regenerate indexes before touched checks too.
+
+**Recurrence 2026-12-25:** A lesson gained a paragraph 21 minutes after the indexes were generated, and the stale lessons index was staged. No entry was added and no heading changed: only the size estimate in one index row was out of date. A review found it when `stats --check` exited 1.

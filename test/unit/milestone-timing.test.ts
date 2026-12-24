@@ -64,7 +64,7 @@ it("keeps an explicit selection when current-session ownership is ambiguous", as
         .sort()
         .map((name) => [name, readFileSync(join(state, name), "utf8")]);
     const before = snapshot();
-    /** Spawn the CLI with synthetic identities. Only the declared owner may change this checkout's selection. */
+    /** Spawns the CLI and returns its JSON response. A successful owner selection can write to the fixture's state directory. */
     const select = (overrides: NodeJS.ProcessEnv = {}, target = file) =>
       execFileSync(
         process.execPath,
@@ -289,10 +289,14 @@ it("leaves the owner's only reminder available after delegated Codex calls", asy
       tool_input: { command: "cat colour.txt" },
     };
     selectTimingMilestone(root, "codex", owner.session_id, path);
-    for (const child of [{ agent_id: "child" }, { agent_type: "explorer" }]) {
+    for (const [identity, child] of [
+      ["delegated agent ID", { agent_id: "child" }],
+      ["delegated agent type", { agent_type: "explorer" }],
+    ] as const) {
       assert.equal(
         preToolTimingAdvice(root, "codex", { ...owner, ...child }),
         null,
+        identity,
       );
     }
     assert.match(preToolTimingAdvice(root, "codex", owner) ?? "", /M01-clock/u);

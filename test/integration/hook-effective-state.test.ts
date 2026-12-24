@@ -50,6 +50,7 @@ import {
   codexHookState,
   createClaudeProject,
   createCodexProject,
+  createCodexGitProject,
   createDisposableProject,
   enableGruffForProject,
   hookStatus,
@@ -156,8 +157,7 @@ describe("terminal hook status", () => {
   });
 
   it("keeps all Sync rows and just the toggled policy, including a respected off choice", () => {
-    const root = createCodexProject();
-    initializeDisposableGitProject(root);
+    const root = createCodexGitProject();
     const sync = hookStatus(root, "sync");
     assert.deepEqual(
       sync
@@ -203,8 +203,7 @@ describe("terminal hook status", () => {
   });
 
   it("warns when the saved off choice leaves a registration active", () => {
-    const root = createCodexProject();
-    initializeDisposableGitProject(root);
+    const root = createCodexGitProject();
     syncHookStates(root);
     writeFileSync(
       join(root, ".goat-flow/config.yaml"),
@@ -229,8 +228,7 @@ describe("terminal hook status", () => {
       evidence.effectiveSupportGate = previous;
     });
     evidence.effectiveSupportGate = "provider-capture-stale";
-    const root = createCodexProject();
-    initializeDisposableGitProject(root);
+    const root = createCodexGitProject();
     syncHookStates(root);
     const text = renderHooksText(readAllHookStates(root), root);
     assert.match(text, /provider capture stale/u);

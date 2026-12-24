@@ -228,6 +228,18 @@ export function initializeDisposableGitProject(projectPath: string): void {
   assert.equal(gitInitialization.status, 0, gitInitialization.stderr);
 }
 
+/**
+ * Create a Codex fixture with an empty Git worktree so Stop can resolve its change boundary.
+ * Writes the project settings and Git metadata inside the disposable project.
+ *
+ * @returns project root registered for suite cleanup
+ */
+export function createCodexGitProject(): string {
+  const root = createCodexProject();
+  initializeDisposableGitProject(root);
+  return root;
+}
+
 /** Enable Gruff in the disposable config before sync writes its exact registered command. */
 export function enableGruffForProject(projectPath: string): void {
   writeFileSync(
