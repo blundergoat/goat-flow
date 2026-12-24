@@ -4,7 +4,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { asciiLowerCase } from "./policy-input.mjs";
-import { isGitConfigSourceVariable, isGitConfigSourceAmbientlyExported, } from "./policy-git.mjs";
+import { isGitConfigSourceVariable, isGitConfigSourceAmbientlyExported, gitConfigSourceWords, } from "./policy-git.mjs";
 import { joinPolicyShellWords, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, splitPolicyShellWords, } from "./policy-words.mjs";
 import { findPolicyNativeCommandGroup, findPolicyNativeShellCommand, } from "./policy-syntax.mjs";
 /** Escaped and quoted braces remain argument data rather than executable block boundaries. */
@@ -899,16 +899,17 @@ function configCommandStart(words) {
  *
  * @param segment - completed segment that may change a Git config source
  * @param unresolved - whether an earlier segment already made the config source uncertain
+ * @param nullConfigIsFinal - whether the request never gives the config-file variables a value other than `/dev/null`
  * @returns whether later Git inspection must retain the config-source uncertainty
  */
-export function trackPolicyGitConfigEnvironment(segment, unresolved = false) {
+export function trackPolicyGitConfigEnvironment(segment, unresolved = false, nullConfigIsFinal) {
     if (unresolved)
         return true;
     while (/^(?:\(|\{(?:[ \t\r\n\v\f]|$))/u.test(segment))
         segment = segment.slice(1).replace(/^[ \t\r\n\v\f]+/u, "");
     if (!/(?:HOME|GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG)/u.test(segment))
         return false;
-    const words = splitPolicyShellWords(segment);
+    const words = gitConfigSourceWords(segment, nullConfigIsFinal);
     const { index, sourceAssignment } = configCommandStart(words);
     const command = words[index] ?? "";
     if (sourceAssignment && command === "")

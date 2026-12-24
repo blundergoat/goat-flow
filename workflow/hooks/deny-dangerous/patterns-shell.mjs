@@ -243,14 +243,46 @@ export function isDownloaderPipeSource(command) {
     const normalized = normalizePolicyCommandCandidate(command);
     return (normalized !== null && downloaderNames.has(firstPolicyWordBase(normalized)));
 }
+/** Programs that only hash or compare what they read, so a download cannot run through them. */
+const digestNames = new Set([
+    "sha1sum",
+    "sha224sum",
+    "sha256sum",
+    "sha384sum",
+    "sha512sum",
+    "shasum",
+    "md5sum",
+    "cksum",
+    "cmp",
+]);
 /**
- * Keep download display/transform consumers on the same allowlist as local data producers.
+ * Keep download display/transform consumers on the same allowlist as local data producers, plus checksum and compare tools.
  *
  * @param command - downstream stage receiving downloader output
- * @returns true when it is an allowed data-only consumer
+ * @returns true when it is an allowed data-only consumer; a checksum tool given by path could be any program, so it is refused
  */
 export function isInertDownloadPipeConsumer(command) {
-    return isLocalDataPipeSource(command);
+    return (isLocalDataPipeSource(command) ||
+        digestNames.has(normalizedProgramWords(command)[0] ?? ""));
+}
+/**
+ * Catch a download that the stage's own program name does not show, e.g. `bash -c 'curl …' | node x.js`.
+ *
+ * @param stage - upstream stage that is not itself a recognized downloader
+ * @returns true when the stage names a downloader anywhere, runs a program held in a variable, or only closes a group or loop
+ */
+function mayHideDownload(stage) {
+    if (isLocalDataPipeSource(stage))
+        return false;
+    // Groups are split at `;`, so `do curl …; done | node x.js` arrives here as only `done`, with the download already cut off.
+    const closesEarlierGroup = /^[ \t\r\n\v\f]*(?:\}|(?:done|fi|esac)(?![A-Za-z0-9_-]))/u.test(stage) ||
+        stage.split(")").length > stage.split("(").length;
+    const programIsUnknown = (normalizedProgramWords(stage)[0] ?? "$").startsWith("$");
+    return (closesEarlierGroup ||
+        programIsUnknown ||
+        stage
+            .split(/[ \t\r\n\v\f(){}'"\x60;|&/]+/u)
+            .some((word) => downloaderNames.has(word.replace(/\.exe$/iu, ""))));
 }
 /**
  * Keep unresolved executable normalization out of interpreter option matching.
@@ -262,6 +294,8 @@ function normalizedProgramWords(command) {
     const normalized = normalizePolicyCommandCandidate(command);
     return normalized === null ? [] : splitPolicyShellWords(normalized);
 }
+/** Standalone flags whose next argument is the program, as `interpreter:flag`; Perl's `-c` only checks syntax, so it is not one. */
+const inlineProgramFlag = /^(?:python3?:-c|node:(?:-e|--eval)|perl:-e|ruby:-e)$/u;
 /**
  * Preserve the reference's exact standalone inline flags, including flags after other operands.
  *
@@ -274,7 +308,7 @@ export function isInlineInterpreterCommand(command) {
     const base = executable.slice(executable.lastIndexOf("/") + 1);
     return words
         .slice(1)
-        .some((word) => /^(?:python3?:-c|node:(?:-e|--eval)|perl:-e|ruby:-e)$/u.test(base + ":" + word));
+        .some((word) => inlineProgramFlag.test(base + ":" + word));
 }
 const pythonOptions = {
     inline: /^-[cm]/u,
@@ -541,15 +575,40 @@ export function inlineProgramExecutesCommands(interpreter, segment, program) {
         matchesOptionalExecutionPattern(patterns.pipe, program) ||
         (["perl", "ruby", "php"].includes(interpreter) && segment.includes("`")));
 }
+/** Arguments that make an interpreter run its input, as `interpreter:argument`: `-`, a stdin device or an interactive flag. */
+const pipedProgramArgument = /^(?:[^:]*:(?:-|(?:--[^=]*=|-[A-Za-z])?\/+(?:dev\/+(?:stdin|fd)|proc)(?:\/[^]*)?)|python3?:-[bBdEhIOqRsSuvVx]*i[bBdEhiIOqRsSuvVx]*|node:(?:-i|--interactive))$/u;
+/**
+ * Catch an interpreter that runs piped text although its arguments also hold a program, e.g. `python3 - -c x` or `python3 -i app.py`.
+ *
+ * @param command - interpreter invocation receiving pipeline input
+ * @returns true when such an argument comes before the program; after it, `-` belongs to the program, e.g. `python3 app.py -`
+ */
+function runsPipedText(command) {
+    const words = normalizedProgramWords(command);
+    const executable = words[0] ?? "";
+    const base = executable.slice(executable.lastIndexOf("/") + 1);
+    let isOptionOperand = false;
+    for (const word of words.slice(1)) {
+        if (pipedProgramArgument.test(base + ":" + word))
+            return true;
+        const action = interpreterOptionAction(base, word);
+        const startsProgram = action === "positional" || inlineProgramFlag.test(base + ":" + word);
+        if (startsProgram && !isOptionOperand)
+            return false;
+        isOptionOperand = !isOptionOperand && action === "skip_next";
+    }
+    return false;
+}
 /**
  * Only explicit inline programs and checked script operands establish that stdin is data.
  *
  * @param command - consumer command whose program source is under inspection
- * @returns true when the program comes from inspected inline text or an accepted script file
+ * @returns true when the program comes only from inspected inline text or an accepted script file
  */
 export function interpreterTreatsStdinAsData(command) {
-    return (isInlineInterpreterCommand(command) ||
-        isScriptFileInterpreterCommand(command));
+    return (!runsPipedText(command) &&
+        (isInlineInterpreterCommand(command) ||
+            isScriptFileInterpreterCommand(command)));
 }
 /**
  * Remove SQL string data inside double-quoted shell arguments without hiding outer command text.
@@ -615,9 +674,10 @@ function legacyPipelineParts(unquoted) {
  * @param current - downstream stage under inspection
  * @param sawDownload - whether its input was produced by a known download
  * @param explicitLocalInput - whether the producer established an allowed local data source
+ * @param hiddenDownload - whether an upstream stage could contain a download that its program name does not show
  * @returns the downstream refusal, or null when this consumer is admitted
  */
-function checkPipelineConsumer(current, sawDownload, explicitLocalInput) {
+function checkPipelineConsumer(current, sawDownload, explicitLocalInput, hiddenDownload) {
     if (sawDownload && !isInertDownloadPipeConsumer(current))
         return "Downloaded content reaches an executable or unknown pipeline consumer. Save and inspect it before running it.";
     if (isShellCommand(current))
@@ -625,7 +685,7 @@ function checkPipelineConsumer(current, sawDownload, explicitLocalInput) {
             ? null
             : "Pipe to shell. Download or inspect first, then run; to feed a local script, redirect from a file (cmd < file) instead of piping.";
     if (isInterpreterCommand(current))
-        return explicitLocalInput && interpreterTreatsStdinAsData(current)
+        return !hiddenDownload && interpreterTreatsStdinAsData(current)
             ? null
             : "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.";
     return null;
@@ -634,13 +694,15 @@ function checkPipelineConsumer(current, sawDownload, explicitLocalInput) {
 function checkPipelineParts(parts, depth) {
     let sawDownload = false;
     let allLocal = true;
+    let hiddenDownload = false;
     for (let index = 1; index < parts.length; index++) {
         const previous = parts[index - 1] ?? "";
         const current = parts[index] ?? "";
         sawDownload ||= isDownloaderPipeSource(previous);
         allLocal &&= isLocalDataPipeSource(previous);
+        hiddenDownload ||= mayHideDownload(previous);
         const explicitLocalInput = depth === 0 && !sawDownload && allLocal;
-        const reason = checkPipelineConsumer(current, sawDownload, explicitLocalInput);
+        const reason = checkPipelineConsumer(current, sawDownload, explicitLocalInput, hiddenDownload);
         if (reason !== null)
             return reason;
     }

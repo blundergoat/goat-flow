@@ -45,6 +45,7 @@ import {
   isGitConfigSourceAmbientlyExported,
   isGitCommandEnvironmentVariable,
   isGitConfigEnvironmentUnresolved,
+  usesOnlyNullGitConfigFiles,
 } from "../../workflow/hooks/policy-git.mjs";
 
 describe("policy assignment and separator primitives", () => {
@@ -695,6 +696,7 @@ describe("policy visible Git configuration sources", () => {
       ["GIT_CONFIG_COUNT=1 git status", "git", true],
       ["GIT_CONFIG_COUNT=0 git status", "git", false],
       ["GIT_CONFIG_GLOBAL='' git status", "git", false],
+      ["GIT_CONFIG_GLOBAL=/dev/null git status", "git", true],
       ["GIT_CONFIG_KEY_0='' git status", "git", true],
       ["HOME=/other git status", "git", true],
       ["git log 'HOME=/other'", "git", false],
@@ -706,6 +708,45 @@ describe("policy visible Git configuration sources", () => {
       ["'C:\\Git\\git.exe' log 'GIT_DIR=/other'", "git", false],
     ] as const)
       assert.equal(isGitConfigEnvironmentUnresolved(raw, verb), expected, raw);
+  });
+
+  it("accepts a null-device config file only when the request leaves it as the final value", () => {
+    for (const [raw, verb, expected] of [
+      ["GIT_CONFIG_GLOBAL=/dev/null git status", "git", false],
+      ["GIT_CONFIG_SYSTEM='/dev/null' git status", "git", false],
+      ["export GIT_CONFIG_GLOBAL=/dev/null", "export", false],
+      ["GIT_CONFIG_PARAMETERS=/dev/null git status", "git", true],
+      ["GIT_CONFIG_GLOBAL=/dev/null/../other git status", "git", true],
+      ["GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=/other git status", "git", true],
+      ["GIT_DIR=/dev/null git status", "git", true],
+    ] as const)
+      assert.equal(
+        isGitConfigEnvironmentUnresolved(raw, verb, false, true),
+        expected,
+        raw,
+      );
+  });
+
+  it("stops trusting a null-device config file when the request can repoint it", () => {
+    for (const request of [
+      "git status",
+      "GIT_CONFIG_GLOBAL=/dev/null git status",
+      "export GIT_CONFIG_GLOBAL='/dev/null' GIT_CONFIG_SYSTEM=\"/dev/null\"; git status",
+      "(export GIT_CONFIG_GLOBAL=/dev/null)",
+    ])
+      assert.equal(usesOnlyNullGitConfigFiles(request), true, request);
+    const exported = "export GIT_CONFIG_GLOBAL=/dev/null; ";
+    for (const request of [
+      exported + "for GIT_CONFIG_GLOBAL in /other; do git st; done",
+      exported + "declare GIT_CONFIG_GLOBAL=/other; git st",
+      exported + "export GIT_CONFIG_GLOBAL+=x; git st",
+      exported + 'declare GIT_CONFIG_GLO""BAL=/other; git st',
+      exported + "declare GIT_CONFIG_\\\nGLOBAL=/other; git st",
+      exported + "declare $'GIT_CONFIG_GLOB\\x41L=/other'; git st",
+      exported + "declare GIT_CONFIG_SYSTEM=/dev/nullx; git st",
+      "GIT_CONFIG_GLOBAL=/dev/null bash -c 'declare GIT_CONFIG_GLOBAL=/other; git st'",
+    ])
+      assert.equal(usesOnlyNullGitConfigFiles(request), false, request);
   });
 
   it("carries earlier source changes into Git-capable commands without infecting inert commands", () => {

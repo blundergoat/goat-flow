@@ -62,6 +62,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Fixed
 
 - Command guards accept reports up to 16 KB, including ones with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own command.
+- Command guards allow output piped into your Python, Node, Perl or Ruby script, downloads into a checksum, and Git config paths set to `/dev/null`.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.

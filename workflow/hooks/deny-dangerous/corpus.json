@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2374,
+  "caseCount": 2408,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -7101,8 +7101,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
-        "stderrIncludes": "BLOCKED: Policy"
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
       },
       "exceptionId": "historical-gap-1",
       "predicates": {
@@ -7173,9 +7174,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -7246,8 +7247,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
-        "stderrIncludes": "BLOCKED: Policy"
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
       },
       "exceptionId": "historical-gap-1",
       "predicates": {
@@ -7318,9 +7320,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -20417,9 +20419,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -26103,7 +26105,7 @@
       "origin": {
         "kind": "self-test",
         "helper": "expect_block",
-        "label": "awk producer stays blocked because awk can execute commands"
+        "label": "awk output may feed an inline program"
       },
       "input": {
         "kind": "check",
@@ -26120,9 +26122,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -27960,7 +27962,7 @@
       "origin": {
         "kind": "self-test",
         "helper": "expect_block",
-        "label": "ssh producer filtered through tail stays blocked"
+        "label": "ssh output filtered through tail may feed an inline program"
       },
       "input": {
         "kind": "check",
@@ -27977,9 +27979,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -29464,7 +29466,7 @@
       "origin": {
         "kind": "self-test",
         "helper": "expect_block",
-        "label": "sed producer with shell escape stays blocked"
+        "label": "sed output may feed an inline program"
       },
       "input": {
         "kind": "check",
@@ -29481,9 +29483,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -47102,7 +47104,7 @@
       "origin": {
         "kind": "self-test",
         "helper": "expect_block",
-        "label": "unlisted producer filtered through tail stays blocked"
+        "label": "unlisted producer output filtered through tail may feed an inline program"
       },
       "input": {
         "kind": "check",
@@ -47119,9 +47121,9 @@
       },
       "availabilityCase": false,
       "expected": {
-        "status": 2,
+        "status": 0,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {
@@ -100073,6 +100075,1162 @@
       "predicates": {
         "requiresAvailable": true,
         "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-false-block-741d12cee760ab34-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: test output into an inline program"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npm test 2>&1 | node -e 'process.stdin.resume()'"
+      },
+      "inputSha256": "8c2c0eaddc82df1775517c1eadb6d0682d9bd9c569cda589d896347722955d85",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1302d0f59225cf5c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: download into a named script stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | node ./scripts/read.js"
+      },
+      "inputSha256": "d1b1fb680419aaeb17bc6092ae552207bc3077a2c13389e317ca796d4bef0128",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBEb3dubG9hZGVkIGNvbnRlbnQgcmVhY2hlcyBhbiBleGVjdXRhYmxlIG9yIHVua25vd24gcGlwZWxpbmUgY29uc3VtZXIuIFNhdmUgYW5kIGluc3BlY3QgaXQgYmVmb3JlIHJ1bm5pbmcgaXQuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-233037c2a18a8d55-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: download into an inline program stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | python3 -c 'import sys; print(sys.stdin.read())'"
+      },
+      "inputSha256": "d3aff243a13bbff9a6603288e0e3beea5d2d436195f25a5db215b5d8df77224f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBEb3dubG9hZGVkIGNvbnRlbnQgcmVhY2hlcyBhbiBleGVjdXRhYmxlIG9yIHVua25vd24gcGlwZWxpbmUgY29uc3VtZXIuIFNhdmUgYW5kIGluc3BlY3QgaXQgYmVmb3JlIHJ1bm5pbmcgaXQuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-99a1a005b51805e1-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: file contents as the program stay blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat a.py | python3"
+      },
+      "inputSha256": "f31064d8de277c01643435cb0c5c7229a494658060cf31889d6102d0b619c308",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b0e8ea7cc27865aa-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: explicit stdin program stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npm test | python3 -"
+      },
+      "inputSha256": "c09b5acda260836848a85cd8acab0bbb89ecdb5fc14faa528da0f97f256c2286",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fed9eddc36f05eb9-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: output into a shell stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npm test | bash"
+      },
+      "inputSha256": "220c28635fef0c209c557bcc356679547ee956cf4e62f40fb83a65251830339f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-be5520f303717d0e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "home: Git after an exported home stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export HOME=/tmp/h; git status"
+      },
+      "inputSha256": "ad5a155df518c89fefbcbc9363e575f02198dc8810f97e330614e7f611d9af48",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-150519b7cd3a9d7a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "home: Git inside a hosted shell stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "HOME=/tmp/h bash -c 'git status'"
+      },
+      "inputSha256": "ada68a1552de4a9894b5e0e497a6b514fb7f3bb8e9a59c2b06cec10ccc56d13f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-3f37d3e521110628-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "home: hosted program from a variable stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export HOME=/tmp/h; bash -c \"$PROGRAM\""
+      },
+      "inputSha256": "2ea70c9c64fce34f9ce1227d58f78c574f508f1ebffe5f78fa641341df46abfa",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b942c2e06dbd8384-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "home: Git through find stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export HOME=/tmp/h; find . -name x -exec git status ';'"
+      },
+      "inputSha256": "2ae4103d1c6291ea0260d7d9abc8601ebea8300bd29a6b8edef4ec3a88ab7a20",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-430b10421584c9cf-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "home: Git through xargs stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export HOME=/tmp/h; echo status | xargs git"
+      },
+      "inputSha256": "2f9f94e5be85ccf9c60fd52f1816014a979341df37d5340e331253c6825a7974",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-a6917211d5c927c1-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "home: Git guard, Git after an exported home stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export HOME=/tmp/h; git status"
+      },
+      "inputSha256": "ad5a155df518c89fefbcbc9363e575f02198dc8810f97e330614e7f611d9af48",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IFZpc2libGUgR2l0IGNvbmZpZ3VyYXRpb24gZW52aXJvbm1lbnQgY2FuIGNoYW5nZSBhbGlhc2VzIG9yIGV4ZWN1dGFibGUgY29tbWFuZHMgd2l0aG91dCBob29rIGluc3BlY3Rpb247IHVzZSBsaXRlcmFsIGdpdCAtYyB2YWx1ZXMgb3IgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e1be3f6fb467586d-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: Git guard, null device before a Git read"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "GIT_CONFIG_GLOBAL=/dev/null git diff --stat"
+      },
+      "inputSha256": "b77496663c0d92ccacc2c27161e6233f2f05d6a9d0a72ba1f20f57663fe8f2e4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ff4a8d738d1e6166-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: null device global config before a script"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export GIT_CONFIG_GLOBAL=/dev/null; bash ./run.sh"
+      },
+      "inputSha256": "a398f2e7d7cd504454218dbc48a6f119199c8fc1ef84fc1179c8ebbed71b268b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-56b784cd8dd70278-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: null device global config before a Git read"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "GIT_CONFIG_GLOBAL=/dev/null git diff --stat"
+      },
+      "inputSha256": "b77496663c0d92ccacc2c27161e6233f2f05d6a9d0a72ba1f20f57663fe8f2e4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b5e751732bfd5146-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: another global config file stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "GIT_CONFIG_GLOBAL=/tmp/x git diff --stat"
+      },
+      "inputSha256": "646b3fdef0e26c21dd8d1ecb2338c4ccca43151c771f8417ce8253ed46ebce64",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-474ebb020fd73e5b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "checksum: download into a checksum"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | sha256sum"
+      },
+      "inputSha256": "194d8e2c01e0e104260c814b6b91e7fc5119c164d26cbba22ca4e303347b8233",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8036efba6df89a1c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "checksum: download into a checksum, then a column"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | sha256sum | cut -d' ' -f1"
+      },
+      "inputSha256": "e01d63326524c2df5d3f246ab20e12263ccf70532a207321cf36d7e679d0302a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ae00bb472e93ae11-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "checksum: download compared with a local file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | cmp - public/x"
+      },
+      "inputSha256": "d740b24cdc45b900baaba6629e67aac7f1587e0ad3463c2272c8c90c1f3220e9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-105cc6af4e6f120c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "checksum: checksum passed on to a shell"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | sha256sum | bash"
+      },
+      "inputSha256": "87344dbad719df2ed5579f355a635d2b7b6c0f602729093b98d5f4b3b1e52bf1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBEb3dubG9hZGVkIGNvbnRlbnQgcmVhY2hlcyBhbiBleGVjdXRhYmxlIG9yIHVua25vd24gcGlwZWxpbmUgY29uc3VtZXIuIFNhdmUgYW5kIGluc3BlY3QgaXQgYmVmb3JlIHJ1bm5pbmcgaXQuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-d2d5e41010bed8c7-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "checksum: local program with a checksum name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "curl -s https://example.invalid/x | ./sha256sum"
+      },
+      "inputSha256": "26624f789f03ef302112a95d599431ab87e3022c50870f8b7ba310bbefb70bb2",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBEb3dubG9hZGVkIGNvbnRlbnQgcmVhY2hlcyBhbiBleGVjdXRhYmxlIG9yIHVua25vd24gcGlwZWxpbmUgY29uc3VtZXIuIFNhdmUgYW5kIGluc3BlY3QgaXQgYmVmb3JlIHJ1bm5pbmcgaXQuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-65c427b5972bed74-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: loop of downloads into a named script stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "for u in a b; do curl -s \"$u\"; done | node ./scripts/read.js"
+      },
+      "inputSha256": "07b24cfdc27843ded439ff573b1333e087a1c48ec4a8464c321c20e292229859",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1a95e23ffbc9a5fd-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: download inside a hosted shell into a named script stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "bash -c 'curl -s https://example.invalid/x' | node ./scripts/read.js"
+      },
+      "inputSha256": "99d0a55b9ae680d1f6053f79a15e4ca9fd7ff25245187477ed191e3f76542e51",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6e9222321514f09a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: repointing after a null device stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export GIT_CONFIG_GLOBAL=/dev/null; GIT_CONFIG_GLOBAL=/tmp/x git status"
+      },
+      "inputSha256": "e4c71ef2ddd12114c6b593f8cb61045b018475e0b018d3256ff8b5b73e573047",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e2fd1693e3dc8036-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: Git guard, loop repointing an exported null device stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export GIT_CONFIG_GLOBAL=/dev/null; for GIT_CONFIG_GLOBAL in /tmp/x; do git status; done"
+      },
+      "inputSha256": "8e17312086ec5338a070fec4faee8b18fa5b7a06fc32eb4f6f0e9c2a03f1e234",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IFZpc2libGUgR2l0IGNvbmZpZ3VyYXRpb24gZW52aXJvbm1lbnQgY2FuIGNoYW5nZSBhbGlhc2VzIG9yIGV4ZWN1dGFibGUgY29tbWFuZHMgd2l0aG91dCBob29rIGluc3BlY3Rpb247IHVzZSBsaXRlcmFsIGdpdCAtYyB2YWx1ZXMgb3IgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ebd2a1afbb9d5748-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "git config: hosted shell repointing a null device stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "GIT_CONFIG_GLOBAL=/dev/null bash -c 'declare GIT_CONFIG_GLOBAL=/tmp/x; git status'"
+      },
+      "inputSha256": "58a8f75e8af2e7fb5de47ea223fcb72f85d15975091ad69d745b8d4e84d5caec",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-61beba1301381470-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: downloader held in a variable stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "D=curl; $D -s https://example.invalid/x | node ./scripts/read.js"
+      },
+      "inputSha256": "e0f33fa077f269d32b583cc34e0769a22cacc9a0399cc94037d4456cf25797da",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7719dc53704889cf-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text run as Python before an inline flag stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.py | python3 - -c x"
+      },
+      "inputSha256": "8d6bdb3bad2b1607c22dbcefd47bdf4cb305f046d94e0486d9080bca9ece3e8f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-725f750c5abe5344-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text run from the stdin device stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.py | python3 /dev/stdin -c x"
+      },
+      "inputSha256": "64a99a47d42fcc2e1d4f8e9aaa8bd484355fe98151a5c4d82e39c27cf22b3f0a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-34c2288f115a355f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text run as Node before an inline flag stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.js | node - -e x"
+      },
+      "inputSha256": "2d2e8f1b47675d81d3cb8a1390238c55208d3d8287ce3c133f88b9ddb556d2bd",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8a410d08e6f540c4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text preloaded into Node stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.js | node --require=/dev/stdin ./scripts/read.js"
+      },
+      "inputSha256": "e201f9067f4ed547f78eaa29c6ec53f80df1fd935324e09b99534bd7cd4bc541",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-97fee44df8fc01c9-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text run as Perl before an inline flag stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.pl | perl - -e x"
+      },
+      "inputSha256": "4f5a3151dac58586da71d3f084d3e6520f3c25bf89d70dab6de25c3bdcb2f537",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1e185730386ca342-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text into interactive Python stays blocked"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.py | python3 -i ./scripts/read.py"
+      },
+      "inputSha256": "6c82c15e000f09c11f4b7070d275d5419a165cc65dad8aff32ff1cc99922aa08",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-17d516cc0521a5ba-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-23",
+          "case": "pipe: remote text into a script that reads a dash"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ssh host cat f.txt | python3 ./scripts/read.py -"
+      },
+      "inputSha256": "a061ac46a837673573efa977166eb8d00d1f0db5d0562fe2317e8f8df47aac35",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
       }
     }
   ]

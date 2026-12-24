@@ -23,6 +23,7 @@ import {
 import {
   checkGitCommandEnvironment,
   isGitConfigEnvironmentUnresolved,
+  usesOnlyNullGitConfigFiles,
 } from "./policy-git.mjs";
 import {
   largeQualitySaveHeredocIsBoundedData,
@@ -100,6 +101,7 @@ interface EvaluationState {
   directoryUnknown: boolean;
   hostedDirectoryUnknown: boolean;
   configEnvUnresolved: boolean;
+  nullConfigIsFinal: boolean;
   assignedGitExecutables: Set<string>;
   inlineCommandHost: string;
   activeScope: string;
@@ -601,6 +603,7 @@ async function checkPolicySegment(
       context.trimmed,
       context.verb,
       state.configEnvUnresolved,
+      state.nullConfigIsFinal,
     )
   )
     return {
@@ -753,6 +756,7 @@ async function checkChainedSegment(
   state.configEnvUnresolved = trackPolicyGitConfigEnvironment(
     directorySegment,
     state.configEnvUnresolved,
+    state.nullConfigIsFinal,
   );
   if (closing.includes(")")) closeSubshells(closing, chain.stack, state);
   return null;
@@ -1009,6 +1013,7 @@ async function evaluatePolicyCommand(
       directoryUnknown: false,
       hostedDirectoryUnknown: false,
       configEnvUnresolved: false,
+      nullConfigIsFinal: usesOnlyNullGitConfigFiles(command),
       assignedGitExecutables: new Set(),
       inlineCommandHost: host,
       activeScope: run.guard,

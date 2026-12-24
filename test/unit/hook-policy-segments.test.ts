@@ -922,6 +922,7 @@ describe("tracked Git segment context", () => {
       ["HOME=x git status", false, false],
       ["export HOME", false, true],
       ["export GIT_CONFIG_GLOBAL=x", false, true],
+      ["export GIT_CONFIG_GLOBAL=/dev/null", false, true],
       ["export +HOME -HOME", false, false],
       ["export HOME+=x", false, false],
       ["read HOME", false, true],
@@ -949,5 +950,18 @@ describe("tracked Git segment context", () => {
         JSON.stringify(row),
       );
     }
+  });
+  it("forgets a null-device config file only when the request leaves it as the final value", () => {
+    for (const [segment, expected] of [
+      ["export GIT_CONFIG_GLOBAL=/dev/null", false],
+      ["declare -x GIT_CONFIG_SYSTEM=/dev/null", false],
+      ["export GIT_CONFIG_GLOBAL=/dev/null HOME=x", true],
+      ["export GIT_CONFIG_COUNT=/dev/null", true],
+    ] as const)
+      assert.equal(
+        trackPolicyGitConfigEnvironment(segment, false, true),
+        expected,
+        segment,
+      );
   });
 });

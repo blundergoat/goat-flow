@@ -7,7 +7,7 @@ import { checkGitHostedCommands, checkGitSegment, usesAssignedGitExecutable, } f
 import { checkRepositorySegment, isBlockedGitHubConnectorTool, } from "./deny-dangerous/github-command.mjs";
 import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
 import { checkCommandChainPolicy, checkDestructiveSegment, findHasDestructiveAction, isDownloaderPipeSource, isShellCommand, checkPipelineShellConsumers, } from "./deny-dangerous/patterns-shell.mjs";
-import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, } from "./policy-git.mjs";
+import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, usesOnlyNullGitConfigFiles, } from "./policy-git.mjs";
 import { largeQualitySaveHeredocIsBoundedData, maskSafeQuotedHeredocBodies, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
 import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
 import { findPolicyNativeLaunchedCommands, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, } from "./policy-segments.mjs";
@@ -341,7 +341,7 @@ async function checkPolicySegment(segment, depth, run, inherited) {
     if (prepared.kind === "denied")
         return prepared.denial;
     const { context } = prepared;
-    if (isGitConfigEnvironmentUnresolved(context.trimmed, context.verb, state.configEnvUnresolved))
+    if (isGitConfigEnvironmentUnresolved(context.trimmed, context.verb, state.configEnvUnresolved, state.nullConfigIsFinal))
         return {
             scope,
             reason: "Visible Git configuration environment can change aliases or executable commands without hook inspection; use literal git -c values or ask the user to run it manually.",
@@ -448,7 +448,7 @@ async function checkChainedSegment(segment, depth, run, state, chain) {
     });
     state.directory = tracked.directory;
     state.directoryUnknown = tracked.unknown;
-    state.configEnvUnresolved = trackPolicyGitConfigEnvironment(directorySegment, state.configEnvUnresolved);
+    state.configEnvUnresolved = trackPolicyGitConfigEnvironment(directorySegment, state.configEnvUnresolved, state.nullConfigIsFinal);
     if (closing.includes(")"))
         closeSubshells(closing, chain.stack, state);
     return null;
@@ -642,6 +642,7 @@ async function evaluatePolicyCommand(run, command, host = "") {
             directoryUnknown: false,
             hostedDirectoryUnknown: false,
             configEnvUnresolved: false,
+            nullConfigIsFinal: usesOnlyNullGitConfigFiles(command),
             assignedGitExecutables: new Set(),
             inlineCommandHost: host,
             activeScope: run.guard,
