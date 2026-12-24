@@ -5,7 +5,7 @@ manual-test-gif.md, beside this file, owns the procedure around it.
 
     browser-use-python -E <path to this file>
 
-Any Python with Playwright 1.59 or later works in place of
+Any Python with Playwright 1.61 or later works in place of
 browser-use-python.
 
 Environment:

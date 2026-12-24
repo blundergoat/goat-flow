@@ -299,9 +299,39 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
   );
 });
 
+// Install keeps an old guide that the project marked as its own, so advising the project to stop calling it would lose its rules.
+test("audit leaves a script alone when it reads a retired guide the project owns", () => {
+  const guide = ".goat-flow/skill-docs/playbooks/writing-style.md";
+  const suggestionsFor = (guideText: string) => {
+    const files = new Map([
+      ["scripts/lint.sh", `cat ${guide}\n`],
+      [guide, guideText],
+    ]);
+    const ctx = makeCtx({
+      fs: stubFS({
+        exists: (path) => files.has(path) || path === "scripts",
+        isReadableDirectory: (path) => path === "scripts",
+        listDir: (path) => (path === "scripts" ? ["lint.sh"] : []),
+        readFile: (path) => files.get(path) ?? null,
+      }),
+    });
+    return runContentQualityChecks(ctx)
+      .findings.filter((finding) => finding.rule === "retired-path-reference")
+      .map((finding) => finding.suggestion);
+  };
+
+  assert.deepEqual(
+    suggestionsFor("---\ngoat-flow-ownership: user-owned\n---\n# Ours\n"),
+    [],
+  );
+  assert.deepEqual(suggestionsFor("# Old packaged guide\n"), [
+    "Use `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` instead.",
+  ]);
+});
+
 // A target repository's own scripts are scanned during install and audit, so one line of repeated wildcards must not stall either command.
 test("checks a hook glob with a long run of wildcards promptly and still matches retired hooks", () => {
-  const noLocalMatches = { glob: () => [] as string[] };
+  const noLocalMatches = { glob: () => [] as string[], readFile: () => null };
   const startedAt = performance.now();
   const references = findRetiredPathReferences(
     "shellcheck .goat-flow/hooks/*************x.sh",
@@ -320,6 +350,7 @@ test("checks a hook glob with a long run of wildcards promptly and still matches
   // Collapsing keeps the glob's meaning: three adjacent wildcards still cover the retired Bash hooks.
   const retiredOnly = {
     glob: () => [".goat-flow/hooks/deny-dangerous.sh"],
+    readFile: () => null,
   };
   assert.deepEqual(
     findRetiredPathReferences(

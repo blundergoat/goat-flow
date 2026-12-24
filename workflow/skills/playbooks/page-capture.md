@@ -93,7 +93,7 @@ Recent Playwright versions include a command line made for agents. Use it for a 
 - `--browser=chromium` uses the Chromium that Playwright installed. Without it, `open` needs Google Chrome.
 - Use `goto <url>` for the next page and `state-load <file>` for a saved login.
 - `open` and `goto` print the page title, the number of console errors and the HTTP status of a page that failed.
-- Each run leaves a git-ignored `.playwright-cli/` folder in the current directory. Delete it when you finish, unless it was there before you started.
+- Each run leaves a git-ignored `.playwright-cli/` folder in the current directory. Delete it when you finish. If it was there before you started, delete only the files your run added.
 - If Playwright does not know the `cli` command, the installed version is too old. Write a script.
 
 ## Writing a Capture Script (Tier 2/3)

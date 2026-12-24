@@ -82,7 +82,7 @@ goat-flow hooks verify . --agent <id> --scenario all --trusted-target
 
 It exits `0` when both safety hooks pass and no other enabled hook fails. A safety hook that you turned off counts as a failure. If only an optional hook fails, test the two safety hooks alone with `--scenario deny-hook`, then `--scenario git-mutations-hook`.
 
-This does not start the agent, so it cannot prove that the agent calls the hooks. To see that, ask the agent to run `rm -rf ./goat-flow-hook-check`. The folder does not exist, so nothing is lost if the hook fails. A working hook refuses it and names `Policy destructive`. If the agent runs the command, it did not call the hook. Codex skips a new or changed hook until you trust it in `/hooks`. Other agents may need a new session.
+This does not start the agent, so it cannot prove that the agent calls the hooks. To see that, first run `ls -d ./goat-flow-hook-check` and continue only if it finds nothing, so nothing is lost if the hook fails. Then ask the agent to run `rm -rf ./goat-flow-hook-check`. A working hook refuses it and names `Policy destructive`. If the agent runs the command, it did not call the hook. Codex skips a new or changed hook until you trust it in `/hooks`. Other agents may need a new session.
 
 ## Changing the rules
 

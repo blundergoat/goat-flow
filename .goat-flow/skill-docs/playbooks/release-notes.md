@@ -160,7 +160,7 @@ If the changelog has `BREAKING:` and release notes omit it, the notes are unsafe
 
 ## Draft Check
 
-Run this on a GitHub release draft and fix each line it prints. A highlight count below three is correct only for a small release. When a written project standard sets other headings, ignore the heading lines.
+Run this on a GitHub release draft and fix each line it prints. Put the draft's path on the last line. A highlight count below three is correct only for a small release. When a written project standard sets other headings, ignore the heading lines.
 
 ```bash
 awk '
@@ -203,7 +203,7 @@ END {
   if (count < 3 || count > 10) { print FILENAME " has " count + 0 " highlights"; bad = 1 }
   exit bad
 }
-' <release-notes.md>
+' release-notes.md
 ```
 
 The check covers format, not facts. Then compare the draft with its sources in both directions:

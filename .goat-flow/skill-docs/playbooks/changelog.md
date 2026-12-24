@@ -105,14 +105,16 @@ This lists the long bullets in one section, so published history stays out of th
 
 ```bash
 awk -v section='Unreleased' '
-# When versions use one #, a plain ## heading such as "## Added" is a category.
-/^# \[?v?[0-9]/ { single = 1 }
-/^##? \[?v?[0-9]/ || (/^## / && !single) {
+/^##? / {
   name = (tolower($2) ~ /^(version|release)$/) ? $3 : $2
   sub(/^\[/, "", name)
   sub(/\].*/, "", name)
   sub(/\r$/, "", name)
-  active = (name == section)
+  # When versions use one #, a plain ## heading such as "## Added" is a category.
+  if ($1 == "#" && (name == section "" || name ~ /^v?[0-9]/)) single = 1
+  if ($1 == "##" && single && name !~ /^v?[0-9]/) next
+  # The empty string makes awk compare text. As numbers, 1.10 would equal 1.1.
+  active = (name == section "")
   if (active) found = 1
   next
 }

@@ -113,6 +113,8 @@ function mergeConflictingTitles(root: string, underline: string): void {
     "user.email=t@example.invalid",
     // Git for Windows can write the conflicted file with CRLF, which the check below would reject.
     "core.autocrlf=false",
+    // A contributor's `diff3` or `zdiff3` setting adds a `|||||||` block, which the check below would also reject.
+    "merge.conflictStyle=merge",
   ];
   const merge = spawnSync(
     "git",

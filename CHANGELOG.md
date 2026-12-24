@@ -39,7 +39,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - One [writing diagnostics guide](workflow/skills/playbooks/writing-diagnostics.md) replaces two. Upgrades delete unedited old copies and list instruction files that still name them.
 - The [image guide](workflow/skills/playbooks/ai-image-creation.md) is less than half as long and starts from what you asked for: a prompt, a review or an image.
 - The [actionlint guide](workflow/skills/playbooks/actionlint.md) also checks scripts in `run:` steps when ShellCheck or Pyflakes is installed.
-- The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible.
+- The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
 - The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
 - Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
@@ -54,6 +54,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Fixed
 
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
+- `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
 - The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
 - The browser-use guide works with browser-use 1.0.12. Its version check used to report that release as unsupported.

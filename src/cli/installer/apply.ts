@@ -735,9 +735,6 @@ function reportRetiredPathReferences(
     ...new Set(getAgentProfiles().map((agent) => agent.instructionFile)),
   ];
   const fs = createFS(project, { boundedReads: true });
-  const ownGuides = [...RENAMED_PLAYBOOKS.keys()].filter((path) =>
-    isUserOwnedPlaybook(fs.readFile(path) ?? ""),
-  );
   const lines: string[] = [];
   for (const path of [...instructions, ...retiredPathCallerFiles(fs)]) {
     const text = fs.readFile(path);
@@ -747,8 +744,6 @@ function reportRetiredPathReferences(
       instructions.includes(path),
       fs,
     )) {
-      // Instruction files can name a guide by file name alone, so match the end of the path.
-      if (ownGuides.some((guide) => guide.endsWith(reference.token))) continue;
       lines.push(
         `  ${path}:${reference.line}: ${reference.token} → ${reference.replacement ?? reference.note}`,
       );

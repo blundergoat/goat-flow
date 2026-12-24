@@ -25,12 +25,12 @@ A new agent should be able to find the right source, act within its permissions 
 
 | Agent | Project files it reads |
 |---|---|
-| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/**/*.md`. With none of the three `CLAUDE` files, it reads `AGENTS.md` instead |
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/**/*.md`. With none of the three `CLAUDE` files, version 2.1.281 or later reads `AGENTS.md` instead, unless the user turned that off |
 | Codex | `AGENTS.md`. An `AGENTS.override.md` replaces the `AGENTS.md` beside it |
 | GitHub Copilot | `.github/copilot-instructions.md` and `.github/instructions/**/*.instructions.md`. Some features, such as Copilot CLI and code review, also read `AGENTS.md` and `CLAUDE.md` |
 | Antigravity | `AGENTS.md`, `GEMINI.md` and `.agents/rules/*.md`, but not rules in subfolders. It silently skips a rule file whose frontmatter has no valid `trigger` |
 
-**Common trap:** once a project has a `CLAUDE.md`, or you add your own `CLAUDE.local.md`, Claude Code stops reading `AGENTS.md` by default. A rule that lives only in `AGENTS.md` then never reaches it. Put the rule in both files, or import one from the other with `@AGENTS.md` in `CLAUDE.md`. These defaults change between releases, so check the agent's own documentation when a rule seems to be ignored.
+**Common trap:** once a project has a `CLAUDE.md`, or you add your own `CLAUDE.local.md`, Claude Code stops reading `AGENTS.md` by default. A rule that lives only in `AGENTS.md` then never reaches it. Put the rule in both files, or import one from the other with `@AGENTS.md` in `CLAUDE.md`. Older versions of Claude Code may need that import even when `AGENTS.md` is the only file. These defaults change between releases, so check the agent's own documentation when a rule seems to be ignored.
 
 1. Pick a real target path. Read the root instructions and applicable guidance along the path to it. Check for overrides, imports, linked files and scoped rules. Repeat for each distinct scope.
 2. Identify which agent reads each file. Follow links and generated-file notices to the editable source. Check which rules apply to the target path and which instruction wins. Look for setup templates or generators that could undo an edit.

@@ -312,6 +312,9 @@ describe("standalone playbook audit contract", () => {
         ],
         // Under a one-# version, the category takes two. Reading it as a new version once ended the check before the first bullet.
         ["# 1.0.0", "1.0.0", "-", "\n", "## Added"],
+        ["# Unreleased", "Unreleased", "-", "\n", "## Added"],
+        ["# [Unreleased]", "Unreleased", "-", "\r\n", "## Added"],
+        ["# Version 1.2.0", "1.2.0", "-", "\n", "## Added"],
       ] as const) {
         writeFileSync(
           join(root, "CHANGELOG.md"),
@@ -324,6 +327,24 @@ describe("standalone playbook audit contract", () => {
         );
         assert.equal(result.status, 0, `${heading}: ${result.stderr}`);
         assert.match(result.stdout, /^CHANGELOG\.md:3 \(20[23]\)/u, heading);
+      }
+      // Only the chosen section may be listed. Compared as numbers, 1.10 once matched 1.1 as well.
+      for (const [section, other] of [
+        ["Unreleased", "# Version 1.0.0"],
+        ["1.10", "## 1.1"],
+      ] as const) {
+        const level = other.slice(0, other.indexOf(" "));
+        writeFileSync(
+          join(root, "CHANGELOG.md"),
+          `${level} ${section}\n- short\n${other}\n- ${"x".repeat(200)}\n`,
+        );
+        const result = spawnSync(
+          "bash",
+          ["-c", check.replace("Unreleased", section)],
+          { cwd: root, encoding: "utf8", timeout: 5_000 },
+        );
+        assert.equal(result.status, 0, `${section}: ${result.stderr}`);
+        assert.equal(result.stdout, "", `${section} listed ${other}`);
       }
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -7,7 +7,7 @@ Use this when the user requests a recording of an authorized browser journey. Ke
 
 ## Availability Check
 
-Recording needs Python with Playwright 1.59 or later, plus FFmpeg. `browser-use-python` is a wrapper some machines have. Find it with the check in [browser-use.md](./browser-use.md), which also looks outside PATH. If it is missing, use any Python that can run `from playwright.sync_api import sync_playwright`. Put the path you use in place of `browser-use-python` in every command below.
+Recording needs Python with Playwright 1.61 or later, plus FFmpeg. `browser-use-python` is a wrapper some machines have. Find it with the check in [browser-use.md](./browser-use.md), which also looks outside PATH. If it is missing, use any Python that can run `from playwright.sync_api import sync_playwright`. Put the path you use in place of `browser-use-python` in every command below.
 
 Make a private temporary folder and write `journey.py` in it, as [Prepare the journey](#prepare-the-journey) shows. Read it through before you run it. Export `JOURNEY_DIR` as that folder's absolute path. The probe and the fallback run there, and the recorder reads `journey.py` from it. All three ignore inherited Python paths.
 
@@ -30,7 +30,9 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.environ.get("GIF_BROWSER_CHANNEL") or None)
     page = browser.new_page()
     frames = []
-    page.screencast.start(on_frame=lambda frame: frames.append(bool(frame["data"])))
+    page.screencast.start(
+        on_frame=lambda frame: frames.append(bool(frame["data"])),
+        quality=90, size={"width": 960, "height": 540})
     try:
         page.set_content("<p>Recording probe</p>")
         page.wait_for_timeout(500)
@@ -41,6 +43,8 @@ with sync_playwright() as pw:
 PY
 )
 ```
+
+The probe records with the same options as the recorder. If it reports an unexpected `size` argument, Playwright is older than 1.61.
 
 Ask before installing tools, connecting to a user's browser or changing the approved context. If Playwright reports a missing managed Chromium executable, offer `browser-use-python -m playwright install --only-shell chromium`. After an approved install, rerun the probe once. If recording is still unavailable, use **Missing recording** below.
 

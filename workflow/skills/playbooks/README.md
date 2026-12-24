@@ -100,7 +100,7 @@ Agents never install, update or remove these tools. Give the user the choices be
 Semgrep and Gitleaks scans run only on Linux and WSL2 with `bwrap`, `prlimit` and `flock`. On macOS and Windows, preview, import and report still work.
 
 - **Install:** use the command or archive in the table, then run `goat-flow security tools .` and confirm that the tool's `state` is `available` and the sandbox is `present`. A scan needs both. That command covers the two scanners only; for actionlint, run `actionlint -version`.
-- **Update:** run `goat-flow security tools .` first. It shows the installed `version` and the `supportedVersions` this release accepts. Install a release inside that range with the same installer, then run the command again to confirm.
+- **Update:** for a scanner, run `goat-flow security tools .` first. It shows the installed `version` and the `supportedVersions` this release accepts. Install a release inside that range with the same installer, then run the command again to confirm. For actionlint, install another release the same way, then run `actionlint -version`.
 - **Skip:** change nothing. The review continues by reading code or importing a report. Without actionlint, agents follow **Manual review** in `actionlint.md`.
 
 A goat-flow upgrade can change the supported ranges. This section always shows the ranges for the installed release.
