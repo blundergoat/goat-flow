@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2371,
+  "caseCount": 2374,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -99920,6 +99920,117 @@
         "status": 2,
         "stdoutBase64": "",
         "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-second-command-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-second-command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact </dev/null; 'bash' '-s' cat <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "532ca9f101020dbf2a403af42073db65911fa4251955ed8b1dd988c878ba657f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-second-command-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-second-command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact </dev/null; 'bash' '-s' cat <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "532ca9f101020dbf2a403af42073db65911fa4251955ed8b1dd988c878ba657f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-piped-group-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-piped-group"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "{\nnpx --no -- @blundergoat/goat-flow@1.22.0 redact <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF\n} | bash"
+      },
+      "inputSha256": "f8250f3b137f1482a98f46f404ef843bdd6dfefb38ef85080571801d6cac4b1d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {

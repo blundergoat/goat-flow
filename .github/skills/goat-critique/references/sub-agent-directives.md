@@ -131,6 +131,15 @@ Then classify again from the sources that still support each finding:
 - Two HIGH sources reduced to one leave a unique HIGH, which needs cross-examination.
 - When adjacent ratings would change the verdict, such as HIGH and MEDIUM, set the severity from evidenced impact and state the reason once.
 
+## Fact Check
+
+Run this when the request asks about facts, staleness or the current repository. The host owns it; no sub-agent does.
+
+1. Run the three checks under **Check an Existing Plan** in `interactive-intake.md` on the artifact. Skip that section's questions and its handoff to goat-plan.
+2. Count every fact checked. Mark each as holding, stale or unverifiable, and name its current source if there is one.
+3. Raise a finding when a stale fact would break a promised result or waste the work, or add it to the finding it supports. Rate it by that impact, name `host` as its source and route it like any other finding.
+4. List every stale or unverifiable fact in the report's Fact Check section, and cite the finding ID where there is one.
+
 ## Cross-examination
 
 Examine every split, every unique HIGH or CRITICAL finding and every unsupported HIGH or CRITICAL claim, whichever reviewers raised them. Use at most three examiners with three calls each. When there are more items, batch several into one prompt, CRITICAL first.

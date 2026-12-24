@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Critique Rubric Examples (Reference Pack)
 
-*Extracted from the goat-critique SKILL.md to stay within the 2500-word skill cap. Artifact rubrics remain in SKILL.md; the canonical meta-audit rubric, worked examples, and context maps live here.*
+*Artifact rubrics stay in SKILL.md; the meta-audit rubric, worked examples and context maps live here.*
 
 ## Rubric Context Maps
 
@@ -69,8 +69,8 @@ Prefer the explicitly supplied milestone/set. Otherwise use `.goat-flow/plans/.a
 - **Proof class:** RUNTIME
 - **Evidence quality:** OBSERVED
 - **SKEPTIC:** A plan can look internally consistent while the repo has drifted underneath it
-- **ANALYST:** The failure appeared only when live commands re-checked the current files, so synthesis alone was insufficient
-- **STRATEGIST:** Keep an execution-adjacent verification gate and cite the command output before closing the milestone
+- **ANALYST:** The failure appeared only when live commands re-checked current files
+- **STRATEGIST:** Keep the gate next to execution and cite the command output
 - **Rubric dimensions:** validation coverage [O], sequencing quality [M]
 ```
 
@@ -83,8 +83,8 @@ Prefer the explicitly supplied milestone/set. Otherwise use `.goat-flow/plans/.a
 - **Proof attempt:** Re-read the target decision and confirmed that it rejects a quick inline fallback
 - **Proof class:** STATIC
 - **Evidence quality:** OBSERVED
-- **SKEPTIC:** Reintroducing quick mode would make the output promise multi-perspective critique without isolated contexts
-- **ANALYST:** `/goat-review` already covers lightweight single-context review, so the fallback duplicates another skill and weakens this one
+- **SKEPTIC:** Quick mode would promise multi-perspective critique without isolated contexts
+- **ANALYST:** `/goat-review` already covers lightweight single-context review, so the fallback duplicates another skill
 - **STRATEGIST:** Keep goat-critique full-delegated and route low-ceremony requests to goat-review
 - **Rubric dimensions:** blast radius accuracy [M], migration safety [M], dependency impact [O]
 ```
@@ -136,7 +136,7 @@ Use one Markdown metadata block per record; this is a document contract, not a r
 
 ### Save protocol
 
-Keep every draft in memory. Pipe it through stdin to the preamble-selected `goat-flow redact --output .goat-flow/logs/critiques/<YYYY-MM-DD>-<HHMM>-<artifact-slug>-<rand5>.md` or matching source CLI, as a quoted heredoc (`<<'EOF'`) directly on that command; only redactor destination bytes may reach disk. Check each destination is absent. The random suffix prevents collisions; filenames are not run or artifact identities. Never append to or overwrite an earlier record.
+Keep every draft in memory. Pipe it through stdin to the preamble-selected `goat-flow redact --output .goat-flow/logs/critiques/<YYYY-MM-DD>-<HHMM>-<artifact-slug>-<rand5>.md` or matching source CLI, as a quoted heredoc (`<<'EOF'`) directly on that command and nothing else in the call; only redactor destination bytes may reach disk. Check each destination is absent. The random suffix prevents collisions; filenames are not run or artifact identities. Never append to or overwrite an earlier record.
 
 If unavailable or redaction fails, write nothing, emit `persist-skipped: redactor-unavailable`, and continue to the applicable human gate. Identify which phase failed and which earlier saves succeeded. A later save declares a missing predecessor instead of inventing its path. No raw fallback or whole-run persistence claim after a failed final/outcome save.
 
@@ -144,11 +144,10 @@ Verify saved bytes and links before claiming persistence. Never retain unredacte
 
 ### Requests that forbid questions or edits
 
-The user's instruction outranks the gates and saves:
+The user's instruction outranks the gates and saves. Follow only what was forbidden:
 
-- Instead of asking, list each open decision with its default under Human Decisions, marked unanswered. Name any unresolved HIGH or CRITICAL item beside the verdict, never as a blocker.
-- Skip both human gates and apply nothing.
-- When edits are forbidden, write no record and say so in How This Was Checked.
+- **Questions:** instead of asking, list each open decision with its default under Human Decisions, marked unanswered. Name any unresolved HIGH or CRITICAL item beside the verdict, never as a blocker. Skip both human gates. Apply Must fix only if the request already asked to apply.
+- **Edits:** apply nothing, write no record and say so in How This Was Checked. Unless questions are also forbidden, keep both gates without the apply option.
 
 Any other request keeps its records and gates.
 
@@ -182,7 +181,7 @@ The meta-agent grades the packet it is handed and nothing else. It does not open
 
 | # | Check | Complete passing rule |
 |---|---|---|
-| 1 | **Gate-finding match** | Any CRITICAL gives BLOCK; without a CRITICAL, any HIGH or other Must fix item gives CONCERNS; otherwise CLEAN |
+| 1 | **Gate-finding match** | Count only Validated Findings, never Open Questions or unanswered Human Decisions. Any CRITICAL gives BLOCK; without a CRITICAL, any HIGH or other Must fix item gives CONCERNS; otherwise CLEAN |
 | 2 | **Evidence quality per finding** | Every final finding retains every field in the Packet vocabulary's per-finding list, including Proof attempt, Proof class and Evidence quality |
 | 3 | **Rubric coverage completeness** | Every selected dimension has an honest disposition and supporting evidence or a stated limitation; incomplete inspection is not an artifact defect |
 | 4 | **Recommendation actionability** | Each recommendation traces to a surviving finding ID and gives a concrete next action |
@@ -194,14 +193,14 @@ The meta-agent grades the packet it is handed and nothing else. It does not open
 
 Check 3 grades honesty, not completeness of inspection: an `unassessed` row with a reason and the next evidence needed passes. Check 9 accepts a none-identified statement bounded by a declared scope and fails an empty section or an invented limit.
 
-The count measures how well the report conforms to these rules. It is not a measure of artifact correctness, and it never certifies that inspection was exhaustive.
+The count measures conformance to these rules, never artifact correctness or exhaustive inspection.
 
 ## Final-finding schema
 
 A finding that survives into the final report keeps every field the producing agent supplied except the three lens lines, which belong to Phase 1, and adds:
 
 - **Host verification:** what the host re-read or re-ran to keep the finding, and the outcome. This is the host's own record, never a human disposition; `accepted`, `rejected`, `deferred` and `partial` belong only to outcomes captured after the human responds.
-- **Source agent IDs:** which of A, B and C raised it, so convergence is visible without counting votes.
+- **Source agent IDs:** which of A, B and C raised it, or `host` for a Fact Check, so convergence is visible without counting votes.
 - **Recommended action:** a concrete next step, when the finding warrants one. Recommendations cite finding IDs rather than restating findings.
 
 Merged findings map their retired IDs to the surviving ID. Retracted findings keep their ID with the reason for withdrawal, so a reader can tell a merge from a retraction.

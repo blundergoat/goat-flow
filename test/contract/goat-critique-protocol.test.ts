@@ -84,6 +84,9 @@ describe("goat-critique evidence and dispute rules", () => {
           /at most three examiners with three calls each/u,
           /Leave out reviewer names, vote counts and the host's own view/u,
           /supports it, disproves it or does not settle it/u,
+          /\*\*Supported:\*\* `RESOLVED`/u,
+          /\*\*Disproved:\*\* `RETRACTED`/u,
+          /\*\*Not settled or not answered:\*\* `STILL DISPUTED`/u,
         ],
         directivesPath,
       );
@@ -110,6 +113,13 @@ describe("goat-critique evidence and dispute rules", () => {
           /Record the failure as a limit; it never becomes an artifact defect/u,
         ],
         directivesPath,
+      );
+      // The audit must follow the same rule, or it would mark a correct verdict as wrong.
+      const rubricPath = `${root}/references/rubric-examples.md`;
+      assert.match(
+        readMarkdownSection(rubricPath, "Meta-audit rubric (Phase 5.5)"),
+        /Gate-finding match[^\n]*Count only Validated Findings, never Open Questions or unanswered Human Decisions/u,
+        rubricPath,
       );
     });
   });
@@ -241,7 +251,36 @@ describe("goat-critique reviewer instructions", () => {
 });
 
 describe("goat-critique limits set by the user", () => {
-  // A critique told "no questions, no edits" must still show what it would have asked, and must leave the user's files alone.
+  // The reply promises a count of checked facts, so a step must do the checking or the count is invented.
+  it("runs the fact check that the reply reports", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const skillPath = `${root}/SKILL.md`;
+      assert.match(
+        readMarkdownSection(skillPath, "Phase 2 - Compare and Verify"),
+        /`references\/sub-agent-directives\.md`[^\n]*If the request asks about facts, run \*\*Fact Check\*\* there first/u,
+        skillPath,
+      );
+      const directivesPath = `${root}/references/sub-agent-directives.md`;
+      assertMatchesAll(
+        readMarkdownSection(directivesPath, "Fact Check"),
+        [
+          /The host owns it/u,
+          /the three checks under \*\*Check an Existing Plan\*\* in `interactive-intake\.md`/u,
+          /Count every fact checked/u,
+          /Raise a finding when a stale fact would break a promised result or waste the work/u,
+        ],
+        directivesPath,
+      );
+      const intakePath = `${root}/references/interactive-intake.md`;
+      assert.match(
+        readMarkdownSection(intakePath, "Check an Existing Plan"),
+        /Resolve every cited path[^]*Recompute stated totals[^]*Compare dated facts/u,
+        intakePath,
+      );
+    });
+  });
+
+  // "No edits" alone must not silence the questions, and "no questions" alone must not cancel an apply the user already asked for.
   it("honours requests that forbid questions or edits", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
@@ -260,10 +299,12 @@ describe("goat-critique limits set by the user", () => {
         readMarkdownSection(rubricPath, "Saved records and recovery"),
         [
           /### Requests that forbid questions or edits/u,
-          /list each open decision with its default under Human Decisions, marked unanswered/u,
+          /Follow only what was forbidden/u,
+          /\*\*Questions:\*\* instead of asking, list each open decision with its default under Human Decisions, marked unanswered/u,
           /unresolved HIGH or CRITICAL item beside the verdict, never as a blocker/u,
-          /Skip both human gates and apply nothing/u,
-          /When edits are forbidden, write no record and say so in How This Was Checked/u,
+          /\*\*Questions:\*\*[^\n]*Skip both human gates\. Apply Must fix only if the request already asked to apply/u,
+          /\*\*Edits:\*\* apply nothing, write no record and say so in How This Was Checked/u,
+          /\*\*Edits:\*\*[^\n]*Unless questions are also forbidden, keep both gates without the apply option/u,
           /Any other request keeps its records and gates/u,
         ],
         rubricPath,

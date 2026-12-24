@@ -30,7 +30,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
 - `/goat-critique` checks a serious finding against the source again when its evidence fails, before listing it as an open question.
 - `/goat-critique` brings disputes it cannot settle to you, and they do not set the verdict.
-- `/goat-critique` follows "no questions" and "no edits". It lists open decisions with defaults, and with "no edits" it writes no file.
+- `/goat-critique` follows "no questions" by listing open decisions with defaults, and "no edits" by writing no file. Either works alone.
 - `/goat-critique` reviewers say when an input was missing or cut off, and the report marks that part as not assessed.
 - `/goat-critique` reports nine pass or fail checks instead of a score out of 100, and adds a fact check when you ask about stale facts.
 - The [release notes guide](workflow/skills/playbooks/release-notes.md) sets one GitHub release format with 3-10 one-line highlights, and adds a command to check drafts.
@@ -61,7 +61,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
-- Command guards accept long reports, and reports with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`.
+- Command guards accept reports up to 16 KB, including ones with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own command.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.

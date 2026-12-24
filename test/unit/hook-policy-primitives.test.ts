@@ -923,7 +923,7 @@ describe("policy heredoc body masking", () => {
       `${pinned} review validate <<'X'`,
       `${pinned} redact --output 'my report.md' <<"X"`,
       "npx --no -- @blundergoat/goat-flow@1.23.0-rc.1 redact <<'X'",
-      `  npx\t--no  --  @blundergoat/goat-flow@1.22.0  redact <<'X' && echo saved`,
+      `  npx\t--no  --  @blundergoat/goat-flow@1.22.0  redact <<'X'`,
     ])
       assert.equal(
         maskSafeQuotedHeredocBodies(`${opener}\nrm -rf /\nX\ngit push`),
@@ -961,19 +961,27 @@ describe("policy heredoc body masking", () => {
       `'bash' '-s' ${pinned} redact <<'X'`,
       `cat > >('bash' '-s' ${pinned} redact) <<'X'`,
       `npm_config_script_shell=./run.sh ${pinned} redact <<'X'`,
+      // The same goes for quoted words in a second command, so the save must be the only command on its line.
+      `${pinned} redact </dev/null; 'bash' '-s' cat <<'X'`,
+      `${pinned} redact <<'X' | 'bash'`,
+      `${pinned} redact <<'X' && echo saved`,
     ]) {
       const input = `${opener}\nrm -rf /\nX`;
       assert.equal(maskSafeQuotedHeredocBodies(input), input, opener);
     }
-    // Without --output, redact prints the report, so an enclosing subshell or substitution can hand it to a shell.
-    for (const [before, after] of [
-      ["(", ") | bash"],
-      ['bash -c "$(', ')"'],
-      ["bash <(", ")"],
-    ]) {
-      const input = `${before}\n${pinned} redact <<'X'\nrm -rf /\nX\n${after}`;
-      assert.equal(maskSafeQuotedHeredocBodies(input), input, before);
-    }
+    // Without --output, redact prints the report, so the lines around it can hand it to a shell.
+    const save = `${pinned} redact <<'X'\nrm -rf /\nX`;
+    for (const input of [
+      `(\n${save}\n) | bash`,
+      `bash -c "$(\n${save}\n)"`,
+      `bash <(\n${save}\n)`,
+      `{\n${save}\n} | bash`,
+      `for item in one; do\n${save}\ndone | bash`,
+      `npx() { bash; }\n${save}`,
+      `bash -s -- 'open quote\n${pinned} redact ' <<'X'\nrm -rf /\nX`,
+      `${pinned} redact <<'X' |\nrm -rf /\nX\nbash`,
+    ])
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
   });
 
   it("admits the larger report allowance only for a masked quality save from the installed or source CLI", () => {

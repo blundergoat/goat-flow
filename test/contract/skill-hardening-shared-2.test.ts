@@ -490,7 +490,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         [
           /`Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`/u,
           /finding ID, one-line reason and smallest change/u,
-          /\(A\) apply Must fix/u,
+          /\(A\) apply Must fix[^\n]*Default: D\. Say 'apply all' to include Optional/u,
           /authorizing only that group/u,
           /"apply all" adds Optional; named findings authorize only those/u,
           /Only chosen changes → accepted/u,

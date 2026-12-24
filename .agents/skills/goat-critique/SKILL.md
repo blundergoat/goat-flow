@@ -11,7 +11,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md` and `.goat-flow/skill-docs/skill-
 
 ## When to Use
 
-Use for multi-perspective critique of a plan, security assessment, debug hypotheses, review, test strategy, architecture, or refactor.
+Use for critique of a plan, security assessment, debug hypotheses, review, test strategy, architecture, or refactor.
 
 ## Planning Intake
 
@@ -97,7 +97,7 @@ Execute in this order:
 
 **4. Union the coverage ledgers.** Merge the agents' rows into one host ledger per selected dimension - `finding`, `checked-clean` or `unassessed` - using **How the host unions these rows** in `references/sub-agent-directives.md`; refresh affected rows whenever findings change. Unassessed coverage never generates a HIGH or MEDIUM artifact finding.
 
-**5. Spot-check OBSERVED claims.** For each finding marked OBSERVED, re-read the cited file + semantic anchor or proof artifact. Settle every failed or unsupported claim here using **Evidence routing** in `references/sub-agent-directives.md`, then reclassify (step 2) from surviving sources.
+**5. Spot-check OBSERVED claims.** For each finding marked OBSERVED, re-read the cited file + semantic anchor or proof artifact. Settle every failed or unsupported claim here using **Evidence routing** in `references/sub-agent-directives.md`, then reclassify (step 2) from surviving sources. If the request asks about facts, run **Fact Check** there first.
 
 **6. Label control group deltas.** For fresh-eyes-only findings, orchestrator assigns: **CONTEXT DRIFT** (wrong due to missing context), **READABILITY GAP** (valid for any reader), or **CONTEXT-LIMITED** (may be valid, cannot fully evaluate).
 
@@ -141,7 +141,7 @@ Before drafting, apply Final-finding schema, Reply sections and Audit payload id
 
 **Persist final:** Unless edits are forbidden, save the audited report before this gate as a fresh `finalized` record through **Saved records and recovery**.
 
-**BLOCKING GATE:** Present the reply. "Options: (A) apply Must fix (omit if none), (B) dig deeper, (C) re-run, (D) close. Default: D." Picking (A) is the explicit apply instruction Constraints require, authorizing only that group; "apply all" adds Optional; named findings authorize only those. Ask First boundaries still need their own approval. After plan critique, suggest `/goat-plan`.
+**BLOCKING GATE:** Present the reply. "Options: (A) apply Must fix (omit if none), (B) dig deeper, (C) re-run, (D) close. Default: D. Say 'apply all' to include Optional." Picking (A) is the explicit apply instruction Constraints require, authorizing only that group; "apply all" adds Optional; named findings authorize only those. Ask First boundaries still need their own approval. After plan critique, suggest `/goat-plan`.
 
 **Phase 5.6 - Outcome capture.** After the host receives the human's A/B/C/D pick, save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
 
@@ -155,7 +155,7 @@ The rubric determines what sub-agents evaluate. Match to artifact type. Dimensio
 **Review findings:** severity calibration [M], diff coverage [M], pre-existing separation [M], false positive rate [O], cross-reference impact [O]
 **Test strategy:** coverage gaps [M], risk-proportionate depth [M], doer-verifier separation [O], manual test specificity [O], mock awareness [O]
 **Architecture/refactor:** blast radius accuracy [M], migration safety [M], backward compatibility [M], dependency impact [O], rollback feasibility [O]
-**Generic (fallback):** internal consistency [M], evidence grounding [M], scope completeness [M], feasibility [M], risk identification [M]. All dimensions mandatory for the fallback rubric. If using the generic rubric, state why no specific rubric matched and which was closest.
+**Generic (fallback):** internal consistency [M], evidence grounding [M], scope completeness [M], feasibility [M], risk identification [M]. All dimensions mandatory. If using it, state why no specific rubric matched and which was closest.
 
 ## Constraints
 
