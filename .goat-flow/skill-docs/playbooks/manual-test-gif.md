@@ -7,9 +7,11 @@ Use this when the user requests a recording of an authorized browser journey. Ke
 
 ## Availability Check
 
-Check the browser mode and permissions in [browser-use.md](./browser-use.md). Export `JOURNEY_DIR` as the absolute path to the private directory containing the reviewed `journey.py`. The probe and the fallback run there, and the recorder reads `journey.py` from it. All three ignore inherited Python paths.
+Recording needs Python with Playwright 1.59 or later, plus FFmpeg. `browser-use-python` is a wrapper some machines have. Find it with the check in [browser-use.md](./browser-use.md), which also looks outside PATH. If it is missing, use any Python that can run `from playwright.sync_api import sync_playwright`. Put the path you use in place of `browser-use-python` in every command below.
 
-Use Playwright's managed Chromium by default. Leave `GIF_BROWSER_CHANNEL` unset for that browser, or export it as `chrome` to use an approved system Chrome. Keep the same selection for the probe, capture and fallback. Probe the viewport frame stream and system FFmpeg before visiting the target:
+Make a private temporary folder and write `journey.py` in it, as [Prepare the journey](#prepare-the-journey) shows. Read it through before you run it. Export `JOURNEY_DIR` as that folder's absolute path. The probe and the fallback run there, and the recorder reads `journey.py` from it. All three ignore inherited Python paths.
+
+Use Playwright's managed Chromium by default. Leave `GIF_BROWSER_CHANNEL` unset for that browser, or export it as `chrome` to use the installed Google Chrome with an empty profile. Keep the same selection for the probe, capture and fallback. Probe the viewport frame stream and system FFmpeg before visiting the target:
 
 ```bash
 (
@@ -46,11 +48,20 @@ Ask before installing tools, connecting to a user's browser or changing the appr
 
 Use a login-free test page with safe visible data. Follow the project's account and target checks before recording. If sign-in or private content would appear, use **Missing recording**. Capture the page viewport only.
 
-Export `APPROVED_URL` as the verified starting page. The reviewed `exercise(page)` function performs the approved steps **once**, reads the visible outcome, and returns the QA status and observation, including a failed expectation. Keep credentials out of those values. Export `REVIEW_GIF` as a fresh absolute filename in a task-owned private temporary directory.
+Export `APPROVED_URL` as the verified starting page. The reviewed `exercise(page)` function performs the approved steps **once**, reads the visible outcome, and returns the QA status and observation, including a failed expectation. Keep credentials out of those values. Illustrative example:
+
+```python
+def exercise(page):
+    page.get_by_role("button", name="Save").click()
+    shown = page.get_by_role("status").inner_text()
+    return ("verified" if shown == "Saved" else "failed", shown)
+```
+
+Export `REVIEW_GIF` as a fresh absolute filename in a task-owned private temporary directory.
 
 ## Capture and convert
 
-The recorder captures a 640 × 360 viewport at eight frames per second and holds the outcome for over a second after `exercise` returns. Aim for a clip of around four seconds with legible controls. Compare the size for a similar page with the 29 KB checkout trial. Shorten a large clip by trimming waits in the journey before reducing text size.
+The recorder opens the page at 1280 × 720, so it shows the normal desktop layout, and saves the clip at 960 × 540 so it stays small. It records eight frames per second and holds the outcome for over a second after `exercise` returns. Aim for a clip of around four seconds with legible controls. Shorten a large clip by trimming waits in the journey.
 
 Run the installed recorder from the project root, in the same shell call that exports `JOURNEY_DIR`, `APPROVED_URL` and `REVIEW_GIF`. It loads `exercise` from `journey.py` in `JOURNEY_DIR` and nothing else from that directory, so keep the journey in that one file. It prints the journey's result, then the GIF's frame count, duration and size, and saves the clip to `REVIEW_GIF`:
 
@@ -84,7 +95,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.environ.get("GIF_BROWSER_CHANNEL") or None)
     try:
-        page = browser.new_page(viewport={"width": 640, "height": 360})
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
         page.goto(os.environ["APPROVED_URL"])
         print(exercise(page), flush=True)
     finally:
@@ -93,4 +104,4 @@ PY
 )
 ```
 
-If the browser itself cannot run, use the approved manual fallback in [browser-use.md](./browser-use.md). If conversion, review or saving fails **after the action**, keep the observation already made. Name the missing GIF and the reason in the report. Keep the journey's actual status and any permitted [screenshot evidence](./page-capture.md). A journey without an observation stays blocked or untested.
+If the browser itself cannot run, ask the user for a screenshot and the visible result, as [browser-use.md](./browser-use.md) describes. If conversion, review or saving fails **after the action**, keep the observation already made. Name the missing GIF and the reason in the report. Keep the journey's actual status and any permitted [screenshot evidence](./page-capture.md). A journey without an observation stays blocked or untested.

@@ -56,8 +56,9 @@ Run core gates first; load a sibling only on its stated trigger:
 
 - Load [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) for substantive recomposition or derivation with distinct claims, or unresolved fidelity; routine corrections and unchanged prose alone do not trigger it.
 
-- Load [`writing-sentence-diagnostics.md`](./writing-sentence-diagnostics.md) when a sentence-level reader cost remains after correctness: assistant framing, vague inflation, unclear actors, leaked scaffolding, repeated cadence, punctuation residue, or a mismatch between the prose and the reader's knowledge.
-- Load [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) when a document-level assembly defect remains: duplicated representations, append seams, compound list entries, fragmented arguments, non-parallel lists, padded triads, irrelevant chronology, or an order that hides causality and action.
+- Load [`writing-diagnostics.md`](./writing-diagnostics.md) when either of these remains after correctness:
+  - A document-level assembly defect: duplicated representations, append seams, compound list entries, fragmented arguments, non-parallel lists, padded triads, irrelevant chronology, or an order that hides causality and action.
+  - A sentence-level reader cost: assistant framing, vague inflation, unclear actors, leaked scaffolding, repeated cadence, punctuation residue, or a mismatch between the prose and the reader's knowledge.
 - Load the surface owner before diagnostics. Use `changelog.md` for a changelog, `release-notes.md` for release notes, or `github-bug-issues.md` for a GitHub bug report. The owner decides what belongs. Diagnostics refine admitted prose.
 
 Small edits passing the core checks skip diagnostics; counts, detector scores and a wish for less generated prose are not triggers. Repair structure before sentences when both apply.
@@ -154,8 +155,7 @@ If the gate passes, stop editing.
 
 ## Related References
 
-- `writing-sentence-diagnostics.md` - sentence-level reader costs after the core pass.
-- `writing-structure-diagnostics.md` - document-level assembly defects before sentence work.
+- `writing-diagnostics.md` - document and sentence problems that remain after the core pass.
 - `changelog.md` - audience, version state, categories, and cadence for changelog entries.
 - `release-notes.md` - audience, evidence selection, and output shape for release narratives.
 - `code-comments.md` - code comments and docstrings.
