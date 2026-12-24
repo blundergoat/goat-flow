@@ -25,6 +25,14 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` edits when you ask it to check and shorten. It also works in folders without Git and tells you where your originals are.
 - `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
+- `/goat-critique` replies start with the verdict and the must-fix changes. Process details move to the saved record. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
+- Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
+- `/goat-critique` checks a serious finding against the source again when its evidence fails, before listing it as an open question.
+- `/goat-critique` brings disputes it cannot settle to you, and they do not set the verdict.
+- `/goat-critique` follows "no questions" by listing open decisions with defaults, and "no edits" by writing no file. Either works alone.
+- `/goat-critique` reviewers say when an input was missing or cut off, and the report marks that part as not assessed.
+- `/goat-critique` reports nine pass or fail checks instead of a score out of 100, and adds a fact check when you ask about stale facts.
 - The [release notes guide](workflow/skills/playbooks/release-notes.md) sets one GitHub release format with 3-10 one-line highlights, and adds a command to check drafts.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md) compares scanned file lists as well as counts, where the analyzer publishes them.
 - The [Gitleaks](workflow/skills/playbooks/gitleaks.md), [Semgrep](workflow/skills/playbooks/semgrep.md) and [runtime evidence](workflow/skills/playbooks/passive-runtime-evidence.md) guides let an approved report or capture stay where it is. Agents never copy its secrets or raw output.
@@ -53,6 +61,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- Command guards accept reports up to 16 KB, including ones with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own command.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.

@@ -583,6 +583,17 @@ export function maskSafeQuotedHeredocBodies(input: string): string {
   return output.join("").slice(0, -1);
 }
 
+/**
+ * Matches the exact `npx` form goat-flow's skills use when the project has no matching install,
+ * e.g. `npx --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'EOF'`.
+ * It must be typed without quotes, up to and including the data subcommand.
+ */
+const pinnedNpxDataCommand =
+  /^[ \t]*npx[ \t]+--no[ \t]+--[ \t]+@blundergoat\/goat-flow@[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?[ \t]+(?=(?:quality[ \t]+save|review[ \t]+validate|redact)(?:[ \t]|$))/u;
+
+/** Matches a character that can add a second command to the line, e.g. the `;` in `npx ... redact </dev/null; 'bash' '-s' cat <<'X'`. */
+const secondCommandSyntax = /[;&|()\x60]/u;
+
 /** Describe the body after a quoted opener; it is masked only when Bash would read the same body and every consumer is inert. */
 function heredocOpenerBody(
   logical: string,
@@ -594,11 +605,17 @@ function heredocOpenerBody(
   if (opener === null) return null;
   const delimiter = opener[2] ?? "";
   const stripTabs = opener[1] === "<<-";
+  // Match the line as typed: the consumer check drops quoted words, so `npx '-c' 'bash' --no -- ...` would look pinned there.
+  // It must be the first line and the only command on it: `redact` can print the report, and a line above could open a quote, loop or `{ ... } | bash` that runs it.
+  const consumers =
+    start === 0 && !secondCommandSyntax.test(logical)
+      ? logical.replace(pinnedNpxDataCommand, "goat-flow ")
+      : logical;
   const mask =
     real?.delimiter === delimiter &&
     real.stripTabs === stripTabs &&
     real.operatorLine >= start &&
-    heredocCommandListIsInert(logical);
+    heredocCommandListIsInert(consumers);
   return { delimiter, stripTabs, mask };
 }
 

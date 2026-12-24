@@ -286,9 +286,18 @@ Multi-perspective critique for a concrete artifact (plan, security assessment, d
 
 | Delegation | Phases |
 |------------|--------|
-| 3 critique agents (always), up to 3 cross-exam agents (conditional), 1 meta-agent (always) | 1-5: Generate → Rank → Cross-Examine → Clarify → Synthesise; 5.5: Meta-audit; 5.6: Outcome capture |
+| 3 critique agents (always), up to 3 cross-exam agents (conditional), 1 meta-agent (always) | 1-5: Generate → Compare → Cross-Examine → Clarify → Synthesise; 5.5: Meta-audit; 5.6: Outcome capture |
 
-**Agent count and gate meaning:** An ordinary run uses 4 to 7 agents: 3 critics plus 1 meta-agent as the minimum, and up to 3 cross-examiners when critics split or only one critic raises a HIGH or CRITICAL finding. A replacement for an incomplete or leaked critic return and the meta-audit's one correction recheck are additional agents, and the report discloses them. The gate derives from surviving findings: any CRITICAL is BLOCK, any HIGH is CONCERNS, otherwise CLEAN. CLEAN means no surviving HIGH or CRITICAL finding; it coexists with lower-severity findings and coverage limits, which the report shows beside it.
+**What you read:** The reply gives the verdict, the must-fix and optional changes, the findings behind them and what was not critiqued, then a short note on how the report was checked. Process details, such as the comparison matrix and tool-call counts, are kept in the saved record under `.goat-flow/logs/critiques/`. Choosing apply takes only the must-fix changes. Say "apply all" for the rest, or name the findings you want.
+
+**Example requests:**
+
+- "Critique this plan" runs the full critique.
+- "Check this plan for stale facts" runs planning intake. Add "and any bad ideas" to get a critique that includes a fact check.
+- "Interview me before we write the plan" runs planning intake.
+- "Critique this plan, no questions, no edits" lists each open decision with a default and writes no file.
+
+**Agent count and gate meaning:** An ordinary run uses 4 to 7 agents: 3 critics plus 1 meta-agent as the minimum, and up to 3 cross-examiners when critics split, or when a HIGH or CRITICAL finding has only one critic behind it or loses its evidence. An examiner sees the source and the claims, not who made them. A dispute it cannot settle comes to you and does not set the verdict. A replacement for an incomplete or leaked critic return and the meta-audit's one correction recheck are additional agents, and the report discloses them. The gate derives from surviving findings: any CRITICAL is BLOCK, any HIGH or other must-fix change is CONCERNS, otherwise CLEAN. CLEAN means no surviving HIGH or CRITICAL finding and no must-fix change; it coexists with lower-severity findings and coverage limits, which the report shows beside it.
 
 ```mermaid
 flowchart TD
@@ -301,8 +310,8 @@ flowchart TD
     end
 
     P1 --> Generate
-    Generate --> P2["Phase 2: Rank & Compare\nConsensus / Split / Unique"]
-    P2 --> P3["Phase 3: Cross-Examine\nSplit findings get a tiebreaker agent"]
+    Generate --> P2["Phase 2: Compare & Verify\nConsensus / Split / Unique"]
+    P2 --> P3["Phase 3: Cross-Examine\nSplits and weakly supported serious findings\nget checked against the source"]
     P3 --> P4["Phase 4: Clarify\nPresent disputes to human"]
     P4 -->|"BLOCKING GATE when questions exist"| P5["Phase 5: Synthesise\nConsensus + Resolved + Verified + Retracted\n+ Open Questions + What Wasn't Critiqued"]
     P5 --> P55["Phase 5.5: Meta-audit\n1 isolated meta-agent"]
