@@ -34,6 +34,8 @@ This playbook supplies a decision and handoff. It grants no authority to add, re
 4. Write the expected result before acting. Observe the outcome where the user or caller experiences it when execution is authorized. This route selects checks and does not authorize execution.
 5. Account for every listed behaviour. Record the observed result, mark a deferred behaviour untested with its reason, or use `UNRESOLVED` with what would settle it. Low-impact changes can wait even without a covering assertion.
 
+**Stop here for an ordinary change that needs no new test.** Read on only before you add, change, move or remove a test, or when you review a test suite.
+
 ## Decision Route
 
 ### 1. Establish behaviour, risk, and overlap
@@ -148,6 +150,8 @@ Volume is diagnostic only. A large method count, scenario count, or test-to-chan
 Maintenance is part of value. Prefer stable inputs and observable outcomes. Reject a recommendation whose likely upkeep comes mainly from refactors that preserve behaviour. Do not add production seams, test-only abstractions, follow-up tickets, or developer justification forms solely to rescue a weak test.
 
 ## Decision Record and Handoff
+
+For a test or two added with your own change, skip the table: say in one sentence each what the test catches and why no current test does. Use the table for suite reviews, removals and goat-qa reports.
 
 Record one row per assessed existing, added, removed, relocated, materially changed, or proposed test. Use a repository-relative path plus a semantic anchor for an assessed test; use the intended owning surface for a proposal.
 

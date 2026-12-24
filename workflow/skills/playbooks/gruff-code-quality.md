@@ -43,7 +43,8 @@ do
   if [ -x "$candidate" ]; then found="$candidate"; break; fi
   if command -v "$candidate" >/dev/null 2>&1; then found="$(command -v "$candidate")"; break; fi
 done
-test -n "$found" || { printf '%s\n' 'Gruff unavailable'; exit 1; }
+echo "wrapper: ${wrapper:-none}"
+test -n "$found" || { printf '%s\n' 'No direct Gruff program found'; exit 1; }
 analyzer=("$found")
 # Windows gruff-ts shims hit ERR_UNSUPPORTED_ESM_URL_SCHEME; through a junction its CLI exits silently.
 case "$target:$(uname -s)" in gruff-ts:MINGW*|gruff-ts:MSYS*|gruff-ts:CYGWIN*)
@@ -53,17 +54,16 @@ case "$target:$(uname -s)" in gruff-ts:MINGW*|gruff-ts:MSYS*|gruff-ts:CYGWIN*)
       analyzer=(node --import "$loader" "$cli") && break
   done;;
 esac
-echo "analyzer: ${analyzer[*]}"
+printf 'analyzer:'; printf ' %q' "${analyzer[@]}"; echo
 "${analyzer[@]}" --version
 "${analyzer[@]}" --help
 ```
 
-Run this from the selected project or owning subproject root. Standard package shims precede their
-direct package binaries; the direct Composer and npm paths are fallbacks for installs whose shim is
-missing. Run every later Gruff command through `"${analyzer[@]}"`. Inspect `$wrapper` before using it. Do not recursively execute name-matched binaries from
-arbitrary child directories; configure an exact repo-relative path for a deliberately nested tool.
+Run this from the selected project or owning subproject root. Start every later Gruff command with
+the words printed after `analyzer:`, or with the printed wrapper once you have inspected it.
+Do not recursively execute name-matched binaries from arbitrary child directories; configure an exact repo-relative path for a deliberately nested tool.
 
-If no existing executable is found, say gruff is unavailable and use the project's normal lint/typecheck/tests; do not resolve tooling or invent gruff findings.
+If neither is found, say gruff is unavailable and use the project's normal lint/typecheck/tests; do not resolve tooling or invent gruff findings.
 
 ## Project Authority
 
@@ -92,7 +92,7 @@ If the user says "use X to find Y" and X has a binary, package metadata, or CLI 
 
 ## Command Selection
 
-Use the smallest command that answers the question. Examples use `gruff-ts`; run each through `"${analyzer[@]}"`.
+Use the smallest command that answers the question. Examples use `gruff-ts`; type the printed analyzer in its place.
 
 ```bash
 gruff-ts summary
@@ -223,8 +223,8 @@ Use `allowlists.acceptedAbbreviations` for accepted project vocabulary.
 Baselines are debt tracking, not cleanup:
 
 ```bash
-<gruff-binary> analyse --generate-baseline .gruff-baseline.json
-<gruff-binary> analyse --baseline .gruff-baseline.json
+<gruff-binary> analyse --generate-baseline gruff-baseline.json
+<gruff-binary> analyse --baseline gruff-baseline.json
 ```
 
 Generate or update a baseline only after remaining findings are deliberately accepted debt, with notes explaining why. Reports never replace source edits or targeted reruns.
@@ -245,7 +245,7 @@ Pass hygiene (documentation pass):
 - renames: 2 local, listed in the PR body
 
 Remaining:
-- complexity.cognitive in renderTextOutput: LARGER-REFACTOR
+- complexity.cyclomatic in renderTextOutput: LARGER-REFACTOR
 - naming.* public API params: SKIP to avoid breaking callers
 ```
 
@@ -267,11 +267,11 @@ Before claiming gruff work is done:
 
 ## Edit Hook Feedback
 
-Read the `gruff-code-quality` reply after each edit. Antigravity queues edits for the next `PreInvocation` under an active claim (2-minute lease; interrupted claims recover next call, or emit `incomplete-edit-queue` if damaged). Paths expire after 10 minutes with a 24-hour owner-only `expired-edit-queue` notice. If missing/incomplete, run Gruff directly; hook summaries never replace reruns.
+Read the `gruff-code-quality` reply after each edit. Antigravity queues edits for the next `PreInvocation` under an active claim (2-minute lease; interrupted claims recover next call, or emit `incomplete-edit-queue` if damaged). Paths expire after 10 minutes with a 24-hour owner-only `expired-edit-queue` notice. Hook summaries never replace reruns.
 
 | Result | Meaning | Action |
 |---|---|---|
-| Silent scan | No applicable source, findings or changed lines. The hook can skip `.mts` and `.cts` without config or stable `gruff-ts` 0.7.0+. | Verify coverage before continuing |
+| Silent scan | No applicable source, findings or changed lines. The hook can skip `.mts` and `.cts` without config or stable `gruff-ts` 0.7.0+. | Carry on. If you expected a scan, run Gruff once. |
 | `ADVISORY` | Findings show `path:line` or plain path for file/project findings; capped replies note omitted count. Binary, empty/unreadable new, or ignored files may emit `analysis-not-applicable`. | Fix findings your edit caused and report the rest; notices need no action. |
 | `INCOMPLETE` | Supported source not fully analysed: outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output, or zero files | Do not call the edit checked. Run the analyzer directly and report the gap. |
 | `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope (repeated session advice shortens). Ask before installing software. |
@@ -291,8 +291,8 @@ One hook covers its install (Claude Code prefers the session folder's install; o
 - **Comment exists but finding remains:** it may be attached to the wrong declaration, restate syntax, or omit side effect/error/threshold/invariant language.
 - **Complexity on rendering/parser code:** preserve public output/order compatibility unless extraction clearly lowers risk.
 - **Global score still bad:** report global state plus targeted cluster delta; unrelated debt can remain.
-- **Ignore seems broken:** config ignores apply during directory traversal; an explicit file path may still be analysed. Verify ignores with a directory scan or `check-ignore`.
-- **`analyse` exits non-zero with no findings and mentions `schemaVersion`:** never run `<binary> init --force` in the project because it can overwrite the existing config. Create a fresh temporary directory, run the installed tool's init there, compare the generated default with the project config, and merge the required schema fields deliberately. Do not hand-invent schema strings or replace custom allowlists and severities wholesale.
+- **Ignore seems broken:** a config ignore also covers a file you name, so zero findings there proves nothing. Git ignores may not. Check with `check-ignore`.
+- **`analyse` exits non-zero with no findings and mentions `schemaVersion`:** the config is from an older release. If the tool lists `migrate-config`, run it with `--config <old-file> --dry-run`, then with `--config <old-file> --output <new-file>`, and compare before replacing. Otherwise run `init` in a temporary directory and copy the schema fields across by hand. Never run `init --force` in the project: it can overwrite the config.
 
 ## Related References
 

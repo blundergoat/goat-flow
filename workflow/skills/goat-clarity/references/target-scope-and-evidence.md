@@ -127,14 +127,15 @@ leave the affected bytes unchanged and report the gap.
 
 ## Text in Data Files
 
-Only the text the user asked to reword is writable. That request outranks the prose playbook's exemption
+Only the text the user asked to reword is writable. The user need not name the file: "shorten the FAQ
+answers" covers them in every selected data file. That request outranks the prose playbook's exemption
 for tables and fixed fields, for that text only. A general request to improve a folder's writing does not
 cover data files, including translations. Test fixtures stay protected. Leave and report any value that
 code or another service matches on, such as a status label or a required check's name.
 
 Edit each value in place. Never parse a data file and write it back, because that can change spacing,
 escapes and number formats while every value still matches. Afterwards, confirm that the file parses and
-that every other byte is the same as before your first edit.
+that every other byte is the same as before your first edit, apart from project formatter reflow.
 
 ## Snapshot Records
 

@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Observability
 
-Use this when instrumenting application code with logs, metrics, span events, or trace context - i.e. adding signals that humans and dashboards will consume to answer *what happened, where, and why does it matter?*. Covers severity discipline, structured fields, naming, cardinality budget, sensitive-data rules, and the log-vs-metric-vs-span-event decision.
+Use this when instrumenting application code with logs, metrics or trace context - i.e. adding signals that humans and dashboards will consume to answer *what happened, where, and why does it matter?*. Covers severity discipline, structured fields, naming, cardinality budget, sensitive-data rules, and the log-vs-metric decision.
 
 This playbook is OpenTelemetry-shaped - instrument kinds, severity numbers, semantic attribute names, and trace correlation rules all follow the OTel data model - but the discipline applies to any backend that ingests structured logs and metrics.
 
@@ -26,7 +26,7 @@ Project observability standards govern signal vocabulary, namespaces, field name
 
 ## Intent
 
-A coding agent adds instrumentation so a future operator can answer a concrete operational question without reopening the code: what happened, where, who or what was affected, and what action is expected. If a log, metric, or span event has no named consumer - dashboard, alert, runbook, incident query, or debugging workflow - do not add it.
+A coding agent adds instrumentation so a future operator can answer a concrete operational question without reopening the code: what happened, where, who or what was affected, and what action is expected. If a log or metric has no named consumer - dashboard, alert, runbook, incident query, or debugging workflow - do not add it.
 
 ## Boundary
 
@@ -34,7 +34,7 @@ A coding agent adds instrumentation so a future operator can answer a concrete o
 |---|---|---|
 | What to emit, at what severity, with what fields | yes | - |
 | Metric and attribute naming, units, cardinality | yes | - |
-| Log vs metric vs span event vs trace decision | yes | - |
+| Log vs metric vs trace decision | yes | - |
 | Distributed trace context propagation (W3C traceparent, baggage) | brief - see "Trace correlation" | OTel SDK + transport docs |
 | Sampling policy (head, tail, ratio) | no | OTel sampler docs + service-level decision |
 | Backend storage, retention, alert routing | no | operations runbook |
@@ -75,7 +75,7 @@ logger.error("Payment processing failed", {
 
 The message stays constant across thousands of failures; the attributes vary. A single log query can now group every payment failure and break it down by gateway, currency, or error class.
 
-Raw exception messages require an approved, sanitized storage path; prefer stable type and code fields because vendor text can contain secrets, identifiers, or unbounded cardinality.
+Raw exception messages require an approved, sanitized storage path; prefer stable type and code fields because vendor text can contain secrets, identifiers, or unbounded cardinality. For an unexpected failure, also log the stack trace (`exception.stacktrace`) without its message line, or the step that failed. A type and a code alone rarely show where a job broke.
 
 Identifier fields such as `user_id`, `account_id`, and `order_id` mean opaque internal IDs. Do not use emails, names, external account numbers, or other personal identifiers as stand-ins for IDs unless the service's logging policy explicitly allows that storage path.
 
@@ -85,7 +85,7 @@ When a log is emitted inside an active span through an OTel-aware logger, the SD
 
 - **Start or continue one span at the work-unit boundary.** A job or schedule with no valid upstream context starts a root span. A consumer processing one message may continue the extracted context; batch, fan-in, or asynchronous consumers commonly start a processing span and link the applicable message creation contexts. Follow the current messaging semantic convention rather than forcing every consumer into one parent shape.
 - **Long-running operations should emit logs inside the same span** rather than opening a fresh span per log. Many short, unrelated spans destroy the trace.
-- **Plain stdout loggers that bypass the OTel logs pipeline** will not get correlation for free; they need explicit context injection at the call site.
+- **Plain stdout loggers that bypass the OTel logs pipeline** will not get correlation for free. Add the IDs once in the logger's setup, through its OpenTelemetry instrumentation, a mixin or a formatter, not at each call.
 
 ### Enough context to act on the log alone
 
@@ -111,15 +111,15 @@ Expected validation normally needs no log or `INFO` only when it is a useful lif
 - **Over-logging at INFO and ERROR.** If a log always fires and always reads the same, it carries no information - remove it or move it to DEBUG behind a flag.
 - **Under-logging at WARN.** Warnings are the early signal: degraded behaviour that hasn't yet failed. A service that emits only INFO and ERROR is blind to drift.
 
-## Log vs Metric vs Span Event
+## Log vs Metric
 
-> **Measure over time → metric. Diagnose a specific event → log. Annotate the trace timeline → span event.**
+> **Measure over time → metric. Diagnose a specific event → log. Mark a moment inside a trace → a log written while the span is active.**
 
 | Need | Signal | Why |
 |---|---|---|
 | Alert on a rate, drive autoscaling, build a dashboard panel | Metric | Aggregable across instances without scanning raw data |
 | Investigate one failed request, job or transaction | Log | Correlate the outcome with an approved identifier |
-| Mark a point of interest inside an active trace (`retry`, `cache_miss`, `fallback_used`) | Span event | Stays attached to the parent span; doesn't pollute the log stream |
+| Mark a moment inside an active trace (`retry`, `cache_miss`, `fallback_used`), or record an exception | Log written while the span is active | An OTel-aware logger adds the span's IDs, so the log shows up with the trace. OpenTelemetry advises this for new code instead of span events. Existing span events keep working, so there is no rush to change them |
 | Capture a high-cardinality dimension (request ID, user ID, query hash) | Log or span attribute if permitted | Metric labels would multiply the time-series count |
 | Report a count, duration, size, or in-flight gauge | Metric | Metrics aggregate observations per stream. Storage depends on label combinations, resolution, retention, and histogram buckets |
 
@@ -164,7 +164,7 @@ Rules:
 |---|---|---|
 | Counter (monotonic) | End with a plural noun for discrete counts. For other counters, name the measured quantity | `svc.payment.failures`, `svc.sms.sent.messages` |
 | Gauge (recorded value or observable callback) | `.current` or descriptive noun | `svc.worker.thread.current`, `svc.queue.depth` |
-| Histogram (distribution) | `.duration`, `.size`, `.latency` | `svc.api.request.duration`, `svc.upload.size` |
+| Histogram (distribution) | `.duration`, `.size` | `svc.api.request.duration`, `svc.upload.size` |
 | UpDownCounter (signed delta) | Singular subject with `.count` or a state word | `svc.session.count`, `svc.session.active` |
 
 ### Units
@@ -176,7 +176,7 @@ Always declare the unit on the instrument. Duration histograms use seconds (`s`)
 | Context | Convention | Example |
 |---|---|---|
 | Metric attributes | OTel semantic name when defined; otherwise a stable finite custom name | `gateway`, `outcome`, `reason`, `http.request.method` |
-| Log attributes | `lowercase_snake_case`; prefer OTel semantic names | `exception.type`, `exception.message`, `http.response.status_code` |
+| Log attributes | OTel semantic name when defined; otherwise the project's own style, or lowercase with a dotted prefix | `exception.type`, `http.response.status_code`, `svc.order_id` |
 | Custom resource or span attributes | `<namespace>.<name>` | `svc.region`, `svc.tenant_id`, `svc.cluster_id` |
 
 Prefer OTel semantic conventions (`http.*`, `db.*`, `messaging.*`, `exception.*`, `service.*`) over ad-hoc names - backends, integrations, and other readers already know what they mean.
@@ -260,5 +260,6 @@ Verification is the difference between "I added a log" and "I added a useful log
 
 - `.goat-flow/skill-docs/skill-preamble.md` - Proof Gate and OBSERVED / INFERRED tagging discipline applied when this playbook directs you to verify instrumentation.
 - `.goat-flow/skill-docs/skill-conventions.md` - footgun and lesson entry shapes for recording recurring instrumentation traps with file evidence.
+- [OTel events](https://opentelemetry.io/docs/specs/semconv/general/events/) - logs that mark a moment in a trace.
 - [OTel messaging spans](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/) - parent and link guidance for message creation contexts.
 - [OTel metric semantic conventions](https://opentelemetry.io/docs/specs/semconv/general/metrics/) and [HTTP metrics](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/) - authoritative units and attribute names.

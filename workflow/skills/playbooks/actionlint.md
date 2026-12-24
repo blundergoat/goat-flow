@@ -15,7 +15,7 @@ command -v actionlint
 
 If this prints a path, check the program before running it:
 
-1. List the file at that path and follow any link to the real file. Continue only when root, an administrator or the current user owns it, and no other user can change it or the folder that holds it.
+1. List the file at that path and follow any link to the real file. Stop if every user on the machine can change it or the folder that holds it.
 2. If the real file is inside the project, run it only when the user or the project's instructions name that copy.
 3. Read the version:
 
@@ -27,7 +27,7 @@ If the program is missing, fails a check, or the user or project declines it, go
 
 ## Project Authority
 
-Project conventions govern whether actionlint runs, which copy to use, which workflow files are in scope and which helper programs are allowed. When no project convention answers a point, use this playbook's defaults. Explicit current instructions, the authoritative project hierarchy and any stricter active skill gate stay higher. Project conventions cannot override safety, accepted architecture, verified facts, evidence requirements or verification gates.
+Project conventions govern whether actionlint runs, which copy to use, which workflow files are in scope and whether its script checks stay on. When no project convention answers a point, use this playbook's defaults. Explicit current instructions, the authoritative project hierarchy and any stricter active skill gate stay higher. Project conventions cannot override safety, accepted architecture, verified facts, evidence requirements or verification gates.
 
 ## Boundary
 
@@ -41,19 +41,18 @@ Project conventions govern whether actionlint runs, which copy to use, which wor
 Name each workflow file you changed or were asked to review:
 
 ```bash
-actionlint -shellcheck= -pyflakes= .github/workflows/ci.yml
+actionlint .github/workflows/ci.yml
 ```
 
 - **Always name files.** Without one, actionlint checks every workflow in the repository. Do that only when the user asks for all of them.
-- **Keep both helpers off.** By default actionlint starts `shellcheck` and `pyflakes` from PATH to check `run:` scripts. The two empty flags stop that.
-- **Ask separately before turning on ShellCheck or Pyflakes.** Name the program and its path, and apply the same ownership checks. After approval, give only that flag the approved path and leave the other empty.
+- **Leave the script checks on.** actionlint uses ShellCheck for shell scripts in `run:` steps and Pyflakes for Python ones, when they are installed. Both only read the script. If the one you need is missing, say that those scripts were not checked.
 - **Read the project's config first.** actionlint loads `.github/actionlint.yaml` or `.github/actionlint.yml` by itself. An `ignore` rule there hides matching problems and can turn a broken file into exit status 0. Report every ignore rule that covers a checked file.
 
 ## Read the result
 
 | Exit status | Meaning | Next step |
 |---|---|---|
-| 0 | No problem was reported for the named files | Report it with the version, the files, the helpers that were off and any ignore rules |
+| 0 | No problem was reported for the named files | Report it with the version, the files, any script check that was missing and any ignore rules |
 | 1 | At least one problem was reported | Open each reported line and confirm the problem before proposing a change |
 | 2 | An option was wrong, so no file was checked | Correct the command and run it again |
 | 3 | A fatal error, such as an unreadable file, so there is no complete result | Fix the cause and run it again, or go to **Manual review** |
@@ -62,6 +61,7 @@ Exit statuses 2 and 3 are failures of the run. Never report them as a clean file
 
 Each problem shows a file, a line, a column, a message and usually a rule name in brackets, such as `[job-needs]`. Treat it as a lead:
 
+- A `[shellcheck]` or `[pyflakes]` message is about a script in a `run:` step. Fix real bugs, such as an unquoted variable that can hold spaces. Leave style-only messages alone unless the user wants them fixed.
 - An unknown runner label can be a self-hosted runner, or a label newer than the installed release. Check the project's runner setup before changing it.
 - An unknown key, event or action input can also be newer than the installed release. Check GitHub's current documentation.
 
@@ -88,7 +88,7 @@ Before reporting:
 2. Each lint result carries its command, its version and its literal exit status from this session.
 3. Ignore rules that cover a checked file are listed.
 4. Each reported problem was confirmed at its line in the current file.
-5. Nothing was installed, no helper started without its own approval, and no config file was created or changed.
+5. Nothing was installed, and no config file was created or changed.
 
 After fixing a problem, run the same command again. A lint pass does not show that the workflow runs: only a real run on GitHub does.
 
@@ -98,8 +98,8 @@ After fixing a problem, run the same command again. A lint pass does not show th
 |---|---|
 | Exit status 0 with no output, but the file looks wrong | An `ignore` rule may hide the problem. Read `.github/actionlint.yaml` or `.github/actionlint.yml` |
 | Errors about missing `on` or `jobs` | The file is an action or other YAML, not a workflow. Leave it out |
-| Messages in brackets `[shellcheck]` or `[pyflakes]` | A helper was on. Run again with both empty flags unless the user approved it |
-| Two machines report different problems | Compare `actionlint -version`, the config file and which helpers were on |
+| The user wants workflow mistakes only | Turn the script checks off with `actionlint -shellcheck= -pyflakes= <file>` and say so in the report |
+| Two machines report different problems | Compare `actionlint -version`, the config file and whether ShellCheck and Pyflakes are installed |
 
 ## Related References
 
