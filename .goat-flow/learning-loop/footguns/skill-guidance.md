@@ -29,7 +29,7 @@ last_reviewed: 2026-12-21
 **Decision changed:** Measure the body budget and inventory phrase-pinning contracts, vocabulary consumers, and reconciliation owners before adding or compressing shipped skill guidance.
 **Trigger phase:** READ
 **Caught at:** ACT
-**Incident count:** 14 | **Latest occurrence:** 2026-12-11
+**Incident count:** 16 | **Latest occurrence:** 2026-12-24
 
 **Prevention:** Before editing a playbook or skill, measure its body word count, read its actual cap from `test/contract/skill-hardening-contracts.test.ts` rather than assuming the ADR-023 tier, and grep the contract tests for its filename to list the pinned phrases:
 
@@ -38,11 +38,13 @@ node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^--
 rg -n "<name>|<distinctive heading or phrase>" test/contract/skill-hardening-*.test.ts
 ```
 
+Before removing a sentence, also run `command grep -rn "<name>.md" .goat-flow/learning-loop` and read each entry that quotes the file: a lesson can record why the sentence exists, and contract tests do not cover it.
+
 For a closed vocabulary or reconciliation equation, also grep every label and total across skills, references, receipts, docs, and release prose, and contract which equation applies to each selector or change state; independent literal-presence checks can preserve two contradictory owners. Restore pinned phrases verbatim after any compression, take compensating words from prose no assertion covers, and mirror the result to every installed copy in the same turn. After skill or playbook edits, run `npm run check:touched` for guidance contracts and `stats --check` before preflight; for docs-only edits, run the relevant contracts directly.
 
 **Symptoms:** A playbook edit clears local checks, then preflight rejects its body budget, or a compensating compression breaks exact-phrase contracts.
 
-**Why it happens:** Binding per-file caps leave little headroom while regex assertions pin literal phrasing, and neither constraint is visible in the Markdown editor. The routed caps can differ from the ADR tier. Read the current `code-comments.md` cap and phrase assertions in `test/contract/skill-hardening-contracts.test.ts` (search: `code-comments.md`); historical recurrence counts below describe their recorded dates, not today's available headroom.
+**Why it happens:** Binding per-file caps leave little headroom while regex assertions pin literal phrasing, and neither constraint is visible in the Markdown editor. The routed caps can differ from the ADR tier. Read the current `code-comments.md` cap and phrase assertions in `test/contract/skill-hardening-contracts.test.ts` (search: `code-comments.md`); historical recurrence counts below describe their recorded dates, not today's available headroom. `writing-sentence-diagnostics.md` and `writing-structure-diagnostics.md`, named below, became `writing-diagnostics.md` on 2026-12-24.
 
 **Evidence:** 2026-08-10, `writing-human-facing-prose.md`: eight approved additions took the body from 2998 to 3672 words, `test/contract/skill-hardening-contracts.test.ts` (search: `ADR-023 word budget tiers`) reported `3672 words meets or exceeds progressive cap 3000`, and compressing back to 2997 broke eight assertions in `test/contract/skill-hardening-shared-2.test.ts` (search: `keeps human-facing prose edits truth-preserving and source-aware`), among them `claim strength and specificity to the evidence` and a capitalisation-only change from `status,` to `Status,`.
 
@@ -60,6 +62,8 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 - **Recurrence 2026-10-09:** Adding plan progress rules to the 2499-word goat-plan body required compression. Rewording `Archetypes are optional lenses` and the post-plan ACT handoff broke two pinned contracts; the first full guidance run reported 522 passing and two failing. A plan-only diagnostic still missed the shared handoff reader. Restoring the exact phrases and trimming unasserted repetition left 2494 words below the 2500 cap, with 524 of 524 guidance contracts passing. Anchors: `test/contract/skill-hardening-plan-2.test.ts` (search: `defines proportional goat-plan renderings and a mixed-audience ISSUE contract`), `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`), and `workflow/skills/goat-plan/SKILL.md` (search: `Post-plan return`).
 - **Recurrence 2026-12-07:** `workflow/skills/playbooks/gruff-code-quality.md` has no routed range, which was read as no budget, but the progressive cap still binds it. A Windows branch added to its availability script took the body from 2941 to 3059 words; `test/contract/skill-hardening-contracts.test.ts` (search: `progressive reference packs stay within the 3000-word cap per file`) reported `3059 words meets or exceeds progressive cap 3000`. Tokens inside a fenced script count too, including line continuations and `if`/`then`/`fi`. Cutting one explanatory sentence and compacting the script left 2998, with 107 of 107 tests passing in the four owning contract suites. Anchor: `workflow/skills/playbooks/gruff-code-quality.md` (search: `## Availability Check`).
 - **Recurrence 2026-12-11:** A punctuation rule was measured against the goat-clarity cap and the `code-comments.md` rollout cap, but not against the routed range for `workflow/skills/playbooks/writing-sentence-diagnostics.md`. The body went from 1145 to 1174 words against a 1150 maximum, and `test/contract/skill-hardening-contracts.test.ts` (search: `writing playbooks stay within their routed context budgets`) failed until the paragraph was rewritten at 1148 words with its pinned phrases kept.
+- **Recurrence 2026-12-24:** A rewrite of `workflow/skills/playbooks/release-notes.md` passed 147 owning tests, then `goat-flow stats --check` failed on a `stale-ref`. The rewrite had cut the sentence saying that halving a draft diagnoses wordiness and is not a target, which `.goat-flow/learning-loop/lessons/skill-trial-evidence.md` (search: `A release-notes rule was proposed on two things`) cites as a deliberate rule. The sentence was restored verbatim.
+- **Recurrence 2026-12-24 (heading names):** Shortening `workflow/skills/playbooks/ai-image-creation.md` renamed `## Visual Quality Gate`. The checklist stayed, but the quality scorer reported `no evidence gate`, because `src/cli/quality/skill-quality-metrics.ts` (search: `function hasEvidenceRequirement`) finds a gate by its heading. The heading was restored. Run `test/unit/skill-quality/reference-scoring.test.ts` after renaming a playbook heading.
 
 ## Footgun: Adjective-shaped style rules in shipped guidance do not constrain another agent's output
 
@@ -84,6 +88,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Why it happens:** Consumer-installed skills must be self-contained while framework ADRs stay internal, so a skill edit can add operational detail without forcing review of the decision that owns its authority.
 
 **Evidence:** On 2026-08-20 `workflow/skills/goat-clarity/SKILL.md` Scope v2 allowed one public/exported rename while ADR-009 still routed public refactoring outside goat-clarity, and a Codex quality review found the contradiction. The skill (search: `enumerated set of public or exported identifier renames`) and `.goat-flow/learning-loop/decisions/ADR-009-skill-consolidation.md` (search: `enumerated set of public or exported identifier spelling changes`) now align, pinned by `test/contract/skill-hardening-clarity.test.ts` (search: `keeps the accepted clarity authority aligned`).
+- **Recurrence 2026-12-24:** goat-clarity's permission to reword requested text in data files was committed before ADR-009 listed it. ADR-009 (search: `text the user asks to reword in a data file`) now does, and the same contract test pins the phrase.
 
 ---
 
@@ -94,12 +99,15 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Decision changed:** Put the scope condition inside the sentence that adds a write, and trial one case where an existing rule should block that write.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-24
 
-**Prevention:** When guidance tells an agent to create or save something, name in the same sentence where it applies, such as which plans or modes. Then find the rules that already limit writes in that skill and run at least one isolated trial where one of them should win. Contract tests that only check the new phrase exists cannot catch this.
+**Prevention:** When guidance tells an agent to create or save something, name in the same sentence where it applies, such as which plans or modes. Then find the rules that already limit writes in that skill and run at least one isolated trial where one of them should win. Contract tests that only check the new phrase exists cannot catch this. When you add an exception, search the skill for every other name for the exempted thing and update each rule that still refuses it. Build the trial from the recorded failure: use the names it used and copy the request word for word. If a reference limits the exception, name that section where `SKILL.md` grants it.
 
 **Symptoms:** goat-plan gained "Writable bug-fix plans save one report per evidenced bug". In a disposable consumer, an agent asked to update an older plan with findings created that plan's `investigation-notes/` folder, a report and an index. The skill already said existing plans adopt that layout only on explicit request; the agent followed the newer, unconditional sentence instead.
 
 **Evidence:** `workflow/skills/goat-plan/SKILL.md` (search: `Writable bug-fix plans with`) now carries the condition, and `workflow/skills/playbooks/github-bug-issues.md` (search: `gets one only when the user asks to adopt that layout`) repeats it where the save procedure starts. `test/contract/skill-hardening-plan-2.test.ts` (search: `adoption must stay an explicit request`) pins both.
+
+**Recurrence 2026-12-24:** goat-clarity gained permission to reword text in data files. The first draft updated the rule against changing persisted data, but a later rule still sent every serialized field to goat-plan, so the same request would have been refused. `SKILL.md` also granted the exception without naming the reference section that protects values code matches on. Independent wording reviews caught both gaps before release. Six trial runs then passed on a folder that never called its JSON file a manifest, although the recorded refusal had quoted the rule on machine-readable manifests. That rule, and the rule that the strictest class wins, still blocked the original request until the exception named manifests. `workflow/skills/goat-clarity/SKILL.md` (search: `even in a machine-readable`) carries the fix and `test/contract/skill-hardening-clarity.test.ts` (search: `rewords requested data-file text`) pins it.
 
 ---
 

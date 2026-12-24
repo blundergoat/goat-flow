@@ -202,9 +202,9 @@ The same assumption erased the difference between an omitted command and an expl
 **Trigger phase:** VERIFY
 **Incident count:** 1 | **Latest occurrence:** 2026-08-09
 
-**Prevention:** When a documented command selects optional files, execute its literal body with one, many, and zero inputs. Require explicit path-labelled output when users need to identify the source, and require a named failure for empty selection. Evidence: `test/unit/playbook-contract.test.ts` (search: `runs the documented registration command in a consumer checkout`).
+**Prevention:** When a documented command selects optional files, execute its literal body with one, many, and zero inputs. Require explicit path-labelled output when users need to identify the source, and require a named failure for empty selection. Evidence: `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`) runs a guide's literal command this way.
 
-**What happened:** Present-file selection fixed hook-registration exit handling, but the first GREEN run passed only one consumer config to `rg`. Ripgrep then omitted the filename, so users saw the matching line without knowing which registration file supplied it; the focused suite reported 8/9 until `--with-filename` made single- and multi-file output consistent.
+**What happened:** Present-file selection fixed hook-registration exit handling, but the first GREEN run passed only one consumer config to `rg`. Ripgrep then omitted the filename, so users saw the matching line without knowing which registration file supplied it; the focused suite reported 8/9 until `--with-filename` made single- and multi-file output consistent. The guide now uses `goat-flow hooks list` instead of that search.
 
 **Root cause:** The command relied on ripgrep's input-count-dependent filename default while its output was evidence about file ownership.
 

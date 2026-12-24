@@ -1,6 +1,6 @@
 ---
 category: setup
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-24
 ---
 
 ## Footgun: An interrupted upgrade can lose an agent before its first receipt
@@ -195,6 +195,21 @@ last_reviewed: 2026-12-21
 **Why it happens:** Ubuntu's stock `~/.profile` runs `~/.bashrc` first and then always prepends `~/.local/bin`. A `~/.bashrc` block therefore adds the folder before that line runs, and the line adds it again.
 
 **Evidence:** `test/unit/install-browser-tools.test.ts` (search: `lists the command folder once in every bash shell`) found 2 entries in `bash -lic` until `scripts/browser_tools.py` (search: `def login_covers`) added the guard. The same file (search: `keeps the ~/.bashrc block for login shells`) catches a guard on every `~/.bashrc`.
+
+## Footgun: `goat-flow upgrade` drops any installer message it does not recognise
+
+**Status:** active | **Created:** 2026-12-24 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Whether a new installer message that asks the user to act also needs a change in the upgrade code.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** When the installer gains or changes a message that the user needs to see, list every form it can take and compare each one with `FOLLOW_UP_LINE`. Test it with `upgrade`, not only with `install`, and with two agents, because their messages are joined into one list.
+
+**Symptoms:** After `goat-flow upgrade` deleted a replaced guide, `CLAUDE.md` still told agents to read it, and neither the terminal nor the dashboard said so. `goat-flow install` listed the same line correctly, and its tests passed. The first fix matched `(kept:` and still dropped `(kept user-owned playbook`, so an upgrade told a project to replace a guide that it had just kept.
+
+**Why it happens:** `install` prints every installer line. `upgrade` and the dashboard keep only the lines that match one pattern and drop the rest without a warning.
+
+**Evidence:** `src/cli/upgrade-apply.ts` (search: `FOLLOW_UP_LINE`) is the filter. `test/integration/setup-install-upgrade.test.ts` (search: `lists the instruction line that still names a replaced guide`) failed until the filter let the list through. `says it kept the project's own guide` in the same file covers the second form.
 
 ## Resolved Entries
 

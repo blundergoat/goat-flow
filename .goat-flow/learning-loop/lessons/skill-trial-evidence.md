@@ -58,7 +58,7 @@ Check which files the agent opened separately from which instructions it followe
 When a command reads the index and a guide together, the index alone cannot explain that choice.
 
 The maintainer accepted the extra read and kept the failed score for M36 control A (run `a01`).
-Compare `workflow/skills/playbooks/README.md` (search: `Drafting a GitHub bug description`)
+Compare `workflow/skills/playbooks/README.md` (search: `You write a GitHub bug description`)
 with `workflow/skills/playbooks/github-bug-issues.md` (search: `Use these four headings`).
 
 **Recurrence 2026-12-21:** Four interactive Claude Code replays of `/goat-clarity` (`2.1.353`, `claude-opus-5-5`, `xhigh`) failed a contract-passing non-blocking four-line preview requirement even after separating the preview template and adding an explicit pre-diagnosis checkpoint and Step 3 fallback.
@@ -127,12 +127,16 @@ The recurrences share a host-design error: delivery, capacity, fixture identity,
 **Decision changed:** When a trial case scores which queries an agent makes, serve its data through an offline stand-in for the tool and keep the answers out of every file and folder name the agent can list.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-12-20
+**Incident count:** 4 | **Latest occurrence:** 2026-12-24
 
-**Prevention:** Before the first run, list the fixture folder as the agent would and ask whether the names alone show the plan. If they do, replace saved responses with a stand-in that answers only the queries the agent actually runs, using the real tool's saved help text and schemas, and check each answer against those schemas. Move retired fixtures out of any folder the agent can reach, and check from the run's tool calls that it never opened the stand-in's source.
+**Prevention:** Before the first run, list the fixture folder as the agent would and ask whether the names alone show the plan. If they do, replace saved responses with a stand-in that answers only the queries the agent actually runs, using the real tool's saved help text and schemas, and check each answer against those schemas. Move retired fixtures out of any folder the agent can reach, and check from the run's tool calls that it never opened the stand-in's source. Search the text under test for the fixture's identifiers, and read what the host passes to the first agent before starting the rest.
 
 **What happened:** A debugging case gave agents saved responses for a Cypress Cloud failure. Each file was named after the query that produced it, including the run numbers on each side of the regression. All three runs met every scored item, but the file names had already given them the runs to read. With a stand-in that answered live queries, the first run still found the regression range but listed only failed tests, so it missed a test that failed once and passed on retry. The saved files had included that retry as its own file.
 
 **Root cause:** The fixture was written as a record of the right investigation, so its index and names encoded the steps the rubric meant to test.
 
 **Recurrence 2026-12-20:** Two Codex sessions noticed a proposed flag in a trial launcher before the installed planning skill mentioned it. One session selected a milestone manually and the other skipped selection. With a launcher that only loaded the packaged CLI and an observer outside the project, both fresh sessions started the clock without selecting the milestone. Check every file the agent can inspect for hints, including the launcher. Keep the original mixed results separate.
+
+**Recurrence 2026-12-24:** Eleven `/goat-clarity` trial runs were started through the harness's workflow runner, which shows every sub-agent the user's own messages and says they outrank the task. The user's message named the behaviour under test, so every run knew what was being measured. Two runs on a smaller model edited their copy of the skill instead of doing the clarity pass. Sub-agents started directly, one per scenario, received only the trial prompt. Open the first run's transcript before starting the rest, and check that it holds neither the user's messages nor the name of the behaviour under test. A hinted run counts only where the hint worked against its result.
+
+**Recurrence 2026-12-24 (example text):** An example sentence in the `/goat-clarity` guidance under test used the fixture's own function name, its correct new name and the wanted report wording. All six runs of that scenario were told the answer. One run exposed it when its search for the old name matched the skill file. Before a trial, search the text under test for the fixture's identifiers.
