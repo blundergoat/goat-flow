@@ -33,6 +33,7 @@ export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
   ".goat-flow/skill-docs/playbooks/observability.md",
   ".goat-flow/skill-docs/playbooks/page-capture.md",
+  ".goat-flow/skill-docs/playbooks/cypress.md",
   ".goat-flow/skill-docs/playbooks/release-notes.md",
   ".goat-flow/skill-docs/playbooks/semgrep.md",
   ".goat-flow/skill-docs/playbooks/gitleaks.md",
@@ -42,13 +43,11 @@ export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
   ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
   ".goat-flow/skill-docs/playbooks/actionlint.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
   ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
+  ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
   ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
 ] as const;
 

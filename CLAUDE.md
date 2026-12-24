@@ -70,7 +70,7 @@ MUST read relevant files before changes, including all docs describing the same 
 
 ### ACT
 For edits or multi-step work, declare `State: [MODE] | Goal: [one line] | Exit: [condition] | Milestone: [path or none] | Receipt: [open, stopped or none]`
-- **Plan** - `goat-plan` File-Write may create gitignored milestones. Committed files require explicit approval. Exit on LGTM.
+- **Plan** - `goat-plan` File-Write may create gitignored milestones. Committed files require explicit approval. For a plan-only request, exit on LGTM; a build request continues.
 - **Implement** - edit in bounded batches. If no edits by the checkpoint, report or re-scope.
 - **Explain** - no edits unless asked. **Debug** - diagnose with file and anchor first, fix only after human review. **Review** - investigate before accepting suggestions.
 - For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Run `goat-flow plans time stop <milestone-file>` before waiting for human input or approval. Add `--finalize` after verification, before handoff. The CLI writes measured `Actual`. Never invent it.
@@ -80,7 +80,7 @@ For edits or multi-step work, declare `State: [MODE] | Goal: [one line] | Exit: 
 ### VERIFY
 Run `shellcheck` for changed shell scripts and check references after renames. Milestone ticks are Definition of Done gate (7).
 - Reconcile the write allowlist, starting dirty paths, session write paths, and final changed state before delivery.
-- A new in-scope write is deliverable. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
+- A new in-scope write is deliverable. A learning-loop entry required by Definition of Done gate (4), with its regenerated `INDEX.md`, is in scope. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
 - Do not attribute a starting dirty path to this session unless the session also recorded writing it. Preserve other writers' hunks in approved files.
 - Diagnose failure causes before calling them external; an untouched consumer may depend on changed code. Keep mandatory failures visible; touched checks never replace a failed required gate.
 - **Stop-the-line:** Stop the line when tests break, builds fail or behaviour regresses. Preserve evidence. Diagnose isolated failures within scope and re-plan before continuing. Wait for human direction if failure crosses docs or contracts, breaks references, invalidates evidence or requires more write paths. Rewind after two corrections on the same approach.
@@ -93,7 +93,7 @@ Run `shellcheck` for changed shell scripts and check references after renames. M
 The red-flags above name WHAT not to claim. Apply `.goat-flow/skill-docs/skill-preamble.md` (search: `Rationalisations to reject`) before completion or fix claims.
 
 ## Definition of Done
-Checkpoint after compaction or 15+ turns. Recommend a fresh thread before unrelated work.
+Checkpoint after compaction. Recommend a fresh thread before unrelated work.
 1. Verify lint, type checks and owning tests. Use `npm run typecheck` for source `.ts` and `.mts`. Files under `test/` are excluded from lint and typecheck, so run their owning suite.
 2. Check cross-references.
 3. Confirm all boundary changes were approved.
@@ -116,7 +116,7 @@ Before editing an artifact, read its directory's `README.md` for the format. Cha
 | Orientation | `.goat-flow/architecture.md`, `.goat-flow/code-map.md`, `.goat-flow/glossary.md` |
 | Installed skills (runtime mirror) | `.claude/skills/` |
 | Workflow | `workflow/skills/` (canonical), `workflow/setup/`, `workflow/evaluation/` and packaged scanner rules in `workflow/security/` |
-| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files and `workflow/hooks/deny-dangerous/corpus.json` separately to `.goat-flow/hooks/`. Registrations in `.claude/settings.json` |
+| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files separately to `.goat-flow/hooks/`. Keep `workflow/hooks/deny-dangerous/corpus.json` in the framework. Regenerate both smoke copies with node `scripts/check-hook-parity.mjs` --write-smoke, then run npm run refresh:install-records. Registrations in `.claude/settings.json` |
 | CLI, dashboard, scripts and docs | `src/cli/`, `src/dashboard/`, `scripts/`, `docs/` |
 | Config and optional security policy | `.goat-flow/config.yaml`, `.goat-flow/security-policy.md` (read policy when present) |
 | Session logs, workspace | `.goat-flow/logs/sessions/`, `.goat-flow/plans/` |

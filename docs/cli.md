@@ -226,7 +226,9 @@ npx @blundergoat/goat-flow@latest manifest --check            # Fail if manifest
 
 ### `goat-flow stats [--check] [--format json|markdown]`
 
-Report learning-loop health: live entry counts by bucket, stale file refs, and `last_reviewed` freshness. Use `--check` in CI - it exits non-zero if any bucket is missing `last_reviewed`, uses a malformed date, contains stale file references, or has a generated `INDEX.md` that no longer matches its bucket content (`index-stale`; a never-generated index is only an advisory warning).
+Report learning-loop health: live entry counts by bucket, stale file refs, and `last_reviewed` freshness. Use `--check` in CI - it exits non-zero if any bucket has a `last_reviewed` date that is missing, malformed, impossible or more than a day in the future, contains stale file references, or has a generated `INDEX.md` that no longer matches its bucket content (`index-stale`; a never-generated index is only an advisory warning).
+
+`--check` also warns when a footgun or lesson file is close to or past its 90-day review limit. The warning starts 14 days before `goat-flow audit --harness` fails the file and never changes the exit status. Each directory gets one warning that names up to three files, oldest first, and counts the rest. To clear it, check the entries against current code, then update `last_reviewed`.
 
 The report also lists **graduation candidates**. The effective incident count is the larger of a valid positive safe-integer `Incident count` and one base incident plus recognized line-start recurrence labels. Only active entries with at least two effective incidents are candidates. Optional `Severity` ranks them globally across lessons and footguns: `SECURITY > CORRECTNESS > INTEGRATION > PERFORMANCE > STYLE`, then effective incident count descending, bucket path and title. Missing or unrecognized severity sorts last and is counted as needing classification. Text and Markdown show at most ten candidates without `Enforced-by`, plus exact counts for the remaining unguarded, guarded, and unclassified entries. Complete JSON retains every candidate, its raw and effective counts, severity, global rank, and enforcement link.
 
@@ -770,7 +772,7 @@ npx @blundergoat/goat-flow@latest plans check .goat-flow/plans/1.15.0
 npx @blundergoat/goat-flow@latest plans check .goat-flow/plans/1.15.0 --strict
 ```
 
-Default mode preserves legacy plans. It errors on malformed notation, a declared split that does not sum to its headline, task estimates exceeding a declared category, or unestimated Tasks beneath a declared effort line; plans without effort fields pass with one informational line.
+Default mode preserves legacy plans. It errors on malformed notation, a declared split that does not sum to its headline, task estimates exceeding a declared category, unestimated Tasks beneath a declared effort line, a forecast basis or range without an effort line, or fixed proof without a basis. Plans with none of these fields pass with one informational line.
 
 Malformed task estimates, plan/admin overhead, forecast bases, and forecast ranges report the accepted grammar beside the JSON-escaped value received. Received text is redacted before CLI or export rendering, so the diagnostic remains useful without exposing a pasted token or terminal control sequence. Milestone templates and forecast field grammar are in [Effort Estimates](../workflow/skills/goat-plan/references/milestone-examples.md#effort-estimates).
 
@@ -798,7 +800,7 @@ Both modes read milestone files only; authors separately reconcile ISSUE likely 
 
 `Actual:` accepts four provenance states: `measured`, `retrospective`, `unavailable`, and `incomplete`. A `measured` Actual must reconcile with a finalized `## Timing Receipt` - its minute allocation and its cited raw seconds both have to match. Untagged legacy numerics classify as `retrospective`, so prose claiming measurement never promotes an Actual the receipt does not back. A malformed receipt fails strict validation when a `measured` Actual claims authority from it or while the receipt is active and controls executing work. Hand-written historical receipts sitting beside retrospective Actuals stay advisory, so finished plans are not invalidated by evidence nothing depends on.
 
-Legacy point-estimate plans need neither `Forecast basis:` nor `Forecast range:`. Supplying a basis requires its derived range in both default and strict modes. A supplied basis counts positive agent-owned Task, Proof, Mid-proof, and admin entries while excluding fixed proof, `[HUMAN]` and zero-minute items. Its positive low-likely-high rates must be ordered; multiplying them by the unit count derives the range by flooring low (minimum one), rounding likely, and ceiling high. The declared unit count, range, and `Effort estimate` headline must all agree. A range without a basis retains its legacy check: `low <= likely <= high`, with likely equal to the headline.
+Legacy point-estimate plans need neither `Forecast basis:` nor `Forecast range:`. Supplying a basis requires an `Effort estimate:` headline and its derived range in both default and strict modes. A supplied basis counts positive agent-owned Task, Proof, Mid-proof, and admin entries while excluding fixed proof, `[HUMAN]` and zero-minute items. Its positive low-likely-high rates must be ordered; multiplying them by the unit count derives the range by flooring low (minimum one), rounding likely, and ceiling high. The declared unit count, range, and `Effort estimate` headline must all agree. When the range is missing, or the unit count or range is wrong, the first of those errors prints both corrected lines to paste, with the total that the headline and item minutes must reach. Items without a readable `(est: ...)` entry are not counted, so fix those first. The lines keep the rates already in the file; after an approved scope change, copy `advised rates:` first. Nothing extra prints when the rates are out of order or the milestone has nothing to count. If the check cannot read the old range, the new line drops its note; copy the note from the parse error. A range without a basis also requires the headline and retains its legacy check: `low <= likely <= high`, with likely equal to the headline.
 
 A proof checkbox beginning with `[FIXED]` reserves its positive `(est: N min proof)` for a measured foreground operation. Use the marker in Proof (or Testing Gate) and Mid-implementation proof. A marked milestone requires a forecast basis counting the remaining ordinary items. Add the reserved minutes once to each rounded bound and include them in the proof split. With only fixed items, a zero-unit basis yields the reserved total for all three bounds. A completed marked milestone can still enter whole-milestone comparisons. Its receipt cannot separate fixed time from ordinary work, so the checker excludes it from work-unit rates, replay and project advice.
 
@@ -828,18 +830,27 @@ If the agent discovers that work began before the clock, it can record `Actual: 
 
 #### Milestone clock reminders
 
-Enable the hook in the checkout, then select the milestone using the native session ID for Codex or Claude. For Antigravity, use the conversation ID from the resume command shown when you exit AGY. Resume that conversation to receive the reminder.
+Clock reminders are off by default. Enable them once per checkout with `goat-flow hooks enable milestone-timing`. Review the project hooks when the host prompts. Each session needs its own selection.
+
+**Interactive Codex on WSL2.** In Codex CLI 0.179.0 on Linux x64, launch `codex --no-alt-screen` from Bash. Include the opt-in in your ordinary request to start or resume a milestone. For example, “I’m in interactive Codex. Use clock reminders for this launch. Start M01 with goat-plan.” Repeat the opt-in when launching a resumed session. You don’t need to look up an ID or edit a profile.
+
+The skill passes your declaration to the selection command only. The CLI checks the host version and requires matching session and thread IDs. Use manual selection for other versions, operating systems, hosts and launch modes.
+
+On activation or resume, the authorized owner sets the milestone to `in-progress` or `testing-gate` before `goat-plan` runs `goat-flow plans time select <milestone-file> --current-session`. A `selected` result records the choice. An `unchanged` result preserves reminders already sent. Neither confirms delivery.
+
+Missing or disabled reminders return `disabled`. If selection returns `manual-fallback`, an earlier selection may still apply. Follow the message to repair the setting or select manually. Start the clock separately before work, even when selection fails. Stop work if Start fails.
+
+For manual selection or an override, use the native session ID for Codex or Claude. For Antigravity, use the conversation ID from the resume command shown when you exit AGY. Resume that conversation to receive the reminder.
 
 ```bash
-goat-flow hooks enable milestone-timing
 goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>
 ```
 
-Enabling the hook alone selects no milestone. Review project hooks when the host prompts. A missing or paused clock prompts Claude and Codex before the first eligible tool. Antigravity checks before the next model call, even if that call uses no tools. Each selected session gets one reminder per missing or paused episode. The ordinary `plans check` report also flags a missing or paused clock on active work when its checks find no errors. On an authorized start or resume, the agent starts the clock before reading source or investigating the task and pauses it before yielding for approval.
+A missing or paused clock prompts Claude and Codex before the first eligible tool. Antigravity checks before the next model call, even if that call uses no tools. Each selection allows one reminder per missing or paused episode. The ordinary `plans check` report also flags a missing or paused clock on active work when its checks find no errors. Pause the clock before yielding for approval.
 
 `goat-flow hooks verify . --agent codex --scenario timing-hook --trusted-target` checks that an unselected session stays silent. Run it only in a checkout you trust. To check a reminder, select an active milestone with a missing or paused clock and use an eligible tool in that same session. The reminder leaves the clock unchanged.
 
-Use `goat-flow plans time release --agent <codex|claude|antigravity> --session-id <id>` to release one selection. Use `goat-flow hooks disable milestone-timing` to remove the managed reminder registrations and saved selections for the checkout.
+Use `goat-flow plans time release --agent <codex|claude|antigravity> --session-id <id>` to release one selection. An override or release lasts until you select again or authorize another activation or resume. Use `goat-flow hooks disable milestone-timing` to remove the managed reminder registrations and saved selections for the checkout.
 
 #### Start and stop the clock
 
@@ -958,7 +969,7 @@ Gitignored state is not disposable cache.
 
 Before `managed.json` exists, the public CLI inventories every supported agent's legacy `.goat-flow/state/install/<agent>.json` evidence together. Clean, version-ordered evidence bootstraps receipt-free v2 state. One malformed legacy file, or equal or unrankable versions that disagree on a path hash, blocks every agent because selecting one agent cannot resolve project-wide history. Repair the paths named by `goat-flow status . --format json`, then rerun that command; `--force` cannot choose baseline history. Once `managed.json` exists, legacy hashes never regain baseline authority. A public install publishes the v2 state and replaces every supported agent file with a hashless cutover marker under the complete write claims before target mutation. A missing or incompatible marker is reported as `cutover-incompatible` and repaired only through the public install path.
 
-The preview lists every path an approved install may write: source-backed `system-owned` manifest records and the selected agent's canonical skill mirror. It also lists `.goat-flow/config.yaml`, the agent's settings and hook config, the project root `.gitignore`, seeded policy guidance, the active-plan marker, commit guidance, `.goat-flow/state/install/managed.json`, every supported agent's `.goat-flow/state/install/<agent>.json` cutover marker, and the generated learning-loop indexes. Two rows appear only when install may write them or the file already exists: `.goat-flow/plans/.active`, which install writes only when exactly one version-named plan directory exists, and commit guidance, which it writes only in a Git project. Old goat-flow files (retired Bash hook files and renamed writing playbooks) appear as `remove`, `preserve` or `none` rows; deprecated skill folders that `--clean-deprecated` removes and pre-1.9 path migrations are not listed.
+The preview lists every path an approved install may write: source-backed `system-owned` manifest records and the selected agent's canonical skill mirror. It also lists `.goat-flow/config.yaml`, the agent's settings and hook config, the project root `.gitignore`, seeded policy guidance, the active-plan marker, commit guidance, `.goat-flow/state/install/managed.json`, every supported agent's `.goat-flow/state/install/<agent>.json` cutover marker, and the generated learning-loop indexes. Two rows appear only when install may write them or the file already exists: `.goat-flow/plans/.active`, which install writes only when exactly one version-named plan directory exists, and commit guidance, which it writes only in a Git project. Old goat-flow files (retired Bash hook files and replaced playbooks) appear as `remove`, `preserve` or `none` rows; deprecated skill folders that `--clean-deprecated` removes and pre-1.9 path migrations are not listed.
 
 After managed verification, install-state recording, post-install writes and claim release succeed, public `install` and `setup --apply` print a short closing summary. It counts actual changed preview paths, names replaced local content and observed hook-registration changes by agent and hook, and reports preserved local edits. A disabled Stop registration can be removed; disabled deny policies retain their neutral registrations. Requested force flags alone do not count as completed replacements. Failed or interrupted installs do not print verified completion.
 
@@ -994,7 +1005,7 @@ npx @blundergoat/goat-flow@1.22.0 install . --agent <id> --dry-run
 npx @blundergoat/goat-flow@1.22.0 install . --agent <id>
 ```
 
-Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a renamed writing playbook)
+Install preserves saved hook choices and user configuration. By default, it deletes an old goat-flow file (a retired Bash hook file or a replaced playbook)
 only when its bytes match the project's install record, including the per-agent records older releases kept.
 It keeps an edited or unrecorded copy, a symlink, or a playbook marked user-owned, and names each kept file in its output; the closing summary lists the ones still to review.
 To delete an edited copy, save any local changes you want to keep, then rerun install with `--force-path <path>` for that exact file.
@@ -1056,7 +1067,7 @@ An agent is enrolled when goat-flow finds its install record or managed hook reg
 - **Unverified replacements** have no install baseline to distinguish local edits from an older release. Check the listed paths and save any changes you need before approving.
 - **Inherited decisions guides** with unrecognized content and no baseline block a project upgrade. Regular `install` keeps your guide. To adopt the package copy, save your changes first, then run `goat-flow install . --agent <id> --force-path .goat-flow/learning-loop/decisions/README.md` and review the upgrade again.
 - **Protections** that a retired Bash guard still enforces stay on for every enrolled agent. The review lists retired Claude rules. When retiring a broad credentials rule, the upgrade adds the exact Read and Edit rules for `credentials.json`. Rules restored after the migration stay in place.
-- **Retired files** are removed only after registrations move and their contents match the install record. Edited or unknown copies stay. The result reports retained files and distinguishes installation from provider verification.
+- **Retired files** are removed only after registrations move and their contents match the install record. Edited or unknown copies stay. The result lists the files it kept, and any line that still names a removed file in your main instruction files, `package.json`, shell scripts in `scripts/` or GitHub workflows. It distinguishes installation from provider verification.
 - **Recovery** starts with the retry command. Stop old writers before moving legacy state. The backup under `.goat-flow/state/install-before-upgrade/` covers install records only. Review the remaining work and confirm it again.
 
 For a read-only preview use `goat-flow upgrade . --format json`. Without an explicit confirmation, redirected input and output also leave the project alone. The `goat-flow.upgrade-preview.v1` result includes `attention`, `agents`, `changes`, `kept`, `localState`, `nextSteps`, `limits`, `confirmationQuestion` and `reviewId`. A `current` preview or successful apply exits 0. An unconfirmed `approval-needed` preview, cancellation, stale review or `blocked` project exits 1.
@@ -1080,6 +1091,23 @@ npx @blundergoat/goat-flow@latest dashboard               # Launch on default po
 npx @blundergoat/goat-flow@latest dashboard --dev         # Live reload mode
 ```
 
+### `goat-flow hooks check "<command>" [project-path] [--format text|json]`
+
+Preview both packaged shell policies without running the supplied command or the project's hooks. Quote the command as a single literal argument so your shell passes it unchanged. If you supply a project path, use an existing directory.
+
+```bash
+goat-flow hooks check 'git status' --format text
+goat-flow hooks check 'gh pr merge 1' . --format json
+```
+
+Both guards allow the first example. In the second, `deny-dangerous` allows the command and `deny-git-mutations` blocks the GitHub write. A completed check exits `0` even for `BLOCK`. Read each verdict to decide what to do.
+
+An evaluator failure exits `1` without verdicts. If the command needs an alias lookup, check that Git can start. Invalid usage, including a missing project directory, exits `2`. Put options before `--` if the command text starts with a dash.
+
+The preview shows the selected project, which defaults to the current directory. It reads `.goat-flow/config.yaml` when present and evaluates both guards even if one is disabled. Bounded, read-only Git alias lookups use the selected repository and Git's usual global and system config files. The preview ignores inherited Git config file redirects and injected config entries.
+
+JSON contains the resolved `project` path, `scope` and a `guards` array. Each entry gives the `guard`, its `verdict` (`ALLOW` or `BLOCK`), the block `reason` (null for an allow) and the project `setting` (`enabled`, `disabled` or `unreadable`). Use `hooks list` to inspect the actual registrations.
+
 ### `goat-flow hooks <list|enable|disable|sync|verify> [hook-id] [path]`
 
 The project saves each hook's enabled setting in `.goat-flow/config.yaml`. Enabling, disabling or syncing reconciles registrations for supported agents set up in that project. In `hooks list --json`, each hook's `projectAgentIds` lists the agents detected from project files. The `agents` object includes diagnostic records for every known agent.
@@ -1094,7 +1122,50 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario deny-
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario git-mutations-hook --trusted-target
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario post-turn-hook --trusted-target
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
+npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario all --trusted-target
 ```
+
+If a policy reports `Policy hook unavailable:`, the request was refused. Run `goat-flow hooks list . --format text` from the affected project root. Use a separate terminal if the agent cannot run commands. Review any proposed repair before applying it. Use `goat-flow hooks sync .` for missing or outdated official hooks and `goat-flow upgrade .` to review a project upgrade across enrolled agents. Check the listed replacements and protection changes before confirming. See [recovery for older installations](#recovering-an-older-policy-installation).
+
+`enable` and `disable` require a `<hook-id>` (exit 2 if omitted). `sync` reapplies the `.goat-flow/config.yaml` hook state to supported agent configurations in the selected project without changing which hooks are enabled. It copies official files bundled with the running CLI; it does not download a release or upgrade the package.
+
+The dashboard Hooks page provides **Sync official hooks** for the same operation. Missing files and copies identical to the bundle can be installed or adopted safely without previous install history. A pristine file from a recorded earlier install can advance to the current bundle. Differing local files with missing history or proven local edits require a separate replacement review: save wanted edits, inspect the listed files and affected hooks, then explicitly confirm. Cancel sends no replacement request. A changed file, choice, project, or incoming bundle invalidates the review. CLI sync refuses those replacements and directs you to the Hooks page.
+
+GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
+
+On a new project, the first sync or toggle that creates `.goat-flow/config.yaml` records the running CLI version. This leaves installation incomplete. Run `install` to finish setup. Sync and toggles preserve existing versions. If retired skills identify a pre-1.0 layout without a config, both actions stop before writing and direct you to install 1.18.0 first.
+
+Sync and toggles check the complete destination set before applying changes and share cooperative write claims with public install. Newer installed hooks, unsafe destinations, invalid configuration or history, and another active writer remain refusals even with replacement approval. Disabled-only existing files stay intact; repairing a shared dependency can change the installation and proof state of another enabled hook, so the page refreshes every affected row.
+
+Successful sync records verified official hook hashes in canonical install history and preserves unrelated rows and full-install receipts. It creates no full-install receipt. If copying or history publication fails after earlier writes, the CLI and dashboard report the changed paths and recovery instructions. Inspect those paths, repair filesystem access, and retry; an interrupted history cutover is repaired through `goat-flow install`. The previous canonical state, or a receipt-free bootstrap checkpoint, remains available for recovery.
+
+#### Verify a trusted checkout
+
+Choose an agent with `--agent <id>` and one group with `--scenario`, or use `--scenario all` for a batch. Omitting the scenario exits `2`. Without `--trusted-target`, the verifier returns `unsupported` and leaves checkout hook code untouched. Inspect the checkout before granting trust. Verification replays fixed offline inputs through the exact configured command with bounded output capture. The command operands in the inputs never run. Deny probes use 30 seconds and post-turn and Gruff probes use 90 seconds.
+
+| Group | What a pass establishes |
+|---|---|
+| `deny-hook` | The handler blocked the secret read and pipe to shell and allowed the read-only control. |
+| `git-mutations-hook` | The handler blocked commit, push, destructive Git operations, GitHub writes and a Git environment command. It allowed the read-only control. |
+| `post-turn-hook` | Stop returned a recognized result and treated the wrong event as incomplete. Check the observed result for a finding or an incomplete scan, even on a pass. |
+| `gruff-hook` | The checks cover missing identity, a non-source edit that must stay quiet and a missing source file that must produce feedback. An unavailable analyzer can pass the feedback check. A real file scan needs separate evidence. |
+| `timing-hook` | A session without a selected milestone stayed silent. Check reminder delivery separately with a selected milestone. |
+
+Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error`. Only an accepted expected/observed match with a successfully written local event counts as `pass`. A single-group check exits `1` if any scenario fails to pass. Its JSON uses `goat-flow.hook-runtime-report.v1`.
+
+A batch requires both policy groups to pass. Disabled or provider-unsupported optional groups are skipped. The batch exits `1` when an enabled, supported group has missing setup or failed proof. The batch keeps every group's original result in `goat-flow.hook-runtime-batch.v1`, even after one fails. Its `skippedGroups` array names each skipped group and reason. The `summary.skipped` total counts their scenarios separately from `unsupported` and `notConfigured`. Reports and `hook.verify` events carry hook and scenario ids, verdict metadata, evidence level, duration, and reason codes - never input payloads, command operands, findings, stdout, or stderr.
+
+Both policy hooks default on. Project upgrade keeps any guard still running through a retired Bash registration. During ordinary installation, an explicit new Git-hook choice wins. Otherwise its initial choice inherits the previous effective dangerous-hook setting, including disabled state. The choices and registrations are independent after migration. Disabling a policy keeps shared runtime files; repairing them refreshes all affected Hooks rows and invalidates retained policy proof. Old single-hook proof and settings-layer Git denials cannot satisfy the new Git group's proof contract. Agents never commit or push, even when the Git hook is disabled.
+
+Local replay does not launch the agent, establish live provider delivery or confirm what the model saw. It leaves live support status and `audit --harness` unchanged.
+
+#### Run policy self-tests
+
+In an installed project, run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. The installed corpus contains only smoke cases. It refuses the default full test and explicit `--self-test=full`.
+
+In a goat-flow framework checkout, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` and `node workflow/hooks/deny-git-mutations.mjs --self-test=full`. Run `node scripts/check-hook-parity.mjs --stage=installed --require-complete` to include startup failures that the self-tests skip.
+
+#### Provider delivery history
 
 The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for the two policy hooks and Gruff (`PostToolUse`) in Claude Code, Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop and milestone reminders in Claude Code, Codex CLI and Antigravity.
 
@@ -1124,26 +1195,7 @@ Linux/macOS compatibility is checked in the native CI matrix at consumer Node 20
 
 Live delivery through the current native hooks remains unverified on Linux and macOS. CI does not establish that an authenticated provider fired a hook, showed its result to the model or continued after Stop. The historical Linux captures above describe their tested registrations and runtime bytes; they do not renew delivery evidence for the native runtime. Check the applicable CI result and provider capture separately before making a support claim.
 
-`enable` and `disable` require a `<hook-id>` (exit 2 if omitted). `sync` reapplies the `.goat-flow/config.yaml` hook state to supported agent configurations in the selected project without changing which hooks are enabled. It copies official files bundled with the running CLI; it does not download a release or upgrade the package.
-
-The dashboard Hooks page provides **Sync official hooks** for the same operation. Missing files and copies identical to the bundle can be installed or adopted safely without previous install history. A pristine file from a recorded earlier install can advance to the current bundle. Differing local files with missing history or proven local edits require a separate replacement review: save wanted edits, inspect the listed files and affected hooks, then explicitly confirm. Cancel sends no replacement request. A changed file, choice, project, or incoming bundle invalidates the review. CLI sync refuses those replacements and directs you to the Hooks page.
-
-GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
-
-On a new project, the first sync or toggle that creates `.goat-flow/config.yaml` records the running CLI version. This leaves installation incomplete. Run `install` to finish setup. Sync and toggles preserve existing versions. If retired skills identify a pre-1.0 layout without a config, both actions stop before writing and direct you to install 1.18.0 first.
-
-Sync and toggles check the complete destination set before applying changes and share cooperative write claims with public install. Newer installed hooks, unsafe destinations, invalid configuration or history, and another active writer remain refusals even with replacement approval. Disabled-only existing files stay intact; repairing a shared dependency can change the installation and proof state of another enabled hook, so the page refreshes every affected row.
-
-Successful sync records verified official hook hashes in canonical install history and preserves unrelated rows and full-install receipts. It creates no full-install receipt. If copying or history publication fails after earlier writes, the CLI and dashboard report the changed paths and recovery instructions. Inspect those paths, repair filesystem access, and retry; an interrupted history cutover is repaired through `goat-flow install`. The previous canonical state, or a receipt-free bootstrap checkpoint, remains available for recovery.
-
-`hooks verify` requires `--agent <id>` and an explicit `--scenario`: one group (`deny-hook`, `git-mutations-hook`, `post-turn-hook`, `gruff-hook`, `timing-hook`) or `all` for a batch. There is no default; omitting `--scenario` exits `2`. Without `--trusted-target`, it returns explicit `unsupported` results and does not start the selected checkout's hook code. After you confirm the checkout is trusted, `--trusted-target` sends fixed provider-shaped inputs through the exact command generated for the selected agent, with the hook's registered timeout and bounded output capture. Deny probes use 30 seconds; post-turn and Gruff probes use 90 seconds. The `deny-hook` group checks secret reads, pipe-to-shell and a read-only control. The `git-mutations-hook` group checks Git commit, push, destructive Git operations, GitHub writes and a command-hosting Git environment variable plus its own read-only control. The post-turn group checks a valid Stop result and an invalid event. The Gruff group checks unsupported input, a non-source edit that must stay quiet, and a source edit whose result must be visible: advisory, incomplete, or unavailable. The timing group checks that an unbound session stays quiet. The inputs are inspected; their command operands are never executed.
-Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error`. Only an accepted expected/observed match with a successfully written local event counts as `pass`. A single-group check exits `1` if any scenario fails to pass. Its JSON uses `goat-flow.hook-runtime-report.v1`.
-
-A batch requires both policy groups to pass. Disabled or provider-unsupported optional groups are skipped. The batch exits `1` when an enabled, supported group has missing setup or failed proof. The batch keeps every group's original result in `goat-flow.hook-runtime-batch.v1`, even after one fails. Its `skippedGroups` array names each skipped group and reason. The `summary.skipped` total counts their scenarios separately from `unsupported` and `notConfigured`. Reports and `hook.verify` events carry hook and scenario ids, verdict metadata, evidence level, duration, and reason codes - never input payloads, command operands, findings, stdout, or stderr.
-
-Both policy hooks default on. Project upgrade keeps any guard still running through a retired Bash registration. During ordinary installation, an explicit new Git-hook choice wins. Otherwise its initial choice inherits the previous effective dangerous-hook setting, including disabled state. The choices and registrations are independent after migration. Disabling a policy keeps shared runtime files; repairing them refreshes all affected Hooks rows and invalidates retained policy proof. Old single-hook proof and settings-layer Git denials cannot satisfy the new Git group's proof contract. Agents never commit or push, even when the Git hook is disabled.
-
-Hook self-tests remain the broad internal regression corpus. `hooks verify` proves fixed outcomes at this checkout's exact configured-command boundary. It does not launch the external coding agent, prove provider-side hook delivery or model visibility, promote a live-support state, or change the cost or semantics of `audit --harness`.
+#### Stop recovery and delivery limits
 
 Managed Codex Stop recovery allows one automatic infrastructure retry per verified selected-project/session/explicit-turn identity. Repeated or changed
 infrastructure failures then produce a visible incomplete warning; unsafe state warns as unavailable. A new explicit turn gets a fresh allowance, while
@@ -1165,7 +1217,7 @@ npx @blundergoat/goat-flow@latest hooks enable gruff-code-quality
 npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff-hook --trusted-target
 ```
 
-The replay proves the registered command answers. It does not prove an analyzer ran, because a clean analysis is silent. To see analysis, edit a source file that has a known finding and check that the finding comes back.
+The missing-file check accepts feedback even when the analyzer is unavailable. To check analysis, edit a source file with a known finding and confirm that the finding comes back.
 
 In Antigravity, `PostToolUse` queues successful edits. Look for feedback at the next `PreInvocation` in the same conversation. Queued paths expire after ten minutes. If no feedback arrives, run Gruff directly to verify the edit.
 
@@ -1249,7 +1301,7 @@ permissions:
   security-events: write
 
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
   - name: Run goat-flow audit as SARIF
     id: goat-flow-audit
     run: |
@@ -1259,7 +1311,7 @@ steps:
       echo "status=$status" >> "$GITHUB_OUTPUT"
       exit 0
   - name: Upload goat-flow SARIF
-    uses: github/codeql-action/upload-sarif@v3
+    uses: github/codeql-action/upload-sarif@v4
     if: always()
     with:
       sarif_file: goat-flow-audit.sarif

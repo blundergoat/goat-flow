@@ -7,7 +7,7 @@
  */
 import { relative, resolve } from "node:path";
 import { HOOK_STDERR_RETENTION_LIMIT_BYTES } from "../hook-output.mjs";
-import { analyzerTarget, object, ownerRoot, ownerSettings, variant, } from "./scope.mjs";
+import { analyzerTarget, isTypeScriptModule, object, ownerRoot, ownerSettings, variant, } from "./scope.mjs";
 import { changedRanges } from "./ranges.mjs";
 import { capabilities, discoverAnalyzer, invokeAnalyzer, parseReply, rerunAnalyzer, timeoutSeconds, } from "./analyzer.mjs";
 /** Last line of a findings report, pointing the agent at the triage playbook. */
@@ -584,7 +584,7 @@ function discoveryFailure(root, path, binary, target, found) {
  *
  * @param root - project root accepting the edited file
  * @param path - eligible project-relative file selected for inspection
- * @returns a ready analyzer target with command, or an actionable setup result
+ * @returns a ready analyzer, a setup error, or null when an optional module lacks a config or binary
  */
 function prepareFile(root, path) {
     const binary = variant(path);
@@ -592,11 +592,15 @@ function prepareFile(root, path) {
     if (ownerSettings(owner).choice === "invalid")
         return setupFailure(path, owner, "owner-config-invalid", `Set hooks.gruff-code-quality.enabled to true or false in ${relative(root, resolve(owner, ".goat-flow/config.yaml")).replaceAll("\\", "/")} and check its YAML.`);
     const target = analyzerTarget(root, path, binary, owner);
+    if (!target && isTypeScriptModule(path))
+        return null;
     if (!target)
         return setupFailure(path, owner, "analyzer-config-missing", `No .${binary}.yaml or .${binary}.yml config owns this edited file. Add .${binary}.yaml in the analyzer's project, or opt this folder out in its nested .goat-flow/config.yaml with hooks.gruff-code-quality.enabled: false.`);
     if ("ambiguousRoot" in target)
         return setupFailure(path, target.ambiguousRoot, "analyzer-config-ambiguous", `Both .${binary}.yaml and .${binary}.yml exist in ${relative(root, target.ambiguousRoot) || "."}. Keep a single analyzer config there.`);
     const found = discoverAnalyzer(root, owner, target.root, binary);
+    if (found.reason === "missing" && isTypeScriptModule(path))
+        return null;
     if (!found.command)
         return discoveryFailure(root, path, binary, target, found);
     return { binary, target, command: found.command, setting: found.setting };
@@ -617,25 +621,47 @@ function unscannedResult(ranges, path) {
         return failure({ path }, "git-scope-unavailable", "No trustworthy changed ranges were available for this edited file", "coverage-incomplete", 60);
     return null;
 }
-/** Validate the cached probe for each edit. Two languages can select the same command in one project. */
+/** An analyzer without a hook protocol cannot opt into module checks. Other probe failures still need attention. */
+function probeFailure(ctx, caps) {
+    if (caps.error === "analyzer-timeout")
+        return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
+    if (caps.error === "analyzer-capability-unsupported")
+        return isTypeScriptModule(ctx.path)
+            ? null
+            : setupFailure(ctx.path, ctx.target, caps.error, caps.message);
+    return failure(ctx, caps.error, caps.message);
+}
+/** Validate the cached reply for each path. A module can be out of scope while a .ts sibling uses the same probe. */
 function checkCapabilities(ctx, caps, setting) {
-    if ("error" in caps) {
-        if (caps.error === "analyzer-timeout")
-            return failure(ctx, caps.error, caps.message, "execution-timeout", 70);
-        if (caps.error === "analyzer-capability-unsupported")
-            return setupFailure(ctx.path, ctx.target, caps.error, caps.message);
-        return failure(ctx, caps.error, caps.message);
-    }
+    const moduleCandidate = isTypeScriptModule(ctx.path);
+    if ("error" in caps)
+        return probeFailure(ctx, caps);
     if (!caps.analyzerName || caps.analyzerName === ctx.binary)
-        return caps;
+        return moduleCandidate && !supportsTypeScriptModules(caps) ? null : caps;
     const version = caps.analyzerVersion ? " " + caps.analyzerVersion : "";
     const selection = setting
         ? `${setting} selects ${ctx.command.path}, which`
         : ctx.command.path;
     return setupFailure(ctx.path, ctx.target, "analyzer-language-mismatch", `${selection} reports ${caps.analyzerName}${version}. Select ${ctx.binary} for ${ctx.path}.`);
 }
+/** gruff-ts added both module suffixes in 0.7.0. The protocol has no extension flag. */
+function supportsTypeScriptModules(caps) {
+    if (caps.analyzerName !== "gruff-ts" || !caps.analyzerVersion)
+        return false;
+    // Accept release versions with optional build metadata. Prereleases have no proven support.
+    const release = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u.exec(caps.analyzerVersion);
+    return !!release && (Number(release[1]) > 0 || Number(release[2]) >= 7);
+}
+/** Explain a whole-file scan on stderr so clean edits leave provider replies quiet. */
+function explainWholeFileScan(path, status) {
+    if (status === "whole-file")
+        process.stderr.write(`gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`);
+    if (status === "whole-file-move")
+        process.stderr.write(`gruff-code-quality: ${path} moved without reliable line ranges. Analysing the whole file.\n`);
+}
 /**
- * A proven empty edit needs no analyzer. For uncertain scope, preserve actionable setup failures.
+ * A proven empty edit needs no analyzer.
+ * Contract: only a compatible module can contribute a range warning or a completed scan.
  *
  * @param request - normalized provider event that may carry edit-specific scope
  * @param root - project root used to resolve the edited path
@@ -644,21 +670,21 @@ function checkCapabilities(ctx, caps, setting) {
  * @param allowCached - whether staged ranges can be used before the first commit
  * @param managed - whether provider feedback uses a managed reply
  * @param cache - capability replies retained for other files in this request
- * @returns coverage and findings for a verified scan, or an explanation when the file could not be checked
+ * @returns a scan or failure result, or null for a module outside the analyzer's scope
  */
 export async function inspectFile(request, root, path, count, allowCached, managed, cache) {
+    const moduleCandidate = isTypeScriptModule(path);
     const ranges = changedRanges(request, root, path, count, allowCached);
     const unscanned = unscannedResult(ranges, path);
     if (unscanned?.outcome === "pass")
-        return unscanned;
+        return moduleCandidate ? null : unscanned;
     const selected = prepareFile(root, path);
-    if ("outcome" in selected)
+    if (!selected || "outcome" in selected)
         return selected;
     const { binary, target, command } = selected;
-    if (unscanned)
+    // A missing range is irrelevant if the probe will exclude this module.
+    if (unscanned && !moduleCandidate)
         return unscanned;
-    if (ranges.status === "whole-file")
-        process.stderr.write(`gruff-code-quality: ${path} is in no Git repository; analysing the whole file\n`);
     const ctx = {
         root,
         path,
@@ -672,9 +698,21 @@ export async function inspectFile(request, root, path, count, allowCached, manag
     };
     const probe = await capabilities(command, target.root, binary, cache);
     const caps = checkCapabilities(ctx, probe, selected.setting);
-    if ("outcome" in caps)
+    if (!caps || "outcome" in caps)
         return caps;
-    return contractResult(ctx, caps.version, ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined);
+    return scanEligibleFile(ctx, caps, ranges, unscanned);
+}
+/** Contract: only eligible files report range failures. Label every verified finding from a whole-file move. */
+async function scanEligibleFile(ctx, caps, ranges, unscanned) {
+    if (unscanned)
+        return unscanned;
+    explainWholeFileScan(ctx.path, ranges.status);
+    const checked = await contractResult(ctx, caps.version, ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined);
+    if (ranges.status === "whole-file-move" && checked.verified) {
+        for (const finding of checked.findings)
+            finding.message = `Whole-file scan after move. ${finding.message}`;
+    }
+    return checked;
 }
 /**
  * Direct callers receive legacy prose without turning missing analysis into a clean result.

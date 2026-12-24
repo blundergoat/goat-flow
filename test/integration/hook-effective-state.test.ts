@@ -5,17 +5,14 @@
  * Disposable projects let the tests inspect status and replay hooks without launching an agent.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
@@ -26,21 +23,14 @@ import {
   renderAuditText,
 } from "../../src/cli/audit/render.js";
 import { createFS } from "../../src/cli/facts/fs.js";
-import {
-  createManagedInstallStateRow,
-  writeManagedInstallStateV2,
-} from "../../src/cli/managed-setup-state.js";
-import { hashFile } from "../../src/cli/managed-setup-write-set.js";
+import { renderHooksText } from "../../src/cli/hooks-command.js";
 import { HOOK_VERIFICATION_CONTRACTS } from "../../src/cli/hook-verification-contracts.js";
 import {
   applyHookState,
   HookRegistrarError,
   readAllHookStates,
   syncHookStates,
-  type HookAgentState,
-  type HookState,
 } from "../../src/cli/server/hook-registrar.js";
-import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import {
@@ -53,13 +43,26 @@ import { verifyManagedDenyHook } from "../../src/cli/hooks-runtime-evidence.js";
 import { verifyManagedConfiguredHook } from "../../src/cli/hooks-configured-runtime-evidence.js";
 import { countOwnedCommandRows } from "../unit/hook-registrar.helpers.js";
 import {
+  assertCodexProof,
   assumeReviewedClaudeHooks,
+  claudeHookState,
+  cleanupHookProjects,
+  codexHookState,
+  createClaudeProject,
+  createCodexProject,
+  createDisposableProject,
+  enableGruffForProject,
+  hookStatus,
+  initializeDisposableGitProject,
+  readClaudeHookSettings,
+  recordCanonicalManagedHookBaseline,
+  recordManagedHookBaseline,
+  requiredHook,
   verifyAbsentVsModifiedCodexRows,
   verifyCodexMismatchAcrossRenderers,
+  writeClaudeHookSettings,
   type ClaudeHookSettingsFixture,
 } from "./hook-effective-state.helpers.js";
-
-const disposableProjects: string[] = [];
 
 /**
  * Find the managed deny-dangerous row; the Git policy shares its Bash matcher, so position cannot identify it.
@@ -77,188 +80,167 @@ function denyDangerousEntry(settings: ClaudeHookSettingsFixture) {
   );
 }
 
-/** Remove every project created by this suite after its user-state assertions finish. */
-after(() => {
-  // Each recorded path is a suite-owned temporary directory, never a user workspace.
-  for (const disposableProjectPath of disposableProjects) {
-    rmSync(disposableProjectPath, { recursive: true, force: true });
-  }
+after(cleanupHookProjects);
+
+describe("terminal hook status", () => {
+  it("points an empty project to agent setup once", () => {
+    const root = createDisposableProject("no agents ");
+    const text = hookStatus(root, "list");
+    assert.equal(text.split(root).length, 2);
+    assert.match(text, /goat-flow install --help/u);
+    assert.doesNotMatch(text, /sync|scan roots|codex/iu);
+  });
+
+  it("groups one Sync for selected agents and keeps the Stop repair", () => {
+    const root = createCodexProject();
+    const codex = hookStatus(root, "list");
+    assert.doesNotMatch(codex, /claude|copilot|antigravity/u);
+    assert.match(codex, /post-turn-safety\/codex/u);
+    assert.match(
+      codex,
+      /non-Git workspace requires explicit post-turn scan roots/u,
+    );
+    assert.match(codex, /Configure valid scan roots/u);
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, ".claude/settings.json"), "{}\n");
+    const both = hookStatus(root, "list");
+    assert.equal(both.split("hooks sync").length, 2);
+    assert.equal(both.split("Configure valid scan roots").length, 2);
+    assert.doesNotMatch(both, /copilot|antigravity/u);
+    assert.match(both, /deny-dangerous\/claude, deny-dangerous\/codex/u);
+    assert.match(
+      both,
+      /deny-git-mutations\/claude, deny-git-mutations\/codex/u,
+    );
+    assert.ok(both.indexOf("hooks sync") < both.indexOf("Hook state"));
+  });
+
+  // This fixture writes a customized Stop command that Sync can remove when scan roots are missing.
+  it("warns about a changed Stop command before shared Sync even with missing roots", () => {
+    const root = createCodexProject();
+    const stop = getHookSpec("post-turn-safety");
+    assert.ok(stop);
+    writeAgentHookState(root, PROFILES.codex, stop, true);
+    const file = join(root, ".codex/hooks.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    config.hooks.Stop[0].hooks[0].command += " # local customization";
+    writeFileSync(file, JSON.stringify(config));
+
+    const text = hookStatus(root, "list");
+    assert.match(
+      text,
+      /post-turn-safety\/codex.*review local edits before Sync/u,
+    );
+    assert.match(text, /Configure valid scan roots/u);
+    assert.ok(text.indexOf("review local edits") < text.indexOf("hooks sync"));
+    assert.doesNotMatch(text, /local customization/u);
+
+    // Turning off Stop does not protect its customized command from a shared Sync.
+    writeFileSync(
+      join(root, ".goat-flow/config.yaml"),
+      "hooks: {post-turn-safety: {enabled: false}}\n",
+    );
+    const disabled = hookStatus(root, "list");
+    assert.match(
+      disabled,
+      /post-turn-safety +disabled +codex: command differs/u,
+    );
+    assert.match(
+      disabled,
+      /post-turn-safety\/codex.*review local edits before Sync/u,
+    );
+    assert.doesNotMatch(
+      disabled,
+      /Configure valid scan roots|local customization/u,
+    );
+  });
+
+  it("keeps all Sync rows and just the toggled policy, including a respected off choice", () => {
+    const root = createCodexProject();
+    initializeDisposableGitProject(root);
+    const sync = hookStatus(root, "sync");
+    assert.deepEqual(
+      sync
+        .split("\n")
+        .filter((line) => / +(enabled|disabled) +/u.test(line))
+        .map((line) => line.trim().split(" ")[0]),
+      readAllHookStates(root).map((hook) => hook.id),
+    );
+    assert.equal(sync.split("earlier build").length, 2);
+    assert.doesNotMatch(sync, /recapture|hooks sync/u);
+    const off = hookStatus(root, "disable", "deny-dangerous");
+    assert.equal(codexHookState(root, "deny-dangerous").isRegistered, true);
+    assert.match(off, /deny-dangerous +disabled/u);
+    assert.doesNotMatch(
+      off,
+      /still registered|deny-git-mutations|hooks sync|earlier build/iu,
+    );
+    const enabled = hookStatus(root, "enable", "deny-dangerous");
+    assert.match(enabled, /deny-dangerous +enabled/u);
+    assert.doesNotMatch(enabled, /deny-git-mutations/u);
+  });
+
+  it("keeps distinct verification commands ahead of historical delivery", (t) => {
+    assumeReviewedClaudeHooks(t);
+    const root = createClaudeProject();
+    initializeDisposableGitProject(root);
+    syncHookStates(root);
+    const text = renderHooksText(readAllHookStates(root), root);
+    assert.match(text, /--agent claude --scenario deny-hook/u);
+    assert.match(text, /--agent claude --scenario git-mutations-hook/u);
+    assert.ok(text.lastIndexOf("hooks verify") < text.indexOf("earlier build"));
+  });
+
+  it("distinguishes absent diagnostics from unsupported Stop and skips inapplicable roots", () => {
+    const root = createCodexProject();
+    const stop = requiredHook(readAllHookStates(root), "post-turn-safety");
+    stop.projectAgentIds = ["copilot", "codex"];
+    Reflect.deleteProperty(stop.agents, "codex");
+    const text = renderHooksText([stop], root);
+    assert.match(text, /copilot: unsupported/u);
+    assert.match(text, /post-turn-safety\/codex.*[Rr]efresh/u);
+    assert.doesNotMatch(text, /scan roots|hooks sync|effective/u);
+  });
+
+  it("warns when the saved off choice leaves a registration active", () => {
+    const root = createCodexProject();
+    initializeDisposableGitProject(root);
+    syncHookStates(root);
+    writeFileSync(
+      join(root, ".goat-flow/config.yaml"),
+      "hooks: {post-turn-safety: {enabled: false}}\n",
+    );
+    const hooks = readAllHookStates(root);
+    assert.equal(
+      requiredHook(hooks, "post-turn-safety").agents.codex.drift,
+      "desired-off-actual-on",
+    );
+    assert.match(
+      renderHooksText(hooks, root),
+      /post-turn-safety\/codex.*still registered/u,
+    );
+  });
+
+  it("keeps stale capture advice separate from neutral history", (t) => {
+    const evidence = getHookSpec("deny-dangerous")?.providerEvidence.codex;
+    assert.ok(evidence);
+    const previous = evidence.effectiveSupportGate;
+    t.after(() => {
+      evidence.effectiveSupportGate = previous;
+    });
+    evidence.effectiveSupportGate = "provider-capture-stale";
+    const root = createCodexProject();
+    initializeDisposableGitProject(root);
+    syncHookStates(root);
+    const text = renderHooksText(readAllHookStates(root), root);
+    assert.match(text, /provider capture stale/u);
+    assert.match(text, /Upgrade goat-flow/u);
+    assert.doesNotMatch(text, /recapture live delivery/u);
+    assert.ok(
+      text.indexOf("Upgrade goat-flow") < text.indexOf("earlier build"),
+    );
+  });
 });
-
-/**
- * Create the smallest Claude project that the registrar may safely reconcile.
- * Side effects: creates and writes one disposable project removed by suite cleanup.
- */
-function createClaudeProject(): string {
-  const projectPath = mkdtempSync(join(tmpdir(), "goat-flow-hook-state-"));
-  disposableProjects.push(projectPath);
-  mkdirSync(join(projectPath, ".goat-flow"), { recursive: true });
-  mkdirSync(join(projectPath, ".claude"), { recursive: true });
-  writeFileSync(
-    join(projectPath, ".goat-flow", "config.yaml"),
-    'version: "1.15.0"\n',
-  );
-  writeFileSync(join(projectPath, ".claude", "settings.json"), "{}\n");
-  return projectPath;
-}
-
-/**
- * Create the smallest Codex project whose generated handlers the local host can replay.
- * Side effects: creates and writes one disposable project removed by suite cleanup.
- */
-function createCodexProject(): string {
-  const projectPath = mkdtempSync(join(tmpdir(), "goat-flow-codex-state-"));
-  disposableProjects.push(projectPath);
-  mkdirSync(join(projectPath, ".goat-flow"), { recursive: true });
-  mkdirSync(join(projectPath, ".codex"), { recursive: true });
-  writeFileSync(
-    join(projectPath, ".goat-flow", "config.yaml"),
-    'version: "1.15.0"\n',
-  );
-  writeFileSync(join(projectPath, ".codex", "config.toml"), "\n");
-  return projectPath;
-}
-
-/**
- * Record previous managed hook bytes for one disposable agent install.
- *
- * Filesystem side effects: writes that fixture's hash-only install-state JSON.
- * Invariant: each stored hash represents the exact fixture bytes present when this helper runs.
- */
-function recordManagedHookBaseline(
-  projectPath: string,
-  agentId: "claude" | "codex",
-  managedPaths: readonly string[],
-): void {
-  const stateDirectory = join(projectPath, ".goat-flow", "state", "install");
-  mkdirSync(stateDirectory, { recursive: true });
-  writeFileSync(
-    join(stateDirectory, `${agentId}.json`),
-    `${JSON.stringify(
-      {
-        schemaVersion: "goat-flow.install-state.v1",
-        agent: agentId,
-        goatFlowVersion: "previous-test-version",
-        files: managedPaths.map((managedPath) => ({
-          path: managedPath,
-          expectedSha256: hashFile(join(projectPath, managedPath)),
-        })),
-      },
-      null,
-      2,
-    )}\n`,
-  );
-}
-
-/**
- * Publish canonical v2 rows for the fixture bytes currently present on disk.
- *
- * Filesystem side effects: atomically writes managed.json inside the disposable project.
- * Invariant: retained v1 files cannot override these path-keyed hashes.
- */
-function recordCanonicalManagedHookBaseline(
-  projectPath: string,
-  managedPaths: readonly string[],
-): void {
-  writeManagedInstallStateV2(projectPath, {
-    schemaVersion: "goat-flow.install-state.v2",
-    files: managedPaths.map((managedPath) =>
-      createManagedInstallStateRow({
-        path: managedPath,
-        expectedSha256: hashFile(join(projectPath, managedPath)),
-        provenance: {
-          kind: "verified-install",
-          goatFlowVersion: "previous-test-version",
-        },
-      }),
-    ),
-    receipts: [],
-  });
-}
-
-/** Return one named hook row; a missing registry hook is an immediate fixture failure. */
-function requiredHook(hooks: HookState[], hookId: string): HookState {
-  const hook = hooks.find((hookState) => hookState.id === hookId);
-  // A missing row means the user-facing registry no longer contains the fixture's hook.
-  assert.ok(hook, `missing hook state: ${hookId}`);
-  return hook;
-}
-
-/** Return Claude's state for one hook so each assertion names the visible agent surface. */
-function claudeHookState(projectPath: string, hookId: string): HookAgentState {
-  return requiredHook(readAllHookStates(projectPath), hookId).agents.claude;
-}
-
-/** Return Codex's state for one hook so replay assertions use the host's exact registration. */
-function codexHookState(projectPath: string, hookId: string): HookAgentState {
-  return requiredHook(readAllHookStates(projectPath), hookId).agents.codex;
-}
-
-/** Check saved Codex proof in isolation and the status users see with the actual delivery captures. */
-function assertCodexProof(
-  projectPath: string,
-  hookId: string,
-  expected: "scenario-unverified" | "effective",
-) {
-  const localGate = hookSupportGateAfterLocalProof(
-    projectPath,
-    "codex",
-    hookId,
-    "scenario-unverified",
-  );
-  assert.equal(localGate, expected, hookId);
-  assert.deepEqual(
-    codexHookState(projectPath, hookId).effectiveState,
-    { status: "provider-capture-earlier-build", severity: "neutral" },
-    hookId,
-  );
-}
-
-/**
- * Initialize an empty Git worktree so Stop fixtures have a real change boundary.
- * Side effects: spawns `git init`, which writes metadata inside the disposable project.
- */
-function initializeDisposableGitProject(projectPath: string): void {
-  const gitInitialization = spawnSync("git", ["init", "--quiet"], {
-    cwd: projectPath,
-    encoding: "utf-8",
-  });
-  assert.equal(gitInitialization.status, 0, gitInitialization.stderr);
-}
-
-/** Enable Gruff in the disposable config before sync writes its exact registered command. */
-function enableGruffForProject(projectPath: string): void {
-  writeFileSync(
-    join(projectPath, ".goat-flow", "config.yaml"),
-    [
-      'version: "1.15.0"',
-      "hooks:",
-      "  gruff-code-quality:",
-      "    enabled: true",
-      "",
-    ].join("\n"),
-  );
-}
-
-/** Read the managed Claude fixture after sync so one exact registration field can be changed. */
-function readClaudeHookSettings(
-  projectPath: string,
-): ClaudeHookSettingsFixture {
-  return JSON.parse(
-    readFileSync(join(projectPath, ".claude", "settings.json"), "utf-8"),
-  ) as ClaudeHookSettingsFixture;
-}
-
-/** Write one intentionally drifted Claude fixture; filesystem side effect: replaces disposable settings. */
-function writeClaudeHookSettings(
-  projectPath: string,
-  settings: ClaudeHookSettingsFixture,
-): void {
-  writeFileSync(
-    join(projectPath, ".claude", "settings.json"),
-    `${JSON.stringify(settings, null, 2)}\n`,
-  );
-}
 
 describe("effective hook state", () => {
   // An ordinary Sync or another hook's toggle must keep the user's unsaved Git choice on in a current installation.
@@ -443,6 +425,9 @@ describe("effective hook state", () => {
       postTurnState.repairSummary,
       /No matching previous-install baseline proves the drift direction/u,
     );
+    const text = renderHooksText(readAllHookStates(projectPath), projectPath);
+    assert.ok(text.includes(postTurnState.repairSummary));
+    assert.doesNotMatch(text, /hooks sync/u);
   });
 
   /**
@@ -611,6 +596,10 @@ describe("effective hook state", () => {
       severity: "danger",
     });
     assert.equal(denyHookState.repairCommand, null);
+
+    const text = renderHooksText(readAllHookStates(projectPath), projectPath);
+    assert.match(text, /runtime untrusted/u);
+    assert.equal(text.split(denyHookState.repairSummary).length, 2);
 
     const auditReport = runAudit(createFS(projectPath), projectPath, {
       agentFilter: "claude",
@@ -1158,17 +1147,11 @@ it("does not present malformed policy config as a trusted disabled state", () =>
 });
 
 describe("Codex launcher mismatch diagnostics across audit renderers", () => {
-  const codexDriftDeps = {
-    createCodexProject,
-    initializeDisposableGitProject,
-    requiredHook,
-  };
-
   it("distinguishes existing mismatched rows from missing registrations without leaking raw commands", () => {
-    verifyCodexMismatchAcrossRenderers(codexDriftDeps);
+    verifyCodexMismatchAcrossRenderers();
   });
 
   it("separates absent Codex rows from changed commandWindows overrides and changed operands", () => {
-    verifyAbsentVsModifiedCodexRows(codexDriftDeps);
+    verifyAbsentVsModifiedCodexRows();
   });
 });

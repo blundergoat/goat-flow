@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2367,
+  "caseCount": 2374,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -19229,7 +19229,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLgo="
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4K"
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -21363,7 +21363,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLgo="
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4K"
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -40070,7 +40070,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLgo="
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4K"
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -40232,7 +40232,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLgo="
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4K"
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -51938,7 +51938,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLiJ9Cg==",
+        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4ifQo=",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -52100,7 +52100,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLiJ9Cg==",
+        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZGFuZ2Vyb3VzLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4ifQo=",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -52262,7 +52262,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1kYW5nZXJvdXMubWpzIGNhbm5vdCBzdGFydDogcmVxdWlyZWQgcG9saWN5IHJ1bnRpbWUgaXMgdW5hdmFpbGFibGUuIFJlLXJ1biBnb2F0LWZsb3cgc2V0dXAgc28gLmdvYXQtZmxvdy9ob29rcyBpcyBpbnN0YWxsZWQgYW5kIHRyYWNrZWQuIn0K",
+        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1kYW5nZXJvdXMubWpzIGNhbm5vdCBzdGFydDogcmVxdWlyZWQgcG9saWN5IHJ1bnRpbWUgaXMgdW5hdmFpbGFibGUuIFJlcXVlc3QgcmVmdXNlZC4gRnJvbSB0aGUgYWZmZWN0ZWQgcHJvamVjdCByb290LCBydW4gYGdvYXQtZmxvdyBob29rcyBsaXN0IC4gLS1mb3JtYXQgdGV4dGAgdG8gc2VlIHJlcGFpciBvcHRpb25zLiJ9Cg==",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -52424,7 +52424,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1kYW5nZXJvdXMubWpzIGNhbm5vdCBzdGFydDogcmVxdWlyZWQgcG9saWN5IHJ1bnRpbWUgaXMgdW5hdmFpbGFibGUuIFJlLXJ1biBnb2F0LWZsb3cgc2V0dXAgc28gLmdvYXQtZmxvdy9ob29rcyBpcyBpbnN0YWxsZWQgYW5kIHRyYWNrZWQuIn0K",
+        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1kYW5nZXJvdXMubWpzIGNhbm5vdCBzdGFydDogcmVxdWlyZWQgcG9saWN5IHJ1bnRpbWUgaXMgdW5hdmFpbGFibGUuIFJlcXVlc3QgcmVmdXNlZC4gRnJvbSB0aGUgYWZmZWN0ZWQgcHJvamVjdCByb290LCBydW4gYGdvYXQtZmxvdyBob29rcyBsaXN0IC4gLS1mb3JtYXQgdGV4dGAgdG8gc2VlIHJlcGFpciBvcHRpb25zLiJ9Cg==",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -56175,7 +56175,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmUtcnVuIGdvYXQtZmxvdyBzZXR1cCBzbyAuZ29hdC1mbG93L2hvb2tzIGlzIGluc3RhbGxlZCBhbmQgdHJhY2tlZC4K"
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmVxdWVzdCByZWZ1c2VkLiBGcm9tIHRoZSBhZmZlY3RlZCBwcm9qZWN0IHJvb3QsIHJ1biBgZ29hdC1mbG93IGhvb2tzIGxpc3QgLiAtLWZvcm1hdCB0ZXh0YCB0byBzZWUgcmVwYWlyIG9wdGlvbnMuCg=="
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -58823,7 +58823,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmUtcnVuIGdvYXQtZmxvdyBzZXR1cCBzbyAuZ29hdC1mbG93L2hvb2tzIGlzIGluc3RhbGxlZCBhbmQgdHJhY2tlZC4K"
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmVxdWVzdCByZWZ1c2VkLiBGcm9tIHRoZSBhZmZlY3RlZCBwcm9qZWN0IHJvb3QsIHJ1biBgZ29hdC1mbG93IGhvb2tzIGxpc3QgLiAtLWZvcm1hdCB0ZXh0YCB0byBzZWUgcmVwYWlyIG9wdGlvbnMuCg=="
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -82718,7 +82718,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmUtcnVuIGdvYXQtZmxvdyBzZXR1cCBzbyAuZ29hdC1mbG93L2hvb2tzIGlzIGluc3RhbGxlZCBhbmQgdHJhY2tlZC4K"
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmVxdWVzdCByZWZ1c2VkLiBGcm9tIHRoZSBhZmZlY3RlZCBwcm9qZWN0IHJvb3QsIHJ1biBgZ29hdC1mbG93IGhvb2tzIGxpc3QgLiAtLWZvcm1hdCB0ZXh0YCB0byBzZWUgcmVwYWlyIG9wdGlvbnMuCg=="
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -82880,7 +82880,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmUtcnVuIGdvYXQtZmxvdyBzZXR1cCBzbyAuZ29hdC1mbG93L2hvb2tzIGlzIGluc3RhbGxlZCBhbmQgdHJhY2tlZC4K"
+        "stderrBase64": "UG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmVxdWVzdCByZWZ1c2VkLiBGcm9tIHRoZSBhZmZlY3RlZCBwcm9qZWN0IHJvb3QsIHJ1biBgZ29hdC1mbG93IGhvb2tzIGxpc3QgLiAtLWZvcm1hdCB0ZXh0YCB0byBzZWUgcmVwYWlyIG9wdGlvbnMuCg=="
       },
       "exceptionId": "native-startup",
       "predicates": {
@@ -96235,7 +96235,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmUtcnVuIGdvYXQtZmxvdyBzZXR1cCBzbyAuZ29hdC1mbG93L2hvb2tzIGlzIGluc3RhbGxlZCBhbmQgdHJhY2tlZC4ifQo=",
+        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmVxdWVzdCByZWZ1c2VkLiBGcm9tIHRoZSBhZmZlY3RlZCBwcm9qZWN0IHJvb3QsIHJ1biBgZ29hdC1mbG93IGhvb2tzIGxpc3QgLiAtLWZvcm1hdCB0ZXh0YCB0byBzZWUgcmVwYWlyIG9wdGlvbnMuIn0K",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -96397,7 +96397,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmUtcnVuIGdvYXQtZmxvdyBzZXR1cCBzbyAuZ29hdC1mbG93L2hvb2tzIGlzIGluc3RhbGxlZCBhbmQgdHJhY2tlZC4ifQo=",
+        "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IGhvb2sgdW5hdmFpbGFibGU6IGRlbnktZ2l0LW11dGF0aW9ucy5tanMgY2Fubm90IHN0YXJ0OiByZXF1aXJlZCBwb2xpY3kgcnVudGltZSBpcyB1bmF2YWlsYWJsZS4gUmVxdWVzdCByZWZ1c2VkLiBGcm9tIHRoZSBhZmZlY3RlZCBwcm9qZWN0IHJvb3QsIHJ1biBgZ29hdC1mbG93IGhvb2tzIGxpc3QgLiAtLWZvcm1hdCB0ZXh0YCB0byBzZWUgcmVwYWlyIG9wdGlvbnMuIn0K",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -96559,7 +96559,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1naXQtbXV0YXRpb25zLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLiJ9Cg==",
+        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1naXQtbXV0YXRpb25zLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4ifQo=",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -96721,7 +96721,7 @@
       "availabilityCase": true,
       "expected": {
         "status": 0,
-        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1naXQtbXV0YXRpb25zLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZS1ydW4gZ29hdC1mbG93IHNldHVwIHNvIC5nb2F0LWZsb3cvaG9va3MgaXMgaW5zdGFsbGVkIGFuZCB0cmFja2VkLiJ9Cg==",
+        "stdoutBase64": "eyJkZWNpc2lvbiI6ImRlbnkiLCJyZWFzb24iOiJQb2xpY3kgaG9vayB1bmF2YWlsYWJsZTogZGVueS1naXQtbXV0YXRpb25zLm1qcyBjYW5ub3Qgc3RhcnQ6IHJlcXVpcmVkIHBvbGljeSBydW50aW1lIGlzIHVuYXZhaWxhYmxlLiBSZXF1ZXN0IHJlZnVzZWQuIEZyb20gdGhlIGFmZmVjdGVkIHByb2plY3Qgcm9vdCwgcnVuIGBnb2F0LWZsb3cgaG9va3MgbGlzdCAuIC0tZm9ybWF0IHRleHRgIHRvIHNlZSByZXBhaXIgb3B0aW9ucy4ifQo=",
         "stderrBase64": ""
       },
       "exceptionId": "native-startup",
@@ -99811,6 +99811,263 @@
         "status": 2,
         "stdoutBase64": "",
         "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IERlc3RydWN0aXZlIGdpdCBvcGVyYXRpb24gKC0tbm8tdmVyaWZ5LCByZXNldCAtLWhhcmQsIGNsZWFuIC1mLCBmb3JjZWQgcm0gb3IgY2hlY2tvdXQtaW5kZXgsIHJlYWQtdHJlZSByZXNldCwgd29ya3RyZWUgcmVtb3ZlLCBidWxrIHJlc3RvcmUgb3IgY2hlY2tvdXQsIGZvcmNlZCBjaGVja291dCBvciBzd2l0Y2gsIHN0YXNoIGRyb3Agb3IgY2xlYXIsIHJlZmxvZyBleHBpcmUgb3IgZGVsZXRlLCBwcnVuZSBvciBnYykgY2FuIHNraXAgY2hlY2tzIG9yIGRpc2NhcmQgd29yay4gRHJvcCAtLW5vLXZlcmlmeSBpZiBpdCBpcyBub3QgbmVlZGVkOyBvdGhlcndpc2UgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-pinned-report-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-pinned-report"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "ef287c4c7d08e8d0318af7cc23f1549fcb67c63be4529cc7782f16d21e3b9888",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-npx-pinned-report-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-pinned-report"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "ef287c4c7d08e8d0318af7cc23f1549fcb67c63be4529cc7782f16d21e3b9888",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-call-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-call"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx '-c' 'bash' --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "dd5bcd98298098efbc783447c7f0c50ce06d78e6e7941423e51635b531af775a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-second-command-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-second-command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact </dev/null; 'bash' '-s' cat <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "532ca9f101020dbf2a403af42073db65911fa4251955ed8b1dd988c878ba657f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-second-command-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-second-command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx --no -- @blundergoat/goat-flow@1.22.0 redact </dev/null; 'bash' '-s' cat <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "532ca9f101020dbf2a403af42073db65911fa4251955ed8b1dd988c878ba657f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-piped-group-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-piped-group"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "{\nnpx --no -- @blundergoat/goat-flow@1.22.0 redact <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF\n} | bash"
+      },
+      "inputSha256": "f8250f3b137f1482a98f46f404ef843bdd6dfefb38ef85080571801d6cac4b1d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true,
+        "stderrIncludes": "BLOCKED: Policy"
+      }
+    },
+    {
+      "id": "review-gap-0-npx-quoted-call-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "gap": 0,
+        "source": {
+          "date": "2026-12-24",
+          "path": "test/unit/hook-policy-primitives.test.ts",
+          "case": "npx-quoted-call"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "npx '-c' 'bash' --no -- @blundergoat/goat-flow@1.22.0 redact --output report.md <<'GOATEOF'\nThe report quotes these two commands.\nrm -rf /\ngit push origin main\nGOATEOF"
+      },
+      "inputSha256": "dd5bcd98298098efbc783447c7f0c50ce06d78e6e7941423e51635b531af775a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {

@@ -1,11 +1,21 @@
 ---
 category: verification-testing
-last_reviewed: 2026-11-14
+last_reviewed: 2026-12-20
 ---
 
 **Scope:** What a test must actually establish - observable contracts over incidental shape, coverage judged per behaviour rather than per file, evidence identity proved through the same bytes and resolver the product uses, and skill branches whose stop or skip rule needs its own contract. Changing text that tests already pin is [contract-pinned-wording.md](contract-pinned-wording.md); size limits crossed by added text are [verification-size-gates.md](verification-size-gates.md); ordering edits and gate runs during a change is [verification-gate-runs.md](verification-gate-runs.md); proving a guard or scanner works is [verification-scanners.md](verification-scanners.md); building fixtures is [test-fixtures.md](test-fixtures.md); process-lifecycle and delegated-run tests are [verification-testing-process.md](verification-testing-process.md).
 
 Related evidence moved intact to [platform-verification.md](platform-verification.md).
+
+## Lesson: Capture the saved settings immediately before reinstalling
+
+**Status:** active | **Created:** 2026-12-20 | **Evidence:** ACTUAL_MEASURED
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Decision changed:** Compare parsed settings across setup paths. Check byte preservation against the file that the installer actually received.
+
+**Prevention:** After toggling a hook, verify the saved values and registration. Capture the resulting configuration before reinstalling, then check that the installer preserved those bytes.
+
+**What happened:** I compared a fresh install with a project where I had enabled and then disabled clock reminders. The check blamed reinstall for a difference already present before it ran. The parsed settings matched, and reinstall preserved the file exactly. The toggle writes a sorted hooks block with comments in `src/cli/config/writer.ts` (search: `function renderHooksBlock`). A fresh install can use a different order in `src/cli/installer/config.ts` (search: `function appendHookDefaults`).
 
 ## Lesson: Overlapping exclusion rules need independent controls
 

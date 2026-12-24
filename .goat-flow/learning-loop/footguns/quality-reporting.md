@@ -1,6 +1,6 @@
 ---
 category: quality-reporting
-last_reviewed: 2026-09-21
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** The quality prompt-to-report pipeline: prompt generation, the agent session that runs it, report persistence, and `quality diff` comparison. How audit checks score and temper concerns lives in [quality.md](quality.md).
@@ -38,7 +38,7 @@ last_reviewed: 2026-09-21
 
 **Why it happens:** The heredoc delimiter must satisfy YAML indentation and shell parsing at once, and shell-focused review misses that the document itself is malformed.
 
-**Evidence:** `.github/workflows/ci.yml` (search: `run: |`) and `.github/actions/goat-flow-audit/action.yml` (search: `run: |`) are the `run` block surfaces; `scripts/preflight-checks.sh` (search: `Knip`) is the gate that exposed the drift.
+**Evidence:** `.github/workflows/ci.yml` (search: `run: |`) and `.github/actions/goat-flow-audit/action.yml` (search: `run: |`) are the `run` block surfaces; `scripts/preflight-checks.sh` (search: `Knip`) is the gate that exposed the drift. Reproduced 2026-12-24 in a disposable project: Knip 6.57.0 exited 2 with `Implicit map keys need to be followed by map values` on an unindented heredoc body, and exited 0 once the body was indented.
 
 ## Footgun: Pre-release prompts can resolve an older global CLI
 
@@ -75,7 +75,7 @@ last_reviewed: 2026-09-21
 
 **Symptoms:** Opening any read-only Claude terminal created `.goat-flow/logs/quality/staging/` in both the controlling workspace and the selected target, materialising a `.goat-flow/` tree with no `.gitignore` inside targets that never installed goat-flow. Because the setup call fails closed, an unrelated `.goat-flow` component of the wrong type could block a read-only session from opening.
 
-**Why it happens:** `src/cli/server/terminal.ts` gated staged-draft capture (ADR-044) on `runner === "claude" && accessMode === "reporting"`, but `dashboardTerminalAccessMode` in `src/dashboard/dashboard-terminal-paste.ts` returns `reporting` for every preset without `mayWriteFiles`, every investigator-role session, and every custom prompt, where `preset?.mayWriteFiles === true` is `undefined`. The real trigger lived one request earlier, where `/api/quality` composed the `persistence: "staged-draft"` prompt.
+**Why it happens:** `src/cli/server/terminal.ts` gated staged-draft capture (ADR-044) on `runner === "claude" && accessMode === "reporting"`, but `dashboardTerminalAccessMode` in `src/dashboard/dashboard-terminal-paste.ts` returns `reporting` for every preset without `mayWriteFiles`, every investigator-role session, and every custom prompt, which has no preset, so `preset?.mayWriteFiles === true` is false. The real trigger lived one request earlier, where `/api/quality` composed the `persistence: "staged-draft"` prompt.
 
 **Evidence:** Raised as P1 by Codex review on PR #57. Fixed with an explicit `captureQualityDrafts` field on the terminal-create contract in `src/cli/server/decoders.ts` (search: "decodeTerminalCaptureQualityDrafts"), set only by the quality launch and carried through retry as `retryCaptureQualityDrafts`.
 

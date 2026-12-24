@@ -31,7 +31,7 @@ flowchart LR
 
 | Skill | Purpose | Hard Gate | When to Use |
 |-------|---------|-----------|-------------|
-| [/goat](#goat--dispatcher) | Route to the right skill | None | When intent is ambiguous; skip for simple implementations (the no-skill fast path in `skill-preamble.md`) |
+| [/goat](#goat---dispatcher) | Route to the right skill | None | When intent is ambiguous; skip for simple implementations (the no-skill fast path in `skill-preamble.md`) |
 | [/goat-debug](#goat-debug) | Diagnosis-first debugging + investigate mode + browser evidence | No fixes until human reviews diagnosis | Bug or test failure, UI issues, exploring unfamiliar code |
 | [/goat-plan](#goat-plan) | Milestone planning with claim-based Proof | Human approval closes every milestone and the final plan | Create, update, reconcile or resume plans |
 | [/goat-review](#goat-review) | Structured code review + quality audit | Negative verification before presenting findings | Before merging, quality audits |
@@ -286,9 +286,18 @@ Multi-perspective critique for a concrete artifact (plan, security assessment, d
 
 | Delegation | Phases |
 |------------|--------|
-| 3 critique agents (always), up to 3 cross-exam agents (conditional), 1 meta-agent (always) | 1-5: Generate → Rank → Cross-Examine → Clarify → Synthesise; 5.5: Meta-audit; 5.6: Outcome capture |
+| 3 critique agents (always), up to 3 cross-exam agents (conditional), 1 meta-agent (always) | 1-5: Generate → Compare → Cross-Examine → Clarify → Synthesise; 5.5: Meta-audit; 5.6: Outcome capture |
 
-**Agent count and gate meaning:** An ordinary run uses 4 to 7 agents: 3 critics plus 1 meta-agent as the minimum, and up to 3 cross-examiners when critics split or only one critic raises a HIGH or CRITICAL finding. A replacement for an incomplete or leaked critic return and the meta-audit's one correction recheck are additional agents, and the report discloses them. The gate derives from surviving findings: any CRITICAL is BLOCK, any HIGH is CONCERNS, otherwise CLEAN. CLEAN means no surviving HIGH or CRITICAL finding; it coexists with lower-severity findings and coverage limits, which the report shows beside it.
+**What you read:** The reply gives the verdict, the must-fix and optional changes, the findings behind them and what was not critiqued, then a short note on how the report was checked. Process details, such as the comparison matrix and tool-call counts, are kept in the saved record under `.goat-flow/logs/critiques/`. Choosing apply takes only the must-fix changes. Say "apply all" for the rest, or name the findings you want.
+
+**Example requests:**
+
+- "Critique this plan" runs the full critique.
+- "Check this plan for stale facts" runs planning intake. Add "and any bad ideas" to get a critique that includes a fact check.
+- "Interview me before we write the plan" runs planning intake.
+- "Critique this plan, no questions, no edits" lists each open decision with a default and writes no file.
+
+**Agent count and gate meaning:** An ordinary run uses 4 to 7 agents: 3 critics plus 1 meta-agent as the minimum, and up to 3 cross-examiners when critics split, or when a HIGH or CRITICAL finding has only one critic behind it or loses its evidence. An examiner sees the source and the claims, not who made them. A dispute it cannot settle comes to you and does not set the verdict. A replacement for an incomplete or leaked critic return and the meta-audit's one correction recheck are additional agents, and the report discloses them. The gate derives from surviving findings: any CRITICAL is BLOCK, any HIGH or other must-fix change is CONCERNS, otherwise CLEAN. CLEAN means no surviving HIGH or CRITICAL finding and no must-fix change; it coexists with lower-severity findings and coverage limits, which the report shows beside it.
 
 ```mermaid
 flowchart TD
@@ -301,8 +310,8 @@ flowchart TD
     end
 
     P1 --> Generate
-    Generate --> P2["Phase 2: Rank & Compare\nConsensus / Split / Unique"]
-    P2 --> P3["Phase 3: Cross-Examine\nSplit findings get a tiebreaker agent"]
+    Generate --> P2["Phase 2: Compare & Verify\nConsensus / Split / Unique"]
+    P2 --> P3["Phase 3: Cross-Examine\nSplits and weakly supported serious findings\nget checked against the source"]
     P3 --> P4["Phase 4: Clarify\nPresent disputes to human"]
     P4 -->|"BLOCKING GATE when questions exist"| P5["Phase 5: Synthesise\nConsensus + Resolved + Verified + Retracted\n+ Open Questions + What Wasn't Critiqued"]
     P5 --> P55["Phase 5.5: Meta-audit\n1 isolated meta-agent"]
@@ -460,7 +469,7 @@ Before recommending an addition or a change to an existing test, goat-qa reads `
 
 ## /goat-clarity
 
-Bounded clarity remediation for comments, documentation, local/private names, and contained private placement. One invocation takes one target form: a GitHub PR URL, `uncommitted files`, or one or more folder and file paths, which form a single inventory:
+Bounded cleanup for code comments, docstrings, human documentation, local/private names, and contained private placement, without changing behaviour, test meaning, or Git state. One invocation takes one target form: a GitHub PR URL, `uncommitted files`, or one or more folder and file paths, which form a single inventory:
 
 ```text
 /goat-clarity https://github.com/OWNER/REPOSITORY/pull/123
@@ -468,39 +477,18 @@ Bounded clarity remediation for comments, documentation, local/private names, an
 /goat-clarity path/to/folder path/to/file.ext
 ```
 
-Code comments and private names are edited without a prompt. Human-facing documentation in the inventory is read-only until write authority resolves by first match: an explicit update/edit/fix instruction grants it, an explicit report/review/check request withholds it, the `documentation` keyword before the target grants it, and otherwise the skill asks one question before freezing its snapshot - "Report only, or update the documentation?" - defaulting to report only when unanswered, including in sub-agent mode. Without write authority, documentation is diagnosed and reported, never edited. A read-only review loads the same prose guidance as an editable one, so the diagnosis is identical either way.
+**Read-only vs editing:** Ask for a check, review, or report to get findings with zero edits across source code, tests, and human documentation. “Check and shorten” edits. “Check and suggest” does not. Explicit clarity checks stay in this skill; use `/goat-review` for a general code review. Otherwise `/goat-clarity` edits eligible code comments and local/private names inside the selected target without extra confirmation prompts. To edit human documentation, ask it to update, edit, or fix the prose (putting `documentation` before the target also works). When eligible documentation is selected without stating intent, it asks “Report only, or update the documentation?” and defaults to report only if unanswered, including in delegated runs.
 
-The skill inventories the selected target, then classifies each unit as source code, test source, human documentation, agent-control or protected, or generated, binary, or unsupported. A named file is classified by its content and role, not its directory, and a named gitignored file stays in the inventory with baseline attribution `NOT_CHECKED`. The most restrictive applicable class wins and ambiguity fails closed. Per-unit owner routing follows classification and eligibility. Naming and comment owners wait until the snapshot is frozen and applicable test-case accounting is complete, then load only when a supported candidate needs them. Diagnosis must not begin during inventory; later accounting does not repair that order. Test comments and private names are eligible, while assertions, fixtures, snapshots, expected output, level, coverage, and test meaning remain protected.
+**What it fixes and what stays protected:**
+- **Comments and names:** Checks naming and placement before comments so prose does not cover for a weak name. Renames require evidence that the existing name misleads or omits a consequence; comment edits require a concrete defect, including accurate but repetitive wording when tightening helps the reader. Compliant comments, valid tags, and cited anchors stay untouched. A false comment caused by buggy code stays untouched as `BLOCKED-ON-BEHAVIOUR` and routes to `/goat-debug`. When your incoming diff renames a flag or symbol in code, it updates stale in-scope comments (leaving still-valid uses of the old name intact) and reports stale mentions in unselected files without editing them. Em dashes become spaced hyphens only in sentences already being edited or explicitly targeted for punctuation cleanup.
+- **Gruff:** If your project is set up for Gruff and you select code it covers, `/goat-clarity` runs it before and after editing and tells you which findings it fixed, which moved with a rename and which it left. Set up means a Gruff config, an enabled `gruff-code-quality` hook, or a request or instruction that names Gruff. It still reads every selected file, because Gruff cannot tell whether a comment is true. It does not comment obvious private code just because Gruff asks, unless your project requires it, and it never changes Gruff's settings or baseline. A check-only request on local files runs Gruff once and edits nothing. If Gruff is not installed, it says so and carries on.
+- **Tests:** Edits only comments, docstrings, and private names in test files. Test identity, registration, titles, parameters, fixtures, setup, mocks, assertions, snapshots, coverage, and meaning remain protected. Runs required project checks (and focused checks when needed). Use `/goat-qa` for test value or coverage analysis.
+- **Folders without Git:** A folder of drafts needs no repository and no setup. `/goat-clarity` copies each file to a temporary folder before it changes the file, then tells you where the copies are. They are your only undo.
+- **Data files and tables:** Say which text to reword, such as the closing reasons. You do not need to name the file, and it can be a manifest a tool reads. Only that text changes. IDs, codes, links, spacing and everything else in the file stay exactly as they were. It leaves a value alone and tells you when code or another service matches on it. Schemas, agent files (instructions, plans and configuration), package manifests, lockfiles and test fixtures stay read-only.
+- **Safety boundaries:** Never edits agent-control files (instructions, skills, playbooks, plans, or anything in a manifest beyond the text you ask to reword), generated or binary files, symlinks, or paths outside the selected target. Git state and GitHub state stay strictly read-only. If a PR URL does not match the local checkout and commit, `/goat-clarity` runs in a remote report-only lane from GitHub evidence without touching local files. If a formatter is configured for modified paths, it runs the repository's own formatter check before and after edits.
+- **Scope expansion and public renames (Scope v2):** Moving a private symbol inside one writable file is permitted only when you name the symbol and destination. Any broader move, extra file path, or enumerated public/exported identifier rename plus mechanical reference updates requires a second explicit approval listing every identifier, exact affected paths, and per-identifier compatibility impact (plus explicit user acceptance of any compatibility break). Public parameters in languages with named arguments, serialized fields or keys, and broader refactors go to `/goat-plan`. Scope v2 stays a blocking human gate even in delegated sub-agent runs.
 
-The skill freezes a Target Scope Snapshot before its first edit. It records authority-document state, literal inventory reconciliation, and pre-existing dirty paths. A matching PR checkout requires commit-OID equality and PR-inventory paths that still match the bound head; unrelated dirt remains context. When authenticated provider evidence is available but the local repository or head differs, the remote report-only lane has no writable paths or runtime claim. `uncommitted files` uses byte-safe staged, unstaged, and untracked non-ignored inventories; folder and file selectors remain inside the repository without symlink traversal. Formatter capability is complete as `READY`, evidenced `NOT_FOUND`, or blocking `AMBIGUOUS`.
-
-`READY` records exact owned commands and flags, with separate baseline and final results. An unavailable owned command remains `UNAVAILABLE`;
-omitted discovery is not a no-owner result. Deliberately skipped work records its reason, and a failing baseline remains failure evidence after a later pass.
-
-The test-selection record gives a report-only value pass through `test-selection.md` to changed tests in a PR or uncommitted selector and to every test in selected folder or file test-source units, except when every edit across the selected inventory is proven comment/private-name-only; a function relocation requires the full case ledger. Folder/file cases and materially changed tests in PR and uncommitted work use `KEEP`, `CONSOLIDATE`, `MOVE LEVEL`, `PRUNE CANDIDATE`, or `UNRESOLVED`. Added tests use `ADDED KEEP`, `ADDED CONSOLIDATE`, `ADDED MOVE LEVEL`, `ADDED DROP CANDIDATE`, or `ADDED UNRESOLVED`; removed tests use `REMOVAL SUPPORTED`, `RESTORE`, `REPLACE`, or `REMOVAL UNRESOLVED`. A proven path or namespace-only carryover uses `RELOCATED`; uncertain identity stays in the added and removed unresolved buckets. A manifest checkpoint counts cases before broader diagnosis and caps provider evidence batches at 20 cases, so incomplete cases cannot disappear. Recommendations never authorize assertion, fixture, level, coverage, or test-meaning changes.
-
-Current compatibility obligations and checkable removal triggers remain useful comment context. Removed symbols and gitignored or local-plan
-provenance stay prohibited.
-Other references remain only when they supply the durable contract, removal trigger or verification path.
-
-Naming and placement diagnosis runs before comment work so prose does not compensate for a weak name. A request to inspect every method or branch remains exhaustive, but prose is added only for verified hidden reader information. A false comment caused by defective behaviour stays byte-stable as `BLOCKED-ON-BEHAVIOUR` and routes to debugging. Clarity replaces em dashes with spaced hyphens only in sentences it already edits or that you explicitly target for punctuation cleanup. Quotations, code, approved titles, protected text and untouched history keep their punctuation. Safe apply permits diagnosed clarity changes inside frozen paths. An explicit current user instruction naming a private symbol and its destination can authorize its move wholly inside one frozen writable file, with behavior and compatibility preserved. A general clarity request or diagnosis alone needs a Scope v2 proposal; cross-file or uncertain placement still needs second approval. Public parameters in languages with named arguments and serialized or returned keys remain compatibility surfaces routed to planning. Scope v2 allows enumerated public/exported identifier renames plus mechanical references only after a second approval; the initial request does not satisfy it. The gate names every identifier, exact affected writable paths, and per-identifier compatibility impact. One approval covers only the disclosed set; an added identifier needs another gate. Require explicit user acceptance for each compatibility break. Scope v2 cannot approve behaviour, signature-shape, serialization, persisted-data, migration, or test-meaning changes.
-
-The skill reads `workflow/skills/goat-clarity/references/target-scope-and-evidence.md` for selector and snapshot rules and `workflow/skills/goat-clarity/references/receipt-evidence.md` for status and receipt evidence on every run. Substantive recomposition or derivation with distinct claims, or unresolved fidelity, loads the fidelity audit with the source visible. The existing `Meaning audit:` field maps each qualifying modified human-prose unit once to source-linked dropped, changed or added claims; otherwise it records `none`. Routine corrections and unchanged prose require no detailed audit.
-
-Every run ends with separate selected-unit, changed-span, and command-evidence ledgers. Classification and outcome totals each reconcile to the inventory;
-protected and context-only units are counted apart from excluded units. `Documentation writes: granted | withheld` states permission separately from authority.
-
-In an interactive session, the reply is a plain-language summary: what changed and why, what was left alone on purpose, each check with its literal result, and what remains unverified.
-The full receipt follows only when you ask for it; a parent agent or a headless run receives the receipt itself.
-
-Protected preservation does not claim clarity assessment. `Compliant unchanged` requires an applicable assessment with no finding;
-`Preserved protected` records checked bytes while leaving clarity unassessed. Missing access or evidence remains explicit.
-
-When every selected unit is ineligible, a compact receipt records the selector, reason, counts, preservation evidence, unknowns and zero writes.
-It skips unrelated owner reads, formatter discovery and test-value work. Read-only human prose can still be assessed when documentation writes are withheld.
-
-Command status never substitutes for a claim verdict, and unlike units are not merged into one total.
-Git state and GitHub state remain read-only throughout the workflow.
+**What you get back:** In an interactive session, the reply is a plain-language summary: what changed and why, what stayed unchanged on purpose, each check run with its literal pass/fail result, and what remains unverified. Ask at any time for the full frozen scope snapshot or remediation receipt; headless and delegated runs receive both automatically. Detailed selector, snapshot, formatter, receipt and Gruff rules live beside the skill in `workflow/skills/goat-clarity/references/target-scope-and-evidence.md`, `workflow/skills/goat-clarity/references/receipt-evidence.md` and `workflow/skills/goat-clarity/references/gruff-checks.md`.
 
 ---
 

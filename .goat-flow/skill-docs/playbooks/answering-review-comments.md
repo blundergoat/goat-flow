@@ -7,7 +7,13 @@ Use this when the author asks you to address bot comments on their pull request.
 
 ## Availability Check
 
-Confirm you have the comment text and the selected diff. Use supplied local comments when available. When evidence is missing, get it with authorized read-only access or name what the author needs to supply.
+Confirm you have the comment text and the selected diff. Use supplied local comments when available. When the author asked you to work on their pull request, you can read its comments with `gh`. Run `gh pr view 123 --comments` for general comments and review summaries, because some bots list findings only there. Then run this for the comments on specific lines, which that command leaves out:
+
+```bash
+gh api --paginate "repos/{owner}/{repo}/pulls/123/comments" --jq '.[] | {id, path, subject_type, line, original_line, user: .user.login, body}'
+```
+
+`gh` fills in `{owner}` and `{repo}` from the current folder. Replace `123` with the pull request number. When `subject_type` is `file`, the comment is about the whole file and has no line. Otherwise, a `null` `line` means that the code has changed since the comment, and `original_line` says where it was. Without `gh`, ask the author to paste the comments.
 
 ## Project Authority
 

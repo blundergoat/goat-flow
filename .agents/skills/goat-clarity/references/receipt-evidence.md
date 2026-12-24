@@ -15,16 +15,18 @@ Record the literal command, scope, exit, and salient output separately from what
 Evidence quality states how certain the evidence is; proof class states the method that produced
 it. A claim carries both.
 
-Baseline attribution applies to every mechanical check, including formatter, analyzer, comment-shape,
-width, syntax, and residue checks. Run the exact same check against the current selected bytes and the
-bound comparison baseline bytes with equivalent scope, configuration, and path context. For a
-Git-backed local selector, read baseline bytes with `git show <bound-baseline>:<path>` only when the
-check accepts stdin or an equivalent repository-owned path-context mode; follow an established
-relocation mapping when identity moved. Never write baseline bytes into the worktree; a temporary copy
-inside the repository is forbidden. If an equivalent baseline execution is unavailable, record the
-attribution `NOT_CHECKED` rather than infer causality or change worktree membership. When the comparison
-is observed, a failure reproduced at the comparison baseline is inherited. A failure absent there but
-present on current bytes was introduced by the current change.
+Baseline attribution applies whenever a mechanical check fails (including formatter, analyzer, comment-shape,
+width, syntax, and residue checks), plus the pre-mutation formatter check when a formatter is `READY`.
+A passing final check needs no duplicate run against baseline bytes. When a check fails and attribution
+matters, run the exact same check against the bound comparison baseline bytes with equivalent scope,
+configuration, and path context. For a Git-backed local selector, read baseline bytes with
+`git show <bound-baseline>:<path>` only when the check accepts stdin or an equivalent repository-owned
+path-context mode; follow an established relocation mapping when identity moved. In a folder without Git,
+use the copy made before the first edit. Never write baseline bytes into the worktree; a temporary copy
+inside the repository is forbidden. If an equivalent baseline
+execution is unavailable, record the attribution `NOT_CHECKED` rather than infer causality or change
+worktree membership. When the comparison is observed, a failure reproduced at the comparison baseline is
+inherited. A failure absent there but present on current bytes was introduced by the current change.
 
 A passing command never makes an untested claim verified. `PASS` means only that the named command
 accepted its actual scope. `FAIL` remains failure evidence even when another command passes.
@@ -50,8 +52,8 @@ Keep three separate ledgers.
 | Terminal outcome | Required evidence and eligible membership |
 |---|---|
 | Modified | An authorized diagnosed edit in a writable unit |
-| Compliant unchanged | Compliant unchanged requires an applicable clarity assessment with no finding; read-only human prose may be assessed without write permission |
-| Deferred | A supported finding whose remedy requires permission or another workflow; selected read-only human prose may carry findings |
+| Compliant unchanged | Compliant unchanged requires an applicable clarity assessment with no finding; any eligible read-only unit may be assessed without write permission |
+| Deferred | A supported finding whose remedy requires permission or another workflow; report findings on any eligible read-only unit here |
 | Preserved protected | Preserved protected requires a byte comparison; clarity assessment stays `NOT_CHECKED`; applies to protected or context-only units |
 | Excluded | Excluded membership only; never substitute this for selected read-only/protected units |
 | Inaccessible | The selected unit could not be read |

@@ -381,6 +381,29 @@ for (const [policy, denied, stderr] of [
       "FAIL: unsupported self-test mode: fast\n",
     );
   });
+
+  test(`${policy} reports malformed self-tests as usage errors`, (testContext) => {
+    const smoke = "--self-test=smoke";
+    for (const args of [
+      [smoke, "extra"],
+      [smoke, smoke],
+      ["--self-test=bogus", smoke],
+      ["--self-test="],
+      [smoke, "--root"],
+      [smoke, "--check", "echo harmless"],
+    ]) {
+      const result = runEntrypoint(testContext, policy, args);
+      const label = JSON.stringify(args);
+      assert.equal(result.status, 1, label);
+      assert.equal(result.stdout, "", label);
+      assert.match(result.stderr, /^FAIL: /u, label);
+      assert.doesNotMatch(
+        result.stderr,
+        /Policy hook unavailable|PASS:/u,
+        label,
+      );
+    }
+  });
 }
 
 test("candidate entrypoints answer JSON providers on stdout and route tool ownership", (testContext) => {
@@ -556,9 +579,19 @@ for (const policy of ["deny-dangerous", "deny-git-mutations"]) {
         assert.equal(result.status, 0, result.stderr);
         const response = JSON.parse(result.stdout);
         assert.equal(response.permissionDecision, "deny");
+        assert.ok(
+          response.permissionDecisionReason.startsWith(
+            `Policy hook unavailable: ${policy}.mjs`,
+          ),
+        );
+        assert.match(response.permissionDecisionReason, /project root/u);
         assert.match(
           response.permissionDecisionReason,
-          /Policy hook unavailable/u,
+          /goat-flow hooks list \. --format text/u,
+        );
+        assert.doesNotMatch(
+          response.permissionDecisionReason,
+          /goat-flow setup/u,
         );
         assert.equal(result.stderr, "");
       } else {

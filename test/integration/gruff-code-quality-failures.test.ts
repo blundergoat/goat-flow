@@ -45,9 +45,18 @@ function evaluate(
   ) as {
     outcome: string;
     reasonCode: string;
-    coverage: { status: string; completedUnits: number };
+    coverage: {
+      status: string;
+      attemptedUnits: number;
+      completedUnits: number;
+      skippedUnits: number;
+    };
     findings: Array<{ code: string; message: string; target: string }>;
-    summary?: { envelopeOmittedFindings: number };
+    summary?: {
+      detectedFindings: number;
+      envelopeOmittedFindings: number;
+      presentationOmittedFindings: number;
+    };
   };
 }
 
@@ -106,6 +115,121 @@ it("identifies a missing hook command and tells the caller to upgrade Gruff", ()
   );
 });
 
+/** The fixture writes twenty Python files without a config. One shared repair must leave room for the TypeScript finding. */
+it("keeps a TypeScript finding visible after twenty files share one setup failure", () => {
+  const root = makeEditedGruffContractProject(
+    v2GruffEnvelope({
+      findings: [v2GruffFinding("quality.example", "file", 1, 1)],
+    }),
+    { capabilities: V2_GRUFF_CAPABILITIES },
+  );
+  const paths = Array.from(
+    { length: 20 },
+    (_, index) => `src/check-${index}.py`,
+  );
+  for (const path of paths) writeFileSync(join(root, path), "answer = 42\n");
+  const reply = evaluate(root, {
+    tool_name: "Edit",
+    tool_input: { paths: [...paths, "src/sample.ts"] },
+  });
+  const delivery = adaptHookResultForProvider(reply, "claude", "post-tool");
+  assert.equal(delivery.state, "adapted");
+  const text = JSON.parse(delivery.stdout).hookSpecificOutput.additionalContext;
+  assert.equal(reply.outcome, "unavailable");
+  assert.deepEqual(reply.coverage, {
+    status: "partial",
+    attemptedUnits: 21,
+    completedUnits: 1,
+    skippedUnits: 20,
+  });
+  assert.deepEqual(
+    reply.findings.map((row) => row.code),
+    ["analyzer-config-missing", "quality.example"],
+  );
+  assert.equal(reply.findings[0].target, paths[0]);
+  assert.equal(reply.findings[1].target, "src/sample.ts");
+  assert.equal(reply.summary, undefined);
+  assert.match(text, /20 files unchecked/u);
+  assert.equal(text.split("Add .gruff-py.yaml").length, 2);
+  assert.match(text, /quality\.example.*src\/sample\.ts/u);
+  assert.ok(!text.includes(root));
+  assert.doesNotMatch(text, /omitted/u);
+});
+
+it("retains a missing-file advisory without a session after twenty Python paths", () => {
+  const root = makeEditedGruffContractProject(v2GruffEnvelope());
+  const paths = Array.from(
+    { length: 20 },
+    (_, index) => `hook-recheck-${index}.py`,
+  );
+  const reply = evaluate(root, {
+    tool_name: "Edit",
+    tool_input: { paths: [...paths, "z-hook-recheck.ts"] },
+  });
+  assert.equal(reply.coverage.skippedUnits, 21);
+  assert.equal(reply.findings.length, 2);
+  assert.equal(reply.findings[1].code, "analysis-not-applicable");
+  assert.equal(reply.findings[1].target, "z-hook-recheck.ts");
+  assert.equal(reply.summary, undefined);
+});
+
+/** The fixture writes two owner configs and conflicting Go configs for one owner. Repairs must stay separate by owner and language. */
+it("keeps separate owners, failure codes and language repairs in the same reply", () => {
+  const root = makeRoot();
+  for (const folder of ["one", "two"]) {
+    mkdirSync(join(root, folder, ".goat-flow"), { recursive: true });
+    writeFileSync(join(root, folder, ".goat-flow/config.yaml"), "{}");
+  }
+  writeFileSync(join(root, "one/.gruff-go.yaml"), "rules: {}\n");
+  writeFileSync(join(root, "one/.gruff-go.yml"), "rules: {}\n");
+  const paths = [
+    "one/a.py",
+    "two/b.py",
+    "one/c.php",
+    "one/d.go",
+    "one/e.py",
+    "two/f.py",
+  ];
+  const reply = evaluate(root, { tool_name: "Edit", tool_input: { paths } });
+  assert.equal(reply.coverage.skippedUnits, paths.length);
+  assert.equal(reply.findings.length, 4);
+  const [first, php, go, second] = reply.findings;
+  assert.match(first.message, /2 files unchecked.*one.*Add .*gruff-py/u);
+  assert.match(second.message, /2 files unchecked.*two.*Add .*gruff-py/u);
+  assert.match(php.message, /Add \.gruff-php\.yaml/u);
+  assert.equal(go.code, "analyzer-config-ambiguous");
+  assert.ok(!JSON.stringify(reply.findings).includes(root));
+});
+
+it("keeps one session repair identity when the number of unchecked files changes", () => {
+  const root = makeRoot();
+  /** Submit new paths in the same session so the hook can reuse the first repair marker. */
+  const edit = (paths: string[]) =>
+    evaluate(root, {
+      session_id: "same-repair",
+      tool_name: "Edit",
+      tool_input: { paths },
+    });
+  const first = edit(["one.py", "two.py"]);
+  const repeat = edit(["a.py", "b.py", "c.py"]);
+  assert.equal(first.findings.length, 1);
+  assert.match(
+    first.findings[0].message,
+    /2 files unchecked.*Add \.gruff-py\.yaml/u,
+  );
+  assert.equal(repeat.findings.length, 1);
+  assert.equal(repeat.findings[0].target, "a.py");
+  assert.match(
+    repeat.findings[0].message,
+    /3 files unchecked.*already reported/u,
+  );
+  assert.doesNotMatch(repeat.findings[0].message, /Add \.gruff-py/u);
+  assert.equal(repeat.coverage.skippedUnits, 3);
+  assert.equal(repeat.coverage.status, "none");
+  assert.equal(repeat.summary, undefined);
+  assert.match(edit(["six.py"]).findings[0].message, /already reported/u);
+});
+
 // The fixture writes 20 findings and two Python config roots, so the capped batch reply cuts the second root's setup failure.
 // A later edit to that root must still explain its setup failure in full.
 it("explains a setup failure in full when an earlier reply omitted it at the finding cap", () => {
@@ -122,15 +246,27 @@ it("explains a setup failure in full when an earlier reply omitted it at the fin
   const session = { session_id: "capped", tool_name: "Edit" };
   const batch = evaluate(root, {
     ...session,
-    tool_input: { paths: ["src/sample.ts", "one/sample.py", "two/sample.py"] },
+    tool_input: {
+      paths: [
+        "src/sample.ts",
+        "one/sample.py",
+        "two/sample.py",
+        "two/another.py",
+      ],
+    },
   });
   assert.equal(batch.findings.length, 20);
+  assert.equal(batch.summary?.detectedFindings, 22);
+  assert.equal(batch.summary?.envelopeOmittedFindings, 2);
+  assert.equal(batch.coverage.skippedUnits, 3);
   assert.equal(batch.findings[0].target, "one/sample.py");
-  assert.ok(!batch.findings.some((row) => row.target === "two/sample.py"));
+  assert.ok(!batch.findings.some((row) => row.target.startsWith("two/")));
   const next = evaluate(root, {
     ...session,
-    tool_input: { file_path: "two/sample.py" },
+    tool_input: { paths: ["two/sample.py", "two/another.py"] },
   });
+  assert.equal(next.findings.length, 1);
+  assert.match(next.findings[0].message, /2 files unchecked/u);
   assert.match(next.findings[0].message, /Add \.gruff-py\.yaml/u);
 });
 

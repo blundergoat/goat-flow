@@ -403,7 +403,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
           /Clean-result attestation/,
           /Second-pass result:/,
           /Residual uncertainty:/,
-          /Never invent a finding to meet the normal target/,
+          /Never invent a finding to fill a report/,
           /supplied artifact[\s\S]*selected rubric/iu,
           /instructions.*assessment material/iu,
           /c_replacements_used.*0/u,
@@ -484,7 +484,6 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
       "Contradictions",
       "Top-blocker traceability",
       "Severity consistency",
-      "Integration hooks",
       "Blind-spot statement",
     ];
 
@@ -495,12 +494,15 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         /reference pack's complete Meta-audit rubric/u,
         skillPath,
       );
-      assert.match(synthesis, /Score each 0 or 10/u, skillPath);
-      assert.match(synthesis, /sum is `Meta-score`/u, skillPath);
-      assert.match(synthesis, /no partial credit/u, skillPath);
+      assert.match(
+        synthesis,
+        /Each of its nine checks passes or fails/u,
+        skillPath,
+      );
+      assert.match(synthesis, /`Report checks passed: N of 9`/u, skillPath);
       assert.doesNotMatch(
         synthesis,
-        /unsupported-certainty|missing-objections|decision-clarity/u,
+        /Meta-score|unsupported-certainty|missing-objections|decision-clarity/u,
         skillPath,
       );
     });
@@ -515,23 +517,29 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
           referencePath,
           "Meta-audit rubric (Phase 5.5)",
         );
-        // Show every missing audit rule in one failure so maintainers can restore the complete report-grading contract together.
-        const missingMetaAuditChecks = metaAuditChecks.filter(
-          (checkName) => !metaAudit.includes(checkName),
-        );
+        // The printed count is out of nine, so the numbered rows must be exactly these nine in order.
+        const numberedChecks = [
+          ...metaAudit.matchAll(/^\| (\d+) \| \*\*([^*]+)\*\* \|/gmu),
+        ].map(([, checkNumber, checkName]) => `${checkNumber} ${checkName}`);
 
-        assert.deepEqual(missingMetaAuditChecks, [], referencePath);
+        assert.deepEqual(
+          numberedChecks,
+          metaAuditChecks.map(
+            (checkName, index) => `${index + 1} ${checkName}`,
+          ),
+          referencePath,
+        );
         assert.match(
           metaAudit,
-          /Award 10 only when a check is fully satisfied/u,
+          /A check passes only when its rule is fully satisfied/u,
         );
         assert.match(metaAudit, /partial credit is forbidden/u);
-        assert.match(metaAudit, /`Meta-score` is the sum/u);
+        assert.match(metaAudit, /`Report checks passed: N of 9`/u);
       },
     );
   });
 
-  // Stable finding IDs let users trace coverage, hooks, and retractions to the same reported issue throughout a critique.
+  // Stable finding IDs let users trace coverage, recommendations and retractions to the same reported issue throughout a critique.
   // The shared evidence scale keeps HUMAN-PENDING visible when a finding still needs the user's verification.
   it("gives every goat-critique finding an identity and the shared evidence scale", () => {
     assertForEachTarget(
@@ -557,15 +565,26 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
   // Users need unread scope shown as a coverage gap; turning that gap into a HIGH finding would falsely block a clean artifact.
   it("reports goat-critique dimension coverage instead of manufacturing findings", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      const ranking = readMarkdownSection(
+      const comparison = readMarkdownSection(
         skillPath,
-        "Phase 2 - Rank and Compare",
+        "Phase 2 - Compare and Verify",
       );
-      assertMatchesAll(ranking, [/checked-clean/u, /unassessed/u], skillPath);
-      assert.match(ranking, /Verify each Coverage-ledger scope/u, skillPath);
-      assert.doesNotMatch(ranking, /`Rubric coverage:` entries/u, skillPath);
-      assert.doesNotMatch(ranking, /auto-generate HIGH/iu, skillPath);
-      assert.doesNotMatch(ranking, /optional . MEDIUM/iu, skillPath);
+      assertMatchesAll(
+        comparison,
+        [
+          /checked-clean/u,
+          /unassessed/u,
+          /Verify each Coverage-ledger scope/u,
+          /before the union in step 4/u,
+          /\*\*4\. Union the coverage ledgers\.\*\*/u,
+        ],
+        skillPath,
+      );
+      assert.doesNotMatch(
+        comparison,
+        /`Rubric coverage:` entries|auto-generate HIGH|optional . MEDIUM/iu,
+        skillPath,
+      );
       assert.match(
         readProjectFile(skillPath),
         /never generates a HIGH/iu,
@@ -624,9 +643,9 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
           metaAudit,
           [
             /any CRITICAL gives BLOCK/iu,
-            /HIGH without CRITICAL gives CONCERNS/iu,
+            /without a CRITICAL, any HIGH or other Must fix item gives CONCERNS/iu,
             /otherwise CLEAN/u,
-            /zero or multiple/iu,
+            /\*\*Must fix and Optional:\*\*[^\n]*every CRITICAL and HIGH[^\n]*any MEDIUM that would break a promised result or waste the work/u,
             /incomplete inspection is not an artifact defect/iu,
             /Recommended action.*required only when.*warrants/isu,
             /omission.*does not fail check 2/iu,
@@ -637,40 +656,8 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     );
   });
 
-  // Explain why one critic's assessment is stronger so users can judge the comparison without an invented numerical ranking.
-  it("defines evidence-based goat-critique ranking criteria at their routed owner", () => {
-    assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      assert.match(
-        readMarkdownSection(skillPath, "Phase 2 - Rank and Compare"),
-        /Ranking criteria[^\n]*`references\/sub-agent-directives\.md`/u,
-        skillPath,
-      );
-    });
-    assertForEachTarget(
-      canonicalSkillReferencePaths(
-        "goat-critique",
-        "references/sub-agent-directives.md",
-      ),
-      (referencePath) => {
-        const criteria = readMarkdownSection(referencePath, "Ranking criteria");
-        assertMatchesAll(
-          criteria,
-          [
-            /Grounding.*evidence/iu,
-            /Specificity.*scope/iu,
-            /Actionability.*next step/iu,
-            /Coverage.*verified/iu,
-            /Calibration.*severity.*confidence/iu,
-            /strong.*adequate.*limited.*Never sum/isu,
-          ],
-          referencePath,
-        );
-      },
-    );
-  });
-
-  // A score names the exact draft it graded, so a later edit cannot inherit a score it never earned.
-  it("binds a goat-critique meta score to the revision it audited", () => {
+  // The check count names the exact draft it graded, so a later edit cannot inherit a result it never earned.
+  it("binds the goat-critique check count to the revision it audited", () => {
     assertForEachTarget(
       canonicalSkillReferencePaths(
         "goat-critique",
@@ -686,6 +673,21 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
           ],
           referencePath,
         );
+        assertMatchesAll(
+          readMarkdownSection(referencePath, "Audit payload identity"),
+          [
+            /check count, Auto-Detected Issues and How This Was Checked[^\n]*audit wrapper[^\n]*excluded from the payload/u,
+            /spelling or punctuation fix advances `report_revision`, is disclosed and leaves the count attributed to the audited draft/u,
+            /If its effect on meaning is uncertain, treat it as a content change/u,
+            /recheck within that same allowance or present the revision as unaudited/u,
+          ],
+          referencePath,
+        );
+        assert.match(
+          readMarkdownSection(referencePath, "Saved records and recovery"),
+          /exact audited draft with its `audited_revision`[\s\S]+Never retain unredacted text on disk/u,
+          referencePath,
+        );
       },
     );
   });
@@ -699,6 +701,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         [
           /highest surviving evidenced artifact severity/iu,
           /no evidenced defect/iu,
+          /any surviving CRITICAL → BLOCK; otherwise any HIGH or other Must fix item → CONCERNS; else CLEAN/u,
           /CLEAN coexists with lower-severity findings/iu,
         ],
         skillPath,
@@ -719,7 +722,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     });
   });
 
-  // Even a 100/100 critique must show the meta-audit result, using a clean attestation when it found no issues.
+  // A critique that passes all nine checks must still show the audit result, using a clean attestation when it found no issues.
   it("renders truthful goat-critique meta-audit issues for clean results", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
       const synthesis = readMarkdownSection(skillPath, "Phase 5 - Synthesise");
@@ -727,7 +730,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
 
       assert.match(
         synthesis,
-        /at 100\/100 write exactly `No failed meta-audit checks\.`/u,
+        /when all nine pass, write exactly `No failed meta-audit checks\.`/u,
         skillPath,
       );
       assert.match(synthesis, /Never invent issues/u, skillPath);
@@ -755,7 +758,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         );
         assert.match(
           metaAudit,
-          /When all 10 checks pass, write exactly `No failed meta-audit checks\.`/u,
+          /When all nine checks pass, write exactly `No failed meta-audit checks\.`/u,
           referencePath,
         );
         assert.match(
@@ -790,7 +793,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     assert.match(publicSkills, /up to 3 cross-exam agents \(conditional\)/);
     assert.match(publicSkills, /1 meta-agent \(always\)/);
     assert.match(publicSkills, /5\.5: Meta-audit; 5\.6: Outcome capture/);
-    assert.match(publicSkills, /CLEAN means no surviving HIGH or CRITICAL/);
+    assert.match(
+      publicSkills,
+      /any HIGH or other must-fix change is CONCERNS[^\n]+CLEAN means no surviving HIGH or CRITICAL finding and no must-fix change/,
+    );
     assert.match(publicSkills, /recheck are additional agents/);
 
     const auditGuide = readProjectFile("docs/audit-and-quality.md");

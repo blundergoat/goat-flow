@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -17,9 +17,9 @@ Related evidence moved intact to [instruction-word-budgets.md](instruction-word-
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Incident count:** 22
+**Incident count:** 23
 
-**Latest occurrence:** 2026-12-12
+**Latest occurrence:** 2026-12-24
 
 **Prevention:** Search indexes, contracts, and tracked semantic-anchor references before changing headings or compacting prose; run focused contracts and `stats --check`; repair anchors together. Before moving entries, search the source bucket path as well as each heading; citations can target text inside an entry. Never head-cap or single-line that sweep: the pinned citation listed thirteenth, or split across a line break, is the one that breaks.
 
@@ -73,6 +73,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 - **Recurrence 2026-12-12:** Capitalizing `report` in `workflow/skills/goat-qa/SKILL.md` broke the case-sensitive check in `test/contract/goat-qa-execution.test.ts` (search: `report each check run with its actual result`). Rerun the owning contract after the last wording edit, even if only capitalization changed.
 - **Recurrence 2026-12-12:** Rewording final validation in `docs/skills.md` broke `test/contract/skill-hardening-shared-1.test.ts` (search: `keeps public skill workflows aligned`). Search for the guide's path across all contracts. The review tests alone missed the shared check.
 - **Recurrence 2026-12-12:** The short dispatcher path in `docs/skills.md` only resolved inside an agent's skills directory. Link to the source from the guide and check the installed paths separately. `scripts/check-path-integrity.sh` (search: `Resolve relative to doc dir, then repo root`) checks both locations for a literal path.
+- **Recurrence 2026-12-24:** Trimming `workflow/skills/goat-critique/SKILL.md` dropped a pinned sentence that a search for `A/B/C/D` had reported as unpinned, because the test's regex writes it as `A\/B\/C\/D`. Search for a slash-free part of the phrase before cutting. The same change's first failing run also counted a test that had stopped on a missing import: read each failure message before accepting it as the expected failure. `test/contract/skill-hardening-skills-2.test.ts` (search: `keeps goat-critique host-owned so human gates cannot auto-convert`).
 - **Recurrence 2026-12-12:** The focused playbook tests missed two edits that broke four lesson citations. `stats --check` caught both a rewording in `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (search: `Reconcile work using one unit per equation`) and a capitalisation change in `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `report only current-run counts`). Check quoted phrases with their original case before editing.
 
 **Root cause:** Edited prose carried both durable anchors and conditions that token checks did not fully protect.
@@ -215,7 +216,7 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 
 **Decision changed:** Make semantic wording assertions case-insensitive unless casing is the contract, and bound shared files to the exact owned section, object, or fence.
 
-**Trigger phase:** ACT | **Incident count:** 8 | **Latest occurrence:** 2026-09-27
+**Trigger phase:** ACT | **Incident count:** 10 | **Latest occurrence:** 2026-12-22
 **Caught at:** VERIFY
 
 **Prevention:**
@@ -225,6 +226,7 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 4. Rerun the focused contract before expanding verification.
 5. When a downstream check counts prose records, define canonical values in the producer and normalize only presentation wrappers; do not infer identity from unconstrained display text.
 6. In sentence-bounded prose regexes, tolerate Markdown whitespace and grammatical inflection that do not carry policy; keep the semantic actors, action, and boundary pinned.
+7. Pin the words that set a rule's direction, such as `No`, `must` or an exception. Then reverse the rule in a scratch copy and confirm the test fails.
 ---
 
 **What happened:** The first partial GREEN for test-selection rejected correct prose because heading and table capitalization differed; it also stopped a template block at a nested heading before its records and scanned an entire shared preset catalog instead of the four owned prompts. Evidence anchors: `test/contract/test-selection-playbook-doctrine.test.ts` (search: `function templateBlock`) and (search: `affectedPresetIds`).
@@ -237,11 +239,15 @@ parameter. Evidence anchor: `src/cli/classify-state.ts` (search: `let canonicalS
 
 **Recurrence (2026-08-15):** Goat-clarity's first-use cardinality proof expected literal lowercase agent and selector IDs, while the receipt template allowed a free-form integration name and accepted invocation. Real agents emitted values such as `Codex`, `uncommitted files`, and Markdown-emphasized labels, so a complete receipt could never satisfy its consumer. The correction makes canonical IDs part of the producer contract and lets the scanner ignore optional emphasis without weakening the values. Evidence anchors: `workflow/skills/goat-clarity/SKILL.md` (search: `Agent: <claude | codex | antigravity | copilot>`) and `test/contract/skill-hardening-clarity.test.ts` (search: `Selector: <github-pr | uncommitted | paths>`; the selector kinds collapsed to `paths` on 2026-08-19 when path lists became one selector).
 
-**Recurrence (2026-08-17):** New goat-clarity disposition contracts first rejected correct Markdown wrapping at `uncertain identity` and `bound comparison baseline`, while an older literal assertion rejected the grammatical change from `keep` to `keeps`. The correction made whitespace flexible only inside the same bounded sentence and aligned the existing phrase pin with the producer without weakening the replacement-coverage requirement. Evidence anchors: `test/contract/test-selection-playbook-doctrine.test.ts` (search: `rename-shaped pair with uncertain\s+identity`) and `test/contract/skill-hardening-clarity.test.ts` (search: `reports test-value dispositions without mutating test meaning`).
+**Recurrence (2026-08-17):** New goat-clarity disposition contracts first rejected correct Markdown wrapping at `uncertain identity` and `bound comparison baseline`, while an older literal assertion rejected the grammatical change from `keep` to `keeps`. The correction made whitespace flexible only inside the same bounded sentence and aligned the existing phrase pin with the producer without weakening the replacement-coverage requirement. Evidence anchors: `test/contract/test-selection-playbook-doctrine.test.ts` (search: `rename-shaped pair with uncertain\s+identity`) and `test/contract/skill-hardening-clarity.test.ts` at `65c0c399` under `reports test-value dispositions without mutating test meaning`.
 
 **Recurrence (2026-08-29):** A preflight contract used one greedy file-wide regex to require `instruction-files`, `new Set`, and `instruction_file`. Replacing the owned mode body with `process.exit(0)` still matched those tokens in later sibling modes, so the test could pass after deduplication was removed. The correction locates the exact `instruction-files` mode boundaries, slices only that owner, and asserts the deduplication tokens inside it. Evidence anchor: `test/contract/command-phrases.test.ts` (search: `instruction-files must remain a bounded manifest mode`).
 
-**Recurrence 2026-09-27:** I changed critique routing prose before checking its literal pin; the fast suite failed. `test/contract/skill-hardening-skills-2.test.ts` (search: `defines evidence-based goat-critique ranking criteria`) now requires the criteria and explicit reference path in their owning section.
+**Recurrence 2026-09-27:** I changed critique routing prose before checking its literal pin; the fast suite failed. `test/contract/skill-hardening-skills-2.test.ts` at `7ac2b595` under `defines evidence-based goat-critique ranking criteria` required the criteria and explicit reference path in their owning section. The rankings and that test were retired on 2026-12-24.
+
+**Recurrence 2026-12-21:** A local Clarity probe rejected a line break between “four” and “lines”. The durable helper in `test/contract/skill-hardening-clarity.test.ts` (search: `function assertGuidanceIncludesAll`) normalizes prose whitespace before checking required phrases (the four-line mid-turn preview itself was later retired under `keeps the full snapshot internal in interactive sessions`).
+
+**Recurrence 2026-12-22:** New playbook assertions matched only the middle of each rule. "Secrets may be copied to chat" still passed a pattern meant to forbid it, and two review rounds found seven such gaps. The patterns now include the opening words and exceptions, and reversing each of 13 phrases fails the suite. `test/unit/playbook-safety-evidence.test.ts` (search: `No secret, raw scanner output or matched text was copied`).
 
 **Root cause:** Assertions coupled doctrine to incidental formatting, sibling content or unpromised canonical values.
 

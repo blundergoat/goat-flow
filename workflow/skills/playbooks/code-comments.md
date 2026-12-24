@@ -5,17 +5,25 @@ goat-flow-reference-version: "1.22.0"
 
 Use this before adding or editing a comment, docstring, or annotation. Start naming and placement work in [`naming-and-placement.md`](./naming-and-placement.md), then return here for prose that remains necessary. Write for the maintainer who later reads the code cold. Use plain English from the reader's perspective: what they did, see, or get next, never mechanics already shown by code.
 
+**The main rules.** These cover most edits. Open a section below for tags, layout or an edge case.
+
+1. Fix an unclear private name first. A clear name often removes the need for a comment. Report a public name instead of changing it.
+2. Say why, or what the reader gets. Never repeat what the code shows.
+3. Document public functions and hidden rules. Obvious private code needs nothing.
+4. Keep a function's description to 1-3 lines.
+5. Read the code before you describe it. A wrong comment is worse than none.
+6. Leave a good comment alone. Rewrite one only when you can name what is wrong with it.
+
 ## Availability Check
 
-This is a discipline reference, not a runnable tool. Load it before writing or reviewing a comment,
-docstring, annotation, or TODO / FIXME / HACK marker, after naming work. Static tools cover only
-mechanical items, not `[judge]` semantic checks.
+There is no tool to check. Load this before writing or reviewing a comment, docstring, annotation,
+or TODO / FIXME / HACK marker, after naming work.
 
 ## Project Authority
 
 The project standard governs all points it addresses. Playbook defaults apply only when no project
 guidance addresses a point; drop a conflicting default. Before editing a block governed by multiple rules, state
-the expected final shape and check every applicable rule against it. Record the rule source per changed span.
+the expected final shape and check every applicable rule against it. In a review or audit, record the rule source per changed span.
 Explicit current instructions and accepted architecture remain controlling. Project standards and playbook
 defaults cannot override safety, accepted architecture, verified facts, evidence requirements, or verification gates.
 
@@ -81,11 +89,11 @@ In new or edited sentences, use a spaced hyphen (` - `) instead of an em dash.
 Leave other sentences unchanged unless the user explicitly requests punctuation cleanup within the writable scope.
 Preserve quotations, code, protected text and untouched history.
 
-A rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
+In a review or audit, a rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
 `HISTORY`, `REMOTE`, `VERBOSE`, `MISSING-CONSEQUENCE`, or `PUNCTUATION`.
 Use `PUNCTUATION` as the primary code when replacing an em dash is the only change.
 Record one primary code and optional secondary codes in the ledger or report, never in source comments.
-For an isolated rewrite, give the diagnosis and rule source together in one note. Count the defect once.
+For an ordinary edit, a one-line summary is enough. Count each defect once.
 
 ## The Standard in One Method
 
@@ -111,15 +119,10 @@ export function resolveExportDirectory(
 
 ## Doc Comments and Tags (tiers 1 and 4)
 
-Write doc comments where project or language canon requires them, for public/exported APIs, and for
-file/module/class boundaries with a non-obvious contract; self-explanatory private/local units need none.
-When a comment exists, use 1-3 description lines for a method and 3-8 for a boundary (tags
-excluded): what it does, when to use it, and where it fits the reader's flow.
-
-Reserve PHP file-level PHPDoc for classless scripts, bootstrap/config, or generated entry files; module-oriented languages use a file/module comment when that is the useful boundary.
+Rule 1 of the standard says when a doc comment is needed and how long its description may be. Reserve PHP file-level PHPDoc for classless scripts, bootstrap/config, or generated entry files; module-oriented languages use a file/module comment when that is the useful boundary.
 
 - **Real descriptions, not restated types**, in the language's structured form (JSDoc, PHPDoc, PEP 257, godoc, rustdoc). Each tag names at least one of: what an absent or empty value causes, where the value comes from, what this unit does with it, or the constraint it must satisfy. `@param record - parsed milestone` restates the type and names none. If an admitted null/empty/absent state changes the reader outcome and code hides it, state the consequence; never invent a state.
-- **Hyphen-separate each tag's subject from its description** (`@param value - parsed JSON ...`), with a **blank ` *` line between description and tags**. Use one physical line per tag. Only when the prefix passes column 100 and a meaningful description cannot fit may it use one aligned continuation line, for two physical lines maximum. Keep the complete tag subject on line one; never create a dash-only line or dangling name.
+- **Hyphen-separate named-tag subjects from their description** (`@param value - parsed JSON ...`; subjectless tags like `@returns` omit the hyphen), with a **blank ` *` line between description and tags**. Use one physical line per tag. Only when the prefix passes column 100 and a meaningful description cannot fit may it use one aligned continuation line, for two physical lines maximum. Keep the complete tag subject on line one; never create a dash-only line or dangling name.
 - **Pure dependency-injection constructors** may omit tags for obvious non-null services. The exemption removes tags only;
   it never removes a separately required description. A scalar, optional, configured, or side-effectful
   input is not pure DI and keeps its tag.
@@ -147,9 +150,7 @@ Before a requested width sweep, measure the longest existing comment line to che
 
 ## Context Comments (tier 3)
 
-A branch with a reader-meaningful consequence gets one local sentence stating the trigger plus consequence.
-This applies to `if`, loops, chained transformations, null/empty fallbacks, `else`, `switch` / `case`, `match`, ternaries, and default returns.
-A branch whose only honest line restates code gets none.
+Rule 3 of the standard applies to `if`, loops, chained transformations, null/empty fallbacks, `else`, `switch` / `case`, `match`, ternaries, and default returns.
 
 The line must translate, not restate; `// check if invoice is paid` is banned.
 Name the acting component only when ownership or sequence changes how the reader interprets the consequence; otherwise omit it.
@@ -299,4 +300,3 @@ Fix a confirmed applicable failure before merging.
 
 - [`naming-and-placement.md`](./naming-and-placement.md) - responsibility-first placement and verified identifier claims before comment work.
 - `writing-human-facing-prose.md` - comments and docstrings follow this playbook; other human-read prose follows `writing-human-facing-prose.md`.
-- Sibling playbooks share the same scaffold; project instruction files may point here as the canonical comment policy.

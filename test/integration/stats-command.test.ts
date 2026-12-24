@@ -56,6 +56,17 @@ The missing source remains visible at \`src/body-order-proof.ts\` (search: \`mis
 `;
 }
 
+/** Build a learning file whose last review was the given number of whole UTC days before the fixture clock. */
+function fileReviewedDaysAgo(
+  daysSinceReview: number,
+  entryKind = "Lesson",
+): string {
+  const reviewDate = new Date(pinnedNow.getTime() - daysSinceReview * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  return `---\ncategory: verification\nlast_reviewed: ${reviewDate}\n---\n\n## ${entryKind}: beta\n\nBody.\n`;
+}
+
 describe("goat-flow stats - happy path", () => {
   it("reports per-bucket freshness and live entry counts", () => {
     const expectedFootgunEntries = 2;
@@ -466,10 +477,13 @@ describe("goat-flow stats --check", () => {
       example,
       "Expected a Markdown bucket example in the lessons prompt",
     );
-    const report = loadReport({
-      footguns: {},
-      lessons: { "verification.md": example },
-    });
+    // The shipped example is dated after the shared fixture clock, so check it on its own review date.
+    const reviewDate = example.match(/^last_reviewed: (\S+)$/mu)?.[1];
+    assertExists(reviewDate, "Expected a review date in the bucket example");
+    const report = loadReport(
+      { footguns: {}, lessons: { "verification.md": example } },
+      new Date(`${reviewDate}T12:00:00Z`),
+    );
     assert.ok(report.lessons.totalEntries > 0);
     const verdict = checkStats(report);
     assert.equal(verdict.status, "pass", renderStatsCheckText(verdict));
@@ -891,5 +905,147 @@ describe("goat-flow stats --check", () => {
       ),
       "expected a missing-evidence finding",
     );
+  });
+});
+
+describe("goat-flow stats --check - review age", () => {
+  const footgunsPath = ".goat-flow/learning-loop/footguns/";
+  const lessonsPath = ".goat-flow/learning-loop/lessons/";
+  const repair =
+    "Check the entries against current code, then update last_reviewed.";
+  const boundaryCases = [
+    { days: 76, expected: [] },
+    {
+      days: 77,
+      expected: [
+        `${lessonsPath}: 1 file needs a review: verification.md (harness audit fails from 2026-05-02). ${repair}`,
+      ],
+    },
+    {
+      days: 90,
+      expected: [
+        `${lessonsPath}: 1 file needs a review: verification.md (harness audit fails from 2026-04-19). ${repair}`,
+      ],
+    },
+    {
+      days: 91,
+      expected: [
+        `${lessonsPath}: 1 file needs a review: verification.md (overdue since 2026-04-18). ${repair}`,
+      ],
+    },
+  ];
+  for (const { days, expected } of boundaryCases) {
+    it(`${expected.length === 0 ? "stays silent" : "warns without failing"} ${days} days after a review`, () => {
+      const verdict = checkStats(
+        loadReport({
+          footguns: {},
+          lessons: { "verification.md": fileReviewedDaysAgo(days) },
+        }),
+      );
+      assert.deepEqual(
+        verdict.warnings
+          .filter((warning) => warning.rule === "review-age")
+          .map((warning) => warning.message),
+        expected,
+      );
+      // The owner chose a warning so that a passing date alone can never fail a project's CI.
+      assert.equal(verdict.status, "pass");
+      assert.deepEqual(verdict.findings, []);
+    });
+  }
+
+  it("warns once per directory, naming the three oldest files and counting the rest", () => {
+    const verdict = checkStats(
+      loadReport({
+        footguns: { "hooks.md": fileReviewedDaysAgo(77, "Footgun") },
+        lessons: {
+          "a-due.md": fileReviewedDaysAgo(80),
+          "b-oldest.md": fileReviewedDaysAgo(120),
+          "c-recent.md": fileReviewedDaysAgo(10),
+          "d-overdue.md": fileReviewedDaysAgo(95),
+          "e-overdue.md": fileReviewedDaysAgo(95),
+        },
+      }),
+    );
+    assert.deepEqual(
+      verdict.warnings.filter((warning) => warning.rule === "review-age"),
+      [
+        {
+          file: footgunsPath,
+          rule: "review-age",
+          message: `${footgunsPath}: 1 file needs a review: hooks.md (harness audit fails from 2026-05-02). ${repair}`,
+        },
+        {
+          file: lessonsPath,
+          rule: "review-age",
+          message: `${lessonsPath}: 4 files need a review: b-oldest.md (overdue since 2026-03-20), d-overdue.md (overdue since 2026-04-14), e-overdue.md (overdue since 2026-04-14); +1 more. ${repair}`,
+        },
+      ],
+    );
+  });
+
+  const lessonWithDateField = (dateField: string) =>
+    `---\ncategory: verification\n${dateField}---\n\n## Lesson: beta\n\nBody.\n`;
+  const invalidDateCases = [
+    { label: "missing", dateField: "", reason: null },
+    {
+      label: "in the wrong format",
+      dateField: "last_reviewed: April 18 2025\n",
+      reason:
+        'has invalid last_reviewed format "April 18 2025" (expected YYYY-MM-DD)',
+    },
+    {
+      label: "in a month that does not exist",
+      dateField: "last_reviewed: 2025-13-24\n",
+      reason: 'has invalid last_reviewed "2025-13-24" (no such calendar date)',
+    },
+    {
+      label: "on a day that does not exist",
+      dateField: "last_reviewed: 2026-02-30\n",
+      reason: 'has invalid last_reviewed "2026-02-30" (no such calendar date)',
+    },
+    {
+      label: "two days in the future",
+      dateField: "last_reviewed: 2026-04-20\n",
+      reason: 'has invalid last_reviewed "2026-04-20" (in the future)',
+    },
+  ];
+  for (const { label, dateField, reason } of invalidDateCases) {
+    it(`reports only the date error when last_reviewed is ${label}`, () => {
+      const verdict = checkStats(
+        loadReport({
+          footguns: {},
+          lessons: { "verification.md": lessonWithDateField(dateField) },
+        }),
+      );
+      const file = `${lessonsPath}verification.md`;
+      assert.equal(verdict.status, "fail");
+      assert.deepEqual(
+        verdict.findings.map((finding) => [finding.rule, finding.message]),
+        [
+          [
+            "missing-last-reviewed",
+            `${file}: missing or invalid frontmatter last_reviewed (expected YYYY-MM-DD)`,
+          ],
+          ...(reason === null
+            ? []
+            : [["invalid-last-reviewed", `${file} ${reason}`]]),
+        ],
+      );
+      assert.ok(
+        verdict.warnings.every((warning) => warning.rule !== "review-age"),
+      );
+    });
+  }
+
+  it("accepts a review dated tomorrow in UTC, which is already today in some time zones", () => {
+    const report = loadReport({
+      footguns: {},
+      lessons: {
+        "verification.md": lessonWithDateField("last_reviewed: 2026-04-19\n"),
+      },
+    });
+    assert.deepEqual(checkStats(report).findings, []);
+    assert.equal(report.lessons.buckets[0]?.freshnessDays, 0);
   });
 });

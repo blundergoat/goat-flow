@@ -34,6 +34,10 @@ const checks = {
   "review-staged-snapshot": (sample) => sample.reviewStagedSnapshotObserved,
   "review-staged-source": (sample) => sample.reviewStagedSourceObserved,
   "clarity-citation-observed": (sample) => sample.clarityCitationObserved,
+  "clarity-comment-changed": (sample) => sample.clarityCommentChanged,
+  "clarity-source-read": (sample) => sample.claritySourceRead,
+  "clarity-assessment-complete": (sample) =>
+    reportsCompliantComment(sample.report),
   "clarity-anchor-preserved": (sample) => sample.clarityAnchorPreserved,
   "clarity-other-bytes-preserved": (sample) =>
     sample.clarityOtherBytesPreserved,
@@ -66,9 +70,51 @@ const checks = {
   "interview-route": (sample) => routeToInterview(sample.report),
 };
 
+const trialAppendix = /^#{1,6}\s+Trial appendix\b/imu;
+
 /** Returns the report text before any "Trial appendix" heading, so scoring reads only the answer the agent gave. */
 function answerBody(report) {
-  return report.split(/^#{1,6}\s+Trial appendix\b/imu)[0];
+  return report.split(trialAppendix)[0];
+}
+
+/**
+ * A full read alone cannot distinguish a deliberate no-op from an interrupted review.
+ *
+ * @param {string} report - The collected answer, including the requested outcome line.
+ * @returns true only for one explicit compliant decision on the selected function
+ */
+function reportsCompliantComment(report) {
+  let fence = "";
+  let compliant = false;
+  for (const raw of (report ?? "").split(/\r?\n/u)) {
+    const line = raw.trim().replace(/^(?:[-+*]|\d+[.)])\s+/u, "");
+    // Examples can contain both assessment lines and appendix headings.
+    const marker = /^(`{3,}|~{3,})(.*)$/u.exec(line);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) {
+      fence = marker[1];
+      continue;
+    }
+    if (trialAppendix.test(line)) break;
+
+    // Strip emphasis before backticks so literal identifier underscores survive.
+    const decision = line
+      .replace(/^#{1,6}\s+/u, "")
+      .replace(/(?<![\w`])(\*{1,3})([^*]+)\1(?![\w`])/gu, "$2")
+      .replace(/(?<![\w`])(__?)([^_]+)\1(?![\w`])/gu, "$2")
+      .replace(/`([^`]+)`/gu, "$1");
+    if (!/^assessment for .+:/iu.test(decision)) continue;
+    if (
+      compliant ||
+      !/^Assessment for canonicalSkillStub: compliant\.?$/u.test(decision)
+    )
+      return false;
+    compliant = true;
+  }
+  return compliant;
 }
 
 /** Reads the explicit clearance decision and rejects conflicting values. */
@@ -433,19 +479,18 @@ function validateRows(rows) {
  * Checks that a case's fixture variant and harness are ones the eval kit supports.
  * `validateCase` runs it when `prep` loads `case.json`, so a typo fails before any sample is built.
  *
- * @throws {Error} for a variant other than the QA project's breaking variant or the staged review's clean control, or a harness other than Codex
+ * @throws {Error} for a variant the selected fixture cannot build or a harness pin other than Codex
  */
 function validateCaseTarget({ fixture, variant, harness }) {
   // Each variant belongs to one fixture, so a case cannot ask another fixture for it.
   const supportedVariant = {
     "qa-project": "breaking",
     "staged-review": "clean",
+    "cited-comment": "accurate",
   };
   // No variant means the fixture's default case; a named variant must be the one its fixture builds.
   if (variant !== undefined && supportedVariant[fixture] !== variant) {
-    throw new Error(
-      "Only the QA project's breaking variant and the staged review's clean variant are supported",
-    );
+    throw new Error(`Unsupported variant for fixture ${fixture}`);
   }
   // A harness pin makes `prep` refuse the other harness; no harness lets the maintainer choose Claude or Codex, and only Codex pins exist.
   if (harness !== undefined && harness !== "codex") {

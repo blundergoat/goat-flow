@@ -459,6 +459,7 @@ function recordAssignedGitExecutables(
  * @returns The alias expansion, or null if missing or unreadable. A non-null reason explains a lookup failure to the agent.
  * @param name - non-builtin Git subcommand selected for alias lookup
  * @param options - directory, environment and remaining policy deadline
+ * @throws when Git cannot start, so the evaluator can distinguish a launch fault from a policy refusal
  */
 async function readGitAlias(
   name: string,
@@ -503,6 +504,8 @@ async function readGitAlias(
     true,
     { ownsProcessGroup: detached },
   );
+  // Node reports a missing executable asynchronously. Treat it like a synchronous spawn failure.
+  if (aliasLookup.launchError) throw aliasLookup.launchError;
   // Partial or unreadable configuration output cannot establish what the agent's alias would run.
   if (
     aliasLookup.timedOut ||
@@ -515,18 +518,14 @@ async function readGitAlias(
         "Cannot inspect a saved Git alias within the hook's execution and output limits.",
     };
   // Git uses exit code 1 for a missing alias. Other failures need a config repair or a manual run.
-  if (aliasLookup.status !== 0 && aliasLookup.status !== 1)
+  if (aliasLookup.status === 1) return { expansion: null, reason: null };
+  if (aliasLookup.status !== 0)
     return {
       expansion: null,
       reason:
         "Cannot read Git aliases. Fix the Git configuration or ask the user to run the command manually.",
     };
-  // A missing alias has no expansion or lookup error to show.
-  return {
-    expansion:
-      aliasLookup.status === 0 ? aliasLookup.stdout.replace(/\n+$/u, "") : null,
-    reason: null,
-  };
+  return { expansion: aliasLookup.stdout.replace(/\n+$/u, ""), reason: null };
 }
 
 /**

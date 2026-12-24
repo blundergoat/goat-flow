@@ -16,7 +16,7 @@ Read the detailed templates in `workflow/skills/` (each skill is a directory con
 4. **goat-plan/SKILL.md** - Milestone planner and manager. Routes to read-only, small file-write, or full file-write mode by scope and authorization: authorized hotfix/small features get one or two compact milestone files, Standard+ gets an `ISSUE.md` overview plus milestones.
 5. **goat-critique/SKILL.md** - Multi-perspective critique using sub-agent orchestration. Phases 1-5 plus mandatory Phase 5.5 meta-audit and Phase 5.6 outcome capture; 3 critique agents (risk, alternatives, fresh eyes), up to 3 conditional cross-exam agents, and 1 mandatory meta-agent. The host owns the lifecycle and human gates; spawned agents perform only their bounded roles.
 6. **goat-qa/SKILL.md** - Testing gap analyser. Compares code changes against testing coverage to find undertested risks and misaligned test effort.
-7. **goat-clarity/SKILL.md** - Bounded comment, documentation, naming, and private-placement remediation for one pull request, uncommitted set, folder, or source file.
+7. **goat-clarity/SKILL.md** - Bounded comment, documentation, naming, and private-placement remediation for one pull request, uncommitted files, or one or more folder or file paths.
 8. **goat/SKILL.md** - Dispatcher. Routes natural language to the right skill. Required - audit checks for it (audit check: agent-skills).
 
 ## Requirements for each skill
@@ -49,12 +49,13 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/ticket-notes.md` from `workflow/skills/playbooks/ticket-notes.md` - Ticket notes and review summaries
 - `.goat-flow/skill-docs/playbooks/answering-review-comments.md` from `workflow/skills/playbooks/answering-review-comments.md` - triaging automated comments on the author’s pull request
 - `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` from `workflow/skills/playbooks/gruff-code-quality.md` - gruff analyzer triage, remediation, and verification discipline
-- `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` from `workflow/skills/playbooks/hook-policy-testing.md` - deny-hook policy, source/install parity, and central agent-registration verification
+- `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` from `workflow/skills/playbooks/hook-policy-testing.md` - checking the deny hooks and finding out why a command was blocked
 - `.goat-flow/skill-docs/playbooks/naming-and-placement.md` from `workflow/skills/playbooks/naming-and-placement.md` - responsibility-first placement, truthful naming, guard classification, and verification discipline
 - `.goat-flow/skill-docs/playbooks/observability.md` from `workflow/skills/playbooks/observability.md` - instrumentation discipline for logs, metrics, spans, trace context, and sensitive-data rules
 - `.goat-flow/skill-docs/playbooks/manual-test-gif.md` from `workflow/skills/playbooks/manual-test-gif.md` - recording a requested GIF of a browser test
 - `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` from `workflow/skills/playbooks/manual-test-gif-capture.py` - the recorder script that playbook runs
 - `.goat-flow/skill-docs/playbooks/page-capture.md` from `workflow/skills/playbooks/page-capture.md` - batch page capture reference for multi-page browser evidence workflows
+- `.goat-flow/skill-docs/playbooks/cypress.md` from `workflow/skills/playbooks/cypress.md` - investigating Cypress Cloud runs, running specs locally and reviewing tests
 - `.goat-flow/skill-docs/playbooks/release-notes.md` from `workflow/skills/playbooks/release-notes.md` - per-release narrative discipline derived from the changelog source of truth
 - `.goat-flow/skill-docs/playbooks/semgrep.md` from `workflow/skills/playbooks/semgrep.md` - local Semgrep scans, imported reports and lead review for goat-security
 - `.goat-flow/skill-docs/playbooks/gitleaks.md` from `workflow/skills/playbooks/gitleaks.md` - local Gitleaks secret scans of files and history, imported reports and lead review for goat-security
@@ -64,12 +65,10 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` from `workflow/skills/playbooks/vulnerability-report-triage.md` - triaging external vulnerability reports privately and drafting replies without sending them
 - `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` from `workflow/skills/playbooks/security-incident-handoff.md` - preparing a private incident handoff and checking evidence for recovery
 - `.goat-flow/skill-docs/playbooks/actionlint.md` from `workflow/skills/playbooks/actionlint.md` - checking GitHub Actions workflow files with optional actionlint, or by hand without it
-- `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` from `workflow/skills/playbooks/skill-playbook-authoring-sync.md` - built-in playbook shape, source/install enrollment, discovery, and verification contract
 - `.goat-flow/skill-docs/playbooks/test-selection.md` from `workflow/skills/playbooks/test-selection.md` - value-led test selection, placement, disposition, and mutation-handoff discipline
-- `.goat-flow/skill-docs/playbooks/agent-instruction-files.md` from `workflow/skills/playbooks/agent-instruction-files.md` - reviewing and improving AGENTS.md and CLAUDE.md
+- `.goat-flow/skill-docs/playbooks/agent-instruction-files.md` from `workflow/skills/playbooks/agent-instruction-files.md` - reviewing and improving CLAUDE.md, AGENTS.md and other agent instruction files
 - `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` from `workflow/skills/playbooks/writing-agent-facing-instructions.md` - authoring discipline for agent-read documents: skills, playbooks, shared preamble/conventions, instruction files, hook messages, and README discovery rows
-- `.goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md` from `workflow/skills/playbooks/writing-sentence-diagnostics.md` - sentence-level reader-cost diagnostics after the writing core identifies an objective trigger
-- `.goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md` from `workflow/skills/playbooks/writing-structure-diagnostics.md` - document-level assembly diagnostics before sentence work
+- `.goat-flow/skill-docs/playbooks/writing-diagnostics.md` from `workflow/skills/playbooks/writing-diagnostics.md` - document and sentence problems that remain after the writing core
 - `.goat-flow/skill-docs/playbooks/writing-fidelity-audit.md` from `workflow/skills/playbooks/writing-fidelity-audit.md` - source-visible meaning review for substantive recomposition or derivation with distinct claims, or unresolved fidelity
 - `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` from `workflow/skills/playbooks/writing-human-facing-prose.md` - compact correctness and routing owner for human-read prose, with agent-read control text explicitly exempt
 - `.goat-flow/skill-docs/skill-quality-testing/README.md` from `workflow/skills/playbooks/skill-quality-testing.md` - short index for skill authoring and hardening
@@ -77,7 +76,7 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/skill-quality-testing/adversarial-framing.md` from `workflow/skills/playbooks/skill-quality-testing/adversarial-framing.md` - review-class skill hardening patterns
 - `.goat-flow/skill-docs/skill-quality-testing/deployment.md` from `workflow/skills/playbooks/skill-quality-testing/deployment.md` - deployment checklist and reference-pack budget rules
 
-The manifest installs goat-clarity's `references/target-scope-and-evidence.md` and `references/receipt-evidence.md` with the skill in each selected agent root. Keep both references beside SKILL.md.
+The manifest installs goat-clarity's `references/target-scope-and-evidence.md`, `references/receipt-evidence.md` and `references/gruff-checks.md` with the skill in each selected agent root. Keep all three beside SKILL.md.
 
 ## Gitignore exception check (load-bearing for git tracking)
 
@@ -137,6 +136,7 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/manual-test-gif-capture.py` exists
 - [ ] `.goat-flow/skill-docs/playbooks/page-capture.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/cypress.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/release-notes.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/semgrep.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/gitleaks.md` exists
@@ -146,12 +146,10 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/vulnerability-report-triage.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/actionlint.md` exists
-- [ ] `.goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/test-selection.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/agent-instruction-files.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` exists
-- [ ] `.goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md` exists
-- [ ] `.goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/writing-diagnostics.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/writing-fidelity-audit.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` exists
 - [ ] `.goat-flow/skill-docs/skill-quality-testing/README.md` exists

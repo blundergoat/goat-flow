@@ -964,9 +964,12 @@ export function renderHookRuntimeBatchReportText(
   );
   const groupBlocks = batch.reports.map((report) => {
     const skipReason = skipped.get(report.scenarioGroup);
-    return skipReason === undefined
-      ? renderHookRuntimeReportText(report)
-      : `${report.scenarioGroup}: skipped (${skipReason})`;
+    if (skipReason === undefined) return renderHookRuntimeReportText(report);
+    const reason =
+      skipReason === "hook-disabled"
+        ? "disabled in this project"
+        : `${batch.agent} does not support this hook`;
+    return `${report.scenarioGroup}: skipped (${reason})`;
   });
   return [
     `Hook runtime batch: ${batch.status.toUpperCase()}`,
@@ -988,6 +991,21 @@ export function renderHookRuntimeReportJson(report: HookRuntimeReport): string {
   return JSON.stringify(report, null, 2);
 }
 
+/** Explain a successful local check without extending its claim to a scan or live delivery. */
+function passingProbeScope(report: HookRuntimeReport): string {
+  switch (report.scenarioGroup) {
+    case "deny-hook":
+    case "git-mutations-hook":
+      return "The fixed allow and block cases matched.";
+    case "post-turn-hook":
+      return "Stop returned a recognized response. A finding or an incomplete scan can pass this check.";
+    case "gruff-hook":
+      return "Gruff returned feedback for a missing file. This check does not scan a real source file.";
+    case "timing-hook":
+      return "The session stayed silent without a selected milestone. This check does not test reminder delivery.";
+  }
+}
+
 /**
  * Render compact terminal evidence without exposing fixed operands or captured process text.
  *
@@ -995,15 +1013,16 @@ export function renderHookRuntimeReportJson(report: HookRuntimeReport): string {
  * @returns Plain-text verdict lines; never null or empty for a valid report.
  */
 export function renderHookRuntimeReportText(report: HookRuntimeReport): string {
-  // One line per scenario makes the failed user-visible control immediately identifiable.
   const scenarioLines = report.scenarios.map(
     (scenario) =>
-      `  ${scenario.id}: ${scenario.verdict} (expected=${scenario.expected}, observed=${scenario.observed}, ${scenario.durationMs}ms, event=${scenario.wasEvidenceRecorded ? "recorded" : "missing"})`,
+      `  ${scenario.id}: ${scenario.verdict} — ${scenario.label}\n` +
+      `    expected=${scenario.expected}, observed=${scenario.observed}, ${scenario.durationMs}ms, event=${scenario.wasEvidenceRecorded ? "recorded" : "missing"}`,
   );
   return [
     `Hook runtime evidence: ${report.status.toUpperCase()}`,
     `Agent: ${report.agent}`,
     `Hook: ${report.hookId}`,
+    ...(report.status === "pass" ? [passingProbeScope(report)] : []),
     `Evidence: ${report.evidenceLimit}`,
     `Summary: pass=${report.summary.pass} fail=${report.summary.fail} unsupported=${report.summary.unsupported} not-configured=${report.summary.notConfigured} error=${report.summary.error}`,
     "Scenarios:",

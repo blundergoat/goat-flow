@@ -62,6 +62,23 @@ describe("manual-test GIF recorder script", () => {
     });
   }
 
+  // The recorder once used an option that the oldest Playwright named in the guide lacks. The probe passed, then the recording failed.
+  it("probes with every recording option the recorder uses", () => {
+    const optionNames = (path: string): string[] => {
+      const call = /screencast\.start\(([\s\S]*?)\)\n\s+try:/u.exec(
+        readFileSync(join(process.cwd(), path), "utf8"),
+      )?.[1];
+      assert.ok(call, `${path}: no screencast.start call`);
+      return [...call.matchAll(/\b([a-z_]+)=/gu)]
+        .map((match) => match[1] ?? "")
+        .sort();
+    };
+    assert.deepEqual(
+      optionNames("workflow/skills/playbooks/manual-test-gif.md"),
+      optionNames(recorderSource),
+    );
+  });
+
   /**
    * Fixture purpose: no Python linter covers the shipped recorder, so a syntax slip would reach every project unseen.
    * Process side effects: spawns Python up to three times; the built-in `compile` writes no bytecode beside the source.

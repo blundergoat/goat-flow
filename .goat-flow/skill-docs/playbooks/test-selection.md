@@ -34,6 +34,8 @@ This playbook supplies a decision and handoff. It grants no authority to add, re
 4. Write the expected result before acting. Observe the outcome where the user or caller experiences it when execution is authorized. This route selects checks and does not authorize execution.
 5. Account for every listed behaviour. Record the observed result, mark a deferred behaviour untested with its reason, or use `UNRESOLVED` with what would settle it. Low-impact changes can wait even without a covering assertion.
 
+**Stop here for an ordinary change that needs no new test.** Read on only before you add, change, move or remove a test, or when you review a test suite.
+
 ## Decision Route
 
 ### 1. Establish behaviour, risk, and overlap
@@ -41,19 +43,6 @@ This playbook supplies a decision and handoff. It grants no authority to add, re
 Start from the changed or assessed behaviour. Trace the production path, callers, consumers, failure effects, and current assertions. Record the risk if the behaviour regresses and who or what experiences the impact. Search broadly enough to find coverage at other levels; then read assertions instead of inferring depth from paths or names.
 
 Separate coverage discovery from disposition. Existing coverage can protect the behaviour while still being costly, misplaced, or duplicated. Conversely, an uncovered branch does not earn a new test until the value gate passes.
-
-#### Selector-driven non-semantic lane
-
-Use this lane only for an explicit folder or file selector when baseline, current bytes, and explicit request prove every change is limited to comments or docstrings, or local or private identifier spelling. Preserve all of:
-
-- test case presence, stable identity, title, registration, and parametrized membership;
-- assertions, expectations, snapshots, and failure semantics;
-- fixture values, setup and teardown, mocks, stubs, fakes, data builders, and environment controls; and
-- grouping, execution level, skip or focus state, coverage intent, observable output, and user-visible meaning.
-
-A change to any preserved item is semantic and forces the full lane.
-
-If an existing PR or uncommitted diff contains a semantic test change, or equivalence is uncertain, run the full case-level manifest and four-part value gate. Otherwise freeze selected test-source units, selected spans, baseline and current identity, write set, and focused verification command. Reconcile every changed span and prove untouched bytes remain untouched. This lane waives only per-case value and disposition rows.
 
 ### 2. Apply the four-part value gate
 
@@ -161,6 +150,8 @@ Volume is diagnostic only. A large method count, scenario count, or test-to-chan
 Maintenance is part of value. Prefer stable inputs and observable outcomes. Reject a recommendation whose likely upkeep comes mainly from refactors that preserve behaviour. Do not add production seams, test-only abstractions, follow-up tickets, or developer justification forms solely to rescue a weak test.
 
 ## Decision Record and Handoff
+
+For a test or two added with your own change, skip the table: say in one sentence each what the test catches and why no current test does. Use the table for suite reviews, removals and goat-qa reports.
 
 Record one row per assessed existing, added, removed, relocated, materially changed, or proposed test. Use a repository-relative path plus a semantic anchor for an assessed test; use the intended owning surface for a proposal.
 

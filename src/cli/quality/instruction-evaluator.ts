@@ -39,6 +39,7 @@ function absent(error: unknown): boolean {
   return isRecord(error) && error.code === "ENOENT";
 }
 
+/** Keep blank files measurable and distinguish a missing path from a rejected read. */
 function readInput(root: string, path: string, maxBytes: number): Input {
   try {
     const text = readProjectTextFile(root, path, maxBytes);
@@ -48,6 +49,7 @@ function readInput(root: string, path: string, maxBytes: number): Input {
   }
 }
 
+/** Take one bounded snapshot of each root instruction file for scoring and review. */
 function readInstructions(root: string) {
   return instructions.map((file) => ({
     file,
@@ -87,6 +89,7 @@ function lineLimits(root: string) {
 
 type Limits = ReturnType<typeof lineLimits>;
 
+/** Check the target and hard limit separately. Invalid settings leave both unverified. */
 function budgetChecks(lines: number, limits: Limits): Check[] {
   return (["target", "limit"] as const).map((key) => {
     const name = key === "target" ? "Line target" : "Hard line limit";
@@ -148,6 +151,7 @@ function* instructionLines(text: string) {
   }
 }
 
+/** Skip example sections, including nested headings, until a peer or parent heading resumes the rules. */
 function ruleLines(text: string) {
   let exampleDepth = 0;
   const rules: string[] = [];
@@ -171,6 +175,7 @@ function itemId(kind: string, claim: string) {
   return `${kind}.${createHash("sha256").update(claim).digest("hex").slice(0, 16)}`;
 }
 
+/** An absent scripts key means no commands are defined. Return null when the manifest cannot prove that. */
 function scriptMap(root: string) {
   const input = readInput(root, "package.json", 1024 * 1024);
   if (input.state !== "readable") return null;
@@ -185,6 +190,7 @@ function scriptMap(root: string) {
   }
 }
 
+/** Only a string script confirms a command. A known scripts map can disprove a missing key. */
 function scriptOutcome(
   scripts: ReturnType<typeof scriptMap>,
   key: string,
@@ -194,6 +200,7 @@ function scriptOutcome(
   return typeof scripts[key] === "string" ? "pass" : "unverified";
 }
 
+/** Check each path component so a linked directory cannot lead the lookup outside the project. */
 function guideOutcome(root: string, path: string): Outcome {
   let current = root;
   const parts = path.split("/");
@@ -375,6 +382,7 @@ function policyChecks(file: FileName, text: string) {
   return { checks, policies };
 }
 
+/** Fail explicit placeholders and leave unfamiliar wording for human review. */
 function stepOutcome(step: string) {
   if (/^(?:tbd|todo|\.{3}|pending|none|-)?[.!]?$/i.test(step)) return "fail";
   if (
@@ -404,6 +412,7 @@ function workflowSteps(lines: string[]) {
   return steps;
 }
 
+/** Assess up to 64 distinct steps and report when the list exceeds that limit. */
 function workflowChecks(lines: string[]): Check[] {
   const steps = workflowSteps(lines);
   if (!steps.size)
@@ -507,6 +516,7 @@ function permissions(file: FileName, clauses: string[]): Permission[] {
   return found;
 }
 
+/** Keep all evidence visible while counting only passes and failures toward the percentage. */
 function categoryScore(category: (typeof rubric)[number], checks: Check[]) {
   const selected = checks.filter((c) => c.category === category.id);
   const passed = selected.filter((c) => c.outcome === "pass").length;
@@ -520,6 +530,7 @@ function categoryScore(category: (typeof rubric)[number], checks: Check[]) {
   };
 }
 
+/** Round once after averaging assessed scores. An empty group has no score. */
 function mean(values: (number | null)[]) {
   const known = values.filter((value) => value !== null);
   return known.length
@@ -632,6 +643,7 @@ export function evaluateInstructions(root: string) {
   };
 }
 
+/** Each finding must identify the affected file, explain the impact and give a verifiable remedy. */
 interface Finding {
   id: string;
   kind: "decision" | "stale" | "coverage" | "cleanup";
@@ -644,6 +656,7 @@ interface Finding {
   verification: string;
 }
 
+/** Use the first conflict per action and path so repeated rules share one stable decision ID. */
 function decisions(policies: Permission[]): Finding[] {
   const first = new Map<string, Permission>();
   const conflicts = new Map<string, Finding>();
@@ -704,6 +717,7 @@ const remedies = {
   ],
 } as const;
 
+/** Keep the coverage ID stable when a file changes between blank and unavailable. */
 function coverageFinding(
   file: FileName,
   state: "blank" | "unavailable",
@@ -727,6 +741,7 @@ function coverageFinding(
   };
 }
 
+/** Permission decisions must precede stale references, coverage gaps and optional cleanup. */
 function reviewFindings(files: FileEvidence[], policies: Permission[]) {
   const stale: Finding[] = [];
   const cleanup: Finding[] = [];

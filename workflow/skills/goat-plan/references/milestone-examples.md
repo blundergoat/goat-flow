@@ -232,26 +232,28 @@ If scope changes, reforecast all estimates before implementation resumes. Reconc
 
 ## Timing receipts
 
-Use absolute milestone paths under `.goat-flow/plans/`; retain repository cwd for source-loader resolution. CLI stamps UTC/epoch seconds.
+Use absolute paths under `.goat-flow/plans/` from repository cwd. CLI stamps UTC/epoch seconds.
 
 1. **Begin:** resolve authorization, prerequisites, lane and cap; set exactly one rendered Status to `in-progress` or `testing-gate`, then start and inspect the category receipt before work. Pending consumes capacity but cannot Start.
-2. **Change category:** tag each segment with its main work (product, proof or other). Switch when the main work changes. If edits and checks share a segment, keep the recorded allocation and note that the split is approximate.
+   Only if the owner explicitly requests reminders for this interactive Codex launch, prefix selection alone with `GOAT_FLOW_CODEX_MODE=interactive`. Never infer consent from files, history or IDs. Report fallback without IDs. Earlier selections may remain. Start independently.
+2. **Change category:** switch with the main activity. Keep recorded mixed allocations and explain approximate splits.
 3. **Pause:** Stop for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
-4. **Rejected Start:** preserve unchanged bytes/error; correct authorized state, retry prospectively. Never backfill or bypass gates.
+4. **Rejected Start:** stop work, preserve bytes/error, correct authorized state and retry prospectively. Never backfill or bypass gates.
 5. **Handoff:** finish Tasks/agent proof and verification; finalize timing and inspect truthful Actual before `human-verification-pending`. Only leading zero-minute `[HUMAN]` proof stays open; acceptance never reopens timing.
 6. **Requested changes:** obtain approval, invalidate affected proof, restore execution state, start a fresh segment. Reuse only current evidence.
 7. **Authorized reset:** stop timing; fence exact historical receipts and Actual under `## Reset history`; remove their live representations. Reopen scoped Tasks/Proof/Mid-implementation proof/Exit checkboxes; clear current Actual and stale Status reason; set `not-started`; validate. Fenced history supplies no live metadata. Never erase inconvenient measurements.
 
 ```bash
+goat-flow plans time select <milestone-file> --current-session
 goat-flow plans time start <milestone-file> --category <product|proof|other>
-goat-flow plans time stop <milestone-file>             # pause; resume with another start
-goat-flow plans time status <milestone-file>           # inspect receipt totals
-goat-flow plans time stop <milestone-file> --finalize  # finalize after verification
+goat-flow plans time stop <milestone-file>
+goat-flow plans time status <milestone-file>
+goat-flow plans time stop <milestone-file> --finalize
 ```
 
-For an open span over two hours, verify its duration before repeating `stop` with `--confirm-long-span`. Use `stop --discard-open` by itself when the duration is unknown.
+Over two hours, verify duration before repeating `stop` with `--confirm-long-span`. For unknown duration use `stop --discard-open` alone.
 
-Each milestone owns its receipt; separate valid lanes can hold simultaneous spans. Manual pauses miss suspend and forgotten waits. `stop --discard-open` drops an unmeasurable open span, permanently marking the receipt incomplete; never invent its end. For long waits or delegated runs, add one plain `Waits:` line below Actual. State the kind of wait or run, its count and observed elapsed time. Keep delegated effort outside the owner's total.
+Separate lanes may run simultaneous milestone receipts. Manual pauses miss suspend and forgotten waits. `stop --discard-open` drops an unmeasurable span, permanently marking the receipt incomplete. Never invent its end. For long waits or delegated runs, add one plain `Waits:` line below Actual with kind, count and observed elapsed time. Exclude delegated effort from owner totals.
 
 ### Actual states
 

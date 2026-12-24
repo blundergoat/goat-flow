@@ -13,7 +13,7 @@ Local-only (gitignored):
 | Saved phase | Contents | Resume at |
 |---|---|---|
 | `pre-clarification` | Phase 1–3 findings, coverage, verification, retractions and pending questions | Phase 4 clarification |
-| `finalized` | Final findings, clarification decisions, audited revision, limits and pending final question | Final human gate |
+| `finalized` | Final findings, clarification decisions, audited revision, limits and any pending final question | Final human gate, unless `human_gates` is `skipped` |
 | `outcomes` | Actual human reply and per-finding dispositions, linked to the finalized record | Follow-up context |
 
 The installed `goat-critique` skill's `references/rubric-examples.md` owns **Saved records and recovery** and **Differential baselines**. Verify record links and current artifact identity before resuming. Legacy snapshots retain explicit unknown/preliminary provenance; they are not silently migrated.

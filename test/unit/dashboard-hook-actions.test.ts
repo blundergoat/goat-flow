@@ -255,7 +255,7 @@ describe("dashboard hook actions", () => {
     await apply;
     assert.equal(
       page.ctx.upgradeResult,
-      `Verified files for claude, codex. ${retained}`,
+      `Verified files for claude, codex.\n${retained}`,
     );
     assert.deepEqual(plain(page.ctx.hooksState), [HOOK]);
     const sync = page.ctx.syncOfficialHooks();

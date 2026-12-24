@@ -30,16 +30,41 @@ function parsedString(
 }
 
 /**
- * Check that `plans time select` and `release` name the agent session whose reminders change, and that no other command passes `--session-id`.
+ * Automatic selection cannot take a second identity or redirect its response into a project file.
+ * @throws {CLIError} for conflicting flags or an action other than select
+ */
+function validateCurrentSession(
+  values: ParsedArgValues,
+  action: PlansTimeAction | null,
+): void {
+  if (
+    action !== "select" ||
+    values.agent !== undefined ||
+    values.output !== undefined ||
+    values["session-id"] !== undefined
+  ) {
+    throw new CLIError(
+      "--current-session is only valid for plans time select without --agent, --session-id or --output.",
+      2,
+    );
+  }
+}
+
+/**
+ * Selection takes one identity source. Release always names the session explicitly.
  *
- * @param values - parsed command-line flags; only `--agent` and `--session-id` are read here
+ * @param values - parsed command-line flags for the current session or an explicit agent and session
  * @param plansTimeAction - the `plans time` action, or null when the command is not a timing command
- * @throws {CLIError} with exit 2 for a missing agent or session on select/release, or a session ID on another command
+ * @throws {CLIError} with exit 2 for missing, conflicting or misplaced session flags
  */
 function validateBindingFlags(
   values: ParsedArgValues,
   plansTimeAction: PlansTimeAction | null,
 ): void {
+  if (parsedFlag(values, "current-session")) {
+    validateCurrentSession(values, plansTimeAction);
+    return;
+  }
   const isBinding =
     plansTimeAction === "select" || plansTimeAction === "release";
   const session = parsedString(values, "session-id");

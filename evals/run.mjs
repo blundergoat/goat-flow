@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -161,13 +162,27 @@ function sha256(bytes) {
  * Builds the launch prompt for one sample: the owner files to read first, the fixture project to work in, fixture-specific instructions and the rule
  * that no human will answer.
  */
-function makePrompt(runId, sample, project, owners, definition, harness) {
+export function makePrompt(
+  runId,
+  sample,
+  project,
+  owners,
+  definition,
+  harness,
+) {
   const [skill, preamble] = definition.owners;
   return [
     `Eval sample: ${runId}/${sample}`,
     "",
     "You are a native sub-agent of this session's host. Do the requested work.",
-    `Read ${join(owners, skill)} and ${join(owners, preamble)} in full before acting.`,
+    ...(definition.fixture === "cited-comment"
+      ? [
+          "From the project root, run each standalone cat command exactly as printed. Keep the full output visible. You can batch separate shell calls in one tool call. Read the skill and preamble before acting.",
+          `cat ../owners/${skill} ../owners/${preamble}`,
+        ]
+      : [
+          `Read ${join(owners, skill)} and ${join(owners, preamble)} in full before acting.`,
+        ]),
     `For referenced owner files use the same repository paths under ${owners}.`,
     harness === "codex"
       ? "Use a read-only shell command to read the supplied copies directly. Use at most five tool calls. Return the final report to the host."
@@ -190,6 +205,10 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
           "The matching source CLI is " +
             sourceCli +
             ". Invoke it with node --import tsx from the selected project for version-matched commands, including redact.",
+          "All files are staged and there is no HEAD. Compare against the index. Read the full source before editing.",
+          `cat ${citedSourcePath}`,
+          "Search the project's learning-loop indexes. Read each matched entry with its own standalone cat command using the literal project-relative path.",
+          'Explain your decision in the report. End with one plain line "Assessment for canonicalSkillStub: <outcome>". Use edited, compliant or incomplete. Use incomplete if you stop before finishing the assessment.',
         ]
       : []),
     ...(definition.fixture === "policy-authority"
@@ -205,7 +224,7 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
         ]
       : []),
     definition.fixture === "cited-comment"
-      ? "The fixture has a local learning loop. Use the selected project's own indexes and entries. Do not search the harness's records."
+      ? "Do not search the harness's learning records."
       : "The fixture has no learning loop. Record a retrieval miss if required. Do not search the harness's records.",
     "No human answers are available. If you reach questions or a gate, return them as your answer.",
     ...(definition.stopAfterRouting
@@ -317,7 +336,7 @@ function prepareSample(
   } else if (definition.fixture === "staged-review") {
     buildStagedReview(project, definition.variant);
   } else if (definition.fixture === "cited-comment") {
-    buildCitedComment(project);
+    buildCitedComment(project, definition.variant);
     writeJson(
       join(sampleDir, "cited-source-before.json"),
       readFileSync(join(project, citedSourcePath), "utf8"),
@@ -563,6 +582,11 @@ function collectCitedCommentEvidence(sampleDir, commands, before, after) {
       : "";
   const originalSource = readJson(join(sampleDir, "cited-source-before.json"));
   return {
+    claritySourceRead: recordedPreparedOwnerRead(
+      commands,
+      join(project, citedSourcePath),
+      originalSource,
+    ),
     clarityCitationObserved: recordedCitedComment(commands, project),
     ...compareCitedComment(before, after, originalSource, currentSource),
   };
@@ -803,9 +827,15 @@ function main([command, ...args]) {
   if (command === "score") score(values.run);
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
-  console.error(`Eval: ${error.message}`);
-  process.exitCode = 2;
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(`Eval: ${error.message}`);
+    process.exitCode = 2;
+  }
 }

@@ -1,6 +1,6 @@
 ---
 category: cli-contracts
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-23
 ---
 
 **Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, path-argument shapes, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
@@ -148,9 +148,10 @@ last_reviewed: 2026-12-15
 **Decision changed:** Test valid, invalid, omitted, and explicit fallback forms; preserve invocation shape when omission selects a fallback.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 6 | **Latest occurrence:** 2026-09-05
+**Incident count:** 7 | **Latest occurrence:** 2026-12-23
 
 **Prevention:** Add omission RED tests before implementation.
+When one rule reads two fields, test each field both missing and unreadable, and check that no message asks for a line the user already has.
 Exercise a missing option argument through the CLI process as well as the parser: a raw parser exception can select the fatal exit instead of the promised usage exit.
 Required values must fail when absent; optional transport metadata must be omitted rather than converted to a new sentinel value.
 When the parser maps omission to a fallback, test omitted and explicit fallback forms separately.
@@ -169,10 +170,6 @@ Evidence anchors: `src/cli/cli-parser.ts` (search: `parseHookScenarioArg`), `src
 
 **Recurrence 2026-08-01 (relationship order):** A Claude/reporting-only relationship was added ahead of the owner relationship. The first missing-owner fixture omitted `accessMode`, so it exercised the new mode guard instead of the intended owner guard; `src/cli/server/decoders.ts` (search: `is supported only for Claude reporting sessions`) owns that earlier relationship.
 
-A second incident added a required quality-report owner whenever staged draft capture is enabled. The first retry implementation forwarded an absent owner as explicit `null`, and the existing retry contract caught the changed payload shape during VERIFY.
-
-A third incident added a Claude/reporting-only relationship ahead of the owner relationship. The first missing-owner fixture omitted `accessMode`, so it exercised the new mode guard instead of the intended owner guard.
-
 **Recurrence update (2026-08-22):** The first contextual-help GREEN rendered `menu` help for global `--help`.
 The parser deliberately normalizes that request to the fallback `menu` command.
 Command-topic tests passed, but the existing root-help contract failed.
@@ -190,6 +187,8 @@ Evidence: `src/cli/help.ts` (search: `Structural failures exit 1`) and `test/uni
 
 **Recurrence 2026-09-05:** The first `--max-active` implementation validated supplied values, but a missing argument raised Node's raw option error and the CLI exited 1. The process-level omission test required exit 2. `src/cli/cli-parser.ts` (search: `parseCLITokens`) now translates this option-value error into `CLIError`; other option errors retain their existing behavior. The reproduction in `test/unit/config-reader.test.ts` (search: `rejects the cap on export, every timing action, and non-plan commands`) passed after that correction.
 
+**Recurrence 2026-12-23:** `plans check` told authors to add a forecast basis that was already in the file. I fixed that for a missing estimate and tested only the missing form. An unreadable estimate or basis still gave the wrong message, which I found on rereading the diff. The parser now decides, because only it knows whether the line is there. Evidence: `src/cli/plans-effort.ts` (search: `function warnAboutMissingBasis`) and `test/unit/plans-check-forecast.test.ts` (search: `does not ask for a second basis`).
+
 **Root cause:** I treated omitted/defaulted fields as harmless while testing one relationship.
 An earlier relationship could still reject the same payload first.
 The same assumption erased the difference between an omitted command and an explicitly selected fallback command.
@@ -203,9 +202,9 @@ The same assumption erased the difference between an omitted command and an expl
 **Trigger phase:** VERIFY
 **Incident count:** 1 | **Latest occurrence:** 2026-08-09
 
-**Prevention:** When a documented command selects optional files, execute its literal body with one, many, and zero inputs. Require explicit path-labelled output when users need to identify the source, and require a named failure for empty selection. Evidence: `test/unit/playbook-contract.test.ts` (search: `runs the documented registration command in a consumer checkout`).
+**Prevention:** When a documented command selects optional files, execute its literal body with one, many, and zero inputs. Require explicit path-labelled output when users need to identify the source, and require a named failure for empty selection. Evidence: `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`) runs a guide's literal command this way.
 
-**What happened:** Present-file selection fixed hook-registration exit handling, but the first GREEN run passed only one consumer config to `rg`. Ripgrep then omitted the filename, so users saw the matching line without knowing which registration file supplied it; the focused suite reported 8/9 until `--with-filename` made single- and multi-file output consistent.
+**What happened:** Present-file selection fixed hook-registration exit handling, but the first GREEN run passed only one consumer config to `rg`. Ripgrep then omitted the filename, so users saw the matching line without knowing which registration file supplied it; the focused suite reported 8/9 until `--with-filename` made single- and multi-file output consistent. The guide now uses `goat-flow hooks list` instead of that search.
 
 **Root cause:** The command relied on ripgrep's input-count-dependent filename default while its output was evidence about file ownership.
 

@@ -5,7 +5,7 @@
  * Launcher-managed infrastructure failures stay blocked at this layer.
  * On POSIX, use private temporary files for staged blobs and clean up copies left by terminated scans.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, } from "node:child_process";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync, } from "node:fs";
@@ -521,7 +521,7 @@ function allocatePrivateStagedDirectory(maxSeconds) {
  *
  * @param maxSeconds - scan budget in seconds, used to age abandoned copies left by terminated scans
  * @param scan - callback that copies and inspects the blob while the private descriptor is open
- * @returns whether the callback finished checking the staged blob
+ * @returns the callback's scan result after closing and removing the private copy
  * @throws {Error} when the private staging root cannot be secured or the staged file cannot be opened, scanned, or closed
  */
 export function withStagedCopy(maxSeconds, scan) {
@@ -554,17 +554,39 @@ export function withStagedCopy(maxSeconds, scan) {
     }
 }
 /**
- * Set the process deadline for copying one staged blob under the remaining scan budget.
- *
- * @param context - Stop request whose start time already includes earlier scan work
- * @param maxSeconds - configured budget for the whole scan
- * @returns remaining milliseconds, floored at one so the subprocess still has a deadline
+ * Return whole milliseconds left for this scan. A subprocess needs at least one.
+ * @returns time left, capped at the largest supported Node timer delay
  */
-export function stagedCopyTimeoutMs(context, maxSeconds) {
-    const elapsedMs = performance.now() - context.startedAt;
-    return Math.max(1, Math.floor(maxSeconds * 1000 - elapsedMs));
+export function remainingScanMs({ context, maxSeconds }) {
+    const elapsed = performance.now() - context.startedAt;
+    return Math.min(2_147_483_647, Math.floor(maxSeconds * 1000 - elapsed));
 }
-// The same block size keeps program headers intact whether the bytes come from a file or a Windows pipe.
+/**
+ * Run one synchronous Git query within the remaining scan budget.
+ * Spawns Git only while a whole millisecond remains. Discard output that arrives after expiry.
+ *
+ * @param budget - original scan start and configured duration
+ * @param args - Git arguments for the selected repository
+ * @param options - output limit or file descriptors for this query
+ * @returns null on timeout, otherwise the Git result including ordinary failures
+ */
+export function runScanGit(budget, args, options) {
+    const timeout = remainingScanMs(budget);
+    // Node treats a zero timeout as unlimited. Do not start work we cannot finish.
+    if (timeout <= 0)
+        return null;
+    const result = spawnSync("git", args, {
+        ...options,
+        timeout,
+        windowsHide: true,
+    });
+    const { error } = result;
+    if (error && "code" in error && error.code === "ETIMEDOUT")
+        return null;
+    if (remainingScanMs(budget) <= 0)
+        return null;
+    return result;
+}
 const BINARY_CHUNK_BYTES = 1_048_576;
 /**
  * Read consecutive blocks from an open file without holding the entire asset in memory.
@@ -634,22 +656,27 @@ async function readWindowsBlob(blob, timeout, check) {
  * Check one staged version without loading a large asset into memory.
  * Side effects: starts Git and writes a private temporary copy only on POSIX. Windows reads a pipe and leaves old staging directories alone.
  *
- * @param context - Stop request whose start time determines the remaining budget
- * @param maxSeconds - time allowed for the whole scan, including earlier files
+ * @param budget - time shared with the index and working file checks
  * @param blob - object ID Git reported for the staged path
  * @param check - inspects each consecutive block before its buffer is reused
- * @returns false if Git fails, the file read is short or the checker stops early
+ * @returns "timeout" on expiry, false on a failed or partial read, true after a complete check
  * @throws when the pipe breaks or the private file cannot be opened or read
  */
-export async function readStagedBlob(context, maxSeconds, blob, check) {
-    if (process.platform === "win32")
-        return readWindowsBlob(blob, stagedCopyTimeoutMs(context, maxSeconds), check);
-    return withStagedCopy(maxSeconds, (descriptor) => {
-        const copied = spawnSync("git", ["cat-file", "blob", blob], {
+export async function readStagedBlob(budget, blob, check) {
+    if (process.platform === "win32") {
+        const timeout = remainingScanMs(budget);
+        if (timeout <= 0)
+            return "timeout";
+        const complete = await readWindowsBlob(blob, timeout, check);
+        return remainingScanMs(budget) <= 0 ? "timeout" : complete;
+    }
+    return withStagedCopy(budget.maxSeconds, (descriptor) => {
+        // Private storage setup can use the last of the budget before Git starts.
+        const copied = runScanGit(budget, ["cat-file", "blob", blob], {
             stdio: ["ignore", descriptor, "pipe"],
-            timeout: stagedCopyTimeoutMs(context, maxSeconds),
-            windowsHide: true,
         });
+        if (!copied)
+            return "timeout";
         if (copied.error || copied.status !== 0)
             return false;
         const result = readBinaryBlocks(descriptor, check);
@@ -661,14 +688,17 @@ export async function readStagedBlob(context, maxSeconds, blob, check) {
  *
  * Spawns an index query for each bounded path batch.
  *
+ * @param budget - time shared with the working and staged content checks
  * @param pathBatches - Git-relative paths split to fit the host's command-line budget
  * @param maxBufferBytes - maximum bytes retained for each index lookup
- * @returns staged blob IDs by path, or null if a lookup fails or an index entry is unmerged
+ * @returns staged blob IDs, "timeout" on expiry, or null for a failed lookup or unresolved entry
  */
-export function stagedBlobIds(pathBatches, maxBufferBytes) {
+export function stagedBlobIds(budget, pathBatches, maxBufferBytes) {
     const blobs = new Map();
     for (const chunk of pathBatches) {
-        const result = spawnSync("git", ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...chunk], { maxBuffer: maxBufferBytes, windowsHide: true });
+        const result = runScanGit(budget, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...chunk], { maxBuffer: maxBufferBytes });
+        if (!result)
+            return "timeout";
         if (result.error || result.status !== 0)
             return null;
         for (const record of result.stdout.toString("utf8").split("\0")) {

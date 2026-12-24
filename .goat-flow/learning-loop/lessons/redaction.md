@@ -1,6 +1,6 @@
 ---
 category: redaction
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-21
 ---
 
 **Scope:** Scrubbing secrets out of durable text - ordered rule interaction, redacting before the first write to a durable path, and metadata fields the body scrubber misses. Fixtures that must not embed real secret shapes are [hook-testing.md](hook-testing.md).
@@ -66,3 +66,21 @@ Validate sanitized additions before merging them; preserve already frozen record
 The existing evidence owners above apply: the text redactor does not preserve JSON string escaping, while forecast history depends on exact saved records.
 
 **Recurrence 2026-09-18:** The change reused a whole-document redaction helper despite the earlier warning above. The resulting registry failed JSON parsing and altered the same three frozen input bodies. Their original files still matched every saved hash; exact restoration recovered all 3,764 origin/input checks and the pilot replay. Read this entry before registration work, sanitize new narrative fields before serialization, and validate the assembled JSON and frozen hashes before replacing the registry. The redaction owner above still applies; the registry reader is historical. No forecast value, timestamp or protocol field changed.
+
+## Lesson: A path-only failure log sends agents to the raw log
+
+**Status:** active | **Created:** 2026-12-21
+**Severity:** SECURITY
+**Decision changed:** When a tool that agents run hides subprocess output to keep credentials out of transcripts, show a redacted tail of the failing step and keep the raw output in a private log. Printing only the log path sends the agent to read the raw file, and its contents land in the transcript anyway.
+**Trigger phase:** SCOPE
+**Caught at:** SCOPE
+**Incident count:** 1
+**Latest occurrence:** 2026-12-21
+
+**Prevention:** Redact URL credentials and query strings in every shown line. Keep the full log in a folder only the user can read, print that folder only when the run fails, and delete it when the run succeeds.
+
+**What happened:** The browser-tools installer sent pip, apt and Playwright output to `/dev/null` so private package-index URLs could not reach agent transcripts. A failed step then reported only its exception class, which hid causes such as a missing distribution or a sudo prompt without a terminal. The first proposed fix printed only a log path. Reviewing it showed that an agent given a path would open the unredacted log to find the cause, so the fix shows a redacted tail instead.
+
+**Root cause:** Keeping output off the terminal was treated as keeping it out of the transcript. An agent that needs a failure cause reads whatever file the message names.
+
+**Evidence:** `scripts/browser_tools.py` (search: `def redact(line)`) hides URL credentials and query strings; `scripts/browser_tools.py` (search: `so a failure shows only a redacted tail`) writes the private log; `test/unit/install-browser-tools.test.ts` (search: `keeps package output in a private log and shows only a redacted tail`) proves the shown text omits both secrets while the log keeps them.

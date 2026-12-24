@@ -6,7 +6,13 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -28,10 +34,14 @@ function allowRow(policy: string, membership = ["smoke", "full"]) {
 }
 
 /**
- * Run one policy's full self-test against a copy of the shipped hooks whose shared corpus file is replaced by the given one.
+ * Run one policy's self-test against a copy of the shipped hooks with a replacement corpus.
  * It writes the copy into a temporary folder that is always removed.
  */
-function selfTest(policy: string, corpus: unknown) {
+function selfTest(
+  policy: string,
+  corpus: unknown,
+  option = "--self-test=full",
+) {
   const root = mkdtempSync(join(tmpdir(), "goat-corpus-integrity-"));
   const hooks = join(root, "hooks");
   try {
@@ -40,22 +50,48 @@ function selfTest(policy: string, corpus: unknown) {
       join(hooks, "deny-dangerous/corpus.json"),
       JSON.stringify(corpus),
     );
-    return spawnSync(
-      process.execPath,
-      [join(hooks, policy + ".mjs"), "--self-test=full"],
-      {
-        cwd: root,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        timeout: 10000,
-      },
-    );
+    return spawnSync(process.execPath, [join(hooks, policy + ".mjs"), option], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10000,
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
 
+const full = JSON.parse(
+  readFileSync(join(sourceHooks, "deny-dangerous/corpus.json"), "utf8"),
+);
+const rows = full.rows
+  .filter((row: { membership: string[] }) => row.membership.includes("smoke"))
+  .map((row: object) => ({ ...row, membership: ["smoke"] }));
+const smoke = { ...full, rows, caseCount: rows.length, subset: "smoke" };
+
 for (const policy of ["deny-dangerous", "deny-git-mutations"]) {
+  test(`${policy} runs its smoke cases on the consumer projection`, () => {
+    assert.equal(smoke.caseCount, 170);
+    const result = selfTest(policy, smoke, "--self-test=smoke");
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      policy === "deny-dangerous"
+        ? /PASS:.*executed=41, skipped=129/u
+        : /PASS:.*executed=113, skipped=57/u,
+    );
+  });
+  for (const option of ["--self-test", "--self-test=full"]) {
+    test(`${policy} explains why ${option} cannot run on the consumer projection`, () => {
+      const result = selfTest(policy, smoke, option);
+      assert.equal(result.status, 1, result.stderr);
+      assert.doesNotMatch(result.stdout + result.stderr, /PASS:/u);
+      assert.match(
+        result.stderr,
+        /smoke-only.*--self-test=smoke.*framework checkout/iu,
+      );
+    });
+  }
   const other =
     policy === "deny-dangerous" ? "deny-git-mutations" : "deny-dangerous";
   for (const fixture of [

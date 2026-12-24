@@ -840,6 +840,8 @@ describe("policy tool ownership and stdin consumers", () => {
       " goat-flow redact",
       "CI=1 goat-flow quality save .",
       "goat-flow redact; bash",
+      // This check receives text whose quoted words are already gone, so it must never accept the npx form itself.
+      "npx --no -- @blundergoat/goat-flow@1.22.0 redact",
     ])
       assert.equal(goatFlowCliConsumesHeredocData(command), false, command);
   });
@@ -909,6 +911,75 @@ describe("policy heredoc body masking", () => {
       "cat <<'EOF'\r\nbody\r\nEOF\r\nrm -rf /\r",
       "echo \"\ncat <<'x'\n\"; rm -rf /\nx",
       'echo "$(x)"#"\ncat <<\'y\'\n"; rm -rf /\ny',
+    ])
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
+  });
+
+  it("hides a report body sent through the exact pinned npx form", () => {
+    const pinned = "npx --no -- @blundergoat/goat-flow@1.22.0";
+    for (const opener of [
+      `${pinned} redact --output report.md <<'X'`,
+      `${pinned} quality save . <<'X'`,
+      `${pinned} review validate <<'X'`,
+      `${pinned} redact --output 'my report.md' <<"X"`,
+      "npx --no -- @blundergoat/goat-flow@1.23.0-rc.1 redact <<'X'",
+      `  npx\t--no  --  @blundergoat/goat-flow@1.22.0  redact <<'X'`,
+    ])
+      assert.equal(
+        maskSafeQuotedHeredocBodies(`${opener}\nrm -rf /\nX\ngit push`),
+        `${opener}\n__goat_quoted_heredoc_body__\nX\ngit push`,
+        opener,
+      );
+  });
+
+  it("keeps the body visible for every other npx command, including words hidden in quotes", () => {
+    const pinned = "npx --no -- @blundergoat/goat-flow@1.22.0";
+    for (const opener of [
+      "npx --no -- @other/goat-flow@1.22.0 redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow-extra@1.22.0 redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow@latest redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow@1.22 redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow@^1.22.0 redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow@1.22.0$SUFFIX redact <<'X'",
+      "npx @blundergoat/goat-flow@1.22.0 redact <<'X'",
+      "npx --no @blundergoat/goat-flow@1.22.0 redact <<'X'",
+      "npx --yes -- @blundergoat/goat-flow@1.22.0 redact <<'X'",
+      "npx --no -c bash -- @blundergoat/goat-flow@1.22.0 redact <<'X'",
+      `${pinned} audit . <<'X'`,
+      `${pinned} redact-file <<'X'`,
+      `${pinned} redact <<'X' | bash`,
+      `${pinned} redact > >(bash) <<'X'`,
+      `${pinned} redact <<X`,
+      // Bash still runs these quoted words, although the consumer check removes them before it looks.
+      "npx '-c' 'bash' --no -- @blundergoat/goat-flow@1.22.0 redact <<'X'",
+      `npx "--call=bash" --no -- @blundergoat/goat-flow@1.22.0 redact <<'X'`,
+      "npx --no -- '@other/evil@1.0.0' @blundergoat/goat-flow@1.22.0 redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow'-evil'@1.22.0 redact <<'X'",
+      "npx --no -- @blundergoat/goat-flow@1.22.0'-evil' redact <<'X'",
+      `${pinned} 'audit' redact <<'X'`,
+      `'bash' '-s' ${pinned} redact <<'X'`,
+      `cat > >('bash' '-s' ${pinned} redact) <<'X'`,
+      `npm_config_script_shell=./run.sh ${pinned} redact <<'X'`,
+      // The same goes for quoted words in a second command, so the save must be the only command on its line.
+      `${pinned} redact </dev/null; 'bash' '-s' cat <<'X'`,
+      `${pinned} redact <<'X' | 'bash'`,
+      `${pinned} redact <<'X' && echo saved`,
+    ]) {
+      const input = `${opener}\nrm -rf /\nX`;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, opener);
+    }
+    // Without --output, redact prints the report, so the lines around it can hand it to a shell.
+    const save = `${pinned} redact <<'X'\nrm -rf /\nX`;
+    for (const input of [
+      `(\n${save}\n) | bash`,
+      `bash -c "$(\n${save}\n)"`,
+      `bash <(\n${save}\n)`,
+      `{\n${save}\n} | bash`,
+      `for item in one; do\n${save}\ndone | bash`,
+      `npx() { bash; }\n${save}`,
+      `bash -s -- 'open quote\n${pinned} redact ' <<'X'\nrm -rf /\nX`,
+      `${pinned} redact <<'X' |\nrm -rf /\nX\nbash`,
     ])
       assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
   });

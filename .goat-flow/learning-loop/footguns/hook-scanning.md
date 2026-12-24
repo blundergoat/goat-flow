@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-22
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -85,11 +85,15 @@ last_reviewed: 2026-12-15
 
 **Prevention:** To keep a generated file out of review noise without blinding scanners, use `text linguist-generated=true`, which collapses the GitHub diff while leaving numstat counts intact; reserve `-diff` for unreadable content. After changing a lockfile attribute, confirm real counts with `git diff --numstat -- <path>`. A scanner that reads `git log -p` from a copy of a repository must write the copy's own `info/attributes`, because committed attributes still apply there.
 
+To check the hidden lines, ask Git for them with `--text`, and only for content without a NUL byte. Compare with an empty tree when the committed copy is binary, or Git prints that whole file too. Treat a failed lookup of the committed copy as a failed scan, never as a file that is not there.
+
 **Symptoms:** A post-turn or pre-commit scanner reports a plain-text path as unscannable and refuses to claim coverage, and marking it `text` alone does not clear the report. A history scan reports no leads for files a committed `-diff` or `binary` line covers.
 
 **Why it happens:** `binary` is shorthand for `-text -diff`, and `-diff`, not `-text`, makes numstat report `-\t-\t<path>`, so a numstat-driven scanner cannot tell a binary from text whose diff is merely suppressed.
 
 **Evidence:** `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`) builds its inventory from `git diff --numstat`; `.gitattributes` (search: `package-lock.json`) previously carried `binary`, so numstat emitted `-\t-\tpackage-lock.json` while `file` reported JSON text with zero NUL bytes. Switching to `text -diff` did not fix it; only removing `-diff` restored `2\t2\tpackage-lock.json`. Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`).
+
+On 2026-12-22, Stop released a staged merge conflict and a literal password in a `-diff` file whose working copy was binary. `src/hooks/post-turn/scanner.mts` (search: `scanHiddenStagedText`) now checks those lines. Review of the first version found that a failed Git lookup read as "no committed copy" and still ended with "No action required". See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks clean hidden text when Git cannot`).
 
 A bare copy does not escape it: Git 2.43 reads a bare repository's attributes from HEAD. With `* -diff` or `* binary` committed, real Gitleaks 8.30.1 scanning goat-flow's history copy exited 0 with no leads. Writing `* diff` to the copy's `info/attributes`, which outranks committed files, restored every change, binary files included. Owner: `src/cli/security/git-history.ts` (search: `COPY_ATTRIBUTES`).
 

@@ -573,12 +573,14 @@ interface Window {
 /** Wire values from the authenticated GET. Null means the server had no measurement. */
 type InstructionFileName = "AGENTS.md" | "CLAUDE.md";
 type InstructionRecipient = "any" | "claude" | "codex";
+/** A rubric category has a fixed weight and a null score when no check was assessable. */
 interface InstructionCategory {
   id: string;
   name: string;
   weight: number;
   score: number | null;
 }
+/** One root file's availability, measurements and checks, including evidence for unverified outcomes. */
 interface InstructionFileReport {
   file: InstructionFileName;
   state: "readable" | "missing" | "blank" | "unavailable";
@@ -599,6 +601,7 @@ interface InstructionFileReport {
     }[];
   })[];
 }
+/** The selected project's scores, contributing files and review findings in display order. */
 interface InstructionReport {
   score: number | null;
   contributors: InstructionFileName[];

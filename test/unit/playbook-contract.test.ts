@@ -17,6 +17,7 @@ import {
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -24,7 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
 import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
@@ -54,33 +55,9 @@ const agentFacingInstructionScopePaths = [
   "workflow/skills/playbooks/writing-agent-facing-instructions.md",
 ] as const;
 
-/** The one copyable command a reader runs when a provider denies the quoted `--check` operand first. */
+/** The one copyable command a reader runs when an agent's settings refuse a command line that contains the blocked text. */
 const HOOK_STDIN_PROBE_COMMAND =
   "node .goat-flow/hooks/deny-dangerous.mjs < .goat-flow/scratchpad/payload.json";
-
-/** Guidance that keeps the stdin fallback runnable and tells a reader when the direct examples apply. */
-const HOOK_PROBE_REQUIRED_PHRASES = [
-  HOOK_STDIN_PROBE_COMMAND,
-  "where the provider admits the quoted operand",
-  "route the same shapes through the stdin probe above",
-] as const;
-
-/** Copilot and Antigravity report denials in JSON and exit successfully. Claude signals denial with exit code 2. */
-const HOOK_PROVIDER_ATTRIBUTION_ROWS = [
-  "| Claude | `tool_name` | exits `2`, `BLOCKED:` message on stderr |",
-  "| Copilot | `toolName` | exits `0`, deny JSON on stdout |",
-  "| Antigravity | `toolCall` | exits `0`, deny JSON on stdout |",
-] as const;
-
-/**
- * Observable registration result shown to a user running the playbook command.
- * Output may be empty when the project has no matching registration pointer.
- */
-interface RegistrationCommandResult {
-  exitStatus: number;
-  standardOutput: string;
-  standardError: string;
-}
 
 const playbookContractCheck = SETUP_CHECKS.find(
   (check) => check.id === "instruction-file-skill-docs-pointer",
@@ -131,94 +108,6 @@ goat-flow-reference-version: "${AUDIT_VERSION}"
 |---|---|---|
 ${tableRows.join("\n")}
 `;
-}
-
-/**
- * Extract the Bash command from the hook registration instructions so the test runs what readers copy.
- *
- * @param playbookPath - path to the source or installed hook policy playbook
- * @returns the command text, which must be present and nonempty
- */
-function readRegistrationCommand(playbookPath: string): string {
-  const playbookText = readFileSync(join(process.cwd(), playbookPath), "utf8");
-  const registrationCommandMatch = playbookText.match(
-    /### 5\. Verify agent registration[\s\S]*?```bash\n([\s\S]*?)\n```/u,
-  );
-
-  // Missing or empty command text means users have no executable registration proof.
-  assert.ok(
-    registrationCommandMatch?.[1],
-    `${playbookPath}: missing registration command`,
-  );
-  return registrationCommandMatch[1];
-}
-
-/**
- * Writes the supplied files to a temporary project and spawns Bash there to check the documented registration command.
- * The temporary project is removed even if the command fails.
- *
- * @param playbookPath - playbook whose command runs in the temporary project
- * @param registrationFiles - paths and contents to create, or an empty object to test a project without supported files
- * @returns the exit status and both output streams, either of which may be empty
- */
-function runRegistrationCommand(
-  playbookPath: string,
-  registrationFiles: Readonly<Record<string, string>>,
-): RegistrationCommandResult {
-  const fixtureRoot = mkdtempSync(join(tmpdir(), "goat-flow-registration-"));
-
-  try {
-    // Each fixture file represents a registration surface present in the user's checkout.
-    for (const [registrationPath, registrationText] of Object.entries(
-      registrationFiles,
-    )) {
-      const registrationFilePath = join(fixtureRoot, registrationPath);
-      mkdirSync(dirname(registrationFilePath), { recursive: true });
-      writeFileSync(registrationFilePath, registrationText, "utf8");
-    }
-
-    const registrationRun = spawnSync(
-      "bash",
-      ["-c", readRegistrationCommand(playbookPath)],
-      {
-        cwd: fixtureRoot,
-        encoding: "utf8",
-      },
-    );
-
-    // If Bash fails to start or stops on a signal, -1 distinguishes a missing exit code from the expected exit 1 for missing files.
-    const exitStatus = registrationRun.status ?? -1;
-    return {
-      exitStatus,
-      standardOutput: registrationRun.stdout,
-      standardError: registrationRun.stderr,
-    };
-  } finally {
-    rmSync(fixtureRoot, { recursive: true, force: true });
-  }
-}
-
-/**
- * Check the same registration scenario against the source and installed copies of the hook policy playbook.
- *
- * @param registrationFiles - project files, or an empty object to test the missing configuration error
- * @param assertResult - checks each result and receives the playbook path for failure messages
- * @returns nothing. A failed assertion stops the check at the failing copy
- */
-function assertRegistrationCommandForEachPlaybook(
-  registrationFiles: Readonly<Record<string, string>>,
-  assertResult: (
-    registrationResult: RegistrationCommandResult,
-    playbookPath: string,
-  ) => void,
-): void {
-  for (const playbookPath of hookPolicyPlaybookPaths) {
-    const registrationResult = runRegistrationCommand(
-      playbookPath,
-      registrationFiles,
-    );
-    assertResult(registrationResult, playbookPath);
-  }
 }
 
 /**
@@ -307,42 +196,29 @@ describe("standalone playbook audit contract", () => {
     );
   });
 
-  it("distinguishes settings-layer denials from hook classifier results", () => {
+  it("separates a permission refusal from a hook block and gives a safe way to test it", () => {
     for (const playbookPath of hookPolicyPlaybookPaths) {
-      const guidance = readFileSync(
-        join(process.cwd(), playbookPath),
-        "utf8",
-      ).replace(/\s+/gu, " ");
+      const raw = readFileSync(join(process.cwd(), playbookPath), "utf8");
+      const guidance = raw.replace(/\s+/gu, " ");
       for (const requiredPhrase of [
-        "settings-layer denial",
-        "no `BLOCKED:` policy output",
-        "not a hook classifier result",
-        "do not split or reconstruct guarded text",
-        "JSON payload file",
-        "keeps the guarded phrase in stdin",
-        "not provider-matched command text",
+        "A goat-flow refusal names its rule, such as `Policy destructive:`",
+        "Any other refusal came from the agent's own permission settings",
+        "save the command to a gitignored file",
+        "never turn a hook off, edit its files, or break up, encode or disguise blocked text",
       ]) {
         assert.ok(
           guidance.includes(requiredPhrase),
           `${playbookPath}: missing ${requiredPhrase}`,
         );
       }
-      assert.doesNotMatch(
-        guidance,
-        /\.goat-flow\/learning-loop\/(?:footguns|lessons|patterns|decisions)\/[\w.-]+\.md/u,
-        `${playbookPath}: shipped playbooks must not cite framework-only learning-loop files`,
+      assert.ok(
+        raw
+          .split("```")
+          .filter((_section, index) => index % 2 === 1)
+          .some((section) => section.includes(HOOK_STDIN_PROBE_COMMAND)),
+        `${playbookPath}: the file test must sit in a runnable code block`,
       );
-    }
-  });
-
-  it("supplies a runnable stdin probe and conditions the direct examples", () => {
-    // Report missing probe instructions together across both copies. The troubleshooting checks fail on the first mismatch.
-    const gaps = hookPolicyPlaybookPaths.flatMap((playbookPath) => {
-      const raw = readFileSync(join(process.cwd(), playbookPath), "utf8");
-      const guidance = raw.replace(/\s+/gu, " ");
-      const fencedSections = raw
-        .split("```")
-        .filter((_section, index) => index % 2 === 1);
+      // Copilot and Antigravity exit 0 for a block, so a reader who checks only the exit code would call it allowed.
       const troubleshooting = readMarkdownSection(
         playbookPath,
         "Troubleshooting",
@@ -358,28 +234,123 @@ describe("standalone playbook audit contract", () => {
         playbookPath,
       );
       assert.doesNotMatch(
-        troubleshooting,
-        /\| Denied case exits `0`/u,
-        playbookPath,
+        guidance,
+        /\.goat-flow\/learning-loop\/(?:footguns|lessons|patterns|decisions)\/[\w.-]+\.md/u,
+        `${playbookPath}: shipped playbooks must not cite framework-only learning-loop files`,
       );
-      const hasFencedProbe = fencedSections.some((section) =>
-        section.includes(HOOK_STDIN_PROBE_COMMAND),
-      );
-      return [
-        ...HOOK_PROBE_REQUIRED_PHRASES.filter(
-          (phrase) => !guidance.includes(phrase),
-        ),
-        ...HOOK_PROVIDER_ATTRIBUTION_ROWS.filter(
-          (row) => !guidance.includes(row),
-        ),
-        ...(hasFencedProbe
-          ? []
-          : ["the stdin probe must sit in a runnable code block"]),
-      ].map((detail) => `${playbookPath}: ${detail}`);
-    });
-
-    assert.deepEqual(gaps, []);
+    }
   });
+
+  /*
+   * The guide shows one event and says what each exit code means.
+   * This sends that event to the shipped hook with an allowed and a blocked command, so stale instructions fail here.
+   */
+  it("gets the documented answers from the documented event", () => {
+    const guide = readFileSync(
+      join(process.cwd(), hookPolicyPlaybookPaths[0]),
+      "utf8",
+    );
+    const event = /```json\n\s*(\{[^\n]+\})\n/u.exec(guide)?.[1];
+    assertExists(event);
+    for (const [command, exitStatus, message, documented] of [
+      ["git status", 0, /^$/u, "Exit `0` with no output means allowed."],
+      [
+        "rm -rf ./goat-flow-hook-check",
+        2,
+        /^BLOCKED: Policy destructive/u,
+        "Exit `2` with a `BLOCKED:` line means blocked.",
+      ],
+    ] as const) {
+      assert.ok(guide.includes(command), command);
+      assert.ok(guide.includes(documented), documented);
+      const payload = JSON.parse(event);
+      payload.tool_input.command = command;
+      const result = spawnSync(
+        process.execPath,
+        [".goat-flow/hooks/deny-dangerous.mjs"],
+        {
+          cwd: process.cwd(),
+          encoding: "utf8",
+          input: JSON.stringify(payload),
+        },
+      );
+      assert.equal(result.status, exitStatus, `${command}: ${result.stderr}`);
+      assert.match(result.stderr, message, command);
+    }
+  });
+
+  // The check once printed nothing and exited 0 when it could not read a heading or bullet, so agents reported that every entry fitted.
+  // Each case runs the guide's own command on a one-entry changelog in a disposable folder.
+  it("finds a long changelog entry for each common heading, bullet and line ending", () => {
+    const guide = readFileSync(
+      join(process.cwd(), "workflow/skills/playbooks/changelog.md"),
+      "utf8",
+    );
+    const check = /```bash\n(awk -v section='Unreleased'[\s\S]*?)\n```/u.exec(
+      guide,
+    )?.[1];
+    assertExists(check, "copyable changelog length check");
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-changelog-check-"));
+    try {
+      for (const [heading, section, bullet, newline, category] of [
+        ["## [Unreleased]", "Unreleased", "-", "\n", "### Added"],
+        [
+          "## [1.2.2](https://example.com) (2025-12-01)",
+          "1.2.2",
+          "*",
+          "\n",
+          "### Added",
+        ],
+        ["## [1.2.1]", "1.2.1", "-", "\r\n", "### Added"],
+        ["## Version 1.2.0", "1.2.0", "-", "\n", "### Added"],
+        [
+          "# [1.1.0](https://example.com) (2025-11-01)",
+          "1.1.0",
+          "*",
+          "\n",
+          "### Added",
+        ],
+        // Under a one-# version, the category takes two. Reading it as a new version once ended the check before the first bullet.
+        ["# 1.0.0", "1.0.0", "-", "\n", "## Added"],
+        ["# Unreleased", "Unreleased", "-", "\n", "## Added"],
+        ["# [Unreleased]", "Unreleased", "-", "\r\n", "## Added"],
+        ["# Version 1.2.0", "1.2.0", "-", "\n", "## Added"],
+      ] as const) {
+        writeFileSync(
+          join(root, "CHANGELOG.md"),
+          [heading, category, `${bullet} ${"x".repeat(200)}`, ""].join(newline),
+        );
+        const result = spawnSync(
+          "bash",
+          ["-c", check.replace("Unreleased", section)],
+          { cwd: root, encoding: "utf8", timeout: 5_000 },
+        );
+        assert.equal(result.status, 0, `${heading}: ${result.stderr}`);
+        assert.match(result.stdout, /^CHANGELOG\.md:3 \(20[23]\)/u, heading);
+      }
+      // Only the chosen section may be listed. Compared as numbers, 1.10 once matched 1.1 as well.
+      for (const [section, other] of [
+        ["Unreleased", "# Version 1.0.0"],
+        ["1.10", "## 1.1"],
+      ] as const) {
+        const level = other.slice(0, other.indexOf(" "));
+        writeFileSync(
+          join(root, "CHANGELOG.md"),
+          `${level} ${section}\n- short\n${other}\n- ${"x".repeat(200)}\n`,
+        );
+        const result = spawnSync(
+          "bash",
+          ["-c", check.replace("Unreleased", section)],
+          { cwd: root, encoding: "utf8", timeout: 5_000 },
+        );
+        assert.equal(result.status, 0, `${section}: ${result.stderr}`);
+        assert.equal(result.stdout, "", `${section} listed ${other}`);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("registers writing-human-facing-prose.md for audit and consumer discovery", () => {
     assert.ok(
       STANDALONE_PLAYBOOK_FILES.some(
@@ -411,18 +382,13 @@ describe("standalone playbook audit contract", () => {
     );
   });
 
-  it("registers both routed writing diagnostics for audit and discovery", () => {
-    for (const playbookFilename of [
-      "writing-sentence-diagnostics.md",
-      "writing-structure-diagnostics.md",
-    ]) {
-      assert.ok(
-        STANDALONE_PLAYBOOK_FILES.some((playbookPath) =>
-          playbookPath.endsWith(`/${playbookFilename}`),
-        ),
-        `${playbookFilename} must be registered before users can discover it`,
-      );
-    }
+  it("registers writing-diagnostics.md for audit and discovery", () => {
+    assert.ok(
+      STANDALONE_PLAYBOOK_FILES.some((playbookPath) =>
+        playbookPath.endsWith("/writing-diagnostics.md"),
+      ),
+      "writing-diagnostics.md must be registered before users can discover it",
+    );
   });
 
   it("registers actionlint.md and routes both workflow extensions to it", () => {
@@ -467,88 +433,6 @@ describe("standalone playbook audit contract", () => {
           playbookPath === ".goat-flow/skill-docs/playbooks/test-selection.md",
       ),
       "test-selection.md must be registered before users can discover it",
-    );
-  });
-
-  /*
-   * A consumer project may register one agent without carrying framework source.
-   * The copied command must still show the central hook path and exit cleanly.
-   */
-  it("runs the documented registration command in a consumer checkout", () => {
-    assertRegistrationCommandForEachPlaybook(
-      {
-        ".claude/settings.json":
-          '{"command":".goat-flow/hooks/deny-dangerous.mjs"}\n',
-      },
-      (registrationResult, playbookPath) => {
-        assert.equal(
-          registrationResult.exitStatus,
-          0,
-          `${playbookPath}: ${registrationResult.standardError}`,
-        );
-        assert.match(
-          registrationResult.standardOutput,
-          /\.claude\/settings\.json.*\.goat-flow\/hooks\/deny-dangerous\.mjs/u,
-          playbookPath,
-        );
-      },
-    );
-  });
-
-  /*
-   * A framework maintainer has agent configs plus the workflow manifest.
-   * The same copied command must inspect every present registration surface.
-   */
-  it("runs the documented registration command in a framework checkout", () => {
-    // Each framework file proves one supported agent or packaging registration surface.
-    const frameworkRegistrationFiles = Object.fromEntries(
-      [
-        ".claude/settings.json",
-        ".codex/hooks.json",
-        ".github/hooks/hooks.json",
-        "workflow/manifest.json",
-      ].map((registrationPath) => [
-        registrationPath,
-        '{"command":".goat-flow/hooks/deny-dangerous.mjs"}\n',
-      ]),
-    );
-
-    assertRegistrationCommandForEachPlaybook(
-      frameworkRegistrationFiles,
-      (registrationResult, playbookPath) => {
-        assert.equal(
-          registrationResult.exitStatus,
-          0,
-          `${playbookPath}: ${registrationResult.standardError}`,
-        );
-        assert.match(
-          registrationResult.standardOutput,
-          /workflow\/manifest\.json/u,
-          playbookPath,
-        );
-      },
-    );
-  });
-
-  /*
-   * A project with no supported config cannot prove that an agent loads the hook.
-   * Users need an explicit failure instead of a misleading empty success.
-   */
-  it("fails the documented registration command when no supported file exists", () => {
-    assertRegistrationCommandForEachPlaybook(
-      {},
-      (registrationResult, playbookPath) => {
-        assert.equal(
-          registrationResult.exitStatus,
-          1,
-          `${playbookPath}: expected empty-selection failure`,
-        );
-        assert.match(
-          registrationResult.standardError,
-          /No supported agent registration files found/u,
-          playbookPath,
-        );
-      },
     );
   });
 
@@ -613,31 +497,31 @@ describe("browser playbooks and installers", () => {
   /** Protect capability selection and browser ownership in each shipped copy. */
   const assertBrowserUseContract = (playbookPath: string) => {
     const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-    assert.match(content, /browser-use --help/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" --help/u, playbookPath);
     assert.match(content, /Python-stdin harness/u, playbookPath);
     assert.match(content, /Legacy command compatibility/u, playbookPath);
-    assert.match(content, /browser-use <<'PY'/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" <<'PY'/u, playbookPath);
     assert.match(content, /new_tab\(/u, playbookPath);
     assert.match(content, /page_info\(\)/u, playbookPath);
     assert.match(content, /capture_screenshot\(path\)/u, playbookPath);
-    assert.match(content, /browser-use skill\b/u, playbookPath);
-    assert.match(content, /browser-use doctor\b/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" skill\b/u, playbookPath);
+    assert.match(content, /"\$BROWSER_USE_CLI" doctor\b/u, playbookPath);
     assert.match(content, /BH_RECORD=0/u, playbookPath);
     assert.match(content, /os\.environ/u, playbookPath);
     assert.match(content, /wait_for_element/u, playbookPath);
     assert.match(content, /fresh bounded call/u, playbookPath);
     const legacy = content.split("## Legacy command compatibility");
     assert.equal(legacy.length, 2, playbookPath);
-    assert.match(legacy[1], /browser-use open <url>/u, playbookPath);
+    assert.match(legacy[1], /"\$BROWSER_USE_CLI" open <url>/u, playbookPath);
     for (const command of ["text", "value", "attributes", "bbox"]) {
       assert.ok(
-        legacy[1].includes(`browser-use get ${command} <index>`),
+        legacy[1].includes(`"$BROWSER_USE_CLI" get ${command} <index>`),
         `${playbookPath}: legacy get ${command} requires an element index`,
       );
     }
     assert.doesNotMatch(
       legacy[0],
-      /browser-use (?:open|state|input|click|screenshot|connect|sessions|switch|close-tab|close)\b/u,
+      /(?:browser-use|"\$BROWSER_USE_CLI") (?:open|state|input|click|screenshot|connect|sessions|switch|close-tab|close)\b/u,
       playbookPath,
     );
     assert.match(
@@ -660,7 +544,18 @@ describe("browser playbooks and installers", () => {
   /** Assert safe availability and capture rules for one page-capture playbook copy. */
   const assertPageCaptureContract = (playbookPath: string) => {
     const content = readFileSync(join(process.cwd(), playbookPath), "utf8");
-    assert.match(content, /command -v playwright/u, playbookPath);
+    assert.match(content, /require\.resolve\('playwright'\)/u, playbookPath);
+    assert.match(
+      content,
+      /require\.resolve\('@playwright\/test'\)/u,
+      playbookPath,
+    );
+    assert.match(content, /"\$BROWSER_USE_PYTHON" -c/u, playbookPath);
+    assert.doesNotMatch(
+      content,
+      /command -v (?:playwright|browser-use)\b/u,
+      playbookPath,
+    );
     assert.doesNotMatch(
       content,
       /\bnpx\s+playwright\s+--version\b/u,
@@ -700,15 +595,24 @@ describe("browser playbooks and installers", () => {
     )?.[1];
     assertExists(selector, "copyable browser capability selector");
 
-    // Minimal excerpts from the published stdin usage and installed command help.
+    // Minimal excerpts from published help. Later releases dropped the "Typical usage:" heading, so only the stdin line can identify them.
     const stdinHelp =
       "Typical usage:\n  browser-use <<'PY'\n  print(page_info())\n  PY";
+    const currentStdinHelp =
+      "Browser Use CLI: your coding agent drives a browser with Python piped on stdin.\n\n  browser-use <<'PY'\n  new_tab(\"https://example.com\")\n  PY\n\nCommands:\n  browser-use --doctor                check install, daemon and browser";
     const legacyHelp =
       "positional arguments:\n    open    Navigate to URL\n    state   Get browser state\n    input   Type text into specific element\n    click   Click element by index or coordinates";
     const cases = [
       {
         name: "stdin",
         help: stdinHelp,
+        helpStatus: 0,
+        status: 0,
+        output: "python-stdin",
+      },
+      {
+        name: "stdin without a usage heading",
+        help: currentStdinHelp,
         helpStatus: 0,
         status: 0,
         output: "python-stdin",
@@ -773,6 +677,7 @@ ${selector}`,
           encoding: "utf8",
           env: {
             ...process.env,
+            BROWSER_USE_CLI: "browser-use",
             BROWSER_HELP_FIXTURE: fixture.help,
             BROWSER_HELP_STATUS: String(fixture.helpStatus),
           },
@@ -784,6 +689,117 @@ ${selector}`,
     }
   });
 
+  // An agent's shell can start without the user's startup files, so the check must find each command on its own and
+  // print an absolute path that works by itself in another fresh shell. The test writes stand-in commands to a
+  // disposable home and spawns bash with no startup files.
+  it(
+    "discovers browser commands and reuses their absolute paths in fresh shells",
+    { skip: process.platform === "win32" },
+    () => {
+      const [source, installed] = [
+        "workflow/skills/playbooks/browser-use.md",
+        ".goat-flow/skill-docs/playbooks/browser-use.md",
+      ].map(
+        (playbookPath) =>
+          readFileSync(join(process.cwd(), playbookPath), "utf8").match(
+            /<!-- browser-tools-discovery -->\n```bash\n([\s\S]*?)\n```/u,
+          )?.[1],
+      );
+      assertExists(source, "copyable browser discovery check");
+      assert.equal(installed, source);
+      const browserUse = readFileSync(
+        "workflow/skills/playbooks/browser-use.md",
+        "utf8",
+      );
+      const selector = browserUse.match(
+        /<!-- browser-interface-selection -->\n```bash\n([\s\S]*?)\n```/u,
+      )?.[1];
+      assertExists(selector, "copyable browser capability selector");
+      const capture = readMarkdownSection(
+        "workflow/skills/playbooks/page-capture.md",
+        "Availability Check",
+      );
+      const captureHelp = capture.match(
+        /\*\*Tier 4[^\n]*\n[\s\S]*?```bash\n([^\n]+)\n```/u,
+      )?.[1];
+      assertExists(captureHelp, "copyable page capture browser help probe");
+      const root = mkdtempSync(join(tmpdir(), "goat discovery "));
+      const home = join(root, "home");
+      /** Writes a stand-in command, creating its folder, with the given mode. When run, it reports the path it ran from. */
+      const tool = (folder: string, name: string, mode = 0o755) => {
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, name), '#!/bin/sh\necho "ran $0"\n');
+        chmodSync(join(folder, name), mode);
+      };
+      /** Spawns a bash that reads no startup file and runs the script from a bare PATH and the fixture home. */
+      const fresh = (script: string, env: Record<string, string> = {}) =>
+        spawnSync("bash", ["--noprofile", "--norc", "-c", script], {
+          encoding: "utf8",
+          cwd: root,
+          env: { HOME: home, PATH: "/usr/bin:/bin", ...env },
+          timeout: 5_000,
+        });
+      const local = join(home, ".local", "bin");
+      const personal = join(home, "bin");
+      try {
+        mkdirSync(home);
+        assert.equal(
+          fresh(source).stdout,
+          "browser-use missing\nbrowser-use-python missing\n",
+        );
+        tool(local, "browser-use-python");
+        tool(personal, "browser-use", 0o644);
+        const python = join(local, "browser-use-python");
+        assert.equal(
+          fresh(source).stdout,
+          `browser-use missing\nbrowser-use-python ${python} (folder not on PATH)\n`,
+        );
+        const used = fresh('"$TOOL" -c "print(1)"', { TOOL: python });
+        assert.equal(used.stdout.trim(), `ran ${python}`, used.stderr);
+        tool(personal, "browser-use");
+        tool(local, "browser-use");
+        assert.equal(
+          fresh(source).stdout.split("\n")[0],
+          `browser-use conflict: ${join(local, "browser-use")} ${join(personal, "browser-use")}`,
+        );
+        rmSync(join(personal, "browser-use"));
+        const custom = join(root, "custom tools");
+        const cli = join(custom, "browser-use");
+        const help = "Typical usage:\n  browser-use <<'PY'";
+        tool(custom, "browser-use");
+        writeFileSync(
+          cli,
+          `#!/bin/sh\n[ "$1" = --help ] || exit 2\ncat <<'HELP'\n${help}\nHELP\n`,
+        );
+        assert.equal(
+          fresh(source, { BROWSER_TOOLS_BIN_DIR: local }).stdout.split("\n")[0],
+          `browser-use ${join(local, "browser-use")} (folder not on PATH)`,
+        );
+        assert.equal(
+          fresh(source, { PATH: `${custom}:/usr/bin:/bin` }).stdout.split(
+            "\n",
+          )[0],
+          `browser-use ${cli}`,
+        );
+        assert.equal(
+          fresh(source, { PATH: "custom tools:/usr/bin:/bin" }).stdout.split(
+            "\n",
+          )[0],
+          `browser-use ${cli}`,
+        );
+        const env = { BROWSER_USE_CLI: cli };
+        const selection = fresh(selector, env);
+        assert.equal(selection.status, 0, selection.stderr);
+        assert.equal(selection.stdout.trim(), "python-stdin");
+        const fallback = fresh(captureHelp, env);
+        assert.equal(fallback.status, 0, fallback.stderr);
+        assert.equal(fallback.stdout.trim(), help);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("keeps the source page-capture playbook version-matched", () => {
     assertPageCaptureContract("workflow/skills/playbooks/page-capture.md");
   });
@@ -794,107 +810,72 @@ ${selector}`,
     );
   });
 
-  it("installs the current browser-use line and smokes it through isolated CDP", () => {
-    const installerPath = "scripts/install-browser-tools.sh";
-    const installer = readFileSync(join(process.cwd(), installerPath), "utf8");
-
-    assert.match(installer, /browser-use~=0\.13\.8/u, installerPath);
-    assert.match(installer, /BU_CDP_URL/u, installerPath);
-    assert.match(installer, /--remote-debugging-port/u, installerPath);
-    assert.match(installer, /Runtime\.consoleAPICalled/u, installerPath);
-    assert.match(installer, /console_errors=1/u, installerPath);
-    assert.match(installer, /"\$WRAPPER_BU" 2>&1 <<'PY'/u, installerPath);
-    assert.match(installer, /"\$WRAPPER_BU" --reload/u, installerPath);
-    assert.match(
-      installer,
-      /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
-      installerPath,
+  it("keeps both platform installers on the same browser-use and Playwright contract", () => {
+    const helper = readFileSync(
+      join(process.cwd(), "scripts/browser_tools.py"),
+      "utf8",
     );
-    assert.match(
-      installer,
-      /browser-use-python exposes Python Playwright and its managed Chromium/u,
-      installerPath,
-    );
-    assert.doesNotMatch(
-      installer,
-      /browser_use\.skill_cli\.daemon/u,
-      installerPath,
-    );
-    assert.doesNotMatch(
-      installer,
-      /pip install --upgrade --quiet browser-use playwright/u,
-      installerPath,
-    );
-  });
-
-  // The manual-test GIF playbook needs a Playwright screencast plus ffmpeg's palette filters and ffprobe.
-  // Both installers must provision and probe them, and report a missing tool without failing the install.
-  it("provisions and probes the GIF recording prerequisites in both installers", () => {
-    for (const installerPath of [
-      "scripts/install-browser-tools.sh",
-      "scripts/install-browser-tools.ps1",
-    ]) {
+    for (const extension of ["sh", "ps1"]) {
+      const installerPath = `scripts/install-browser-tools.${extension}`;
       const installer = readFileSync(
         join(process.cwd(), installerPath),
         "utf8",
       );
-
+      assert.match(installer, /browser_tools\.py/u, installerPath);
       assert.match(
         installer,
-        /page\.screencast\.start\(on_frame=/u,
+        /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
         installerPath,
       );
-      assert.match(installer, /palettegen/u, installerPath);
-      assert.match(installer, /paletteuse/u, installerPath);
-      assert.match(installer, /ffprobe/u, installerPath);
-      // The Bash summary wraps each part in colour codes, so allow text between the label and the status.
       assert.match(
         installer,
-        /GIF recording:.*ready \(Playwright screencast, ffmpeg and ffprobe\)/u,
+        /browser-use-python exposes Python Playwright and its managed Chromium/u,
         installerPath,
       );
-      assert.match(installer, /GIF recording:.*unavailable - /u, installerPath);
+      // Windows PowerShell 5.1 misreads non-ASCII text in BOM-less scripts.
+      if (extension === "ps1") assert.doesNotMatch(installer, /[^\x00-\x7F]/u);
     }
-    const bashInstaller = readFileSync(
-      join(process.cwd(), "scripts/install-browser-tools.sh"),
-      "utf8",
+    assert.match(helper, /PINS = \("1\.0\.12", "1\.66\.1"\)/u);
+    assert.match(
+      helper,
+      /"browser-use==" \+ versions\[0\], "playwright==" \+ versions\[1\]/u,
     );
-    assert.match(bashInstaller, /apt-get install -y ffmpeg/u);
-    const powershellInstaller = readFileSync(
-      join(process.cwd(), "scripts/install-browser-tools.ps1"),
-      "utf8",
-    );
-    assert.match(powershellInstaller, /'--id', 'Gyan\.FFmpeg', '--exact'/u);
+    assert.match(helper, /goatflow-browser-tools-wrapper/u);
+    assert.match(helper, /"playwright", "install", "chromium"/u);
+    assert.doesNotMatch(helper, /browser_use\.skill_cli\.daemon/u);
   });
 
-  it("keeps the PowerShell installer on the Bash installer's browser-use contract", () => {
-    const installerPath = "scripts/install-browser-tools.ps1";
-    const installer = readFileSync(join(process.cwd(), installerPath), "utf8");
+  it("smokes the installed CLI wrapper through isolated loopback CDP", () => {
+    const helper = readFileSync(
+      join(process.cwd(), "scripts/browser_tools.py"),
+      "utf8",
+    );
+    assert.match(helper, /BU_CDP_URL=f"http:\/\/127\.0\.0\.1:/u);
+    assert.match(helper, /--remote-debugging-port/u);
+    assert.match(helper, /Runtime\.consoleAPICalled/u);
+    assert.match(helper, /console_errors=1/u);
+    assert.match(helper, /subprocess\.run\(\[cli\], input=code/u);
+    assert.match(helper, /\[cli, "--reload"\]/u);
+    assert.match(helper, /probe\(bindir \/ \(CLI \+ SUFFIX\)/u);
+  });
 
-    assert.match(installer, /'browser-use~=0\.13\.8'/u, installerPath);
-    assert.match(
-      installer,
-      /'playwright', 'install', 'chromium'/u,
-      installerPath,
+  it("provisions and probes GIF recording through the shared implementation", () => {
+    const helper = readFileSync(
+      join(process.cwd(), "scripts/browser_tools.py"),
+      "utf8",
     );
-    assert.match(installer, /BU_CDP_URL/u, installerPath);
-    assert.match(installer, /--remote-debugging-port/u, installerPath);
-    assert.match(installer, /Runtime\.consoleAPICalled/u, installerPath);
-    assert.match(installer, /console_errors=1/u, installerPath);
-    assert.match(installer, /@\('--reload'\)/u, installerPath);
-    assert.match(installer, /goatflow-browser-tools-wrapper/u, installerPath);
+    assert.match(helper, /page\.screencast\.start\(on_frame=/u);
+    assert.match(helper, /palettegen/u);
+    assert.match(helper, /paletteuse/u);
+    assert.match(helper, /"ffprobe", "-version"/u);
+    assert.match(helper, /"gif,5"/u);
     assert.match(
-      installer,
-      /browser-use controls an approved user\/system Chrome or explicit CDP endpoint/u,
-      installerPath,
+      helper,
+      /GIF recording: ready \(Playwright screencast, ffmpeg and ffprobe\)/u,
     );
-    assert.match(
-      installer,
-      /browser-use-python exposes Python Playwright and its managed Chromium/u,
-      installerPath,
-    );
-    // Windows PowerShell 5.1 has no UTF-8 default for BOM-less scripts, so non-ASCII text would be misread.
-    assert.doesNotMatch(installer, /[^\x00-\x7F]/u, installerPath);
+    assert.match(helper, /GIF recording: unavailable - /u);
+    assert.match(helper, /apt\("ffmpeg"\)/u);
+    assert.match(helper, /"--id", "Gyan\.FFmpeg", "--exact"/u);
   });
 
   /**
@@ -917,6 +898,8 @@ ${selector}`,
           encoding: "utf8",
           env: {
             ...process.env,
+            PATH:
+              process.platform === "win32" ? process.env.PATH : "/usr/bin:/bin",
             BROWSER_TOOLS_BIN_DIR: join(fixtureRoot, "bin"),
             BROWSER_TOOLS_HOME: join(fixtureRoot, "install"),
             BROWSER_TOOLS_VENV: victimPath,

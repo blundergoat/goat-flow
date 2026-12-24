@@ -11,11 +11,11 @@ Read `.goat-flow/skill-docs/skill-preamble.md` and `.goat-flow/skill-docs/skill-
 
 ## When to Use
 
-Use for multi-perspective critique of a plan, security assessment, debug hypotheses, review, test strategy, architecture, or refactor.
+Use for critique of a plan, security assessment, debug hypotheses, review, test strategy, architecture, or refactor.
 
 ## Planning Intake
 
-A request to be interviewed for a plan, or to check an existing plan for stale facts, selects planning intake instead of critique. Intake runs in the current context, spawns no critics, gives no critique verdict and hands answers to goat-plan; read `references/interactive-intake.md` and follow it. If the request could mean critiquing an artifact or planning from it, ask one short question before assuming plan-writing authority. A concrete artifact with no planning request goes to Step 0 for full delegated critique.
+A request to be interviewed for a plan, or to check an existing plan for stale facts, selects planning intake instead of critique. When the request also asks for problems, bad ideas or improvements, run the critique with a Fact Check. Intake runs in the current context, spawns no critics, gives no critique verdict and hands answers to goat-plan; read `references/interactive-intake.md` and follow it. If the request could mean critiquing an artifact or planning from it, ask one short question before assuming plan-writing authority. A concrete artifact with no planning request goes to Step 0 for full delegated critique.
 
 ## Boundary Commands
 
@@ -25,7 +25,7 @@ A request to be interviewed for a plan, or to check an existing plan for stale f
 
 | Excuse | Reality |
 |--------|---------|
-| "The artifact is trivial - a quick critique would cover it" | Quick mode was removed: one context under three lens labels is not independent critique. |
+| "The artifact is trivial - a quick critique would cover it" | There is no quick mode: one context under three lens labels is not independent critique. |
 | "All three agents agree so it must be right" | Consensus without orchestrator verification is unverified. Verify claims; do not count votes. |
 | "Inline role-play is faster than spawning agents" | Inline lenses correlate; isolated contexts create independent findings. |
 | "Closing checks happen after the main answer - skip them" | Phase 5.5 and outcome capture exist because agents skip closing work. |
@@ -83,7 +83,7 @@ Each sub-agent normally returns the reference's Result envelope and Per-finding 
 
 **Lens coverage:** A/B analyse every lens; C probes assumptions/readability. See Lens-finding floor.
 
-## Phase 2 - Rank and Compare
+## Phase 2 - Compare and Verify
 
 Execute in this order:
 
@@ -91,31 +91,27 @@ Execute in this order:
 
 **1b. Completeness gate.** Verify every applicable Result-envelope field (`Evidence reviewed:` through `Residual uncertainty:`, strength, coverage ledger and B's ranked alternative). A/B each get one completeness replacement; C uses the same run-wide allowance as leaks. Unresolved omissions produce `sub-agent completeness limited`; honest unassessed rows are complete.
 
-**2. Classify each finding:** **Consensus** (≥2 agents, severity within ±1), **Split** (≥2 agents, severity differs ≥2 levels or explicit reject vs blocking), **Unique** (one agent only). Silence is not a dismiss; treat as Unique.
+**2. Classify each finding,** first match wins: **Split** (any two agents ≥2 severity levels apart, or explicit reject vs blocking), **Consensus** (≥2 agents within ±1), **Unique** (one agent only). Silence is not a dismiss; treat as Unique.
 
-**3. Rank each sub-agent's critique** using Ranking criteria in `references/sub-agent-directives.md`: Grounding, Specificity, Actionability, Coverage and Calibration; strong, adequate or limited with evidence, never summed.
+**3. Verify sub-agent dimension coverage.** Verify each Coverage-ledger scope against its named evidence for clean and non-clean returns. Demote unsubstantiated claims before the union in step 4.
 
-**4. Verify sub-agent dimension coverage.** Verify each Coverage-ledger scope against its named evidence for clean and non-clean returns. Demote unsubstantiated claims before the union in step 5.
+**4. Union the coverage ledgers.** Merge the agents' rows into one host ledger per selected dimension - `finding`, `checked-clean` or `unassessed` - using **How the host unions these rows** in `references/sub-agent-directives.md`; refresh affected rows whenever findings change. Unassessed coverage never generates a HIGH or MEDIUM artifact finding.
 
-**5. Union the coverage ledgers.** Merge the agents' rows into one host ledger per selected dimension - `finding`, `checked-clean` or `unassessed` - using **How the host unions these rows** in `references/sub-agent-directives.md`. Unassessed coverage never generates a HIGH or MEDIUM artifact finding.
+**5. Spot-check OBSERVED claims.** For each finding marked OBSERVED, re-read the cited file + semantic anchor or proof artifact. Settle every failed or unsupported claim here using **Evidence routing** in `references/sub-agent-directives.md`, then reclassify (step 2) from surviving sources. If the request asks about facts, run **Fact Check** there first.
 
-**6. Spot-check OBSERVED claims.** For each finding marked OBSERVED, re-read the cited file + semantic anchor or proof artifact. Findings that fail spot-check get tagged `[evidence-gap: spot-check failed]`; Phase 3 decides retract or upgrade.
-
-**7. Label control group deltas.** For fresh-eyes-only findings, orchestrator assigns: **CONTEXT DRIFT** (wrong due to missing context), **READABILITY GAP** (valid for any reader), or **CONTEXT-LIMITED** (may be valid, cannot fully evaluate).
+**6. Label control group deltas.** For fresh-eyes-only findings, orchestrator assigns: **CONTEXT DRIFT** (wrong due to missing context), **READABILITY GAP** (valid for any reader), or **CONTEXT-LIMITED** (may be valid, cannot fully evaluate).
 
 ## Phase 3 - Cross-Examine
 
-**Early exit:** If Phase 2 yields zero split findings and zero unique HIGH/CRITICAL findings, skip Phase 3. Note `No findings require cross-examination` in output and proceed to Phase 4; unique MEDIUM and LOW findings survive the exit.
+**Early exit:** If Phase 2 leaves no split and no unique or unsupported HIGH/CRITICAL finding, note `No findings require cross-examination` and go to Phase 4; other findings survive the exit.
 
-If splits + unique HIGH/CRITICAL exceed the cross-examination budget (see Constraints), batch multiple disputes into a single agent prompt. Triage by severity - CRITICAL and HIGH first.
+Otherwise follow **Cross-examination** in `references/sub-agent-directives.md`. Give examiners the source and the claims without reviewer labels, batch by severity within the Constraints budget, and decide each claim separately.
 
-For each split finding, spawn a cross-exam agent: "Agent A says [X], Agent B says [Y]. Which is correct given the actual codebase?"
-
-For unique HIGH/CRITICAL findings, spawn verification: "Only one critique raised [finding]. Genuine blind spot or false positive?"
-
-Mark each: RESOLVED (with winner) / STILL DISPUTED / RETRACTED (false positive confirmed).
+Mark each RESOLVED (with winner), RETRACTED (false positive confirmed) or `STILL DISPUTED`. Examiner failure, timeout or missing evidence leaves the item `STILL DISPUTED` for Phase 4. Only surviving evidenced defects set the gate.
 
 ## Phase 4 - Clarify
+
+If the request forbids questions or edits, follow **Requests that forbid questions or edits** in `references/rubric-examples.md` here and in Phase 5.
 
 **Persist before gate:** Keep the Phase 1-3 draft in memory; save a fresh `pre-clarification` record through **Saved records and recovery** in `references/rubric-examples.md`. Do this after Phase 3 early exit too; save failures continue to the human gate.
 
@@ -126,26 +122,28 @@ Present unresolved items with decision count/titles. Ask each as `Q[N]: [decisio
 
 ## Phase 5 - Synthesise
 
-Before drafting, apply Final-finding schema and Audit payload identity from `references/rubric-examples.md`. Lead with a **Verdict** block:
-- **Gate: BLOCK | CONCERNS | CLEAN** - derived from surviving findings: any CRITICAL → BLOCK, any HIGH (no CRITICAL) → CONCERNS, else CLEAN. CLEAN coexists with lower-severity findings and with limited coverage; show coverage status beside it.
+Before drafting, apply Final-finding schema, Reply sections and Audit payload identity from `references/rubric-examples.md`. Lead with a **Verdict** block:
+- **Gate: BLOCK | CONCERNS | CLEAN** - any surviving CRITICAL → BLOCK; otherwise any HIGH or other Must fix item → CONCERNS; else CLEAN. CLEAN coexists with lower-severity findings and with limited coverage; show coverage status beside it.
 - Assessment: STRONG / ADEQUATE / WEAK / FLAWED, using the overall-assessment bands in `references/sub-agent-directives.md` and synthesising sub-agent assessments with cross-examination outcomes
 - Risk level: the highest surviving evidenced artifact severity, floored at LOW and labelled `no evidenced defect` when none survives - a floor, not a clearance
-- Top 1-3 blockers (if any) - one line each, linked to findings below
+- Top 1-3 blockers, if any: one line each with finding ID
 - If differential mode: append the **Differential baselines** delta block, including unassessed/unmapped prior findings.
 
-**Explain once:** Validated Findings holds each surviving finding once, grouped consensus, resolved splits, Phase 4 human-directed, verified unique, with its Final-finding schema fields. Later sections cite the finding ID and add only what they own; the Comparison Matrix owns comparison and Rankings own order and criterion scores.
+**Recommended Changes:** `Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`. Each item gives finding ID, one-line reason and smallest change.
+
+**Explain once:** Validated Findings holds each surviving finding once, grouped consensus, resolved splits, Phase 4 human-directed, verified unique, with its Final-finding schema fields. Other sections cite the finding ID and add only what they own.
 
 **Open questions:** Items with INFERRED-only evidence, inconclusive single-agent findings, or unvalidated assumptions go here - not as recommendations. Each open question states: confidence, evidence needed to resolve, revisit trigger.
 
 **Blind spot check:** List unaddressed artifact sections, unmapped rubric aspects, and unread referenced files as "What Wasn't Critiqued." Name actual limits, or a supported `none identified` statement within a declared scope; never invent one.
 
-**Phase 5.5 - Meta-audit.** Give the 2-call meta-agent a self-contained packet: frozen draft with `report_revision`, selected dimensions, and the reference pack's complete Meta-audit rubric (including Packet vocabulary), Final-finding schema, and Audit payload identity. It grades only that packet. Score each 0 or 10; their sum is `Meta-score`; no partial credit. `## Auto-Detected Issues` contains failures; at 100/100 write exactly `No failed meta-audit checks.` Never invent issues. Put `Meta-score: N/100` in Verdict; corrections edit the report only.
+**Phase 5.5 - Meta-audit.** Give the 2-call meta-agent a self-contained packet: frozen draft with `report_revision`, selected dimensions, and the reference pack's complete Meta-audit rubric (including Packet vocabulary), Final-finding schema, and Audit payload identity. It grades only that packet. Each of its nine checks passes or fails. `## Auto-Detected Issues` names failures; when all nine pass, write exactly `No failed meta-audit checks.` Never invent issues. Put `Report checks passed: N of 9` beside it; corrections edit the report only.
 
-**Persist final:** Before this gate, save the audited report as a fresh `finalized` record through **Saved records and recovery**.
+**Persist final:** Unless edits are forbidden, save the audited report before this gate as a fresh `finalized` record through **Saved records and recovery**.
 
-**BLOCKING GATE:** Present the synthesised critique (including Meta-score if 5.5 produced one). "Options: (A) apply, (B) dig deeper, (C) re-run, (D) close. Default: D." Picking (A) is the explicit apply instruction Constraints require, authorizing only the surviving Recommended Changes. After plan critique, suggest `/goat-plan`.
+**BLOCKING GATE:** Present the reply. "Options: (A) apply Must fix (omit if none), (B) dig deeper, (C) re-run, (D) close. Default: D. Say 'apply all' to include Optional." Picking (A) is the explicit apply instruction Constraints require, authorizing only that group; "apply all" adds Optional; named findings authorize only those. Ask First boundaries still need their own approval. After plan critique, suggest `/goat-plan`.
 
-**Phase 5.6 - Outcome capture.** After the host receives the human's A/B/C/D pick, save a fresh linked `outcomes` record using **Saved records and recovery**. A → accepted; D → deferred; B/C preserve the request with unspecified dispositions pending.
+**Phase 5.6 - Outcome capture.** After the host receives the human's A/B/C/D pick, save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
 
 ## Critique Rubrics
 
@@ -157,7 +155,7 @@ The rubric determines what sub-agents evaluate. Match to artifact type. Dimensio
 **Review findings:** severity calibration [M], diff coverage [M], pre-existing separation [M], false positive rate [O], cross-reference impact [O]
 **Test strategy:** coverage gaps [M], risk-proportionate depth [M], doer-verifier separation [O], manual test specificity [O], mock awareness [O]
 **Architecture/refactor:** blast radius accuracy [M], migration safety [M], backward compatibility [M], dependency impact [O], rollback feasibility [O]
-**Generic (fallback):** internal consistency [M], evidence grounding [M], scope completeness [M], feasibility [M], risk identification [M]. All dimensions mandatory for the fallback rubric. If using the generic rubric, state why no specific rubric matched and which was closest.
+**Generic (fallback):** internal consistency [M], evidence grounding [M], scope completeness [M], feasibility [M], risk identification [M]. All dimensions mandatory. If using it, state why no specific rubric matched and which was closest.
 
 ## Constraints
 
@@ -171,33 +169,36 @@ The rubric determines what sub-agents evaluate. Match to artifact type. Dimensio
 - MUST Check sub-agent completeness against `references/sub-agent-directives.md`, including a clean-result attestation after one documented second pass. Phase 2 owns the bounded repair; never reset C's allowance.
 - MUST enforce cross-examination budget: Max 3 cross-examination agents total, max 3 tool calls per agent.
 - Recommendations are never auto-applied. After synthesis, stop. Do not enter implementation mode unless the user explicitly asks to apply changes.
-- MUST apply the preamble Proof Gate to every synthesised finding and keep one proof class (`RUNTIME | CONTRACT-GREP | STATIC | NOT-REPRODUCED`). Sub-agent reports are inputs, not laundered evidence. Re-read Phase 5 survivors (typically 3-7), not every Phase 1 lead.
-- MUST NOT fabricate findings. The 3-7 range is a normal target, never a quota; accept a complete clean-result attestation after the required second pass.
+- MUST apply the preamble Proof Gate to every synthesised finding and keep one proof class (`RUNTIME | CONTRACT-GREP | STATIC | NOT-REPRODUCED`). Sub-agent reports are inputs, not laundered evidence. Re-read Phase 5 survivors, not every Phase 1 lead.
+- MUST NOT fabricate findings; accept a complete clean-result attestation after the required second pass.
 - Universal constraints from skill-preamble.md apply.
 
 ## Output Format
 
 **Terse-first directive:** Sub-Agent Comparison Matrix, Retracted Findings, and What Wasn't Critiqued default to one sentence per bullet, no qualifiers or closing offers. Gates and evidence-tagged findings retain full detail.
 
-Use this for the Phase 5 gate response. Omit `## Outcomes` until Phase 5.6. Empty sections collapse to `none`.
+The saved record holds every section, empty ones as `none`. The gate reply copies the audited record's sections above the record-only line, omitting empty ones except What Wasn't Critiqued. Omit `## Outcomes` until Phase 5.6.
 
 ```markdown
-## Verdict  <!-- includes Gate: BLOCK|CONCERNS|CLEAN + Meta-score -->
+## Verdict
+## Recommended Changes  <!-- by severity, with proof class -->
+### Must fix
+### Optional
+## Validated Findings  <!-- every finding includes proof class -->
+## Fact Check  <!-- on request -->
+## Open Questions
+## What Wasn't Critiqued
+## Human Decisions  <!-- finding ID + Phase 4 answer -->
+## How This Was Checked
+<!-- Saved record only -->
 ## Delegation Evidence  <!-- ids/handles + tool-call counts or unavailable markers -->
 ## Critique Rubric
 ## Sub-Agent Comparison Matrix
-## Sub-Agent Rankings  <!-- order + criterion scores only -->
 ## Rubric Coverage  <!-- one ledger row per selected dimension -->
 ## Control Group Delta
-## Validated Findings  <!-- source pool for Recommended Changes; every finding includes proof class -->
 ## Cross-Examination Results  <!-- finding ID, outcome, winner -->
 ## Auto-Detected Issues  <!-- failures or exact clean attestation; always present -->
 ## Retracted Findings  <!-- finding ID + reason -->
-## Human Decisions  <!-- finding ID + Phase 4 answer -->
 ## Strengths
-## Recommended Changes  <!-- finding IDs from Validated Findings, by severity; concrete action and proof class; no restatement -->
-## Open Questions
-## Integration Hooks  <!-- for-goat-plan, for-goat-debug, for-implementation; finding ID + action -->
-## What Wasn't Critiqued
 <!-- Phase 5.6: fresh linked outcomes record; use Saved records and recovery -->
 ```

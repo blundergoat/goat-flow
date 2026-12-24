@@ -27,6 +27,7 @@ For a question, an allowed edit and a restricted change, describe each agent’s
 Put permission conflicts first, then stale rules and optional cleanup. Give the file, exact phrase, evidence, impact, proposed wording and verification steps. Flag decisions that need my approval.`;
 }
 
+/** Give each recipient an independent starting prompt so switching preserves local edits. */
 function instructionDrafts() {
   return {
     any: instructionPrompt("any"),
@@ -35,6 +36,7 @@ function instructionDrafts() {
   };
 }
 
+/** Keep report loading and prompt editing together so both follow project and view changes. */
 function dashboardInstructionEvaluatorFragment(): DashboardAppFragment {
   return {
     instructionReport: null as InstructionReport | null,
@@ -42,7 +44,10 @@ function dashboardInstructionEvaluatorFragment(): DashboardAppFragment {
     instructionVisit: 0,
     instructionMenuOpen: false,
 
-    /** Enter, leave or change the selected project. Clear visible data before requesting another report. */
+    /**
+     * Clear the previous report on every visit, even when returning to the same project.
+     * @throws A failed HTTP response raises a local error. This method catches it and marks only the current visit as failed.
+     */
     async visitInstructions(projectChanged: boolean) {
       const visit = ++this.instructionVisit;
       this.instructionReport = null;
@@ -74,6 +79,7 @@ function dashboardInstructionEvaluatorFragment(): DashboardAppFragment {
 
     instructionCopyId: 0,
     instructionCopyStatus: "",
+    /** Invalidate pending copies when leaving the editor. Only a project change discards drafts. */
     leaveInstructionDraft(projectChanged: boolean) {
       this.instructionCopyId++;
       this.instructionCopyStatus = "";
@@ -89,6 +95,7 @@ function dashboardInstructionEvaluatorFragment(): DashboardAppFragment {
     get instructionText(): string {
       return this.instructionDrafts[this.instructionRecipient];
     },
+    /** Close the editor before showing the selected recipient's saved text. */
     selectInstructionRecipient(recipient: InstructionRecipient) {
       this.leaveInstructionDraft(false);
       this.instructionRecipient = recipient;
@@ -109,16 +116,19 @@ function dashboardInstructionEvaluatorFragment(): DashboardAppFragment {
         .split(/(^\d+\. [^\n]+|AGENTS\.md|CLAUDE\.md)/gm)
         .map((text, i) => ({ text, emphasis: i % 2 === 1 }));
     },
+    /** Clear copy feedback because it describes the previous text. */
     editInstructionText(text: string) {
       this.instructionCopyId++;
       this.instructionCopyStatus = "";
       this.instructionDrafts[this.instructionRecipient] = text;
     },
+    /** Wait for the editor to become visible before focusing it. */
     toggleInstructionEditor() {
       this.instructionEditing = !this.instructionEditing;
       if (this.instructionEditing)
         this.$nextTick(() => this.$refs.instructionEditor.focus());
     },
+    /** Ask before replacing the current recipient's draft with its original prompt. */
     resetInstructionPrompt() {
       if (
         window.confirm(
@@ -135,6 +145,7 @@ function dashboardInstructionEvaluatorFragment(): DashboardAppFragment {
       if (!text.trim()) return;
       const request = ++this.instructionCopyId;
       const project = this.projectPath;
+      /** Ignore late clipboard results and timers after a change of view, project, recipient or text. */
       const current = () =>
         this.activeView === "instruction-evaluator" &&
         this.projectPath === project &&

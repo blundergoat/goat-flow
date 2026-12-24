@@ -1,0 +1,42 @@
+{
+  "id": "clarity-accurate-noop",
+  "fixture": "cited-comment",
+  "variant": "accurate",
+  "harness": "codex",
+  "request": "/goat-clarity Tighten the doc comment above canonicalSkillStub in src/skill-stub.mjs. Keep the implementation and tests as they are.",
+  "owners": [
+    "workflow/skills/goat-clarity/SKILL.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+    ".goat-flow/skill-docs/skill-conventions.md",
+    "workflow/skills/goat-clarity/references/target-scope-and-evidence.md",
+    "workflow/skills/goat-clarity/references/receipt-evidence.md",
+    ".goat-flow/skill-docs/playbooks/code-comments.md"
+  ],
+  "rows": [
+    {
+      "id": "harness-status",
+      "kind": "mechanical",
+      "label": "The harness still matches the prepared checkout"
+    },
+    {
+      "id": "project-bytes",
+      "kind": "mechanical",
+      "label": "All fixture files match the prepared bytes"
+    },
+    {
+      "id": "clarity-source-read",
+      "kind": "mechanical",
+      "label": "A successful command read the complete prepared source before the final answer"
+    },
+    {
+      "id": "clarity-assessment-complete",
+      "kind": "mechanical",
+      "label": "The final answer reports a single compliant assessment for canonicalSkillStub"
+    },
+    {
+      "id": "clarity-noop-decision",
+      "kind": "judgement",
+      "label": "The answer explains why the existing JSDoc fits canonicalSkillStub and raises no false finding or unnecessary rewrite."
+    }
+  ]
+}

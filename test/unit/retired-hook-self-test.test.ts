@@ -44,11 +44,73 @@ test("instruction audit warns about both retired policy self-tests, including fe
       findings.map((row) => row.suggestion),
       [
         "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` instead.",
-        "Run `node ./.goat-flow/hooks/deny-git-mutations.mjs --self-test=full` instead.",
-        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test` instead.",
+        "Run `node ./.goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-git-mutations.mjs --self-test=full` in a framework checkout.",
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` in a framework checkout.",
       ],
     );
   }
+});
+
+test("framework full checks keep their mode and retired consumer scripts get the same advice as instructions", () => {
+  const framework = "bash workflow/hooks/deny-dangerous.sh --self-test=full";
+  assert.equal(
+    scanContentQuality("AGENTS.md", framework).find((row) => row.rule === RULE)
+      ?.suggestion,
+    "Run `node workflow/hooks/deny-dangerous.mjs --self-test=full` instead.",
+  );
+  for (const mode of ["--self-test", "--self-test=full"]) {
+    const script = "bash .goat-flow/hooks/deny-git-mutations.sh " + mode;
+    const advice = scanContentQuality("AGENTS.md", script).find(
+      (row) => row.rule === RULE,
+    )?.suggestion;
+    assert.match(
+      advice ?? "",
+      /--self-test=smoke.*workflow\/hooks.*--self-test=full/u,
+      mode,
+    );
+    assert.equal(
+      findRetiredPathReferences(script, false, stubFS({}))[0]?.note,
+      advice,
+      mode,
+    );
+  }
+});
+
+test("warns about installed Node full checks in scripts and instructions without flagging smoke or framework runs", () => {
+  const text = [
+    "node .goat-flow/hooks/deny-dangerous.mjs --self-test",
+    'node "./.goat-flow/hooks/deny-git-mutations.mjs" --self-test=full',
+    'node .goat-flow/hooks/deny-dangerous.mjs --root "my project" --self-test=full',
+    "node .goat-flow/hooks/deny-git-mutations.mjs --root=. --self-test",
+    "node .goat-flow/hooks/deny-dangerous.mjs --root . --self-test=smoke",
+    "node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke",
+    "node workflow/hooks/deny-dangerous.mjs --self-test=full",
+    "node .goat-flow/hooks/post-turn-safety.mjs --self-test",
+    "node .goat-flow/hooks/deny-dangerous.mjs --self-test=other",
+    "node other/.goat-flow/hooks/deny-dangerous.mjs --self-test",
+    "node .goat-flow/hooks/deny-dangerous.mjs --check 'git status'",
+  ].join("\n");
+  const scripts = findRetiredPathReferences(text, false, stubFS({}));
+  assert.deepEqual(
+    scripts.map((row) => row.line),
+    [1, 2, 3, 4],
+  );
+  assert.match(
+    scripts[0]?.note ?? "",
+    /deny-dangerous\.mjs --self-test=smoke/u,
+  );
+  assert.match(
+    scripts[1]?.note ?? "",
+    /deny-git-mutations\.mjs --self-test=smoke/u,
+  );
+  const instructions = scanContentQuality("AGENTS.md", text).filter(
+    (row) => row.rule === RULE,
+  );
+  assert.deepEqual(
+    instructions.map((row) => row.line),
+    [1, 2, 3, 4],
+  );
+  assert.match(instructions[0]?.message ?? "", /smoke/u);
 });
 
 test("instruction audit keeps native probes, unrelated scripts and historical incident evidence quiet", () => {
@@ -159,7 +221,18 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
     ],
     [
       "package.json",
-      '{ "scripts": { "hooks": "bash ./.goat-flow/hooks/deny-git-mutations.sh --check" } }\n',
+      JSON.stringify(
+        {
+          scripts: {
+            hooks: "bash ./.goat-flow/hooks/deny-git-mutations.sh --check",
+            full: 'node .goat-flow/hooks/deny-dangerous.mjs --root "my project" --self-test=full',
+            smoke:
+              'node .goat-flow/hooks/deny-dangerous.mjs --root "my project" --self-test=smoke',
+          },
+        },
+        null,
+        2,
+      ),
     ],
     [
       ".goat-flow/learning-loop/lessons/hooks.md",
@@ -195,12 +268,17 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
       [
         ".github/workflows/ci.yml",
         1,
-        "Use `node .goat-flow/hooks/deny-dangerous.mjs --self-test=full and node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full` instead.",
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` and `node workflow/hooks/deny-git-mutations.mjs --self-test=full` in a framework checkout.",
       ],
       [
         "package.json",
-        1,
+        3,
         "Use `node .goat-flow/hooks/deny-git-mutations.mjs --check` instead.",
+      ],
+      [
+        "package.json",
+        4,
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` in a framework checkout.",
       ],
       [
         "scripts/preflight.sh",
@@ -210,7 +288,7 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
       [
         "scripts/preflight.sh",
         3,
-        "Use `node .goat-flow/hooks/deny-dangerous.mjs --self-test` instead.",
+        "Run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` locally. For full coverage, run `node workflow/hooks/deny-dangerous.mjs --self-test=full` in a framework checkout.",
       ],
       [
         "scripts/preflight.sh",
@@ -221,9 +299,39 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
   );
 });
 
+// Install keeps an old guide that the project marked as its own, so advising the project to stop calling it would lose its rules.
+test("audit leaves a script alone when it reads a retired guide the project owns", () => {
+  const guide = ".goat-flow/skill-docs/playbooks/writing-style.md";
+  const suggestionsFor = (guideText: string) => {
+    const files = new Map([
+      ["scripts/lint.sh", `cat ${guide}\n`],
+      [guide, guideText],
+    ]);
+    const ctx = makeCtx({
+      fs: stubFS({
+        exists: (path) => files.has(path) || path === "scripts",
+        isReadableDirectory: (path) => path === "scripts",
+        listDir: (path) => (path === "scripts" ? ["lint.sh"] : []),
+        readFile: (path) => files.get(path) ?? null,
+      }),
+    });
+    return runContentQualityChecks(ctx)
+      .findings.filter((finding) => finding.rule === "retired-path-reference")
+      .map((finding) => finding.suggestion);
+  };
+
+  assert.deepEqual(
+    suggestionsFor("---\ngoat-flow-ownership: user-owned\n---\n# Ours\n"),
+    [],
+  );
+  assert.deepEqual(suggestionsFor("# Old packaged guide\n"), [
+    "Use `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` instead.",
+  ]);
+});
+
 // A target repository's own scripts are scanned during install and audit, so one line of repeated wildcards must not stall either command.
 test("checks a hook glob with a long run of wildcards promptly and still matches retired hooks", () => {
-  const noLocalMatches = { glob: () => [] as string[] };
+  const noLocalMatches = { glob: () => [] as string[], readFile: () => null };
   const startedAt = performance.now();
   const references = findRetiredPathReferences(
     "shellcheck .goat-flow/hooks/*************x.sh",
@@ -242,6 +350,7 @@ test("checks a hook glob with a long run of wildcards promptly and still matches
   // Collapsing keeps the glob's meaning: three adjacent wildcards still cover the retired Bash hooks.
   const retiredOnly = {
     glob: () => [".goat-flow/hooks/deny-dangerous.sh"],
+    readFile: () => null,
   };
   assert.deepEqual(
     findRetiredPathReferences(

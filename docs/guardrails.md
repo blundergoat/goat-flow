@@ -9,7 +9,7 @@ Guardrails are goat-flow's runtime command-safety hooks. Each agent registers `d
 | Dangerous policy | `workflow/hooks/deny-dangerous.mjs` | Blocks recursive force deletion, privileged package-manager mutation, and secret-path access |
 | Git and GitHub policy | `workflow/hooks/deny-git-mutations.mjs` | Blocks Git commits, publication, remote lock changes, destructive Git operations and GitHub writes. The two comment exceptions apply only to the GitHub CLI. |
 | Policy store | `.goat-flow/hooks/deny-dangerous/` | Policy rule modules, Git and GitHub command classifiers, and the shared `corpus.json` |
-| Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the smoke or full corpus cases for the policy whose entrypoint received `--self-test` |
+| Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the installed smoke cases for the selected policy with `--self-test=smoke` |
 
 GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
@@ -30,12 +30,18 @@ Enabled Claude Code deny hooks inspect literal native PowerShell commands with b
 
 ## Verification
 
+Installed projects include 170 smoke cases shared by the two guards. Run the checks offline from the project root.
+
 - `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke`
-- `node .goat-flow/hooks/deny-dangerous.mjs --self-test=full`
 - `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`
-- `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full`
 - `goat-flow hooks list --json`
 - After trusting the selected checkout: `goat-flow hooks verify . --agent <id> --scenario all --trusted-target` to require both policy groups and check the agent's enabled, supported optional hooks. The report names each skipped optional group and its reason
+
+The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,374 cases, including the 16 that need a broken installation.
+
+- `node workflow/hooks/deny-dangerous.mjs --self-test=full`
+- `node workflow/hooks/deny-git-mutations.mjs --self-test=full`
+- `node scripts/check-hook-parity.mjs --stage=installed --require-complete`
 
 To ask one policy whether it would block a command without running it, pass the command to `--check`, for example
 `node .goat-flow/hooks/deny-dangerous.mjs --check 'rm -rf /'`.
@@ -52,11 +58,11 @@ same calls in shell scripts, CI workflows and `package.json`. Neither changes yo
 
 | Retired call | Use instead |
 | --- | --- |
-| `.goat-flow/hooks/deny-dangerous.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-dangerous.mjs` with the same option |
-| `.goat-flow/hooks/deny-git-mutations.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-git-mutations.mjs` with the same option |
+| `.goat-flow/hooks/deny-dangerous.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-dangerous.mjs` with `--self-test=smoke` or `--check` |
+| `.goat-flow/hooks/deny-git-mutations.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-git-mutations.mjs` with `--self-test=smoke` or `--check` |
 | `.goat-flow/hooks/post-turn-safety.sh --self-test` | `node .goat-flow/hooks/post-turn-safety.mjs --self-test` |
 | `.goat-flow/hooks/gruff-code-quality.sh --self-test` | `node .goat-flow/hooks/gruff-code-quality.mjs --self-test` |
-| `.goat-flow/hooks/deny-dangerous/deny-dangerous-self-test.sh` | `node .goat-flow/hooks/deny-dangerous.mjs --self-test=full` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full` |
+| `.goat-flow/hooks/deny-dangerous/deny-dangerous-self-test.sh` | Run both installed smoke commands above. For full coverage, use the framework checkout. |
 | `.goat-flow/hooks/run-with-bash.mjs` | `.goat-flow/hooks/run-hook.mjs` |
 | `.goat-flow/hooks/deny-dangerous/guard-runtime.sh` or `patterns-*.sh` | Nothing: these were internal parts of the Bash runtime, so remove the call |
 | A `.goat-flow/hooks/` glob ending in `.sh`, such as a `shellcheck` step | Nothing matches it now: target `.goat-flow/hooks/**/*.mjs` or remove it |
@@ -82,9 +88,9 @@ For shell-context problems, distinguish the hook's launcher from the command bei
 
 ## Windows command grammar
 
-Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The shared corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
+Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The full framework corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
 
-Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery. See the hook-policy-testing playbook for the grammar and platform checks.
+Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery.
 
 ## Recovering an older installation
 

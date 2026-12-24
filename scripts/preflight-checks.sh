@@ -272,6 +272,8 @@ _render_done=0
 _on_exit() {
     # Bash functions share callers' local names. Using rc here would let _emit_section_row overwrite the exit status while printing the report.
     local _exit_rc=$?
+    # A worker stopped before Bash replaces its forked shell inherits this trap. Only the main process may print the report and delete its files.
+    [[ "$BASHPID" -eq "$$" ]] || return 0
     [[ "$_exit_rc" =~ ^[0-9]+$ ]] || _exit_rc=0
     stop_preflight_workers
     # A crash or interruption can end the run before a check records a failure. Make the incomplete run visible in the report.
@@ -437,7 +439,7 @@ phase_for() {
         "ADR Enforcement"|"Gruff Policy") printf 'POLICY' ;;
         "Agent Config Parity"|"Skill and Reference Versions"|"Version Consistency") printf 'CONFIG INTEGRITY' ;;
         "Skill Static Contracts"|"Reference Budgets"|"Cross-Agent Consistency"|"Instruction Parity Contract"|"Instruction File Quality") printf 'CONTRACTS' ;;
-        "Tests"|"Dependency Audit") printf 'TESTS' ;;
+        "Tests"|"Dependency Audit"|"Browser Tool Pins") printf 'TESTS' ;;
         "GOAT Flow Audit"|"Learning-Loop Schema"|"Doc/Code Drift"|"Content Drift"|"Skill Docs Sync"|"Skill SKILL.md Parity") printf 'DRIFT' ;;
         "Path Integrity"|"Markdown Links"|"Package README Links") printf 'LINKS' ;;
         *) printf 'OTHER' ;;
@@ -461,6 +463,7 @@ display_for() {
         "Instruction File Quality") printf 'Instruction quality' ;;
         "Tests") printf 'Test suite' ;;
         "Dependency Audit") printf 'Dependency audit' ;;
+        "Browser Tool Pins") printf 'Browser pins' ;;
         "GOAT Flow Audit") printf 'GOAT flow audit' ;;
         "Learning-Loop Schema") printf 'Learning-loop schema' ;;
         "Content Drift") printf 'Content drift' ;;
@@ -491,6 +494,7 @@ collapsed_desc_for() {
         "Instruction File Quality") printf 'within line budget · no encyclopedia' ;;
         "Tests") printf 'selected package test command' ;;
         "Dependency Audit") printf 'npm audit' ;;
+        "Browser Tool Pins") printf 'browser-use · Playwright vs PyPI' ;;
         "GOAT Flow Audit") printf 'all checks' ;;
         "Learning-Loop Schema") printf 'footguns + lessons valid' ;;
         "Content Drift") printf 'cold-path content lint · view-name drift' ;;
@@ -585,7 +589,7 @@ _compute_widths() {
         "Skill Static Contracts" "Cross-Agent Consistency"
         "Reference Budgets"
         "Instruction Parity Contract" "Instruction File Quality"
-        "Tests"
+        "Tests" "Browser Tool Pins"
         "GOAT Flow Audit" "Learning-Loop Schema" "Content Drift" "Doc/Code Drift"
         "Skill Docs Sync" "Skill SKILL.md Parity"
         "Path Integrity" "Markdown Links" "Package README Links"
@@ -1395,6 +1399,7 @@ const files = [
       "naming-and-placement.md",
       "observability.md",
       "page-capture.md",
+      "cypress.md",
       "release-notes.md",
       "semgrep.md",
       "gitleaks.md",
@@ -1404,13 +1409,11 @@ const files = [
       "vulnerability-report-triage.md",
       "security-incident-handoff.md",
       "actionlint.md",
-      "skill-playbook-authoring-sync.md",
       "test-selection.md",
       "agent-instruction-files.md",
       "writing-agent-facing-instructions.md",
       "writing-fidelity-audit.md",
-      "writing-sentence-diagnostics.md",
-      "writing-structure-diagnostics.md",
+      "writing-diagnostics.md",
       "writing-human-facing-prose.md",
     ].flatMap((name) => [
       `workflow/skills/playbooks/${name}`,
@@ -1990,6 +1993,43 @@ if [[ -f package.json ]]; then
     fi
 fi
 
+# ── Browser Tool Pins ────────────────────────────────────────────────
+
+# No manifest tool reads the pins in browser_tools.py, so compare them with PyPI. A known security advisory warns at once.
+# A newer release warns after 3 days (patch) or 7 days (minor or major). An unreachable index skips the check because pins
+# that are behind never block a merge.
+if [[ -f scripts/browser_tools.py ]] && [[ -f scripts/check-browser-pins.mjs ]]; then
+    section "Browser Tool Pins"
+    pins_output=""
+    pins_exit=1
+    pins_rows=0
+    run_command_capture_with_timeout \
+        pins_output pins_exit 30 "Browser Tool Pins" node scripts/check-browser-pins.mjs
+    while IFS=$'\t' read -r pins_verdict pins_message; do
+        case "$pins_verdict" in
+            # A current pin, or a newer release still inside its wait, passes.
+            PASS) pass "$pins_message" ;;
+            # A known advisory, or a newer release past its wait, shows the bump steps.
+            WARN) warn "$pins_message" ;;
+            # An unreachable index leaves that pin unchecked.
+            SKIP) skip "$pins_message" ;;
+            # An unreadable PINS line means the check itself is broken.
+            FAIL) fail "$pins_message" ;;
+            # Output that is not a verdict row is diagnostic text from the command runner.
+            *) continue ;;
+        esac
+        pins_rows=$((pins_rows + 1))
+    done <<< "$pins_output"
+    # A timeout produces no rows and is treated like an unreachable index.
+    if [[ "$pins_rows" -eq 0 ]] && [[ "$pins_exit" -eq 124 ]]; then
+        skip "PyPI check timed out after 30s; browser pins not checked"
+    # Any other run without verdict rows means the checker crashed before it could report.
+    elif [[ "$pins_rows" -eq 0 ]]; then
+        fail "Browser pin check failed (exit $pins_exit)"
+        printf '%s\n' "$pins_output" | tail -20 | details_pipe || true
+    fi
+fi
+
 
 return 0
 }
@@ -2540,6 +2580,12 @@ if cmp -s workflow/skills/playbooks/actionlint.md .goat-flow/skill-docs/playbook
 else
     fail "actionlint.md: template and installed copy differ or a copy is missing"
 fi
+# Both copies must give the same instructions for preserving evidence before a Cypress run.
+if cmp -s workflow/skills/playbooks/cypress.md .goat-flow/skill-docs/playbooks/cypress.md; then
+    pass "cypress.md: template and installed copy match"
+else
+    fail "cypress.md: template and installed copy differ or a copy is missing"
+fi
 # The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
 if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then
     pass "manual-test-gif-capture.py: template and installed copy match"
@@ -2634,27 +2680,16 @@ if [[ -f workflow/skills/playbooks/release-notes.md ]] && [[ -f .goat-flow/skill
 else
     skip "release-notes.md sync (one or both files missing)"
 fi
-# Compare sentence guidance where both copies exist. An absent copy leaves the comparison skipped.
-if [[ -f workflow/skills/playbooks/writing-sentence-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md ]]; then
-    # A stale guide can change the advice a writer receives about a single sentence.
-    if diff -q workflow/skills/playbooks/writing-sentence-diagnostics.md .goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md >/dev/null 2>&1; then
-        pass "writing-sentence-diagnostics.md: template and installed copy match"
+# Compare the diagnostics guide where both copies exist. An absent copy leaves the comparison skipped.
+if [[ -f workflow/skills/playbooks/writing-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-diagnostics.md ]]; then
+    # A stale guide can change how an agent repairs a document or a sentence for readers.
+    if diff -q workflow/skills/playbooks/writing-diagnostics.md .goat-flow/skill-docs/playbooks/writing-diagnostics.md >/dev/null 2>&1; then
+        pass "writing-diagnostics.md: template and installed copy match"
     else
-        fail "writing-sentence-diagnostics.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
+        fail "writing-diagnostics.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
     fi
 else
-    skip "writing-sentence-diagnostics.md sync (one or both files missing)"
-fi
-# Review the structure guide separately because it addresses whole passages.
-if [[ -f workflow/skills/playbooks/writing-structure-diagnostics.md ]] && [[ -f .goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md ]]; then
-    # A local revision can change how an agent organises a document for readers.
-    if diff -q workflow/skills/playbooks/writing-structure-diagnostics.md .goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md >/dev/null 2>&1; then
-        pass "writing-structure-diagnostics.md: template and installed copy match"
-    else
-        fail "writing-structure-diagnostics.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
-    fi
-else
-    skip "writing-structure-diagnostics.md sync (one or both files missing)"
+    skip "writing-diagnostics.md sync (one or both files missing)"
 fi
 if cmp -s workflow/skills/playbooks/agent-instruction-files.md .goat-flow/skill-docs/playbooks/agent-instruction-files.md; then
     pass "agent-instruction-files.md: template and installed copy match"
@@ -2704,17 +2739,6 @@ if [[ -f workflow/skills/playbooks/hook-policy-testing.md ]] && [[ -f .goat-flow
     fi
 else
     skip "hook-policy-testing.md sync (one or both files missing)"
-fi
-# The authoring reference must match so users receive the same enrollment contract as maintainers.
-if [[ -f workflow/skills/playbooks/skill-playbook-authoring-sync.md ]] && [[ -f .goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md ]]; then
-    # Matching content means installed users receive the exact contract maintained in workflow source.
-    if diff -q workflow/skills/playbooks/skill-playbook-authoring-sync.md .goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md >/dev/null 2>&1; then
-        pass "skill-playbook-authoring-sync.md: template and installed copy match"
-    else
-        fail "skill-playbook-authoring-sync.md: template (workflow/skills/playbooks/) and installed (.goat-flow/skill-docs/playbooks/) differ"
-    fi
-else
-    skip "skill-playbook-authoring-sync.md sync (one or both files missing)"
 fi
 # Test decisions must not differ between maintainers and installed consumers.
 if [[ -f workflow/skills/playbooks/test-selection.md ]] && [[ -f .goat-flow/skill-docs/playbooks/test-selection.md ]]; then
@@ -2902,17 +2926,17 @@ WORKER
 run_preflight_workers() {
     local -a names=(typescript shell contracts tests dependency gruff audit memory content drift sync links)
     local -a started=() finished=()
-    local active=0 remaining=${#names[@]} index name status progress_fd
+    local active=0 remaining=${#names[@]} index name status progress_fd can_start
     preflight_pids=()
     cache_manifest_inventory
     write_preflight_worker
     # Keep scheduling until every check has a result, including checks delayed by the build.
+    # Bash can silently drop a trapped signal that arrives while a loop runs `continue`, so skip jobs with `if` here or an interrupt may be ignored.
     while (( remaining > 0 )); do
         # Collect finished jobs first so waiting checks can use their places.
         for index in "${!names[@]}"; do
-            [[ "${started[$index]:-0}" -eq 1 && "${finished[$index]:-0}" -eq 0 ]] || continue
             # A stopped process may have crashed before saving its totals. Retain its exit status separately.
-            if ! kill -0 "${preflight_pids[index]}" 2>/dev/null; then
+            if [[ "${started[$index]:-0}" -eq 1 && "${finished[$index]:-0}" -eq 0 ]] && ! kill -0 "${preflight_pids[index]}" 2>/dev/null; then
                 # Capture a failed job's status without letting it end the rest of preflight.
                 if wait "${preflight_pids[index]}"; then status=0; else status=$?; fi
                 printf '%s\n' "$status" > "$LEDGER_DIR/${names[$index]}.exit"
@@ -2924,25 +2948,27 @@ run_preflight_workers() {
         done
         # Start each outstanding check once, up to the four-job limit.
         for index in "${!names[@]}"; do
-            [[ "${started[$index]:-0}" -eq 0 && "$active" -lt 4 ]] || continue
             name="${names[$index]}"
+            can_start=1
             case "$name" in
                 tests|audit|memory|content|drift|gruff|links)
                     # Wait for compilation and CLI permissions, or for the build worker to exit if it never signalled readiness.
-                    [[ -f "$LEDGER_DIR/build.ready" || "${finished[0]:-0}" -eq 1 ]] || continue ;;
+                    [[ -f "$LEDGER_DIR/build.ready" || "${finished[0]:-0}" -eq 1 ]] || can_start=0 ;;
             esac
-            local -a runner=(scripts/preflight-command-runner.mjs --timeout-seconds 0 --heartbeat-seconds "$preflight_heartbeat_seconds" --label "Preflight $name")
-            progress_fd=""
-            # An interactive run can show elapsed time immediately while the job's diagnostics stay with its final report.
-            if [[ "$_is_tty" -eq 1 ]]; then
-                exec {progress_fd}>&1
-                runner+=(--progress-fd "$progress_fd")
+            if [[ "$can_start" -eq 1 && "${started[$index]:-0}" -eq 0 && "$active" -lt 4 ]]; then
+                local -a runner=(scripts/preflight-command-runner.mjs --timeout-seconds 0 --heartbeat-seconds "$preflight_heartbeat_seconds" --label "Preflight $name")
+                progress_fd=""
+                # An interactive run can show elapsed time immediately while the job's diagnostics stay with its final report.
+                if [[ "$_is_tty" -eq 1 ]]; then
+                    exec {progress_fd}>&1
+                    runner+=(--progress-fd "$progress_fd")
+                fi
+                node "${runner[@]}" -- bash "$LEDGER_DIR/worker.sh" "$name" "$LEDGER_DIR/$name.tsv" "$LEDGER_DIR/$name.result" "$LEDGER_DIR/build.ready" > "$LEDGER_DIR/$name.output" 2>&1 &
+                preflight_pids[index]=$!
+                [[ -z "$progress_fd" ]] || exec {progress_fd}>&-
+                started[index]=1
+                active=$((active + 1))
             fi
-            node "${runner[@]}" -- bash "$LEDGER_DIR/worker.sh" "$name" "$LEDGER_DIR/$name.tsv" "$LEDGER_DIR/$name.result" "$LEDGER_DIR/build.ready" > "$LEDGER_DIR/$name.output" 2>&1 &
-            preflight_pids[index]=$!
-            [[ -z "$progress_fd" ]] || exec {progress_fd}>&-
-            started[index]=1
-            active=$((active + 1))
         done
         (( remaining == 0 )) || sleep 0.05
     done

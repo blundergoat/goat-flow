@@ -313,10 +313,10 @@ const leadingRequestSpace = /^[ \t\n\v\f\r]+/u;
 
 /** Command-line selections shared by request intake and the policy launcher. */
 export interface PolicyArguments {
-  selfTest: string;
+  selfTestModes: string[];
   check: string;
   source: "" | "check-flag" | "positional";
-  root: string;
+  roots: string[];
 }
 
 /** Store a `--check` or `--root` value; the launcher's `--root` selects the project, never check text. */
@@ -325,12 +325,14 @@ function storePolicyValue(
   option: string,
   optionOperand: string,
 ): void {
-  if (option === "root") parsed.root = optionOperand;
+  if (option === "root") parsed.roots.push(optionOperand);
   else {
     parsed.check = optionOperand;
     parsed.source = "check-flag";
   }
 }
+
+const selfTestOption = /^--self-test(?:=|$)/u;
 
 /** Read one known option at `index`; returns how many argv entries it used, or 0 for an operand. */
 function readPolicyOption(
@@ -339,36 +341,40 @@ function readPolicyOption(
   index: number,
 ): number {
   const argument = argv[index] ?? "";
-  if (argument === "--self-test") {
-    parsed.selfTest = "full";
+  if (selfTestOption.test(argument)) {
+    parsed.selfTestModes.push(
+      argument === "--self-test"
+        ? "full"
+        : argument.slice("--self-test=".length),
+    );
     return 1;
   }
-  if (argument.startsWith("--self-test=")) {
-    parsed.selfTest = argument.slice("--self-test=".length);
+  const option = /^--(check|root)(?:=([^]*))?$/u.exec(argument);
+  if (option === null) return 0;
+  const [, name = "", attached] = option;
+  if (attached !== undefined) {
+    storePolicyValue(parsed, name, attached);
     return 1;
   }
-  if (argument === "--check" || argument === "--root") {
-    storePolicyValue(parsed, argument.slice(2), argv[index + 1] ?? "");
-    return 2;
-  }
-  const attached = /^--(check|root)=([^]*)$/u.exec(argument);
-  if (attached === null) return 0;
-  storePolicyValue(parsed, attached[1] ?? "", attached[2] ?? "");
-  return 1;
+  // A missing value must leave the self-test visible so preflight can reject the combination.
+  const operand = argv[index + 1] ?? "";
+  const followedBySelfTest = selfTestOption.test(operand);
+  storePolicyValue(parsed, name, followedBySelfTest ? "" : operand);
+  return followedBySelfTest ? 1 : 2;
 }
 
 /**
  * Read check, root and self-test options; only the first operand supplies check text.
  *
  * @param argv - hook arguments after the script name
- * @returns the accumulated project root, check source, and self-test mode
+ * @returns the check source and every root and mode, including duplicates and empty values
  */
 export function readPolicyArguments(argv: readonly string[]): PolicyArguments {
   const parsed: PolicyArguments = {
-    selfTest: "",
+    selfTestModes: [],
     check: "",
     source: "",
-    root: "",
+    roots: [],
   };
   for (let index = 0; index < argv.length;) {
     const used = readPolicyOption(parsed, argv, index);

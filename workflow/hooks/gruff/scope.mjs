@@ -89,13 +89,72 @@ function collectPaths(pathPayload) {
         ...nestedKeys.flatMap((key) => collectPaths(row[key])),
     ];
 }
+/** Match provider and patch spellings without resolving traversal through a parent directory. */
+function patchPath(path) {
+    return path.replaceAll("\\", "/").replace(/^\.\//u, "");
+}
+/** Keep both patch formats in execution order so a later edit can recreate a moved source. */
+function patchSections(patch) {
+    let inPatch = false;
+    // A quoted patch can end mid-command, so its last line may carry shell syntax such as `';` or `' &&`.
+    const headers = [
+        ...patch.matchAll(/^(?:\*\*\* (?:(Add|Update|Delete) File: (.+)|End Patch\b.*)|\+\+\+ (?:b\/)?(.+))$/gmu),
+    ].filter(([, operation, , unified]) => {
+        // Inside apply_patch, an added line starting with "++ " is source text.
+        if (unified)
+            return !inPatch && unified !== "/dev/null";
+        inPatch = !!operation;
+        return true;
+    });
+    return headers.flatMap((header, index) => {
+        const [, operation, source, unified] = header;
+        if (unified)
+            return [
+                {
+                    operation: "Unified",
+                    path: patchPath(unified),
+                    movedFrom: undefined,
+                    diff: "",
+                },
+            ];
+        if (!operation || !source)
+            return [];
+        const diff = patch.slice(header.index + header[0].length, headers[index + 1]?.index);
+        const destination = operation === "Update"
+            ? /^\r?\n\*\*\* Move to: ([^\r\n]+)/u.exec(diff)?.[1]
+            : undefined;
+        return [
+            {
+                operation,
+                path: patchPath(destination ?? source),
+                movedFrom: destination ? patchPath(source) : undefined,
+                diff,
+            },
+        ];
+    });
+}
+/** Keep only the names still in use after the patch, including any recreated source files. */
+function remainingPaths(paths, patches, root) {
+    if (!patches.length)
+        return paths;
+    /** Compare patch spellings before queuing. Only the project root can resolve an absolute provider alias. */
+    const key = (path) => (root ? resolve(root, path) : path);
+    const movedAway = new Set();
+    for (const { path, movedFrom } of patches) {
+        if (movedFrom)
+            movedAway.add(key(movedFrom));
+        // A later section can create a different file at a vacated name.
+        movedAway.delete(key(path));
+    }
+    return paths.filter((path) => !movedAway.has(key(path)));
+}
 /**
  * Decode the whole provider document; invalid JSON never becomes a partial edit request.
  *
  * Stable path ordering and deduplication keep attribution consistent across providers.
  *
  * @param bytes - original bytes supplied by the configured hook event
- * @returns normalized tool, session, paths, and patch text for the supported provider layouts
+ * @returns normalized tool, session, paths and patch sections for the supported provider layouts
  * @throws when the input is invalid UTF-8, malformed JSON, or a top-level non-object
  */
 export function parseEditRequest(bytes) {
@@ -111,25 +170,24 @@ export function parseEditRequest(bytes) {
         payload.toolArgs,
         payload.tool_args,
     ];
-    const patches = args.flatMap((value) => {
+    const patchTexts = args.flatMap((value) => {
         const row = argumentObject(value);
         return [row.patch, row.command].filter((item) => typeof item === "string" && item.length > 0);
     });
-    const patchPaths = patches.flatMap((patch) => [
-        ...patch.matchAll(/^(?:\*\*\* (?:Add|Update|Delete) File: |\+\+\+ (?:b\/)?)(.+)$/gmu),
-    ]
-        .map((match) => match[1] ?? "")
-        .filter((path) => path !== "/dev/null"));
+    const patches = patchTexts.flatMap(patchSections);
+    const paths = [...args, payload.result, payload]
+        .flatMap(collectPaths)
+        .map((path) => (patches.length ? patchPath(path) : path))
+        .filter(Boolean);
+    for (const { path } of patches)
+        if (path && path !== "/dev/null")
+            paths.push(path);
     return {
         payload,
         tool: stringValue(payload.tool_name, payload.toolName, call.name, payload.name),
-        paths: [
-            ...new Set([...args, payload.result, payload]
-                .flatMap(collectPaths)
-                .concat(patchPaths)
-                .filter(Boolean)),
-        ].sort(),
+        paths: [...new Set(remainingPaths(paths, patches))].sort(),
         patches,
+        wrappedPatch: patchTexts.some((patch) => patch.includes("apply_patch") && patch.includes("*** Begin Patch")),
         session: stringValue(payload.session_id, payload.sessionId, object(payload.session).id, payload.conversation_id, payload.conversationId),
     };
 }
@@ -150,20 +208,30 @@ export function isEdit(request) {
         "write_to_file",
         "replace_file_content",
         "multi_replace_file_content",
-    ].includes(request.tool.toLowerCase()) ||
-        request.patches.some((patch) => patch.includes("apply_patch") && patch.includes("*** Begin Patch")));
+    ].includes(request.tool.toLowerCase()) || request.wrappedPatch);
 }
 /**
- * Name the Gruff analyzer that scans a file, or "" when none does.
+ * Identify the two suffixes that require a compatible gruff-ts release.
  *
- * The extension allowlist includes only formats supported by older Gruff TS installations.
+ * @param path - source path from an edit or Git inventory
+ * @returns true for an .mts or .cts candidate, even before the hook knows its owner
+ */
+export function isTypeScriptModule(path) {
+    const extension = extname(path);
+    return extension === ".mts" || extension === ".cts";
+}
+/**
+ * Name the Gruff analyzer that can check a file, or "" when none does.
+ *
+ * Module candidates still need the selected analyzer's capability advertisement.
  *
  * @param path - source path whose final suffix selects the analyzer
  * @returns the Gruff command name, or an empty string if this hook does not route the extension
  */
 export function variant(path) {
     const extension = extname(path).slice(1);
-    if (["ts", "tsx", "js", "jsx", "mjs", "cjs"].includes(extension))
+    if (isTypeScriptModule(path) ||
+        ["ts", "tsx", "js", "jsx", "mjs", "cjs"].includes(extension))
         return "gruff-ts";
     return ({
         php: "gruff-php",
@@ -358,7 +426,7 @@ export function analyzerTarget(root, path, binary, owner) {
  * @returns a normalized relative path, or null for an unsupported path, outside target, or disabled owner
  */
 function eligiblePath(root, path) {
-    const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
+    const normalized = patchPath(path);
     if (process.platform !== "win32" && /^[A-Za-z]:\//u.test(normalized))
         return null;
     if (normalized.split("/").includes(".."))
@@ -392,14 +460,25 @@ function eligiblePath(root, path) {
  * Named paths never fall back to unrelated dirty files; pathless edit tools use all three Git inventories.
  *
  * @param root - entry checkout against which paths and Git queries resolve
- * @param request - provider event with explicit paths when available
+ * @param request - provider event that receives the resolved aliases for its patch sections
  * @returns eligible files and any per-file or whole-inventory Git failure information
  */
 export function selectedPaths(root, request) {
     if (request.paths.length > 0) {
-        const eligible = new Set(request.paths
-            .map((path) => eligiblePath(root, path))
-            .filter((path) => path !== null));
+        const named = remainingPaths(request.paths, request.patches, root);
+        const eligible = new Set();
+        const targets = new Set();
+        request.patchAliases = new Map();
+        for (const name of named) {
+            const path = eligiblePath(root, name);
+            if (path !== null) {
+                eligible.add(path);
+                if (path !== name)
+                    request.patchAliases.set(name, path);
+            }
+            // Physical aliases count once. An unsupported sibling still makes a flat range ambiguous.
+            targets.add(resolve(root, path ?? patchPath(name)));
+        }
         const paths = [];
         const gitFailures = new Set();
         for (const path of eligible) {
@@ -410,7 +489,7 @@ export function selectedPaths(root, request) {
                 gitFailures.add(path);
             paths.push(path);
         }
-        return { paths, failed: false, namedCount: eligible.size, gitFailures };
+        return { paths, failed: false, namedCount: targets.size, gitFailures };
     }
     const commands = [
         [
@@ -457,8 +536,10 @@ export function selectedPaths(root, request) {
 export function unattributedPaths(root, request) {
     // Use Claude's project boundary when available. An unset or empty value uses the selected root.
     const boundary = resolve(process.env.CLAUDE_PROJECT_DIR || root);
+    // This install cannot establish module support for an unreachable owner.
+    const candidates = remainingPaths(request.paths, request.patches, root).filter((path) => !isTypeScriptModule(path));
     return [
-        ...new Set(request.paths.flatMap((path) => {
+        ...new Set(candidates.flatMap((path) => {
             // Skip unsupported file types and files already eligible for this install's own checks.
             if (!variant(path) || eligiblePath(root, path) !== null)
                 return [];

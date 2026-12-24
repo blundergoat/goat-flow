@@ -77,7 +77,12 @@
       </ul>
     </div>
 
-    <p role="status" x-show="upgradeResult" x-text="upgradeResult"></p>
+    <p
+      role="status"
+      class="gf-hooks-result"
+      x-show="upgradeResult"
+      x-text="upgradeResult"
+    ></p>
     <template x-if="upgradeReview">
       <section class="gf-hooks-panel" aria-labelledby="upgrade-title">
         <h2 id="upgrade-title">Review project upgrade</h2>
@@ -448,6 +453,13 @@
                     x-show="hook.id === 'milestone-timing'"
                   >
                     <strong>Select a milestone for this session</strong>
+                    <p>
+                      Enabling reminders alone leaves the session unselected. In
+                      interactive Codex 0.179.0 on WSL2 Linux x64, tell
+                      goat-plan “I’m in interactive Codex. Use clock reminders
+                      for this launch.” For manual selection, use the command
+                      below. Start the clock separately.
+                    </p>
                     <code
                       >goat-flow plans time select &lt;milestone-file&gt;
                       --agent &lt;codex|claude|antigravity&gt; --session-id

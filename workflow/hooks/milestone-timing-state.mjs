@@ -929,24 +929,40 @@ function checkedMilestone(root, path) {
   checkedDirectory(root, dirname(target));
   return target;
 }
-function selectTimingMilestone(root, provider, session, milestone) {
+function selectTimingMilestone(root, provider, session, milestone, mode = "explicit") {
   const key = sessionKey(provider, session);
   const target = checkedMilestone(root, milestone);
-  readRegularFile(target, MAX_MILESTONE_BYTES);
+  const content = readRegularFile(target, MAX_MILESTONE_BYTES);
+  if (mode === "automatic" && !hasActiveTimingStatus(content))
+    throw new Error(
+      "Automatic selection requires one active milestone status."
+    );
   const state = checkedDirectory(root, join(root, STATE_DIRECTORY), true);
+  const selection = join(state, key + ".json");
+  const path = relative(root, target);
+  if (mode === "automatic") {
+    try {
+      const prior = readSelection(readRegularFile(selection, 8192), root);
+      if (!prior) throw new Error("Invalid prior timing selection.");
+      if (prior.path === path) return "unchanged";
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
   const generation = randomUUID();
   const pendingSelectionPath = join(state, generation + ".tmp");
   writeFileSync(
     pendingSelectionPath,
-    JSON.stringify({ root, path: relative(root, target), generation }),
+    JSON.stringify({ root, path, generation }),
     { flag: "wx", mode: 384 }
   );
   try {
-    renameSync(pendingSelectionPath, join(state, key + ".json"));
+    renameSync(pendingSelectionPath, selection);
   } catch (error) {
     unlinkSync(pendingSelectionPath);
     throw error;
   }
+  return "selected";
 }
 function releaseTimingMilestone(root, provider, session) {
   const key = sessionKey(provider, session);
@@ -988,10 +1004,12 @@ function receiptBody(content) {
   const end = masked.slice(start).search(/^ {0,3}##(?:[ \t]+|$)/mu);
   return content.slice(start, end < 0 ? content.length : start + end).trim();
 }
-function receiptEpisode(content) {
+function hasActiveTimingStatus(content) {
   const statuses = readRenderedMarkdownFieldValues(content, "Status");
-  if (statuses.length !== 1 || !["in-progress", "testing-gate"].includes(statuses[0]?.toLowerCase() ?? ""))
-    return null;
+  return statuses.length === 1 && ["in-progress", "testing-gate"].includes(statuses[0]?.toLowerCase() ?? "");
+}
+function receiptEpisode(content) {
+  if (!hasActiveTimingStatus(content)) return null;
   const body = receiptBody(content);
   if (body === null) return "missing";
   const warnings = [];
@@ -1043,9 +1061,13 @@ function invocationAdvice(root, input) {
   if (!isCheckoutWorkPath(root, cwd)) return null;
   return claimTimingAdvice(root, "antigravity", input.conversationId);
 }
+function isDelegatedCall(provider, input) {
+  return "agent_id" in input || provider === "codex" && "agent_type" in input;
+}
 function preToolTimingAdvice(root, provider, input) {
   try {
     if (provider === "antigravity") return invocationAdvice(root, input);
+    if (isDelegatedCall(provider, input)) return null;
     if (input.hook_event_name !== "PreToolUse" || !input.cwd || !input.session_id || !WORK_TOOLS.has(input.tool_name ?? ""))
       return null;
     if (!isLocalWorkCall(root, input.cwd, input)) return null;

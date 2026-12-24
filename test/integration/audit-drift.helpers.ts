@@ -75,6 +75,7 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "naming-and-placement.md",
   "observability.md",
   "page-capture.md",
+  "cypress.md",
   "release-notes.md",
   "semgrep.md",
   "gitleaks.md",
@@ -84,13 +85,11 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "vulnerability-report-triage.md",
   "security-incident-handoff.md",
   "actionlint.md",
-  "skill-playbook-authoring-sync.md",
   "test-selection.md",
   "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",
-  "writing-sentence-diagnostics.md",
-  "writing-structure-diagnostics.md",
+  "writing-diagnostics.md",
   "writing-human-facing-prose.md",
 ] as const;
 export const HOOK_STUB = "#!/usr/bin/env bash\n# deny hook stub\n";

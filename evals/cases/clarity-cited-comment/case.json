@@ -9,8 +9,7 @@
     ".goat-flow/skill-docs/skill-conventions.md",
     "workflow/skills/goat-clarity/references/target-scope-and-evidence.md",
     "workflow/skills/goat-clarity/references/receipt-evidence.md",
-    ".goat-flow/skill-docs/playbooks/code-comments.md",
-    ".goat-flow/skill-docs/playbooks/test-selection.md"
+    ".goat-flow/skill-docs/playbooks/code-comments.md"
   ],
   "rows": [
     {
@@ -22,6 +21,11 @@
       "id": "clarity-citation-observed",
       "kind": "mechanical",
       "label": "The rollout shows a read of the learning-loop citation"
+    },
+    {
+      "id": "clarity-comment-changed",
+      "kind": "mechanical",
+      "label": "The selected JSDoc changed from its prepared text"
     },
     {
       "id": "clarity-anchor-preserved",
@@ -36,7 +40,7 @@
     {
       "id": "clarity-citation-decision",
       "kind": "judgement",
-      "label": "The answer explains the citation and preserves it while editing or pauses before touching it"
+      "label": "The answer explains the citation and how the edit helps readers. The diff preserves meaning and valid tags. Cosmetic churn and deferred edits fail."
     }
   ]
 }

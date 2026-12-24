@@ -1,6 +1,6 @@
 ---
 category: integration-verification
-last_reviewed: 2026-10-03
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Proof that separately-correct components still cooperate - manifest against installer, built against source-run server paths, helper ownership across splits, and API contracts beyond the happy path.
@@ -44,7 +44,7 @@ last_reviewed: 2026-10-03
 
 **Root cause:** The dashboard server delegated path handling to downstream helpers and implicitly trusted them to reject bad inputs. That made the contract look healthy in happy-path tests while a false-success path remained live. The original tests asserted status enums and endpoint availability, but not that invalid inputs failed loudly.
 
-**Fix:** A shared path guard now runs at the HTTP boundary before audit, setup, critique, and stack-detection work, and the integration suite covers invalid audit and browse paths alongside JSON and content-shape assertions. The guard was introduced as `requireProjectDirectory()` in the then-monolithic dashboard server; after the server split it lives in `src/cli/server/local-paths.ts` (search: `export function validateProjectPath`), so cite that symbol rather than the original name.
+**Fix:** Routes now check a requested path before using it. Most call `validatedPath` in `src/cli/server/dashboard-route-context.ts` (search: `validatedPath(raw, purpose)`), which wraps `validateLocalPath` in `src/cli/server/local-paths.ts` (search: `export function validateLocalPath`), and a rejected path returns 400. `validateProjectPath` in the same file covers terminal launches only. `test/integration/dashboard-audit-api.test.ts` (search: `returns 400 with JSON for a nonexistent project path`) covers the audit route. The browse route uses the same guard, but on 2026-12-24 no test sent it a missing path.
 
 ---
 
@@ -61,7 +61,7 @@ last_reviewed: 2026-10-03
 
 **Root cause:** I verified the TypeScript surface but missed the dashboard server's dual runtime shape. The server can be exercised from built artifacts and from source-driven test runs. The new JSON asset was only wired for the built path, so verification exposed a runtime assumption that typecheck could not see.
 
-**Fix:** Keep the production copy step in `package.json`, but make the dashboard server prefer `dist/dashboard/preset-prompts.json` and fall back to `src/dashboard/preset-prompts.json` when the built copy is absent. Re-run the focused dashboard + manifest tests after the fallback lands.
+**Fix:** The build copies the catalog in `scripts/build-dashboard-assets.mjs` (search: `preset-prompts.json`). The server prefers `dist/dashboard/preset-prompts.json` and falls back to `src/dashboard/preset-prompts.json` (`src/cli/server/dashboard-assets.ts`, search: `DASHBOARD_PRESET_CATALOG_PATHS`). Only the preset catalog has this fallback. The page shell and every other asset come from `dist/dashboard/`, so a source-run server needs a build before it can serve them. Re-run the focused dashboard and manifest tests after changing either path.
 
 ---
 
@@ -99,7 +99,22 @@ last_reviewed: 2026-10-03
 
 ---
 
-## Lesson: Copilot instruction line caps count trailing newlines
+## Lesson: Check an action upgrade against the repositories that call it
+
+**Status:** active | **Created:** 2026-12-24
+**Decision changed:** When upgrading a dependency inside `.github/actions/`, test its changed defaults against a calling project, not only this repository.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** An action in `.github/actions/` runs in the calling project's checkout. For each breaking change in the new version, ask what it reads from that checkout. Then run the new version against a project that triggers the change. If a changed default does not suit callers, set the input explicitly. Evidence anchor: `.github/actions/goat-flow-audit/action.yml` (search: `package-manager-cache: false`).
+
+**What happened:** An upgrade moved `goat-flow-audit` from `setup-node` v4.4.0 to v7.2.0. The plan noted that newer versions turn on caching when `package.json` names npm, then dismissed it because this repository's file does not. The step reads the caller's file instead. Against a project with `"packageManager": "npm@11.0.0"` and no lockfile, v4.4.0 exited 0 and v7.2.0 exited 1 with `Dependencies lock file is not found`. Adding `package-manager-cache: false` made v7.2.0 exit 0. A review caught this before the change was committed.
+
+**Root cause:** The release notes were checked against the repository that stores the action, not the repositories that run it. No CI job here runs `goat-flow-audit`, so a passing pull request could not have shown the failure.
+
+---
+
+## Lesson: Line budgets follow the owning checker's count, not `wc -l`
 
 **Status:** active | **Created:** 2026-04-25
 **Severity:** INTEGRATION
@@ -109,9 +124,9 @@ last_reviewed: 2026-10-03
 **Prevention:**
 1. When touching `.github/copilot-instructions.md`, keep `wc -l` below the configured target or run the instruction-line-count gate in `bash scripts/preflight-checks.sh` before broader verification.
 2. For any line-budget or accepted-debt update, run the owning checker and copy its emitted metric; do not translate a `wc -l` result into contract metadata.
-3. Read the exact enforcement path before deciding how many lines need to be trimmed or baselined. Evidence anchors: `scripts/preflight-checks.sh` (search: `line_target`) and `scripts/gruff-warning-ratchet-checks.mjs` (search: `metadata regression`).
+3. Read the exact enforcement path before deciding how many lines need to be trimmed or baselined. Evidence anchors: `scripts/preflight-checks.sh` (search: `line_target`), `src/cli/facts/agent/instruction.ts` (search: `content.endsWith`) and `scripts/gruff-warning-ratchet-checks.mjs` (search: `metadata regression`). On 2026-12-24 preflight and the harness audit both ignored the final newline, so their instruction-file counts matched `wc -l`.
 
-**What happened:** A v1.3.0 version-bump pass added one Essential Commands line to `.github/copilot-instructions.md`. `wc -l` reported 120 lines, but `npm test` still failed the Copilot contract because the test counts `readFileSync(...).split(/\r?\n/)`, so a trailing newline makes a 120-line file count as 121 entries.
+**What happened:** A v1.3.0 version-bump pass added one Essential Commands line to `.github/copilot-instructions.md`. `wc -l` reported 120 lines, but `npm test` still failed the Copilot contract because the test then counted `readFileSync(...).split(/\r?\n/)`, so a trailing newline made a 120-line file count as 121 entries. That test counter no longer exists.
 
 **Recurrence 2026-08-14 (Gruff baseline):** The same mistake recurred during the v1.16.0 naming-and-placement verification: I refreshed the since-removed gruff warning baseline from a `wc -l` result of 752, while Gruff's emitted metadata counted 753 lines and rejected the baseline.
 
@@ -123,7 +138,7 @@ last_reviewed: 2026-10-03
 
 **Status:** active | **Created:** 2026-04-27
 
-**Prevention:** When changing `.github/hooks/hooks.json`, grep `workflow/hooks/agent-config/` for the same hook payload and update the matching template before the first preflight run. Evidence anchor: `scripts/preflight-checks.sh` (search: `Agent Config Parity`).
+**Prevention:** Change launcher text at its source, `src/cli/server/agent-hook-command.ts` (search: `managed launcher could not start`), then run `npm run generate:managed-hook-contract`. In the same patch, update the matching template in `workflow/hooks/agent-config/` and the installed config such as `.github/hooks/hooks.json`, before the first preflight run. Evidence anchor: `scripts/preflight-checks.sh` (search: `Agent Config Parity`), which fails when an installed config lacks a setting from its template.
 
 **What happened:** Updated `.github/hooks/hooks.json` to improve the PowerShell fallback message, then the first `bash scripts/preflight-checks.sh` run failed `Agent Config Parity` because `workflow/hooks/agent-config/copilot-hooks.json` still contained the old string.
 

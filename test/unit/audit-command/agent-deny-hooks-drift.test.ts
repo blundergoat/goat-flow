@@ -12,6 +12,7 @@ import {
 import {
   getHookSpec,
   listHookSpecs,
+  hookTemplatePath,
 } from "../../../src/cli/server/hooks-registry.js";
 import { compareHooks } from "../../../src/cli/audit/check-drift-hooks.js";
 import type { DriftFinding } from "../../../src/cli/audit/types.js";
@@ -52,9 +53,8 @@ describe("Copilot split-policy registration order", () => {
       readFile: (path) => {
         if (path === configPath) return installed;
         if (path.startsWith(".goat-flow/hooks/")) {
-          const sourcePath = resolve(
-            PROJECT_ROOT,
-            path.replace(".goat-flow/hooks/", "workflow/hooks/"),
+          const sourcePath = hookTemplatePath(
+            path.slice(".goat-flow/hooks/".length),
           );
           return existsSync(sourcePath)
             ? readFileSync(sourcePath, "utf8")
@@ -314,7 +314,7 @@ function installedGuardrailContent(
     listHookSpecs().flatMap((spec) => spec.scriptFiles),
   )) {
     files[`.goat-flow/hooks/${file}`] ??= readFileSync(
-      resolve(PROJECT_ROOT, "workflow/hooks", file),
+      hookTemplatePath(file),
       "utf8",
     );
   }

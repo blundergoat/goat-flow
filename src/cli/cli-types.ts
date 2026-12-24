@@ -100,14 +100,16 @@ export type EventsSubcommand = "tail";
 export type ClaimsSubcommand = "inspect" | "recover";
 
 /**
- * Second positional accepted after `hooks`: state operations, toggles, and explicit verification.
+ * Hook operations include state changes, packaged command checks and registered-hook verification.
  *
  * `enable`/`disable` additionally require a `<hook-id>`; `verify` requires one selected agent.
  * Keep this in sync with HOOK_SUBCOMMANDS, the parser's runtime membership check.
  */
-export type HookSubcommand = "list" | "enable" | "disable" | "sync" | "verify";
+export type HookSubcommand =
+  "list" | "check" | "enable" | "disable" | "sync" | "verify";
 export const HOOK_SUBCOMMANDS = new Set<string>([
   "list",
+  "check",
   "enable",
   "disable",
   "sync",
@@ -251,6 +253,7 @@ export interface ParsedCLI extends CLIOptions {
   eventsLimit: number;
   hookSubcommand: HookSubcommand | null;
   hookId: string | null;
+  hookCheckCommand: string | null;
   hookScenario: HookScenarioSelection | null;
   claimsSubcommand: ClaimsSubcommand | null;
   claimsTargetPath: string | null;
@@ -267,6 +270,7 @@ export interface ParsedCLI extends CLIOptions {
   plansBandQuantiles: ForecastBandQuantiles | null;
   plansTimeAction: PlansTimeAction | null;
   plansTimeSessionId?: string | undefined;
+  plansTimeCurrentSession?: boolean;
   plansTimeCategory: PlansTimeCategory | null;
   plansTimeFinalize: boolean;
   plansTimeDiscardOpen: boolean;

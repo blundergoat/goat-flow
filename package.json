@@ -40,7 +40,8 @@
     "docs/harness-engineering.md",
     "docs/harness-quality.md",
     "docs/assets/dashboard-preview.png",
-    "workflow"
+    "workflow",
+    "!workflow/hooks/deny-dangerous/corpus.json"
   ],
   "engines": {
     "node": ">=20.12.0"
@@ -122,7 +123,7 @@
   ],
   "dependencies": {
     "js-yaml": "^4.3.3",
-    "ws": "^8.23.2",
+    "ws": "^8.23.4",
     "yaml": "^2.9.1"
   },
   "optionalDependencies": {
@@ -139,22 +140,22 @@
     "@xterm/xterm": "^6.0.0",
     "alpinejs": "^3.17.6",
     "esbuild": "0.28.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "graphql": "16.14.2",
-    "knip": "6.51.1",
-    "prettier": "^3.10.2",
-    "tsx": "^4.0.0",
+    "knip": "6.57.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.76.0"
   },
   "main": "dist/cli/index.js",
   "overrides": {
     "@stryker-mutator/instrumenter": {
       "semver@~7.7.0": "7.8.6"
     },
-    "minimatch": "11.0.13",
+    "minimatch": "11.0.19",
     "typed-rest-client": {
-      "qs": "6.17.1"
+      "qs": "6.17.2"
     }
   }
 }

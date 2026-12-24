@@ -1,6 +1,6 @@
 ---
 category: npm-publishing
-last_reviewed: 2026-10-11
+last_reviewed: 2026-12-19
 ---
 
 ## Lesson: A profile query is not a publishing capability check
@@ -50,15 +50,19 @@ last_reviewed: 2026-10-11
 ## Lesson: Test setup failures at the shell function's call site
 
 **Status:** active | **Created:** 2026-09-28 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Reproduce failed credential setup through its actual caller before relying on `set -e` to stop publishing.
+**Decision changed:** Test the failure through its actual shell caller before relying on `set -e` to stop publishing or verification.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-19
+**Severity:** CORRECTNESS
 
 **Prevention:** A shell function invoked as an `if` condition does not stop at intermediate failures under `set -e`. Call credential setup directly when its failures must terminate the script, or handle every failing operation explicitly. Test failed temporary-file creation and ensure no authentication or publish command follows it.
 
 **What happened:** The agent reviewed `scripts/npm-publish.sh` (search: `configure_token_from_env`) without testing filesystem failures. Its caller used `if configure_token_from_env`, so a failed `mktemp` did not stop the function. It continued through failed config writes, reported the token as selected, and reached publishing with a different or missing credential config.
 
 **Evidence:** `test/integration/npm-publish.test.ts` (search: `stops before authentication when temporary token config creation fails`) injected a failing `mktemp`. The original script completed the mocked publish with status 0. Calling setup directly made the same test exit 1 before `npm whoami`, release checks, or publishing. The existing `accepts one bypass token without asking for an OTP` case also verifies npm's selected config path and removal of the temporary config after success.
+
+**Recurrence 2026-12-19:** A Gruff move replay failed an ordering assertion. Bash still ran the final file comparison and returned zero because the subshell was on the left of `||`. Run each check separately or chain required steps with `&&` before capturing the status. The ordering case now runs in `test/integration/gruff-code-quality-contract.test.ts` (search: `keeps a separate edit at the old path in order`).
 
 ## Lesson: Mock identifiers must not contain the secrets a leak assertion searches for
 

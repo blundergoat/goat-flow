@@ -16,6 +16,7 @@ const PLAYBOOK_ROOTS = [
 const AUTHORITY_PLAYBOOKS = [
   "ai-image-creation.md",
   "code-comments.md",
+  "cypress.md",
   "changelog.md",
   "release-notes.md",
   "observability.md",
@@ -30,21 +31,18 @@ const AUTHORITY_PLAYBOOKS = [
   "github-bug-issues.md",
   "ticket-notes.md",
   "gruff-code-quality.md",
-  "skill-playbook-authoring-sync.md",
   "naming-and-placement.md",
   "test-selection.md",
   "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",
-  "writing-sentence-diagnostics.md",
-  "writing-structure-diagnostics.md",
+  "writing-diagnostics.md",
   "writing-human-facing-prose.md",
 ] as const;
 
 const WRITING_PLAYBOOKS = [
   "writing-human-facing-prose.md",
-  "writing-sentence-diagnostics.md",
-  "writing-structure-diagnostics.md",
+  "writing-diagnostics.md",
 ] as const;
 
 // Reads one playbook copy without normalizing bytes.

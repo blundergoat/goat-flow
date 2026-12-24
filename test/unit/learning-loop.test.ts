@@ -198,6 +198,13 @@ describe("computeFreshness", () => {
     });
   });
 
+  it("classifies a 90-day old review as aging", () => {
+    assert.deepEqual(computeFreshness("2026-01-18", today), {
+      days: 90,
+      band: "aging",
+    });
+  });
+
   it("classifies a 91-day old review as stale", () => {
     assert.deepEqual(computeFreshness("2026-01-17", today), {
       days: 91,

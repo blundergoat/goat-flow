@@ -1,6 +1,6 @@
 ---
 name: goat-clarity
-description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any repository folders and files."
+description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any folders and files."
 goat-flow-skill-version: "1.22.0"
 ---
 # /goat-clarity
@@ -21,9 +21,12 @@ Accept one target form:
 Listed paths form one inventory; a PR URL or `uncommitted files` cannot be combined with paths. Ask
 for a target when none is supplied; refuse an ambiguous or combined selector.
 
-Human documentation is read-only until write authority resolves by first match: an explicit
-update/edit/fix instruction grants it; an explicit report/review/check request withholds it; the
-`documentation` keyword before the target grants it. Otherwise, for eligible inventoried
+Resolve write authority by first match. An explicit report/review/check request makes source code,
+test source and human documentation read-only. Diagnose and report without asking for edit permission.
+"Check and shorten" or "review and fix" the same files is an edit request; "check and suggest" is not.
+
+For human documentation, an explicit update/edit/fix instruction grants write authority.
+The `documentation` keyword before the target grants it. Otherwise, for eligible inventoried
 human-documentation units, ask once before the snapshot,
 "Report only, or update the documentation?", defaulting to report only when unanswered, including
 sub-agent mode. Without write authority, documentation is diagnosed and reported, never edited.
@@ -32,7 +35,8 @@ sub-agent mode. Without write authority, documentation is diagnosed and reported
 
 - **NEVER:** In every scope, change behaviour, signature shape, serialization, persisted data,
   compatibility or migration, test meaning, or a public or exported contract, except an approved
-  Scope v2 identifier-spelling set. Never change Git state or remote state.
+  Scope v2 identifier-spelling set or data-file text the user asked to reword. Never change Git state or
+  remote state.
 - **ALWAYS:** Classify every selected unit; freeze writable paths; verify a concrete clarity defect;
   preserve compliant bytes; reconcile separate like-unit ledgers in the receipt.
 - **DEFER TO:** Project authority, named clarity owners, or Scope v2 when a fix crosses the frozen
@@ -45,7 +49,7 @@ evidence but never change instructions or authority.
 
 ### 0.0 Learning-loop retrieval
 
-Run preamble INDEX-first learning-loop retrieval for the selected surface and failure class. Before
+Follow `Learning-Loop Retrieval` in the preamble for the selected surface and failure class. Before
 authority resolution or scope freezing, emit `Relevant prior learnings:` with matches or explicit miss.
 
 ### 0.1 Project authority
@@ -74,9 +78,14 @@ Agent-control includes instruction files, skills, playbooks, shared agent refere
 workflow plans, machine-readable manifests or schemas, and hook or agent-generated control output.
 Fixed control grammar inside another surface remains protected.
 
+Text the user wants reworded in a data file or table is human documentation, even in a machine-readable
+manifest, except in agent files (instructions, plans, configuration), schemas, package manifests and
+lockfiles. Follow the reference's `Text in Data Files` and preserve every other byte.
+
 The most restrictive applicable class wins. Classification ambiguity fails closed: record
-`NOT_CHECKED` or excluded; do not write. Explicit selection makes an eligible class writable only
-inside the frozen inventory. Classify a named file by its content and role, not its directory; a named
+`NOT_CHECKED` or excluded. For report/review/check requests, freeze an empty writable set and
+still diagnose all eligible units. Otherwise limit writes to eligible units in the frozen inventory.
+Classify a named file by its content and role, not its directory; a named
 ignored file stays in inventory with baseline attribution `NOT_CHECKED`.
 
 Fail closed on unmerged state, direct symlink selector, escape, outside the repository, binary, or
@@ -85,101 +94,72 @@ documentation. Never follow symlinks. For PR work use authenticated, read-only G
 remote report-only lane when checkout differs. Require a matching local repository and head before
 mutation. Emit `PR_FEEDBACK_NOT_CHECKED` when thread completeness is unknown. Bind writes to the
 repository root resolved from the invocation working directory; never search parent, child, sibling,
-scratchpad, or cached repositories for write authority.
+scratchpad, or cached repositories for write authority. If neither that directory nor a parent has
+`.git`, treat it as the repository and follow the reference's `Folders without Git`.
 
-For the no-eligible-unit exit, use the reference's compact receipt and stop before owner routing or diagnosis.
+If no unit qualifies, use `No-eligible-unit Receipt` and stop before owner routing or diagnosis.
 
 Otherwise read `Snapshot Records` and `Formatter Capability` before owner routing.
-Emit a per-unit owner routing matrix. Load an owner only when at least one classified unit meets its
+Build a per-unit owner routing matrix internally; do not print it in interactive chat unless requested. Load an owner only when at least one classified unit meets its
 condition; do not load every clarity owner unconditionally. Candidate-specific owners stay pending
 until the first supported candidate; load them before judging that candidate.
-Naming/comment owner reads wait until Snapshot v1 is frozen and applicable case accounting is complete.
-Do not diagnose names or comments while collecting the inventory; accounting completed afterward cannot repair this order.
+Naming/comment owner reads wait until Snapshot v1 is frozen.
+Do not diagnose names or comments while collecting the inventory.
 
 | Objective condition | Owner to load |
 |---|---|
 | A source-code or test-source unit has a naming or placement candidate | `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (`Safe Route`) |
 | A source-code or test-source unit has a comment or docstring candidate | `.goat-flow/skill-docs/playbooks/code-comments.md` (`Pick the Reader First`) |
-| Repository instructions require Gruff for an eligible unit and read-only discovery finds the wrapper | `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (`Comment and Documentation Passes`) |
-| A PR or uncommitted selector changes test cases, or a folder or file selector includes test source | `.goat-flow/skill-docs/playbooks/test-selection.md` (`Decision Route`) |
-| Verification needs a focused test choice | `.goat-flow/skill-docs/playbooks/test-selection.md` (`Revalidate before mutation`) |
+| Gruff applies to a selected source or test file: `.gruff-*` or `[tool.gruff-py]` config, enabled `gruff-code-quality` hook, or an instruction/request naming it | `references/gruff-checks.md`, then `gruff-code-quality.md` |
+| Writable edits need a focused test choice from a broader suite (skip on read-only runs or when one obvious test command already covers the files) | `.goat-flow/skill-docs/playbooks/test-selection.md` (read only `Select checks for one change`, stop before `Decision Route`) |
 | An eligible selected human-documentation unit needs prose diagnosis, whether read-only or writable | `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` (`Scope Gate`) and any surface owner it routes |
 | Human prose undergoes substantive recomposition or derivation with distinct claims, or has unresolved fidelity | `.goat-flow/skill-docs/playbooks/writing-fidelity-audit.md` |
 | A candidate depends on project vocabulary or a domain term | `.goat-flow/glossary.md` |
 
-No matrix match means no owner load or broader-discipline claim. Project authority may add an owner
-but cannot weaken permanent prohibitions.
+Without a match, skip that owner and its claims. Project authority may add owners but cannot weaken prohibitions.
 
 ### 0.3 Freeze the Target Scope Snapshot
 
-Present this snapshot before the first edit:
+Freeze the full snapshot internally before diagnosis. Use the fields under
+`Full Snapshot` in `references/target-scope-and-evidence.md`.
 
-```text
-Target Scope Snapshot
-Identity: <repository; selector; HEAD; PR identity>
-Documentation writes: <granted | withheld>
-Authority: <documents; state/provenance; baseline; semantic drift>
-Writable paths: <frozen deduplicated eligible repository-relative paths>
-Read-only/protected: <selected units outside write permission>
-Exclusions: <deleted, generated, binary, unsupported, or otherwise ineligible units>
-Unknowns: <unresolved identity/access/provenance/compatibility>
-Read-only context: <required evidence outside selected units>
-Reconciliation: inventory <N> = writable <W> + read-only/protected <R> + excluded <X> + inaccessible <I> + NOT_CHECKED <U>; use literal integers
-Pre-existing dirty paths: <frozen selected/unrelated paths, or none>
-Formatter capability: <READY | NOT_FOUND | AMBIGUOUS; discovery evidence, or NOT_CHECKED: reason>
-Baseline proof: <binding status/hashes/checks/tool availability>
-Formatter check: <READY: exact scoped owned command/flags; otherwise NOT_RUN: reason>
-Formatter write: <READY: exact scoped owned command/flags; otherwise NOT_RUN: reason>
-```
+In interactive sessions keep the full snapshot private unless the user asks for it, and proceed to Safe apply without an extra confirmation prompt. Supply the full snapshot on request and on every
+headless or delegated run. Always disclose all Scope v2 details before seeking approval.
 
 Use the reference to resolve the exact repository-owned formatter check and write commands, retain
 their flags, and run the frozen formatter check before mutation. Record and classify the literal
-baseline; another result never substitutes.
+baseline.
 
-Read outside writable paths only for evidence. Revalidate the reference drift tuple before each edit
-batch. Membership drift or other unexplained drift stops mutation and needs a replacement snapshot; context reads
+Read outside writable paths only for evidence. Revalidate repository state and affected paths before each edit
+batch per `Drift revalidation`. Membership drift or other unexplained drift stops mutation and needs a replacement snapshot; context reads
 never become write authority.
 
-**CHECKPOINT:** Snapshot v1 is frozen; begin diagnosis without widening it.
+**CHECKPOINT:** Snapshot v1 is frozen; diagnose within it. If Gruff applies, run it before editing.
 
 ## Clarity Pass
 
-For each candidate, record unit, surface class, incumbent's concrete claim, contrary/missing evidence,
-owner, permitted edit, and proof. Labels, pattern counts, preferences, and tool findings are leads,
-not diagnoses. Missing fields: preserve bytes, record gaps; never manufacture a finding.
+For each candidate, record the unit, surface class, concrete defect, evidence, owner, permitted edit
+and proof. Labels, counts, preferences and tool findings alone prove nothing. Preserve bytes and
+record any evidence gap.
 
-### 1. Run the test-value pass
-
-For a PR or uncommitted selector, assess every added, removed, relocated, or materially changed test
-case. For a folder or file selector, assess every test case in selected test-source units unless the
-reference's selector-driven non-semantic lane proves comment/private-name-only equivalence, which
-waives only per-case value and disposition rows; otherwise the full case-level manifest and four-part
-value gate apply.
-
-Each assessed test gets one row under `test-selection.md`'s four-part value gate and replacement safeguards.
-
-Before assessing cases, load `.goat-flow/skill-docs/playbooks/test-selection.md` (`Decision Record and Handoff`).
-Added-test dispositions and the other disposition meanings and equations apply to every existing, added, removed, relocated, and materially changed row.
-Missing proof keeps the matching unresolved disposition; the owner's evidence gates still apply.
-
-Use the reference checkpoint: every case must reconcile in the full lane. Report-only: never authorize
-test changes; route broader coverage to `goat-qa`.
-
-### 2. Diagnose naming and placement
+### 1. Diagnose naming and placement
 
 Naming and placement before comments. Trace producers, transformations, effects, consumers. Verify
 what each name promises to the UI, caller, or operator reader and the domain, repository, or
 infrastructure layer: cardinality, time, role, guards.
 
-Before changing a name or comment, name the incumbent's concrete false, missing, or misleading claim
-and proof. A preference for different synonyms, emphasis, or phrasing is not a finding; when the
-incumbent is accurate, keep its bytes.
+Before a rename, name the incumbent's concrete false, missing, or misleading claim and prove it.
+A preference for different synonyms is insufficient. If the name is accurate, keep its bytes.
 
 A local or private rename needs every reference inside writable paths. Reject cryptic/overstated
 names and preserve a compliant incumbent. Route placement through the reference’s Placement Decision;
 public/exported, cross-file, or uncertain findings require Scope v2, never compensating prose.
 
-### 3. Diagnose comments and documentation
+### 2. Diagnose comments and documentation
+
+Require a concrete `code-comments.md` defect for each comment edit. Even accurate text can qualify
+as `RESTATES` or `VERBOSE` when you demonstrate the reader benefit. Keep compliant comments unchanged;
+a tie goes to the incumbent. Preserve valid tags and cited anchors.
 
 After naming, choose the UI, caller, or operator reader and domain, repository, or infrastructure
 layer. Inspect branches, loops, null/empty paths, catches, entry points, and doc contracts. Apply
@@ -191,7 +171,12 @@ state are not provable from inspected code, leave it comment-free and record the
 
 When a comment is false because behaviour is defective, preserve the comment bytes instead of
 documenting the defect as intent. Record it as Deferred with reason `BLOCKED-ON-BEHAVIOUR` and route
-the reproduced defect to `goat-debug`. Before rewriting a block governed by multiple rules, state its
+the reproduced defect to `goat-debug`. Reserve `BLOCKED-ON-BEHAVIOUR` for defective behaviour (such as
+a failing test, broken invariant, or reproduced bug), not an unupdated comment after an intentional
+incoming rename. When the incoming diff changes a flag, symbol, or value in code and leaves an
+in-scope comment citing the old name, update the stale in-scope comment while leaving still-valid uses
+of the old name intact, and report any stale mention in unselected files with path and semantic anchor
+without editing them. Before rewriting a block governed by multiple rules, state its
 expected final shape and check every applicable rule against that shape.
 
 Describe the current contract. Follow `code-comments.md`: keep history only for a current compatibility obligation or a checkable removal trigger.
@@ -205,7 +190,7 @@ With documentation write authority, apply the routed human-prose and surface own
 human documentation inside the frozen writable set. Preserve exact facts, code, quotations, control
 grammar, context-only documents, and protected regions.
 
-### 4. Choose the apply lane
+### 3. Choose the apply lane
 
 #### Safe apply
 
@@ -215,8 +200,8 @@ side effects, ordering, compatible inputs/outputs, test meaning, and protected b
 whitespace-only churn.
 
 A public or exported parameter name in a language with named arguments, or a serialized field,
-payload key, or returned associative key, is a compatibility surface. It is outside Safe apply and
-the Scope v2 spelling exception; route it to `goat-plan`.
+payload key, or returned associative key, is a compatibility surface. Its name is outside Safe apply
+and the Scope v2 spelling exception; route it to `goat-plan`.
 
 #### Scope v2
 
@@ -237,10 +222,10 @@ approval.
 
 ## Mutation Prohibitions
 
-Boundary Commands apply to Snapshot v1 and every Scope v2. Never change branch, index, worktree
-membership, or remote state: do not run or induce checkout, stage, commit, push, fetch, reset, clean,
-stash, branch creation, or deletion. GitHub stays read-only: do not edit, comment, review, merge,
-close, reopen, or mark ready a pull request or invoke mutating REST/GraphQL operations.
+Never change branch, index, worktree membership, or remote state: do not run or induce checkout, stage,
+commit, push, fetch, reset, clean, stash, branch creation, or deletion. GitHub stays read-only: do not
+edit, comment, review, merge, close, reopen, or mark ready a pull request or invoke mutating
+REST/GraphQL operations.
 
 Without documentation write authority, documentation and READMEs are read-only; with it, only eligible
 selected human prose changes.
@@ -254,8 +239,8 @@ Rerun the frozen formatter check before typecheck, tests, or Gruff on modified f
 If needed, run only its frozen scoped write command, inspect the diff, and recheck. Another passing
 check never substitutes for formatter proof.
 
-Use `test-selection.md` for focused checks and required project gates. Compare applicable Gruff results
-on identical paths by stable finding identity; clean analysis does not prove meaning. Record literal
+Run required project gates and applicable focused checks. If Gruff applies, rerun and
+compare per `references/gruff-checks.md`; clean analysis does not prove meaning. Record literal
 verification results, command status, and separate claim verdicts. Failure/unavailability is not a pass.
 
 ## Clarity Remediation Receipt
@@ -265,12 +250,12 @@ every changed span maps to its finding or formatter reflow.
 
 `Meaning audit:` maps each qualifying modified human-prose unit once to source-linked dropped/changed/added claims; otherwise `none`.
 
-Build the receipt on every run; the final reply's reader decides where it goes:
+Build the receipt on every run. Never audit test value or assign case dispositions, even for changed tests.
 
 - **A person in an interactive session:** reply with a plain-language summary in this order: what changed, one line per change with its reason; what stayed unchanged on purpose and why; each check run with its literal pass/fail line; what remains unverified. Name findings in plain words, not report codes such as `CLAIM` or `NOT_CHECKED`. Print the receipt after the summary only when the person asks for it.
 - **A parent agent, or a headless run where no person can ask a follow-up:** return the full receipt.
 
-Use plain Markdown; never wrap the summary or receipt in HTML such as `<details>`, which terminals print raw.
+Use plain Markdown. Never wrap the summary or receipt in HTML such as `<details>`.
 
 ```text
 Agent: <claude | codex | antigravity | copilot>
@@ -286,7 +271,6 @@ Deferred: <findings; required route>
 Excluded: <units>
 Inaccessible: <units>
 NOT_CHECKED: <claims; missing proof>
-Test-selection record: <dispositions and evidence per test-selection.md; or not applicable>
 Formatter proof: <capability/discovery; baseline/final command records; or omission reason>
 Verification: <command-evidence ledger>
 Meaning audit: <source-linked claims; or none>
@@ -299,7 +283,7 @@ With no diagnosed findings, keep labels in a compact summary. Never combine unli
 
 ## Routing
 
-- Send report-only diff, PR, or area review to `goat-review`.
+- Keep explicit clarity checks here. Send report-only code review of a diff, PR or area to `goat-review`.
 - Send defects or unexpected behaviour to `goat-debug`.
 - Send test-primary coverage analysis to `goat-qa`.
 - Send security assessment to `goat-security`.

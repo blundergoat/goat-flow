@@ -1,6 +1,6 @@
 ---
 category: skill-authoring
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Skill candidacy, versioning, tool-isolated execution, and runtime authoring traps. Editing shipped guidance, authority, and size caps lives in [skill-guidance.md](skill-guidance.md); mirror sync lives in [skills.md](skills.md).
@@ -69,6 +69,22 @@ last_reviewed: 2026-11-04
 **Evidence:** `.goat-flow/learning-loop/lessons/skill-trial-evidence.md` (search: `rewrote both decodeFixtureResult diagnostic descriptions`) states the seeded answer, names the rule under test and cites the exact test anchor; it reached an evaluator through the fixture's overlay set while uncommitted, then became committed. `test/unit/hook-provider-adapters.test.ts` (search: `HK-NA`) carries identifiers whose only referents are gitignored plan records, and an evaluator removed them as dangling provenance. `.goat-flow/skill-docs/skill-preamble.md` (search: `The host runs an exact zero-result search`) already rejects subagent negatives and is what refuted the claim.
 
 **Recurrence 2026-10-20, shipped policy corpus:** the corpus capture drops state the same way. ~~`captureProgram` in `scripts/check-hook-parity.mjs` (search: `name.includes('.git/objects')`)~~ (retired at commit `2cc5b6d2`) skipped every `.git/objects` and `.git/logs` tree, and stored a token that named one temporary file as a root `file` entry. Materialized as recorded, six saved-alias rows in a selected repository were allowed instead of blocked, because Git does not treat a `.git` directory without an object store as a repository; the file tokens crashed the self-test. `writeFixtureFiles` in `src/hooks/policy-corpus.mts` (search: `gets an empty store`) now recreates the store, `materializePolicyRow` gives each file token a file path, and `test/integration/hook-parity.test.ts` (search: `omits its object store`) covers both.
+
+---
+
+## Footgun: A Bash-only snippet in a shipped guide gives wrong answers in zsh
+
+**Status:** active | **Created:** 2026-12-24 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Which shells a guide's snippet must run in before it ships.
+**Trigger phase:** VERIFY
+
+**Prevention:** Run a new or changed snippet in zsh as well as Bash. Avoid `type -P` without a zsh fallback, and avoid numbered array items. To test without installing zsh, run `apt-get download zsh zsh-common` in a scratch folder and unpack both files with `dpkg-deb -x`.
+
+**Symptoms:** The browser tool search reported both installed tools with an empty path. It did not stop with an error, so an agent would have continued with no program to run.
+
+**Why it happens:** macOS opens zsh by default, and agents run a guide's commands in the user's shell. In zsh 5.9, `type -P` is a bad option and arrays start at 1, so the first match was empty. The tests ran the snippet only in Bash.
+
+**Evidence:** `workflow/skills/playbooks/browser-use.md` (search: `and zsh with whence -p`) holds the version that gives the same answer in both shells.
 
 ## Resolved Entries
 

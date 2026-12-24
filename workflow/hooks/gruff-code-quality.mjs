@@ -10,7 +10,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, lstatSync, unlinkSync, rmSync, writeFileSync, chmodSync, } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_RESULT_ENVELOPE_LIMIT_BYTES } from "./hook-output.mjs";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
@@ -29,6 +29,7 @@ const deferAntigravityEdits = managed &&
     process.env.GOAT_FLOW_HOOK_PROVIDER === "antigravity" &&
     process.env.GOAT_FLOW_HOOK_ADAPTER_VERSION === "2";
 const started = performance.now();
+const MAX_REPLY_FINDINGS = 20;
 /** Keep the POSIX checksum identity so a runtime migration does not repeat today's health notice. */
 function checksum(text) {
     const bytes = Buffer.from(text);
@@ -118,6 +119,9 @@ function shortenRepeatedSetup(root, session, finding, setupRoot) {
  * Writes the successful exchange marker and reports its status on stderr.
  */
 function announceHealth(root, request, binary) {
+    // A batch of excluded modules has no verified analyzer to announce.
+    if (!binary)
+        return;
     if (!request.session) {
         process.stderr.write(`gruff-code-quality: verified analyzer exchange (${binary}); session id unavailable, so health will be announced again.\n`);
         return;
@@ -195,8 +199,7 @@ async function emit(fileResult, attempted = 0, completed = 0, findings = fileRes
         return;
     const provider = process.env.GOAT_FLOW_HOOK_PROVIDER ?? "claude";
     const event = process.env.GOAT_FLOW_HOOK_EVENT ?? "post-tool";
-    // Keep this cap equal to the one in prepareReplyFindings, which marks a repair as reported only when it reaches the reply.
-    const delivered = findings.slice(0, 20);
+    const delivered = findings.slice(0, MAX_REPLY_FINDINGS);
     const omitted = alreadyOmitted + findings.length - delivered.length;
     const summary = {
         detectedFindings: delivered.length + omitted,
@@ -281,8 +284,8 @@ async function selfTest() {
             },
         })));
         const outcome = await inspectFile(request, root, "sample.ts", 1, false, true, new Map());
-        if (outcome.outcome !== "pass" || !outcome.verified)
-            throw new Error(outcome.findings[0]?.message ?? "analyzer did not complete");
+        if (outcome?.outcome !== "pass" || !outcome.verified)
+            throw new Error(outcome?.findings[0]?.message ?? "analyzer did not complete");
         process.stdout.write("gruff-code-quality self-test: ok\n");
         return 0;
     }
@@ -295,25 +298,47 @@ async function selfTest() {
     }
 }
 /**
- * Put the decisive finding first, then record setup notices that fit in this reply.
- *
- * The ordering contract keeps the decisive finding visible before any notice is truncated.
+ * Put the decisive failure first so it represents its repair group even at the reply limit.
+ * Contract: grouping setup advice changes the displayed findings but preserves the file counts.
  */
 function prepareReplyFindings(root, session, overallResult, findings, setupRoots) {
-    // Keep the decisive failure in the reply even when an earlier file filled the envelope.
+    if (!managed)
+        return findings;
     const decisive = overallResult.findings[0];
     if (decisive && overallResult.priority >= 60) {
         const index = findings.indexOf(decisive);
         findings.splice(index, 1);
         findings.unshift(decisive);
     }
-    // An omitted repair must still be explained in full when it first reaches the envelope.
-    if (managed)
-        for (const finding of findings.slice(0, 20)) {
-            const setupRoot = setupRoots.get(finding);
-            if (setupRoot)
-                shortenRepeatedSetup(root, session, finding, setupRoot);
+    if (!setupRoots.size)
+        return findings;
+    const repairs = new Map();
+    const grouped = findings.filter((finding) => {
+        const setupRoot = setupRoots.get(finding);
+        if (!setupRoot)
+            return true;
+        const key = JSON.stringify([setupRoot, finding.code, finding.message]);
+        const repair = repairs.get(key);
+        if (repair) {
+            repair.count += 1;
+            return false;
         }
+        repairs.set(key, { finding, setupRoot, count: 1 });
+        return true;
+    });
+    // Omitted repairs still need full instructions the first time they reach the envelope.
+    const delivered = new Set(grouped.slice(0, MAX_REPLY_FINDINGS));
+    for (const { finding, setupRoot, count } of repairs.values()) {
+        if (!delivered.has(finding))
+            continue;
+        // Fingerprint the original repair before adding this batch's file count.
+        shortenRepeatedSetup(root, session, finding, setupRoot);
+        if (count > 1) {
+            const owner = relative(root, setupRoot).replaceAll("\\", "/") || "the project root";
+            finding.message = `${count} files unchecked in ${owner}. ${finding.message}`;
+        }
+    }
+    return grouped;
 }
 /**
  * Build bounded coverage-gap findings from outside-project paths, missing queue records, and expired edits.
@@ -327,7 +352,7 @@ function prepareReplyFindings(root, session, overallResult, findings, setupRoots
  */
 function buildCoverageFindings(unscannedPaths, missedEdits, expiredEdits) {
     const coverageFindings = unscannedPaths
-        .slice(0, 20)
+        .slice(0, MAX_REPLY_FINDINGS)
         .map((target) => ({
         code: "edited-path-outside-project",
         message: "The edited source file is outside the selected project, so Gruff did not analyse it",
@@ -360,9 +385,9 @@ function buildCoverageFindings(unscannedPaths, missedEdits, expiredEdits) {
 /**
  * Check the files this install can reach and report any remaining coverage gaps in the same reply.
  *
- * Each selected path contributes to the coverage contract even when its Git range could not be resolved.
+ * Contract: excluded modules contribute no coverage units. A failed Git lookup still counts as an attempt.
  *
- * @param selection - Files to count toward coverage, including any whose Git lookup failed.
+ * @param selection - Candidate files and any failures from Git's ignore checks.
  * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
  * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
  * @param expiredEdits - Queued edits retired after the 10-minute expiry window before Gruff checked them.
@@ -374,6 +399,7 @@ async function inspectSelectedFiles(root, request, selection, unscannedPaths, mi
     let overallResult = skipped
         ? result(60, "incomplete", "coverage-incomplete")
         : result(-1, "pass", "completed-clean");
+    let attemptedFiles = skipped;
     let completedFiles = 0;
     // Only a verified analyzer run can confirm that Gruff is working for this project.
     let lastVerifiedAnalyzer = "";
@@ -396,6 +422,10 @@ async function inspectSelectedFiles(root, request, selection, unscannedPaths, mi
     // For example, an edit across two subprojects can still return findings from the one this install covers.
     for (const path of paths) {
         const fileResult = await inspectPath(path);
+        // Keep the original namedCount for range attribution even when a module is excluded.
+        if (!fileResult)
+            continue;
+        attemptedFiles++;
         // Direct runs print file failures for the terminal user.
         if (!managed)
             renderDirectFailure(fileResult, path);
@@ -412,11 +442,10 @@ async function inspectSelectedFiles(root, request, selection, unscannedPaths, mi
             lastVerifiedAnalyzer = fileResult.binary;
     }
     // Publish a health signal only when this edit verified an analyzer.
-    if (lastVerifiedAnalyzer)
-        announceHealth(root, request, lastVerifiedAnalyzer);
+    announceHealth(root, request, lastVerifiedAnalyzer);
     findings.push(...coverageFindings.slice(leadingCoverageCount));
-    prepareReplyFindings(root, request.session, overallResult, findings, setupRoots);
-    await emit(overallResult, paths.length + skipped, completedFiles, findings, false, omitted);
+    const replyFindings = prepareReplyFindings(root, request.session, overallResult, findings, setupRoots);
+    await emit(overallResult, attemptedFiles, completedFiles, replyFindings, false, omitted);
 }
 /**
  * Read the agent's tool event and decide whether to run Gruff, report incomplete input, or finish quietly.

@@ -16,7 +16,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { release, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -29,6 +29,7 @@ import {
 import { pathToFileURL } from "node:url";
 import { readPolicyChoices } from "../../workflow/hooks/hook-policy-state.cjs";
 import { loadConfig } from "../../src/cli/config/index.js";
+import { canonicalManagedInstallStateBytes } from "../../src/cli/managed-setup-state.js";
 import {
   agentHookSpawnDescriptor,
   entryReferencesScript,
@@ -346,6 +347,39 @@ function assertInstalledCodexPolicy(target: string): void {
 }
 
 describe("packaged hook installation canary", () => {
+  // Side effects: extracts a disposable archive and removes its evaluator to detect fallback to the checkout.
+  it("checks both guards from the archived CLI and fails when its evaluator is missing", () => {
+    const { packedPackageRoot, packedCliLaunchPath } = preparePackedCliLaunch();
+    const target = makeDisposablePackageWorkspace("check-consumer");
+    for (const [command, verdict] of [
+      ["git status", "ALLOW"],
+      ["gh pr merge 1", "BLOCK"],
+    ] as const) {
+      const args = ["hooks", "check", command, "--format"];
+      const text = runPackedCli(packedCliLaunchPath, [...args, "text"], target);
+      const json = runPackedCli(packedCliLaunchPath, [...args, "json"], target);
+      assert.equal(text.status, 0, text.stderr);
+      assert.equal(json.status, 0, json.stderr);
+      const report = JSON.parse(json.stdout);
+      assert.equal(report.guards[0].verdict, "ALLOW");
+      assert.equal(report.guards[1].verdict, verdict);
+      assert.ok(text.stdout.includes(report.scope));
+      for (const row of report.guards) {
+        assert.ok(text.stdout.includes(`${row.guard}: ${row.verdict}`));
+        if (row.reason) assert.ok(text.stdout.includes(row.reason));
+      }
+    }
+    rmSync(join(packedPackageRoot, "workflow/hooks/policy-evaluation.mjs"));
+    const missing = runPackedCli(
+      packedCliLaunchPath,
+      ["hooks", "check", "git status", "--format", "json"],
+      target,
+    );
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.equal(missing.stdout, "");
+    assert.match(missing.stderr, /packaged policy evaluator.*unavailable/iu);
+  });
+
   // An npm consumer must receive the same explicit deadline context as the source candidate.
   it("delivers Codex deadline feedback from archived launcher bytes", () => {
     const packedPackageRoot = extractPackedCandidate();
@@ -433,7 +467,7 @@ describe("packaged hook installation canary", () => {
     );
   });
 
-  // The fixture starts the archived CLI in a disposable Codex project to verify that disabling the milestone-timing hook preserves custom hooks.
+  // Writes an installed Codex project and its upgrades. The registered handler must preserve the clock and permission decisions.
   it("preserves custom hooks and releases session selections when packaged timing advice is disabled", () => {
     const { packedCliLaunchPath } = preparePackedCliLaunch();
     const project = makeDisposablePackageWorkspace("timing-opt-out");
@@ -458,38 +492,114 @@ describe("packaged hook installation canary", () => {
     });
     writeFileSync(configPath, JSON.stringify(settings));
     runConsumerCommand("hooks", "enable", "milestone-timing", project);
+    runConsumerCommand("install", project, "--agent", "codex");
     const enabled = JSON.parse(readFileSync(configPath, "utf8")).hooks
       .PreToolUse;
-    assert.equal(
-      enabled.filter((group: unknown) =>
-        JSON.stringify(group).includes("milestone-timing.mjs"),
-      ).length,
-      1,
+    const timing = enabled.filter((group: unknown) =>
+      entryReferencesScript(group, "milestone-timing.mjs"),
     );
+    assert.equal(timing.length, 1);
+    assert.match("Bash", new RegExp(timing[0].matcher));
+    const launch = agentHookSpawnDescriptor({
+      form: "shell",
+      ...timing[0].hooks[0],
+    });
+    const session = "packaged-check";
+    const explicit = ["--agent", "codex", "--session-id", session];
     const path = join(project, ".goat-flow", "plans", "trial", "M01-clock.md");
     mkdirSync(dirname(path), { recursive: true });
-    const source = "# M01: Clock\n\n**Status:** in-progress\n**Actual:** _\n";
+    const source =
+      "# M01: Clock\n\n**Status:** in-progress\n**Effort estimate:** ~1 min agent-time (1 product / 0 proof / 0 other)\n**Actual:** _\n\n## Objective\n\nRead a file.\n";
     writeFileSync(path, source);
-    runConsumerCommand(
-      "plans",
-      "time",
-      "select",
-      path,
-      "--agent",
-      "codex",
-      "--session-id",
-      "packaged-check",
+    writeFileSync(join(project, "colour.txt"), "indigo");
+
+    /** Spawn the installed handler, which may write one sent marker. Return its context or null for silence. */
+    function reminder(overrides: Record<string, string> = {}) {
+      const before = readFileSync(path);
+      const result = spawnSync(launch.command, launch.args, {
+        cwd: project,
+        encoding: "utf8",
+        timeout: 30_000,
+        input: JSON.stringify({
+          cwd: project,
+          session_id: session,
+          hook_event_name: "PreToolUse",
+          tool_name: "Bash",
+          tool_input: { command: "cat colour.txt" },
+          ...overrides,
+        }),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(readFileSync(path), before);
+      if (!result.stdout) return null;
+      const output = JSON.parse(result.stdout);
+      const advice = output.hookSpecificOutput.additionalContext;
+      assert.deepEqual(output, {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          additionalContext: advice,
+        },
+      });
+      return advice;
+    }
+
+    assert.equal(reminder(), null);
+    const automatic = runPackedCli(
+      packedCliLaunchPath,
+      ["plans", "time", "select", path, "--current-session"],
+      project,
+      {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        GOAT_FLOW_CODEX_MODE: "interactive",
+        CODEX_VERSION: "0.179.0",
+        CODEX_SESSION_ID: session,
+        CODEX_THREAD_ID: session,
+      },
     );
+    assert.equal(automatic.status, 0, automatic.stderr);
+    assert.ok(!automatic.stdout.includes(session));
+    if (
+      process.platform === "linux" &&
+      process.arch === "x64" &&
+      release().includes("microsoft-standard-WSL2")
+    ) {
+      assert.equal(JSON.parse(automatic.stdout).outcome, "selected");
+    } else {
+      assert.equal(JSON.parse(automatic.stdout).outcome, "manual-fallback");
+      assert.equal(reminder(), null);
+      runConsumerCommand("plans", "time", "select", path, ...explicit);
+    }
+    assert.equal(reminder({ session_id: "other" }), null);
+    assert.equal(reminder({ agent_id: "child", agent_type: "explorer" }), null);
+    assert.ok(reminder()?.includes(path));
+    assert.equal(reminder(), null);
+    runConsumerCommand("plans", "time", "start", path, "--category", "product");
+    assert.equal(reminder(), null);
+    runConsumerCommand("plans", "time", "stop", path);
+    const paused = readFileSync(path, "utf8");
+    assert.ok(reminder()?.includes(path));
+    assert.equal(reminder(), null);
+    const other = join(dirname(path), "M02-clock.md");
+    writeFileSync(other, source.replace("M01", "M02"));
+    runConsumerCommand("plans", "time", "select", other, ...explicit);
+    assert.ok(reminder()?.includes(other));
+    runConsumerCommand("plans", "time", "release", project, ...explicit);
+    assert.equal(reminder(), null);
+    runConsumerCommand("plans", "time", "select", path, ...explicit);
+    assert.ok(reminder()?.includes(path));
     runConsumerCommand("hooks", "disable", "milestone-timing", project);
+    runConsumerCommand("install", project, "--agent", "codex");
     assert.deepEqual(
       JSON.parse(readFileSync(configPath, "utf8")).hooks.PreToolUse,
       original,
     );
-    assert.equal(readFileSync(path, "utf8"), source);
+    assert.equal(readFileSync(path, "utf8"), paused);
     const bindings = join(project, ".goat-flow", "state", "milestone-timing");
     assert.deepEqual(existsSync(bindings) ? fs.readdirSync(bindings) : [], []);
   });
 
+  // Run the archived CLI in one disposable project. Replace its corpus to exercise review, repeat Sync and audit on the same files.
   it("runs fresh install through the archived CLI bin", () => {
     const consumer = makeDisposablePackageWorkspace("isolated-consumer");
     const { packedPackageRoot, packedCliLaunchPath } = installPackedCandidate(
@@ -542,14 +652,34 @@ describe("packaged hook installation canary", () => {
         "utf8",
       ),
     );
+    const template = join(packedPackageRoot, "workflow/hooks/deny-dangerous");
+    assert.equal(existsSync(join(template, "corpus.json")), false);
+    const smoke = readFileSync(join(template, "corpus.smoke.json"));
+    assert.equal(JSON.parse(smoke.toString()).rows.length, 170);
     const corpusPath = ".goat-flow/hooks/deny-dangerous/corpus.json";
-    assert.deepEqual(
-      readFileSync(join(freshProjectPath, corpusPath)),
-      readFileSync(
-        join(packedPackageRoot, "workflow/hooks/deny-dangerous/corpus.json"),
-      ),
-      "archive consumers receive declared corpus bytes without checkout fallback",
-    );
+    const installed = join(freshProjectPath, corpusPath);
+    assert.deepEqual(readFileSync(installed), smoke);
+    for (const policy of ["deny-dangerous", "deny-git-mutations"]) {
+      const script = join(
+        freshProjectPath,
+        ".goat-flow/hooks",
+        policy + ".mjs",
+      );
+      const probe = runPackedCli(
+        script,
+        ["--self-test=smoke"],
+        freshProjectPath,
+        restricted,
+      );
+      assert.equal(probe.status, 0, probe.stderr);
+      assert.match(probe.stdout, /PASS:.*mode=smoke/u);
+      for (const mode of ["--self-test", "--self-test=full"]) {
+        const full = runPackedCli(script, [mode], freshProjectPath, restricted);
+        assert.equal(full.status, 1, full.stderr);
+        assert.match(full.stderr, /smoke-only/u);
+        assert.doesNotMatch(full.stdout + full.stderr, /PASS:/u);
+      }
+    }
     assert.equal(
       existsSync(join(packedPackageRoot, "test/fixtures/hooks-bash")),
       false,
@@ -590,6 +720,62 @@ describe("packaged hook installation canary", () => {
       0,
       "archived installer and candidate policy must launch no shell tools",
     );
+
+    // A mixed-version upgrade starts with a full corpus and no trusted record for that path.
+    const statePath = join(
+      freshProjectPath,
+      ".goat-flow/state/install/managed.json",
+    );
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    state.files = state.files.filter(
+      (row: { path: string }) => row.path !== corpusPath,
+    );
+    writeFileSync(statePath, canonicalManagedInstallStateBytes(state));
+    writeFileSync(
+      installed,
+      readFileSync(
+        join(PROJECT_ROOT, "workflow/hooks/deny-dangerous/corpus.json"),
+      ),
+    );
+    const synced = reviewAndSyncPackedHooks(
+      packedPackageRoot,
+      packedCliLaunchPath,
+      freshProjectPath,
+      [corpusPath],
+    );
+    assert.equal(synced.status, 0, synced.stderr || synced.stdout);
+    assert.deepEqual(readFileSync(installed), smoke);
+
+    // Install leaves project guidance to setup. Supply the selected instruction and check the guardrail result independently.
+    writeFileSync(join(freshProjectPath, "AGENTS.md"), "# Consumer project\n");
+    const auditGuard = () => {
+      const audit = runPackedCli(
+        packedCliLaunchPath,
+        ["audit", ".", "--agent", "codex", "--format", "json"],
+        freshProjectPath,
+      );
+      assert.ifError(audit.error);
+      return JSON.parse(audit.stdout).scopes.agent.checks.find(
+        (check: { id: string }) => check.id === "agent-guardrails",
+      );
+    };
+    assert.equal(auditGuard().status, "pass");
+    // A later local edit must remain visible to audit and require its own review.
+    const local = smoke
+      .toString()
+      .replace('"caseCount": 170', '"caseCount": 169');
+    writeFileSync(installed, local);
+    const changed = auditGuard();
+    assert.equal(changed.status, "fail");
+    assert.match(changed.failure.message, /corpus\.json for codex differs/u);
+    const refused = runPackedCli(
+      packedCliLaunchPath,
+      ["hooks", "sync", freshProjectPath],
+      freshProjectPath,
+    );
+    assert.equal(refused.status, 1, refused.stderr || refused.stdout);
+    assert.match(refused.stderr, /review and explicitly replace/u);
+    assert.equal(readFileSync(installed, "utf8"), local);
   });
 
   it("restores connector coverage on sync from the Bash-only Codex Git matcher", () => {

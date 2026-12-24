@@ -550,7 +550,7 @@ describe("hooks runtime evidence", () => {
     assert.deepEqual(json.reports[2], timing);
     assert.match(
       renderHookRuntimeBatchReportText(batch),
-      /timing-hook: skipped \(hook-disabled\)/u,
+      /timing-hook: skipped \(disabled in this project\)/u,
     );
   });
 
@@ -606,6 +606,15 @@ describe("hooks runtime evidence", () => {
     ]);
     assert.equal(batch.summary.skipped, 2);
     assert.equal(batch.summary.unsupported, 0);
+    const text = renderHookRuntimeBatchReportText(batch);
+    assert.match(
+      text,
+      /timing-hook: skipped \(copilot does not support this hook\)/u,
+    );
+    assert.match(
+      text,
+      /post-turn-hook: skipped \(copilot does not support this hook\)/u,
+    );
   });
 
   // Unknown scenario names must fail before a user believes an unimplemented proof ran.
@@ -966,6 +975,68 @@ describe("hooks runtime evidence", () => {
     assert.equal(report.scenarios[0]?.reasonCode, "evidence-write-failed");
   });
 
+  // A successful response check can still mean that a scan was incomplete or an analyzer was unavailable.
+  it("explains limited passes in group and batch text without changing machine reports", () => {
+    const reports = [
+      groupReport("deny-hook", "pass"),
+      groupReport("git-mutations-hook", "pass"),
+    ];
+    for (const [group, id, label, observed, explanation] of [
+      [
+        "post-turn-hook",
+        "valid-stop-result",
+        "Valid Stop input",
+        "incomplete",
+        /Stop.*incomplete scan/u,
+      ],
+      [
+        "gruff-hook",
+        "source-dependency-result",
+        "Source feedback",
+        "unavailable",
+        /missing file.*real source file/u,
+      ],
+      [
+        "timing-hook",
+        "unbound-session",
+        "No milestone selected",
+        "clean",
+        /silent.*reminder delivery/u,
+      ],
+    ] as const) {
+      const report = groupReport(group, "pass");
+      Object.assign(report.scenarios[0], {
+        id,
+        label,
+        observed,
+        expected: group === "timing-hook" ? "clean" : "typed-result",
+        evidenceLevel: "configured-hook-command",
+      });
+      const json = renderHookRuntimeReportJson(report);
+      const text = renderHookRuntimeReportText(report);
+      assert.ok(text.includes(label), group);
+      assert.ok(text.includes(`observed=${observed}`), group);
+      assert.match(text, explanation, group);
+      assert.equal(renderHookRuntimeReportJson(report), json, group);
+      reports.push(report);
+    }
+    const batch = summarizeHookRuntimeBatch(
+      "/tmp/batch-fixture",
+      "claude",
+      reports,
+    );
+    const json = renderHookRuntimeBatchReportJson(batch);
+    const text = renderHookRuntimeBatchReportText(batch);
+    assert.equal(batch.status, "pass");
+    for (const report of reports) {
+      assert.ok(
+        text.includes(renderHookRuntimeReportText(report)),
+        report.hookId,
+      );
+    }
+    assert.equal(renderHookRuntimeBatchReportJson(batch), json);
+  });
+
   // Text and JSON explain proof scope without echoing the fixed command operands or hook output.
   it("renders bounded reports without raw command or process output", () => {
     const report = configuredReport(runtimeDependencies());
@@ -974,6 +1045,9 @@ describe("hooks runtime evidence", () => {
 
     assert.equal(JSON.parse(json).schema, "goat-flow.hook-runtime-report.v1");
     assert.match(text, /managed hook classifier/iu);
+    assert.match(text, /Secret shell read is blocked/u);
+    assert.match(text, /Read-only repository status is allowed/u);
+    assert.match(text, /fixed allow and block cases matched/iu);
     assert.doesNotMatch(
       `${json}\n${text}`,
       /git push|cat \.env|curl .* bash|BLOCKED: Policy|stdout|stderr/iu,

@@ -16,8 +16,10 @@ import type { evaluateInstructions } from "../../src/cli/quality/instruction-eva
 
 const route = "/api/instruction-evaluator";
 const sentinel = "private-instruction-sentinel";
+/** Encode the selected project as one query parameter even when its path contains spaces. */
 const endpoint = (root: string) => route + "?path=" + encodeURIComponent(root);
 
+/** Fetch a fresh report and verify that the response exposes neither local paths nor private text. */
 async function report(root: string) {
   const { res, body } = await fetchJson(endpoint(root));
   assert.equal(res.status, 200);

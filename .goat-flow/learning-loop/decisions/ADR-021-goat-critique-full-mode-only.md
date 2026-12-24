@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-04-19
-**Updated:** 2026-11-28 - planning intake added as a separate entry that runs no critique; 2026-10-11 - the skill size claim is dropped; the lifecycle became host-owned on 2026-08-30. Absorbed (removed): ADR-011-critique-mob-core-features.
+**Updated:** 2026-12-24 - the open-questions line now says which findings it covers; 2026-11-28 - planning intake added as a separate entry that runs no critique; 2026-10-11 - the skill size claim is dropped; the lifecycle became host-owned on 2026-08-30. Absorbed (removed): ADR-011-critique-mob-core-features.
 
 ## Context
 
@@ -39,7 +39,7 @@ The original "if delegation is unavailable, redirect to `/goat-review`" rule was
 
 ## Consequences
 
-- Open Questions appear only when cross-examination was inconclusive, not because it was skipped.
+- Open Questions appear only when cross-examination was inconclusive, not because it was skipped. This covers splits and HIGH or CRITICAL findings. A lower-severity finding without evidence may become an open question directly.
 - The Core Trio lens survives inside every delegated sub-agent; only inline application retired.
 - The shipped skill states the rule at `.claude/skills/goat-critique/SKILL.md` (search: `goat-critique runs only full delegated mode`) and spawns per (search: `Spawn all three sub-agents in parallel`); public docs at `docs/skills.md` (search: `goat-critique runs in one mode`).
 - Planning intake lives at `.claude/skills/goat-critique/references/interactive-intake.md` (search: `This is a quick factual pass, not a critique`); `.claude/skills/goat-critique/SKILL.md` selects it (search: `selects planning intake instead of critique`).
