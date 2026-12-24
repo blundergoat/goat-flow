@@ -312,6 +312,23 @@ describe("goat-critique limits set by the user", () => {
     });
   });
 
+  // A later session sees only the saved record, so the record must say that the user ruled out questions.
+  it("does not ask a skipped question when a saved critique resumes", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const rubricPath = `${root}/references/rubric-examples.md`;
+      assertMatchesAll(
+        readMarkdownSection(rubricPath, "Saved records and recovery"),
+        [
+          /\| `human_gates` \| `open`, or `skipped` when questions are forbidden \|/u,
+          /\*\*Questions:\*\*[^\n]*Save records with `human_gates: skipped`/u,
+          /\| `finalized` \|[^\n]*any pending final question[^\n]*\| Final human gate, unless skipped \|/u,
+          /When `human_gates` is `skipped`, keep both gates skipped; a finalized record is complete\. Otherwise, a finalized record without outcomes resumes the final human gate[^.]*; if an actual reply was not saved, ask for it again/u,
+        ],
+        rubricPath,
+      );
+    });
+  });
+
   // Choosing to apply a critique is not approval for a protected boundary the project asks about separately.
   it("keeps Ask First approval when applying fixes", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {

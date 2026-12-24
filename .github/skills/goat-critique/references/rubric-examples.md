@@ -93,7 +93,7 @@ Prefer the explicitly supplied milestone/set. Otherwise use `.goat-flow/plans/.a
 
 `artifact_identity` uses the normalized selected-project root by default; a human-declared portable project ID may explicitly replace it. Normalize relative path separators and dot segments, preserve case and scope selectors, and sort/deduplicate artifact-set members. Inline material needs a declared identity. Content hashes belong separately in `assessed_state`. Same basenames in different directories/projects do not match. Project moves, renames and changed set membership require explicit mapping.
 
-Within 30 days, offer differential mode for matching identity. Prefer finalized findings even when outcomes are pending; a selected preliminary baseline must say preliminary. Record the baseline's record ID and project-relative path, plus source locator or unavailable reason, in `baseline`. A filename suffix is not its identity.
+Within 30 days, offer differential mode for matching identity. Prefer finalized findings even when outcomes are pending; a selected preliminary baseline must say preliminary. Record the baseline's record ID and project-relative path, plus source locator or unavailable reason, in `baseline`.
 
 | Prior source | Permitted comparison |
 |---|---|
@@ -102,7 +102,7 @@ Within 30 days, offer differential mode for matching identity. Prefer finalized 
 | Redaction-altered or unknown-equivalence snapshot/receipt | Receipt or findings comparison only |
 | Digest or summary without recoverable bytes | Artifact-diff-unavailable; bounded findings comparison where evidence permits |
 
-Do not archive raw ignored artifacts or create Git objects to manufacture a baseline. A digest can verify available bytes; it cannot reconstruct missing ones. Prove a scrubbed snapshot's equivalence before treating it as source authority.
+Do not archive raw ignored artifacts or create Git objects to manufacture a baseline. A digest can verify available bytes but not reconstruct missing ones. Prove a scrubbed snapshot's equivalence before treating it as source authority.
 
 Before the initial critic batch, give A/B bounded relevant prior findings and any available artifact diff, with exact baseline identity and limits. Preserve their fixed context split and five-call limits. C receives only current artifact/rubric; do not claim omitted critic work occurred.
 
@@ -116,29 +116,30 @@ Changed or unchanged classifications and each new finding need current evidence;
 
 ## Saved records and recovery
 
-Use one Markdown metadata block per record; this is a document contract, not a runtime parser. Create a `run_id` once; resume retains it, while a deliberate rerun gets a new run ID. Each fresh record gets its own `record_id`.
+Use one Markdown metadata block per record: a document contract, not a runtime parser. Resume keeps the `run_id`; a deliberate rerun gets a new one.
 
 | Metadata field | Required value |
 |---|---|
-| `record_schema_version`, `skill_version` | Schema revision `1` and actual loaded skill version |
+| `record_schema_version`, `skill_version` | `1` and the loaded skill version |
 | `run_id`, `record_id`, `phase`, `created_at` | Opaque run ID, unique record ID, phase below, UTC creation time |
-| `source_record` | Predecessor ID and project-relative path; otherwise null with a missing-source reason |
+| `source_record` | Predecessor ID and project-relative path; otherwise null with a reason |
 | `artifact_identity`, `assessed_state` | Selected project and artifact/path-set identity; assessed content identity separately |
-| `report_revision`, `audited_revision` | Report payload revision and revision actually graded; null with reason when inapplicable |
+| `report_revision`, `audited_revision` | Payload and graded revisions; null with reason when inapplicable |
 | `baseline` | Selected prior record and available source locator, or unavailable reason; permitted comparison type |
 | `limitations`, `retry_state` | Coverage/persistence limits and already-used C replacement and meta-recheck allowances |
+| `human_gates` | `open`, or `skipped` when questions are forbidden |
 
 | Phase | Save when; required body | Resume at |
 |---|---|---|
 | `pre-clarification` | Before Phase 4, even with no questions: Phase 1–3 findings, coverage, verification, retractions and pending questions | Phase 4 |
-| `finalized` | After meta-audit, before the final human gate: complete final findings, Phase 4 decisions, the exact audited draft with its `audited_revision` and meta result, limitations and pending final question; link preliminary record when available | Final human gate |
+| `finalized` | After meta-audit, before the final human gate: complete final findings, Phase 4 decisions, the exact audited draft with its `audited_revision` and meta result, limitations and any pending final question; link preliminary record when available | Final human gate, unless skipped |
 | `outcomes` | After an actual response: `## Outcomes` with exact reply and per-finding dispositions; link finalized record and its finding IDs | Follow-up context, comparing through finalized findings |
 
 ### Save protocol
 
 Keep every draft in memory. Pipe it through stdin to the preamble-selected `goat-flow redact --output .goat-flow/logs/critiques/<YYYY-MM-DD>-<HHMM>-<artifact-slug>-<rand5>.md` or matching source CLI, as a quoted heredoc (`<<'EOF'`) directly on that command and nothing else in the call; only redactor destination bytes may reach disk. Check each destination is absent. The random suffix prevents collisions; filenames are not run or artifact identities. Never append to or overwrite an earlier record.
 
-If unavailable or redaction fails, write nothing, emit `persist-skipped: redactor-unavailable`, and continue to the applicable human gate. Identify which phase failed and which earlier saves succeeded. A later save declares a missing predecessor instead of inventing its path. No raw fallback or whole-run persistence claim after a failed final/outcome save.
+If unavailable or redaction fails, write nothing, emit `persist-skipped: redactor-unavailable`, and continue to the applicable human gate. Name the failed phase and earlier successful saves. A later save declares a missing predecessor instead of inventing its path. No raw fallback or whole-run persistence claim after a failed final/outcome save.
 
 Verify saved bytes and links before claiming persistence. Never retain unredacted text on disk. If redaction changes audited report content, apply **Audit payload identity** below: use its remaining recheck allowance or mark the saved revision unaudited. Metadata and an unchanged audit wrapper alone do not change the payload.
 
@@ -146,7 +147,7 @@ Verify saved bytes and links before claiming persistence. Never retain unredacte
 
 The user's instruction outranks the gates and saves. Follow only what was forbidden:
 
-- **Questions:** instead of asking, list each open decision with its default under Human Decisions, marked unanswered. Name any unresolved HIGH or CRITICAL item beside the verdict, never as a blocker. Skip both human gates. Apply Must fix only if the request already asked to apply.
+- **Questions:** instead of asking, list each open decision with its default under Human Decisions, marked unanswered. Name any unresolved HIGH or CRITICAL item beside the verdict, never as a blocker. Skip both human gates. Apply Must fix only if the request already asked to apply. Save records with `human_gates: skipped`.
 - **Edits:** apply nothing, write no record and say so in How This Was Checked. Unless questions are also forbidden, keep both gates without the apply option.
 
 Any other request keeps its records and gates.
@@ -159,7 +160,7 @@ A records the Must fix findings as `accepted` and the rest as `deferred`. "Apply
 
 Read phase and verified source links, not modification times or the largest filename. Linked records must agree on run/artifact identity and finding IDs. Ambiguous candidates or conflicting links require a human choice; a missing predecessor remains explicit. Legacy records remain readable with unknown/preliminary/legacy provenance, without migration or inferred finality.
 
-Re-read the current artifact identity and assessed bytes. Unchanged bytes permit continuation; drift requires a human choice to finish the recorded state or start a new critique. Never combine fresh bytes with old findings silently. Preserve retry counters. An existing finalized record with no outcomes resumes the final human gate without repeating critics or saving a duplicate final draft. If an actual reply was not saved, ask for it again. A saved accepted recommendation is continuity evidence, never independent permission to apply in a new session.
+Re-read the current artifact identity and assessed bytes. Unchanged bytes permit continuation; drift requires a human choice to finish the recorded state or start a new critique. Never combine fresh bytes with old findings silently. Preserve retry counters. When `human_gates` is `skipped`, keep both gates skipped; a finalized record is complete. Otherwise, a finalized record without outcomes resumes the final human gate without repeating critics or saving a duplicate draft; if an actual reply was not saved, ask for it again. A saved accepted recommendation is continuity evidence, never independent permission to apply in a new session.
 
 ## Meta-audit rubric (Phase 5.5)
 
