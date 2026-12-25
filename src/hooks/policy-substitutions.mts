@@ -4,6 +4,7 @@ import {
   findMatchingPolicyShellParen,
   isPolicyAnsiQuoteStart,
   isPolicySubshellCommandSubstitution,
+  policySpanEnd,
 } from "./policy-words.mjs";
 
 /**
@@ -43,8 +44,13 @@ interface SubstitutionScan {
   evaluate: PolicySegmentEvaluator;
   commandCandidates: string;
   processCandidates: string;
+  text: string;
   inSingle: boolean;
   inDouble: boolean;
+  /** Offset of the quote that closes the current double-quoted text; quotes before it belong to a nested value. */
+  doubleEnd: number;
+  /** False once such a quote could not be found; the rest then pairs quotes one by one. */
+  readsNesting: boolean;
   escaped: boolean;
   ansiQuote: boolean;
   outputs: SubstitutionOutputRange[];
@@ -66,6 +72,15 @@ function substitutionBackslashStarts(
   return (!scan.inSingle || scan.ansiQuote) && char === "\\";
 }
 
+/** Open or close double quotes, ignoring quotes that belong to a value nested inside them, e.g. `"${x:-"it's"}"`. */
+function toggleSubstitutionDouble(scan: SubstitutionScan): void {
+  if (scan.index < scan.doubleEnd) return;
+  scan.inDouble = !scan.inDouble;
+  if (!scan.inDouble || !scan.readsNesting) return;
+  scan.doubleEnd = policySpanEnd(scan.text, scan.index) ?? -1;
+  scan.readsNesting = scan.doubleEnd >= 0;
+}
+
 /** Track escapes and quotes; an escaped character separates adjacent opener text unless it is a removed backslash-newline. */
 function consumeSubstitutionQuote(
   scan: SubstitutionScan,
@@ -81,7 +96,7 @@ function consumeSubstitutionQuote(
   else if (!scan.inDouble && char === "'") {
     scan.inSingle = !scan.inSingle;
     scan.ansiQuote = scan.inSingle && ansiStart;
-  } else if (!scan.inSingle && char === '"') scan.inDouble = !scan.inDouble;
+  } else if (!scan.inSingle && char === '"') toggleSubstitutionDouble(scan);
   else return false;
   return true;
 }
@@ -189,6 +204,7 @@ export async function checkPolicyCommandSubstitutions(
 ): Promise<PolicyDenial | null> {
   const scan: SubstitutionScan = {
     bytes: new TextEncoder().encode(remaining),
+    text: Buffer.from(remaining).toString("latin1"),
     index: 0,
     depth,
     scope,
@@ -197,6 +213,8 @@ export async function checkPolicyCommandSubstitutions(
     processCandidates: "",
     inSingle: false,
     inDouble: false,
+    doubleEnd: -1,
+    readsNesting: true,
     escaped: false,
     ansiQuote: false,
     outputs: [],

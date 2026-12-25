@@ -1,6 +1,6 @@
 ---
 category: verification-scanners
-last_reviewed: 2026-11-11
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Proving a guard, scanner, or parser actually guards - block-and-allow pairs, false-positive probes, parser-shape fixtures per claimed file family, and self-test fanout. What a test must assert generally is [verification-testing.md](verification-testing.md); Gruff specifics are [verification-gruff.md](verification-gruff.md); Markdown formatting reaching a shell argument is [verification-preflight.md](verification-preflight.md).
@@ -12,7 +12,7 @@ last_reviewed: 2026-11-11
 **Decision changed:** Verify fallback and optimized hook paths against the same adversarial repository configuration, not only the same payload.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 4 | **Latest occurrence:** 2026-09-20
+**Incident count:** 5 | **Latest occurrence:** 2026-12-25
 
 **Prevention:** For hook fallback changes, add the exact regression probe first, then verify that helper return status or source-aware branching reaches the caller boundary. Force compatibility paths under adversarial user and repository configuration, assert parity with the optimized path, and pin any machine-readable Git output grammar at the command that produces it. Keep explicit payload scopes and git-discovered fallback scopes separate until focused tests prove both. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `extraction_status`), `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `payload_file_paths`), `workflow/hooks/deny-dangerous/corpus.json` (search: `top-level unsupported unicode escape`), `test/integration/gruff-code-quality-smoke.test.ts` (search: `uses staged hunks for pathless fallback files`).
 
@@ -27,6 +27,8 @@ last_reviewed: 2026-11-11
 ---
 
 **Recurrence 2026-09-20:** Unknown wrapper syntax returned a failure from the normalizer, but downstream pipeline callers discarded it through command substitution and still allowed the request. Twelve provider/direct regressions caught this after top-level wrapper cases passed. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `wrapper_pipeline_stages`) now checks every stage's normalization status before policy-specific consumers run; `test/integration/deny-dangerous-operands.test.ts` (search: `uncertain downstream wrapper`) pins that propagation boundary.
+
+**Recurrence 2026-12-25:** In scratch copies, I tried two faster hook paths. The launcher judged guard requests itself, to save a second Node start. The end-of-turn check trusted one `git status` in place of five questions. Both passed the complete fast suite and every comparison, but I had chosen all the cases. A separate reviewer, asked only to get something past the faster path, found a silent allow in the first: with a folder as standard input, Node hands over an empty stream, and an empty request is allowed. Another found seven lost findings in the second, such as a staged key in a folder that Git cannot read. Repaired drafts of both had new holes: a folder on a dead network drive, a half-finished upgrade, a full stack that a rule took for "no such folder", and a file removed from Git that no status row lists. A later review of the finished launcher code found one more: an old launch file beside the new ones, as after a stopped upgrade, allowed every command under three agents. My comparison had mixed old and new rule files only. First ask whether today's independent steps can simply run at the same time. For the end-of-turn check they can, so that draft was dropped. If you do need a second path, let it handle only the ordinary case, and send everything else down the old one. Mix every file that changes, not only the rules, and give each draft to a new reviewer with that one task, until a round finds nothing. Evidence: `src/hooks/policy-input.mts` (search: `export function readBoundedPolicyStdin`) reads the descriptor itself, so a folder still fails there, and `src/hooks/post-turn/scanner.mts` (search: `function collectInventories`) still asks its separate questions.
 
 ## Lesson: Security parser fixes need focused parser proof
 
@@ -140,6 +142,7 @@ last_reviewed: 2026-11-11
 
 **Status:** active | **Created:** 2026-11-11
 **Severity:** SECURITY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-25
 **Trigger phase:** SCOPE | **Caught at:** VERIFY
 **Decision changed:** Before narrowing a scanner so one kind of file stops blocking, name that kind of file and test for it directly instead of describing the secret's surroundings. Rewind after the second failed correction.
 
@@ -148,3 +151,5 @@ last_reviewed: 2026-11-11
 **What happened:** The binary scan had stopped reporting a private-key header on its own, so that ssh and TLS programs would not block every Stop. A key saved on one line then slipped through. Three successive rules tried to say where key data sits after a header: later on the line, any base64-shaped text nearby, then a fixed set of line prefixes. Independent reviews broke each one: first indented and quoted lines, then a Go program with unrelated strings packed beside the header, and finally about thirty layouts such as a PowerShell one-line string and a log with a timestamp on every line, 77 of 122 measured key files. The fourth rule asks only whether the file is a compiled program. Any other binary file reports a header alone, as text does.
 
 **Root cause:** The exception was written around the secret's layout when its only purpose was to spare compiled programs. The agent also kept refining the same approach after two reviews had broken it, instead of rewinding.
+
+**Recurrence 2026-12-25:** To make the end-of-turn check faster, I tried to learn everything from one `git status`. Reviews broke four drafts in a row, and I repaired each one. The last had eleven exceptions and could still miss a key in two rare cases, which I asked the owner to accept. Only when the owner asked for a double check did I try the plain change: ask today's questions, but at the same time. It needed one exception, for files with a Git filter, and was about as fast overall. It matched today's result in 98 named and 2,658 random repositories. When a second review breaks a design, build the simplest change that could give the same gain before you repair it again. Evidence: `src/hooks/post-turn/scanner.mts` (search: `function collectInventories`) asks questions that do not depend on each other.

@@ -4,10 +4,16 @@
  * For example, an agent saving a long report with `goat-flow quality save . <<'JSON'` keeps that JSON body out of the command checks.
  * Any construct it cannot confirm stays visible, so a doubtful body is still checked as commands.
  */
-import { firstPolicyWordBase, splitIfs } from "./policy-words.mjs";
+import {
+  firstPolicyWordBase,
+  policyHeredocEndsAtBracket,
+  policyLiteralLineEnds,
+  splitIfs,
+} from "./policy-words.mjs";
 import {
   countPolicySubstitutionOpeners,
   normalizePolicyCommandCandidate,
+  stripUnquotedPolicyShellComments,
 } from "./policy-syntax.mjs";
 
 /** Recognize existing non-shell stdin consumers before later opener and substitution inspection. */
@@ -48,8 +54,9 @@ export function goatFlowCliConsumesHeredocData(command: string): boolean {
   );
 }
 
-const singleQuotedSpan = /'[^'\n]*'/gu;
-const doubleQuotedSpan = /"[^"\n]*"/gu;
+/** One escaped character or one quoted span, matched left to right so an apostrophe inside double quotes opens nothing. */
+const quotedSpan = /\\[^\n]|'[^'\n]*'|"(?:[^"\\\n]|\\[^\n])*"/gu;
+const quotedWord = "__goat_quoted_word__";
 const processSubstitution = /[<>]\(([^()]*)\)/u;
 const leadingSpace = /^[ \t\n\v\f\r]+/u;
 
@@ -73,15 +80,15 @@ function openerStageIsInert(segment: string): boolean {
 /**
  * Decide whether every consumer named on a heredoc opener reads data rather than shell commands,
  * e.g. `cat > out.json <<'EOF'` qualifies while `cat <<'EOF' | bash` and `cat <<'EOF' > >(sh)` do not.
- * Quoted spans are removed line by line first, and each process-substitution interior must qualify on its own.
+ * A quoted span becomes a placeholder word first, because Bash still runs `'bash' '-s' cat`. Each process-substitution interior must
+ * qualify on its own.
  *
  * @param opener - the logical opener line as the agent typed it
  * @returns true only when every stage is a known non-shell consumer; unresolved normalization, unknown commands and exceeded bounds return false
  */
 export function heredocCommandListIsInert(opener: string): boolean {
   let scan = opener
-    .replace(singleQuotedSpan, "")
-    .replace(doubleQuotedSpan, "")
+    .replace(quotedSpan, (span) => (span.startsWith("\\") ? span : quotedWord))
     .replace(/\n+$/u, "");
   // Bound the recursive interior checks so a long submitted opener cannot stall the hook.
   if (countPolicySubstitutionOpeners(scan) > 32) return false;
@@ -391,19 +398,37 @@ function scanHeredocCharacter(scan: HeredocScan): HeredocStep {
   return scanHeredocExpansionCharacter(scan, frame);
 }
 
-/** Skip one quoted body to its delimiter line, as Bash reads it, tab-stripped for `<<-`. */
-function skipHeredocBody(scan: HeredocScan, heredoc: ConfirmedHeredoc): void {
+/**
+ * Skip one quoted body to its delimiter line, as Bash reads it, tab-stripped for `<<-`. False when it ends on the line of the closing
+ * bracket, as in `$(cat <<'EOF' ... EOF)`: commands can follow there, so that body must stay visible.
+ */
+function skipHeredocBody(
+  scan: HeredocScan,
+  heredoc: ConfirmedHeredoc,
+): boolean {
+  const inSubstitution = scan.frames.some(
+    (frame) => frame === "$(" || frame === "<(",
+  );
   while (scan.index < scan.input.length) {
     const end = scan.input.indexOf("\n", scan.index);
     const line = scan.input.slice(scan.index, end < 0 ? undefined : end);
+    const candidate = heredoc.stripTabs ? line.replace(/^\t+/u, "") : line;
+    if (
+      inSubstitution &&
+      policyHeredocEndsAtBracket(candidate, heredoc.delimiter)
+    ) {
+      const tabs = line.length - candidate.length;
+      advanceHeredocScan(scan, tabs + heredoc.delimiter.length);
+      return false;
+    }
     advanceHeredocScan(
       scan,
       (end < 0 ? scan.input.length : end + 1) - scan.index,
     );
-    const candidate = heredoc.stripTabs ? line.replace(/^\t+/u, "") : line;
     // The delimiter line ends the quoted body, so scanning resumes with the command text after it.
     if (candidate === heredoc.delimiter) break;
   }
+  return true;
 }
 
 /**
@@ -426,8 +451,8 @@ function findConfirmedQuotedHeredocs(
     const step = scanHeredocCharacter(scan);
     if (step === "ambiguous") break;
     if (step === "newline" && scan.pending !== null) {
-      confirmed.set(scan.line, scan.pending);
-      skipHeredocBody(scan, scan.pending);
+      const { line, pending } = scan;
+      if (skipHeredocBody(scan, pending)) confirmed.set(line, pending);
       scan.pending = null;
       scan.wordStart = true;
     }
@@ -527,6 +552,390 @@ const singleQuotedOpener = /(<<-?)[ \t\n\v\f\r]*'([^']+)'/u;
 const doubleQuotedOpener = /(<<-?)[ \t\n\v\f\r]*"([^"]+)"/u;
 const oddTrailingBackslashes = /(?:^|[^\\])(?:\\\\)*\\$/u;
 
+/** A bracket pair in the outline: a subshell, command substitution or process substitution. `end` stays -1 until it closes. */
+interface OutlineGroup {
+  opener: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * The commands of a request without the text Bash treats as data: quoted spans become one placeholder word, while comments and
+ * heredoc bodies are left out. `notes` maps the first body line of each heredoc to the place of its operator in `text`.
+ */
+interface CommandOutline {
+  text: string;
+  groups: OutlineGroup[];
+  notes: Map<number, number>;
+  /** Lines whose final backslash is literal, because it ends a comment or sits in single quotes. */
+  literalLineEnds: Set<number>;
+  /** Lines that start inside quoted text or an expansion, so the line alone does not show which command runs. */
+  dataLineStarts: Set<number>;
+  /** The line where the scan met syntax it cannot follow; nothing from there on is known. */
+  stoppedAt: number;
+  /** Literal line ends for use from that line on, read by a second scan; null when that one fails too. */
+  laterLiteralLineEnds: Set<number> | null;
+}
+
+/** Stands for the note's output where another command uses it as a word, e.g. in `bash -c "$(cat <<'EOF' ...)"`. */
+const noteWord = "__goat_note__";
+/** A receiver that no rule accepts, used when a side bracket could run a shell. */
+const unknownReceiver = " | __goat_unknown__ ";
+
+/** Scanner facts from just before one step, needed to tell what that step read. */
+interface OutlineStep {
+  line: number;
+  depth: number;
+  frame: HeredocFrame | undefined;
+  comment: boolean;
+  pending: ConfirmedHeredoc | null;
+  note: { position: number };
+}
+
+/** Remember the line facts that one scan step reveals. */
+function recordOutlineLines(
+  outline: CommandOutline,
+  scan: HeredocScan,
+  before: OutlineStep,
+  consumed: string,
+): void {
+  const singleQuoted = before.frame === "'" || before.frame === "$'";
+  const endsLine = consumed.endsWith("\n");
+  if (before.comment || (singleQuoted && endsLine))
+    outline.literalLineEnds.add(before.line);
+  if (endsLine && !isHeredocCommandFrame(scan.frames.at(-1)))
+    outline.dataLineStarts.add(scan.line);
+}
+
+/** Marks the judged note's place in one outline level; the outline itself never holds this character. */
+const noteMark = "\u0001";
+
+/** Add one consumed piece of a command to the outline; an escaped character can never act as syntax. */
+function outlineCommandText(consumed: string): string {
+  if (consumed === noteMark) return "_";
+  if (!consumed.startsWith("\\")) return consumed;
+  return consumed.endsWith("\n") ? "" : "_";
+}
+
+/** Record a bracket that the last step opened or closed, or the quoted span it started. */
+function outlineFrameChange(
+  outline: CommandOutline,
+  open: (OutlineGroup | null)[],
+  scan: HeredocScan,
+  before: OutlineStep,
+  consumed: string,
+): void {
+  if (scan.frames.length < before.depth) {
+    const group = open.pop() ?? null;
+    if (group === null) return;
+    group.end = outline.text.length;
+    outline.text += ")";
+    return;
+  }
+  if (!isHeredocCommandFrame(scan.frames.at(-1))) {
+    open.push(null);
+    if (isHeredocCommandFrame(before.frame)) outline.text += quotedWord;
+    return;
+  }
+  const group = { opener: consumed, start: outline.text.length, end: -1 };
+  open.push(group);
+  outline.groups.push(group);
+  outline.text += consumed;
+}
+
+/** Add the text one scan step read; brackets, notes and comments each leave something else in the outline. */
+function outlineStepText(
+  outline: CommandOutline,
+  open: (OutlineGroup | null)[],
+  scan: HeredocScan,
+  before: OutlineStep,
+  consumed: string,
+): void {
+  if (scan.frames.length !== before.depth)
+    outlineFrameChange(outline, open, scan, before, consumed);
+  else if (scan.pending !== before.pending) {
+    before.note.position = outline.text.length;
+    outline.text += " ";
+  } else if (isHeredocCommandFrame(before.frame) && !before.comment)
+    outline.text += outlineCommandText(consumed);
+}
+
+/** Outline a complete request with the same Bash-style scan that confirms heredoc bodies. */
+function outlineCommands(input: string): CommandOutline {
+  const scan: HeredocScan = {
+    input,
+    index: 0,
+    line: 0,
+    frames: [],
+    wordStart: true,
+    pending: null,
+    pipelineInspection: true,
+  };
+  const outline: CommandOutline = {
+    text: "",
+    groups: [],
+    notes: new Map(),
+    literalLineEnds: new Set(),
+    dataLineStarts: new Set(),
+    stoppedAt: Number.POSITIVE_INFINITY,
+    laterLiteralLineEnds: null,
+  };
+  const open: (OutlineGroup | null)[] = [];
+  const note = { position: 0 };
+  while (scan.index < input.length) {
+    const start = scan.index;
+    const frame = scan.frames.at(-1);
+    const comment =
+      isHeredocCommandFrame(frame) &&
+      scan.wordStart &&
+      input.charAt(start) === "#";
+    const { line, pending } = scan;
+    const before = {
+      line,
+      pending,
+      frame,
+      comment,
+      note,
+      depth: scan.frames.length,
+    };
+    const step = scanHeredocCharacter(scan);
+    if (step === "ambiguous") {
+      outline.stoppedAt = line;
+      outline.laterLiteralLineEnds = policyLiteralLineEnds(input);
+      outline.text += unknownReceiver;
+      break;
+    }
+    const consumed = input.slice(start, scan.index);
+    recordOutlineLines(outline, scan, before, consumed);
+    outlineStepText(outline, open, scan, before, consumed);
+    if (step !== "newline" || scan.pending === null) continue;
+    outline.notes.set(scan.line, note.position);
+    skipHeredocBody(scan, scan.pending);
+    scan.pending = null;
+    scan.wordStart = true;
+  }
+  return outline;
+}
+
+/** Matches a line that ends inside single quotes, e.g. `bash -c 'ls # note \`. */
+const endsInSingleQuotes =
+  /^(?:\\.|'[^']*'|"(?:[^"\\]|\\.)*"|[^'"\\])*'[^']*$/u;
+
+/**
+ * Tell whether Bash joins a line that ends in a backslash to the next one; it does not in a comment or in single quotes.
+ * Without known literal line ends the line is judged alone, although its quotes may have opened on an earlier line.
+ */
+function joinsNextLine(
+  literalLineEnds: Set<number> | null,
+  line: number,
+  logical: string,
+): boolean {
+  if (!oddTrailingBackslashes.test(logical)) return false;
+  if (literalLineEnds !== null) return !literalLineEnds.has(line);
+  return (
+    !endsInSingleQuotes.test(logical) &&
+    stripUnquotedPolicyShellComments(logical) === logical
+  );
+}
+
+/** Tell whether Bash joins this line of the request to the next one, from the scan that could read this far. */
+function lineContinues(
+  outline: CommandOutline,
+  line: number,
+  logical: string,
+): boolean {
+  const literalLineEnds =
+    line < outline.stoppedAt
+      ? outline.literalLineEnds
+      : outline.laterLiteralLineEnds;
+  return joinsNextLine(literalLineEnds, line, logical);
+}
+
+/**
+ * Join continued lines in text that an inner shell runs, e.g. `git clean \` and `-fd` in `bash -c '...'`.
+ * The outer shell keeps them apart inside single quotes, but the inner shell joins them before it runs anything.
+ *
+ * @param input - POSIX shell text taken from inside another command
+ * @returns the text as the inner shell reads it; lines that end in a comment or in its own single quotes stay apart
+ */
+export function joinPolicyContinuedLines(input: string): string {
+  if (!input.includes("\\\n")) return input;
+  const literalLineEnds = policyLiteralLineEnds(input);
+  const lines = input.split("\n");
+  const last = lines.pop() ?? "";
+  return (
+    lines
+      .map((line, index) =>
+        joinsNextLine(literalLineEnds, index, line)
+          ? line.slice(0, -1)
+          : line + "\n",
+      )
+      .join("") + last
+  );
+}
+
+/** One pipeline: everything up to `;`, a line end, `&&`, `||` or `&`. A line end after `|` does not finish it. */
+const firstPipeline = /^(?:[<>]&|&>|\|(?!\|)&?[ \t\n]*|[^;&|\n])*/u;
+/** Reserved words that may stand before a command, e.g. `if` in `if node check.mjs "$(cat ...)"; then`. */
+const reservedPrefix =
+  /^[ \t]*(?:(?:if|then|elif|else|while|until|do|time|!|\{)(?=[ \t])[ \t]*)*/u;
+
+/** Tell whether every command in the first pipeline of `text` only reads data. */
+function pipelineReadsData(text: string): boolean {
+  const pipeline = (firstPipeline.exec(text)?.[0] ?? "")
+    .replace(/[0-9]*[<>]&[0-9-]*/gu, " ")
+    .replace(/&>/gu, ">")
+    .replace(/\|&/gu, "|")
+    .replace(reservedPrefix, "");
+  return heredocCommandListIsInert(pipeline);
+}
+
+const blockOpeners = new Set("{ if for while until case select".split(" "));
+const blockClosers = new Set("} fi done esac".split(" "));
+/** Reserved words that a command may follow directly. */
+const beforeCommand = new Set(
+  "{ if while until then else elif do time !".split(" "),
+);
+const outlineToken = /([;&|\n()]+)|[^ \t;&|\n()]+/gu;
+const bracketWord = "__goat_brackets__";
+
+/** A brace group, loop, `if`, `case` or function body. `end` is the offset after its closing word, or -1 when it never closes. */
+interface OutlineBlock {
+  start: number;
+  end: number;
+  isFunction: boolean;
+}
+
+/** Open or close a block at one command word; a closing word that matches nothing makes everything before it uncertain. */
+function trackOutlineBlock(
+  blocks: OutlineBlock[],
+  word: string,
+  offset: number,
+  isFunction: boolean,
+): void {
+  if (blockOpeners.has(word))
+    blocks.push({ start: offset, end: -1, isFunction });
+  if (!blockClosers.has(word)) return;
+  const end = offset + word.length;
+  const block = blocks.filter((candidate) => candidate.end < 0).at(-1);
+  if (block === undefined) blocks.push({ start: -1, end, isFunction: true });
+  else block.end = end;
+}
+
+/** List every block in one outline level, reading reserved words only where Bash does. */
+function findOutlineBlocks(text: string): OutlineBlock[] {
+  const blocks: OutlineBlock[] = [];
+  let atCommand = true;
+  let isFunction = false;
+  for (const token of text.matchAll(outlineToken)) {
+    const word = token[0];
+    if (token[1] !== undefined) {
+      atCommand = true;
+      continue;
+    }
+    if (atCommand) trackOutlineBlock(blocks, word, token.index, isFunction);
+    const afterBrackets = word.endsWith(bracketWord);
+    // `name()` and `name ()` start a function, while brackets on their own are a subshell.
+    isFunction = afterBrackets && !(atCommand && word === bracketWord);
+    atCommand = afterBrackets || (atCommand && beforeCommand.has(word));
+  }
+  return blocks;
+}
+
+/**
+ * Check what follows each block around the note, because `} | bash` runs everything the block prints.
+ * A function's output goes wherever it is called, which this check does not follow, so a note inside one stays visible.
+ */
+function blockReceiversReadData(text: string, note: number): boolean {
+  return findOutlineBlocks(text)
+    .filter(
+      (block) => block.start < note && (block.end < 0 || block.end > note),
+    )
+    .every(
+      (block) =>
+        block.end > 0 &&
+        !block.isFunction &&
+        pipelineReadsData("cat " + text.slice(block.end)),
+    );
+}
+
+/** Replace a bracket group beside the note with one word; a process substitution that may run commands becomes an unknown receiver. */
+function sideGroupWord(text: string, group: OutlineGroup): string {
+  // The space keeps the brace apart in `show(){ ...; }`.
+  if (group.opener === "(") return bracketWord + " ";
+  if (group.opener === "$(") return quotedWord;
+  const interior = text.slice(group.start + group.opener.length, group.end);
+  return heredocCommandListIsInert(interior) ? quotedWord : unknownReceiver;
+}
+
+/** Write out one bracket level with each inner group reduced to a word, and the note, or the group that holds it, marked. */
+function outlineLevel(
+  text: string,
+  groups: readonly OutlineGroup[],
+  bounds: { start: number; end: number },
+): string {
+  const note = text.indexOf(noteMark);
+  let level = "";
+  let cursor = bounds.start;
+  for (const group of groups) {
+    if (group.start < cursor || group.start >= bounds.end) continue;
+    level += text.slice(cursor, group.start);
+    if (group.end < 0) return level + unknownReceiver;
+    if (note < group.start || note > group.end)
+      level += sideGroupWord(text, group);
+    // A subshell passes the output on, so what follows it is judged like a plain `cat` of the note.
+    else
+      level += group.opener === "(" ? "cat " + noteMark : noteMark + noteWord;
+    cursor = group.end + 1;
+  }
+  return level + text.slice(cursor, bounds.end);
+}
+
+/**
+ * Judge the command that reads the note, or that uses its output as a word, with the rest of its pipeline and the blocks around it.
+ * `readerIsChecked` means the opener line already proved the reading command inert, so only what follows it is judged.
+ */
+function levelReadsData(level: string, readerIsChecked: boolean): boolean {
+  const note = level.indexOf(noteMark);
+  const isWord = level.startsWith(noteWord, note + 1);
+  const commandStart = level.slice(0, note).search(/[^;&|\n()]*$/u);
+  const command = readerIsChecked
+    ? "cat " + level.slice(note + 1)
+    : level.slice(commandStart).replace(noteMark, isWord ? "" : " ");
+  return pipelineReadsData(command) && blockReceiversReadData(level, note);
+}
+
+/**
+ * Tell whether everything that receives a note only reads it: the command inside the brackets, the rest of its pipeline, each block
+ * around it and each bracket around that, e.g. `( cat <<'EOF' ... ) | grep x` qualifies while `bash -c "$(cat <<'EOF' ...)"` does not.
+ * Receivers must be on the list of inert consumers. An unclosed bracket or unread syntax counts as an unsafe receiver.
+ * `lineShowsReader` is false when the opener line starts inside quoted text, so the line alone cannot prove which command reads the note.
+ */
+function noteOutputIsInert(
+  outline: CommandOutline,
+  bodyLine: number,
+  lineShowsReader: boolean,
+): boolean {
+  const note = outline.notes.get(bodyLine);
+  if (note === undefined) return false;
+  const around = outline.groups.filter(
+    (group) => group.start < note && (group.end < 0 || group.end > note),
+  );
+  if (around.length > 32 || around.some((group) => group.end < 0)) return false;
+  const text =
+    outline.text.slice(0, note) + noteMark + outline.text.slice(note + 1);
+  const levels = around.map((group) => ({
+    start: group.start + group.opener.length,
+    end: group.end,
+  }));
+  return [{ start: 0, end: text.length }, ...levels].every((bounds) =>
+    levelReadsData(
+      outlineLevel(text, outline.groups, bounds),
+      lineShowsReader && around.length === 0,
+    ),
+  );
+}
+
 /** A confirmed literal data span and the delimiters that bound it. */
 interface HeredocBody {
   delimiter: string;
@@ -559,7 +968,8 @@ function appendHeredocBody(
 /**
  * Replace each confirmed inert quoted heredoc body with one placeholder line so long report data is not counted as chained commands,
  * e.g. `cat > report.json <<'JSON'` plus its body becomes the opener, `__goat_quoted_heredoc_body__` and the closing `JSON` line.
- * A body stays visible unless the opener's consumers are inert and an independent Bash-style scan confirms the same opener, delimiter and body start;
+ * A body stays visible unless the opener's consumers are inert, everything that receives their output only reads it, and an independent Bash-style scan
+ * confirms the same opener, delimiter and body start;
  * here-strings, quoted or commented opener text, unquoted or partly quoted delimiters and nested arithmetic or case syntax therefore keep later lines inspectable.
  *
  * @param input - the complete multi-line command as the agent typed it
@@ -568,16 +978,23 @@ function appendHeredocBody(
 export function maskSafeQuotedHeredocBodies(input: string): string {
   const lines = input.split("\n");
   const confirmed = findConfirmedQuotedHeredocs(input);
+  const outline = outlineCommands(input);
   const output: string[] = [];
   let index = 0;
   while (index < lines.length) {
     const start = index;
     let logical = lines[index++] ?? "";
-    // Join continued opener lines so a shell consumer on the next line cannot hide behind the backslash.
-    while (oddTrailingBackslashes.test(logical) && index < lines.length)
+    // Join only the lines Bash joins: a shell consumer on the next line must not hide behind the backslash, nor a command behind a comment.
+    while (index < lines.length && lineContinues(outline, index - 1, logical))
       logical = logical.slice(0, -1) + (lines[index++] ?? "");
     output.push(`${logical}\n`);
     const body = heredocOpenerBody(logical, confirmed.get(index), start);
+    if (body?.mask)
+      body.mask = noteOutputIsInert(
+        outline,
+        index,
+        !outline.dataLineStarts.has(start),
+      );
     if (body !== null) index = appendHeredocBody(lines, index, body, output);
   }
   return output.join("").slice(0, -1);

@@ -27,7 +27,7 @@ const disposableDirectories = new Set(("node_modules vendor target dist out buil
     ".pytest_cache .mypy_cache .ruff_cache .gradle .terraform .svelte-kit .output .angular .parcel-cache .vite " +
     ".nyc_output test-results playwright-report storybook-static Pods DerivedData obj tmp scratchpad").split(" "));
 /**
- * Allow a recursive delete only below `/tmp` or inside generated output, e.g. `/tmp/work` or `packages/app/dist`.
+ * Allow a recursive delete only below a temporary folder or inside generated output, e.g. `/tmp/work` or `packages/app/dist`.
  *
  * @param target - decoded deletion operand
  * @returns true only for a literal target covered by the cleanup rule
@@ -44,14 +44,14 @@ function cleanupTargetIsScoped(target) {
     if (/^(?:\/|~|[A-Za-z]:[/\\])/u.test(target))
         return false;
     const parts = target.split("/");
-    return (!parts.includes(".git") &&
+    return (!/(?:^|\/)\.git(?:\/|$)/iu.test(target) &&
         parts.some((part) => disposableDirectories.has(part)));
 }
 /**
  * Judge cleanup targets, ignoring redirections; wildcard spellings require manual review rather than filesystem expansion.
  *
  * @param command - recursive rm candidate with its original argument boundaries
- * @param paths - variables that can only hold a path below `/tmp`; any other variable is refused
+ * @param paths - variables that can only hold a path below a temporary folder; any other variable is refused
  * @returns true when every target can be admitted as scoped cleanup
  */
 export function rmIsSafelyScoped(command, paths) {
@@ -1083,7 +1083,8 @@ export async function checkDestructiveSegment(context, evaluate) {
     if (isUnredirectedUnpipedPolicyReadOnly(context.trimmed, context))
         return null;
     const cleanup = recursiveRemovalReason(context) ??
-        checkPipelineXargsDestructivePayloads(context.unquoted);
+        checkPipelineXargsDestructivePayloads(context.unquoted) ??
+        checkXargsDestructivePayload(context.trimmed);
     if (cleanup !== null)
         return deny(cleanup);
     const find = await findHasDestructiveAction(context.normalized, context.depth, evaluate);

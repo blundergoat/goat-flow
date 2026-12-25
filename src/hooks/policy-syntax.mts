@@ -13,17 +13,22 @@ import {
   isPolicyShellCommentBoundary,
   isPolicySubshellCommandSubstitution,
   joinPolicyShellWords,
+  policyArgvAfter,
+  splitPolicyCommandWords,
   splitPolicyShellWords,
+  splitPolicyShellWordsAfter,
   normalizeLeadingPolicyWord,
   normalizePolicyGitExecutableWord,
   normalizePolicyGhExecutableWord,
   normalizePolicyEnvPrefix,
+  startsWithPolicyAssignment,
   stripPolicyAssignmentPrefix,
   stripPolicyXargsPayload,
   stripPolicyWatchPayload,
   stripPolicyParallelPayload,
   type PolicyWrapperPayload,
   type PolicyWordJoinMode,
+  policySpanEnd,
 } from "./policy-words.mjs";
 import { asciiLowerCase } from "./policy-input.mjs";
 import {
@@ -55,7 +60,9 @@ const redirectionAttachedWord =
 export function stripLeadingPolicyShellRedirections(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  // No redirection starts with a letter, so an ordinary command is not read to its end.
+  if (/^[A-Za-z_]/u.test(command)) return { kind: "absent" };
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
@@ -67,7 +74,13 @@ export function stripLeadingPolicyShellRedirections(
     else break;
   }
   return index > 0 && index < words.length
-    ? { kind: "command", command: joinPolicyShellWords(words, index) }
+    ? {
+        kind: "command",
+        command: joinPolicyShellWords(
+          splitPolicyShellWordsAfter(command, index),
+          0,
+        ),
+      }
     : { kind: "absent" };
 }
 
@@ -76,6 +89,8 @@ interface RedirectQuoteState {
   quote: string;
   escaped: boolean;
   ansiQuote?: boolean;
+  /** Set once the end of quoted text or a substitution could not be found. */
+  flat?: boolean;
 }
 
 /**
@@ -356,6 +371,18 @@ export function countPolicySubstitutionOpeners(input: string): number {
   return count;
 }
 
+/** Return the end of double-quoted text or a substitution that opens here, or -1 when quotes must be paired one by one. */
+function nestedSpanEnd(
+  state: RedirectQuoteState,
+  input: string,
+  index: number,
+): number {
+  if (state.flat || state.escaped || state.quote !== "") return -1;
+  const end = policySpanEnd(input, index);
+  state.flat = end === -1;
+  return end ?? -1;
+}
+
 /**
  * Cut a trailing shell comment so `git status # later` is judged as `git status`, while `echo '#'` and `safe#word` keep their hashes.
  * A `#` starts a comment only at an unescaped word boundary, outside quotes.
@@ -367,6 +394,12 @@ export function stripUnquotedPolicyShellComments(input: string): string {
   const state: RedirectQuoteState = { quote: "", escaped: false };
   let output = "";
   for (let index = 0; index < input.length; index++) {
+    const end = nestedSpanEnd(state, input, index);
+    if (end >= 0) {
+      output += input.slice(index, end + 1);
+      index = end;
+      continue;
+    }
     const char = input.charAt(index);
     if (
       !consumeRedirectQuote(
@@ -396,6 +429,11 @@ export function findUnmatchedPolicyClosingParen(input: string): number {
   const state: RedirectQuoteState = { quote: "", escaped: false };
   let depth = 0;
   for (let byteIndex = 0; byteIndex < bytes.length; byteIndex++) {
+    const end = nestedSpanEnd(state, quoteInput, byteIndex);
+    if (end >= 0) {
+      byteIndex = end;
+      continue;
+    }
     // Multi-byte UTF-8 continuation bytes never equal a quote, backslash or parenthesis, so byte-wise scanning is safe.
     const char = String.fromCharCode(bytes[byteIndex] ?? 0);
     if (
@@ -982,7 +1020,7 @@ const wrapperQueries = new Set(["--help", "--version"]);
 function normalizePolicyNicePayload(
   command: string,
 ): PolicyNormalizationPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
@@ -1001,7 +1039,7 @@ function normalizePolicyNicePayload(
   }
   return {
     kind: "command",
-    command: joinPolicyShellWords(words, index, "argv"),
+    command: policyArgvAfter(command, index),
   };
 }
 
@@ -1130,6 +1168,7 @@ function rawPolicyCommandWord(command: string): string {
 /**
  * Normalize GitHub executable spellings and decode quoted or escaped words so wrapper lookup sees the real name.
  * An unquoted `$IFS` in the word hides word boundaries the hook cannot resolve, so it returns null and the command is refused.
+ * A variable set in front, as in `NAME="O'Neil" git status`, stays as typed: the reader that skips it next still needs its quotes.
  *
  * @param command - segment text with leading whitespace removed
  * @returns the command with its first word normalized, or null for unresolved IFS expansion
@@ -1144,6 +1183,7 @@ function normalizePolicyExecutableCandidate(command: string): string | null {
     ? normalizeLeadingPolicyWord(candidate)
     : candidate;
   if (decoded === null) return null;
+  if (startsWithPolicyAssignment(command)) return command;
   const decodedWord = rawPolicyCommandWord(decoded);
   return (
     normalizePolicyGhExecutableWord(decodedWord) +

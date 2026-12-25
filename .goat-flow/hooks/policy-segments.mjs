@@ -5,7 +5,7 @@ import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { asciiLowerCase } from "./policy-input.mjs";
 import { isGitConfigSourceVariable, isGitConfigSourceAmbientlyExported, gitConfigSourceWords, } from "./policy-git.mjs";
-import { joinPolicyShellWords, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, splitPolicyShellWords, } from "./policy-words.mjs";
+import { joinPolicyShellWords, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, splitPolicyShellWords, isPolicyShift, policyHeredocLinesEnd, policySpanEnd, readPolicyHeredocName, } from "./policy-words.mjs";
 import { findPolicyNativeCommandGroup, findPolicyNativeShellCommand, } from "./policy-syntax.mjs";
 /** Escaped and quoted braces remain argument data rather than executable block boundaries. */
 function consumeBlockQuote(state, char) {
@@ -202,6 +202,30 @@ function isSegmentEscape(scan, char) {
 function segmentAnsiQuoteStarts(scan) {
     return scan.escape === "\\" && isPolicyAnsiQuoteStart(scan.input, scan.index);
 }
+/** Return the end of double-quoted text or a substitution that opens here, or -1 when quotes must be paired one by one. */
+function nestedSegmentEnd(scan) {
+    if (!scan.readsNesting || scan.substitutionDepth > 0)
+        return -1;
+    const end = policySpanEnd(scan.input, scan.index);
+    scan.readsNesting = end !== -1;
+    return end ?? -1;
+}
+/** Start quoted text here. Double-quoted text or a substitution that reads cleanly is consumed at once, with everything in it. */
+function openSegmentQuote(scan, char) {
+    const end = nestedSegmentEnd(scan);
+    if (end >= 0) {
+        scan.current += scan.input.slice(scan.index, end + 1);
+        scan.index = end;
+        return true;
+    }
+    if (char === '"' || (char === "'" && !cmdHost.test(scan.host))) {
+        scan.quote = char;
+        scan.ansiQuote = segmentAnsiQuoteStarts(scan);
+        scan.current += char;
+        return true;
+    }
+    return false;
+}
 /**
  * Handle quoted or escaped text before a character may count as a command separator.
  *
@@ -230,13 +254,7 @@ function consumeSegmentQuotedCharacter(scan, char) {
         scan.current += char;
         return true;
     }
-    if (char === '"' || (char === "'" && !cmdHost.test(scan.host))) {
-        scan.quote = char;
-        scan.ansiQuote = segmentAnsiQuoteStarts(scan);
-        scan.current += char;
-        return true;
-    }
-    return false;
+    return openSegmentQuote(scan, char);
 }
 /**
  * Recognize native groups whose boundaries must be inspected by the native handler.
@@ -365,6 +383,37 @@ function consumeSegmentComment(scan, char) {
     scan.index = newline < 0 ? scan.input.length : newline - 1;
     return true;
 }
+/** Remember a heredoc named here. A bracket in quoted text, as in `grep '[' <<EOF`, does not make `<<` a shift. */
+function noteSegmentHeredoc(scan) {
+    const heredoc = readPolicyHeredocName(scan.input, scan.index);
+    if (heredoc &&
+        !isPolicyShift(policyTextOutsideQuotes(scan.current, scan.host)))
+        scan.heredocs.push(heredoc);
+}
+/** Split the lines of a heredoc by themselves, so an apostrophe in them, as in `it's done`, cannot hide the command that follows. */
+function consumeSegmentHeredoc(scan, char, splitPipelines) {
+    if (char === "<" && scan.escape === "\\")
+        noteSegmentHeredoc(scan);
+    if (char !== "\n" || scan.heredocs.length === 0)
+        return false;
+    const nested = scan.substitutionDepth > 0;
+    const end = policyHeredocLinesEnd(scan.input, scan.index, scan.heredocs.splice(0), nested);
+    if (end < 0)
+        return false;
+    if (nested)
+        scan.current += scan.input.slice(scan.index, end + 1);
+    else {
+        const lines = scan.input.slice(scan.index + 1, end);
+        const split = splitPolicyCommandSegments(lines, scan.host, splitPipelines);
+        if (split.kind === "unresolved")
+            return false;
+        scan.segments.push(scan.current, ...split.segments);
+        scan.background ||= split.background;
+        scan.current = "";
+    }
+    scan.index = end;
+    return true;
+}
 /**
  * Apply quote, comment and substitution rules before treating text as an executable boundary.
  *
@@ -377,6 +426,8 @@ function scanSegmentCharacter(scan, splitPipelines) {
     if (consumeSegmentQuotedCharacter(scan, char))
         return null;
     if (consumeSegmentComment(scan, char))
+        return null;
+    if (consumeSegmentHeredoc(scan, char, splitPipelines))
         return null;
     const reason = nativeGroupReason(scan, char);
     if (reason) {
@@ -395,6 +446,54 @@ function scanSegmentCharacter(scan, splitPipelines) {
         scan.current += char;
     return null;
 }
+/** Start a scan with the escape character of the selected shell; only a POSIX shell nests quotes inside `"$( )"`. */
+function startSegmentScan(input, host) {
+    const native = powerShellHost.test(host) || cmdHost.test(host);
+    return {
+        input,
+        host,
+        index: 0,
+        current: "",
+        segments: [],
+        quote: "",
+        ansiQuote: false,
+        escaped: false,
+        escape: powerShellHost.test(host) ? "\x60" : native ? "^" : "\\",
+        readsNesting: !native,
+        heredocs: [],
+        substitutionDepth: 0,
+        background: false,
+    };
+}
+/**
+ * Drop quoted text, so an operator that is left really acts, e.g. `echo "it's" | wc 'a|b'` becomes `echo  | wc `.
+ *
+ * @param input - one command segment
+ * @param host - shell whose quoting and escapes apply
+ * @returns the text outside quotes, also inside each substitution; text after a quote that never closes is kept
+ */
+export function policyTextOutsideQuotes(input, host = "") {
+    const scan = startSegmentScan(input, host);
+    let text = "";
+    let opened = 0;
+    for (; scan.index < input.length; scan.index++) {
+        const start = scan.index;
+        const wasQuoted = scan.quote !== "";
+        consumeSegmentQuotedCharacter(scan, input.charAt(start));
+        if (wasQuoted)
+            continue;
+        if (scan.index > start) {
+            if (input.charAt(start) !== '"')
+                text += `${input.slice(start, start + 2)}${policyTextOutsideQuotes(input.slice(start + 2, scan.index), host)})`;
+            continue;
+        }
+        if (scan.quote === "")
+            text += input.charAt(start);
+        else
+            opened = start;
+    }
+    return scan.quote === "" ? text : text + input.slice(opened);
+}
 /**
  * Split executable boundaries using the selected host's quotes and escapes; retained text is never executed.
  *
@@ -404,23 +503,7 @@ function scanSegmentCharacter(scan, splitPipelines) {
  * @returns parsed segments and background state, or an unresolved native group
  */
 export function splitPolicyCommandSegments(input, host = "", splitPipelines = false) {
-    const scan = {
-        input,
-        host,
-        index: 0,
-        current: "",
-        segments: [],
-        quote: "",
-        ansiQuote: false,
-        escaped: false,
-        escape: powerShellHost.test(host)
-            ? "\x60"
-            : cmdHost.test(host)
-                ? "^"
-                : "\\",
-        substitutionDepth: 0,
-        background: false,
-    };
+    const scan = startSegmentScan(input, host);
     for (; scan.index < input.length; scan.index++) {
         const reason = scanSegmentCharacter(scan, splitPipelines);
         if (reason)
@@ -916,23 +999,29 @@ export function trackPolicyGitConfigEnvironment(segment, unresolved = false, nul
         return true;
     return builtinChangesGitConfig(command.slice(command.lastIndexOf("/") + 1), words.slice(index + 1));
 }
+/** `/tmp` and the macOS folder for one user, e.g. `/var/folders/ab/c1d2/T/`. macOS also shows both with `/private` in front. */
+const posixTemporaryFolder = /^(?:\/private)?\/(?:tmp|var\/folders\/[A-Za-z0-9_]{2}\/[A-Za-z0-9_]+\/T)\//u;
+/** The Windows folder for one user as `C:/Users/...`, `/c/Users/...` in Git Bash or `/mnt/c/Users/...` in WSL, in any letter case. */
+const windowsTemporaryFolder = /^(?:[a-z]:|(?:\/mnt)?\/[a-z])\/users\/[a-z0-9_][a-z0-9_.~-]*\/appdata\/local\/temp\//iu;
 /**
- * Recognise a literal path below `/tmp`, e.g. `/tmp/work/log.txt`. `/tmp` itself, the hidden system folders in it, Git data and
- * paths that climb are not temporary work.
+ * Recognise a literal path below a temporary folder, e.g. `/tmp/work/log.txt`. The temporary folder itself, the hidden system folders
+ * in it, Git data and paths that climb are not temporary work.
  *
  * @param path - decoded path operand
  * @returns true when deleting or emptying the path only affects temporary files
  */
 export function isPolicyTemporaryPath(path) {
-    return (/^\/tmp\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9._-]+)*$/u.test(path) &&
-        !/\/(?:\.\.?|\.git)(?:\/|$)/u.test(path));
+    const folder = posixTemporaryFolder.exec(path) ?? windowsTemporaryFolder.exec(path);
+    return (folder !== null &&
+        /^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9._-]+)*$/u.test(path.slice(folder[0].length)) &&
+        !/\/(?:\.\.?|\.git)(?:\/|$)/iu.test(path));
 }
 /**
  * Replace a leading `$NAME` or `${NAME}` that is known to hold a temporary path, e.g. `"$T/logs"` becomes `/tmp/work/logs`.
  * `${NAME:?}`, which stops the command when the variable is empty, reads the same value.
  *
  * @param word - one raw shell word, still quoted
- * @param paths - variables already proven to hold a path below `/tmp`
+ * @param paths - variables already proven to hold a path below a temporary folder
  * @returns the word with the value filled in, or the unchanged word when single quotes, escapes or an unknown name leave it unproven
  */
 export function resolvePolicyTemporaryPath(word, paths = new Map()) {
@@ -1016,7 +1105,7 @@ function hidesVariableWrites(input) {
 }
 /** Variables that Bash changes by itself, e.g. `PWD` after `cd` or `REPLY` after `read`, so a value set by hand may not last. */
 const shellManagedVariable = /^(?:_|BASH[A-Z0-9_]*|COMP_[A-Z]+|COPROC|DIRSTACK|EPOCH[A-Z]+|E?UID|FUNCNAME|GROUPS|HISTCMD|LINENO|MAPFILE|(?:OLD)?PWD|OPT[A-Z]+|PIPESTATUS|PPID|S?RANDOM|READLINE_[A-Z]+|REPLY|SECONDS|SHELLOPTS|SHLVL)$/u;
-/** Read a segment that only sets one variable to a path below `/tmp`, e.g. `T=/tmp/work` or `D="$T/logs"`; anything else is null. */
+/** Read a segment that only sets one variable to a path below a temporary folder, e.g. `T=/tmp/work` or `D="$T/logs"`; anything else is null. */
 function readTemporaryAssignment(assignment, paths) {
     const match = /^([A-Za-z_][A-Za-z0-9_]*)=([^]+)$/u.exec(assignment);
     if (match === null || shellManagedVariable.test(match[1] ?? ""))
@@ -1035,7 +1124,7 @@ function assignmentIsFinal(input, assignment, name) {
         ![after, plainShellText(after)].some((text) => variableIsUncertain(text, name, true)));
 }
 /**
- * Find variables that can only hold a literal path below `/tmp`, e.g. `T` in `T=/tmp/work; rm -rf "$T"`. The value must be set once,
+ * Find variables that can only hold a literal path below a temporary folder, e.g. `T` in `T=/tmp/work; rm -rf "$T"`. The value must be set once,
  * by an assignment that always runs before every use, in a command list that cannot change it out of sight. Anything unclear leaves
  * the variable out, so a rule still sees `$T` and refuses it.
  *
@@ -1046,7 +1135,9 @@ function assignmentIsFinal(input, assignment, name) {
  */
 export function findPolicyTemporaryPaths(input, segments, depth) {
     const paths = new Map();
-    if (depth > 0 || !input.includes("/tmp/") || hidesVariableWrites(input))
+    if (depth > 0 ||
+        !/\/(?:tmp|temp|T)\//iu.test(input) ||
+        hidesVariableWrites(input))
         return paths;
     for (const segment of segments) {
         const assignment = segment.replace(/^[ \t\n]+|[ \t\n]+$/gu, "");

@@ -14,7 +14,7 @@ import { gitConfigCommandPayload, gitConfigKeyMayHostCommand, } from "../policy-
 import { detachHookHelper } from "../process-tree.mjs";
 import { policyUnresolvedSplitRefusal, splitPolicyTopLevelPipelineStages, trackPolicyGitShellDirectory, } from "../policy-segments.mjs";
 import { normalizePolicyCommandCandidate, isUnredirectedUnpipedPolicyReadOnly, } from "../policy-syntax.mjs";
-import { dropFirstPolicyShellWord, isPolicyAnsiQuoteStart, hasPolicyShellWordExpansion, joinPolicyShellWords, normalizeLeadingPolicyWord, normalizePolicyGitExecutableWord, splitPolicyShellWords, stripPolicyXargsPayload, } from "../policy-words.mjs";
+import { dropFirstPolicyShellWord, isPolicyAnsiQuoteStart, hasPolicyShellWordExpansion, joinPolicyShellWords, normalizeLeadingPolicyWord, normalizePolicyGitExecutableWord, splitPolicyCommandWords, splitPolicyShellWords, splitPolicyShellWordsAfter, stripPolicyXargsPayload, } from "../policy-words.mjs";
 import { GitAliasState, isGitBuiltinWord, isGitCommitTarget, isGitDestructiveTarget, isGitLfsWriteTarget, isGitPublicationTarget, normalizeGitAliasExpansion, recordGitAliasConfig, recordGitAliasExpansion, } from "./patterns-writes.mjs";
 /**
  * Keep the shared normalizer's refusal explicit for the eventual policy response owner.
@@ -47,12 +47,12 @@ export function normalizeGitPolicyCandidate(command, visitDirectory) {
 }
 /** xargs may append a Git verb after global options; only a literal verb or a terminating query is inspectable. */
 function gitSubcommandMayComeFromStdin(command) {
-    const words = splitPolicyShellWords(command);
+    const words = splitPolicyCommandWords(command);
     const executable = normalizePolicyGitExecutableWord(words[0] ?? "");
     if (executable.slice(executable.lastIndexOf("/") + 1) !== "git")
         return false;
     const context = createGitCommandContext({ directory: "", deadlineAt: 0 });
-    consumeGlobalOptions(words, context);
+    consumeGlobalOptions(words, context, command);
     return (context.commandWords.length === 0 &&
         !context.globalWords.some((word) => ["--help", "--version", "-h", "-v"].includes(word)));
 }
@@ -201,8 +201,8 @@ function consumeGlobalOption(words, index, context, lookupOptions) {
     }
     return index + 1;
 }
-/** Consume global options once while retaining the argv used by the read-only config query. */
-function consumeGlobalOptions(words, context) {
+/** Consume global options once while retaining the argv used by the read-only config query; `command` is the raw text of `words`. */
+function consumeGlobalOptions(words, context, command) {
     const lookupOptions = [];
     let index = 1;
     while (index < words.length) {
@@ -216,7 +216,7 @@ function consumeGlobalOptions(words, context) {
         index = next;
     }
     context.globalWords = words.slice(0, index);
-    context.commandWords = words.slice(index);
+    context.commandWords = splitPolicyShellWordsAfter(command, index);
     context.rest = context.commandWords.join(" ");
     return lookupOptions;
 }
@@ -446,7 +446,10 @@ function hasDynamicGitSubcommand(normalized, context, base) {
     let rawSubcommand = normalized;
     for (const _word of context.globalWords)
         rawSubcommand = dropFirstPolicyShellWord(rawSubcommand);
-    return hasPolicyShellWordExpansion(rawSubcommand);
+    const alias = context.aliases.rawExpansions.get((context.commandWords[0] ?? "").toLowerCase());
+    // An inline alias that starts with a built value, e.g. `-c alias.x=$(cat name) x`, hides the subcommand too.
+    return (hasPolicyShellWordExpansion(rawSubcommand) ||
+        /^!?[$<>\x60]/u.test(alias ?? ""));
 }
 /**
  * Recover repository selection and alias state for all Git rules from one normalized stage.
@@ -462,16 +465,19 @@ export async function inspectGitCommand(command, options) {
             kind: "unresolved",
             reason: "Cannot resolve the Git executable word.",
         };
-    let words = splitPolicyShellWords(normalized);
+    let words = splitPolicyCommandWords(normalized);
     const executable = normalizePolicyGitExecutableWord(words[0] ?? "");
     words[0] = executable;
     const base = executable.slice(executable.lastIndexOf("/") + 1);
-    if (base.startsWith("git-"))
+    let invocation = normalized;
+    if (base.startsWith("git-")) {
         words = ["git", base.slice(4), ...words.slice(1)];
+        invocation = `git ${base.slice(4)} ${dropFirstPolicyShellWord(normalized)}`;
+    }
     else if (base !== "git")
         return { kind: "other" };
     const context = createGitCommandContext(options);
-    const lookupOptions = consumeGlobalOptions(words, context);
+    const lookupOptions = consumeGlobalOptions(words, context, invocation);
     if (hasDynamicGitSubcommand(normalized, context, base))
         return {
             kind: "unresolved",

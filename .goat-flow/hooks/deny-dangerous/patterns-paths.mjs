@@ -935,7 +935,11 @@ function commandTouchesSecret(context, text, git) {
         if (candidate !== null)
             return isSecretPathTouch(candidate, verb);
     }
-    return isSecretPathTouch(text, verb);
+    if (isSecretPathTouch(text, verb))
+        return true;
+    // A value in front can hold a quote that hides the file name, so the command is also judged without it: `x="$(...)" cat 'server.key'`.
+    const command = normalizePolicyCommandCandidate(text);
+    return command !== null && isSecretPathTouch(command, verb);
 }
 /**
  * Apply the secret-file rules to one prepared segment: token and credential output, curl uploads, search and git log

@@ -19,6 +19,7 @@ import {
   isInertHeredocConsumer,
   goatFlowCliConsumesHeredocData,
   heredocCommandListIsInert,
+  joinPolicyContinuedLines,
   maskSafeQuotedHeredocBodies,
   largeQualitySaveHeredocIsBoundedData,
 } from "../../workflow/hooks/policy-heredoc.mjs";
@@ -27,6 +28,9 @@ import {
   normalizePolicyGitExecutableWord,
   findMatchingPolicyShellParen,
   dropFirstPolicyShellWord,
+  policyArgvAfter,
+  splitPolicyCommandWords,
+  splitPolicyShellWordsAfter,
   splitPolicyShellWords,
   normalizeLeadingPolicyWord,
   stripPolicyXargsPayload,
@@ -36,6 +40,7 @@ import {
   stripPolicyAssignmentPrefix,
   splitIfs,
   normalizePolicyEnvPrefix,
+  policyLiteralLineEnds,
 } from "../../workflow/hooks/policy-words.mjs";
 import {
   gitConfigKeyRunsCommand,
@@ -392,6 +397,105 @@ describe("policy quoted word reading", () => {
       assert.equal(dropFirstPolicyShellWord(input), expected);
   });
 
+  it("skips a value built by several commands, so the command after it is the one judged", () => {
+    for (const [input, expected] of [
+      ["x=$(echo a; echo b) git push", "git push"],
+      ["x=$(cd src && (pwd; ls)) git push", "git push"],
+      ['x="$(echo "a b"; echo c)" git push', "git push"],
+      ["x=$(echo 'a) b' \\) c) git push", "git push"],
+      ["x=<(sort a b) git push", "git push"],
+      ["x=${y:-a b} git push", "git push"],
+      ["x=$'it\\'s a' git push", "git push"],
+      ['x="a ( b" git push', "git push"],
+      ['x="$(( (1<<2) + 1 ))" git push', "git push"],
+      ['x="$(cat <<EOF\nit\'s\nEOF)" git push', "git push"],
+      ['x="$(case "a;b" in a) ls;; esac)" git push', "git push"],
+      ['x="$(case "a\nb" in a) ls;; esac)" git push', "git push"],
+      ['x="$(case $(a; b) in a) ls;; esac)" git push', "git push"],
+      ['x="$(a=(case b); ls)" git push', "git push"],
+      ['x="$(echo a\\ #b)" git push', "git push"],
+      // Bash cannot run an unclosed value, so the rest is read as plain words.
+      ["x=$(echo a b", "a b"],
+      ['x="a$(echo (" git push', "git push"],
+    ] as const)
+      assert.equal(dropFirstPolicyShellWord(input), expected, input);
+  });
+
+  it("finds the lines that Bash does not join to the next one", () => {
+    for (const [input, expected] of [
+      ["ls # note \\\ngit push", [0]],
+      ["git \\\npush", []],
+      ["echo 'a \\\nb' \\\ngit push", [0]],
+      ["echo 'a\nb' | \\\ngit push", [0]],
+      ["echo a\\ #b \\\ngit push", []],
+      ["ls \\\n# note \\\ngit push", [1]],
+      ["cat <<\\E\nit's\nE\nls # note \\\ngit push", [3]],
+      ["case x in x) ls # note \\\n;; esac", [0]],
+      ["echo 'never closed", null],
+    ] as const) {
+      const lines = policyLiteralLineEnds(input);
+      assert.deepEqual(lines && [...lines], expected, input);
+    }
+  });
+
+  it("joins the lines that an inner shell joins", () => {
+    for (const [input, expected] of [
+      ["ls; \\\ngit push", "ls; git push"],
+      ["git clean \\\n-fd", "git clean -fd"],
+      ["ls # note \\\n\\\ngit push", "ls # note \\\ngit push"],
+      ["echo 'a \\\nb'; \\\ngit push", "echo 'a \\\nb'; git push"],
+      ["echo a \\\\\ngit push", "echo a \\\\\ngit push"],
+      ["ls\ngit push", "ls\ngit push"],
+      // The quote never closes, so each line is judged alone.
+      ['echo "a; \\\ngit push', 'echo "a; git push'],
+    ] as const)
+      assert.equal(joinPolicyContinuedLines(input), expected, input);
+  });
+
+  it("keeps a value built by another command as one word", () => {
+    for (const [input, expected] of [
+      [
+        "git -C $(git rev-parse --show-toplevel) push",
+        ["git", "-C", "$(git rev-parse --show-toplevel)", "push"],
+      ],
+      ["git --git-dir=$(a b)/x push", ["git", "--git-dir=$(a b)/x", "push"]],
+      ["git -C ${dir:-a b} push", ["git", "-C", "${dir:-a b}", "push"]],
+      ['git -C "$(echo "a b")" push', ["git", "-C", '$(echo "a b")', "push"]],
+      ["cat <(sort a b) c", ["cat", "<(sort a b)", "c"]],
+      ["echo '$(a b)' \\$(a b", ["echo", "$(a b)", "$(a", "b"]],
+      // An unclosed value is a Bash syntax error, so its words stay visible.
+      ["git -C $(echo a push", ["git", "-C", "$(echo", "a", "push"]],
+    ] as const)
+      assert.deepEqual(splitPolicyCommandWords(input), expected, input);
+    // Rules that look for a risky word still see the text inside the value.
+    assert.deepEqual(splitPolicyShellWords("cat $(echo server.key x)"), [
+      "cat",
+      "$(echo",
+      "server.key",
+      "x)",
+    ]);
+  });
+
+  it("hands a wrapped command on with its built values as typed", () => {
+    for (const [input, count, expected] of [
+      [
+        "5 git -C $(git rev-parse --show-toplevel) push",
+        1,
+        "git -C $(git rev-parse --show-toplevel) push",
+      ],
+      ["-k $(echo 1 s) 5 git push", 3, "git push"],
+      ["5 echo 'a; b' ''", 1, "echo a\\;\\ b ''"],
+      ["5 echo $(a b", 1, "echo \\$\\(a b"],
+      ["5", 1, ""],
+    ] as const)
+      assert.equal(policyArgvAfter(input, count), expected, input);
+    // The words of the command itself are split as before, so rules still find a risky one.
+    assert.deepEqual(
+      splitPolicyShellWordsAfter("-C $(echo a b) clean $(echo -f x)", 2),
+      ["clean", "$(echo", "-f", "x)"],
+    );
+  });
+
   it("retains empty operands, quote concatenation, literal expansion text and Windows paths", () => {
     for (const [input, expected] of [
       ["git \"\" '' status", ["git", "", "", "status"]],
@@ -470,6 +574,11 @@ describe("policy xargs payloads", () => {
       "'/usr/bin/xargs' --",
       "'/path with spaces/xargs' --",
       "xargs '-Iline\nnext'",
+      // A value with a space is one option value, so the option after it is not the command.
+      "xargs -P $(getconf _NPROCESSORS_ONLN) -n 1",
+      'xargs -P "$(getconf _NPROCESSORS_ONLN)" -n 1',
+      "xargs -P$(getconf _NPROCESSORS_ONLN) -n 1",
+      "xargs -a <(git ls-files src) -n 1",
     ])
       assert.deepEqual(
         stripPolicyXargsPayload(prefix + " git 'push' origin"),
@@ -532,6 +641,10 @@ describe("policy repeated command payloads", () => {
       [
         'parallel -j 2 --joblog "two files" "git push" ::: main',
         { kind: "command", command: "git push ::: main" },
+      ],
+      [
+        "parallel -j $(getconf _NPROCESSORS_ONLN) --bar git status ::: a",
+        { kind: "command", command: "git status ::: a" },
       ],
       [
         "parallel --jobs=2 --bar -- git ''",
@@ -949,9 +1062,70 @@ describe("policy heredoc body masking", () => {
       'echo "$(echo "<<\'x\'")"\nrm -rf /\nx',
       "cat <<'EOF'\r\nbody\r\nEOF\r\nrm -rf /\r",
       "echo \"\ncat <<'x'\n\"; rm -rf /\nx",
+      "cat <(cat <<'x'\na\nx)\nrm -rf /\nx\n)",
       'echo "$(x)"#"\ncat <<\'y\'\n"; rm -rf /\ny',
     ])
       assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
+  });
+
+  it("keeps a body visible when a shell receives it through quotes, brackets, blocks or a later line", () => {
+    const note = "cat <<'X'\nrm -rf /\nX\n";
+    for (const input of [
+      "'bash' '-s' cat <<'X'\nrm -rf /\nX",
+      "\"bash\" goat-flow redact <<'X'\nrm -rf /\nX",
+      "cat \"it's\" <<'X' | bash\nrm -rf /\nX",
+      `(\n${note}) | bash`,
+      `{\n${note}} | bash`,
+      `{\n${note}} > >(echo a; bash)`,
+      `if true; then\n${note}fi | bash`,
+      `for item in one; do\n${note}done |\n\n# later\nbash`,
+      `show(){ ${note}}\nshow | bash`,
+      `bash -c "$(${note})"`,
+      `eval $(${note})`,
+      `bash <(${note})`,
+      `echo "$(${note})" | bash`,
+      `cat <(${note}) | bash`,
+      "echo \"$(bash -s <<'X'\nrm -rf /\nX\n)\"",
+      "cat <(<<'X' bash\nrm -rf /\nX\n)",
+      `(\n${note}`,
+      "bash -s -- 'first\nlast cat ' <<'X'\nrm -rf /\nX",
+    ])
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
+  });
+
+  it("hides a body when every receiver only reads it", () => {
+    const note = "cat <<'X'\nrm -rf /\nX\n";
+    const hidden = "cat <<'X'\n__goat_quoted_heredoc_body__\nX\n";
+    for (const [before, after] of [
+      ["(\n", ") | grep a"],
+      ["{\n", "} > out.md 2>&1"],
+      ["if [ -f a ]; then\n", "fi\nbash build.sh"],
+      ["for item in one; do\n", "done | cat"],
+      ['node check.mjs "$(', ')" && echo ok'],
+      ["count(){ wc -l; }\n", "count"],
+      ["", "count(){ wc -l; }"],
+      ["(echo a; echo b) | bash\n", "echo ok"],
+      ['echo "first\n"; ', "echo ok"],
+    ] as const)
+      assert.equal(
+        maskSafeQuotedHeredocBodies(before + note + after),
+        before + hidden + after,
+        before + after,
+      );
+  });
+
+  it("joins a line ending in a backslash only where Bash does", () => {
+    for (const [input, expected] of [
+      ["git \\\npush", "git push"],
+      ['echo "a # b" \\\npush', 'echo "a # b" push'],
+      ["ls # note \\\ngit push", "ls # note \\\ngit push"],
+      ["bash -c 'ls # note \\\ngit push'", "bash -c 'ls # note \\\ngit push'"],
+      [
+        "case a in\na) sh -c 'ls # b \\\ngit push'",
+        "case a in\na) sh -c 'ls # b \\\ngit push'",
+      ],
+    ] as const)
+      assert.equal(maskSafeQuotedHeredocBodies(input), expected, input);
   });
 
   it("hides a report body sent through the exact pinned npx form", () => {

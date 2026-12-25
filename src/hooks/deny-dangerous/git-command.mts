@@ -31,7 +31,9 @@ import {
   joinPolicyShellWords,
   normalizeLeadingPolicyWord,
   normalizePolicyGitExecutableWord,
+  splitPolicyCommandWords,
   splitPolicyShellWords,
+  splitPolicyShellWordsAfter,
   stripPolicyXargsPayload,
 } from "../policy-words.mjs";
 import {
@@ -90,11 +92,11 @@ export function normalizeGitPolicyCandidate(
 
 /** xargs may append a Git verb after global options; only a literal verb or a terminating query is inspectable. */
 function gitSubcommandMayComeFromStdin(command: string): boolean {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   const executable = normalizePolicyGitExecutableWord(words[0] ?? "");
   if (executable.slice(executable.lastIndexOf("/") + 1) !== "git") return false;
   const context = createGitCommandContext({ directory: "", deadlineAt: 0 });
-  consumeGlobalOptions(words, context);
+  consumeGlobalOptions(words, context, command);
   return (
     context.commandWords.length === 0 &&
     !context.globalWords.some((word) =>
@@ -294,10 +296,11 @@ function consumeGlobalOption(
   return index + 1;
 }
 
-/** Consume global options once while retaining the argv used by the read-only config query. */
+/** Consume global options once while retaining the argv used by the read-only config query; `command` is the raw text of `words`. */
 function consumeGlobalOptions(
   words: string[],
   context: GitCommandContext,
+  command: string,
 ): string[] {
   const lookupOptions: string[] = [];
   let index = 1;
@@ -311,7 +314,7 @@ function consumeGlobalOptions(
     index = next;
   }
   context.globalWords = words.slice(0, index);
-  context.commandWords = words.slice(index);
+  context.commandWords = splitPolicyShellWordsAfter(command, index);
   context.rest = context.commandWords.join(" ");
   return lookupOptions;
 }
@@ -612,7 +615,14 @@ function hasDynamicGitSubcommand(
   let rawSubcommand = normalized;
   for (const _word of context.globalWords)
     rawSubcommand = dropFirstPolicyShellWord(rawSubcommand);
-  return hasPolicyShellWordExpansion(rawSubcommand);
+  const alias = context.aliases.rawExpansions.get(
+    (context.commandWords[0] ?? "").toLowerCase(),
+  );
+  // An inline alias that starts with a built value, e.g. `-c alias.x=$(cat name) x`, hides the subcommand too.
+  return (
+    hasPolicyShellWordExpansion(rawSubcommand) ||
+    /^!?[$<>\x60]/u.test(alias ?? "")
+  );
 }
 
 /**
@@ -632,15 +642,17 @@ export async function inspectGitCommand(
       kind: "unresolved",
       reason: "Cannot resolve the Git executable word.",
     };
-  let words = splitPolicyShellWords(normalized);
+  let words = splitPolicyCommandWords(normalized);
   const executable = normalizePolicyGitExecutableWord(words[0] ?? "");
   words[0] = executable;
   const base = executable.slice(executable.lastIndexOf("/") + 1);
-  if (base.startsWith("git-"))
+  let invocation = normalized;
+  if (base.startsWith("git-")) {
     words = ["git", base.slice(4), ...words.slice(1)];
-  else if (base !== "git") return { kind: "other" };
+    invocation = `git ${base.slice(4)} ${dropFirstPolicyShellWord(normalized)}`;
+  } else if (base !== "git") return { kind: "other" };
   const context = createGitCommandContext(options);
-  const lookupOptions = consumeGlobalOptions(words, context);
+  const lookupOptions = consumeGlobalOptions(words, context, invocation);
   if (hasDynamicGitSubcommand(normalized, context, base))
     return {
       kind: "unresolved",

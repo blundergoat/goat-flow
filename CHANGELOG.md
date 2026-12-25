@@ -18,7 +18,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
-- **BREAKING: Command guards block recursive deletes of nested project folders, such as `rm -rf src/old-module`.** Use `git rm -r`, or run the delete yourself. Build output, caches and `.venv` can still be deleted. After `cd` into a `/tmp` folder, give `rm` the full path.
+- **BREAKING: Command guards block recursive deletes of nested project folders, such as `rm -rf src/old-module`.** Use `git rm -r`, or run the delete yourself. Build output, caches and `.venv` can still be deleted. After `cd` into a temporary folder, give `rm` the full path.
 - `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
@@ -63,8 +63,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Fixed
 
 - Command guards accept reports up to 16 KB, including ones with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own command.
-- Command guards allow deleting or emptying files in a named `/tmp` folder, including through a variable set once to that path.
+- Command guards allow deleting or emptying files in a named folder in `/tmp`, or in the Windows or macOS temporary folder, including through a variable set once to that path.
 - Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
+- Command guards catch commands hidden by a quoted shell name, brackets around a heredoc, a comment ending in a backslash, or a value such as `x=$(a; b)`.
+- Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
+- The Git guard now blocks a commit or push that follows a looked-up value, such as `git -C $(git rev-parse --show-toplevel) push`.
 - Command guards allow output piped into your Python, Node, Perl or Ruby script, downloads into a checksum, and Git config paths set to `/dev/null`.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.

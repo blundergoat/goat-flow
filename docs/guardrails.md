@@ -11,7 +11,7 @@ Guardrails are goat-flow's runtime command-safety hooks. Each agent registers `d
 | Policy store | `.goat-flow/hooks/deny-dangerous/` | Policy rule modules, Git and GitHub command classifiers, and the shared `corpus.json` |
 | Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the installed smoke cases for the selected policy with `--self-test=smoke` |
 
-The dangerous policy allows a recursive delete only for a named folder in `/tmp`, or for generated output such as `dist`, `node_modules` or `.venv`, and never inside `.git`. It does not follow `cd`, so give the full `/tmp` path.
+The dangerous policy allows a recursive delete only for a named folder in a temporary folder, or for generated output such as `dist`, `node_modules` or `.venv`, and never inside `.git`. The temporary folders are `/tmp`, `/var/folders/.../T` on macOS and `C:/Users/<name>/AppData/Local/Temp` on Windows. The policy does not follow `cd` or read `$TEMP`, so give the full path with forward slashes.
 
 GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
@@ -39,7 +39,7 @@ Installed projects include 170 smoke cases shared by the two guards. Run the che
 - `goat-flow hooks list --json`
 - After trusting the selected checkout: `goat-flow hooks verify . --agent <id> --scenario all --trusted-target` to require both policy groups and check the agent's enabled, supported optional hooks. The report names each skipped optional group and its reason
 
-The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,509 cases, including the 16 that need a broken installation.
+The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,779 cases, including the 16 that need a broken installation.
 
 - `node workflow/hooks/deny-dangerous.mjs --self-test=full`
 - `node workflow/hooks/deny-git-mutations.mjs --self-test=full`

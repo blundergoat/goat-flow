@@ -9,8 +9,9 @@
  */
 import {
   dropFirstPolicyShellWord,
-  joinPolicyShellWords,
-  splitPolicyShellWords,
+  policyArgvAfter,
+  splitPolicyCommandWords,
+  splitPolicyShellWordsAfter,
   type PolicyWrapperPayload,
 } from "./policy-words.mjs";
 
@@ -109,33 +110,36 @@ export function policyWordStartsWithRedirection(word: string): boolean {
 /**
  * Build the child payload from the words left after a wrapper's own options, quoting each word so argv boundaries survive.
  *
- * @param words - the wrapper's split argument words
- * @param index - position of the first child word; at or past the end means the wrapper was given nothing to run
+ * @param command - text after the wrapper's name
+ * @param index - number of option words before the first child word; at or past the end means the wrapper was given nothing to run
  * @returns "command" with the argv-quoted child, or "absent" when no child word remains
  */
 function finishPolicyPrefix(
-  words: readonly string[],
+  command: string,
   index: number,
 ): PolicyWrapperPayload {
-  return index < words.length
-    ? { kind: "command", command: joinPolicyShellWords(words, index, "argv") }
-    : { kind: "absent" };
+  const child = policyArgvAfter(command, index);
+  return child === ""
+    ? { kind: "absent" }
+    : { kind: "command", command: child };
 }
 
 /**
  * Like finishPolicyPrefix, but a redirection in the child position is "absent": `exec >log` rewires I/O without running anything.
  *
- * @param words - exec's split argument words
- * @param index - position where the child program would start
+ * @param command - text after the `exec` word
+ * @param index - number of option words before the child program
  * @returns "absent" for a redirection-only exec, otherwise the argv payload from finishPolicyPrefix
  */
 function finishPolicyExecPrefix(
-  words: readonly string[],
+  command: string,
   index: number,
 ): PolicyWrapperPayload {
-  return policyWordStartsWithRedirection(words[index] ?? "")
+  return policyWordStartsWithRedirection(
+    splitPolicyShellWordsAfter(command, index)[0] ?? "",
+  )
     ? { kind: "absent" }
-    : finishPolicyPrefix(words, index);
+    : finishPolicyPrefix(command, index);
 }
 
 /**
@@ -148,18 +152,18 @@ function finishPolicyExecPrefix(
 export function normalizePolicyExecPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (word === "--") return finishPolicyExecPrefix(words, index + 1);
+    if (word === "--") return finishPolicyExecPrefix(command, index + 1);
     // `-a` names the child's argv[0], so the word after it is a label and not the program.
     if (word === "-a") {
       if (index + 1 >= words.length) return { kind: "unresolved" };
       index += 2;
     } else if (/^-[cl]+$/u.test(word)) index++;
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyExecPrefix(words, index);
+    else return finishPolicyExecPrefix(command, index);
   }
   return { kind: "absent" };
 }
@@ -185,12 +189,12 @@ const timeoutAttachedOption = /^(?:--(?:signal|kill-after)=.*|-[sk].+)$/su;
 export function normalizePolicyTimeoutPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
     // `--` ends the options; the next word is the duration and the command starts after it.
-    if (word === "--") return finishPolicyPrefix(words, index + 2);
+    if (word === "--") return finishPolicyPrefix(command, index + 2);
     if (timeoutValueOptions.has(word)) {
       if (index + 1 >= words.length) return { kind: "unresolved" };
       index += 2;
@@ -199,7 +203,7 @@ export function normalizePolicyTimeoutPrefix(
     else if (terminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
     // The first word that is not an option is the duration; the command follows it.
-    else return finishPolicyPrefix(words, index + 1);
+    else return finishPolicyPrefix(command, index + 1);
   }
   return { kind: "absent" };
 }
@@ -215,15 +219,15 @@ const setsidFlags = new Set(["--ctty", "--fork", "--wait"]);
 export function normalizePolicySetsidPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (word === "--") return finishPolicyPrefix(words, index + 1);
+    if (word === "--") return finishPolicyPrefix(command, index + 1);
     if (setsidFlags.has(word) || /^-[cfw]+$/u.test(word)) index++;
     else if (terminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyPrefix(words, index);
+    else return finishPolicyPrefix(command, index);
   }
   return { kind: "absent" };
 }
@@ -247,18 +251,18 @@ const stdbufAttachedOption = /^(?:-[ioe].+|--(?:input|output|error)=.*)$/su;
 export function normalizePolicyStdbufPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (word === "--") return finishPolicyPrefix(words, index + 1);
+    if (word === "--") return finishPolicyPrefix(command, index + 1);
     if (stdbufValueOptions.has(word)) {
       if (index + 1 >= words.length) return { kind: "unresolved" };
       index += 2;
     } else if (stdbufAttachedOption.test(word)) index++;
     else if (terminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyPrefix(words, index);
+    else return finishPolicyPrefix(command, index);
   }
   return { kind: "absent" };
 }
@@ -279,11 +283,11 @@ const ioniceSingleOption =
 export function normalizePolicyIonicePrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (word === "--") return finishPolicyPrefix(words, index + 1);
+    if (word === "--") return finishPolicyPrefix(command, index + 1);
     if (ioniceProcessOption.test(word)) return { kind: "absent" };
     if (ioniceValueOptions.has(word)) {
       if (index + 1 >= words.length) return { kind: "unresolved" };
@@ -291,7 +295,7 @@ export function normalizePolicyIonicePrefix(
     } else if (ioniceSingleOption.test(word)) index++;
     else if (terminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyPrefix(words, index);
+    else return finishPolicyPrefix(command, index);
   }
   return { kind: "absent" };
 }
@@ -309,18 +313,18 @@ const tasksetFlags = new Set(["-a", "--all-tasks", "-c", "--cpu-list"]);
 export function normalizePolicyTasksetPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
     // `--` ends the flags; the next word is the CPU mask or list and the command starts after it.
-    if (word === "--") return finishPolicyPrefix(words, index + 2);
+    if (word === "--") return finishPolicyPrefix(command, index + 2);
     if (ioniceProcessOption.test(word)) return { kind: "absent" };
     if (tasksetFlags.has(word)) index++;
     else if (terminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
     // The first word that is not a flag is the CPU mask or list; the command follows it.
-    else return finishPolicyPrefix(words, index + 1);
+    else return finishPolicyPrefix(command, index + 1);
   }
   return { kind: "absent" };
 }
@@ -374,12 +378,12 @@ function isChrtSingleOption(word: string): boolean {
 export function normalizePolicyChrtPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
     // `--` ends the options; the next word is the priority and the command starts after it.
-    if (word === "--") return finishPolicyPrefix(words, index + 2);
+    if (word === "--") return finishPolicyPrefix(command, index + 2);
     if (ioniceProcessOption.test(word)) return { kind: "absent" };
     if (chrtValueOptions.has(word)) {
       if (index + 1 >= words.length) return { kind: "unresolved" };
@@ -388,7 +392,7 @@ export function normalizePolicyChrtPrefix(
     else if (chrtTerminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
     // The first word that is not an option is the priority; the command follows it.
-    else return finishPolicyPrefix(words, index + 1);
+    else return finishPolicyPrefix(command, index + 1);
   }
   return { kind: "absent" };
 }
@@ -456,18 +460,20 @@ function readPolicyFlockCommandOption(
  * Build flock's child after its lock file or descriptor: a separate `-c`/`--command` next switches to shell text, anything else is argv.
  * flock stops reading options at the lock operand, so an attached form such as `-cgit` after it is the program name, not an option.
  *
+ * @param command - text after the `flock` word
  * @param words - flock's split words
  * @param lockIndex - position of the lock file or descriptor operand
  * @returns the "command" payload, "absent" when nothing follows the lock, or "unresolved" for `-c` with no text
  */
 function finishPolicyFlockPrefix(
+  command: string,
   words: readonly string[],
   lockIndex: number,
 ): PolicyWrapperPayload {
   const index = lockIndex + 1;
   return flockCommandOptions.has(words[index] ?? "")
     ? (readPolicyFlockCommandOption(words, index) ?? { kind: "unresolved" })
-    : finishPolicyPrefix(words, index);
+    : finishPolicyPrefix(command, index);
 }
 
 /**
@@ -480,11 +486,12 @@ function finishPolicyFlockPrefix(
 export function normalizePolicyFlockPrefix(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   let index = 0;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (word === "--") return finishPolicyFlockPrefix(words, index + 1);
+    if (word === "--")
+      return finishPolicyFlockPrefix(command, words, index + 1);
     // An explicit `-c text` before the lock is shell text and is judged as typed, quotes included.
     const explicitShellText = readPolicyFlockCommandOption(words, index);
     if (explicitShellText !== null) return explicitShellText;
@@ -494,7 +501,7 @@ export function normalizePolicyFlockPrefix(
     } else if (isFlockSingleOption(word)) index++;
     else if (terminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyFlockPrefix(words, index);
+    else return finishPolicyFlockPrefix(command, words, index);
   }
   return { kind: "absent" };
 }

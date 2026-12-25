@@ -578,6 +578,7 @@ describe("policy composed command normalization", () => {
       ["not-a-wrapper git status", "not-a-wrapper git status"],
       ["2>file git status", "git status"],
       ["'git' status", "git status"],
+      ["NAME=\"O'Neil\" 'git' status", "git status"],
       ["C:\\Git\\git.exe status", "C:Gitgit.exe status"],
     ] as const) {
       assert.equal(

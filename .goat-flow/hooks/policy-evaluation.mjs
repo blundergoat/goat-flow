@@ -8,9 +8,9 @@ import { checkRepositorySegment, isBlockedGitHubConnectorTool, } from "./deny-da
 import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
 import { checkCommandChainPolicy, checkDestructiveSegment, findHasDestructiveAction, isDownloaderPipeSource, isShellCommand, checkPipelineShellConsumers, } from "./deny-dangerous/patterns-shell.mjs";
 import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, usesOnlyNullGitConfigFiles, } from "./policy-git.mjs";
-import { largeQualitySaveHeredocIsBoundedData, maskSafeQuotedHeredocBodies, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
+import { largeQualitySaveHeredocIsBoundedData, maskSafeQuotedHeredocBodies, joinPolicyContinuedLines, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
 import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
-import { findPolicyNativeLaunchedCommands, findPolicyTemporaryPaths, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, } from "./policy-segments.mjs";
+import { findPolicyNativeLaunchedCommands, findPolicyTemporaryPaths, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, policyTextOutsideQuotes, } from "./policy-segments.mjs";
 import { checkPolicyCommandSubstitutions, } from "./policy-substitutions.mjs";
 import { countPolicySubstitutionOpeners, findPolicyNativeConditionalCommands, findPolicyNativeShellCommand, stripPolicyCasePrefix, findUnmatchedPolicyClosingParen, normalizePolicyCommandCandidate, stripPolicySubshellParentheses, stripUnquotedPolicyShellComments, } from "./policy-syntax.mjs";
 import { dropFirstPolicyShellWord, joinPolicyShellWords, splitPolicyShellWords, stripPolicyXargsPayload, } from "./policy-words.mjs";
@@ -58,10 +58,7 @@ function nestedEvaluator(run, state, activeScope) {
 function segmentFacts(policy, normalized, depth, state) {
     const word = normalized.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "";
     const unquoted = /['"]/u.test(policy)
-        ? policy
-            .replace(/'[^'\n]*'/gu, "")
-            .replace(/"[^"\n]*"/gu, "")
-            .replace(/\n+$/u, "")
+        ? policyTextOutsideQuotes(policy, state.inlineCommandHost).replace(/\n+$/u, "")
         : policy;
     return {
         trimmed: policy.replace(leadingSpace, ""),
@@ -272,10 +269,15 @@ async function preparePolicySegment(segment, depth, run, state, scope) {
     let policy = segment.includes("#")
         ? stripUnquotedPolicyShellComments(segment)
         : segment.replace(trailingSpace, "");
-    policy = stripPolicyCasePrefix(policy);
+    const evaluate = nestedEvaluator(run, { ...state }, scope);
+    const arm = stripPolicyCasePrefix(policy);
+    // Bash also runs commands in the word and patterns of a list, e.g. `case $(git push) in`, so judge them before they are dropped.
+    const header = await checkPolicyCommandSubstitutions(policy.slice(0, policy.length - arm.length), depth, scope, evaluate);
+    if (header !== null)
+        return { kind: "denied", denial: header };
+    policy = arm;
     if (/[()]/u.test(policy))
         policy = stripPolicySubshellParentheses(policy);
-    const evaluate = nestedEvaluator(run, { ...state }, scope);
     const substitution = await checkPolicyCommandSubstitutions(policy, depth, scope, evaluate, run.guard === "deny-dangerous"
         ? (projection, outputs) => {
             state.processSubstitution.denial ??= checkProcessSubstitutionFlows(projection, outputs, depth);
@@ -475,6 +477,12 @@ function splitInspectedChain(input, depth, run, state) {
     const cap = depth > 0 ? policySegmentCountRefusal(split.segments.length) : null;
     return cap === null ? split : deny(cap);
 }
+/** Join continued lines in an inner shell's text. The request itself is joined earlier; cmd and PowerShell do not join at a backslash. */
+function shellTextAsRead(input, depth, host) {
+    return depth > 0 && !slashPathHosts.has(host)
+        ? joinPolicyContinuedLines(input)
+        : input;
+}
 /**
  * Give every executable segment of a command its complete verdict, e.g. both sides of `cd docs && git push`, in order and with
  * the shell facts earlier segments leave behind. Nested evaluations receive copies of those facts.
@@ -491,6 +499,7 @@ async function checkPolicyCommandSegments(input, depth, run, inherited) {
         if (reason !== null)
             return { scope: inherited.activeScope, reason };
     }
+    input = shellTextAsRead(input, depth, inherited.inlineCommandHost);
     const state = {
         ...inherited,
         assignedGitExecutables: new Set(inherited.assignedGitExecutables),

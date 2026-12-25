@@ -28,6 +28,7 @@ import {
 import {
   largeQualitySaveHeredocIsBoundedData,
   maskSafeQuotedHeredocBodies,
+  joinPolicyContinuedLines,
   joinPolicyPipelineLines,
 } from "./policy-heredoc.mjs";
 import {
@@ -59,6 +60,7 @@ import {
   trackPolicyGitConfigEnvironment,
   trackPolicyGitShellDirectory,
   type PolicySegmentContext,
+  policyTextOutsideQuotes,
 } from "./policy-segments.mjs";
 import {
   checkPolicyCommandSubstitutions,
@@ -169,10 +171,10 @@ function segmentFacts(
 ): PolicySegmentContext {
   const word = normalized.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "";
   const unquoted = /['"]/u.test(policy)
-    ? policy
-        .replace(/'[^'\n]*'/gu, "")
-        .replace(/"[^"\n]*"/gu, "")
-        .replace(/\n+$/u, "")
+    ? policyTextOutsideQuotes(policy, state.inlineCommandHost).replace(
+        /\n+$/u,
+        "",
+      )
     : policy;
   return {
     trimmed: policy.replace(leadingSpace, ""),
@@ -455,9 +457,18 @@ async function preparePolicySegment(
   let policy = segment.includes("#")
     ? stripUnquotedPolicyShellComments(segment)
     : segment.replace(trailingSpace, "");
-  policy = stripPolicyCasePrefix(policy);
-  if (/[()]/u.test(policy)) policy = stripPolicySubshellParentheses(policy);
   const evaluate = nestedEvaluator(run, { ...state }, scope);
+  const arm = stripPolicyCasePrefix(policy);
+  // Bash also runs commands in the word and patterns of a list, e.g. `case $(git push) in`, so judge them before they are dropped.
+  const header = await checkPolicyCommandSubstitutions(
+    policy.slice(0, policy.length - arm.length),
+    depth,
+    scope,
+    evaluate,
+  );
+  if (header !== null) return { kind: "denied", denial: header };
+  policy = arm;
+  if (/[()]/u.test(policy)) policy = stripPolicySubshellParentheses(policy);
   const substitution = await checkPolicyCommandSubstitutions(
     policy,
     depth,
@@ -788,6 +799,13 @@ function splitInspectedChain(
   return cap === null ? split : deny(cap);
 }
 
+/** Join continued lines in an inner shell's text. The request itself is joined earlier; cmd and PowerShell do not join at a backslash. */
+function shellTextAsRead(input: string, depth: number, host: string): string {
+  return depth > 0 && !slashPathHosts.has(host)
+    ? joinPolicyContinuedLines(input)
+    : input;
+}
+
 /**
  * Give every executable segment of a command its complete verdict, e.g. both sides of `cd docs && git push`, in order and with
  * the shell facts earlier segments leave behind. Nested evaluations receive copies of those facts.
@@ -808,6 +826,7 @@ async function checkPolicyCommandSegments(
     const reason = inspectPolicyPowerShellSyntax(input);
     if (reason !== null) return { scope: inherited.activeScope, reason };
   }
+  input = shellTextAsRead(input, depth, inherited.inlineCommandHost);
   const state = {
     ...inherited,
     assignedGitExecutables: new Set(inherited.assignedGitExecutables),

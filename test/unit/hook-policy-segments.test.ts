@@ -10,15 +10,17 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  findPolicyNativeScriptBlockBodies,
   findPolicyNativeLaunchedCommands,
+  findPolicyNativeScriptBlockBodies,
+  findPolicyNativeScriptBlockCommands,
   findPolicyTemporaryPaths,
   inspectPolicyPowerShellSyntax,
+  isPolicyTemporaryPath,
+  policyTextOutsideQuotes,
   splitPolicyCommandSegments,
   splitPolicyTopLevelPipelineStages,
-  findPolicyNativeScriptBlockCommands,
-  trackPolicyGitShellDirectory,
   trackPolicyGitConfigEnvironment,
+  trackPolicyGitShellDirectory,
 } from "../../workflow/hooks/policy-segments.mjs";
 
 describe("policy native block and launch inspection", () => {
@@ -887,6 +889,110 @@ const directoryContextCases = [
   ],
 ] as const;
 
+describe("commands after quoted text", () => {
+  it("ends a segment after quotes that are nested in a command, a value, a comment, a heredoc or a case list", () => {
+    for (const first of [
+      `echo "$(echo "it's")"`,
+      `echo "$(echo "$(echo "it's")")"`,
+      `echo "\${x:-"it's"}"`,
+      `echo "\${x:-it's}"`,
+      `echo "\${x%'"'}"`,
+      `echo "$(ls # it's a list\n)"`,
+      `echo "$(cat <<EOF\nit's\nEOF\n)"`,
+      `echo $(cat <<-'E F'\nit's )\n\tE F\n)`,
+      `echo "$(case x in x) echo "it's";; esac)"`,
+      `echo "$((1<<2)) $(echo "it's")"`,
+      `echo "$(( (1<<2) + 1 )) $(echo "it's")"`,
+      `echo "\${x:-'"'}"`,
+      `echo "$(echo then case x)"`,
+      `echo "$(cat <<EOF\nit's\nEOF)"`,
+    ])
+      assert.deepEqual(
+        splitPolicyCommandSegments(`${first}; rm -rf '/etc'`).segments,
+        [first, " rm -rf '/etc'"],
+        first,
+      );
+  });
+  it("ends an open quote at the line that closes a heredoc", () => {
+    for (const [input, expected] of [
+      ["cat <<EOF\nit's\nEOF\nls", ["cat <<EOF", "it's\nEOF", "ls"]],
+      [
+        "cat <<A <<-'B C'\nit's\nA\n\tb\"\n\tB C\nls",
+        ["cat <<A <<-'B C'", "it's\nA\n\tb\"\n\tB C", "ls"],
+      ],
+      // Not a heredoc: a shift, and a delimiter that never comes.
+      ...["((y=1<<2))", "(( y = (1) <<2))", "y[1<<2]=3", "echo ${y:1<<2}"].map(
+        (shift) =>
+          [
+            `${shift}\necho 'a\n2\n2]=3\n2}\nb; c'`,
+            [shift, "echo 'a\n2\n2]=3\n2}\nb; c'"],
+          ] as const,
+      ),
+      ["cat <<EOF\nit's\nls", ["cat <<EOF", "it's\nls"]],
+    ] as const)
+      assert.deepEqual(
+        splitPolicyCommandSegments(input).segments,
+        expected,
+        input,
+      );
+  });
+  it("pairs quotes one by one when a nested end cannot be found, and in cmd", () => {
+    assert.deepEqual(
+      splitPolicyCommandSegments(`echo "$(echo "a"; ls "b; c"`).segments,
+      [`echo "$(echo "a"; ls "b`, ` c"`],
+    );
+    assert.deepEqual(
+      splitPolicyCommandSegments(`echo "$(" & del "a b"`, "cmd").segments,
+      [`echo "$(" `, ` del "a b"`],
+    );
+  });
+  it("keeps only the text that can act as an operator", () => {
+    for (const [input, expected] of [
+      [`echo "it's" | wc 'a|b'`, "echo  | wc "],
+      [`echo "a\nb" > "c"`, "echo  > "],
+      [`echo it\\'s | wc 'a'`, "echo it\\'s | wc "],
+      [`echo $(echo "a|b" | wc 'c') <(ls 'd')`, "echo $(echo  | wc ) <(ls )"],
+      [`echo "a" 'b | c`, "echo  'b | c"],
+    ] as const)
+      assert.equal(policyTextOutsideQuotes(input), expected, input);
+  });
+});
+
+describe("temporary paths", () => {
+  it("accepts a named folder below the Linux, macOS and Windows temporary folders", () => {
+    for (const path of [
+      "/tmp/work/log.txt",
+      "/private/tmp/work",
+      "/var/folders/ab/c1_d2/T/work",
+      "/private/var/folders/ab/c1_d2/T/work/log.txt",
+      "C:/Users/me/AppData/Local/Temp/work",
+      "/c/Users/first.last/AppData/Local/Temp/work",
+      "/mnt/d/users/RUNNER~1/appdata/local/temp/work",
+    ])
+      assert.equal(isPolicyTemporaryPath(path), true, path);
+  });
+
+  it("refuses the temporary folder itself, its neighbours, Git data and paths that climb", () => {
+    for (const path of [
+      "/tmp",
+      "/TMP/work",
+      "/tmp/.X11-unix",
+      "/private/etc/work",
+      "/var/folders/ab/c1_d2/T",
+      "/var/folders/ab/c1_d2/C/work",
+      "C:/Users/me/AppData/Local/Temp",
+      "C:/Users/me/AppData/Local/Temporary/work",
+      "C:/Users/me/AppData/LocalLow/Temp/work",
+      "C:/Users/../AppData/Local/Temp/work",
+      "C:/Users/me/AppData/Local/Temp/work/../../../x",
+      "C:/Users/me/AppData/Local/Temp/work/.GIT",
+      "C:/Users/me/AppData/Local/Temp/a b",
+      "src/C:/Users/me/AppData/Local/Temp/work",
+    ])
+      assert.equal(isPolicyTemporaryPath(path), false, path);
+  });
+});
+
 describe("variables that hold a temporary path", () => {
   /** Split a list the way the evaluator does, then return the proven variables. */
   const provenPaths = (input: string, depth = 0): Record<string, string> => {
@@ -913,6 +1019,10 @@ describe("variables that hold a temporary path", () => {
       ],
       ["cd x || exit 1\nT=/tmp/work && ls $T", { T: "/tmp/work" }],
       ["export PATH=$HOME/bin:$PATH; T=/tmp/work", { T: "/tmp/work" }],
+      [
+        'S="C:/Users/me/AppData/Local/Temp/a" && ls "$S/b"',
+        { S: "C:/Users/me/AppData/Local/Temp/a" },
+      ],
       [
         "T=/tmp/work\ncat > a <<'EOF'\n__goat_quoted_heredoc_body__\nEOF\nls $T",
         { T: "/tmp/work" },
