@@ -131,33 +131,21 @@ describe("plans export: source masking", () => {
   });
 
   it("scales near-linearly across a long paragraph with backtick runs", () => {
-    /**
-     * Measure masking time without making one noisy sample the assertion input.
-     * Invariant: the generated input remains one uninterrupted paragraph so
-     * this isolates inline-span scanning from block-boundary parsing.
-     *
-     * @param lineCount - Number of backtick-bearing lines in the paragraph.
-     * @returns Median elapsed milliseconds across three masking runs.
-     */
-    const duration = (lineCount: number): number => {
-      const content = Array.from(
-        { length: lineCount },
-        (_, index) => `line ${index} marker \``,
-      ).join("\n");
-      const timings = Array.from({ length: 3 }, () => {
-        const startedAt = performance.now();
-        const masked = maskNonRenderedMarkdown(content);
-        assert.equal(masked.length, content.length);
-        return performance.now() - startedAt;
-      }).sort((left, right) => left - right);
-      return timings[1] ?? Number.POSITIVE_INFINITY;
-    };
-    const shortDuration = duration(1_000);
-    const longDuration = duration(4_000);
+    // One uninterrupted paragraph, so this times inline-span scanning rather than block-boundary parsing.
+    const content = Array.from(
+      { length: 20_000 },
+      (_, index) => `line ${index} marker \``,
+    ).join("\n");
+    const startedAt = performance.now();
+    const masked = maskNonRenderedMarkdown(content);
+    const elapsedMilliseconds = performance.now() - startedAt;
 
+    assert.equal(masked.length, content.length);
+    // One pass takes well under a second even on a busy machine. Rescanning the paragraph for every line takes several seconds.
+    // A fixed limit is used because comparing two timings of a few milliseconds failed at random under load.
     assert.ok(
-      longDuration < shortDuration * 8,
-      `4x input took ${longDuration.toFixed(1)}ms after ${shortDuration.toFixed(1)}ms for 1x input`,
+      elapsedMilliseconds < 2_000,
+      `masking 20,000 lines took ${Math.round(elapsedMilliseconds)} ms`,
     );
   });
 

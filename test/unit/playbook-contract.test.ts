@@ -632,6 +632,13 @@ describe("browser playbooks and installers", () => {
         output: "python-stdin",
       },
       {
+        name: "stdin without a usage heading takes precedence",
+        help: `${currentStdinHelp}\n${legacyHelp}`,
+        helpStatus: 0,
+        status: 0,
+        output: "python-stdin",
+      },
+      {
         name: "version alone",
         help: "browser-use 0.1.9",
         helpStatus: 0,

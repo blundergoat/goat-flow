@@ -321,9 +321,10 @@ export function stripUnquotedPolicyShellComments(input) {
  * The offset is in UTF-8 bytes to match the Bash guard's C-locale indexing, so callers slice with Buffer rather than string indexes.
  *
  * @param input - one command text
+ * @param ignored - byte offsets of `)` characters to read past, such as one that ends a `case` pattern
  * @returns the byte offset of the unmatched closer, or -1 when every closer is matched, quoted or escaped
  */
-export function findUnmatchedPolicyClosingParen(input) {
+export function findUnmatchedPolicyClosingParen(input, ignored = new Set()) {
     const bytes = Buffer.from(input, "utf8");
     const quoteInput = bytes.toString("latin1");
     const state = { quote: "", escaped: false };
@@ -340,7 +341,7 @@ export function findUnmatchedPolicyClosingParen(input) {
             continue;
         if (char === "(")
             depth++;
-        else if (char === ")") {
+        else if (char === ")" && !ignored.has(byteIndex)) {
             depth--;
             if (depth < 0)
                 return byteIndex;
@@ -348,9 +349,29 @@ export function findUnmatchedPolicyClosingParen(input) {
     }
     return -1;
 }
+/** A `case` word where a command can start: first, or after a pipe, a bracket, a keyword such as `do`, or `time` with its options. */
+const caseListStart = /(?:^|[|&(){])[ \t\r\n\v\f]*(?:(?:do|then|else|if|elif|while|until|time|-p|--|coproc|!|\{)[ \t\r\n\v\f]+)*case(?=[ \t\r\n\v\f])/gu;
+/**
+ * Tell whether a `)` ends the pattern of a `case` list, as in `do case $x in a) ls`. Without that bracket, `ls` reads as an argument.
+ *
+ * @param before - the command up to the bracket, from its start or from the unmatched bracket before it
+ * @returns true only when the list stands where a command can start and this bracket is the first one that ends its pattern
+ */
+function endsPolicyCasePattern(before) {
+    for (const match of before.matchAll(caseListStart)) {
+        const start = match.index + match[0].length - "case".length;
+        const lead = before.slice(0, start);
+        // Nothing is left only when this bracket, and not an earlier one, ends the pattern. In quoted text, `lead` hides the added bracket.
+        if (stripPolicyCasePrefix(`${before.slice(start)})`) === "" &&
+            findUnmatchedPolicyClosingParen(`${lead})`) === Buffer.byteLength(lead))
+            return true;
+    }
+    return false;
+}
 /**
  * Unwrap subshell parentheses so `(git status)` or `(( git status ))` is judged as `git status`.
  * Leading `(` characters are dropped and each unmatched `)` becomes a space; quoted, escaped and `$(` parentheses are untouched.
+ * The `)` that ends the pattern of a `case` list stays, so the command after it can still be found.
  *
  * @param input - one command segment
  * @returns the unwrapped text with surrounding ASCII whitespace trimmed; a segment with no parentheses comes back unchanged
@@ -359,11 +380,20 @@ export function stripPolicySubshellParentheses(input) {
     let text = input.replace(/^[ \t\r\n\v\f]+/u, "");
     while (text.startsWith("("))
         text = text.slice(1).replace(/^[ \t\r\n\v\f]+/u, "");
+    const kept = new Set();
+    let searched = 0;
     for (;;) {
-        const closerByteOffset = findUnmatchedPolicyClosingParen(text);
+        const closerByteOffset = findUnmatchedPolicyClosingParen(text, kept);
         if (closerByteOffset < 0)
             break;
         const bytes = Buffer.from(text, "utf8");
+        const before = bytes.subarray(searched, closerByteOffset).toString("utf8");
+        // The first unmatched `)` after a list starts ends its pattern, so the text before this one needs no second look.
+        searched = closerByteOffset + 1;
+        if (endsPolicyCasePattern(before)) {
+            kept.add(closerByteOffset);
+            continue;
+        }
         text =
             bytes.subarray(0, closerByteOffset).toString("utf8") +
                 " " +
@@ -772,6 +802,8 @@ export function findPolicyNativeConditionalCommands(input, host) {
     commands.push(group.body);
     return readPolicyNativeElse(group.tail.replace(/^[ \t\r\n\v\f]+/u, ""), host, commands);
 }
+/** Text after a `)` that starts a command. An operator, a redirection, a comment, a closing brace or a closing keyword such as `then` never does. */
+const commandAfterBracket = /^(?!\}|\{[A-Za-z_][A-Za-z0-9_]*\}[<>]|(?:then|do|done|else|elif|fi|esac)(?![A-Za-z0-9_]))[^<>|&)0-9#]/u;
 /**
  * Peel a case header and arm without letting quoted parentheses become shell grammar.
  *
@@ -793,14 +825,19 @@ export function stripPolicyCasePrefix(input) {
     if (offset < 0)
         return input;
     const bytes = Buffer.from(pattern);
-    const alternatives = bytes.subarray(0, offset).toString("utf8");
-    if (splitPolicyShellWords(alternatives.replace(/[ \t]*\|[ \t]*/gu, "|"))
-        .length !== 1)
-        return input;
-    return bytes
+    const alternatives = bytes
+        .subarray(0, offset)
+        .toString("utf8")
+        .replace(/[ \t]*\|[ \t]*/gu, "|");
+    const command = bytes
         .subarray(offset + 1)
         .toString("utf8")
         .replace(/^[ \t\r\n\v\f]+/u, "");
+    // `( $(fetch) | sh )` is a subshell. Without a `case` header, a built value is a pattern only when a command follows the bracket.
+    const words = arm !== input || commandAfterBracket.test(command)
+        ? splitPolicyCommandWords(alternatives)
+        : splitPolicyShellWords(alternatives);
+    return words.length === 1 ? command : input;
 }
 // Shell grammar that can sit in front of the real command: negation, group openers, case arms, coproc, keywords and function headers.
 const commandSyntaxPrefixes = [

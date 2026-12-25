@@ -1,6 +1,6 @@
 ---
 category: agent-evidence-claims
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** What counts as citable evidence - mechanism claims need a read source, absence and exact-count claims need untruncated searches, and gitignored paths are never durable anchors. Final verification claims are [agent-gate-claims.md](agent-gate-claims.md). Reading the request and retrieving memory is [agent-behavior.md](agent-behavior.md); using tools and the environment is [agent-tooling.md](agent-tooling.md); skill-trial evidence is [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -76,7 +76,7 @@ Related evidence moved intact to [evidence-attribution.md](evidence-attribution.
 
 **Status:** active | **Created:** 2026-07-03 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
-**Incident count:** 13 | **Latest occurrence:** 2026-12-06
+**Incident count:** 14 | **Latest occurrence:** 2026-12-26
 
 **Prevention:** Before claiming a pattern is absent, rerun the exact single pattern with no `head` or `tail` truncation, or count with `grep -c`. For an exact path claim, use `test -e` on that path or an exact tracked-file query; a filename filter designed for neighbouring names is only a sample. Derive an exact-count claim from the widest search it implies, `git grep` over the tracked tree, before pinning it into a stop condition. When the target text may be assembled at runtime from a template, format string or concatenation, search a stable literal fragment and read the producer before treating zero hits as absence. Evidence anchor: `scripts/preflight-checks.sh` (search: `Learning-Loop Schema`).
 
@@ -100,13 +100,15 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 - **Recurrence 2026-11-30 (untracked buckets):** An inventory of learning-loop citations built from `git ls-files` missed six bucket files split earlier that day and not yet committed, so a re-point reported 100 fixture citations left when 129 remained. `git ls-files --cached --others --exclude-standard` lists untracked files as well; `CLAUDE.md` (search: `gitignore-aware search tools`) already warns that index-aware searches omit local state.
 - **Recurrence 2026-12-05 (unsearched pack):** An analysis of outside pull-request reviews said no skill or playbook requires a regression test to fail on the pre-fix code. The skill-testing pack's verification table requires exactly that: `workflow/skills/playbooks/skill-quality-testing/deployment.md` (search: `Regression test works`). An earlier outside-ideas review had made the same miss, because its search skipped that pack and its wording ("revert the fix") missed the table's ("revert fix"). Two independent verifiers caught the repeat. Search the `skill-quality-testing/` pack with several phrasings before saying a testing rule is absent.
 - **Recurrence 2026-12-06 (single phrase):** A recommendation list said no test pinned the preamble's redaction-route order, because `first CLI whose version matches` had no hit under `test/`. `test/contract/skill-hardening-shared-3.test.ts` (search: `missing or mismatched CLIs as unavailable`) already pins the order and the mismatch rule through other clauses of the same sentence. Reading the owning suite before adding a test caught the false claim. Search each clause of a guarded sentence before saying no test covers it.
+- **Recurrence 2026-12-26 (cut-off lesson search):** A search for lessons about `pgrep` piped through `head -8` filled up with hits for `ripgrep`, and the agent said nothing covered the problem. The covering entry was further down the results: `.goat-flow/learning-loop/lessons/agent-host-processes.md` (search: `also matches the invoking shell`). Reading the likely bucket before adding an entry found it. Match whole words, and do not cut off the search that decides whether an entry already exists.
 
 ---
 
 ## Lesson: A learning-loop entry's evidence lines are claims, not proof
 
 **Status:** active | **Created:** 2026-08-07
-**Decision changed:** Re-read cited call sites when reusing a claim, and update the learning entry when later code changes invalidate it.
+**Incident count:** 2 | **Latest occurrence:** 2026-12-26
+**Decision changed:** Reproduce a failure before recording it as observed, re-read cited call sites when reusing a claim, and update the learning entry when later code changes invalidate it.
 **Trigger phase:** READ
 
 **Prevention:**
@@ -116,10 +118,13 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 4. When an entry is wrong, correct it in place with the dating evidence and grep for what inherited it.
 5. `ACTUAL_MEASURED` means the author measured something once; date it against the code with `git log -L <lines>:<file>`.
 6. When behaviour changes at a cited call site, search the learning-loop indexes for that file or symbol and update affected entries in the same change; index freshness cannot detect a semantically obsolete claim.
+7. Before writing an entry, reproduce the failure it describes. A problem you expected and avoided was not observed.
 
 **What happened:** `footguns/auditor.md` was cited to assert that `goat-flow audit` executes an untrusted checkout's hook launcher by default and that the dashboard was already safe on `"static"`; a cross-harness review disputed both. The CLI claim needed the `--agent` qualifier, and `buildDashboardAuditReport` then requested `"full"`. Commit `9007a9e` corrected the entry at 07:09 on 2026-08-07; commit `19046c08` changed the dashboard branch to `"static"` at 17:06 without updating this lesson or the footgun. `test/integration/dashboard-audit-api.test.ts` (search: `does not execute selected-project hook launcher in /api/audit`) proves the selected-agent endpoint does not run the configured launcher.
 
 **Root cause:** A bucket entry tagged `ACTUAL_MEASURED` was treated as verified truth; the qualifier was dropped, a call site was forwarded unread, and later code changed the corrected behaviour without refreshing the entries describing it.
+
+**Recurrence 2026-12-26 (recorded without reproducing):** The agent stopped a waiting `pgrep -f` loop because it expected the pattern to match its own shell, then recorded under an `OBSERVED` entry that the loop could never finish. A bounded reproduction, run after the user asked for a double check, matched nothing: the client had passed the command text through an environment variable, so the pattern was not in the shell's arguments. The same loop inside an explicit `bash -c` did match itself. The false record was removed before any commit. The rule it repeated is still correct: `.goat-flow/learning-loop/lessons/agent-host-processes.md` (search: `also matches the invoking shell`).
 
 ---
 

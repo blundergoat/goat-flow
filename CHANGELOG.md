@@ -67,6 +67,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
 - Command guards catch commands hidden by a quoted shell name, brackets around a heredoc, a comment ending in a backslash, or a value such as `x=$(a; b)`.
 - Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
+- Command guards catch a command in a `case` list that sits in a loop, `if`, function, brackets or pipe.
 - The Git guard now blocks a commit or push that follows a looked-up value, such as `git -C $(git rev-parse --show-toplevel) push`.
 - Command guards allow output piped into your Python, Node, Perl or Ruby script, downloads into a checksum, and Git config paths set to `/dev/null`.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
