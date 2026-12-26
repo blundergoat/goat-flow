@@ -937,6 +937,14 @@ function unscannedResult(ranges: EditRanges, path: string): FileResult | null {
       message: "This edit has no remaining source lines for Gruff to analyze",
       target: path,
     });
+  if (ranges.status === "unreadable")
+    return failure(
+      { path },
+      "edited-file-unreadable",
+      "Gruff could not read this file. Check read access and rerun the analyzer.",
+      "coverage-incomplete",
+      60,
+    );
   if (ranges.status === "failed")
     return failure(
       { path },
@@ -1125,6 +1133,8 @@ export function renderDirectFailure(
     return;
   }
   let message = finding.message;
+  if (finding.code === "edited-file-unreadable")
+    message = `${path}: ${message}`;
   if (
     finding.code.startsWith("git-scope") ||
     finding.code === "analysis-not-applicable"

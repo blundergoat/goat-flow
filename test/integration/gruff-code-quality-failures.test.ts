@@ -24,9 +24,11 @@ import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
   FINDING_GRUFF_CONTRACT_ENVELOPE,
   cleanupHookTestDirs,
+  initGit,
   makeEditedGruffContractProject,
   makeRoot,
   readMigratedGruffResult,
+  runHook,
   runMigratedHook,
   sampleGruffEditPayload,
   v2GruffEnvelope,
@@ -280,6 +282,56 @@ it("keeps a TypeScript finding visible after twenty files share one setup failur
   assert.match(text, /quality\.example.*src\/sample\.ts/u);
   assert.ok(!text.includes(root));
   assert.doesNotMatch(text, /omitted/u);
+});
+
+it("distinguishes an unreadable edit from an empty file and keeps readable findings", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0)
+    return t.skip("mode 000 cannot reliably deny reads on this host");
+  const root = makeEditedGruffContractProject(FINDING_GRUFF_CONTRACT_ENVELOPE);
+  initGit(root);
+  const path = "src/unreadable.ts";
+  const file = join(root, path);
+  const edit = { tool_name: "Edit", tool_input: { file_path: path } };
+  writeFileSync(file, "");
+  const empty = evaluate(root, edit);
+  assert.equal(empty.outcome, "advisory");
+  assert.equal(empty.findings[0].code, "analysis-not-applicable");
+
+  writeFileSync(file, "export const count = 1;\n");
+  chmodSync(file, 0);
+  assert.throws(() => readFileSync(file), { code: "EACCES" });
+  const denied = evaluate(root, edit);
+  assert.equal(denied.outcome, "incomplete");
+  assert.equal(denied.reasonCode, "coverage-incomplete");
+  assert.deepEqual(denied.coverage, {
+    status: "none",
+    attemptedUnits: 1,
+    completedUnits: 0,
+    skippedUnits: 1,
+  });
+  assert.equal(denied.findings[0].code, "edited-file-unreadable");
+  assert.equal(denied.findings[0].target, path);
+  assert.match(denied.findings[0].message, /could not read/iu);
+
+  const mixed = evaluate(root, {
+    tool_name: "apply_patch",
+    tool_input: {
+      patch: `*** Begin Patch\n*** Update File: src/sample.ts\n*** Update File: ${path}\n*** End Patch`,
+    },
+  });
+  assert.equal(mixed.outcome, "incomplete");
+  assert.deepEqual(mixed.coverage, {
+    status: "partial",
+    attemptedUnits: 2,
+    completedUnits: 1,
+    skippedUnits: 1,
+  });
+  assert.deepEqual(mixed.findings[0], denied.findings[0]);
+  assert.ok(mixed.findings.some((row) => row.code === "size.file-length"));
+
+  const direct = runHook(root, edit, "/usr/bin:/bin");
+  assert.equal(direct.status, 0);
+  assert.match(String(direct.stderr), /src\/unreadable\.ts.*could not read/iu);
 });
 
 it("retains a missing-file advisory without a session after twenty Python paths", () => {
