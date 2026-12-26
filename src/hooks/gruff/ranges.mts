@@ -107,11 +107,16 @@ function payloadRanges(request: EditRequest): string {
 /** Follow a file back through its old names, stopping at creation or an earlier occupant of the same path. */
 function editsForDestination(
   root: string,
-  { patches, patchAliases }: EditRequest,
+  { patches, patchAliases, cwd }: EditRequest,
   absolute: string,
 ): EditRequest["patches"] {
-  // Moved-away names may no longer exist. Keep their original spelling when tracing a move.
-  const key = (path: string) => resolve(root, patchAliases?.get(path) ?? path);
+  // Physical aliases are project-relative. A moved-away name still belongs to the original edit directory.
+  const key = (path: string) => {
+    const alias = patchAliases?.get(path);
+    return alias === undefined
+      ? resolve(root, cwd ?? "", path)
+      : resolve(root, alias);
+  };
   const edits: EditRequest["patches"] = [];
   let name = absolute;
   for (let index = patches.length - 1; index >= 0; index--) {
@@ -302,7 +307,7 @@ function isClaudeFileEdit(request: EditRequest): boolean {
  * Bind Claude's supplied patch evidence to the exact file named by the tool.
  *
  * @param request - normalized provider event and original arguments
- * @param root - project root that resolves the provider path
+ * @param root - project root for events that omit the working directory
  * @param absolute - selected physical file whose ranges are requested
  * @returns the current edit's exact ranges, or null when the event cannot prove them
  */
@@ -319,9 +324,11 @@ function claudeRanges(
     request.paths[0] !== input.file_path
   )
     return null;
+  const directory = resolve(root, request.cwd ?? "");
   if (
     typeof response.filePath === "string" &&
-    resolve(root, response.filePath) !== resolve(root, input.file_path)
+    resolve(directory, response.filePath) !==
+      resolve(directory, input.file_path)
   )
     return null;
   return claudeEditLines(request.tool, input, response, absolute);

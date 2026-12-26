@@ -1014,7 +1014,10 @@ export function renderHookRuntimeReportText(report: HookRuntimeReport): string {
   const scenarioLines = report.scenarios.map(
     (scenario) =>
       `  ${scenario.id}: ${scenario.verdict} — ${scenario.label}\n` +
-      `    expected=${scenario.expected}, observed=${scenario.observed}, ${scenario.durationMs}ms, event=${scenario.wasEvidenceRecorded ? "recorded" : "missing"}`,
+      `    expected=${scenario.expected}, observed=${scenario.observed}, ${scenario.durationMs}ms, event=${scenario.wasEvidenceRecorded ? "recorded" : "missing"}` +
+      (scenario.observed === "not-run"
+        ? `, reason=${scenario.reasonCode}`
+        : ""),
   );
   return [
     `Hook runtime evidence: ${report.status.toUpperCase()}`,

@@ -6,6 +6,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Added
 
+- The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
@@ -63,6 +64,12 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
+- When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
+- Gruff no longer writes health markers through linked folders or files.
+- `hooks verify` now fails when the end-of-turn hook rejects valid input. Text output explains why a check did not run.
+- Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
+- A turn can now end during an unfinished Git merge. Stop warns once about unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
 - Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
 - The guard [protects saved logins](docs/guardrails.md#protected-files), `.p12` bundles and `.env*` reads. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
 - Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.

@@ -5,6 +5,7 @@
  * A secret must block every replay, and each invocation must check the current bytes again.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -163,6 +164,118 @@ function assertWarnsOnly(root: string): void {
   assert.equal(result.status, 0, result.stderr);
   assert.match(String(result.stderr), /Full text coverage unavailable/u);
 }
+
+/**
+ * Writes each version to Git's object store and installs the conflict in a disposable index.
+ * An add/add conflict has no base version, so its first stage is absent.
+ */
+function writeBinaryConflict(
+  root: string,
+  path: string,
+  stages: [string | undefined, string, string],
+  working = "\0working",
+): void {
+  const records: string[] = [];
+  for (const [index, content] of stages.entries()) {
+    if (content === undefined) continue;
+    writeFile(root, path, content);
+    const id = runGit(root, ["hash-object", "-w", "--", path]);
+    if (!records.length) records.push(`0 ${"0".repeat(id.length)}\t${path}`);
+    records.push(`100644 ${id} ${index + 1}\t${path}`);
+  }
+  const result = spawnSync("git", ["update-index", "-z", "--index-info"], {
+    cwd: root,
+    encoding: "utf8",
+    input: records.join("\0") + "\0",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  writeFile(root, path, working);
+}
+
+describe("unmerged binary files", () => {
+  it("counts one clean conflict once and rechecks the working copy on retry", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "scene.glb", [undefined, "\0ours", "\0theirs"]);
+      const result = runStop(root, false);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /1 binary file checked.*1 unmerged file/u);
+      writeFile(root, "scene.glb", `\0${TEST_API_TOKEN}\n`);
+      assert.match(
+        runStop(root, true).stderr,
+        /blocked API token in scene\.glb/u,
+      );
+    });
+  });
+
+  for (const stage of [1, 2, 3]) {
+    it(`blocks a finding present only in merge stage ${stage}`, () => {
+      withTempRepo((root) => {
+        const versions: [string, string, string] = [
+          "\0base",
+          "\0ours",
+          "\0theirs",
+        ];
+        versions[stage - 1] = `\0${TEST_API_TOKEN}\n`;
+        writeBinaryConflict(root, "scene.glb", versions);
+        assertBlocksEveryStop(root, /blocked API token in scene\.glb/u);
+      });
+    });
+  }
+
+  it("checks the incoming version even when Git has kept the committed working copy", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", "\0ours");
+      commitAll(root, "binary baseline");
+      writeBinaryConflict(
+        root,
+        "scene.glb",
+        ["\0base", "\0ours", `\0${TEST_API_TOKEN}\n`],
+        "\0ours",
+      );
+      assert.equal(runGit(root, ["diff", "--name-only", "HEAD"]), "");
+      assertBlocksEveryStop(root, /blocked API token in scene\.glb/u);
+    });
+  });
+
+  it("checks literal passwords in a text stage behind a binary working file", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "settings.env", [
+        "\0base",
+        "\0ours",
+        PASSWORD_LINE,
+      ]);
+      assertBlocksEveryStop(
+        root,
+        /blocked credential assignment \(DB_PASSWORD\) in settings\.env \(line 1\)/u,
+      );
+    });
+  });
+
+  it("keeps Stop blocked if the conflict disappears before the first binary lookup", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "scene.glb", ["\0base", "\0ours", "\0theirs"]);
+      withCommandShim(
+        resolveExecutable("git"),
+        { when: { includes: ["ls-files", "-s"] }, status: 0 },
+        (env) => {
+          const result = runStop(root, false, env);
+          assert.equal(result.status, 2, result.stderr);
+          assert.doesNotMatch(result.stderr, /No action required/u);
+        },
+      );
+    });
+  });
+
+  it("requires a retry when a resolution replaces the conflict stages during the scan", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "scene.glb", ["\0base", "\0ours", "\0theirs"]);
+      const { result } = runWithGitClock(root, "restage");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /scene\.glb.*Retry when it is stable/u);
+      assertWarnsOnly(root);
+    });
+  });
+});
 
 describe("binary coverage gaps cannot release secrets", () => {
   // Each row is a file an agent might leave behind that Git calls binary but still holds a detectable secret.
@@ -350,6 +463,44 @@ describe("binary coverage gaps cannot release secrets", () => {
       });
     });
   }
+
+  it("locates hidden staged text and omits line numbers for a binary match", () => {
+    withTempRepo((root) => {
+      stageHiddenText(root, "attribute", `first\nsecond\n${TEST_API_TOKEN}\n`);
+      writeFile(
+        root,
+        "asset.glb",
+        Buffer.concat([
+          BINARY_GLB_HEADER,
+          Buffer.from(`\n${TEST_API_TOKEN}\n`),
+        ]),
+      );
+      const result = runStop(root, false);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /blocked API token in settings\.env \(line 3\)/u,
+      );
+      assert.match(result.stderr, /blocked API token in asset\.glb$/mu);
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+    });
+  });
+
+  it("locates a token in working text whose diff is disabled even above the new-file size limit", () => {
+    withTempRepo((root) => {
+      stageHiddenText(root, "attribute", "MODE=local\n");
+      writeFile(root, "settings.env", `MODE=local\n\n${TEST_API_TOKEN}\n`);
+      const result = runStop(root, false, {
+        GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES: "8",
+      });
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /blocked API token in settings\.env \(line 3\)/u,
+      );
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+    });
+  });
 
   // The worktree copy looks binary, but the staged copy the user would commit holds the token.
   for (const baseline of ["attribute", "binary-head"] as const) {

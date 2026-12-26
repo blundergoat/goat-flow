@@ -32,6 +32,7 @@ import {
   TEST_SLACK_TOKEN,
   TEST_API_TOKEN,
   withTempRepo,
+  writeUnmergedFile,
   buildStopPayload,
   writeFile,
   runGit,
@@ -51,6 +52,120 @@ import {
 } from "./post-turn-safety-hook.helpers.js";
 // Register the historical rows from this CI entry point.
 import "./post-turn-safety-historical-scanner.cases.js";
+
+describe("post-turn safety finding locations", () => {
+  it("waits for the end of a hostname or Google key across binary windows", () => {
+    // The second 1 MiB read ends inside the hostname or just before the extra character in a longer identifier.
+    const splitAtWindow = (prefix: string, suffix: string) =>
+      `\0${".".repeat(2 * 1_048_576 - prefix.length - 1)}${prefix}${suffix}\0`;
+    withTempRepo((root) => {
+      const prefix = ["postgres://reader:", "r9Th2", "@db.inv"].join("");
+      writeFile(root, "sample.bin", splitAtWindow(prefix, "alid"));
+      writeFile(
+        root,
+        "long.bin",
+        splitAtWindow("AIza" + "aB7_-".repeat(7), "A"),
+      );
+      assert.equal(runHook(root).status, 0);
+      writeFile(root, "sample.bin", splitAtWindow(prefix, "est"));
+      const result = runHook(root);
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /blocked database password in sample\.bin/u);
+    });
+  });
+
+  it("blocks secrets inside an unmerged file and conflict markers outside it", () => {
+    withTempRepo((root) => {
+      const markers = [
+        "<<<<<<< ours",
+        "left",
+        "=======",
+        "right",
+        ">>>>>>> theirs",
+      ].join("\n");
+      writeUnmergedFile(
+        root,
+        "README.md",
+        `# fixture\n${markers}\n${TEST_API_TOKEN}\n`,
+      );
+      writeFile(root, "notes.txt", `title\n\n${markers}\n`);
+      const result = runHook(root);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /blocked API token in README\.md \(line 7\)/u,
+      );
+      assert.match(
+        result.stderr,
+        /blocked merge conflict marker in notes\.txt \(line 3\)/u,
+      );
+      assert.doesNotMatch(
+        result.stderr,
+        /merge conflict marker in README\.md/u,
+      );
+      assert.ok(
+        result.stderr.includes(
+          "Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.",
+        ),
+      );
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+      writeFile(root, "README.md", "# fixture\n");
+      unlinkSync(join(root, "notes.txt"));
+      const cleanText = runHook(root);
+      assert.equal(cleanText.status, 0, cleanText.stderr);
+      assert.match(cleanText.stderr, /1 unmerged file/u);
+    });
+  });
+
+  // Side effects: inserts a line before the later hunk, then stages a token and restores its working copy in the disposable repository.
+  it("reports the first destination line in each tracked, untracked and staged-only text copy", () => {
+    withTempRepo((root) => {
+      const lines = Array.from(
+        { length: 35 },
+        (_, index) => `base ${index + 1}`,
+      );
+      writeFile(root, "tracked.txt", lines.join("\n") + "\n");
+      writeFile(root, "staged.txt", "base\n");
+      commitAll(root, "add location fixtures");
+      lines.splice(2, 1, "early edit", "extra line");
+      lines.splice(26, 2, "plain added line", TEST_API_TOKEN, TEST_API_TOKEN);
+      writeFile(root, "tracked.txt", lines.join("\n") + "\n");
+      writeFile(
+        root,
+        "new.txt",
+        `one\r\ntwo\r\n${TEST_API_TOKEN}\r\n${TEST_API_TOKEN}`,
+      );
+      writeFile(root, "staged.txt", `base\nadded\n\n${TEST_API_TOKEN}\n`);
+      runGit(root, ["add", "staged.txt"]);
+      runGit(root, [
+        "restore",
+        "--worktree",
+        "--source=HEAD",
+        "--",
+        "staged.txt",
+      ]);
+      const result = runHook(root);
+      assert.equal(result.status, 2, result.stderr);
+      for (const [path, expected] of [
+        ["tracked.txt", 28],
+        ["new.txt", 3],
+        ["staged.txt", 4],
+      ] as const) {
+        assert.ok(
+          result.stderr.includes(
+            `blocked API token in ${path} (line ${expected})`,
+          ),
+          result.stderr,
+        );
+      }
+      assert.equal(
+        (result.stderr.match(/blocked API token/gu) ?? []).length,
+        3,
+      );
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+    });
+  });
+});
 
 let nonUtf8NameSkipReason: string | false | undefined;
 
@@ -577,7 +692,7 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
           assertScannerResult(
             root,
             2,
-            /credential assignment \(DB_PASSWORD\) in my "prod" db\.env\n/u,
+            /credential assignment \(DB_PASSWORD\) in my "prod" db\.env \(line 1\)\n/u,
           );
         });
       },
@@ -634,11 +749,11 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
     });
 
     for (const underline of ["=======", "-------"]) {
-      it(`blocks a conflicted title above a ${underline} heading underline`, () => {
+      it(`warns about an unmerged title above a ${underline} underline and blocks the markers once staged`, () => {
         withTempRepo((root) => {
           mergeConflictingTitles(root, underline);
           // Git reports a `=======` separator as the unchanged underline, so it never appears among the added lines.
-          assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
+          assertScannerResult(root, 0, /1 unmerged file/u);
           runGit(root, ["add", "guide.md"]);
           assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
         });

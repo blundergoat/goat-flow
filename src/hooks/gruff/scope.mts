@@ -58,6 +58,8 @@ interface PatchSection {
 export interface EditRequest {
   payload: JsonObject;
   tool: string;
+  /** Relative file names belong to the edit event, even if the launcher started at the project root. */
+  cwd?: string;
   paths: string[];
   patches: PatchSection[];
   /** Path selection records aliases so range attribution uses the same physical files. */
@@ -197,7 +199,7 @@ function remainingPaths(
   root?: string,
 ): string[] {
   if (!patches.length) return paths;
-  /** Compare patch spellings before queuing. Only the project root can resolve an absolute provider alias. */
+  /** Resolve absolute and relative aliases together once the edit directory is known. */
   const key = (path: string) => (root ? resolve(root, path) : path);
   const movedAway = new Set<string>();
   for (const { path, movedFrom } of patches) {
@@ -245,6 +247,7 @@ export function parseEditRequest(bytes: Uint8Array): EditRequest {
     if (path && path !== "/dev/null") paths.push(path);
   return {
     payload,
+    cwd: stringValue(payload.cwd),
     tool: stringValue(
       payload.tool_name,
       payload.toolName,
@@ -274,8 +277,21 @@ export function parseEditRequest(bytes: Uint8Array): EditRequest {
  * @returns true for a recognized editor or a payload carrying an apply_patch block
  */
 export function isEdit(request: EditRequest): boolean {
+  const tool = request.tool.toLowerCase();
+  // Copilot also uses this editor to view files. Only its writing commands warrant a scan.
+  if (tool === "str_replace_editor") {
+    const args = argumentObject(
+      request.payload.toolArgs ??
+        request.payload.tool_args ??
+        request.payload.tool_input,
+    );
+    return ["create", "str_replace", "insert", "undo_edit"].includes(
+      stringValue(args.command),
+    );
+  }
   return (
     [
+      "create",
       "edit",
       "write",
       "multiedit",
@@ -285,7 +301,7 @@ export function isEdit(request: EditRequest): boolean {
       "write_to_file",
       "replace_file_content",
       "multi_replace_file_content",
-    ].includes(request.tool.toLowerCase()) || request.wrappedPatch
+    ].includes(tool) || request.wrappedPatch
   );
 }
 
@@ -356,6 +372,12 @@ export function beneath(path: string, root: string): boolean {
   );
 }
 
+// Each hook process handles one event. Git and the analyzers share 60 seconds of the launcher's 75-second limit.
+export const analysisDeadline = performance.now() + 60_000;
+
+/** Stop the current check while keeping results already collected for this edit. */
+export class AnalyzerBudgetExceeded extends Error {}
+
 /**
  * Git is the only external dependency of scope discovery; failed queries retain their status.
  *
@@ -364,11 +386,14 @@ export function beneath(path: string, root: string): boolean {
  * @param root - directory from which Git resolves the checkout
  * @param args - literal arguments for the scope query
  * @returns captured output and exit status, including a failed or timed-out query
+ * @throws {AnalyzerBudgetExceeded} when the entire edit has run out of time
  */
 export function git(root: string, args: string[]) {
-  return spawnSync("git", ["-C", root, ...args], {
+  const remaining = Math.ceil(analysisDeadline - performance.now());
+  if (remaining <= 0) throw new AnalyzerBudgetExceeded();
+  const result = spawnSync("git", ["-C", root, ...args], {
     encoding: "utf8",
-    timeout: 5000,
+    timeout: Math.min(5000, remaining),
     maxBuffer: 4 * 1024 * 1024,
     windowsHide: true,
     env: {
@@ -378,6 +403,8 @@ export function git(root: string, args: string[]) {
       GIT_ATTR_NOSYSTEM: "1",
     },
   });
+  if (performance.now() >= analysisDeadline) throw new AnalyzerBudgetExceeded();
+  return result;
 }
 
 /**
@@ -422,9 +449,11 @@ function namedPathStatus(
  * Find the default project for requests without a more specific owner.
  * Spawns a Git root query from the hook's working directory.
  *
- * @returns Git's absolute checkout root, or the working directory if the query yields no root
+ * @returns the launcher's project directory, or the enclosing checkout for a standalone invocation
  */
 export function entryRoot(): string {
+  // The managed launcher starts in the selected install, which can be one package within a larger repository.
+  if (process.env.GOAT_FLOW_HOOK_PROVIDER) return process.cwd();
   const result = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
   return result.status === 0 && result.stdout.trim()
     ? resolve(result.stdout.trim())
@@ -517,39 +546,115 @@ export function analyzerTarget(
   return null;
 }
 
+/** Claude can limit an install to one package within its checkout. Compare physical paths on both sides. */
+function withinProvider(path: string): boolean {
+  const project = process.env.CLAUDE_PROJECT_DIR;
+  if (!project) return true;
+  try {
+    const boundary = realpathSync.native(project);
+    return path === boundary || beneath(path, boundary);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve the edit folder before selecting files or queuing them for a later invocation.
+ *
+ * @param root - the selected install's project boundary
+ * @param request - provider event, with an optional working folder
+ * @returns the edit folder, the project root if omitted, or null if the folder cannot be trusted
+ */
+export function editDirectory(
+  root: string,
+  request: EditRequest,
+): string | null {
+  if (!request.cwd) return root;
+  try {
+    const base = realpathSync.native(root);
+    const directory = realpathSync.native(resolve(root, request.cwd));
+    if (!withinProvider(directory)) return null;
+    if (directory === base) return root;
+    if (!beneath(directory, base) || !statSync(directory).isDirectory())
+      return null;
+    return directory;
+  } catch {
+    // A removed or inaccessible directory cannot justify checking a same-named file at the root.
+    return null;
+  }
+}
+
+/**
+ * A missing folder leaves relative names unresolved. Keep them separate so a root namesake cannot receive the edit.
+ *
+ * @param root - project directory used by the launcher
+ * @param request - tool event with the original folder and any moves in the patch
+ * @returns the base for usable names, those names and the relative paths whose base is unknown
+ */
+export function namedEdits(root: string, request: EditRequest) {
+  const directory = editDirectory(root, request);
+  const paths = remainingPaths(
+    request.paths,
+    request.patches,
+    directory ?? undefined,
+  );
+  if (directory) return { directory, named: paths, unresolved: [] };
+  return {
+    directory: root,
+    named: paths.filter(isAbsolute),
+    unresolved: paths.filter((path) => !isAbsolute(path)),
+  };
+}
+
+/** Unsupported files and projects that opted out of Gruff contribute no coverage warning. */
+function enabledSource(base: string, path: string): boolean {
+  return (
+    supported(path) &&
+    ownerSettings(ownerRoot(base, path)).choice !== "disabled"
+  );
+}
+
+/** Let the filesystem resolve a link before a following parent component can cancel it. */
+function physicalPath(directory: string, path: string): string {
+  return realpathSync.native(
+    isAbsolute(path) ? path : `${directory}${sep}${path}`,
+  );
+}
+
 /**
  * Require a supported path contained by the install that would scan it.
  *
- * @param root - project root used for explicit and Git-reported paths
+ * @param root - project boundary for both named and Git-reported paths
+ * @param directory - base for relative names. Git inventories always start at the project root.
  * @param path - candidate reported by the edit or a Git inventory
  * @returns a normalized relative path, or null for an unsupported path, outside target, or disabled owner
  */
-function eligiblePath(root: string, path: string): string | null {
+function eligiblePath(
+  root: string,
+  path: string,
+  directory = root,
+): string | null {
   const normalized = patchPath(path);
   if (process.platform !== "win32" && /^[A-Za-z]:\//u.test(normalized))
     return null;
-  if (normalized.split("/").includes("..")) return null;
   let base = resolve(root);
-  let absolute = resolve(base, normalized);
+  let absolute = resolve(directory, normalized);
   const lexicallyInside = beneath(absolute, base);
   // A symlinked directory or a Windows short name can spell a file inside the root differently from Git's toplevel.
   // The native call asks the OS for the final path, which expands 8.3 short names that the JavaScript realpath keeps.
   try {
     const physicalBase = realpathSync.native(base);
-    const physicalAbsolute = realpathSync.native(absolute);
+    const physicalAbsolute = physicalPath(directory, normalized);
     base = physicalBase;
     absolute = physicalAbsolute;
   } catch {
     // A newly named file may not exist yet. Keep only its already-contained lexical spelling.
-    if (!lexicallyInside) return null;
+    if (!lexicallyInside || normalized.split("/").includes("..")) return null;
   }
   // Only a file whose real path is inside the root belongs to this install; a link out of it is still refused.
-  if (!beneath(absolute, base)) return null;
+  if (!beneath(absolute, base) || !withinProvider(absolute)) return null;
   const rel = relative(base, absolute).replaceAll("\\", "/");
-  return supported(rel) &&
-    ownerSettings(ownerRoot(base, rel)).choice !== "disabled"
-    ? rel
-    : null;
+  return enabledSource(base, rel) ? rel : null;
 }
 
 /** Files selected for one hook request and coverage details from Git scope discovery. */
@@ -574,18 +679,21 @@ export function selectedPaths(
   request: EditRequest,
 ): PathSelection {
   if (request.paths.length > 0) {
-    const named = remainingPaths(request.paths, request.patches, root);
+    const { directory, named, unresolved } = namedEdits(root, request);
     const eligible = new Set<string>();
-    const targets = new Set<string>();
+    const targets = new Set(unresolved);
     request.patchAliases = new Map();
     for (const name of named) {
-      const path = eligiblePath(root, name);
+      const path = eligiblePath(root, name, directory);
       if (path !== null) {
         eligible.add(path);
-        if (path !== name) request.patchAliases.set(name, path);
+        // Even an unchanged relative name can come from a symlink to the project root.
+        request.patchAliases.set(name, path);
+        targets.add(resolve(root, path));
+      } else {
+        // An unsupported sibling still makes a flat range ambiguous.
+        targets.add(resolve(directory, patchPath(name)));
       }
-      // Physical aliases count once. An unsupported sibling still makes a flat range ambiguous.
-      targets.add(resolve(root, path ?? patchPath(name)));
     }
     const paths: string[] = [];
     const gitFailures = new Set<string>();
@@ -603,6 +711,7 @@ export function selectedPaths(
       "--no-ext-diff",
       "--no-textconv",
       "--name-only",
+      "--relative",
       "--diff-filter=ACMR",
       "-z",
       "--",
@@ -613,6 +722,7 @@ export function selectedPaths(
       "--no-textconv",
       "--cached",
       "--name-only",
+      "--relative",
       "--diff-filter=ACMR",
       "-z",
       "--",
@@ -648,25 +758,26 @@ export function unattributedPaths(
 ): string[] {
   // Use Claude's project boundary when available. An unset or empty value uses the selected root.
   const boundary = resolve(process.env.CLAUDE_PROJECT_DIR || root);
+  const { directory, named, unresolved } = namedEdits(root, request);
   // This install cannot establish module support for an unreachable owner.
-  const candidates = remainingPaths(
-    request.paths,
-    request.patches,
-    root,
-  ).filter((path) => !isTypeScriptModule(path));
+  const candidates = named.filter((path) => !isTypeScriptModule(path));
   return [
+    ...unresolved.filter(
+      (path) => supported(path) && !isTypeScriptModule(path),
+    ),
     ...new Set(
       candidates.flatMap((path) => {
         // Skip unsupported file types and files already eligible for this install's own checks.
-        if (!variant(path) || eligiblePath(root, path) !== null) return [];
-        const absolute = resolve(root, path.replaceAll("\\", "/"));
+        if (!variant(path) || eligiblePath(root, path, directory) !== null)
+          return [];
+        const absolute = resolve(directory, path.replaceAll("\\", "/"));
         let base = boundary;
         let selected = absolute;
         const lexicallyInside = beneath(selected, base);
         // A link or a Windows short name may make a file in the agent's project appear to be outside it.
         try {
           const physicalBase = realpathSync.native(base);
-          const physicalSelected = realpathSync.native(selected);
+          const physicalSelected = physicalPath(directory, patchPath(path));
           base = physicalBase;
           selected = physicalSelected;
         } catch {
@@ -679,11 +790,7 @@ export function unattributedPaths(
           return lexicallyInside && supported(path) ? [absolute] : [];
         }
         const rel = relative(base, selected).replaceAll("\\", "/");
-        // Unsupported files and projects that opted out of Gruff contribute no coverage warning.
-        return supported(rel) &&
-          ownerSettings(ownerRoot(base, rel)).choice !== "disabled"
-          ? [absolute]
-          : [];
+        return enabledSource(base, rel) ? [absolute] : [];
       }),
     ),
   ];

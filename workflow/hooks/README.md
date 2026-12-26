@@ -140,6 +140,18 @@ Copilot remains disabled because `agentStop` delivery and a Goat Flow registrati
 The hook scans changed text for built-in safety hazards. It does not run builds, tests, linters, typecheckers or formatters.
 Use project validation separately from the hook's content scan.
 
+Stop checks changed text and text embedded in binary files for these patterns.
+
+- Stripe live secret and restricted keys (`sk_live_` and `rk_live_` followed by at least 24 letters or digits). This check skips Stripe test keys.
+- Google API keys (`AIza` followed by 35 letters, digits, underscores or hyphens).
+- Connection URLs with a literal password between the username and the host. This check skips variables, placeholders and passwords identical to the username. It also skips single-label hosts such as `localhost` and `db`, `127.0.0.1`, `host.docker.internal`, example domains and hosts ending in `.test` or `.invalid`.
+
+During an unfinished merge, Stop checks the paths Git lists as unmerged and gives one warning across the configured repositories. The turn can end with those conflicts in place. Claude writes the warning to stderr, Codex returns a system message and Antigravity returns `allow` with the warning on stderr. Secrets in an unmerged file still block. Conflict markers in another file, or left behind after staging a resolution, also block.
+
+A blocking text finding names the file and the first matching line in the scanned copy. Binary findings name the file. The hook leaves the matched content out of its reply. Its instruction explains how to handle someone else’s work.
+
+> Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.
+
 A Git project uses its implicit `.` scan root. A non-Git controller must declare every repository explicitly:
 
 ```yaml

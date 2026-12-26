@@ -18,8 +18,14 @@ import {
   writeFileSync,
   type Stats,
 } from "node:fs";
-import { basename, join } from "node:path";
-import { isEdit, type EditRequest } from "./scope.mjs";
+import { basename, isAbsolute, join, relative } from "node:path";
+import {
+  namedEdits,
+  isEdit,
+  isTypeScriptModule,
+  supported,
+  type EditRequest,
+} from "./scope.mjs";
 
 const expiryMs = 10 * 60_000;
 const claimLeaseMs = 2 * 60_000;
@@ -1214,6 +1220,37 @@ function takePaths(directory: string, myHash: string): PublishedClaim | null {
   return publishBatchClaim(context);
 }
 
+/** Write paths relative to the project so a later PreInvocation can collect them from a different working folder. */
+function queueEdit(root: string, key: string, request: EditRequest): void {
+  const { directory, named, unresolved } = namedEdits(root, request);
+  if (unresolved.length) {
+    // Oversized edits still produce one gap instead of writing an unbounded number of queue files.
+    if (Buffer.byteLength(JSON.stringify(request.paths)) > maxMarkerBytes) {
+      recordEdit(root, key, []);
+      return;
+    }
+    // Each empty marker accounts for one unresolved source edit. Absolute paths can still be checked at the next invocation.
+    for (const path of unresolved) {
+      if (supported(path) && !isTypeScriptModule(path))
+        recordEdit(root, key, []);
+    }
+    if (!named.length) return;
+  }
+  if (directory === root) {
+    recordEdit(root, key, named);
+    return;
+  }
+  const prefix = relative(realpathSync.native(root), directory).replaceAll(
+    "\\",
+    "/",
+  );
+  // Keep traversal components visible to the same path checks as an immediate edit.
+  const paths = named.map((path) =>
+    isAbsolute(path) ? path : `${prefix}/${path}`,
+  );
+  recordEdit(root, key, paths);
+}
+
 /**
  * Save one complete tool event for the next scan by renaming a private file into place.
  *
@@ -1268,7 +1305,7 @@ export function antigravityEdit(
     // When the event omits the tool name, preserve the missing scope as a coverage gap.
     if (!request.tool) recordEdit(root, key, []);
     // Only edit tools can add files to the next scan.
-    else if (isEdit(request)) recordEdit(root, key, request.paths);
+    else if (isEdit(request)) queueEdit(root, key, request);
     // The next model invocation collects any queued feedback.
     return null;
   }
@@ -1282,6 +1319,7 @@ export function antigravityEdit(
   if (!claimed) return null;
   return {
     ...request,
+    cwd: "",
     tool: "edit_file",
     session: conversationId,
     paths: claimed.paths,

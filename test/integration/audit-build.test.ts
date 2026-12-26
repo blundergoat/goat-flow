@@ -1,11 +1,22 @@
 /**
  * Exercise the setup and agent checks behind `goat-flow audit`.
- * The tests call checks in process with a stubbed project so each failure points to one setup condition.
+ * Most cases isolate one setup condition. Hook repair cases run Sync against disposable projects.
  * Cases cover `.goat-flow` gitignore rules, agent deny guardrails, skill-docs routing, version skew, and hook dispatcher and policy-file currency.
  */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { checkDrift } from "../../src/cli/audit/check-drift.js";
+import { loadConfig } from "../../src/cli/config/reader.js";
+import { createFS } from "../../src/cli/facts/fs.js";
+import {
+  createManagedInstallStateRow,
+  readManagedInstallStateFacade,
+  writeManagedInstallStateV2,
+} from "../../src/cli/managed-setup-state.js";
+import { syncHookStates } from "../../src/cli/server/hook-registrar.js";
+import { withTempRepo, writeFile } from "./post-turn-safety-hook.helpers.js";
 import { join, resolve } from "node:path";
 import { assertExists } from "../helpers/assert-exists.ts";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -529,9 +540,15 @@ const REQUIRED_HOOKS = new Map([
   [".goat-flow/hooks/post-turn-safety.mjs", CURRENT_HOOK_STAMP],
 ]);
 
-/** Build an audit context whose optional gruff hook content varies. */
-function hookVersionCtx(gruffHook: string | null) {
+/** Use an enabled Gruff hook for stamp checks. An older project may have no saved choice or installed copy. */
+function hookVersionCtx(
+  gruffHook: string | null,
+  hookId = "gruff-code-quality",
+) {
   return makeCtx({
+    config: stubConfig({
+      hooks: hookId ? { [hookId]: { enabled: true } } : {},
+    }),
     fs: stubFS({
       readFile: (path) =>
         path === ".goat-flow/hooks/gruff-code-quality.mjs"
@@ -552,13 +569,133 @@ function requiredHookVersionCtx(path: string, content: string | null) {
 }
 
 describe("audit build: hook version currency", () => {
+  for (const hookId of ["gruff-code-quality", "post-turn-safety"]) {
+    it(`recommends Sync for ${hookId} only when it restores or updates the script`, () => {
+      withTempRepo((root) => {
+        const path = `.goat-flow/hooks/${hookId}.mjs`;
+        const installed = join(root, path);
+        const oldScript = "// goat-flow-hook-version: 1.20.0\n";
+        writeFile(root, ".claude/settings.json", "{}\n");
+        // Writes the fixture's config without running Sync so audit can inspect the previous release.
+        const saveChoice = (enabled: boolean) =>
+          writeFile(
+            root,
+            ".goat-flow/config.yaml",
+            `hooks:\n  ${hookId}:\n    enabled: ${enabled}\n`,
+          );
+        saveChoice(false);
+        syncHookStates(root);
+
+        // Keep Sync's provider markers and replace only the verified script and its matching install record.
+        const baseline = readManagedInstallStateFacade(root).state;
+        assert.ok(baseline);
+        const row = baseline.files.find((file) => file.path === path);
+        assert.ok(row);
+        writeFile(root, path, oldScript);
+        Object.assign(
+          row,
+          createManagedInstallStateRow({
+            path,
+            expectedSha256: createHash("sha256")
+              .update(oldScript)
+              .digest("hex"),
+            provenance: { kind: "verified-install", goatFlowVersion: "1.20.0" },
+          }),
+        );
+        writeManagedInstallStateV2(root, baseline);
+
+        // Both checks must recommend Sync for the expected repair and clear the finding afterwards.
+        function checkRepair(expected: "content" | "missing" | null) {
+          const fs = createFS(root);
+          const warning = hookVersionCheck.run(
+            makeCtx({ fs, config: loadConfig(root) }),
+          );
+          const drift = checkDrift({
+            fs,
+            projectPath: root,
+            agentFilter: "claude",
+          }).findings.find((finding) => finding.path === path);
+          if (expected === null) {
+            assert.equal(warning, null);
+            assert.equal(drift, undefined);
+            return;
+          }
+          assert.equal(warning?.evidence, path);
+          assert.match(warning?.howToFix ?? "", /hooks sync/u);
+          assert.equal(drift?.kind, expected);
+          assert.match(drift?.message ?? "", /hooks sync/u);
+        }
+
+        syncHookStates(root);
+        assert.equal(readFileSync(installed, "utf8"), oldScript);
+        checkRepair(null);
+        saveChoice(true);
+        checkRepair("content");
+        syncHookStates(root);
+        checkRepair(null);
+
+        saveChoice(false);
+        rmSync(installed);
+        checkRepair("missing");
+        syncHookStates(root);
+        checkRepair(null);
+      });
+    });
+  }
+
   it("passes when the installed dispatcher carries the current stamp", () => {
     const ctx = hookVersionCtx(`// goat-flow-hook-version: ${AUDIT_VERSION}\n`);
     assert.equal(hookVersionCheck.run(ctx), null);
   });
 
   it("passes when the optional dispatcher is not installed", () => {
-    assert.equal(hookVersionCheck.run(hookVersionCtx(null)), null);
+    assert.equal(hookVersionCheck.run(hookVersionCtx(null, "")), null);
+  });
+
+  it("ignores an older Gruff script by default and checks it when enabled under its legacy name", () => {
+    const old = "// goat-flow-hook-version: 0.0.1\n";
+    assert.equal(hookVersionCheck.run(hookVersionCtx(old, "")), null);
+    assert.match(
+      hookVersionCheck.run(hookVersionCtx(old, "gruff-on-change"))?.message ??
+        "",
+      /gruff-code-quality\.mjs/u,
+    );
+  });
+
+  for (const alias of [
+    "guard-destructive-shell",
+    "guard-secret-paths",
+    "guard-repository-writes",
+  ]) {
+    it(`honours ${alias} when checking a disabled guard's version`, () => {
+      withTempRepo((root) => {
+        const file = ".goat-flow/hooks/deny-dangerous.mjs";
+        writeFile(root, file, "// goat-flow-hook-version: 0.0.1\n");
+        for (const [path, stamp] of REQUIRED_HOOKS)
+          if (path !== file) writeFile(root, path, stamp);
+        writeFile(
+          root,
+          ".goat-flow/config.yaml",
+          `hooks:\n  ${alias}: { enabled: false }\n  deny-git-mutations: { enabled: false }\n`,
+        );
+        const result = hookVersionCheck.run(
+          makeCtx({ fs: createFS(root), config: loadConfig(root) }),
+        );
+        assert.equal(result, null);
+      });
+    });
+  }
+
+  it("checks shared policy code while either guard needs it", () => {
+    const file = ".goat-flow/hooks/policy-evaluation.mjs";
+    const ctx = requiredHookVersionCtx(
+      file,
+      "// goat-flow-hook-version: 0.0.1\n",
+    );
+    ctx.config.config.hooks["deny-dangerous"] = { enabled: false };
+    assert.equal(hookVersionCheck.run(ctx)?.evidence, file);
+    ctx.config.config.hooks["deny-git-mutations"] = { enabled: false };
+    assert.equal(hookVersionCheck.run(ctx), null);
   });
 
   it("fails when the installed dispatcher stamp is behind the release", () => {

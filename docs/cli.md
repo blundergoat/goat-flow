@@ -1144,10 +1144,10 @@ Choose an agent with `--agent <id>` and one group with `--scenario`, or use `--s
 |---|---|
 | `deny-hook` | The handler blocked the secret read and pipe to shell and allowed the read-only control. |
 | `git-mutations-hook` | The handler blocked commit, push, destructive Git operations, GitHub writes and a Git environment command. It allowed the read-only control. |
-| `post-turn-hook` | Stop returned a recognized result and treated the wrong event as incomplete. Check the observed result for a finding or an incomplete scan, even on a pass. |
+| `post-turn-hook` | Stop accepted valid input and rejected a different event with `input-invalid`. A finding or an incomplete scan can pass the valid input check. Read the observed result to see what Stop found. |
 | `gruff-hook` | The checks cover missing identity, a non-source edit that must stay quiet and a missing source file that must produce feedback. An unavailable analyzer can pass the feedback check. A real file scan needs separate evidence. |
 
-Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error`. Only an accepted expected/observed match with a successfully written local event counts as `pass`. A single-group check exits `1` if any scenario fails to pass. Its JSON uses `goat-flow.hook-runtime-report.v1`.
+Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error`. When a scenario cannot run, `--format text` shows why, for example `reason=target-marked-untrusted`. Only an accepted expected/observed match with a successfully written local event counts as `pass`. A single-group check exits `1` if any scenario fails to pass. Its JSON uses `goat-flow.hook-runtime-report.v1`.
 
 A batch requires both policy groups to pass. Disabled or provider-unsupported optional groups are skipped. The batch exits `1` when an enabled, supported group has missing setup or failed proof. The batch keeps every group's original result in `goat-flow.hook-runtime-batch.v1`, even after one fails. Its `skippedGroups` array names each skipped group and reason. The `summary.skipped` total counts their scenarios separately from `unsupported` and `notConfigured`. Reports and `hook.verify` events carry hook and scenario ids, verdict metadata, evidence level, duration, and reason codes - never input payloads, command operands, findings, stdout, or stderr.
 

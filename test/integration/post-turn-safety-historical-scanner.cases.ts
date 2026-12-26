@@ -1,4 +1,5 @@
 /** Historical scanner regressions replayed by the shipped hook scanning suite. */
+import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   TEST_AWS_ACCESS_KEY,
@@ -9,10 +10,131 @@ import {
   assertHookAllows,
   assertHookBlocks,
   runGit,
+  runHook,
   stageAppendedLine,
   withTempRepo,
   writeFile,
 } from "./post-turn-safety-hook.helpers.js";
+
+describe("payment keys, Google keys and connection passwords", () => {
+  const stripeBody = "Ab3K".repeat(6);
+  const googleBody = "aB7_-".repeat(7);
+  const password = ["r9T", "h2%40V"].join("");
+  // Substitute one password or host at a time in the same connection URL.
+  const address = (credential: string, host = "db.acme.org") =>
+    `postgres://reader:${credential}@${host}:5432/orders`;
+  const samples = [
+    "sk_test_" + stripeBody,
+    "rk_test_" + stripeBody,
+    "sk_live_" + "x".repeat(24),
+    "rk_live_" + "x".repeat(24),
+    "AIza" + "X".repeat(35),
+    "AIza" + googleBody.slice(1),
+    "AIza" + googleBody + "A",
+    "task_live_" + stripeBody,
+    "work_live_" + stripeBody,
+    "prefixAIza" + googleBody,
+    ...[
+      "$DB_PASS",
+      "$env:DB_PASS",
+      "$1",
+      "${DB_PASS}",
+      "<value>",
+      "[value]",
+      "changeme",
+      "password",
+      "reader",
+    ].map((credential) => address(credential)),
+    ...[
+      "127.0.0.1",
+      "localhost",
+      "db",
+      "host.docker.internal",
+      "example.org",
+      "db.example.com",
+      "demo.test",
+      "index.invalid",
+    ].map((host) => address(password, host)),
+  ];
+  const findings = [
+    ["Stripe secret", "sk_live_" + stripeBody, "Stripe live key", stripeBody],
+    [
+      "Stripe restricted",
+      "rk_live_" + stripeBody,
+      "Stripe live key",
+      stripeBody,
+    ],
+    ["Google", "AIza" + googleBody, "Google API key", googleBody],
+    ["database", address(password), "database password", password],
+    [
+      "non-sample domain",
+      address(password, "db.example.team.org"),
+      "database password",
+      password,
+    ],
+    [
+      "short database",
+      ["redis://u:", "q7", "@db.co"].join(""),
+      "database password",
+      "q7",
+    ],
+  ] as const;
+
+  it("still blocks a connection after a sample on the same line", () => {
+    withTempRepo((root) => {
+      writeFile(
+        root,
+        "urls.txt",
+        `${address("reader")} ${address(password)}\n`,
+      );
+      const result = runHook(root);
+      assert.equal(result.status, 2);
+      assert.ok(!result.stderr.includes(password));
+      assert.match(result.stderr, /blocked database password in urls\.txt/u);
+    });
+  });
+
+  for (const copy of ["text", "staged-only", "binary"]) {
+    // Writes the fixture and runs Stop. For a staged-only check, stage the file and replace its working copy with clean text.
+    function scanCopy(root: string, content: string) {
+      const path = "connection.dat";
+      writeFile(
+        root,
+        path,
+        copy === "binary" ? `\0${content}\0` : `${content}\n`,
+      );
+      if (copy === "staged-only") {
+        runGit(root, ["add", "--", path]);
+        writeFile(root, path, "clean worktree\n");
+      }
+      return runHook(root);
+    }
+
+    it(`allows samples and test keys in ${copy} content`, () => {
+      withTempRepo((root) => {
+        const result = scanCopy(root, samples.join("\n"));
+        assert.equal(result.status, 0);
+        assert.doesNotMatch(result.stderr, /blocked/u);
+      });
+    });
+
+    for (const [name, credential, family, sensitivePart] of findings) {
+      it(`blocks ${name} in ${copy} content without printing the value`, () => {
+        withTempRepo((root) => {
+          const result = scanCopy(root, credential);
+          assert.ok(!(result.stdout + result.stderr).includes(sensitivePart));
+          assert.equal(result.status, 2);
+          const location = copy === "binary" ? "" : " (line 1)";
+          assert.ok(
+            result.stderr.includes(
+              `blocked ${family} in connection.dat${location}`,
+            ),
+          );
+        });
+      });
+    }
+  }
+});
 
 /**
  * One recorded scanner scenario: the change a user made, optional scanner limits, and whether the Stop must block or allow it.
@@ -232,6 +354,7 @@ describe("historical scanner regressions", () => {
       "5o",
       "Stripe sk_live_ value in source",
       edit('const stripeKey = "' + stripeKey + '";'),
+      /Stripe live key in src\/cli\.ts/u,
     ),
     row(
       "5p",

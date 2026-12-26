@@ -1,6 +1,6 @@
 ---
 category: verification-scanners
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** Proving a guard, scanner, or parser actually guards - block-and-allow pairs, false-positive probes, parser-shape fixtures per claimed file family, and self-test fanout. What a test must assert generally is [verification-testing.md](verification-testing.md); Gruff specifics are [verification-gruff.md](verification-gruff.md); Markdown formatting reaching a shell argument is [verification-preflight.md](verification-preflight.md).
@@ -108,7 +108,7 @@ last_reviewed: 2026-12-25
 
 **Status:** active | **Created:** 2026-06-14
 **Severity:** SECURITY
-**Incident count:** 4 | **Latest occurrence:** 2026-08-09
+**Incident count:** 5 | **Latest occurrence:** 2026-12-26
 
 **Prevention:** For credential-scanner changes, run a matrix including must-block misses and must-allow placeholder assignments after each parser edit. Parse and normalize the assignment key first, classify it second, and expect a broader key match to require explicit placeholder allowlist proof. Capture regex matches into locals before calling helpers, because a helper can overwrite `BASH_REMATCH`. Compare normalized findings across the full block-and-allow corpus rather than treating a few equal exit codes as parity, and inventory every external command, redirection, and direct content read before treating named reproductions as completeness proof. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `scan_env_assignment`), `test/integration/post-turn-safety-hook.test.ts` (search: `blocks exported credential assignments`), `test/integration/post-turn-safety-hook.test.ts` (search: `allows safe placeholders in env examples`).
 
@@ -119,6 +119,7 @@ last_reviewed: 2026-12-25
 **Recurrence 2026-08-02:** The PR #57 scanner-parity fix first lost the raw assignment key because a placeholder helper overwrote `BASH_REMATCH`, then broader forced-fallback fixtures exposed Docker space-form and multi-assignment drift, dotted config-reference drift, npm secondary-assignment drift, and quoted-password mismatches; only the complete native-versus-fallback finding-set comparison caught these after named examples agreed. `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `scan_literal_credential_assignment`), `test/integration/post-turn-safety-hook.helpers.ts` (search: `hookFindingSignatures`).
 **Recurrence 2026-08-02 (general rule, surfaced here):** PR #57 review found `plans time` rejecting `stop --discard-open` under the clock reversal whose own error names discard as the remedy; the suite had a discard case and a reversal case that never crossed. When an error names a recovery path, test that path under the condition raising it. `src/cli/plans-time.ts` (search: `if (transition.discardOpen) return;`), `test/unit/plans-time.test.ts` (search: `lets discard-open recover a span the clock reversed under`).
 **Recurrence 2026-08-09:** The named failure cases went green before a complete command and read-boundary inventory found unchecked compatibility `tr` normalization and the selected-file open. `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `fallback_lower`), `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `fallback_open_scan_file`), `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `blocks when selected content disappears after byte counting`).
+**Recurrence 2026-12-26:** The first binary checks passed on whole strings but stopped the turn when a read split an `.invalid` hostname or ended one character before the end of a long identifier. Test both sides of a read boundary when the next character can disqualify a match. The next window repeats the tail and supplies that character. `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `waits for the end of a hostname`).
 
 ---
 

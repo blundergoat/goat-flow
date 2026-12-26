@@ -5,6 +5,12 @@
  * so unavailable hooks never look successful and captured hook text never leaks.
  */
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
+import {
+  BINARY_GLB_HEADER,
+  withTempRepo,
+  writeFile,
+  writeUnmergedFile,
+} from "../integration/post-turn-safety-hook.helpers.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -788,6 +794,92 @@ describe("hooks runtime evidence", () => {
     }
   });
 
+  // Keep the registered files intact and stub the command's reply for both probes.
+  it(
+    "fails a configured Stop hook that rejects every request",
+    { skip: process.platform === "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, ".claude/settings.json", "{}\n");
+        writeFile(root, ".goat-flow/config.yaml", "agents:\n  - claude\n");
+        syncHookStates(root);
+        const previousPath = process.env.PATH;
+        try {
+          process.env.PATH = [root, previousPath].join(delimiter);
+          for (const [reply, expected] of [
+            [
+              "scan incomplete (invalid Stop payload: wrong event)",
+              ["fail", "pass"],
+            ],
+            ["UNAVAILABLE [input-invalid]", ["fail", "pass"]],
+            ["scan incomplete (budget exceeded)", ["pass", "fail"]],
+          ] as const) {
+            // Read the whole request before replying. An early exit can give the parent EPIPE and hide the rejection we want to verify.
+            writeFileSync(
+              join(root, "node"),
+              `#!/bin/sh\ncat >/dev/null\necho 'post-turn-safety: ${reply}' >&2\nexit 2\n`,
+              { mode: 0o755 },
+            );
+            const report = verifyManagedConfiguredHook({
+              projectPath: root,
+              agent: "claude",
+              scenarioGroup: "post-turn-hook",
+              isTargetUntrusted: false,
+            });
+            assert.equal(
+              report.status,
+              "fail",
+              JSON.stringify(report.scenarios),
+            );
+            assert.deepEqual(
+              report.scenarios.map((row) => row.verdict),
+              expected,
+            );
+          }
+        } finally {
+          if (previousPath === undefined) delete process.env.PATH;
+          else process.env.PATH = previousPath;
+        }
+      });
+    },
+  );
+
+  it("classifies a configured merge warning separately from clean and limited binary coverage", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".claude/settings.json", "{}\n");
+      writeFile(root, ".gitignore", ".claude/\n.goat-flow/\n");
+      writeFile(root, ".goat-flow/config.yaml", "agents:\n  - claude\n");
+      syncHookStates(root);
+      writeUnmergedFile(
+        root,
+        "README.md",
+        "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n",
+      );
+      // Return the two observations made by hooks verify against the current fixture state.
+      const observations = () => {
+        const report = verifyManagedConfiguredHook({
+          projectPath: root,
+          agent: "claude",
+          scenarioGroup: "post-turn-hook",
+          isTargetUntrusted: false,
+        });
+        assert.equal(report.status, "pass", JSON.stringify(report.scenarios));
+        return report.scenarios.map((scenario) => scenario.observed);
+      };
+      assert.deepEqual(
+        observations(),
+        ["advisory", "input-invalid"],
+        "unmerged text",
+      );
+      writeFile(root, "icon.glb", BINARY_GLB_HEADER);
+      assert.deepEqual(
+        observations(),
+        ["incomplete", "input-invalid"],
+        "unmerged text and a binary asset",
+      );
+    });
+  });
+
   // The wrapper preserves installed bytes while making only the scanner child overflow its result envelope.
   it(
     "fails a Codex Stop hook that never delivers a scan, before and after its one retry",
@@ -835,7 +927,7 @@ describe("hooks runtime evidence", () => {
           assert.equal(report.status, "fail", verificationRun);
           assert.deepEqual(
             report.scenarios.map((scenario) => scenario.observed),
-            ["unavailable", "incomplete"],
+            ["unavailable", "input-invalid"],
             JSON.stringify(report),
           );
         }
@@ -943,6 +1035,12 @@ describe("hooks runtime evidence", () => {
     assert.equal(report.summary.pass, 0);
     assert.equal(executionCount, 0);
     assert.equal(evidenceRecordCount, 0);
+    const text = renderHookRuntimeReportText(report);
+    assert.equal(
+      text.match(/observed=not-run, .*reason=target-marked-untrusted/gu)
+        ?.length,
+      DENY_HOOK_SCENARIO_COUNT,
+    );
   });
 
   // A failed event append prevents a probe result from claiming complete local evidence.

@@ -538,7 +538,7 @@ async function contractResult(ctx, version, changedRangesFlag) {
     if (changedRangesFlag)
         args.push(changedRangesFlag, ctx.ranges);
     args.push(ctx.operand);
-    const reply = await invokeAnalyzer(ctx.command, args, ctx.target, ctx.binary);
+    const reply = await invokeAnalyzer(ctx.command, args, ctx.target, ctx.binary, ctx.deadlineMs);
     const output = parseReply(reply.stdout);
     const failed = contractFailure(reply, output, ctx, version, args);
     if (failed)
@@ -669,10 +669,11 @@ function explainWholeFileScan(path, status) {
  * @param count - number of named files affecting attribution
  * @param allowCached - whether staged ranges can be used before the first commit
  * @param managed - whether provider feedback uses a managed reply
- * @param cache - capability replies retained for other files in this request
+ * @param batch - capability cache and deadline shared by all probes and file checks in this edit
  * @returns a scan or failure result, or null for a module outside the analyzer's scope
  */
-export async function inspectFile(request, root, path, count, allowCached, managed, cache) {
+export async function inspectFile(request, root, path, count, allowCached, managed, batch) {
+    const { cache, deadlineMs } = batch;
     const moduleCandidate = isTypeScriptModule(path);
     const ranges = changedRanges(request, root, path, count, allowCached);
     const unscanned = unscannedResult(ranges, path);
@@ -686,6 +687,7 @@ export async function inspectFile(request, root, path, count, allowCached, manag
     if (unscanned && !moduleCandidate)
         return unscanned;
     const ctx = {
+        deadlineMs,
         root,
         path,
         absolute: resolve(root, path),
@@ -696,7 +698,7 @@ export async function inspectFile(request, root, path, count, allowCached, manag
         ranges: ranges.text,
         managed,
     };
-    const probe = await capabilities(command, target.root, binary, cache);
+    const probe = await capabilities(command, target.root, binary, cache, deadlineMs);
     const caps = checkCapabilities(ctx, probe, selected.setting);
     if (!caps || "outcome" in caps)
         return caps;

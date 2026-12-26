@@ -14,7 +14,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_RESULT_ENVELOPE_LIMIT_BYTES } from "./hook-output.mjs";
 import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
-import { entryRoot, isEdit, parseEditRequest, selectedPaths, unattributedPaths, } from "./gruff/scope.mjs";
+import { analysisDeadline, AnalyzerBudgetExceeded, entryRoot, isEdit, parseEditRequest, selectedPaths, unattributedPaths, } from "./gruff/scope.mjs";
 import { inspectFile, renderDirectFailure, result, } from "./gruff/feedback.mjs";
 import { antigravityEdit } from "./gruff/antigravity.mjs";
 const version = readFileSync(fileURLToPath(import.meta.url), "utf8").match(/^\/\/ goat-flow-hook-version: ([^\r\n ]+)$/mu)?.[1] ?? "";
@@ -72,6 +72,23 @@ function pruneMarkers(root, directory, names) {
     }
 }
 /**
+ * Writes missing marker directories one at a time so a linked parent cannot redirect the next write.
+ *
+ * @param root - selected project
+ * @returns the verified events directory
+ * @throws when a folder cannot be created or a link replaces a directory
+ */
+function markerDirectory(root) {
+    let directory = realpathSync(root);
+    for (const part of [".goat-flow", "logs", "events"]) {
+        directory = join(directory, part);
+        mkdirSync(directory, { recursive: true });
+        if (!lstatSync(directory).isDirectory())
+            throw new Error("Invalid Gruff marker directory");
+    }
+    return directory;
+}
+/**
  * Shorten identical repairs within a session and root. Different analyzers can share a failure code.
  *
  * Writes an exclusive marker keyed by a fingerprint of session, config root and the exact repair.
@@ -88,14 +105,7 @@ function shortenRepeatedSetup(root, session, finding, setupRoot) {
     ]);
     const digest = createHash("sha256").update(identity).digest("hex");
     try {
-        let directory = realpathSync(root);
-        // A symlinked level could place the marker outside the project, so the full repair is kept instead.
-        for (const part of [".goat-flow", "logs", "events"]) {
-            directory = join(directory, part);
-            mkdirSync(directory, { recursive: true });
-            if (!lstatSync(directory).isDirectory())
-                return;
-        }
+        const directory = markerDirectory(root);
         const marker = join(directory, ".gruff-hook-setup." + digest);
         try {
             writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
@@ -130,18 +140,19 @@ function announceHealth(root, request, binary) {
         new Date().toISOString().slice(0, 10);
     const expected = `schema=gruff-hook-health.v1\nsession=${request.session}\nproject=${root}\nhookVersion=${version}\nday=${day}\nbinary=${binary}\n`;
     const identity = `${request.session}|${root}|${binary}|${version}|${day}`;
-    const directory = join(root, ".goat-flow/logs/events");
-    const path = join(directory, `.gruff-hook-health.${checksum(identity)}`);
     try {
-        mkdirSync(directory, { recursive: true });
-        try {
+        const directory = markerDirectory(root);
+        const path = join(directory, `.gruff-hook-health.${checksum(identity)}`);
+        const prior = lstatSync(path, { throwIfNoEntry: false });
+        if (prior) {
+            if (!prior.isFile() || prior.nlink !== 1)
+                throw new Error("Invalid Gruff health marker");
             if (readFileSync(path, "utf8") === expected)
                 return;
+            // Replace a malformed private marker without writing through a link that appeared since the check.
+            unlinkSync(path);
         }
-        catch {
-            /* A missing or unreadable marker cannot establish prior health. */
-        }
-        writeFileSync(path, expected);
+        writeFileSync(path, expected, { flag: "wx", mode: 0o600 });
         pruneMarkers(root, directory, /^\.gruff-hook-health\.[0-9]+$/u);
         process.stderr.write(`gruff-code-quality: verified analyzer exchange (${binary}); health is current for this session.\n`);
     }
@@ -283,7 +294,7 @@ async function selfTest() {
                 changed_ranges: [{ start: 1, end: 1 }],
             },
         })));
-        const outcome = await inspectFile(request, root, "sample.ts", 1, false, true, new Map());
+        const outcome = await inspectFile(request, root, "sample.ts", 1, false, true, { cache: new Map(), deadlineMs: analysisDeadline });
         if (outcome?.outcome !== "pass" || !outcome.verified)
             throw new Error(outcome?.findings[0]?.message ?? "analyzer did not complete");
         process.stdout.write("gruff-code-quality self-test: ok\n");
@@ -296,6 +307,15 @@ async function selfTest() {
     finally {
         rmSync(root, { recursive: true, force: true });
     }
+}
+/** Name a few unchecked files without letting unusually long paths crowd out the completed findings. */
+function timeoutMessage(paths, processed) {
+    const unchecked = paths.length - processed;
+    const sample = paths
+        .slice(processed, processed + 3)
+        .map((path) => JSON.stringify(path.length > 120 ? `…${path.slice(-119)}` : path))
+        .join(", ");
+    return `${unchecked} ${unchecked === 1 ? "file" : "files"} unchecked. Gruff ran out of time. Run Gruff directly on ${sample}${unchecked > 3 ? " and the other unchecked files" : ""}.`;
 }
 /**
  * Put the decisive failure first so it represents its repair group even at the reply limit.
@@ -391,10 +411,14 @@ function buildCoverageFindings(unscannedPaths, missedEdits, expiredEdits) {
  * @param unscannedPaths - Files in the agent's project that this install could not reach. An empty list adds no coverage warning.
  * @param missedEdits - Queued edits with no usable path information. Count each once alongside the known files.
  * @param expiredEdits - Queued edits retired after the 10-minute expiry window before Gruff checked them.
+ * @throws when an unexpected analyzer or delivery failure needs the launcher's unavailable reply
  */
 async function inspectSelectedFiles(root, request, selection, unscannedPaths, missedEdits, expiredEdits = 0) {
     const { paths, namedCount, gitFailures } = selection;
-    const analyzerCapabilities = new Map();
+    const batch = {
+        cache: new Map(),
+        deadlineMs: analysisDeadline,
+    };
     const skipped = unscannedPaths.length + missedEdits + expiredEdits;
     let overallResult = skipped
         ? result(60, "incomplete", "coverage-incomplete")
@@ -417,16 +441,11 @@ async function inspectSelectedFiles(root, request, selection, unscannedPaths, mi
                 target: path,
             });
         // A pathless edit in a repo with no first commit can use staged ranges when there are no unstaged changes.
-        return inspectFile(request, root, path, namedCount ?? paths.length, request.paths.length === 0, managed, analyzerCapabilities);
+        return inspectFile(request, root, path, namedCount ?? paths.length, request.paths.length === 0, managed, batch);
     }
-    // For example, an edit across two subprojects can still return findings from the one this install covers.
-    for (const path of paths) {
-        const fileResult = await inspectPath(path);
-        // Keep the original namedCount for range attribution even when a module is excluded.
-        if (!fileResult)
-            continue;
+    // Collect each result immediately so a later timeout can still return finished findings.
+    function recordFile(path, fileResult) {
         attemptedFiles++;
-        // Direct runs print file failures for the terminal user.
         if (!managed)
             renderDirectFailure(fileResult, path);
         if (fileResult.setupRoot && fileResult.findings[0])
@@ -434,12 +453,38 @@ async function inspectSelectedFiles(root, request, selection, unscannedPaths, mi
         completedFiles += fileResult.completed;
         findings.push(...fileResult.findings);
         omitted += fileResult.omittedFindings;
-        // Use the highest-priority result in the reply while keeping findings from all checked files.
         if (fileResult.priority > overallResult.priority)
             overallResult = fileResult;
-        // Remember the analyzer only after it completed a verified check.
         if (fileResult.verified)
             lastVerifiedAnalyzer = fileResult.binary;
+    }
+    // Track the position separately from coverage. A module excluded by its analyzer consumes no coverage unit.
+    let processed = 0;
+    try {
+        for (const path of paths) {
+            if (performance.now() >= analysisDeadline)
+                throw new AnalyzerBudgetExceeded();
+            const fileResult = await inspectPath(path);
+            processed++;
+            if (fileResult)
+                recordFile(path, fileResult);
+        }
+    }
+    catch (error) {
+        if (!(error instanceof AnalyzerBudgetExceeded))
+            throw error;
+        attemptedFiles += paths.length - processed;
+        const message = timeoutMessage(paths, processed);
+        const timeout = result(60, "incomplete", "coverage-incomplete", {
+            code: "analysis-budget-exhausted",
+            message,
+            target: "project",
+        });
+        if (timeout.priority >= overallResult.priority)
+            overallResult = timeout;
+        findings.unshift(...timeout.findings);
+        if (!managed)
+            process.stdout.write(`gruff-code-quality: ${message}\n`);
     }
     // Publish a health signal only when this edit verified an analyzer.
     announceHealth(root, request, lastVerifiedAnalyzer);
@@ -501,7 +546,11 @@ async function evaluate() {
     await inspectEdit(request, missedEdits, expiredEdits);
     completeClaim?.();
 }
-/** Check the files identified by one tool event or by a batch of queued Antigravity edits. */
+/**
+ * Check one edit or a queued batch. If Git runs out of time during selection, report that no scan could start.
+ *
+ * @throws Unexpected selection or delivery errors so the launcher can report the hook as unavailable.
+ */
 async function inspectEdit(request, missedEdits, expiredEdits = 0) {
     // An event without a tool name cannot tell Gruff whether the agent made an edit.
     if (!request.tool) {
@@ -514,9 +563,24 @@ async function inspectEdit(request, missedEdits, expiredEdits = 0) {
     }
     const root = entryRoot();
     // A missing or expired queue entry cannot identify this conversation's files. Do not fall back to all dirty files in the checkout.
-    if ((missedEdits || expiredEdits) && !request.paths.length)
+    if (missedEdits + expiredEdits > 0 && !request.paths.length)
         return inspectSelectedFiles(root, request, { paths: [], failed: false }, [], missedEdits, expiredEdits);
-    const selection = selectedPaths(root, request);
+    let selection;
+    try {
+        selection = selectedPaths(root, request);
+    }
+    catch (error) {
+        if (!(error instanceof AnalyzerBudgetExceeded))
+            throw error;
+        const timeout = result(60, "incomplete", "coverage-incomplete", {
+            code: "analysis-budget-exhausted",
+            message: "Gruff ran out of time identifying edited files. Run Gruff directly on the project.",
+            target: "project",
+        });
+        if (!managed)
+            renderDirectFailure(timeout, "project");
+        return emit(timeout, request.paths.length + missedEdits + expiredEdits, 0, timeout.findings, true);
+    }
     // A failed Git lookup leaves coverage unknown, even if Gruff found no file to scan.
     if (selection.failed) {
         const scopeFailure = result(60, "incomplete", "coverage-incomplete", {

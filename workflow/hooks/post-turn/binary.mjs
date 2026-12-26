@@ -10,7 +10,7 @@ import { closeSync, fstatSync, lstatSync, openSync } from "node:fs";
 import { readBinaryBlocks } from "./recovery.mjs";
 // Longest unbroken binary run held in memory; a longer run is scanned, then trimmed to its tail.
 const BINARY_LINE_WINDOW_CHARS = 1_048_576;
-// Tail kept after a trim; longer than any detector needs, so a token cut by the trim still matches.
+// Repeat enough text for a connection URL or key to match even if the previous window ended mid-host or mid-key.
 const BINARY_LINE_OVERLAP_CHARS = 4_096;
 // Key data near a private-key header inside a compiled program; one pattern serves the header's own line and the lines after it.
 //
@@ -20,9 +20,8 @@ const BINARY_LINE_OVERLAP_CHARS = 4_096;
 const KEY_DATA_NEAR_HEADER = /(?:(?<![A-Za-z0-9+/])|(?<=\\[nr]|`[nr]|%0[AaDd]|\\u000[AaDd]|\\x0[AaDd]|\\01[25]))(?:(?=[A-Za-z0-9+/]*[a-z])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[0-9])(?=M[A-P]|b3Blbn|[lx])[A-Za-z0-9+/]{32,}|Proc-Type: 4,ENCRYPTED)/u;
 // Lines after a bare header in a compiled program that may still hold its key data, enough to pass several PGP "Comment:" lines.
 const KEY_BODY_SEARCH_RUNS = 8;
-// One line of binary text worth checking: a run of at least 20 bytes between newlines or NUL bytes.
-// Shorter runs cannot hold a finding, because the shortest detectable secret (an AWS access key) is 20 characters.
-const BINARY_TEXT_RUN = /[^\n\0]{20,}/gu;
+// The shortest connection URL needs a scheme, user, password and dotted host, which fit in 11 characters.
+const BINARY_TEXT_RUN = /[^\n\0]{11,}/gu;
 // A provider label anywhere before an `sk-` token marks it as an API key, even when the token is glued to other text.
 export const API_TOKEN_LABEL = /OPENAI|ANTHROPIC|API_KEY|TOKEN/u;
 // Encrypted PKCS#8 and PGP key blocks expose key material too, so they block like the other private-key headers.
@@ -123,8 +122,15 @@ function hasKeyDataOnHeaderRun(run) {
  * @param view - text view that remembers an open key header between runs
  * @param run - binary text between breaks or a window into a long line. An empty final line supplies no new matches.
  * @param isLabelEarlier - true when a provider label was trimmed out of this run's line
+ * @param isPartial - true when the next window will repeat this run's tail and supply the next character
  */
-function scanBinaryRun(checks, view, run, isLabelEarlier) {
+function scanBinaryRun(checks, view, run, isLabelEarlier, isPartial = false) {
+    // Only a connection URL can match below 20 characters. Short strings must not use up the search for data after a private-key header.
+    if (run.length < 20) {
+        if (run.includes("://"))
+            checks.scanTokens(run, false, false);
+        return;
+    }
     // A bare header on an earlier run of a compiled program is still waiting for its key data.
     if (view.keyHeaderRunsLeft > 0) {
         // Text resembling key data soon after the header warrants a warning about a possible embedded key.
@@ -143,7 +149,7 @@ function scanBinaryRun(checks, view, run, isLabelEarlier) {
             view.keyHeaderRunsLeft = KEY_BODY_SEARCH_RUNS;
         }
     }
-    checks.scanTokens(run, isLabelEarlier);
+    checks.scanTokens(run, isLabelEarlier, isPartial);
 }
 /**
  * Scan one chunk of a binary text view line by line, keeping an unfinished line for the next chunk.
@@ -174,7 +180,7 @@ function scanBinaryView(checks, view, text) {
         view.isLabelEarlier = false;
     // A huge run with no line break is scanned in windows, so a large asset is neither skipped nor held whole in memory.
     if (view.pending.length > BINARY_LINE_WINDOW_CHARS) {
-        scanBinaryRun(checks, view, view.pending, view.isLabelEarlier);
+        scanBinaryRun(checks, view, view.pending, view.isLabelEarlier, true);
         // Remember a label about to be trimmed; the slice reaches a little into the kept tail, so a label cut in half still counts.
         view.isLabelEarlier ||= API_TOKEN_LABEL.test(view.pending.slice(0, -BINARY_LINE_OVERLAP_CHARS + 16));
         view.pending = view.pending.slice(-BINARY_LINE_OVERLAP_CHARS);

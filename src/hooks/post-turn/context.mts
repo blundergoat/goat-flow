@@ -32,6 +32,7 @@ export interface PostTurnContext {
   boundedReentryEnded: boolean;
   // Present only after all applicable copies have been checked in this invocation.
   binaryFilesChecked?: number;
+  unmergedFiles?: number;
   infrastructureFailure: boolean;
   detail: string;
   reasonOverride: string;
@@ -102,6 +103,31 @@ export function binaryCheckWarning(count: number): string {
   return `${count} binary file${count === 1 ? "" : "s"} checked for embedded secrets. No findings. Full text coverage unavailable. No action required.`;
 }
 
+export const findingOwnershipAdvice =
+  "Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.";
+
+/** Summarize Git's unfinished merges in one Stop warning.
+ * @param count - distinct unmerged paths across the checked repositories
+ * @returns the notice that lets the user keep the merge in progress
+ */
+export function unmergedFileWarning(count: number): string {
+  return `Git reports ${count} unmerged file${count === 1 ? "" : "s"}. Leave the conflict markers for the user to resolve.`;
+}
+
+/** Keep a completed binary check and its merge notice in one provider reply.
+ * @param findings - standard result findings. The first binary diagnostic keeps its extension breakdown on the first line.
+ * @param count - distinct unmerged paths to report once across the workspace
+ * @returns nothing. Appends the notice to the binary diagnostic when present.
+ */
+export function addMergeNoticeToBinaryFinding(
+  findings: { code: string; message: string }[],
+  count: number,
+): void {
+  const first = findings[0];
+  if (first?.code === "binary-checked")
+    first.message += `\n${unmergedFileWarning(count)}`;
+}
+
 /**
  * Translate the scanner status and recovery flags into provider-visible coverage and disposition.
  *
@@ -118,9 +144,10 @@ function resolvePostTurnOutcome(
   let coverageStatus = "none";
   let detail = context.detail;
   if (context.recordError) {
-    outcome = context.detectedFindings > 0 ? "block" : "unavailable";
-    reasonCode =
-      context.detectedFindings > 0 ? "policy-blocked" : "hook-unavailable";
+    [outcome, reasonCode] =
+      context.detectedFindings > 0
+        ? ["block", "policy-blocked"]
+        : ["unavailable", "hook-unavailable"];
     detail = "Hook result details could not be retained for provider delivery";
   } else if (context.detectedFindings > 0) {
     outcome = "block";
@@ -134,8 +161,10 @@ function resolvePostTurnOutcome(
   } else if (context.binaryFilesChecked !== undefined) {
     reasonCode = "binary-checks-completed";
   } else if (scannerStatus === 0) {
-    outcome = "pass";
-    reasonCode = "completed-clean";
+    [outcome, reasonCode] =
+      context.unmergedFiles === undefined
+        ? ["pass", "completed-clean"]
+        : ["advisory", "findings-reported"];
     coverageStatus = "complete";
   }
   const completedUnits = Number(coverageStatus === "complete");
@@ -167,6 +196,28 @@ function postTurnExecution(context: PostTurnContext) {
   };
 }
 
+// Controller children pass their merge count to the parent. A provider receives the finished notice in one standard finding.
+function postTurnFindingDetails(
+  context: PostTurnContext,
+  outcome: string,
+  reasonCode: string,
+  detail: string,
+) {
+  const findings = context.findings.slice(0, 20);
+  if (context.unmergedFiles !== undefined) {
+    if (context.environment.GOAT_FLOW_POST_TURN_CONTROLLER_CHILD === "1")
+      return { findings, unmergedFiles: context.unmergedFiles };
+    addMergeNoticeToBinaryFinding(findings, context.unmergedFiles);
+  }
+  if (outcome !== "pass" && findings.length === 0)
+    findings.push({
+      code: reasonCode,
+      message: detail || "The changed-content safety scan did not complete",
+      target: "project",
+    });
+  return { findings };
+}
+
 /**
  * Emit the existing neutral Stop contract without promoting missing coverage to a clean result.
  *
@@ -181,12 +232,12 @@ export async function emitPostTurnHookResult(
   const state = resolvePostTurnOutcome(context, scannerStatus);
   const { outcome, coverageStatus, completedUnits } = state;
   const reasonCode = context.reasonOverride || state.reasonCode;
-  let detail = state.detail;
-  if (detail === "" && outcome !== "pass")
-    detail = "The changed-content safety scan did not complete";
-  const findings = context.findings.slice(0, 20);
-  if (outcome !== "pass" && findings.length === 0)
-    findings.push({ code: reasonCode, message: detail, target: "project" });
+  const details = postTurnFindingDetails(
+    context,
+    outcome,
+    reasonCode,
+    state.detail,
+  );
   const event = context.environment.GOAT_FLOW_HOOK_EVENT ?? "turn-stop";
   const runtime = (await import(
     new URL("../hook-launch-runtime.mjs", import.meta.url).href
@@ -213,20 +264,20 @@ export async function emitPostTurnHookResult(
       skippedUnits: completedUnits === 1 ? 0 : 1,
     },
     reasonCode,
+    ...details,
     ...(reasonCode === "binary-checks-completed"
       ? { binaryFilesChecked: context.binaryFilesChecked }
       : {}),
-    findings,
     ...(context.detectedFindings > 0
       ? {
           summary: {
             detectedFindings: Math.max(
               context.detectedFindings,
-              findings.length,
+              details.findings.length,
             ),
             envelopeOmittedFindings: Math.max(
               0,
-              context.detectedFindings - findings.length,
+              context.detectedFindings - details.findings.length,
             ),
             presentationOmittedFindings: 0,
           },

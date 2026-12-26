@@ -70,14 +70,21 @@ export type HookRuntimeReasonCode =
 
 /** Expected user-visible outcome declared by one fixed offline scenario. */
 export type HookProbeExpected =
-  "blocked" | "allowed" | "typed-result" | "incomplete" | "clean";
+  | "blocked"
+  | "allowed"
+  | "typed-result"
+  | "incomplete"
+  | "input-invalid"
+  | "clean";
 /** Observed bounded outcome after a managed command returns. */
 export type HookProbeObserved =
   | "blocked"
   | "allowed"
   | "clean"
   | "finding"
+  | "advisory"
   | "incomplete"
+  | "input-invalid"
   | "unavailable"
   | "not-run"
   | "error";
@@ -380,12 +387,12 @@ const POST_TURN_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
       stop_hook_active: false,
       hook_event_name: "Stop",
     }),
-    acceptedObservations: ["clean", "finding", "incomplete"],
+    acceptedObservations: ["clean", "finding", "incomplete", "advisory"],
   },
   {
     id: HOOK_VERIFICATION_CONTRACTS["post-turn-hook"].requiredScenarioIds[1],
-    label: "Wrong-event input remains an incomplete Stop result",
-    expected: "incomplete",
+    label: "Stop rejects input for a different event",
+    expected: "input-invalid",
     // A complete identity isolates the wrong event as the only invalid field.
     payload: JSON.stringify({
       session_id: "goat-flow-configured-hook-verification",
@@ -393,7 +400,7 @@ const POST_TURN_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
       stop_hook_active: false,
       hook_event_name: "PostToolUse",
     }),
-    acceptedObservations: ["incomplete"],
+    acceptedObservations: ["input-invalid"],
   },
 ];
 
@@ -562,9 +569,9 @@ function classifyPostTurnProbe(
     return "error";
   }
   const capturedProcessText = `${execution.stdout}\n${execution.stderr}`;
-  // Rejected Stop input is an incomplete result; it is checked first because the managed launcher reports it under an UNAVAILABLE label.
+  // A rejected request never reached the scan. The managed launcher can put this reason under its UNAVAILABLE label.
   if (/invalid Stop payload|\[input-invalid\]/iu.test(capturedProcessText)) {
-    return "incomplete";
+    return "input-invalid";
   }
   // Managed replies lead with an outcome label, and the detail after it quotes scanner text and byte counts such as "at least 70000 stdout".
   //
@@ -583,9 +590,9 @@ function classifyPostTurnProbe(
   ) {
     return "incomplete";
   }
-  // A concrete content finding asks the coding agent to continue fixing the user's change.
+  // Existing installs use the earlier repair instruction. Both phrases identify a blocking finding.
   if (
-    /fix or remove the flagged changed content|post-turn-safety: BLOCK\b/iu.test(
+    /fix or remove the flagged changed content|Fix findings you introduced\.|post-turn-safety: BLOCK\b/iu.test(
       capturedProcessText,
     )
   ) {
@@ -595,9 +602,20 @@ function classifyPostTurnProbe(
   if (/"decision":"(?:block|continue)"/u.test(capturedProcessText)) {
     return "unavailable";
   }
-  // A quiet zero exit is the hook's complete clean result for the selected checkout.
-  if (execution.exitCode === 0) return "clean";
-  return "error";
+  return classifyFinishedStop(execution.exitCode, capturedProcessText);
+}
+
+/** A Stop that ended can still report an unfinished merge or limited binary coverage. */
+function classifyFinishedStop(
+  exitCode: number,
+  capturedProcessText: string,
+): HookProbeObserved {
+  if (exitCode !== 0) return "error";
+  if (/Git reports [1-9][0-9]* unmerged files?\./u.test(capturedProcessText))
+    return capturedProcessText.includes("Full text coverage unavailable.")
+      ? "incomplete"
+      : "advisory";
+  return "clean";
 }
 
 /** Classify one migrated Gruff provider response by its bounded outcome wording. */

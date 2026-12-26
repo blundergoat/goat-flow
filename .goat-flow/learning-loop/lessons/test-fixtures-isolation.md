@@ -1,6 +1,6 @@
 ---
 category: test-fixtures-isolation
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** Isolated fixtures for focused runs - create every fixture-owned file, browser global, and source input an assertion reaches before running it. Other fixture construction is [test-fixtures.md](test-fixtures.md); runner behaviour is [test-execution-environment.md](test-execution-environment.md).
@@ -25,7 +25,7 @@ last_reviewed: 2026-12-22
 **Decision changed:** Before a focused run, enumerate and create every fixture-owned file, browser global, and source input the assertion reaches.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 43 | **Latest occurrence:** 2026-12-24
+**Incident count:** 45 | **Latest occurrence:** 2026-12-26
 
 **Prevention:** Create every dependency, keep controls valid and prove the intended failure without borrowing checkout state. List each file, global, module, Git ref, build output and policy input the assertion reaches. Prove the intact control first, and assert that the mutation changed the fixture. Build stored state with the production builder and writer, and run from a disposable root.
 
@@ -77,3 +77,5 @@ last_reviewed: 2026-12-22
 - **Recurrence 2026-12-12 (Quality bindings):** Five grade checks failed before reaching their assertions because the VM called a dashboard method without its Alpine receiver. Evaluate the actual bindings against the merged state so `this.report` resolves as it does in the browser. See `test/unit/dashboard-home.test.ts` (search: `function scorePair`) and `src/dashboard/dashboard-app-state-fragments.ts` (search: `qualityHarnessScore`).
 - **Recurrence 2026-12-22 (installer startup files):** The tests replaced `HOME` but inherited `XDG_CONFIG_HOME`, which GitHub's Ubuntu runners set. The installer skipped the fish startup file because it was outside the fixture home, so the case passed locally and failed in CI. `ZDOTDIR` broke the same case. Run the suite once with each variable the code reads set to an outside folder, then pin the ones that change a result. Evidence: `test/unit/install-browser-tools.helpers.ts` (search: `GitHub's runners set XDG_CONFIG_HOME`), `scripts/browser_tools.py` (search: `def startup_files`).
 - **Recurrence 2026-12-24 (tool on PATH):** A `/goat-clarity` trial for a missing analyzer left it out of the fixture's `node_modules`, but the shell's `PATH` reached another checkout's copy, so the run analysed the code as usual and the missing-tool case was never tested. The replacement used an analyzer that `command -v` could not find. When a fixture asserts that a tool is absent, run the tool's documented lookup from inside the fixture first. Evidence: `workflow/skills/playbooks/gruff-code-quality.md` (search: `command -v "$candidate"`).
+- **Recurrence 2026-12-26 (hook repair):** Two tests wrote a managed install record without the provider markers. Sync refused the incomplete install before either test could check the repair. Run Sync once in the fixture, then replace only the older script and its matching record. See `test/integration/audit-build.test.ts` (search: `Keep Sync's provider markers`).
+- **Recurrence 2026-12-26 (Stop verification):** A stub replied and exited while the parent was still writing the request. In one of 12 trials, `spawnSync` reported `EPIPE` and verification classified the rejection as a process error. Reading stdin before replying gave the expected verdicts in all 12 follow-up trials. See `test/unit/hooks-runtime-evidence.test.ts` (search: `fails a configured Stop hook that rejects every request`).

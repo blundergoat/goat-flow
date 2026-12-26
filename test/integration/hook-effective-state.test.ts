@@ -1005,12 +1005,12 @@ describe("effective hook state", () => {
   );
 
   /**
-   * Fixture purpose: prove finding and incomplete output through the user's exact Stop command.
+   * Fixture purpose: verify a finding and a rejected event through the user's exact Stop command.
    *
    * Side effects: writes one merge-conflict file in a disposable Git project removed by cleanup.
    * Invariant: the configured command reports both result classes without provider invocation.
    */
-  it("replays finding and incomplete results through the configured Stop command", (t) => {
+  it("replays a finding and a rejected event through the configured Stop command", (t) => {
     assumeReviewedClaudeHooks(t, ["post-turn-safety"]);
     const projectPath = createClaudeProject();
     initializeDisposableGitProject(projectPath);
@@ -1037,7 +1037,7 @@ describe("effective hook state", () => {
     );
     assert.deepEqual(
       report.scenarios.map((scenario) => scenario.observed),
-      ["finding", "incomplete"],
+      ["finding", "input-invalid"],
     );
     assert.deepEqual(
       claudeHookState(projectPath, "post-turn-safety").effectiveState,
@@ -1073,7 +1073,7 @@ describe("effective hook state", () => {
     assert.equal(report.status, "pass", JSON.stringify(report, null, 2));
     assert.deepEqual(
       report.scenarios.map((scenario) => scenario.observed),
-      ["finding", "incomplete"],
+      ["finding", "input-invalid"],
     );
     assertCodexProof(projectPath, "post-turn-safety", "effective");
   });

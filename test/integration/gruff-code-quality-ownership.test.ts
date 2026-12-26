@@ -9,11 +9,14 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
+  FINDING_GRUFF_CONTRACT_ENVELOPE,
   cleanupHookTestDirs,
   initGit,
   makeNestedAnalyzerRun,
@@ -29,6 +32,182 @@ import {
 after(cleanupHookTestDirs);
 
 describe("gruff-code-quality hook analyzer selection and reuse", () => {
+  // Both packages contain the same file. Only the package named by the edit may receive an analyzer call.
+  it("checks a relative edit in the request folder without rebasing absolute paths", () => {
+    const root = makeRoot();
+    const cwd = join(root, "packages", "a");
+    writeAnalysablePackage(root);
+    writeAnalysablePackage(cwd);
+    for (const path of ["src/sample.ts", join(cwd, "src/sample.ts")]) {
+      const edit = {
+        ...sampleGruffEditPayload(),
+        cwd,
+        tool_input: { file_path: path },
+      };
+      const result = readMigratedGruffResult(
+        runMigratedHook(root, edit, "/usr/bin:/bin"),
+      );
+      assert.equal(result.outcome, "pass");
+    }
+    assert.equal(existsSync(join(root, "gruff-hook-args.log")), false);
+    assert.equal(
+      readFileSync(join(cwd, "gruff-hook-args.log"), "utf8"),
+      "hook --format json src/sample.ts\n".repeat(2),
+    );
+  });
+
+  it("counts a relative edit from outside the project without checking the root namesake", () => {
+    const root = makeRoot();
+    const cwd = makeRoot();
+    writeAnalysablePackage(root);
+    writeAnalysablePackage(cwd);
+    const reply = readMigratedGruffResult(
+      runMigratedHook(
+        root,
+        { ...sampleGruffEditPayload(), cwd },
+        "/usr/bin:/bin",
+      ),
+    );
+    assert.equal(reply.reasonCode, "coverage-incomplete");
+    assert.deepEqual(reply.coverage, {
+      status: "none",
+      attemptedUnits: 1,
+      completedUnits: 0,
+      skippedUnits: 1,
+    });
+    assert.equal(existsSync(join(root, "gruff-hook-args.log")), false);
+    assert.equal(existsSync(join(cwd, "gruff-hook-args.log")), false);
+  });
+
+  it("keeps absolute edits and Git inventory when the edit folder has disappeared", () => {
+    const root = makeRoot();
+    initGit(root);
+    writeAnalysablePackage(root);
+    const cwd = join(root, "removed");
+    const path = join(root, "src/sample.ts");
+    for (const tool_input of [{ file_path: path }, {}]) {
+      const reply = readMigratedGruffResult(
+        runMigratedHook(
+          root,
+          { tool_name: "Edit", cwd, tool_input },
+          "/usr/bin:/bin",
+        ),
+      );
+      assert.equal(reply.outcome, "pass");
+    }
+    assert.equal(
+      readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+      "hook --format json src/sample.ts\n".repeat(2),
+    );
+  });
+
+  it("resolves sibling edits within Claude's project and excludes other packages in the checkout", () => {
+    const root = makeRoot();
+    initGit(root);
+    const project = join(root, "project");
+    const sibling = join(root, "other");
+    writeAnalysablePackage(project);
+    writeAnalysablePackage(sibling);
+    const cwd = join(project, "tests");
+    mkdirSync(cwd);
+    for (const [folder, paths] of [
+      [cwd, ["../src/sample.ts", join(sibling, "src/sample.ts")]],
+      [sibling, ["src/sample.ts"]],
+    ] as const) {
+      const reply = readMigratedGruffResult(
+        runMigratedHook(
+          root,
+          { tool_name: "Edit", cwd: folder, tool_input: { paths } },
+          "/usr/bin:/bin",
+          { CLAUDE_PROJECT_DIR: project },
+        ),
+      );
+      assert.equal(
+        reply.reasonCode,
+        folder === cwd ? "completed-clean" : "coverage-incomplete",
+      );
+    }
+    assert.equal(existsSync(join(sibling, "gruff-hook-args.log")), false);
+    assert.equal(
+      readFileSync(join(project, "gruff-hook-args.log"), "utf8"),
+      "hook --format json src/sample.ts\n",
+    );
+  });
+
+  it(
+    "keeps the supplied patch range through a link to the project root",
+    symlinkTestOptions(),
+    () => {
+      const root = makeRoot();
+      const cwd = join(makeRoot(), "link");
+      writeAnalysablePackage(root);
+      writeContractGruffBinary(root, FINDING_GRUFF_CONTRACT_ENVELOPE);
+      symlinkSync(root, cwd, "junction");
+      const patch =
+        "*** Begin Patch\n*** Update File: src/sample.ts\n@@ -2,1 +2,1 @@\n-x\n+b\n*** End Patch";
+      const run = runMigratedHook(
+        root,
+        { tool_name: "apply_patch", cwd, tool_input: { patch } },
+        "/usr/bin:/bin",
+        {},
+        "codex",
+      );
+      assert.match(String(run.stderr), /edit-ranges=2-2\b/u);
+    },
+  );
+
+  // The fixture writes a nested file. Its numbered hunk must survive translation to a project-relative path.
+  it("attributes a Codex patch to the file in the edit folder", () => {
+    const root = makeRoot();
+    const cwd = join(root, "packages", "a");
+    writeAnalysablePackage(cwd);
+    writeContractGruffBinary(cwd, FINDING_GRUFF_CONTRACT_ENVELOPE);
+    const patch =
+      "*** Begin Patch\n*** Update File: src/sample.ts\n@@ -2,1 +2,1 @@\n-x\n+b\n*** End Patch";
+    const run = runMigratedHook(
+      root,
+      { tool_name: "apply_patch", cwd, tool_input: { patch } },
+      "/usr/bin:/bin",
+      {},
+      "codex",
+    );
+    assert.equal(readMigratedGruffResult(run).outcome, "advisory");
+    assert.equal(
+      readFileSync(join(cwd, "gruff-hook-args.log"), "utf8"),
+      "hook --format json src/sample.ts\n",
+    );
+    assert.match(String(run.stderr), /edit-ranges=2-2\b/u);
+  });
+
+  for (const [toolName, command] of [
+    ["create", ""],
+    ["str_replace_editor", "create"],
+    ["str_replace_editor", "str_replace"],
+    ["str_replace_editor", "insert"],
+    ["str_replace_editor", "undo_edit"],
+    ["str_replace_editor", "view"],
+  ]) {
+    it(`checks Copilot ${toolName} ${command || "file"} only for writes`, () => {
+      const root = makeRoot();
+      const cwd = join(root, "packages", "a");
+      writeAnalysablePackage(cwd);
+      const args = { path: "src/sample.ts", command };
+      const payload = {
+        cwd,
+        toolName,
+        toolArgs: command === "insert" ? args : JSON.stringify(args),
+      };
+      const reply = readMigratedGruffResult(
+        runMigratedHook(root, payload, "/usr/bin:/bin", {}, "copilot"),
+      );
+      assert.equal(reply.outcome, "pass");
+      assert.equal(
+        existsSync(join(cwd, "gruff-hook-args.log")),
+        command !== "view",
+      );
+    });
+  }
+
   // Fixture covers monorepo routing; writes package files and runs the analyzer process.
   it("runs a package-local analyzer from its nearest monorepo config root", () => {
     const projectRoot = makeRoot();

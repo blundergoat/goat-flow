@@ -8,7 +8,6 @@
 
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -26,7 +25,9 @@ import { describe, it } from "node:test";
 
 import {
   buildStopPayload,
+  BINARY_GLB_HEADER,
   installPostTurnHook,
+  launchRegisteredStop,
   withScannerFileFault,
   FORCE_BASH3_ENV_KEY,
   TEST_AWS_ACCESS_KEY,
@@ -39,6 +40,7 @@ import {
   TEST_ANTHROPIC_API_TOKEN,
   withTempRepo,
   withUnbornTempRepo,
+  writeUnmergedFile,
   writeFile,
   runGit,
   runHook,
@@ -62,6 +64,39 @@ const POST_TURN_SCANNER_VARIANTS = [
   { displayName: "native scanner", forceBash3Fallback: "0" },
   { displayName: "Bash 3 compatibility scanner", forceBash3Fallback: "1" },
 ] as const;
+
+const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
+
+describe("registered Stop with an unfinished merge", () => {
+  for (const provider of ["claude", "codex", "antigravity"] as const) {
+    it(`ends the ${provider} turn with one unmerged-file warning`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        writeUnmergedFile(root, "README.md", CONFLICT_TEXT);
+        for (const withBinary of [false, true]) {
+          if (withBinary) writeFile(root, "icon.glb", BINARY_GLB_HEADER);
+          const result = launchRegisteredStop(root, provider);
+          assert.equal(result.status, 0, result.stderr);
+          const reply = result.stdout.trim() ? JSON.parse(result.stdout) : {};
+          if (provider === "antigravity")
+            assert.deepEqual(reply, { decision: "allow" });
+          else assert.equal(reply.decision, undefined, result.stdout);
+          if (provider === "codex") assert.equal(result.stderr, "");
+          const warning =
+            provider === "codex" ? reply.systemMessage : result.stderr;
+          assert.equal(typeof warning, "string");
+          assert.equal((warning.match(/unmerged/giu) ?? []).length, 1, warning);
+          assert.match(
+            warning,
+            /Git reports 1 unmerged file\. Leave the conflict markers for the user to resolve\./u,
+          );
+          assert.equal(warning.includes("1 binary file checked"), withBinary);
+        }
+      });
+    });
+  }
+});
 
 describe("post-turn-safety hook: secret and marker detection", () => {
   it("removes the native scan workspace when the process exits", () => {
@@ -713,7 +748,6 @@ describe("post-turn-safety hook: secret and marker detection", () => {
 
 // The NUL bytes in this GLB header select the binary check even for an untracked file.
 const GLB_BYTES = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
-const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
 const BINARY_WARNING =
   /binary files? checked for embedded secrets\. No findings\. Full text coverage unavailable\. No action required\./u;
 const SCRATCHPAD = ".goat-flow/scratchpad";
@@ -1040,37 +1074,8 @@ describe("limited binary coverage", () => {
       commitAll(root, "ignore local hook state");
       installPostTurnHook(root);
       writeFile(root, "asset.glb", GLB_BYTES);
-      // Inherited hook settings could select another provider mode, so each launch starts without them.
-      const env = Object.fromEntries(
-        Object.entries(process.env).filter(
-          ([key]) => !key.startsWith("GOAT_FLOW_"),
-        ),
-      );
-      const hooks = join(root, ".goat-flow/hooks");
-      /** Spawns the Stop hook once in the given mode through the launcher, as a first stop or a repeated one. */
-      const launch = (mode: string, isActive: boolean, turn = "turn") => {
-        // Each mode uses its own session so one replay record cannot serve the other.
-        const payload = {
-          session_id: mode,
-          turn_id: turn,
-          hook_event_name: "Stop",
-          stop_hook_active: isActive,
-        };
-        const result = spawnSync(
-          process.execPath,
-          [
-            join(hooks, "run-hook.mjs"),
-            ".goat-flow/hooks/post-turn-safety.mjs",
-            mode,
-          ],
-          { cwd: root, encoding: "utf8", env, input: JSON.stringify(payload) },
-        );
-        assert.equal(result.error, undefined, String(result.error));
-        return result;
-      };
-
       const legacy = [false, true, true].map((flag) =>
-        launch("post-turn", flag),
+        launchRegisteredStop(root, "claude", flag),
       );
       const legacyText = legacy.map((result) => result.stderr).join("\n");
       assert.deepEqual(
@@ -1080,8 +1085,6 @@ describe("limited binary coverage", () => {
       );
       assert.match(legacy[2]?.stderr ?? "", BINARY_WARNING);
 
-      const codexMode =
-        "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
       rmSync(join(root, "asset.glb"));
       const assets = [
         ...Array.from({ length: 12 }, (_, i) => `landscapes/${i}.webp`),
@@ -1097,9 +1100,9 @@ describe("limited binary coverage", () => {
       assert.match(breakdown, /2 WOFF2/u);
       assert.match(breakdown, /1 PNG/u);
       const replies = [
-        launch(codexMode, false),
-        launch(codexMode, true),
-        launch(codexMode, false, "next"),
+        launchRegisteredStop(root, "codex", false),
+        launchRegisteredStop(root, "codex", true),
+        launchRegisteredStop(root, "codex", false, "next"),
       ].map((result) => {
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stderr, "");
