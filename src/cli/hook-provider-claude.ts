@@ -177,7 +177,7 @@ export function claudeDelivery(
       ? "The staged-copy cleanup fix and shared hook launcher updates changed post-turn/recovery.mjs and the shared runtime after this delivery."
       : purpose === "gruff"
         ? "The Gruff queue recovery and shared hook launcher updates changed gruff-code-quality.mjs and the shared runtime after this delivery."
-          : "The shared hook launcher runtime changed after this delivery.";
+        : "The shared hook launcher runtime changed after this delivery.";
   return {
     host,
     provider: "claude",

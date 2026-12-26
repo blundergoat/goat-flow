@@ -651,7 +651,7 @@ function completedConfiguredScenarioResult(
   const observed =
     scenarioGroup === "post-turn-hook"
       ? classifyPostTurnProbe(execution)
-        : classifyGruffProbe(execution);
+      : classifyGruffProbe(execution);
   const didMatchExpectation = scenario.acceptedObservations.includes(observed);
   return {
     id: scenario.id,

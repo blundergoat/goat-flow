@@ -18,8 +18,9 @@ function dashboardConfirmHookToggle(
   hook: HookState,
   shouldEnable: boolean,
 ): boolean {
-  // Only disabling a hook marked for confirmation opens the warning dialog; enabling or unguarded toggles continue directly.
-  if (shouldEnable || !hook.requiresConfirmDialog) return true;
+  // Re-sync reapplies an existing off choice. A new disable still requires confirmation.
+  if (shouldEnable || hook.enabled === false || !hook.requiresConfirmDialog)
+    return true;
   return window.confirm(
     `Disabling ${hook.name} removes the guardrail. Continue?`,
   );
@@ -827,14 +828,13 @@ function dashboardHookSetupActionsFragment(
     },
 
     /**
-     * Group clock reminders under Workflow and Gruff under Quality.
+     * Group Gruff under Quality and all other hooks under Safety.
      * Safety includes the Git and GitHub guard.
      *
      * @param hook - hook row to classify; unknown ids fall back to the safety section
      * @returns hook section used for grouping and counts
      */
     hookSectionFor(hook: HookState): HookSection {
-      if (hook.id === "milestone-timing") return "workflow";
       if (hook.id === "gruff-code-quality") return "quality";
       return "safety";
     },
@@ -848,8 +848,6 @@ function dashboardHookSetupActionsFragment(
      */
     hookTone(hook: HookState): HookTone {
       const section = this.hookSectionFor(hook);
-      // Workflow hooks are informational process aids.
-      if (section === "workflow") return "workflow";
       // Quality hooks produce review feedback, so they use a neutral tone.
       if (section === "quality") return "neutral";
       return "danger";
@@ -874,65 +872,50 @@ interface HookCoverageGroup {
   agents: string[];
 }
 
-/** A stale command is still present and Sync may replace local edits. */
-function hasHookCommandMismatch(state: HookAgentState): boolean {
-  return (
-    state.effectiveState.status === "not-registered" &&
-    state.registrationIssue === "command-or-response-mismatch"
-  );
+/** A clean off choice can still leave a stale command behind after a failed update. */
+function dashboardHookLocalIssue(
+  hook: HookState,
+  state: HookAgentState,
+): string | undefined {
+  if (
+    state.registrationIssue === "command-or-response-mismatch" ||
+    state.drift === "desired-off-actual-on"
+  )
+    return "Needs repair";
+  if (!hook.enabled) return undefined;
+  if (hook.scanRoots?.issue)
+    return hook.scanRoots.status === "missing" ? "Needs setup" : "Needs repair";
+  if (state.effectiveState.status === "not-registered")
+    return !state.registrationIssue ||
+      state.registrationIssue === "registration-missing"
+      ? "Needs setup"
+      : "Needs repair";
+  return undefined;
 }
 
-/**
- * Choose the status shown beside each project agent on the hook card.
- * A configured agent can still have delivery evidence from an earlier build. The details show that history separately.
- */
+/** Show local setup independently from delivery history. Only the two known healthy states qualify. */
 function dashboardHookCoverage(
   hook: HookState,
   state: HookAgentState | undefined,
 ): Pick<HookCoverageGroup, "label" | "severity"> {
-  if (!state) return { label: "Refresh to check status", severity: "warning" };
-  if (state.drift === "desired-off-actual-on") {
-    return { label: "Still registered", severity: "warning" };
-  }
+  if (!state) return { label: "Needs repair", severity: "warning" };
   const { status, severity } = state.effectiveState;
-  // Report a known delivery failure even when the registry also excludes that agent.
-  const alerts: Partial<Record<HookEffectiveStatus, string>> = {
-    "result-undelivered": "Feedback unavailable",
-    "runtime-untrusted": "Inspect untrusted files",
-    "provider-capture-untrusted": "Untrusted provider capture",
-    "not-observed": "Verification needed",
-    "scenario-unverified": "Verification needed",
-  };
-  const alert = alerts[status];
-  if (alert) return { label: alert, severity };
+  if (severity === "danger") return { label: "Needs repair", severity };
   if (
     !state.supported ||
     status === "provider-live-unsupported" ||
     status === "provider-documented-unsupported"
-  ) {
+  )
     return { label: "Unsupported", severity: "neutral" };
-  }
-  if (!hook.enabled) return { label: "Available", severity: "neutral" };
-  if (hasHookCommandMismatch(state))
-    return { label: "Registered command differs", severity };
-  if (status === "not-registered") {
-    return {
-      label: state.repairCommand ? "Not registered" : state.repairSummary,
-      severity,
-    };
-  }
-  if (status === "installation-stale") {
-    return {
-      label: state.repairCommand
-        ? "Sync required"
-        : "Review files before syncing",
-      severity,
-    };
-  }
-  return { label: "Configured", severity: "neutral" };
+  const issue = dashboardHookLocalIssue(hook, state);
+  if (issue) return { label: issue, severity: "warning" };
+  if (status === "disabled") return { label: "Disabled", severity: "neutral" };
+  if (status === "effective" || status === "provider-capture-earlier-build")
+    return { label: "Configured", severity: "neutral" };
+  return { label: "Needs repair", severity: "warning" };
 }
 
-/** Group agents that share a local state, keeping detailed delivery evidence in the disclosure. */
+/** Group agents by their next step, keeping the most serious concern visible. */
 function dashboardHookSummaryFragment(): DashboardAppFragment {
   return {
     /** Group by the label on the card so a shared problem is shown once. */
@@ -941,13 +924,17 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
       for (const id of hook.projectAgentIds) {
         const coverage = dashboardHookCoverage(hook, hook.agents[id]);
         const group = groups.get(coverage.label) ?? { ...coverage, agents: [] };
+        if (coverage.severity === "danger") group.severity = "danger";
         group.agents.push(this.agentName(id));
         groups.set(coverage.label, group);
       }
       return [...groups.values()];
     },
 
-    /** Show project setup and local repairs without turning past releases into user tasks. */
+    /**
+     * Show repairs only for local problems because earlier delivery evidence needs no project change.
+     * A shared Sync can replace a customized command even when missing scan roots prevent registration.
+     */
     hookDiagnostics(hook: HookState) {
       return hook.projectAgentIds.map((id) => {
         const state = hook.agents[id];
@@ -955,7 +942,13 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
         const row = { id, ...coverage, command: null, detail: "" };
         if (!state)
           return { ...row, detail: "Refresh hook state for this project." };
-        if (!state.supported) return { ...row, detail: state.reason };
+        if (coverage.label === "Unsupported")
+          return {
+            ...row,
+            detail: state.reason ?? "Choose an agent that supports this hook.",
+          };
+        if (coverage.label === "Disabled")
+          return { ...row, detail: "Enable this hook if you want it to run." };
         if (
           id === "antigravity" &&
           hook.enabled &&
@@ -974,42 +967,33 @@ function dashboardHookSummaryFragment(): DashboardAppFragment {
                 "Antigravity can resume once to address findings. It scans again before stopping.",
             };
         }
-        if (state.drift === "desired-off-actual-on") {
+        if (coverage.label === "Configured")
+          return { ...row, detail: "No action needed." };
+        if (state.registrationIssue === "command-or-response-mismatch")
+          return {
+            ...row,
+            detail: [
+              "Review local edits before Sync replaces the registered command.",
+              hook.enabled && hook.scanRoots?.issue
+                ? state.repairSummary
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" "),
+            command: state.repairCommand,
+          };
+        if (state.drift === "desired-off-actual-on")
           return { ...row, detail: "Re-sync to apply the disabled setting." };
-        }
-        if (coverage.severity === "neutral") return row;
         return {
           ...row,
           detail: [
             state.reason,
-            hasHookCommandMismatch(state) && state.repairCommand
-              ? "Review local edits before running Sync to replace the managed command."
-              : state.repairSummary,
+            state.repairCommand ? null : state.repairSummary,
           ]
-            .filter((text) => text && text !== row.label)
+            .filter(Boolean)
             .join(" "),
           command: state.repairCommand,
         };
-      });
-    },
-
-    /** Preserve registry labels and delivery history for maintainers checking a release. */
-    hookDeliveryEvidence(hook: HookState) {
-      if (!hook.enabled) return [];
-      return hook.projectAgentIds.flatMap((id) => {
-        const state = hook.agents[id];
-        if (!state) return [];
-        const { status, severity } = state.effectiveState;
-        return [
-          {
-            id,
-            label: hasHookCommandMismatch(state)
-              ? "Registered command differs"
-              : state.effectiveStateLabel || status,
-            severity,
-            detail: state.supported ? state.repairSummary : state.reason,
-          },
-        ];
       });
     },
   };

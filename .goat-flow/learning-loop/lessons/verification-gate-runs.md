@@ -118,7 +118,7 @@ last_reviewed: 2026-12-26
 
 **Recurrence 2026-12-12:** The generated Gruff command worked in a disposable project populated from the registry, but the installer omitted `gruff/antigravity.mjs` until both lists in `workflow/manifest.json` included it. A build also caught an AGY row check copied into the Claude/Codex writer. Run the compiler and replay an installed dependency before treating generated registration parity as sufficient. See `test/integration/setup-install.test.ts` (search: `runs the installed Gruff hook`).
 
-**Recurrence 2026-12-12:** Renaming the milestone reminder in the registry made `npm run build` flag a stale managed hook contract. Codex writes that label into each registration (`src/cli/server/agent-hook-writer.ts`, search: `command.statusMessage = spec.displayName`). I kept the registered name and changed the listing title in `src/cli/server/hook-registrar.ts` (search: `Milestone clock reminders`). The build then accepted the existing contract.
+**Recurrence 2026-12-12:** Renaming the milestone reminder in the registry made `npm run build` flag a stale managed hook contract. Codex writes that label into each registration (`src/cli/server/agent-hook-writer.ts`, search: `command.statusMessage = spec.displayName`). Keeping the registered name and changing only the listing title let the build accept the existing contract. [ADR-081](../decisions/ADR-081-retire-milestone-reminders.md) later retired the reminder.
 
 ---
 

@@ -134,7 +134,7 @@ type RetiredReplacement = Pick<RetiredPathReference, "replacement" | "note">;
 const RETIRED_COMMAND =
   /(?<![\w./-])(?:\.\/)?(\.goat-flow\/(?:hooks|skill-docs\/playbooks)\/[\w.*/-]*[\w*])["']?(?:[ \t]+(--(?:self-test(?:=(?:smoke|full))?|check))(?![\w-]))?/gu;
 const GLOB_NOTE =
-  "This glob targets retired hooks. To check the current hooks, use `.goat-flow/hooks/**/*.mjs`.";
+  "This glob targets retired Bash hooks. To check the Node hooks, use `.goat-flow/hooks/**/*.mjs`.";
 const INTERNAL_NOTE =
   "This file was an internal part of the retired Bash runtime and has no direct replacement; remove the call.";
 
@@ -202,7 +202,10 @@ function replacementFor(
   option: string | undefined,
 ): RetiredReplacement {
   if (RETIRED_TIMING_PATHS.includes(path))
-    return { replacement: null, note: "Remove the retired reminder call. Use goat-flow plans time to manage the clock." };
+    return {
+      replacement: null,
+      note: "Remove the retired reminder call. Use goat-flow plans time to manage the clock.",
+    };
   const playbook = RENAMED_PLAYBOOKS.get(path);
   // A renamed playbook is replaced by the playbook that took its content.
   if (playbook) return { replacement: playbook, note: null };

@@ -240,6 +240,11 @@ interface HookState extends Record<"togglable" | "enabled", boolean> {
   defaultEnabled: boolean;
   requiresConfirmDialog: boolean;
   projectAgentIds: RunnerId[];
+  scanRoots: {
+    status: "implicit" | "configured" | "missing" | "invalid";
+    issue: string | null;
+    roots: string[];
+  } | null;
   agents: Partial<Record<RunnerId, HookAgentState>>;
 }
 

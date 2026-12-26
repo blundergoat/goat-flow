@@ -218,10 +218,16 @@ describe("plans time", () => {
   it("rejects the retired reminder actions and session flags", () => {
     const file = resolve("M01-clock.md");
     for (const action of ["select", "release"]) {
-      assert.throws(() => parseCLIArgs(["plans", "time", action, file]), /plans time requires action/u);
+      assert.throws(
+        () => parseCLIArgs(["plans", "time", action, file]),
+        /plans time requires action/u,
+      );
     }
     for (const flags of [["--current-session"], ["--session-id", "owner"]]) {
-      assert.throws(() => parseCLIArgs(["plans", "time", "status", file, ...flags]), /unknown option/iu);
+      assert.throws(
+        () => parseCLIArgs(["plans", "time", "status", file, ...flags]),
+        /unknown option/iu,
+      );
     }
   });
 

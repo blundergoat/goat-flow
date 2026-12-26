@@ -915,7 +915,6 @@ describe("checkDrift: hook templates", () => {
       const codexHookIds = [
         "deny-dangerous",
         "deny-git-mutations",
-        "milestone-timing",
         "gruff-code-quality",
         "post-turn-safety",
       ] as const;
@@ -924,8 +923,6 @@ describe("checkDrift: hook templates", () => {
         [
           `version: "${getPackageVersion()}"`,
           "hooks:",
-          "  milestone-timing:",
-          "    enabled: true",
           "  gruff-code-quality:",
           "    enabled: true",
           "",

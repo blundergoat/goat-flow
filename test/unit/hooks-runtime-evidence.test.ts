@@ -382,13 +382,12 @@ describe("hooks runtime evidence", () => {
 
   // Invariant: BATCH_HOOK_SCENARIOS and HOOK_VERIFICATION_CONTRACTS must list the same shipped proof groups.
   // Compare both sets so adding a group to only one cannot silently omit its protection checks from the user's batch.
-  it("expands the all selection to the five fixed scenario groups", () => {
+  it("expands the all selection to the four fixed scenario groups", () => {
     assert.deepEqual(BATCH_HOOK_SCENARIOS, [
       "deny-hook",
       "git-mutations-hook",
       "post-turn-hook",
       "gruff-hook",
-      "timing-hook",
     ]);
     // Membership must match the shipped contracts; execution order stays a deliberate user-facing choice.
     assert.deepEqual(
@@ -528,29 +527,25 @@ describe("hooks runtime evidence", () => {
     assert.equal(empty.status, "fail");
   });
 
-  it("skips a disabled timing group and names the reason in batch output", () => {
-    const timing = groupReport(
-      "timing-hook",
-      "not-configured",
-      "hook-disabled",
-    );
+  it("skips a disabled Gruff group and names the reason in batch output", () => {
+    const gruff = groupReport("gruff-hook", "not-configured", "hook-disabled");
     const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", [
       groupReport("deny-hook", "pass"),
       groupReport("git-mutations-hook", "pass"),
-      timing,
+      gruff,
     ]);
 
     assert.equal(batch.status, "pass");
     const json = JSON.parse(renderHookRuntimeBatchReportJson(batch));
     assert.deepEqual(json.skippedGroups, [
-      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
     ]);
     assert.equal(json.summary.skipped, 1);
     assert.equal(json.summary.notConfigured, 0);
-    assert.deepEqual(json.reports[2], timing);
+    assert.deepEqual(json.reports[2], gruff);
     assert.match(
       renderHookRuntimeBatchReportText(batch),
-      /timing-hook: skipped \(disabled in this project\)/u,
+      /gruff-hook: skipped \(disabled in this project\)/u,
     );
   });
 
@@ -563,7 +558,7 @@ describe("hooks runtime evidence", () => {
     ]);
     assert.equal(missing.status, "fail");
 
-    // Unlike the optional timing group, a disabled Git-mutation policy fails the batch instead of being listed as skipped.
+    // Unlike the optional Gruff group, a disabled Git-mutation policy fails the batch instead of being listed as skipped.
     const git = groupReport(
       "git-mutations-hook",
       "not-configured",
@@ -583,7 +578,7 @@ describe("hooks runtime evidence", () => {
       groupReport("deny-hook", "pass"),
       groupReport("git-mutations-hook", "pass"),
       groupReport("post-turn-hook", "fail"),
-      groupReport("timing-hook", "not-configured", "hook-disabled"),
+      groupReport("gruff-hook", "not-configured", "hook-disabled"),
     ]);
 
     assert.equal(batch.status, "fail");
@@ -595,22 +590,16 @@ describe("hooks runtime evidence", () => {
     const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "copilot", [
       groupReport("deny-hook", "pass"),
       groupReport("git-mutations-hook", "pass"),
-      groupReport("timing-hook", "unsupported", "agent-hook-unsupported"),
       groupReport("post-turn-hook", "unsupported", "agent-hook-unsupported"),
     ]);
 
     assert.equal(batch.status, "pass");
     assert.deepEqual(batch.skippedGroups, [
-      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
       { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
     ]);
-    assert.equal(batch.summary.skipped, 2);
+    assert.equal(batch.summary.skipped, 1);
     assert.equal(batch.summary.unsupported, 0);
     const text = renderHookRuntimeBatchReportText(batch);
-    assert.match(
-      text,
-      /timing-hook: skipped \(copilot does not support this hook\)/u,
-    );
     assert.match(
       text,
       /post-turn-hook: skipped \(copilot does not support this hook\)/u,
@@ -996,20 +985,13 @@ describe("hooks runtime evidence", () => {
         "unavailable",
         /missing file.*real source file/u,
       ],
-      [
-        "timing-hook",
-        "unbound-session",
-        "No milestone selected",
-        "clean",
-        /silent.*reminder delivery/u,
-      ],
     ] as const) {
       const report = groupReport(group, "pass");
       Object.assign(report.scenarios[0], {
         id,
         label,
         observed,
-        expected: group === "timing-hook" ? "clean" : "typed-result",
+        expected: "typed-result",
         evidenceLevel: "configured-hook-command",
       });
       const json = renderHookRuntimeReportJson(report);

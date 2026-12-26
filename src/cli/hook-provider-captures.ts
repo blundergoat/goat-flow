@@ -4,10 +4,7 @@
  * The registry decides whether the recorded hosts together support showing “verified on an earlier build.”
  */
 import { claudeDelivery } from "./hook-provider-claude.js";
-import {
-  earlierCodexReceipts,
-  codexDelivery,
-} from "./hook-provider-codex.js";
+import { earlierCodexReceipts, codexDelivery } from "./hook-provider-codex.js";
 import type { HookProviderHostEvidence } from "./hook-contracts.js";
 
 /**

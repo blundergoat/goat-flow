@@ -14,9 +14,7 @@ import {
   type HookProviderHostEvidence,
 } from "../hook-contracts.js";
 
-import {
-  HOOK_PROVIDER_HOST_EVIDENCE,
-} from "../hook-provider-captures.js";
+import { HOOK_PROVIDER_HOST_EVIDENCE } from "../hook-provider-captures.js";
 
 type HookEvent = "PreToolUse" | "PostToolUse" | "Stop";
 
@@ -73,7 +71,10 @@ export interface HookProviderRegistryEvidence {
  */
 export interface HookSpec extends Record<"togglable", boolean> {
   id: string;
+  /** Codex stores this text in trusted registrations. Keep it stable across UI changes. */
   displayName: string;
+  /** Name shown beside the ID in the hook list and on the dashboard. */
+  listingName?: string;
   description: string;
   event: HookEvent;
   matcher: string;
@@ -159,6 +160,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "deny-dangerous",
     displayName: "Deny dangerous hook",
+    listingName: "Block dangerous commands",
     description: "Block risky shell operations and direct secret-path access.",
     event: "PreToolUse",
     matcher: "Bash",
@@ -213,6 +215,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "deny-git-mutations",
     displayName: "Deny Git and GitHub writes",
+    listingName: "Block Git and GitHub writes",
     description:
       "When enabled, this guard blocks Git commits, publication, remote lock changes and destructive Git operations. It blocks GitHub writes except authorized gh issue comment and gh pr comment commands. For Codex GitHub connector calls it receives, it allows only reviewed reads and blocks comments.",
     event: "PreToolUse",
@@ -268,6 +271,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "gruff-code-quality",
     displayName: "gruff code quality",
+    listingName: "Gruff code quality",
     description:
       "Check each edited source file with its nearest gruff-* config and return attributable line, symbol, file, and project feedback.",
     event: "PostToolUse",
@@ -333,6 +337,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "post-turn-safety",
     displayName: "Post-turn safety guard",
+    listingName: "End-of-turn safety check",
     description:
       "Scan changed content after an agent turn for built-in safety hazards such as obvious secrets, private keys, and merge conflict markers.",
     event: "Stop",
@@ -406,12 +411,13 @@ const HOOKS: HookSpec[] = [
 
 const HOOKS_BY_IDENTIFIER = new Map(HOOKS.map((hook) => [hook.id, hook]));
 
-/** Retired hook identities recognized only for tombstone cleanup and registration-history diffs, never returned by `listHookSpecs`. */
-export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
+/** Retire these commands during install before replacing their shared launcher. */
+export const INSTALL_RETIRED_HOOKS: readonly HookSpec[] = [
   {
     id: "milestone-timing",
     displayName: "Removed milestone clock reminder",
-    description: "Clean up the retired reminder and its saved session selections.",
+    description:
+      "Clean up the retired reminder and its saved session selections.",
     event: "PreToolUse",
     matcher: "",
     scriptFiles: ["milestone-timing.mjs", "milestone-timing-state.mjs"],
@@ -420,6 +426,11 @@ export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
     defaultEnabled: false,
     requiresConfirmDialog: false,
   },
+];
+
+/** Sync also cleans up the legacy checkbox guard, which ordinary install preserves. */
+export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
+  ...INSTALL_RETIRED_HOOKS,
   {
     id: "plan-checkbox-guard",
     displayName: "Removed plan checkbox guard",

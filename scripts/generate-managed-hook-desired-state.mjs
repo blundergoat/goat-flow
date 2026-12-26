@@ -25,7 +25,10 @@ import {
   deriveManagedHookDesiredState,
   writeAgentHookState,
 } from "../src/cli/server/agent-hook-writer.ts";
-import { listHookSpecs, REMOVED_HOOK_TOMBSTONES } from "../src/cli/server/hooks-registry.ts";
+import {
+  listHookSpecs,
+  REMOVED_HOOK_TOMBSTONES,
+} from "../src/cli/server/hooks-registry.ts";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..");
 const OUTPUT_PATH = join(

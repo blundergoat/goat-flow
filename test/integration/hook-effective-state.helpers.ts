@@ -45,10 +45,9 @@ import {
   type HookSpec,
 } from "../../src/cli/server/hooks-registry.js";
 
-const CODEX_ALL_FIVE_HOOK_IDS = [
+const CODEX_HOOK_IDS = [
   "deny-dangerous",
   "deny-git-mutations",
-  "milestone-timing",
   "gruff-code-quality",
   "post-turn-safety",
 ] as const;
@@ -378,7 +377,7 @@ function buildBase64WrappedCodexCommand(spec: HookSpec): string {
 }
 
 /**
- * Create a disposable Git-initialized Codex project with all five managed hooks
+ * Create a disposable Git-initialized Codex project with all four managed hooks
  * enabled plus one unrelated PreToolUse handler.
  * Side effects: initializes Git and writes managed hook files in a disposable directory.
  */
@@ -394,8 +393,6 @@ function createFullCodexDriftFixture(): {
     [
       `version: "${getPackageVersion()}"`,
       "hooks:",
-      "  milestone-timing:",
-      "    enabled: true",
       "  gruff-code-quality:",
       "    enabled: true",
       "",
@@ -471,7 +468,7 @@ function assertCodexMismatchRendered(
 
 /**
  * Rewrite every managed Codex command in a parsed hooks document with the inert
- * Base64 wrapper so the fixture reproduces DevGoat's five-hook drift while preserving
+ * Base64 wrapper so the fixture reproduces DevGoat's four-hook drift while preserving
  * `commandWindows`, matchers, timeouts, and unrelated user rows.
  */
 function wrapAllCodexHooksAsBase64(exactJson: string): string {
@@ -489,7 +486,7 @@ function wrapAllCodexHooksAsBase64(exactJson: string): string {
 }
 
 /**
- * Reproduce the five-command Base64 mismatch against an exact Codex baseline without
+ * Reproduce the four-command Base64 mismatch against an exact Codex baseline without
  * executing wrapped commands, proving all three audit outputs stay consistent and read-only.
  * Side effects: creates disposable Git and Codex hook files and writes wrapped `.codex/hooks.json` bytes on disk.
  * Invariant: JSON keeps `isRegistered=false` and advisory coverage while terminal and Markdown distinguish mismatch from absence without leaking raw commands.
@@ -497,7 +494,7 @@ function wrapAllCodexHooksAsBase64(exactJson: string): string {
 export function verifyCodexMismatchAcrossRenderers(): void {
   const { projectPath, hooksPath, exactJson } = createFullCodexDriftFixture();
 
-  // Exact baseline: all five hooks registered cleanly with zero .codex/hooks.json drift.
+  // Exact baseline: all four hooks registered cleanly with zero .codex/hooks.json drift.
   const exactReport = runAudit(createFS(projectPath), projectPath, {
     agentFilter: "codex",
     harness: true,
@@ -512,7 +509,7 @@ export function verifyCodexMismatchAcrossRenderers(): void {
     [],
   );
   assert.equal(
-    CODEX_ALL_FIVE_HOOK_IDS.every((hookId) => {
+    CODEX_HOOK_IDS.every((hookId) => {
       const state = requiredHook(exactReport.hookCoverage.hooks, hookId).agents
         .codex;
       return state.isRegistered && state.registrationIssue === null;
@@ -546,10 +543,7 @@ export function verifyCodexMismatchAcrossRenderers(): void {
     { encoding: "utf8" },
   );
   assert.equal(list.status, 0, list.stderr);
-  assert.match(
-    list.stdout,
-    /codex: registered row differs from managed command .*review local edits before Sync/u,
-  );
+  assert.match(list.stdout, /codex: .*Review local edits before Sync/u);
   const quality = renderAuditSummary(wrappedReport);
   assert.match(
     quality,
@@ -585,7 +579,7 @@ export function verifyCodexMismatchAcrossRenderers(): void {
   );
   assert.equal(wrappedParsedJson.hookCoverage.status, "warning");
 
-  CODEX_ALL_FIVE_HOOK_IDS.forEach((hookId) =>
+  CODEX_HOOK_IDS.forEach((hookId) =>
     assertCodexMismatchRendered(
       hookId,
       wrappedParsedJson,
@@ -610,7 +604,7 @@ export function verifyCodexMismatchAcrossRenderers(): void {
   const codexDrift = (wrappedParsedJson.drift?.findings ?? []).filter(
     (finding) => finding.path === ".codex/hooks.json",
   );
-  assert.equal(codexDrift.length, 5);
+  assert.equal(codexDrift.length, CODEX_HOOK_IDS.length);
   assert.equal(
     codexDrift.every(
       (finding) =>
@@ -633,12 +627,12 @@ export function verifyAbsentVsModifiedCodexRows(): void {
 
   // Absent row keeps `registration-missing` and `not registered` wording in both renderers.
   const absentDoc = JSON.parse(exactJson) as CodexHooksDocument;
-  const timingSpec = getHookSpec("milestone-timing");
-  assert.ok(timingSpec);
-  absentDoc.hooks.PreToolUse = (absentDoc.hooks.PreToolUse ?? []).filter(
+  const absentSpec = getHookSpec("gruff-code-quality");
+  assert.ok(absentSpec);
+  absentDoc.hooks.PostToolUse = (absentDoc.hooks.PostToolUse ?? []).filter(
     (group) =>
       !(group.hooks ?? []).some((row) =>
-        commandEntryReferencesSpec(row, timingSpec),
+        commandEntryReferencesSpec(row, absentSpec),
       ),
   );
   writeFileSync(hooksPath, `${JSON.stringify(absentDoc, null, 2)}\n`);
@@ -649,17 +643,17 @@ export function verifyAbsentVsModifiedCodexRows(): void {
     denyMechanismEvidenceLevel: "present-only",
   });
   assert.equal(
-    requiredHook(absentReport.hookCoverage.hooks, "milestone-timing").agents
+    requiredHook(absentReport.hookCoverage.hooks, "gruff-code-quality").agents
       .codex.registrationIssue,
     "registration-missing",
   );
   assert.match(
     stripAnsi(renderAuditText(absentReport)),
-    /milestone-timing\/codex: WARNING not registered/u,
+    /gruff-code-quality\/codex: WARNING not registered/u,
   );
   assert.match(
     renderAuditMarkdown(absentReport),
-    /- \*\*milestone-timing\/codex: WARNING\*\* - not registered/u,
+    /- \*\*gruff-code-quality\/codex: WARNING\*\* - not registered/u,
   );
 
   // Changed Windows override alone triggers mismatch + drift without leaking raw command bytes.

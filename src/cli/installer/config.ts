@@ -311,6 +311,16 @@ function mergeBlockHooks(
   return changed;
 }
 
+/** Preserve other YAML settings, comments and newline style when removing the old reminder. */
+function removeRetiredReminder(content: string): string {
+  if (!hasRetiredReminder(content)) return content;
+  const document = parseDocument(content);
+  if (!document.deleteIn(["hooks", "milestone-timing"])) return content;
+  let updated = document.toString({ lineWidth: 0 });
+  if (!content.endsWith("\n")) updated = updated.trimEnd();
+  return content.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated;
+}
+
 /**
  * Fill missing current hook toggles without changing saved choices or newline style.
  *
@@ -318,14 +328,7 @@ function mergeBlockHooks(
  * @returns the text with any missing hook toggles added, or the original text when none is missing
  */
 export function ensureConfigHooks(content: string): string {
-  // Keep comments and unrelated settings when the retired key is present.
-  if (hasRetiredReminder(content)) {
-    const document = parseDocument(content);
-    document.deleteIn(["hooks", "milestone-timing"]);
-    let updated = document.toString({lineWidth: 0});
-    if (!content.endsWith("\n")) updated = updated.trimEnd();
-    content = content.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated;
-  }
+  content = removeRetiredReminder(content);
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const hadFinalNewline = /\r?\n$/u.test(content);
   const lines = content.split(/\r?\n/u);

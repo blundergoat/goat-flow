@@ -809,9 +809,11 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
 
   it("sync retires the clock reminder across providers and preserves user edits", () => {
     withTempProject((root) => {
-      const checkRetirement = seedRetiredReminder(root);
+      const checkRetirement = seedRetiredReminder(root, "sync");
       const states = syncHookStates(root);
-      assert.ok(!states.some(({id}) => id === "milestone-timing"));
+      assert.ok(!states.some(({ id }) => id === "milestone-timing"));
+      checkRetirement();
+      syncHookStates(root);
       checkRetirement();
     });
   });

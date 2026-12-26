@@ -38,8 +38,7 @@ export type Command =
 export type PlansSubcommand = "export" | "check" | "time";
 
 /** Explicit lifecycle actions under `plans time`. */
-export type PlansTimeAction =
-  "start" | "stop" | "status";
+export type PlansTimeAction = "start" | "stop" | "status";
 
 /** Categories stamped on timing spans and reconciled into structured Actuals. */
 export type PlansTimeCategory = "product" | "proof" | "other";
@@ -118,10 +117,7 @@ export const HOOK_SUBCOMMANDS = new Set<string>([
 
 /** Bounded offline scenario groups users may request through `hooks verify`. */
 export type HookScenario =
-  | "deny-hook"
-  | "git-mutations-hook"
-  | "post-turn-hook"
-  | "gruff-hook";
+  "deny-hook" | "git-mutations-hook" | "post-turn-hook" | "gruff-hook";
 
 /**
  * Every shipped scenario group, in the order one `--scenario all` run executes them.

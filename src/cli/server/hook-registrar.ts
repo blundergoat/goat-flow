@@ -1042,7 +1042,7 @@ function readHookState(
   ) as Record<AgentId, HookAgentState>;
   return {
     id: spec.id,
-    name: spec.displayName,
+    name: spec.listingName ?? spec.displayName,
     description: spec.description,
     togglable: spec.togglable,
     enabled,

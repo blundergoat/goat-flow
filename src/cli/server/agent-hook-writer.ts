@@ -25,7 +25,7 @@ import {
   type AgentHookJsonObject,
 } from "./agent-hook-command.js";
 import { writeFileAtomic } from "./safe-exec.js";
-import { REMOVED_HOOK_TOMBSTONES, type HookSpec } from "./hooks-registry.js";
+import { INSTALL_RETIRED_HOOKS, type HookSpec } from "./hooks-registry.js";
 
 /** Result of reading an agent hook config without mutating it. */
 export interface AgentHookReadState {
@@ -210,11 +210,7 @@ function registrationTargets(
   if (spec.event === "Stop" || agent.id === "copilot")
     return [{ event, matcher: null }];
   const matcher = matcherForAgent(agent, spec);
-  if (
-    ["deny-dangerous", "deny-git-mutations"].includes(
-      spec.id,
-    )
-  )
+  if (["deny-dangerous", "deny-git-mutations"].includes(spec.id))
     return [{ event, matcher }];
   return matcherParts(matcher).map((part) => ({ event, matcher: part }));
 }
@@ -467,13 +463,17 @@ function registrationRows(
  * @param agent - provider whose existing registrations are being previewed
  * @returns the retired hook ids that install will unregister
  */
-export function retiredHookRegistrations(projectPath: string, agent: AgentProfile): string[] {
+export function retiredHookRegistrations(
+  projectPath: string,
+  agent: AgentProfile,
+): string[] {
   if (!agent.hookConfigFile) return [];
-  const {value} = readJsonFile(configPath(projectPath, agent));
-  const rows = registrationRows(value, agent);
-  return REMOVED_HOOK_TOMBSTONES.filter((spec) =>
-    (agent.id === "antigravity" && Object.hasOwn(value, spec.id)) ||
-    managedRegistrationCommandCount(rows, spec) > 0
+  const { value: settings } = readJsonFile(configPath(projectPath, agent));
+  const rows = registrationRows(settings, agent);
+  return INSTALL_RETIRED_HOOKS.filter(
+    (spec) =>
+      (agent.id === "antigravity" && Object.hasOwn(settings, spec.id)) ||
+      managedRegistrationCommandCount(rows, spec) > 0,
   ).map((spec) => spec.id);
 }
 

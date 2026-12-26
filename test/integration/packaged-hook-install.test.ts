@@ -2,7 +2,7 @@
  * Proves an unpublished npm tarball contains a working Codex feedback launcher.
  *
  * The fixture runs real package bytes in disposable consumer projects so source-only success cannot hide a broken release.
- * The same packed CLI also covers fresh install, upgrades from pinned earlier releases, timing opt-out and interrupted-install recovery.
+ * The same packed CLI also covers fresh install, upgrades from pinned earlier releases, custom hooks and interrupted-install recovery.
  * Use before release; a separate live Codex canary owns provider delivery evidence.
  */
 import { after, describe, it } from "node:test";
@@ -15,7 +15,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -277,135 +276,31 @@ describe("packaged hook installation canary", () => {
   });
 
   // Writes an installed Codex project and its upgrades. The registered handler must preserve the clock and permission decisions.
-  it("preserves custom hooks and releases session selections when packaged timing advice is disabled", () => {
+  it("keeps custom hooks across packaged installs without installing the retired reminder", () => {
     const { packedCliLaunchPath } = preparePackedCliLaunch();
-    const project = makeDisposablePackageWorkspace("timing-opt-out");
-    /**
-     * Runs an install, hook toggle or timing selection through the packaged CLI and fails the test if the consumer would see an error.
-     *
-     * @param args - command and flags as entered in the disposable consumer project
-     * @returns nothing after a successful command
-     */
-    function runConsumerCommand(...args: string[]) {
-      const result = runPackedCli(packedCliLaunchPath, args, project);
-      assert.equal(result.status, 0, result.stderr || result.stdout);
-    }
-    runConsumerCommand("install", project, "--agent", "codex");
+    const project = makeDisposablePackageWorkspace("custom-hook");
+    const args = ["install", project, "--agent", "codex"];
+    const install = runPackedCli(packedCliLaunchPath, args, project);
+    assert.equal(install.status, 0, install.stderr || install.stdout);
     const configPath = join(project, ".codex", "hooks.json");
     const settings = JSON.parse(readFileSync(configPath, "utf8"));
     const original = settings.hooks.PreToolUse;
     assert.ok(!JSON.stringify(original).includes("milestone-timing.mjs"));
+    assert.equal(
+      existsSync(join(project, ".goat-flow/hooks/milestone-timing.mjs")),
+      false,
+    );
     original.push({
       matcher: "Bash",
       hooks: [{ type: "command", command: "echo custom-hook" }],
     });
     writeFileSync(configPath, JSON.stringify(settings));
-    runConsumerCommand("hooks", "enable", "milestone-timing", project);
-    runConsumerCommand("install", project, "--agent", "codex");
-    const enabled = JSON.parse(readFileSync(configPath, "utf8")).hooks
-      .PreToolUse;
-    const timing = enabled.filter((group: unknown) =>
-      entryReferencesScript(group, "milestone-timing.mjs"),
-    );
-    assert.equal(timing.length, 1);
-    assert.match("Bash", new RegExp(timing[0].matcher));
-    const launch = agentHookSpawnDescriptor({
-      form: "shell",
-      ...timing[0].hooks[0],
-    });
-    const session = "packaged-check";
-    const explicit = ["--agent", "codex", "--session-id", session];
-    const path = join(project, ".goat-flow", "plans", "trial", "M01-clock.md");
-    mkdirSync(dirname(path), { recursive: true });
-    const source =
-      "# M01: Clock\n\n**Status:** in-progress\n**Effort estimate:** ~1 min agent-time (1 product / 0 proof / 0 other)\n**Actual:** _\n\n## Objective\n\nRead a file.\n";
-    writeFileSync(path, source);
-    writeFileSync(join(project, "colour.txt"), "indigo");
-
-    /** Spawn the installed handler, which may write one sent marker. Return its context or null for silence. */
-    function reminder(overrides: Record<string, string> = {}) {
-      const before = readFileSync(path);
-      const result = spawnSync(launch.command, launch.args, {
-        cwd: project,
-        encoding: "utf8",
-        timeout: 30_000,
-        input: JSON.stringify({
-          cwd: project,
-          session_id: session,
-          hook_event_name: "PreToolUse",
-          tool_name: "Bash",
-          tool_input: { command: "cat colour.txt" },
-          ...overrides,
-        }),
-      });
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(readFileSync(path), before);
-      if (!result.stdout) return null;
-      const output = JSON.parse(result.stdout);
-      const advice = output.hookSpecificOutput.additionalContext;
-      assert.deepEqual(output, {
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          additionalContext: advice,
-        },
-      });
-      return advice;
-    }
-
-    assert.equal(reminder(), null);
-    const automatic = runPackedCli(
-      packedCliLaunchPath,
-      ["plans", "time", "select", path, "--current-session"],
-      project,
-      {
-        PATH: process.env.PATH,
-        SystemRoot: process.env.SystemRoot,
-        GOAT_FLOW_CODEX_MODE: "interactive",
-        CODEX_VERSION: "0.179.0",
-        CODEX_SESSION_ID: session,
-        CODEX_THREAD_ID: session,
-      },
-    );
-    assert.equal(automatic.status, 0, automatic.stderr);
-    assert.ok(!automatic.stdout.includes(session));
-    if (
-      process.platform === "linux" &&
-      process.arch === "x64" &&
-      release().includes("microsoft-standard-WSL2")
-    ) {
-      assert.equal(JSON.parse(automatic.stdout).outcome, "selected");
-    } else {
-      assert.equal(JSON.parse(automatic.stdout).outcome, "manual-fallback");
-      assert.equal(reminder(), null);
-      runConsumerCommand("plans", "time", "select", path, ...explicit);
-    }
-    assert.equal(reminder({ session_id: "other" }), null);
-    assert.equal(reminder({ agent_id: "child", agent_type: "explorer" }), null);
-    assert.ok(reminder()?.includes(path));
-    assert.equal(reminder(), null);
-    runConsumerCommand("plans", "time", "start", path, "--category", "product");
-    assert.equal(reminder(), null);
-    runConsumerCommand("plans", "time", "stop", path);
-    const paused = readFileSync(path, "utf8");
-    assert.ok(reminder()?.includes(path));
-    assert.equal(reminder(), null);
-    const other = join(dirname(path), "M02-clock.md");
-    writeFileSync(other, source.replace("M01", "M02"));
-    runConsumerCommand("plans", "time", "select", other, ...explicit);
-    assert.ok(reminder()?.includes(other));
-    runConsumerCommand("plans", "time", "release", project, ...explicit);
-    assert.equal(reminder(), null);
-    runConsumerCommand("plans", "time", "select", path, ...explicit);
-    assert.ok(reminder()?.includes(path));
-    runConsumerCommand("hooks", "disable", "milestone-timing", project);
-    runConsumerCommand("install", project, "--agent", "codex");
+    const reinstall = runPackedCli(packedCliLaunchPath, args, project);
+    assert.equal(reinstall.status, 0, reinstall.stderr || reinstall.stdout);
     assert.deepEqual(
       JSON.parse(readFileSync(configPath, "utf8")).hooks.PreToolUse,
       original,
     );
-    assert.equal(readFileSync(path, "utf8"), paused);
-    const bindings = join(project, ".goat-flow", "state", "milestone-timing");
-    assert.deepEqual(existsSync(bindings) ? fs.readdirSync(bindings) : [], []);
   });
 
   // Run the archived CLI in one disposable project. Replace its corpus to exercise review, repeat Sync and audit on the same files.

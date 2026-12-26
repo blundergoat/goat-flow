@@ -54,7 +54,10 @@ import {
 } from "./managed-setup-state.js";
 import { readManagedTargetEvidence } from "./managed-setup-write-set.js";
 import { getPackageVersion, getTemplatePath } from "./paths.js";
-import { RETIRED_RUNTIME_PATHS, RETIRED_TIMING_PATHS } from "./retired-paths.js";
+import {
+  RETIRED_RUNTIME_PATHS,
+  RETIRED_TIMING_PATHS,
+} from "./retired-paths.js";
 import {
   entryReferencesScript,
   isAgentHookJsonObject,
@@ -843,8 +846,8 @@ function localFileAttention(row: MergedRow): UpgradeAttention[] {
       message: RETIRED_TIMING_PATHS.includes(row.path)
         ? `${row.path} keeps your edits. Install removes the reminder registrations.`
         : isRetiredHook
-        ? `${row.path} is kept because it differs from goat-flow's copy. It stops running once each agent moves to the Node hooks.`
-        : `${row.path} differs from goat-flow's copy. The upgrade replaces it with the release copy; save your edits elsewhere first if you need them.`,
+          ? `${row.path} is kept because it differs from goat-flow's copy. It stops running once each agent moves to the Node hooks.`
+          : `${row.path} differs from goat-flow's copy. The upgrade replaces it with the release copy; save your edits elsewhere first if you need them.`,
     },
   ];
 }

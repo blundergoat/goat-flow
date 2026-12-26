@@ -487,11 +487,7 @@ function parsePlansTimePositionals(
   plansTimeAction: PlansTimeAction;
   projectPath: string;
 } {
-  const validActions: readonly string[] = [
-    "start",
-    "stop",
-    "status",
-  ];
+  const validActions: readonly string[] = ["start", "stop", "status"];
   if (!action || !validActions.includes(action))
     throw new CLIError(
       'plans time requires action "start", "stop", or "status".',

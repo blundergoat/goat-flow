@@ -872,6 +872,7 @@ export function removeHookScripts(
 ): void {
   // A provider without a current hook directory may still have legacy copies in the known former locations.
   if (agent.hooksDir)
-    for (const name of hookSpec.scriptFiles) change.removeOwned(`${agent.hooksDir}/${name}`);
+    for (const name of hookSpec.scriptFiles)
+      change.removeOwned(`${agent.hooksDir}/${name}`);
   removeLegacyAgentHookScripts(change, hookSpec);
 }

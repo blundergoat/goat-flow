@@ -517,7 +517,8 @@ function pendingConfigMigrationEdits(
     );
   // A requested version change appears as a config edit in the install preview.
   if (migratesConfigVersion) edits.push("update the version field");
-  if (hasRetiredReminder(configText)) edits.push("remove the retired reminder switch");
+  if (hasRetiredReminder(configText))
+    edits.push("remove the retired reminder switch");
   const absentToggles = missingHookToggles(configText);
   // Missing hook choices are listed so the user can see which defaults setup will add.
   if (absentToggles.length > 0) {

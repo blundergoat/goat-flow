@@ -51,11 +51,11 @@ export function readEventLogOffsets(root: string): Record<string, number> {
 }
 
 /**
- * Rewrite all five managed Codex commands in `.codex/hooks.json` with the inert Base64 wrapper
- * in DevGoat's PreToolUse order (`milestone-timing`, `deny-dangerous`, `deny-git-mutations`, unrelated).
+ * Rewrite all four managed Codex commands in `.codex/hooks.json` with the inert Base64 wrapper
+ * in DevGoat's PreToolUse order (`deny-dangerous`, `deny-git-mutations`, unrelated).
  * Side effects: reads and writes `.codex/hooks.json` on disk inside the disposable target project.
  */
-export function writeWrappedFiveHookCodexFixture(
+export function writeWrappedCodexFixture(
   hooksPath: string,
   unrelatedCommand = "echo user-pretool-sentinel",
 ): void {
@@ -116,7 +116,6 @@ export function writeWrappedFiveHookCodexFixture(
     return found;
   };
   doc.hooks.PreToolUse = [
-    findGroup("milestone-timing"),
     findGroup("deny-dangerous"),
     findGroup("deny-git-mutations"),
     {
@@ -575,7 +574,7 @@ export async function verifyDashboardCodexPreservation(
 }
 
 /**
- * Trace M07's five Base64-wrapped Codex defaults through dashboard Sync, repeat CLI Sync,
+ * Trace M07's four Base64-wrapped Codex defaults through dashboard Sync, repeat CLI Sync,
  * public `events tail`, and interleaved `hook.verify` events while preserving an untouched sibling.
  * Side effects: creates a disposable Git-initialized Codex project, writes wrapped hook settings,
  * calls dashboard Sync and CLI subprocesses, and restores sibling state in `finally`.
@@ -600,7 +599,7 @@ export async function verifyDashboardAndCliSyncHistory(
     await deps.writeProjectFile(
       targetPath,
       ".goat-flow/config.yaml",
-      `version: "${getPackageVersion()}"\nhooks:\n  milestone-timing:\n    enabled: true\n  gruff-code-quality:\n    enabled: true\n`,
+      `version: "${getPackageVersion()}"\nhooks:\n  gruff-code-quality:\n    enabled: true\n`,
     );
     await deps.writeProjectFile(
       deps.dashboardProjectPath,
@@ -610,7 +609,7 @@ export async function verifyDashboardAndCliSyncHistory(
     syncHookStates(targetPath);
 
     const hooksPath = join(targetPath, ".codex/hooks.json");
-    writeWrappedFiveHookCodexFixture(hooksPath);
+    writeWrappedCodexFixture(hooksPath);
     const seedAppend = recordEvidenceEvent({
       producer: "hooks-runtime-evidence",
       eventType: "hook.verify",
@@ -681,7 +680,6 @@ export async function verifyDashboardAndCliSyncHistory(
       "deny-dangerous",
       "deny-git-mutations",
       "gruff-code-quality",
-      "milestone-timing",
       "post-turn-safety",
     ]);
     assert.doesNotMatch(
@@ -784,7 +782,7 @@ export async function verifyDashboardToggleAndCliRepairHistory(
     await deps.writeProjectFile(
       targetPath,
       ".goat-flow/config.yaml",
-      `version: "${getPackageVersion()}"\nhooks:\n  milestone-timing:\n    enabled: true\n`,
+      `version: "${getPackageVersion()}"\nhooks:\n  gruff-code-quality:\n    enabled: true\n`,
     );
     syncHookStates(targetPath);
     const hooksPath = join(targetPath, ".codex/hooks.json");
@@ -795,7 +793,7 @@ export async function verifyDashboardToggleAndCliRepairHistory(
     ).length;
 
     const spoofedToggle = await deps.fetchJson(
-      `/api/hooks/milestone-timing/toggle?path=${encodeURIComponent(targetPath)}`,
+      `/api/hooks/gruff-code-quality/toggle?path=${encodeURIComponent(targetPath)}`,
       {
         method: "POST",
         body: JSON.stringify({
@@ -812,7 +810,7 @@ export async function verifyDashboardToggleAndCliRepairHistory(
     );
 
     const toggleRes = await deps.fetchJson(
-      `/api/hooks/milestone-timing/toggle?path=${encodeURIComponent(targetPath)}`,
+      `/api/hooks/gruff-code-quality/toggle?path=${encodeURIComponent(targetPath)}`,
       {
         method: "POST",
         body: JSON.stringify({ enabled: false }),
@@ -829,7 +827,7 @@ export async function verifyDashboardToggleAndCliRepairHistory(
     );
     assert.equal(togglePayload.entry_point, "dashboard-hooks");
     assert.equal(togglePayload.action, "disable");
-    assert.equal(togglePayload.hook_id, "milestone-timing");
+    assert.equal(togglePayload.hook_id, "gruff-code-quality");
     assert.equal(togglePayload.outcome, "changed");
     const toggleFiles = togglePayload.files as Array<Record<string, unknown>>;
     assert.ok(
@@ -837,7 +835,8 @@ export async function verifyDashboardToggleAndCliRepairHistory(
         toggleFiles[0]?.changes as Array<{ hook_id: string; change: string }>
       ).some(
         (change) =>
-          change.hook_id === "milestone-timing" && change.change === "removed",
+          change.hook_id === "gruff-code-quality" &&
+          change.change === "removed",
       ),
     );
 

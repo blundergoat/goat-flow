@@ -6,7 +6,6 @@
  */
 
 import { warnIfAntigravityCannotStartNode } from "./antigravity-node-runtime.js";
-import { hookCoverageRowDisplay } from "./audit/render.js";
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import { BATCH_HOOK_SCENARIOS } from "./cli-types.js";
@@ -19,86 +18,88 @@ import type {
 
 /** The compact status and any advice to show above the table for this agent. */
 interface AgentStatusText {
-  label: string;
+  label:
+    "Configured" | "Needs setup" | "Needs repair" | "Disabled" | "Unsupported";
   warning?: string;
   scanWarning?: string;
   command?: string | null;
-  earlierBuild?: boolean;
 }
 
-/** A shared Sync can remove a customized registration even when this hook is off. */
-function disabledStatus(state: HookAgentState): AgentStatusText {
-  if (state.registrationIssue === "command-or-response-mismatch")
-    return commandMismatch(state, "disabled registration differs");
-  if (state.drift === "desired-off-actual-on") {
+/** Missing registrations need setup. An existing row in the wrong place needs repair. */
+function registrationLabel(state: HookAgentState): AgentStatusText["label"] {
+  return state.effectiveState.status === "not-registered" &&
+    (!state.registrationIssue ||
+      state.registrationIssue === "registration-missing")
+    ? "Needs setup"
+    : "Needs repair";
+}
+
+/** Preserve local edits and scan-root advice ahead of any project-wide Sync. */
+function localHookProblem(
+  state: HookAgentState,
+  roots: HookState["scanRoots"],
+): AgentStatusText | undefined {
+  const scanWarning =
+    roots?.issue && state.effectiveState.status !== "disabled"
+      ? `${roots.issue} ${state.repairSummary}`
+      : "";
+  if (state.registrationIssue === "command-or-response-mismatch") {
     return {
-      label: "still registered",
+      label: "Needs repair",
       warning:
-        "Disabled but still registered. Review the agent's hook configuration.",
+        "The registered command differs. Review local edits before Sync.",
+      scanWarning,
+      command: state.repairCommand,
     };
   }
-  return { label: "disabled" };
+  if (state.drift === "desired-off-actual-on")
+    return {
+      label: "Needs repair",
+      warning:
+        "Disabled but still registered. Re-sync to apply the saved choice.",
+    };
+  if (scanWarning)
+    return {
+      label:
+        roots?.status === "missing" &&
+        state.effectiveState.severity !== "danger"
+          ? "Needs setup"
+          : "Needs repair",
+      scanWarning,
+    };
+  return undefined;
 }
 
-/** Choose the label and any repair guidance for one project agent. */
+/** Describe local configuration without claiming the provider delivered a live result. */
 function agentStatusText(
   state: HookAgentState | undefined,
-  scanIssue: string | null,
+  roots: HookState["scanRoots"],
 ): AgentStatusText {
-  if (!state) {
+  if (!state)
     return {
-      label: "unknown",
+      label: "Needs repair",
       warning: "Missing diagnostics. Refresh hook status.",
     };
-  }
   const { status, severity } = state.effectiveState;
-  if (!state.supported) {
+  if (
+    !state.supported ||
+    ["provider-live-unsupported", "provider-documented-unsupported"].includes(
+      status,
+    )
+  ) {
     return severity === "danger"
-      ? {
-          label: `unsupported (${state.effectiveStateLabel})`,
-          warning: state.repairSummary,
-        }
-      : { label: "unsupported" };
+      ? { label: "Needs repair", warning: state.repairSummary }
+      : { label: "Unsupported" };
   }
-  if (status === "disabled") return disabledStatus(state);
-  if (status === "effective") return { label: status };
-  if (scanIssue) {
-    const scanWarning = `${scanIssue} ${state.repairSummary}`;
-    // Sync for another hook can remove a customized Stop row while roots are invalid.
-    if (state.registrationIssue === "command-or-response-mismatch")
-      return {
-        ...commandMismatch(state, hookCoverageRowDisplay(state).label),
-        scanWarning,
-      };
-    return { label: "check scan roots", scanWarning };
-  }
-  if (status === "provider-capture-earlier-build") {
-    return { label: "registered*", earlierBuild: true };
-  }
-  return repairText(state);
-}
-
-/** A project-wide Sync may replace this command even when the row has no repair command of its own. */
-function commandMismatch(
-  state: HookAgentState,
-  label: string,
-): AgentStatusText {
-  return {
-    label: "command differs",
-    warning: `${label} [${state.effectiveState.severity}] - review local edits before Sync`,
-    command: state.repairCommand,
-  };
-}
-
-/** Keep a changed launcher distinct from a missing registration, even when both need Sync. */
-function repairText(state: HookAgentState): AgentStatusText {
-  const display = hookCoverageRowDisplay(state);
-  const { severity } = state.effectiveState;
-  if (display.reviewBeforeSync) return commandMismatch(state, display.label);
-  const label = `${display.label} [${severity}]`;
+  const problem = localHookProblem(state, roots);
+  if (problem) return problem;
+  if (status === "disabled") return { label: "Disabled" };
+  if (status === "effective" || status === "provider-capture-earlier-build")
+    return { label: "Configured" };
+  const label = registrationLabel(state);
   return state.repairCommand
     ? { label, command: state.repairCommand }
-    : { label, warning: display.summary };
+    : { label, warning: state.repairSummary };
 }
 
 /** Keep every affected hook and agent beside the shared repair, in project order. */
@@ -157,31 +158,21 @@ export function renderHooksText(
   }
   const warnings = new Map<string, string[]>();
   const commands = new Map<string, string[]>();
-  const width = Math.max(...hooks.map((hook) => hook.id.length));
   const rows: string[] = [];
-  let hasEarlierBuild = false;
   for (const hook of hooks) {
     const entries = [];
-    const scanIssue = hook.scanRoots?.issue ?? null;
     for (const agent of hook.projectAgentIds) {
       const target = `${hook.id}/${agent}`;
-      const { label, warning, scanWarning, command, earlierBuild } =
-        agentStatusText(hook.agents[agent], scanIssue);
-      if (earlierBuild) hasEarlierBuild = true;
+      const { label, warning, scanWarning, command } = agentStatusText(
+        hook.agents[agent],
+        hook.scanRoots,
+      );
       addAction(warnings, warning, target);
       addAction(warnings, scanWarning, target);
       addAction(commands, command, target);
       entries.push({ agent, label });
     }
-    rows.push(
-      `${hook.id.padEnd(width)}  ${hook.enabled ? "enabled " : "disabled"}  ${compactAgentLabels(entries)}`,
-    );
-  }
-  if (hasEarlierBuild) {
-    rows.push(
-      "",
-      "* Live delivery was verified on an earlier build only. See --json for capture details.",
-    );
+    rows.push(`${hook.name} (${hook.id})`, `  ${compactAgentLabels(entries)}`);
   }
   return [...renderActions(warnings, commands), "Hook state", ...rows].join(
     "\n",

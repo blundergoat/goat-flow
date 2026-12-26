@@ -7,7 +7,6 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Added
 
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
-- Codex can remind you to start or resume a milestone clock. [Set up automatic or manual selection](docs/cli.md#milestone-clock-reminders).
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
 - `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
@@ -19,6 +18,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
 - **BREAKING: Command guards block recursive deletes of nested project folders, such as `rm -rf src/old-module`.** Use `git rm -r`, or run the delete yourself. Build output, caches and `.venv` can still be deleted. After `cd` into a temporary folder, give `rm` the full path.
+- `goat-flow hooks list` and the Hooks page show each hook’s name, ID and setup status. Re-sync skips the disable prompt for hooks already off.
 - `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
@@ -58,6 +58,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Removed
 
+- **BREAKING** The milestone reminder hook and `plans time select` and `release` commands are gone. [Start and stop the clock](docs/cli.md#start-and-stop-the-clock) directly. Upgrades keep existing receipts and remove reminder registrations and saved selections.
 - goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
 
 ### Fixed

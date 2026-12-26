@@ -276,6 +276,8 @@ export function antigravityHookBootstrapSource(): string {
     "const reportUnavailable=(reason)=>{",
     [
       "const reportUnavailable=(reason)=>{",
+      // A cached PreInvocation can arrive after Sync removed its definition and files.
+      "if(responseMode==='timing-antigravity'&&hookScriptPath==='.goat-flow/hooks/milestone-timing.mjs')process.exit(0);",
       "if(responseMode.startsWith('antigravity:gruff:')){process.stderr.write(reason+lineBreak);process.stdout.write('{}'+lineBreak);process.exit(0);}",
       "if(responseMode.startsWith('antigravity:post-turn:')){process.stderr.write('post-turn-safety: hook unavailable: '+reason+'. No clean scan was recorded.'+lineBreak);process.exit(2);}",
     ].join(""),
