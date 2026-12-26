@@ -9,7 +9,7 @@ import type { AgentId, AgentProfile } from "../types.js";
 import type { HookSpec } from "./hooks-registry.js";
 
 const HOOK_LAUNCH_MODE_PART_COUNT = 6; // Contract: host, response, result, event, adapter, deadline.
-type HookResponseKind = "policy" | "gruff" | "post-turn" | "timing";
+type HookResponseKind = "policy" | "gruff" | "post-turn";
 
 /** Provider-neutral event names embedded in versioned launcher identities. */
 const CANONICAL_HOOK_EVENTS: Record<HookSpec["event"], string> = {
@@ -84,9 +84,6 @@ function unavailableHookResponseProgram(hookResponseMode: string): string {
   const responseKind = hasNamespacedResponseMode
     ? responseModeParts[1]
     : hookResponseMode;
-  // Optional timing advice exits silently when its launcher cannot start, so the agent's tool call proceeds.
-  if (responseKind === "timing-codex" || responseKind === "timing-claude")
-    return "const reportUnavailable=()=>process.exit(0);";
   // Optional Gruff feedback fails soft so a missing analyzer shell never blocks the user's edit.
   if (responseKind === "gruff") {
     return "const reportUnavailable=(reason)=>{process.stderr.write('gruff-code-quality: hook unavailable: '+reason+'; skipped.'+lineBreak);process.exit(0);};";
@@ -279,7 +276,9 @@ export function antigravityHookBootstrapSource(): string {
     "const reportUnavailable=(reason)=>{",
     [
       "const reportUnavailable=(reason)=>{",
-      "if(responseMode==='timing-antigravity'||responseMode.startsWith('antigravity:gruff:')){process.stderr.write(reason+lineBreak);process.stdout.write('{}'+lineBreak);process.exit(0);}",
+      // A cached PreInvocation can arrive after Sync removed its definition and files.
+      "if(responseMode==='timing-antigravity'&&hookScriptPath==='.goat-flow/hooks/milestone-timing.mjs')process.exit(0);",
+      "if(responseMode.startsWith('antigravity:gruff:')){process.stderr.write(reason+lineBreak);process.stdout.write('{}'+lineBreak);process.exit(0);}",
       "if(responseMode.startsWith('antigravity:post-turn:')){process.stderr.write('post-turn-safety: hook unavailable: '+reason+'. No clean scan was recorded.'+lineBreak);process.exit(2);}",
     ].join(""),
   );
@@ -341,11 +340,9 @@ function structuredHookLaunchBootstrap(hookResponseMode: string): string {
  * Use before provider protocol selection so optional feedback stays non-blocking.
  *
  * @param spec - hook being registered; an unknown id uses fail-closed policy behavior
- * @returns policy, timing, Gruff, or post-turn category; never empty
+ * @returns policy, Gruff, or post-turn category; never empty
  */
 function hookResponseKind(spec: HookSpec): HookResponseKind {
-  // Milestone timing is optional advice, so an unavailable launcher exits quietly instead of blocking the tool call.
-  if (spec.id === "milestone-timing") return "timing";
   // Gruff is optional feedback, so unavailable execution is shown as a non-blocking skip.
   if (spec.id === "gruff-code-quality") return "gruff";
   // Post-turn safety must return a failing scan outcome instead of a permission payload.
@@ -365,8 +362,6 @@ function legacyHookLaunchMode(
   agentId: AgentId,
   responseKind: HookResponseKind,
 ): string {
-  // Timing advice names its provider; the launcher and unavailable response recognize the registered timing modes.
-  if (responseKind === "timing") return "timing-" + agentId;
   // Feedback and Stop hooks keep their category-specific unavailable message on every host.
   if (responseKind !== "policy") return responseKind;
   // Antigravity requires its decision JSON shape for legacy command admission.
@@ -988,7 +983,7 @@ export function matcherForAgent(agent: AgentProfile, spec: HookSpec): string {
 }
 
 /**
- * Select provider tool names that replace the registry matcher for policy checks and Codex timing advice.
+ * Select provider tool names that replace the registry matcher for policy checks.
  * Use before general matcher translation; null means this hook/provider pair has no override.
  *
  * @param agentId - provider whose tool names appear in the registration
@@ -999,9 +994,6 @@ function toolMatcherOverride(agentId: AgentId, hookId: string): string | null {
   // Match the individual GitHub tool name when Codex delivers it, including calls from code mode.
   if (agentId === "codex" && hookId === "deny-git-mutations")
     return "^Bash$|^mcp__codex_apps__github_.*$";
-  // Codex timing advice uses the shell and apply_patch tool names Codex reports, in place of the registry's Claude tool names.
-  if (agentId === "codex" && hookId === "milestone-timing")
-    return "Bash|^apply_patch$";
   // Claude policy checks cover its shell and monitor tools before those actions can affect the user's project.
   if (
     agentId === "claude" &&

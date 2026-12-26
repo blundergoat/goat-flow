@@ -9,7 +9,7 @@
  * the Node runtime replaces it. Nothing here executes text or expands shell syntax: when a shape cannot be read safely the
  * helpers return null, "unresolved" or -1 so the hook can refuse the command with a reason instead of guessing what would run.
  */
-import { dropFirstPolicyShellWord, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, isPolicySubshellCommandSubstitution, joinPolicyShellWords, splitPolicyShellWords, normalizeLeadingPolicyWord, normalizePolicyGitExecutableWord, normalizePolicyGhExecutableWord, normalizePolicyEnvPrefix, stripPolicyAssignmentPrefix, stripPolicyXargsPayload, stripPolicyWatchPayload, stripPolicyParallelPayload, } from "./policy-words.mjs";
+import { dropFirstPolicyShellWord, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, isPolicySubshellCommandSubstitution, joinPolicyShellWords, policyArgvAfter, splitPolicyCommandWords, splitPolicyShellWords, splitPolicyShellWordsAfter, normalizeLeadingPolicyWord, normalizePolicyGitExecutableWord, normalizePolicyGhExecutableWord, normalizePolicyEnvPrefix, startsWithPolicyAssignment, stripPolicyAssignmentPrefix, stripPolicyXargsPayload, stripPolicyWatchPayload, stripPolicyParallelPayload, policySpanEnd, } from "./policy-words.mjs";
 import { asciiLowerCase } from "./policy-input.mjs";
 import { normalizePolicyTimePrefix, normalizePolicySudoPrefix, normalizePolicyExecPrefix, normalizePolicyTimeoutPrefix, normalizePolicySetsidPrefix, normalizePolicyStdbufPrefix, normalizePolicyIonicePrefix, normalizePolicyTasksetPrefix, normalizePolicyChrtPrefix, normalizePolicyFlockPrefix, } from "./policy-prefixes.mjs";
 // A redirection word on its own (`2>`, `{fd}>`, `&>>`) takes the next word as its target; an attached form (`>out`) is complete by itself.
@@ -23,7 +23,10 @@ const redirectionAttachedWord = /^(?:(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<
  * @returns "command" with the text after the redirections, or "absent" when nothing was stripped or no command word remains
  */
 export function stripLeadingPolicyShellRedirections(command) {
-    const words = splitPolicyShellWords(command);
+    // No redirection starts with a letter, so an ordinary command is not read to its end.
+    if (/^[A-Za-z_]/u.test(command))
+        return { kind: "absent" };
+    const words = splitPolicyCommandWords(command);
     let index = 0;
     while (index < words.length) {
         const word = words[index] ?? "";
@@ -39,7 +42,10 @@ export function stripLeadingPolicyShellRedirections(command) {
             break;
     }
     return index > 0 && index < words.length
-        ? { kind: "command", command: joinPolicyShellWords(words, index) }
+        ? {
+            kind: "command",
+            command: joinPolicyShellWords(splitPolicyShellWordsAfter(command, index), 0),
+        }
         : { kind: "absent" };
 }
 /**
@@ -275,6 +281,14 @@ export function countPolicySubstitutionOpeners(input) {
     }
     return count;
 }
+/** Return the end of double-quoted text or a substitution that opens here, or -1 when quotes must be paired one by one. */
+function nestedSpanEnd(state, input, index) {
+    if (state.flat || state.escaped || state.quote !== "")
+        return -1;
+    const end = policySpanEnd(input, index);
+    state.flat = end === -1;
+    return end ?? -1;
+}
 /**
  * Cut a trailing shell comment so `git status # later` is judged as `git status`, while `echo '#'` and `safe#word` keep their hashes.
  * A `#` starts a comment only at an unescaped word boundary, outside quotes.
@@ -286,6 +300,12 @@ export function stripUnquotedPolicyShellComments(input) {
     const state = { quote: "", escaped: false };
     let output = "";
     for (let index = 0; index < input.length; index++) {
+        const end = nestedSpanEnd(state, input, index);
+        if (end >= 0) {
+            output += input.slice(index, end + 1);
+            index = end;
+            continue;
+        }
         const char = input.charAt(index);
         if (!consumeRedirectQuote(state, char, isPolicyAnsiQuoteStart(input, index)) &&
             char === "#") {
@@ -301,21 +321,27 @@ export function stripUnquotedPolicyShellComments(input) {
  * The offset is in UTF-8 bytes to match the Bash guard's C-locale indexing, so callers slice with Buffer rather than string indexes.
  *
  * @param input - one command text
+ * @param ignored - byte offsets of `)` characters to read past, such as one that ends a `case` pattern
  * @returns the byte offset of the unmatched closer, or -1 when every closer is matched, quoted or escaped
  */
-export function findUnmatchedPolicyClosingParen(input) {
+export function findUnmatchedPolicyClosingParen(input, ignored = new Set()) {
     const bytes = Buffer.from(input, "utf8");
     const quoteInput = bytes.toString("latin1");
     const state = { quote: "", escaped: false };
     let depth = 0;
     for (let byteIndex = 0; byteIndex < bytes.length; byteIndex++) {
+        const end = nestedSpanEnd(state, quoteInput, byteIndex);
+        if (end >= 0) {
+            byteIndex = end;
+            continue;
+        }
         // Multi-byte UTF-8 continuation bytes never equal a quote, backslash or parenthesis, so byte-wise scanning is safe.
         const char = String.fromCharCode(bytes[byteIndex] ?? 0);
         if (consumeRedirectQuote(state, char, isPolicyAnsiQuoteStart(quoteInput, byteIndex)))
             continue;
         if (char === "(")
             depth++;
-        else if (char === ")") {
+        else if (char === ")" && !ignored.has(byteIndex)) {
             depth--;
             if (depth < 0)
                 return byteIndex;
@@ -323,9 +349,86 @@ export function findUnmatchedPolicyClosingParen(input) {
     }
     return -1;
 }
+/** A `case` word where a command can start: first, or after a pipe, a bracket, a keyword such as `do`, or `time` with its options. */
+const caseListStart = /(?:^|[|&(){])[ \t\r\n\v\f]*(?:(?:do|then|else|if|elif|while|until|time|-p|--|coproc|!|\{)[ \t\r\n\v\f]+)*case(?=[ \t\r\n\v\f])/gu;
+/** A header ending at `in` leaves the first pattern for the next nonempty segment. */
+function endsWithCaseHeader(segment) {
+    // Bash also accepts a line break between the word and `in`.
+    if (segment === "in")
+        return true;
+    for (const match of segment.matchAll(caseListStart)) {
+        const word = segment.slice(match.index + match[0].length);
+        if (dropFirstPolicyShellWord(word) === "in")
+            return true;
+    }
+    return false;
+}
+/** Find the next segment after the separator at `end`. The splitter skips each comment through the end of its line. */
+function nextSegmentOffset(input, end) {
+    if (input[end] === "#") {
+        const newline = input.indexOf("\n", end);
+        return newline < 0 ? input.length : newline + 1;
+    }
+    const pair = input.slice(end, end + 2);
+    return end + (pair === "&&" || pair === "||" ? 2 : 1);
+}
+/**
+ * Locate patterns that start their own segment. Only a case header or an arm terminator (`;;`, `;&`, `;;&`)
+ * can introduce one. A newline inside the arm may instead introduce a subshell such as `(ls | sh)`.
+ *
+ * @param input - the command chain before splitting
+ * @param segments - the splitter's original segments, including empty ones between adjacent separators
+ * @returns indexes where the first word may be a case pattern
+ */
+export function policyCasePatternSegments(input, segments) {
+    const patterns = new Set();
+    if (!input.includes("case"))
+        return patterns;
+    let offset = 0;
+    let pending = false;
+    for (const [index, raw] of segments.entries()) {
+        const start = input.indexOf(raw, offset);
+        if (start < 0)
+            break;
+        const segment = raw.replace(/^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu, "");
+        const end = start + raw.length;
+        const separator = input.slice(end, end + 2);
+        if (segment !== "") {
+            if (pending)
+                patterns.add(index);
+            pending =
+                /^[#\n]/u.test(separator) &&
+                    segment.endsWith("in") &&
+                    endsWithCaseHeader(segment);
+        }
+        // The splitter leaves the separators out. Inspect their original spelling so blank lines never stand in for `;;`.
+        if (separator === ";;" || separator === ";&")
+            pending = true;
+        offset = nextSegmentOffset(input, end);
+    }
+    return patterns;
+}
+/**
+ * Tell whether a `)` ends the pattern of a `case` list, as in `do case $x in a) ls`. Without that bracket, `ls` reads as an argument.
+ *
+ * @param before - the command up to the bracket, from its start or from the unmatched bracket before it
+ * @returns true only when the list stands where a command can start and this bracket is the first one that ends its pattern
+ */
+function endsPolicyCasePattern(before) {
+    for (const match of before.matchAll(caseListStart)) {
+        const start = match.index + match[0].length - "case".length;
+        const lead = before.slice(0, start);
+        // Nothing is left only when this bracket, and not an earlier one, ends the pattern. In quoted text, `lead` hides the added bracket.
+        if (stripPolicyCasePrefix(`${before.slice(start)})`) === "" &&
+            findUnmatchedPolicyClosingParen(`${lead})`) === Buffer.byteLength(lead))
+            return true;
+    }
+    return false;
+}
 /**
  * Unwrap subshell parentheses so `(git status)` or `(( git status ))` is judged as `git status`.
  * Leading `(` characters are dropped and each unmatched `)` becomes a space; quoted, escaped and `$(` parentheses are untouched.
+ * The `)` that ends the pattern of a `case` list stays, so the command after it can still be found.
  *
  * @param input - one command segment
  * @returns the unwrapped text with surrounding ASCII whitespace trimmed; a segment with no parentheses comes back unchanged
@@ -334,11 +437,20 @@ export function stripPolicySubshellParentheses(input) {
     let text = input.replace(/^[ \t\r\n\v\f]+/u, "");
     while (text.startsWith("("))
         text = text.slice(1).replace(/^[ \t\r\n\v\f]+/u, "");
+    const kept = new Set();
+    let searched = 0;
     for (;;) {
-        const closerByteOffset = findUnmatchedPolicyClosingParen(text);
+        const closerByteOffset = findUnmatchedPolicyClosingParen(text, kept);
         if (closerByteOffset < 0)
             break;
         const bytes = Buffer.from(text, "utf8");
+        const before = bytes.subarray(searched, closerByteOffset).toString("utf8");
+        // The first unmatched `)` after a list starts ends its pattern, so the text before this one needs no second look.
+        searched = closerByteOffset + 1;
+        if (endsPolicyCasePattern(before)) {
+            kept.add(closerByteOffset);
+            continue;
+        }
         text =
             bytes.subarray(0, closerByteOffset).toString("utf8") +
                 " " +
@@ -747,6 +859,8 @@ export function findPolicyNativeConditionalCommands(input, host) {
     commands.push(group.body);
     return readPolicyNativeElse(group.tail.replace(/^[ \t\r\n\v\f]+/u, ""), host, commands);
 }
+/** Text after a `)` that starts a command. An operator, a redirection, a comment, a closing brace or a closing keyword such as `then` never does. */
+const commandAfterBracket = /^(?!\}|\{[A-Za-z_][A-Za-z0-9_]*\}[<>]|(?:then|do|done|else|elif|fi|esac)(?![A-Za-z0-9_]))[^<>|&)0-9#]/u;
 /**
  * Peel a case header and arm without letting quoted parentheses become shell grammar.
  *
@@ -768,14 +882,50 @@ export function stripPolicyCasePrefix(input) {
     if (offset < 0)
         return input;
     const bytes = Buffer.from(pattern);
-    const alternatives = bytes.subarray(0, offset).toString("utf8");
-    if (splitPolicyShellWords(alternatives.replace(/[ \t]*\|[ \t]*/gu, "|"))
-        .length !== 1)
-        return input;
-    return bytes
+    const alternatives = bytes
+        .subarray(0, offset)
+        .toString("utf8")
+        .replace(/[ \t]*\|[ \t]*/gu, "|");
+    const command = bytes
         .subarray(offset + 1)
         .toString("utf8")
         .replace(/^[ \t\r\n\v\f]+/u, "");
+    // `( $(fetch) | sh )` is a subshell. Without a `case` header, a built value is a pattern only when a command follows the bracket.
+    const words = arm !== input || commandAfterBracket.test(command)
+        ? splitPolicyCommandWords(alternatives)
+        : splitPolicyShellWords(alternatives);
+    return words.length === 1 ? command : input;
+}
+/**
+ * Recover a command that also parses as a case pattern, e.g. `(cat<server.key)` or the pipeline in `(cd src && gen | sh)`.
+ * Keep the ordinary segment check as well, since a command can follow the bracket in `if (x) then eval ls`.
+ *
+ * @param segment - a complete command segment, including any shell keywords
+ * @param startsPattern - the preceding segment introduced a case arm
+ * @returns the ambiguous text without its grouping parentheses, or null when no command was hidden
+ */
+export function policySubshellCommand(segment, startsPattern) {
+    if (!segment.includes(")"))
+        return null;
+    let command = startsPattern ? stripPolicyCasePrefix(segment) : segment;
+    while (command !== "") {
+        command = command.replace(/^(?:\([ \t\r\n\v\f]*)+/u, "");
+        const tail = stripPolicyCasePrefix(command);
+        if (tail !== command) {
+            if (!/^case[ \t\r\n\v\f]/u.test(command))
+                return stripPolicySubshellParentheses(command.slice(0, command.length - tail.length));
+            command = tail;
+            continue;
+        }
+        // A loop or function can put both the case header and the subshell in this segment.
+        const next = /^time[ \t\r\n\v\f]/u.test(command)
+            ? normalizePolicyTimePrefix(command.slice(4))
+            : stripControlPrefix(command);
+        if (next === null)
+            break;
+        command = next.replace(/^[ \t\r\n\v\f]+/u, "");
+    }
+    return null;
 }
 // Shell grammar that can sit in front of the real command: negation, group openers, case arms, coproc, keywords and function headers.
 const commandSyntaxPrefixes = [
@@ -787,6 +937,15 @@ const commandSyntaxPrefixes = [
     /^[A-Za-z_][A-Za-z0-9_]*[ \t\r\n\v\f]*\(\)[ \t\r\n\v\f]*[({][ \t\r\n\v\f]*/u,
     /^function[ \t\r\n\v\f]+[A-Za-z_][A-Za-z0-9_]*(?:[ \t\r\n\v\f]*\(\))?[ \t\r\n\v\f]*\{[ \t\r\n\v\f]*/u,
 ];
+/** Return the text after one shell keyword, group opener or function header in `command`, or null for an ordinary command. */
+function stripControlPrefix(command) {
+    for (const prefix of commandSyntaxPrefixes) {
+        const match = prefix.exec(command);
+        if (match)
+            return command.slice(match[0].length);
+    }
+    return null;
+}
 /**
  * Peel one layer of shell grammar from the front of a segment so `if git status` or `{ git status` is judged as `git status`.
  * `command -p --` and `builtin --` lookups are removed too; other options after `command` stay, since they are not shell grammar.
@@ -817,12 +976,7 @@ function stripPolicyCommandSyntax(command) {
     const caseBody = stripPolicyCasePrefix(command);
     if (caseBody !== command)
         return caseBody;
-    for (const prefix of commandSyntaxPrefixes) {
-        const match = prefix.exec(command);
-        if (match)
-            return command.slice(match[0].length);
-    }
-    return null;
+    return stripControlPrefix(command);
 }
 const niceValueOptions = new Set(["-n", "--adjustment"]);
 const wrapperQueries = new Set(["--help", "--version"]);
@@ -834,7 +988,7 @@ const wrapperQueries = new Set(["--help", "--version"]);
  * @returns "command" with the argv-quoted child, "terminal" for help/version, "unresolved" for a missing value or unknown option
  */
 function normalizePolicyNicePayload(command) {
-    const words = splitPolicyShellWords(command);
+    const words = splitPolicyCommandWords(command);
     let index = 0;
     while (index < words.length) {
         const word = words[index] ?? "";
@@ -858,7 +1012,7 @@ function normalizePolicyNicePayload(command) {
     }
     return {
         kind: "command",
-        command: joinPolicyShellWords(words, index, "argv"),
+        command: policyArgvAfter(command, index),
     };
 }
 // Wrappers whose parser reads the text after the wrapper word and returns a structured payload.
@@ -957,6 +1111,7 @@ function rawPolicyCommandWord(command) {
 /**
  * Normalize GitHub executable spellings and decode quoted or escaped words so wrapper lookup sees the real name.
  * An unquoted `$IFS` in the word hides word boundaries the hook cannot resolve, so it returns null and the command is refused.
+ * A variable set in front, as in `NAME="O'Neil" git status`, stays as typed: the reader that skips it next still needs its quotes.
  *
  * @param command - segment text with leading whitespace removed
  * @returns the command with its first word normalized, or null for unresolved IFS expansion
@@ -969,6 +1124,8 @@ function normalizePolicyExecutableCandidate(command) {
         : candidate;
     if (decoded === null)
         return null;
+    if (startsWithPolicyAssignment(command))
+        return command;
     const decodedWord = rawPolicyCommandWord(decoded);
     return (normalizePolicyGhExecutableWord(decodedWord) +
         decoded.slice(decodedWord.length));

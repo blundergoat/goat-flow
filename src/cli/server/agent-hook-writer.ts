@@ -25,7 +25,7 @@ import {
   type AgentHookJsonObject,
 } from "./agent-hook-command.js";
 import { writeFileAtomic } from "./safe-exec.js";
-import type { HookSpec } from "./hooks-registry.js";
+import { INSTALL_RETIRED_HOOKS, type HookSpec } from "./hooks-registry.js";
 
 /** Result of reading an agent hook config without mutating it. */
 export interface AgentHookReadState {
@@ -201,7 +201,6 @@ function registrationTargets(
 ): ManagedHookRegistrationTarget[] {
   if (agent.id === "antigravity") {
     const beforeModel = { event: "PreInvocation", matcher: null };
-    if (spec.id === "milestone-timing") return [beforeModel];
     if (spec.event === "Stop") return [{ event: "Stop", matcher: null }];
     const tool = { event: spec.event, matcher: matcherForAgent(agent, spec) };
     // Gruff records edited paths on PostToolUse. Only PreInvocation can deliver the findings to the model.
@@ -211,11 +210,7 @@ function registrationTargets(
   if (spec.event === "Stop" || agent.id === "copilot")
     return [{ event, matcher: null }];
   const matcher = matcherForAgent(agent, spec);
-  if (
-    ["milestone-timing", "deny-dangerous", "deny-git-mutations"].includes(
-      spec.id,
-    )
-  )
+  if (["deny-dangerous", "deny-git-mutations"].includes(spec.id))
     return [{ event, matcher }];
   return matcherParts(matcher).map((part) => ({ event, matcher: part }));
 }
@@ -459,6 +454,27 @@ function registrationRows(
       if (Array.isArray(entries)) rows.push(...entries);
   }
   return rows;
+}
+
+/**
+ * Find removed hooks by their owned provider commands, including obsolete events.
+ *
+ * @param projectPath - project with the provider settings
+ * @param agent - provider whose existing registrations are being previewed
+ * @returns the retired hook ids that install will unregister
+ */
+export function retiredHookRegistrations(
+  projectPath: string,
+  agent: AgentProfile,
+): string[] {
+  if (!agent.hookConfigFile) return [];
+  const { value: settings } = readJsonFile(configPath(projectPath, agent));
+  const rows = registrationRows(settings, agent);
+  return INSTALL_RETIRED_HOOKS.filter(
+    (spec) =>
+      (agent.id === "antigravity" && Object.hasOwn(settings, spec.id)) ||
+      managedRegistrationCommandCount(rows, spec) > 0,
+  ).map((spec) => spec.id);
 }
 
 /**

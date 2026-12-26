@@ -544,6 +544,76 @@ describe("hook provider adapters", () => {
     }
   });
 
+  // Vary one field of a completed Stop to distinguish a Git merge notice from another hook's result or unfinished coverage.
+  it("delivers a completed merge advisory and keeps incomplete or mixed advisories from ending Stop", () => {
+    const valid: HookResultEnvelope = {
+      ...providerHookResult("codex", "turn-stop", "pass"),
+      hookId: "post-turn-safety",
+      outcome: "advisory",
+      reasonCode: "findings-reported",
+      findings: [
+        {
+          code: "unmerged-files",
+          message:
+            "Git reports 1 unmerged file. Leave the conflict markers for the user to resolve.",
+          target: "project",
+        },
+      ],
+    };
+    // Decode the child's response before making the registered Codex decision.
+    const adapt = (result: HookResultEnvelope) =>
+      adaptHookResultForProvider(
+        decodeFixtureResult(result),
+        "codex",
+        "turn-stop",
+      );
+    assert.deepEqual(validateHookResultEnvelope(valid), []);
+    assert.deepEqual(JSON.parse(adapt(valid).stdout ?? ""), {
+      systemMessage: valid.findings[0].message,
+    });
+    for (const change of [
+      { hookId: "another-hook" },
+      { reasonCode: "coverage-incomplete" },
+      {
+        findings: [
+          { code: "unmerged-files", message: "Unexpected scanner output" },
+        ],
+      },
+      {
+        coverage: {
+          status: "partial",
+          attemptedUnits: 2,
+          completedUnits: 1,
+          skippedUnits: 1,
+        },
+      },
+      {
+        findings: [
+          ...valid.findings,
+          { code: "safety-hazard", message: "Blocked a finding" },
+        ],
+      },
+      { execution: { ...valid.execution, failureClass: "infrastructure" } },
+    ] as const) {
+      assert.equal(
+        adapt({ ...valid, ...change } as HookResultEnvelope).state,
+        "unsupported",
+      );
+    }
+    const block = adapt({
+      ...valid,
+      outcome: "block",
+      reasonCode: "policy-blocked",
+    });
+    const reply = JSON.parse(block.stdout ?? "");
+    assert.equal(reply.decision, "block");
+    assert.ok(
+      reply.reason.includes(
+        "Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.",
+      ),
+    );
+  });
+
   // A legacy replay warning must remain visible and leave other hooks free to block.
   it("delivers the coverage-gap terminal warning as a Codex system message without continue false", () => {
     const gapFinding = {

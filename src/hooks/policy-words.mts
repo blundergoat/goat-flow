@@ -2,10 +2,6 @@
 import { asciiLowerCase } from "./policy-input.mjs";
 
 const ignoredEnvOptionPrefixes = [
-  /^--unset=[^ \t\r\n\v\f]+[ \t\r\n\v\f]*/u,
-  /^--unset[ \t\r\n\v\f]+[^ \t\r\n\v\f]+[ \t\r\n\v\f]*/u,
-  /^-u[ \t\r\n\v\f]+[^ \t\r\n\v\f]+[ \t\r\n\v\f]*/u,
-  /^-u[^ \t\r\n\v\f]+[ \t\r\n\v\f]*/u,
   /^--(?:ignore-environment|null|debug)(?:[ \t\r\n\v\f]+|$)/u,
   /^-[i0v]+(?:[ \t\r\n\v\f]+|$)/u,
   /^--[ \t\r\n\v\f]+/u,
@@ -20,6 +16,11 @@ function stripPolicyEnvOption(
     const match = prefix.exec(command);
     if (match) return command.slice(match[0].length);
   }
+  const unset =
+    /^(?:--unset(?:=|[ \t\r\n\v\f]+)|-u[ \t\r\n\v\f]*)(?=[^ \t\r\n\v\f])/u.exec(
+      command,
+    );
+  if (unset) return dropFirstPolicyShellWord(command.slice(unset[0].length));
   const directory =
     /^(?:--chdir(?:=|[ \t\r\n\v\f]+)|-[cC][ \t\r\n\v\f]+)/u.exec(command);
   if (!directory) return null;
@@ -79,9 +80,19 @@ export function normalizePolicyEnvPrefix(
  * @returns the residual command text, or null when the first word is not an assignment
  */
 export function stripPolicyAssignmentPrefix(command: string): string | null {
-  return /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(command)
+  return startsWithPolicyAssignment(command)
     ? dropFirstPolicyShellWord(command)
     : null;
+}
+
+/**
+ * Tell whether a variable is set in front, as in `NAME=x ls`.
+ *
+ * @param command - shell text with leading whitespace removed
+ * @returns true when the first word is an assignment
+ */
+export function startsWithPolicyAssignment(command: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(command);
 }
 
 /**
@@ -203,7 +214,6 @@ const ansiEscapes: Record<string, string> = {
   "'": "'",
   '"': '"',
   "?": "?",
-  "\n": "",
 };
 
 /**
@@ -406,6 +416,352 @@ export function stripPolicyShellQuotesForPathScan(input: string): string {
 }
 
 /**
+ * Text that keeps spaces inside one shell word, as its opening and closing characters, e.g. `$(echo a; echo b)`. `"${` stands for a
+ * value such as `"${x:-it's}"`, where an apostrophe is plain text because the value is already inside double quotes.
+ */
+const wordSpans = new Map([
+  ["$(", ")"],
+  ["<(", ")"],
+  [">(", ")"],
+  ["(", ")"],
+  ["${", "}"],
+  ['"${', "}"],
+  ["$'", "'"],
+  ["'", "'"],
+  ['"', '"'],
+]);
+
+/**
+ * Bash lets apostrophes quote text inside a value, even in double quotes, e.g. `"${x:-'"'}"` or `"${x%'"'}"`. A single one, as in
+ * `"${x:-it's}"`, is plain text in `sh` and an error in Bash.
+ */
+function valueUsesQuotes(input: string, index: number): boolean {
+  const value = input.slice(index, index + 200).replace(/\\[^]/gu, "");
+  return (value.split("}", 1)[0] ?? "").split("'").length % 2 === 1;
+}
+
+/** Inside double quotes only commands and values open a span, and a quote only inside such a value. */
+function openingSpanInDouble(
+  input: string,
+  index: number,
+  current: string,
+): string {
+  const pair = input.slice(index, index + 2);
+  if (pair === "$(") return pair;
+  if (pair === "${") return valueUsesQuotes(input, index) ? pair : '"${';
+  return current !== '"' && pair.startsWith('"') ? '"' : "";
+}
+
+/** Return the opening characters of a span that starts here, or an empty string; double quotes keep only expansions active. */
+function openingWordSpan(
+  input: string,
+  index: number,
+  current: string,
+): string {
+  if (current.endsWith("'")) return "";
+  if (current.startsWith('"'))
+    return openingSpanInDouble(input, index, current);
+  const pair = input.slice(index, index + 2);
+  const char = pair.charAt(0);
+  // A plain bracket belongs to the word only inside a substitution.
+  if (char === "(") return current.endsWith("(") ? char : "";
+  return [pair, char].find((opener) => wordSpans.has(opener)) ?? "";
+}
+
+/**
+ * Tell whether `<<` after this text is a shift, as in `$(( (1) <<2 ))`, `y[1<<2]=3` or `${y:1<<2}`, and not a heredoc.
+ *
+ * @param text - the command up to the operator
+ * @returns true when the nearest bracket still open around it holds a number
+ */
+export function isPolicyShift(text: string): boolean {
+  let closed = 0;
+  for (let index = text.length - 1; index >= 0; index--) {
+    const char = text.charAt(index);
+    if (/[)\]}]/u.test(char)) closed++;
+    else if (/[([{]/u.test(char) && --closed < 0) {
+      const opener = text.charAt(index - 1) + char;
+      if (char === "[" || opener === "((" || opener === "${") return true;
+      if (/[$<>]\(/u.test(opener)) return false;
+      closed = 0;
+    }
+  }
+  return false;
+}
+
+/** A heredoc named on a command line, e.g. `<<-'EOF'`; its lines start after that line. */
+export interface PolicyHeredocName {
+  delimiter: string;
+  stripTabs: boolean;
+  /** Length of the operator with its delimiter. */
+  length: number;
+}
+
+/**
+ * Read the heredoc operator that starts here.
+ *
+ * @param input - POSIX shell text, outside quotes at this offset
+ * @param index - offset that may hold the first `<`
+ * @returns the heredoc it names; null for any other text, including a here-string such as `<<< word`
+ */
+export function readPolicyHeredocName(
+  input: string,
+  index: number,
+): PolicyHeredocName | null {
+  if (!input.startsWith("<<", index) || input.charAt(index - 1) === "<")
+    return null;
+  const operator =
+    /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\[^\n]|[^ \t\n;&|()<>'"\\])+)/u.exec(
+      input.slice(index, index + 200),
+    );
+  if (operator === null) return null;
+  return {
+    delimiter: (operator[2] ?? "").replace(/['"\\]/gu, ""),
+    stripTabs: operator[1] === "-",
+    length: operator[0].length,
+  };
+}
+
+/**
+ * Step over the lines of the heredocs that one command line names. They may hold any quote.
+ *
+ * @param input - shell text that holds the command line and what follows it
+ * @param newline - offset of the line break that ends the command line
+ * @param heredocs - the heredocs in the order they were named
+ * @param inSubstitution - true inside `$( )` or `<( )`, where Bash also ends the lines at `EOF)`
+ * @returns the offset of the last character that belongs to them; -1 when one never ends or nothing follows it
+ */
+export function policyHeredocLinesEnd(
+  input: string,
+  newline: number,
+  heredocs: readonly PolicyHeredocName[],
+  inSubstitution = false,
+): number {
+  let end = newline;
+  for (const { delimiter, stripTabs } of heredocs)
+    for (;;) {
+      const start = end + 1;
+      end = input.indexOf("\n", start);
+      const raw = input.slice(start, end < 0 ? input.length : end);
+      const line = stripTabs ? raw.replace(/^\t+/u, "") : raw;
+      if (inSubstitution && policyHeredocEndsAtBracket(line, delimiter)) {
+        end = start + raw.length - line.length + delimiter.length - 1;
+        break;
+      }
+      if (end < 0) return -1;
+      if (line === delimiter) break;
+    }
+  return end;
+}
+
+/**
+ * Tell whether a heredoc inside `$( )` ends on the line of the closing bracket, e.g. `EOF)"`. Bash then goes on after the delimiter.
+ *
+ * @param line - one line of the heredoc, without the tabs that `<<-` strips
+ * @param delimiter - the word that ends the heredoc
+ * @returns true when the line starts with the delimiter and a closing bracket follows it
+ */
+export function policyHeredocEndsAtBracket(
+  line: string,
+  delimiter: string,
+): boolean {
+  return (
+    delimiter !== "" &&
+    line.startsWith(delimiter) &&
+    line.includes(")", delimiter.length)
+  );
+}
+
+/** Position in one span while its closing character is searched, with the heredocs whose lines start after the current line. */
+interface WordSpanScan {
+  input: string;
+  index: number;
+  spans: string[];
+  heredocs: (PolicyHeredocName & { depth: number })[];
+}
+
+/** Step over an escaped character, or over a comment inside brackets, e.g. `$(ls # it's a list`; false when neither starts here. */
+function skipSpanText(scan: WordSpanScan, current: string): boolean {
+  const { input, index } = scan;
+  const char = input.charAt(index);
+  if (char === "\\" && current !== "'") {
+    scan.index++;
+    return true;
+  }
+  if (
+    char !== "#" ||
+    !current.endsWith("(") ||
+    // An escaped space, as in `a\ #b`, keeps the `#` in its word, while a backslash at a line end leaves nothing behind.
+    !/[ \t\n;&|()]$/u.test(
+      input
+        .slice(Math.max(0, index - 40), index)
+        .replace(/\\[^\n]/gu, "_")
+        .replace(/\\\n/gu, ""),
+    )
+  )
+    return false;
+  const newline = input.indexOf("\n", index);
+  scan.index = (newline < 0 ? input.length : newline) - 1;
+  return true;
+}
+
+/** Remember a heredoc named inside brackets, e.g. `$(cat <<'EOF'`; false when none starts here. A here-string is only stepped over. */
+function readSpanHeredoc(scan: WordSpanScan, current: string): boolean {
+  if (!current.endsWith("(") || !scan.input.startsWith("<<", scan.index))
+    return false;
+  if (scan.input.charAt(scan.index + 2) === "<") {
+    scan.index += 2;
+    return true;
+  }
+  const heredoc = readPolicyHeredocName(scan.input, scan.index);
+  if (heredoc === null) return false;
+  scan.heredocs.push({ ...heredoc, depth: scan.spans.length });
+  scan.index += heredoc.length - 1;
+  return true;
+}
+
+/** At the end of a line, step over the lines of the heredocs it named; they may hold any quote. False when one never ends. */
+function skipSpanHeredocs(scan: WordSpanScan): boolean {
+  const heredocs = scan.heredocs.splice(0);
+  const end = policyHeredocLinesEnd(scan.input, scan.index, heredocs, true);
+  if (end >= 0) scan.index = end;
+  return end >= 0;
+}
+
+/** Leave the innermost span. False when a heredoc named in it has no lines yet, unless `<<` was a shift, as in `$(( (1<<2) + 1 ))`. */
+function closeWordSpan(scan: WordSpanScan): boolean {
+  const depth = scan.spans.length;
+  const closed = scan.spans.pop();
+  const waiting = scan.heredocs.filter((heredoc) => heredoc.depth >= depth);
+  scan.heredocs = scan.heredocs.filter((heredoc) => heredoc.depth < depth);
+  if (waiting.length === 0) return true;
+  // In a sum, only plain brackets stand between the shift and the `$(` that opens it.
+  const outer = [...scan.spans].reverse().find((span) => span !== "(");
+  return closed === "(" && outer === "$(";
+}
+
+/**
+ * Open or close a `case` list inside brackets; false when neither starts here. In `$(case x in a) ls;; esac)` the bracket after `a`
+ * closes nothing, so the list is a span of its own that ends at `esac`. Its name ends with a bracket because commands run in it.
+ * The word counts only where a command can start, so `echo \; case x)` opens no list. `endSpanCaseWord` then looks for `in`.
+ */
+function readSpanCase(scan: WordSpanScan, current: string): boolean {
+  const { input, index } = scan;
+  if (!current.endsWith("(") || !/[ce]/u.test(input.charAt(index)))
+    return false;
+  const word = /^(?:case(?:[ \t\n]|\\\n)+|esac(?![A-Za-z0-9_]))/u.exec(
+    input.slice(index),
+  )?.[0];
+  if (
+    word === undefined ||
+    !/(?<!\\)[();&|\n][ \t]*(?:(?:do|then|else|if|elif|while|until|time|!|\{)[ \t\n]+)*$/u.test(
+      input.slice(Math.max(0, index - 40), index),
+    )
+  )
+    return false;
+  if (word !== "esac") scan.spans.push("case");
+  else if (current === "case(") scan.spans.pop();
+  scan.index += word.length - 1;
+  return true;
+}
+
+/**
+ * At the end of the word after `case`, open the list if `in` follows. The word may hold a `;` or a line break, as in `case "a;b" in`.
+ * The word is read in the same pass, because looking ahead for its end would double the work at each nested list.
+ */
+function endSpanCaseWord(scan: WordSpanScan): void {
+  if (
+    scan.spans.at(-1) !== "case" ||
+    !/[ \t\n;&|()]/u.test(scan.input.charAt(scan.index))
+  )
+    return;
+  scan.spans.pop();
+  if (/^(?:[ \t\n]|\\\n)+in[ \t\n(]/u.test(scan.input.slice(scan.index)))
+    scan.spans.push("case(");
+}
+
+/** Read one step of a span; false when its end cannot be found reliably. */
+function stepWordSpan(scan: WordSpanScan): boolean {
+  endSpanCaseWord(scan);
+  const current = scan.spans.at(-1) ?? "";
+  const char = scan.input.charAt(scan.index);
+  if (
+    skipSpanText(scan, current) ||
+    readSpanHeredoc(scan, current) ||
+    readSpanCase(scan, current)
+  )
+    return true;
+  if (char === "\n" && current.endsWith("(")) return skipSpanHeredocs(scan);
+  if (char === wordSpans.get(current)) return closeWordSpan(scan);
+  const inner = openingWordSpan(scan.input, scan.index, current);
+  if (inner !== "") {
+    scan.spans.push(inner);
+    scan.index += inner === '"${' ? 1 : inner.length - 1;
+  }
+  return true;
+}
+
+/** Find the character that closes the span starting here, e.g. the last `)` of `$(echo "a )" (b))`; -1 when it cannot be found. */
+function wordSpanEnd(input: string, start: number, opener: string): number {
+  const scan: WordSpanScan = {
+    input,
+    index: start + opener.length,
+    spans: [opener],
+    heredocs: [],
+  };
+  for (; scan.index < input.length; scan.index++) {
+    if (!stepWordSpan(scan)) return -1;
+    if (scan.spans.length === 0) return scan.index;
+  }
+  return -1;
+}
+
+/**
+ * List the lines whose final backslash is plain text, because the line ends in a comment or inside single quotes. Bash does not join
+ * those to the next line, so a command after `ls # note \` still runs.
+ *
+ * @param input - complete POSIX shell text
+ * @returns the line numbers, counted from zero; null when the quotes or brackets cannot be followed to the end
+ */
+export function policyLiteralLineEnds(input: string): Set<number> | null {
+  // The whole text is read like the inside of a bracket, where commands run.
+  const scan: WordSpanScan = {
+    input: "(" + input,
+    index: 1,
+    spans: ["("],
+    heredocs: [],
+  };
+  const lines = new Set<number>();
+  let line = 0;
+  for (; scan.index < scan.input.length; scan.index++) {
+    const start = scan.index;
+    const quote = scan.spans.at(-1) ?? "";
+    if (!stepWordSpan(scan) || scan.spans.length === 0) return null;
+    const text = scan.input.slice(start, scan.index + 1);
+    const isComment = text.length > 1 && text.startsWith("#");
+    if (isComment || (/'$/u.test(quote) && text.endsWith("\n")))
+      lines.add(line);
+    line += text.split("\n").length - 1;
+  }
+  return scan.spans.length === 1 ? lines : null;
+}
+
+/**
+ * Find the end of double-quoted text or of a substitution that opens here, stepping over the quotes, comments and heredoc lines
+ * inside it. In `"$(echo "it's")"; ls` that is the last quote, so `ls` stays visible.
+ *
+ * @param input - POSIX shell text, outside quotes at this offset
+ * @param start - offset where such text may open
+ * @returns the offset of its last character; -1 when that cannot be found, e.g. because it never closes; null when nothing opens here
+ */
+export function policySpanEnd(input: string, start: number): number | null {
+  const char = input.charAt(start);
+  if (char === '"') return wordSpanEnd(input, start, char);
+  if (!"$<>".includes(char) || input.charAt(start + 1) !== "(") return null;
+  return wordSpanEnd(input, start, char + "(");
+}
+
+/**
  * Return the matching UTF-8 byte offset, or null when quoting or nesting leaves no complete close.
  *
  * @param input - original shell text containing a grouped command
@@ -419,9 +775,11 @@ export function findMatchingPolicyShellParen(
   let depth = 0;
   const quoteState = { inSingle: false, inDouble: false, escaped: false };
   const text = Buffer.from(input).toString("latin1");
-  for (const [index, byte] of input.entries()) {
-    if (index < openIndex) continue;
-    const char = String.fromCharCode(byte);
+  // Any group holds commands here, so a plain bracket is read like a substitution; quotes are paired one by one if that fails.
+  const nested = wordSpanEnd(text, openIndex - 1, "$(");
+  if (nested >= 0) return nested;
+  for (let index = openIndex; index < text.length; index++) {
+    const char = text.charAt(index);
     if (
       consumeBoundaryQuote(
         quoteState,
@@ -437,7 +795,8 @@ export function findMatchingPolicyShellParen(
 }
 
 /**
- * Bash reparses two separately closed parentheses as command substitution containing a subshell.
+ * Bash reads `$((` as arithmetic only when it closes with `))`. Otherwise it is a command substitution that starts with a subshell,
+ * e.g. `$((git status) )` or `$((git status) || true)`.
  *
  * @param input - original shell text carrying the ambiguous opener
  * @param start - offset of the candidate command substitution
@@ -449,35 +808,102 @@ export function isPolicySubshellCommandSubstitution(
 ): boolean {
   const inner = findMatchingPolicyShellParen(input, start + 2);
   const outer = findMatchingPolicyShellParen(input, start + 1);
-  return (
-    inner !== null &&
-    outer !== null &&
-    outer > inner + 1 &&
-    /^[ \t\r\n\v\f]+$/u.test(
-      Buffer.from(input.subarray(inner + 1, outer)).toString(),
+  return inner !== null && outer !== null && outer > inner + 1;
+}
+
+/** Find where the first raw word ends when its quotes are paired one by one, or -1 when nothing follows it. */
+function flatPolicyShellWordEnd(input: string): number {
+  const state = { inSingle: false, inDouble: false, escaped: false };
+  for (let index = 0; index < input.length; index++) {
+    const char = input.charAt(index);
+    if (
+      !consumeBoundaryQuote(
+        state,
+        char,
+        isPolicyAnsiQuoteStart(input, index),
+      ) &&
+      /[ \t\r\n\v\f]/u.test(char)
     )
-  );
+      return index;
+  }
+  return -1;
 }
 
 /**
- * Skip one raw quoted word; empty means no remaining argument was found.
+ * Find where the first raw word ends, or -1 when nothing follows it. When the end of a span cannot be found, a substitution ends at its
+ * first space, as plain text would, and quotes are paired one by one, so the command after them is still judged.
+ */
+function firstPolicyShellWordEnd(input: string): number {
+  const space = /[ \t\r\n\v\f]/u;
+  for (let index = 0; index < input.length; index++) {
+    const char = input.charAt(index);
+    if (space.test(char)) return index;
+    const opener = openingWordSpan(input, index, "");
+    if (char === "\\") index++;
+    else if (opener !== "") {
+      index = wordSpanEnd(input, index, opener);
+      if (index < 0)
+        return /['"]$/u.test(opener)
+          ? flatPolicyShellWordEnd(input)
+          : input.search(space);
+    }
+  }
+  return -1;
+}
+
+/**
+ * Skip one raw word, e.g. `x=$(cd src && pwd) git push` leaves `git push`; empty means no remaining argument was found.
  *
  * @param command - raw shell text before dropping its first word
  * @returns remaining argument text, or an empty string when there is none
  */
 export function dropFirstPolicyShellWord(command: string): string {
   const trimmed = command.replace(/^[ \t\r\n\v\f]+/u, "");
-  const state = { inSingle: false, inDouble: false, escaped: false };
-  for (let index = 0; index < trimmed.length; index++) {
-    const char = trimmed.charAt(index);
-    if (
-      consumeBoundaryQuote(state, char, isPolicyAnsiQuoteStart(trimmed, index))
-    )
-      continue;
-    if (/[ \t\r\n\v\f]/u.test(char))
-      return trimmed.slice(index + 1).replace(/^[ \t\r\n\v\f]+/u, "");
+  const end = firstPolicyShellWordEnd(trimmed);
+  return end < 0 ? "" : trimmed.slice(end + 1).replace(/^[ \t\r\n\v\f]+/u, "");
+}
+
+/**
+ * Decode the words after the first `count` raw words, e.g. the command that follows `timeout -k 5 10`.
+ * Built values among them are split at their spaces again, because rules for that command look for risky words there.
+ *
+ * @param command - raw shell text that starts with the words to skip
+ * @param count - number of raw words already read as options and their values
+ * @returns decoded words of the remaining text; empty when nothing remains
+ */
+export function splitPolicyShellWordsAfter(
+  command: string,
+  count: number,
+): string[] {
+  let rest = command;
+  for (let dropped = 0; dropped < count; dropped++)
+    rest = dropFirstPolicyShellWord(rest);
+  return splitPolicyShellWords(rest);
+}
+
+/**
+ * Rebuild the command after the first `count` raw words, e.g. `git push` for `timeout 5 git push`, with each word quoted.
+ * A built value that holds spaces, such as `$(git rev-parse --show-toplevel)`, stays as typed, so the command reads the same as without
+ * the wrapper.
+ *
+ * @param command - raw shell text that starts with the wrapper's options and their values
+ * @param count - number of raw words that belong to the wrapper
+ * @returns the wrapped command; empty when nothing remains
+ */
+export function policyArgvAfter(command: string, count: number): string {
+  const argv: string[] = [];
+  let rest = command;
+  for (let index = 0; ; index++) {
+    rest = rest.replace(/^[ \t\r\n\v\f]+/u, "");
+    if (rest === "") return argv.join(" ");
+    const end = firstPolicyShellWordEnd(rest);
+    const raw = end < 0 ? rest : rest.slice(0, end);
+    const words = index < count ? [] : splitPolicyShellWords(raw);
+    if (words.length > 1) argv.push(raw);
+    else if (words.length === 1)
+      argv.push(joinPolicyShellWords(words, 0, "argv"));
+    rest = rest.slice(raw.length);
   }
-  return "";
 }
 
 /**
@@ -550,13 +976,48 @@ function consumeShellWordQuote(
   }
 }
 
+/** Read a whole `$(...)`, `<(...)` or `${...}` value that starts here outside single quotes and escapes, or return null. */
+function readBuiltValue(
+  input: string,
+  index: number,
+  state: ShellWordState,
+  keepsBuiltValues: boolean,
+): { value: string; end: number } | null {
+  if (!keepsBuiltValues || state.inSingle || state.escaped) return null;
+  const opener = openingWordSpan(input, index, state.inDouble ? '"' : "");
+  if (!/[({]$/u.test(opener)) return null;
+  const end = wordSpanEnd(input, index, opener);
+  return end < 0 ? null : { value: input.slice(index, end + 1), end };
+}
+
 /**
- * Decode raw shell words, retaining quoted empty operands and the existing trailing-escape semantics.
+ * Decode raw shell words, retaining quoted empty operands and the existing trailing-escape semantics. A value such as
+ * `$(cat server.key)` is split at its spaces, so rules that look for a risky word also find it there.
  *
  * @param input - raw shell segment whose argument boundaries still matter
  * @returns decoded words, including explicitly quoted empty arguments
  */
 export function splitPolicyShellWords(input: string): string[] {
+  return decodePolicyShellWords(input, false);
+}
+
+/**
+ * Decode raw shell words with each built value kept whole, e.g. `$(git rev-parse --show-toplevel)` in `git -C $(...) push`.
+ * Use it only to step over options and their values; read what follows them with
+ * `splitPolicyShellWordsAfter` or `policyArgvAfter`.
+ *
+ * @param input - raw shell segment that starts with the command whose options are read
+ * @returns decoded words; an unclosed value is split at its spaces
+ */
+export function splitPolicyCommandWords(input: string): string[] {
+  return decodePolicyShellWords(input, true);
+}
+
+/** Decode shell words in one pass; `keepsBuiltValues` decides whether `$(...)`, `<(...)` and `${...}` stay whole. */
+function decodePolicyShellWords(
+  input: string,
+  keepsBuiltValues: boolean,
+): string[] {
   const words: string[] = [];
   const state: ShellWordState = {
     inSingle: false,
@@ -567,11 +1028,13 @@ export function splitPolicyShellWords(input: string): string[] {
   };
   for (let index = 0; index < input.length; index++) {
     const char = input.charAt(index);
-    const ansi = readUnquotedPolicyAnsiString(input, index, state);
-    if (ansi) {
-      state.current += ansi.value;
+    const span =
+      readUnquotedPolicyAnsiString(input, index, state) ??
+      readBuiltValue(input, index, state, keepsBuiltValues);
+    if (span) {
+      state.current += span.value;
       state.started = true;
-      index = ansi.end;
+      index = span.end;
       continue;
     }
     if (consumeShellWordQuote(state, char, input.charAt(index + 1))) continue;
@@ -785,7 +1248,8 @@ function xargsPayloadIndex(words: readonly string[]): number | "unresolved" {
  * @returns the xargs child command, or absent or unresolved when it cannot be established
  */
 export function stripPolicyXargsPayload(command: string): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  // Count words the way `dropFirstPolicyShellWord` skips them, or `-P $(getconf X) -n 1 rm` would leave `-n 1 rm` as the command.
+  const words = splitPolicyCommandWords(command);
   if (!isPolicyWrapperExecutable(words, "xargs")) return { kind: "absent" };
   const index = xargsPayloadIndex(words);
   if (index === "unresolved") return { kind: "unresolved" };
@@ -847,8 +1311,21 @@ function isWatchSingleOption(word: string): boolean {
   return watchFlags.has(word) || watchAttachedOption.test(word);
 }
 
+/** Return watch's command from word `index` on: separate arguments after `-x`, otherwise text that a shell reads again. */
+function finishPolicyWatchPayload(
+  command: string,
+  index: number,
+  mode: PolicyWordJoinMode,
+): PolicyWrapperPayload {
+  const words = splitPolicyShellWordsAfter(command, index);
+  return mode === "argv" && words.length > 0
+    ? { kind: "command", command: policyArgvAfter(command, index) }
+    : finishPolicyWrapperPayload(words, 0, mode);
+}
+
 /** Keep watch's explicit exec mode separate from its default shell-text interpretation. */
 function readPolicyWatchPayload(
+  command: string,
   words: readonly string[],
 ): PolicyWrapperPayload {
   let index = 1;
@@ -856,7 +1333,7 @@ function readPolicyWatchPayload(
   while (index < words.length) {
     const word = words[index] ?? "";
     if (word === "--")
-      return finishPolicyWrapperPayload(words, index + 1, mode);
+      return finishPolicyWatchPayload(command, index + 1, mode);
     if (watchValueOptions.has(word)) {
       if (index + 1 >= words.length) return { kind: "unresolved" };
       index += 2;
@@ -866,7 +1343,7 @@ function readPolicyWatchPayload(
       index++;
     } else if (watchTerminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyWrapperPayload(words, index, mode);
+    else return finishPolicyWatchPayload(command, index, mode);
   }
   return { kind: "absent" };
 }
@@ -878,11 +1355,11 @@ function readPolicyWatchPayload(
  * @returns the repeated command or its absent or unresolved result
  */
 export function stripPolicyWatchPayload(command: string): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   const executable = words[0] ?? "";
   if (executable.slice(executable.lastIndexOf("/") + 1) !== "watch")
     return { kind: "absent" };
-  return readPolicyWatchPayload(words);
+  return readPolicyWatchPayload(command, words);
 }
 
 const parallelValueOptions = new Set([
@@ -928,20 +1405,25 @@ function isParallelSingleOption(word: string): boolean {
 export function stripPolicyParallelPayload(
   command: string,
 ): PolicyWrapperPayload {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   if (!isPolicyWrapperExecutable(words, "parallel")) return { kind: "absent" };
+  const payloadAfter = (count: number): PolicyWrapperPayload =>
+    finishPolicyWrapperPayload(
+      splitPolicyShellWordsAfter(command, count),
+      0,
+      "text",
+    );
   let index = 1;
   while (index < words.length) {
     const word = words[index] ?? "";
-    if (word === "--")
-      return finishPolicyWrapperPayload(words, index + 1, "text");
+    if (word === "--") return payloadAfter(index + 1);
     if (parallelValueOptions.has(word)) {
       if (index + 1 >= words.length) return { kind: "unresolved" };
       index += 2;
     } else if (isParallelSingleOption(word)) index++;
     else if (xargsTerminalOptions.has(word)) return { kind: "absent" };
     else if (word.startsWith("-")) return { kind: "unresolved" };
-    else return finishPolicyWrapperPayload(words, index, "text");
+    else return payloadAfter(index);
   }
   return { kind: "absent" };
 }

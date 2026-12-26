@@ -14,21 +14,22 @@ import {
   extractPolicyCommandText,
   isPolicyShellTool,
   isPolicySecretFileTool,
-  policyCommandSizeRefusal,
-  policySegmentCountRefusal,
 } from "../../workflow/hooks/policy-input.mjs";
 import {
   isInertHeredocConsumer,
   goatFlowCliConsumesHeredocData,
   heredocCommandListIsInert,
+  joinPolicyContinuedLines,
   maskSafeQuotedHeredocBodies,
-  largeQualitySaveHeredocIsBoundedData,
 } from "../../workflow/hooks/policy-heredoc.mjs";
 import {
   firstPolicyWordBase,
   normalizePolicyGitExecutableWord,
   findMatchingPolicyShellParen,
   dropFirstPolicyShellWord,
+  policyArgvAfter,
+  splitPolicyCommandWords,
+  splitPolicyShellWordsAfter,
   splitPolicyShellWords,
   normalizeLeadingPolicyWord,
   stripPolicyXargsPayload,
@@ -38,6 +39,7 @@ import {
   stripPolicyAssignmentPrefix,
   splitIfs,
   normalizePolicyEnvPrefix,
+  policyLiteralLineEnds,
 } from "../../workflow/hooks/policy-words.mjs";
 import {
   gitConfigKeyRunsCommand,
@@ -47,6 +49,7 @@ import {
   isGitConfigSourceAmbientlyExported,
   isGitCommandEnvironmentVariable,
   isGitConfigEnvironmentUnresolved,
+  usesOnlyNullGitConfigFiles,
 } from "../../workflow/hooks/policy-git.mjs";
 
 describe("policy assignment and separator primitives", () => {
@@ -266,6 +269,21 @@ describe("policy input primitives", () => {
     );
   });
 
+  it("selects a provider only from keys in the outer object", () => {
+    for (const [payload, mode] of [
+      ['{"tool_name":"Bash","description":"toolCall"}', "stderr-exit"],
+      ['{"data":{"toolName":"bash","toolCall":{}}}', "stderr-exit"],
+      ['[{"toolCall":{}}]', "stderr-exit"],
+      [
+        '{"toolName":"bash","toolArgs":{"tool_name":"toolCall"}}',
+        "copilot-json",
+      ],
+      ['{"toolCall":{"args":{"toolName":"view"}}}', "antigravity-json"],
+      [String.raw`{"tool\u004eame":"view"}`, "copilot-json"],
+    ] as const)
+      assert.equal(detectPolicyOutputMode(payload), mode, payload);
+  });
+
   it("retains response-channel precedence for malformed provider requests", () => {
     assert.equal(detectPolicyOutputMode('{"toolName":'), "copilot-json");
     assert.equal(detectPolicyOutputMode('{"toolCall":'), "antigravity-json");
@@ -393,6 +411,105 @@ describe("policy quoted word reading", () => {
       assert.equal(dropFirstPolicyShellWord(input), expected);
   });
 
+  it("skips a value built by several commands, so the command after it is the one judged", () => {
+    for (const [input, expected] of [
+      ["x=$(echo a; echo b) git push", "git push"],
+      ["x=$(cd src && (pwd; ls)) git push", "git push"],
+      ['x="$(echo "a b"; echo c)" git push', "git push"],
+      ["x=$(echo 'a) b' \\) c) git push", "git push"],
+      ["x=<(sort a b) git push", "git push"],
+      ["x=${y:-a b} git push", "git push"],
+      ["x=$'it\\'s a' git push", "git push"],
+      ['x="a ( b" git push', "git push"],
+      ['x="$(( (1<<2) + 1 ))" git push', "git push"],
+      ['x="$(cat <<EOF\nit\'s\nEOF)" git push', "git push"],
+      ['x="$(case "a;b" in a) ls;; esac)" git push', "git push"],
+      ['x="$(case "a\nb" in a) ls;; esac)" git push', "git push"],
+      ['x="$(case $(a; b) in a) ls;; esac)" git push', "git push"],
+      ['x="$(a=(case b); ls)" git push', "git push"],
+      ['x="$(echo a\\ #b)" git push', "git push"],
+      // Bash cannot run an unclosed value, so the rest is read as plain words.
+      ["x=$(echo a b", "a b"],
+      ['x="a$(echo (" git push', "git push"],
+    ] as const)
+      assert.equal(dropFirstPolicyShellWord(input), expected, input);
+  });
+
+  it("finds the lines that Bash does not join to the next one", () => {
+    for (const [input, expected] of [
+      ["ls # note \\\ngit push", [0]],
+      ["git \\\npush", []],
+      ["echo 'a \\\nb' \\\ngit push", [0]],
+      ["echo 'a\nb' | \\\ngit push", [0]],
+      ["echo a\\ #b \\\ngit push", []],
+      ["ls \\\n# note \\\ngit push", [1]],
+      ["cat <<\\E\nit's\nE\nls # note \\\ngit push", [3]],
+      ["case x in x) ls # note \\\n;; esac", [0]],
+      ["echo 'never closed", null],
+    ] as const) {
+      const lines = policyLiteralLineEnds(input);
+      assert.deepEqual(lines && [...lines], expected, input);
+    }
+  });
+
+  it("joins the lines that an inner shell joins", () => {
+    for (const [input, expected] of [
+      ["ls; \\\ngit push", "ls; git push"],
+      ["git clean \\\n-fd", "git clean -fd"],
+      ["ls # note \\\n\\\ngit push", "ls # note \\\ngit push"],
+      ["echo 'a \\\nb'; \\\ngit push", "echo 'a \\\nb'; git push"],
+      ["echo a \\\\\ngit push", "echo a \\\\\ngit push"],
+      ["ls\ngit push", "ls\ngit push"],
+      // The quote never closes, so each line is judged alone.
+      ['echo "a; \\\ngit push', 'echo "a; git push'],
+    ] as const)
+      assert.equal(joinPolicyContinuedLines(input), expected, input);
+  });
+
+  it("keeps a value built by another command as one word", () => {
+    for (const [input, expected] of [
+      [
+        "git -C $(git rev-parse --show-toplevel) push",
+        ["git", "-C", "$(git rev-parse --show-toplevel)", "push"],
+      ],
+      ["git --git-dir=$(a b)/x push", ["git", "--git-dir=$(a b)/x", "push"]],
+      ["git -C ${dir:-a b} push", ["git", "-C", "${dir:-a b}", "push"]],
+      ['git -C "$(echo "a b")" push', ["git", "-C", '$(echo "a b")', "push"]],
+      ["cat <(sort a b) c", ["cat", "<(sort a b)", "c"]],
+      ["echo '$(a b)' \\$(a b", ["echo", "$(a b)", "$(a", "b"]],
+      // An unclosed value is a Bash syntax error, so its words stay visible.
+      ["git -C $(echo a push", ["git", "-C", "$(echo", "a", "push"]],
+    ] as const)
+      assert.deepEqual(splitPolicyCommandWords(input), expected, input);
+    // Rules that look for a risky word still see the text inside the value.
+    assert.deepEqual(splitPolicyShellWords("cat $(echo server.key x)"), [
+      "cat",
+      "$(echo",
+      "server.key",
+      "x)",
+    ]);
+  });
+
+  it("hands a wrapped command on with its built values as typed", () => {
+    for (const [input, count, expected] of [
+      [
+        "5 git -C $(git rev-parse --show-toplevel) push",
+        1,
+        "git -C $(git rev-parse --show-toplevel) push",
+      ],
+      ["-k $(echo 1 s) 5 git push", 3, "git push"],
+      ["5 echo 'a; b' ''", 1, "echo a\\;\\ b ''"],
+      ["5 echo $(a b", 1, "echo \\$\\(a b"],
+      ["5", 1, ""],
+    ] as const)
+      assert.equal(policyArgvAfter(input, count), expected, input);
+    // The words of the command itself are split as before, so rules still find a risky one.
+    assert.deepEqual(
+      splitPolicyShellWordsAfter("-C $(echo a b) clean $(echo -f x)", 2),
+      ["clean", "$(echo", "-f", "x)"],
+    );
+  });
+
   it("retains empty operands, quote concatenation, literal expansion text and Windows paths", () => {
     for (const [input, expected] of [
       ["git \"\" '' status", ["git", "", "", "status"]],
@@ -471,6 +588,11 @@ describe("policy xargs payloads", () => {
       "'/usr/bin/xargs' --",
       "'/path with spaces/xargs' --",
       "xargs '-Iline\nnext'",
+      // A value with a space is one option value, so the option after it is not the command.
+      "xargs -P $(getconf _NPROCESSORS_ONLN) -n 1",
+      'xargs -P "$(getconf _NPROCESSORS_ONLN)" -n 1',
+      "xargs -P$(getconf _NPROCESSORS_ONLN) -n 1",
+      "xargs -a <(git ls-files src) -n 1",
     ])
       assert.deepEqual(
         stripPolicyXargsPayload(prefix + " git 'push' origin"),
@@ -533,6 +655,10 @@ describe("policy repeated command payloads", () => {
       [
         'parallel -j 2 --joblog "two files" "git push" ::: main',
         { kind: "command", command: "git push ::: main" },
+      ],
+      [
+        "parallel -j $(getconf _NPROCESSORS_ONLN) --bar git status ::: a",
+        { kind: "command", command: "git status ::: a" },
       ],
       [
         "parallel --jobs=2 --bar -- git ''",
@@ -697,6 +823,7 @@ describe("policy visible Git configuration sources", () => {
       ["GIT_CONFIG_COUNT=1 git status", "git", true],
       ["GIT_CONFIG_COUNT=0 git status", "git", false],
       ["GIT_CONFIG_GLOBAL='' git status", "git", false],
+      ["GIT_CONFIG_GLOBAL=/dev/null git status", "git", true],
       ["GIT_CONFIG_KEY_0='' git status", "git", true],
       ["HOME=/other git status", "git", true],
       ["git log 'HOME=/other'", "git", false],
@@ -708,6 +835,45 @@ describe("policy visible Git configuration sources", () => {
       ["'C:\\Git\\git.exe' log 'GIT_DIR=/other'", "git", false],
     ] as const)
       assert.equal(isGitConfigEnvironmentUnresolved(raw, verb), expected, raw);
+  });
+
+  it("accepts a null-device config file only when the request leaves it as the final value", () => {
+    for (const [raw, verb, expected] of [
+      ["GIT_CONFIG_GLOBAL=/dev/null git status", "git", false],
+      ["GIT_CONFIG_SYSTEM='/dev/null' git status", "git", false],
+      ["export GIT_CONFIG_GLOBAL=/dev/null", "export", false],
+      ["GIT_CONFIG_PARAMETERS=/dev/null git status", "git", true],
+      ["GIT_CONFIG_GLOBAL=/dev/null/../other git status", "git", true],
+      ["GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=/other git status", "git", true],
+      ["GIT_DIR=/dev/null git status", "git", true],
+    ] as const)
+      assert.equal(
+        isGitConfigEnvironmentUnresolved(raw, verb, false, true),
+        expected,
+        raw,
+      );
+  });
+
+  it("stops trusting a null-device config file when the request can repoint it", () => {
+    for (const request of [
+      "git status",
+      "GIT_CONFIG_GLOBAL=/dev/null git status",
+      "export GIT_CONFIG_GLOBAL='/dev/null' GIT_CONFIG_SYSTEM=\"/dev/null\"; git status",
+      "(export GIT_CONFIG_GLOBAL=/dev/null)",
+    ])
+      assert.equal(usesOnlyNullGitConfigFiles(request), true, request);
+    const exported = "export GIT_CONFIG_GLOBAL=/dev/null; ";
+    for (const request of [
+      exported + "for GIT_CONFIG_GLOBAL in /other; do git st; done",
+      exported + "declare GIT_CONFIG_GLOBAL=/other; git st",
+      exported + "export GIT_CONFIG_GLOBAL+=x; git st",
+      exported + 'declare GIT_CONFIG_GLO""BAL=/other; git st',
+      exported + "declare GIT_CONFIG_\\\nGLOBAL=/other; git st",
+      exported + "declare $'GIT_CONFIG_GLOB\\x41L=/other'; git st",
+      exported + "declare GIT_CONFIG_SYSTEM=/dev/nullx; git st",
+      "GIT_CONFIG_GLOBAL=/dev/null bash -c 'declare GIT_CONFIG_GLOBAL=/other; git st'",
+    ])
+      assert.equal(usesOnlyNullGitConfigFiles(request), false, request);
   });
 
   it("carries earlier source changes into Git-capable commands without infecting inert commands", () => {
@@ -910,9 +1076,70 @@ describe("policy heredoc body masking", () => {
       'echo "$(echo "<<\'x\'")"\nrm -rf /\nx',
       "cat <<'EOF'\r\nbody\r\nEOF\r\nrm -rf /\r",
       "echo \"\ncat <<'x'\n\"; rm -rf /\nx",
+      "cat <(cat <<'x'\na\nx)\nrm -rf /\nx\n)",
       'echo "$(x)"#"\ncat <<\'y\'\n"; rm -rf /\ny',
     ])
       assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
+  });
+
+  it("keeps a body visible when a shell receives it through quotes, brackets, blocks or a later line", () => {
+    const note = "cat <<'X'\nrm -rf /\nX\n";
+    for (const input of [
+      "'bash' '-s' cat <<'X'\nrm -rf /\nX",
+      "\"bash\" goat-flow redact <<'X'\nrm -rf /\nX",
+      "cat \"it's\" <<'X' | bash\nrm -rf /\nX",
+      `(\n${note}) | bash`,
+      `{\n${note}} | bash`,
+      `{\n${note}} > >(echo a; bash)`,
+      `if true; then\n${note}fi | bash`,
+      `for item in one; do\n${note}done |\n\n# later\nbash`,
+      `show(){ ${note}}\nshow | bash`,
+      `bash -c "$(${note})"`,
+      `eval $(${note})`,
+      `bash <(${note})`,
+      `echo "$(${note})" | bash`,
+      `cat <(${note}) | bash`,
+      "echo \"$(bash -s <<'X'\nrm -rf /\nX\n)\"",
+      "cat <(<<'X' bash\nrm -rf /\nX\n)",
+      `(\n${note}`,
+      "bash -s -- 'first\nlast cat ' <<'X'\nrm -rf /\nX",
+    ])
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
+  });
+
+  it("hides a body when every receiver only reads it", () => {
+    const note = "cat <<'X'\nrm -rf /\nX\n";
+    const hidden = "cat <<'X'\n__goat_quoted_heredoc_body__\nX\n";
+    for (const [before, after] of [
+      ["(\n", ") | grep a"],
+      ["{\n", "} > out.md 2>&1"],
+      ["if [ -f a ]; then\n", "fi\nbash build.sh"],
+      ["for item in one; do\n", "done | cat"],
+      ['node check.mjs "$(', ')" && echo ok'],
+      ["count(){ wc -l; }\n", "count"],
+      ["", "count(){ wc -l; }"],
+      ["(echo a; echo b) | bash\n", "echo ok"],
+      ['echo "first\n"; ', "echo ok"],
+    ] as const)
+      assert.equal(
+        maskSafeQuotedHeredocBodies(before + note + after),
+        before + hidden + after,
+        before + after,
+      );
+  });
+
+  it("joins a line ending in a backslash only where Bash does", () => {
+    for (const [input, expected] of [
+      ["git \\\npush", "git push"],
+      ['echo "a # b" \\\npush', 'echo "a # b" push'],
+      ["ls # note \\\ngit push", "ls # note \\\ngit push"],
+      ["bash -c 'ls # note \\\ngit push'", "bash -c 'ls # note \\\ngit push'"],
+      [
+        "case a in\na) sh -c 'ls # b \\\ngit push'",
+        "case a in\na) sh -c 'ls # b \\\ngit push'",
+      ],
+    ] as const)
+      assert.equal(maskSafeQuotedHeredocBodies(input), expected, input);
   });
 
   it("hides a report body sent through the exact pinned npx form", () => {
@@ -984,73 +1211,79 @@ describe("policy heredoc body masking", () => {
       assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
   });
 
-  it("admits the larger report allowance only for a masked quality save from the installed or source CLI", () => {
-    /** Mask the quoted heredoc body of a small findings report opened with the given line. */
-    const report = (opener: string) =>
-      maskSafeQuotedHeredocBodies(`${opener}\n{"findings":[]}\nJSON`);
-    for (const opener of [
-      "goat-flow quality save . <<'JSON'",
-      "/usr/local/bin/goat-flow quality save --json <<'JSON'",
-      "sudo goat-flow quality save . <<'JSON'",
-      "node --import tsx src/cli/cli.ts quality save . <<'JSON'",
-      "nodejs --import=tsx src/cli/cli.ts quality save . <<'JSON'",
-    ])
+  it("masks quoted note data beside literal setup and leaves an executable neighbour visible", () => {
+    for (const setup of [
+      "mkdir -p notes",
+      "cp source target",
+      "mv source target",
+      "ls -la",
+      "diff source target",
+      "touch target",
+      "date",
+      "rmdir old",
+      "ln source target",
+      "MODE=plain",
+      "cd notes",
+    ]) {
+      const opener = `${setup} && cat > note.md <<'X'`;
       assert.equal(
-        largeQualitySaveHeredocIsBoundedData(report(opener)),
-        true,
+        maskSafeQuotedHeredocBodies(`${opener}\nrm -rf /\nX`),
+        `${opener}\n__goat_quoted_heredoc_body__\nX`,
         opener,
       );
-    for (const opener of [
-      "goat-flow quality save . <<'JSON' | bash",
-      "goat-flow quality save . <<JSON",
-      "goat-flow quality save-more <<'JSON'",
-      "goat-flow review validate <<'JSON'",
-      "cat > report.json <<'JSON'",
-      "node src/cli/cli.ts quality save . <<'JSON'",
-      "node --import tsx ./src/cli/cli.ts quality save . <<'JSON'",
-      "timeout --bogus goat-flow quality save . <<'JSON'",
-    ])
-      assert.equal(
-        largeQualitySaveHeredocIsBoundedData(report(opener)),
-        false,
-        opener,
-      );
+    }
+    for (const setup of [
+      "bash -s",
+      "source ./note.md",
+      ". ./note.md",
+      "eval cat",
+      "xargs sh",
+      "ssh host",
+      "npm run write",
+      "./mkdir notes",
+      "PATH=./bin; mkdir notes",
+      "mkdir $(date)",
+    ]) {
+      const input = `${setup} && cat > note.md <<'X'\nrm -rf /\nX`;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, setup);
+    }
   });
-});
 
-describe("policy command inspection limits", () => {
-  it("measures command ceilings in UTF-8 bytes and admits only classified bounded report data", () => {
-    for (const [command, masked, boundedData] of [
-      ["a".repeat(16384), "", false],
-      ["λ".repeat(8192), "", false],
-      ["a".repeat(262144), "short", true],
-      ["a".repeat(20000), "a".repeat(16384), true],
-    ] as const) {
-      assert.equal(
-        policyCommandSizeRefusal(command, masked, boundedData),
-        null,
-      );
-    }
-    for (const [command, masked, boundedData, expectedLimit] of [
-      ["a".repeat(16385), "", false, 16384],
-      ["λ".repeat(8193), "", false, 16384],
-      ["a".repeat(262145), "short", true, 262144],
-      ["a".repeat(20000), "a".repeat(16385), true, 16384],
-    ] as const) {
-      const refusal = policyCommandSizeRefusal(command, masked, boundedData);
-      assert.ok(refusal?.includes(String(expectedLimit) + "-byte"));
-      assert.match(
-        refusal,
-        /smaller independent calls|supported script route/u,
-      );
+  it("keeps both quoted bodies visible if either opener on the line runs one", () => {
+    for (const opener of [
+      "cat > a.md <<'A' && bash <<'B'",
+      "bash <<'A' && cat > b.md <<'B'",
+    ]) {
+      const input = `${opener}\nfirst body\nA\nrm -rf /\nB`;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, opener);
     }
   });
-  it("retains the 50-segment ceiling and names a safe recovery action", () => {
-    assert.equal(policySegmentCountRefusal(50), null);
-    assert.equal(policySegmentCountRefusal(0), null);
-    assert.match(
-      policySegmentCountRefusal(51) ?? "",
-      /50-segment.*smaller independent calls/u,
+
+  it("does not trust a setup name after an earlier line, while preserving an inert reader", () => {
+    const writer = "cat > x.sh <<'X' && mkdir x.sh\nrm -rf ~\nX";
+    for (const prefix of [
+      'mkdir(){ bash "$1"; }\n',
+      "PATH=./bin\n",
+      "alias mkdir='bash'\n",
+    ]) {
+      const input = prefix + writer;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, prefix);
+    }
+    const reader = "echo first\ncat > note.md <<'X'\nrm -rf /\nX";
+    assert.equal(
+      maskSafeQuotedHeredocBodies(reader),
+      "echo first\ncat > note.md <<'X'\n__goat_quoted_heredoc_body__\nX",
+    );
+  });
+
+  it("keeps a new setup-name body visible when text follows its delimiter", () => {
+    const input =
+      "mkdir -p notes && cat > notes/run.sh <<'X'\nrm -rf ~\nX\nbash notes/run.sh";
+    assert.equal(maskSafeQuotedHeredocBodies(input), input);
+    const finalNote = "mkdir -p notes && cat > notes/note.md <<'X'\ntext\nX";
+    assert.equal(
+      maskSafeQuotedHeredocBodies(finalNote),
+      "mkdir -p notes && cat > notes/note.md <<'X'\n__goat_quoted_heredoc_body__\nX",
     );
   });
 });

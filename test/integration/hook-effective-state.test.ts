@@ -50,6 +50,7 @@ import {
   codexHookState,
   createClaudeProject,
   createCodexProject,
+  createCodexGitProject,
   createDisposableProject,
   enableGruffForProject,
   hookStatus,
@@ -96,6 +97,7 @@ describe("terminal hook status", () => {
     const codex = hookStatus(root, "list");
     assert.doesNotMatch(codex, /claude|copilot|antigravity/u);
     assert.match(codex, /post-turn-safety\/codex/u);
+    assert.match(codex, /codex: Needs setup/u);
     assert.match(
       codex,
       /non-Git workspace requires explicit post-turn scan roots/u,
@@ -129,10 +131,10 @@ describe("terminal hook status", () => {
     const text = hookStatus(root, "list");
     assert.match(
       text,
-      /post-turn-safety\/codex.*review local edits before Sync/u,
+      /post-turn-safety\/codex.*Review local edits before Sync/u,
     );
     assert.match(text, /Configure valid scan roots/u);
-    assert.ok(text.indexOf("review local edits") < text.indexOf("hooks sync"));
+    assert.ok(text.indexOf("Review local edits") < text.indexOf("hooks sync"));
     assert.doesNotMatch(text, /local customization/u);
 
     // Turning off Stop does not protect its customized command from a shared Sync.
@@ -141,13 +143,10 @@ describe("terminal hook status", () => {
       "hooks: {post-turn-safety: {enabled: false}}\n",
     );
     const disabled = hookStatus(root, "list");
+    assert.match(disabled, /\(post-turn-safety\)\s+codex: Needs repair/u);
     assert.match(
       disabled,
-      /post-turn-safety +disabled +codex: command differs/u,
-    );
-    assert.match(
-      disabled,
-      /post-turn-safety\/codex.*review local edits before Sync/u,
+      /post-turn-safety\/codex.*Review local edits before Sync/u,
     );
     assert.doesNotMatch(
       disabled,
@@ -156,31 +155,35 @@ describe("terminal hook status", () => {
   });
 
   it("keeps all Sync rows and just the toggled policy, including a respected off choice", () => {
-    const root = createCodexProject();
-    initializeDisposableGitProject(root);
+    const root = createCodexGitProject();
     const sync = hookStatus(root, "sync");
     assert.deepEqual(
-      sync
-        .split("\n")
-        .filter((line) => / +(enabled|disabled) +/u.test(line))
-        .map((line) => line.trim().split(" ")[0]),
-      readAllHookStates(root).map((hook) => hook.id),
+      sync.split("\n").filter((line) => line.endsWith(")")),
+      [
+        "Block dangerous commands (deny-dangerous)",
+        "Block Git and GitHub writes (deny-git-mutations)",
+        "Gruff code quality (gruff-code-quality)",
+        "End-of-turn safety check (post-turn-safety)",
+      ],
     );
-    assert.equal(sync.split("earlier build").length, 2);
-    assert.doesNotMatch(sync, /recapture|hooks sync/u);
+    assert.match(sync, /codex: Configured/u);
+    assert.doesNotMatch(
+      sync,
+      /earlier build|registered\*|recapture|hooks sync/u,
+    );
     const off = hookStatus(root, "disable", "deny-dangerous");
     assert.equal(codexHookState(root, "deny-dangerous").isRegistered, true);
-    assert.match(off, /deny-dangerous +disabled/u);
+    assert.match(off, /\(deny-dangerous\)\s+codex: Disabled/u);
     assert.doesNotMatch(
       off,
       /still registered|deny-git-mutations|hooks sync|earlier build/iu,
     );
     const enabled = hookStatus(root, "enable", "deny-dangerous");
-    assert.match(enabled, /deny-dangerous +enabled/u);
+    assert.match(enabled, /\(deny-dangerous\)\s+codex: Configured/u);
     assert.doesNotMatch(enabled, /deny-git-mutations/u);
   });
 
-  it("keeps distinct verification commands ahead of historical delivery", (t) => {
+  it("keeps distinct verification commands ahead of the hook list", (t) => {
     assumeReviewedClaudeHooks(t);
     const root = createClaudeProject();
     initializeDisposableGitProject(root);
@@ -188,7 +191,7 @@ describe("terminal hook status", () => {
     const text = renderHooksText(readAllHookStates(root), root);
     assert.match(text, /--agent claude --scenario deny-hook/u);
     assert.match(text, /--agent claude --scenario git-mutations-hook/u);
-    assert.ok(text.lastIndexOf("hooks verify") < text.indexOf("earlier build"));
+    assert.ok(text.lastIndexOf("hooks verify") < text.indexOf("Hook state"));
   });
 
   it("distinguishes absent diagnostics from unsupported Stop and skips inapplicable roots", () => {
@@ -197,14 +200,13 @@ describe("terminal hook status", () => {
     stop.projectAgentIds = ["copilot", "codex"];
     Reflect.deleteProperty(stop.agents, "codex");
     const text = renderHooksText([stop], root);
-    assert.match(text, /copilot: unsupported/u);
+    assert.match(text, /copilot: Unsupported/u);
     assert.match(text, /post-turn-safety\/codex.*[Rr]efresh/u);
     assert.doesNotMatch(text, /scan roots|hooks sync|effective/u);
   });
 
   it("warns when the saved off choice leaves a registration active", () => {
-    const root = createCodexProject();
-    initializeDisposableGitProject(root);
+    const root = createCodexGitProject();
     syncHookStates(root);
     writeFileSync(
       join(root, ".goat-flow/config.yaml"),
@@ -229,16 +231,14 @@ describe("terminal hook status", () => {
       evidence.effectiveSupportGate = previous;
     });
     evidence.effectiveSupportGate = "provider-capture-stale";
-    const root = createCodexProject();
-    initializeDisposableGitProject(root);
+    const root = createCodexGitProject();
     syncHookStates(root);
     const text = renderHooksText(readAllHookStates(root), root);
-    assert.match(text, /provider capture stale/u);
+    assert.match(text, /codex: Needs repair/u);
+    assert.doesNotMatch(text, /provider capture stale|earlier build/u);
     assert.match(text, /Upgrade goat-flow/u);
     assert.doesNotMatch(text, /recapture live delivery/u);
-    assert.ok(
-      text.indexOf("Upgrade goat-flow") < text.indexOf("earlier build"),
-    );
+    assert.ok(text.indexOf("Upgrade goat-flow") < text.indexOf("Hook state"));
   });
 });
 
@@ -322,7 +322,6 @@ describe("effective hook state", () => {
       for (const [hookId, expectedGate] of [
         ["deny-dangerous", "provider-capture-earlier-build"],
         ["deny-git-mutations", "provider-capture-earlier-build"],
-        ["milestone-timing", "provider-capture-earlier-build"],
         ["gruff-code-quality", "provider-capture-earlier-build"],
         ["post-turn-safety", "provider-capture-earlier-build"],
       ] as const) {
@@ -598,7 +597,7 @@ describe("effective hook state", () => {
     assert.equal(denyHookState.repairCommand, null);
 
     const text = renderHooksText(readAllHookStates(projectPath), projectPath);
-    assert.match(text, /runtime untrusted/u);
+    assert.match(text, /\(deny-dangerous\)\s+claude: Needs repair/u);
     assert.equal(text.split(denyHookState.repairSummary).length, 2);
 
     const auditReport = runAudit(createFS(projectPath), projectPath, {
@@ -776,7 +775,7 @@ describe("effective hook state", () => {
   });
 
   /**
-   * Fixture purpose: prove complete required rows produce PASS while the default-disabled optional hooks, Gruff and milestone timing, stay neutral.
+   * Fixture purpose: prove complete required rows produce PASS while disabled Gruff stays neutral.
    *
    * Filesystem side effects: writes managed hooks, agent settings, verification receipts, and one conflict fixture inside a disposable project.
    * Invariant: optional disabled rows cannot lower an otherwise effective aggregate.
@@ -830,7 +829,7 @@ describe("effective hook state", () => {
       .find((line) => line.includes("Effective Hook Coverage:"));
     assert.equal(auditReport.hookCoverage.status, "pass");
     assert.equal(auditReport.hookCoverage.summary.requiredIneffective, 0);
-    assert.equal(auditReport.hookCoverage.summary.disabled, 2);
+    assert.equal(auditReport.hookCoverage.summary.disabled, 1);
     assert.match(terminalCoverageLine ?? "", /PASS/u);
     assert.match(
       renderAuditMarkdown(auditReport),
@@ -1006,12 +1005,12 @@ describe("effective hook state", () => {
   );
 
   /**
-   * Fixture purpose: prove finding and incomplete output through the user's exact Stop command.
+   * Fixture purpose: verify a finding and a rejected event through the user's exact Stop command.
    *
    * Side effects: writes one merge-conflict file in a disposable Git project removed by cleanup.
    * Invariant: the configured command reports both result classes without provider invocation.
    */
-  it("replays finding and incomplete results through the configured Stop command", (t) => {
+  it("replays a finding and a rejected event through the configured Stop command", (t) => {
     assumeReviewedClaudeHooks(t, ["post-turn-safety"]);
     const projectPath = createClaudeProject();
     initializeDisposableGitProject(projectPath);
@@ -1038,7 +1037,7 @@ describe("effective hook state", () => {
     );
     assert.deepEqual(
       report.scenarios.map((scenario) => scenario.observed),
-      ["finding", "incomplete"],
+      ["finding", "input-invalid"],
     );
     assert.deepEqual(
       claudeHookState(projectPath, "post-turn-safety").effectiveState,
@@ -1074,7 +1073,7 @@ describe("effective hook state", () => {
     assert.equal(report.status, "pass", JSON.stringify(report, null, 2));
     assert.deepEqual(
       report.scenarios.map((scenario) => scenario.observed),
-      ["finding", "incomplete"],
+      ["finding", "input-invalid"],
     );
     assertCodexProof(projectPath, "post-turn-safety", "effective");
   });

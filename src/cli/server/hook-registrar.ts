@@ -12,6 +12,7 @@ import {
   physicalDirectory,
   relativePathEscapesRoot,
 } from "./hook-scan-paths.js";
+import { clearRetiredTimingSelections } from "../installer/retired-runtime.js";
 import { getAgentProfiles } from "../agents/registry.js";
 import { classifyProjectState } from "../classify-state.js";
 import {
@@ -1041,11 +1042,7 @@ function readHookState(
   ) as Record<AgentId, HookAgentState>;
   return {
     id: spec.id,
-    // Codex embeds the registry displayName in installed commands. Keep the listing title independent.
-    name:
-      spec.id === "milestone-timing"
-        ? "Milestone clock reminders"
-        : spec.displayName,
+    name: spec.listingName ?? spec.displayName,
     description: spec.description,
     togglable: spec.togglable,
     enabled,
@@ -1123,57 +1120,13 @@ function assertDisabledPolicyReady(change: PreparedHookChange): void {
     assertPolicyDisableReady(change, resolveSpec(intent.hookId));
 }
 
-const timingState = (await import(
-  new URL("../../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
-    .href
-)) as {
-  /**
-   * Removes saved milestone selections and reminder markers when the user turns timing off.
-   *
-   * @param root - Selected project whose timing reminders are being disabled.
-   * @returns Nothing. A project with no saved selections needs no cleanup.
-   */
-  clearTimingSelections(root: string): void;
-};
-
-/**
- * Applies a hook change that leaves milestone timing off in the selected project, whether a toggle turns it off or Sync runs while it is off.
- *
- * The installer still holds its claims when the saved selections are cleared.
- * The user's milestone files and timing receipts stay available.
- */
-class TimingOptOutChange extends PreparedHookChange {
-  /**
-   * Applies the prepared installation changes before clearing the project's timing reminders.
-   * @returns Nothing. If applying the hook changes fails, the saved selections remain in place.
-   */
+/** Clear obsolete selections only after the provider changes have succeeded. */
+class HookChangeWithCleanup extends PreparedHookChange {
+  /** Apply the approved file set before retiring the old reminder state. */
   override apply(tracker?: Parameters<PreparedHookChange["apply"]>[0]): void {
     super.apply(tracker);
-    // Timing state accepts only the physical root. A project opened through a linked parent folder is still this project.
-    timingState.clearTimingSelections(
-      physicalDirectory(this.projectPath) ?? this.projectPath,
-    );
+    clearRetiredTimingSelections(this.projectPath);
   }
-}
-
-/**
- * Chooses whether a dashboard toggle or hook sync also needs to clear saved timing reminders.
- *
- * @param projectPath - Project selected in the dashboard or on the command line.
- * @param intent - The hook toggle or sync requested for that project.
- * @returns A prepared change that performs any required timing cleanup when applied.
- */
-function createHookChange(
-  projectPath: string,
-  intent: HookChangeIntent,
-): PreparedHookChange {
-  const clearsTiming =
-    intent.kind === "toggle"
-      ? intent.hookId === "milestone-timing" && !intent.enabled
-      : !readHookEnabled(projectPath, "milestone-timing", false);
-  return clearsTiming
-    ? new TimingOptOutChange(projectPath, intent)
-    : new PreparedHookChange(projectPath, intent);
 }
 
 /**
@@ -1189,7 +1142,7 @@ function prepareHookChange(
   projectPath: string,
   intent: HookChangeIntent,
 ): PreparedHookChange {
-  const change = createHookChange(projectPath, intent);
+  const change = new HookChangeWithCleanup(projectPath, intent);
   const configPath = ".goat-flow/config.yaml";
   const savedConfig = readConfigForHookChange(change, configPath);
   assertDisabledPolicyReady(change);

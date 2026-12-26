@@ -10,17 +10,33 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  findPolicyNativeScriptBlockBodies,
   findPolicyNativeLaunchedCommands,
+  findPolicyNativeScriptBlockBodies,
+  findPolicyNativeScriptBlockCommands,
+  findPolicyTemporaryPaths,
   inspectPolicyPowerShellSyntax,
+  isPolicyTemporaryPath,
+  policyTextOutsideQuotes,
   splitPolicyCommandSegments,
   splitPolicyTopLevelPipelineStages,
-  findPolicyNativeScriptBlockCommands,
-  trackPolicyGitShellDirectory,
   trackPolicyGitConfigEnvironment,
+  trackPolicyGitShellDirectory,
 } from "../../workflow/hooks/policy-segments.mjs";
 
 describe("policy native block and launch inspection", () => {
+  for (const [command, cause] of [
+    ["Write-Output first,second", "a comma-separated argument list"],
+    ['Write-Output "$name"', "a variable ($) inside a quoted string"],
+    ["Write-Output {", "an unclosed script block"],
+    ['"text".GetType()', "a method call"],
+  ]) {
+    it(`names the PowerShell construct that stopped inspection: ${cause}`, () => {
+      assert.equal(
+        inspectPolicyPowerShellSyntax(command),
+        `Cannot inspect native PowerShell syntax (${cause}). Use separate literal commands with explicit arguments.`,
+      );
+    });
+  }
   for (const command of [
     "(Get-Location).Path",
     "Get-Content control.txt",
@@ -29,6 +45,14 @@ describe("policy native block and launch inspection", () => {
     "git -c color.ui=false status",
     "& 'gh.exe' pr create --fill",
     "Get-ChildItem | Select-Object Name",
+    "Get-Process | Select-Object Name,Id",
+    "Get-ChildItem | Format-Table Name,Length -AutoSize",
+    "Get-Process | FL Name, Id, CPU",
+    "Get-Process | Sort-Object Name,Id -Descending",
+    "Get-Process | select Name,Id | ft Name,Id",
+    "Get-Process | sort Name,Id | Format-List Name,Id",
+    "Get-Process | Where-Object Name -like chrome",
+    "Get-Process | ? Id -gt 1",
     "if (Test-Path .git) { git status } else { Write-Output missing }",
     "if ($true) { Write-Output Ready }",
     "if ($true) { Write-Output Ready }; Write-Output Done",
@@ -56,6 +80,16 @@ describe("policy native block and launch inspection", () => {
     "return (gh pr create --fill)",
     '"text".GetType()',
     "Get-Process | ForEach-Object Kill",
+    "Get-Content notes.txt,.env",
+    "Get-Content .env,notes.txt",
+    "Get-Process | Select-Object Name,.env",
+    "Get-Process | Select-Object Name,Id | Get-Content first,second",
+    "Get-Process | Select-Object Name,Id; Remove-Item a,b",
+    "Write-Output Select-Object Name,Id",
+    "Get-Process | Where-Object Name -like (gh pr create)",
+    "Get-Process | ? Name -eq chrome -or Id -gt 1",
+    "Get-Process | ? Name -eq $process",
+    "Get-Process | % Name -eq chrome",
     "pwsh -File unchecked.ps1",
     ". (Get-Command gh) pr create --fill",
     "Get-Content commands.txt | % {& $_}",
@@ -886,6 +920,180 @@ const directoryContextCases = [
   ],
 ] as const;
 
+describe("commands after quoted text", () => {
+  it("ends a segment after quotes that are nested in a command, a value, a comment, a heredoc or a case list", () => {
+    for (const first of [
+      `echo "$(echo "it's")"`,
+      `echo "$(echo "$(echo "it's")")"`,
+      `echo "\${x:-"it's"}"`,
+      `echo "\${x:-it's}"`,
+      `echo "\${x%'"'}"`,
+      `echo "$(ls # it's a list\n)"`,
+      `echo "$(cat <<EOF\nit's\nEOF\n)"`,
+      `echo $(cat <<-'E F'\nit's )\n\tE F\n)`,
+      `echo "$(case x in x) echo "it's";; esac)"`,
+      `echo "$((1<<2)) $(echo "it's")"`,
+      `echo "$(( (1<<2) + 1 )) $(echo "it's")"`,
+      `echo "\${x:-'"'}"`,
+      `echo "$(echo then case x)"`,
+      `echo "$(cat <<EOF\nit's\nEOF)"`,
+    ])
+      assert.deepEqual(
+        splitPolicyCommandSegments(`${first}; rm -rf '/etc'`).segments,
+        [first, " rm -rf '/etc'"],
+        first,
+      );
+  });
+  it("ends an open quote at the line that closes a heredoc", () => {
+    for (const [input, expected] of [
+      ["cat <<EOF\nit's\nEOF\nls", ["cat <<EOF", "it's\nEOF", "ls"]],
+      [
+        "cat <<A <<-'B C'\nit's\nA\n\tb\"\n\tB C\nls",
+        ["cat <<A <<-'B C'", "it's\nA\n\tb\"\n\tB C", "ls"],
+      ],
+      // Not a heredoc: a shift, and a delimiter that never comes.
+      ...["((y=1<<2))", "(( y = (1) <<2))", "y[1<<2]=3", "echo ${y:1<<2}"].map(
+        (shift) =>
+          [
+            `${shift}\necho 'a\n2\n2]=3\n2}\nb; c'`,
+            [shift, "echo 'a\n2\n2]=3\n2}\nb; c'"],
+          ] as const,
+      ),
+      ["cat <<EOF\nit's\nls", ["cat <<EOF", "it's\nls"]],
+    ] as const)
+      assert.deepEqual(
+        splitPolicyCommandSegments(input).segments,
+        expected,
+        input,
+      );
+  });
+  it("pairs quotes one by one when a nested end cannot be found, and in cmd", () => {
+    assert.deepEqual(
+      splitPolicyCommandSegments(`echo "$(echo "a"; ls "b; c"`).segments,
+      [`echo "$(echo "a"; ls "b`, ` c"`],
+    );
+    assert.deepEqual(
+      splitPolicyCommandSegments(`echo "$(" & del "a b"`, "cmd").segments,
+      [`echo "$(" `, ` del "a b"`],
+    );
+  });
+  it("keeps only the text that can act as an operator", () => {
+    for (const [input, expected] of [
+      [`echo "it's" | wc 'a|b'`, "echo  | wc "],
+      [`echo "a\nb" > "c"`, "echo  > "],
+      [`echo it\\'s | wc 'a'`, "echo it\\'s | wc "],
+      [`echo $(echo "a|b" | wc 'c') <(ls 'd')`, "echo $(echo  | wc ) <(ls )"],
+      [`echo "a" 'b | c`, "echo  'b | c"],
+    ] as const)
+      assert.equal(policyTextOutsideQuotes(input), expected, input);
+  });
+});
+
+describe("temporary paths", () => {
+  it("accepts a named folder below the Linux, macOS and Windows temporary folders", () => {
+    for (const path of [
+      "/tmp/work/log.txt",
+      "/private/tmp/work",
+      "/var/folders/ab/c1_d2/T/work",
+      "/private/var/folders/ab/c1_d2/T/work/log.txt",
+      "C:/Users/me/AppData/Local/Temp/work",
+      "/c/Users/first.last/AppData/Local/Temp/work",
+      "/mnt/d/users/RUNNER~1/appdata/local/temp/work",
+    ])
+      assert.equal(isPolicyTemporaryPath(path), true, path);
+  });
+
+  it("refuses the temporary folder itself, its neighbours, Git data and paths that climb", () => {
+    for (const path of [
+      "/tmp",
+      "/TMP/work",
+      "/tmp/.X11-unix",
+      "/private/etc/work",
+      "/var/folders/ab/c1_d2/T",
+      "/var/folders/ab/c1_d2/C/work",
+      "C:/Users/me/AppData/Local/Temp",
+      "C:/Users/me/AppData/Local/Temporary/work",
+      "C:/Users/me/AppData/LocalLow/Temp/work",
+      "C:/Users/../AppData/Local/Temp/work",
+      "C:/Users/me/AppData/Local/Temp/work/../../../x",
+      "C:/Users/me/AppData/Local/Temp/work/.GIT",
+      "C:/Users/me/AppData/Local/Temp/a b",
+      "src/C:/Users/me/AppData/Local/Temp/work",
+    ])
+      assert.equal(isPolicyTemporaryPath(path), false, path);
+  });
+});
+
+describe("variables that hold a temporary path", () => {
+  /** Split a list the way the evaluator does, then return the proven variables. */
+  const provenPaths = (input: string, depth = 0): Record<string, string> => {
+    const split = splitPolicyCommandSegments(input);
+    assert.equal(split.kind, "segments", input);
+    return Object.fromEntries(
+      findPolicyTemporaryPaths(
+        input,
+        split.kind === "segments" ? split.segments : [],
+        depth,
+      ),
+    );
+  };
+
+  it("trusts a value set once, even when its name also appears in paths, options or later reads", () => {
+    for (const [input, expected] of [
+      [
+        "tmp=/tmp/work; mytool --tmp /tmp/other/tmp.log $tmp",
+        { tmp: "/tmp/work" },
+      ],
+      [
+        "# setup\n\nS='/tmp/a'\nD=\"$S/b\" # copy\necho ${D%/*}",
+        { S: "/tmp/a", D: "/tmp/a/b" },
+      ],
+      ["cd x || exit 1\nT=/tmp/work && ls $T", { T: "/tmp/work" }],
+      ["export PATH=$HOME/bin:$PATH; T=/tmp/work", { T: "/tmp/work" }],
+      [
+        'S="C:/Users/me/AppData/Local/Temp/a" && ls "$S/b"',
+        { S: "C:/Users/me/AppData/Local/Temp/a" },
+      ],
+      [
+        "T=/tmp/work\ncat > a <<'EOF'\n__goat_quoted_heredoc_body__\nEOF\nls $T",
+        { T: "/tmp/work" },
+      ],
+    ] as const)
+      assert.deepEqual(provenPaths(input), expected, input);
+  });
+
+  it("drops a variable that any other part of the command could set, skip or hide", () => {
+    for (const input of [
+      "T=/tmp/work; echo a | while read -r T; do ls $T; done",
+      "T=/tmp/work; read -raT < list",
+      "T=/tmp/work; declare -n ref=T; ref=src",
+      "T=/tmp/work; (( T = 1 ))",
+      "T=/tmp/work; case x in x) source ./env.sh;; esac",
+      "T=/tmp/work; if . ./env.sh; then ls; fi",
+      "T=/tmp/work; A=1 eval $code",
+      "T=/tmp/work; unset `cat names`",
+      "T=/tmp/work; read $'\\x54' < list",
+      "ls $T; T=/tmp/work",
+      'ls "$T"x; T=/tmp/work',
+      "T=/tmp/work && sleep 1 & ls $T",
+      "true ||\n\n# note\nT=/tmp/work",
+      "ls |\nT=/tmp/work",
+      "echo 'a\nT=/tmp/work\nb'",
+      "T=/tmp/work; trap $handler DEBUG",
+      "T=/tmp/work\nssh host <<'EOF'\n__goat_quoted_heredoc_body__\nls $T\nEOF",
+      "T=/tmp/work ls",
+      "PWD=/tmp/work; cd /; ls $PWD",
+      "REPLY=/tmp/work; read < list; ls $REPLY",
+      "_=/tmp/work; echo src; ls $_",
+      "T=/tmp",
+      "T=/tmp/../etc",
+      "T=/tmp/work/.git",
+    ])
+      assert.deepEqual(provenPaths(input), {}, input);
+    assert.deepEqual(provenPaths("T=/tmp/work; ls $T", 1), {}, "nested list");
+  });
+});
+
 describe("tracked Git segment context", () => {
   // It writes a temporary folder with spaces, a child folder and a plain file, so each directory-tracking case resolves against real paths.
   it("tracks literal directories and preserves uncertainty for dynamic, backgrounded or missing destinations", (t) => {
@@ -922,6 +1130,7 @@ describe("tracked Git segment context", () => {
       ["HOME=x git status", false, false],
       ["export HOME", false, true],
       ["export GIT_CONFIG_GLOBAL=x", false, true],
+      ["export GIT_CONFIG_GLOBAL=/dev/null", false, true],
       ["export +HOME -HOME", false, false],
       ["export HOME+=x", false, false],
       ["read HOME", false, true],
@@ -949,5 +1158,18 @@ describe("tracked Git segment context", () => {
         JSON.stringify(row),
       );
     }
+  });
+  it("forgets a null-device config file only when the request leaves it as the final value", () => {
+    for (const [segment, expected] of [
+      ["export GIT_CONFIG_GLOBAL=/dev/null", false],
+      ["declare -x GIT_CONFIG_SYSTEM=/dev/null", false],
+      ["export GIT_CONFIG_GLOBAL=/dev/null HOME=x", true],
+      ["export GIT_CONFIG_COUNT=/dev/null", true],
+    ] as const)
+      assert.equal(
+        trackPolicyGitConfigEnvironment(segment, false, true),
+        expected,
+        segment,
+      );
   });
 });

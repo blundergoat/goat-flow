@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -21,10 +22,13 @@ import {
 } from "../../workflow/hooks/hook-provider-adapters.mjs";
 import {
   CLEAN_GRUFF_CONTRACT_ENVELOPE,
+  FINDING_GRUFF_CONTRACT_ENVELOPE,
   cleanupHookTestDirs,
+  initGit,
   makeEditedGruffContractProject,
   makeRoot,
   readMigratedGruffResult,
+  runHook,
   runMigratedHook,
   sampleGruffEditPayload,
   v2GruffEnvelope,
@@ -33,6 +37,130 @@ import {
 } from "./gruff-code-quality-smoke.helpers.js";
 
 after(cleanupHookTestDirs);
+
+// A linked logs folder must leave the other project's files alone and still deliver the analyzer result.
+it(
+  "does not write a Gruff health marker through a linked directory",
+  symlinkTestOptions(),
+  () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    const outside = makeRoot();
+    mkdirSync(join(root, ".goat-flow"), { recursive: true });
+    symlinkSync(outside, join(root, ".goat-flow/logs"), "junction");
+    const run = runMigratedHook(
+      root,
+      sampleGruffEditPayload(),
+      "/usr/bin:/bin",
+    );
+    assert.equal(readMigratedGruffResult(run).outcome, "pass");
+    assert.equal(existsSync(join(outside, "events")), false);
+    assert.match(String(run.stderr), /health marker could not be stored/u);
+  },
+);
+
+it(
+  "leaves a linked health marker and its target untouched",
+  symlinkTestOptions(),
+  () => {
+    const root = makeEditedGruffContractProject(CLEAN_GRUFF_CONTRACT_ENVELOPE);
+    const env = { GRUFF_CODE_QUALITY_HEALTH_DAY: "2026-08-09" };
+    const edit = sampleGruffEditPayload();
+    assert.equal(evaluate(root, edit, env).outcome, "pass");
+    const events = join(root, ".goat-flow/logs/events");
+    const name = readdirSync(events).find((file) =>
+      file.startsWith(".gruff-hook-health."),
+    );
+    assert.ok(name);
+    const marker = join(events, name);
+    const target = join(makeRoot(), "unrelated");
+    renameSync(marker, target);
+    writeFileSync(target, "keep me");
+    symlinkSync(target, marker);
+
+    const run = runMigratedHook(root, edit, "/usr/bin:/bin", env);
+    assert.equal(readMigratedGruffResult(run).outcome, "pass");
+    assert.match(String(run.stderr), /health marker could not be stored/u);
+    assert.equal(readFileSync(target, "utf8"), "keep me");
+    assert.equal(readFileSync(marker, "utf8"), "keep me");
+  },
+);
+
+// The fixture advances the hook clock when the first analyzer writes its log, leaving 100 ms for the next file.
+// The hook must keep the first finding and count both the interrupted file and the one it never started.
+it("keeps completed findings and counts unchecked files when the shared Gruff budget expires", () => {
+  const root = makeEditedGruffContractProject(FINDING_GRUFF_CONTRACT_ENVELOPE, {
+    delaySeconds: 0.3,
+  });
+  const paths = ["src/sample.ts", "src/two.ts", "src/z.ts"];
+  for (const path of paths.slice(1)) writeFileSync(join(root, path), "x\n");
+  writeFileSync(
+    join(root, "clock.cjs"),
+    `
+    const { existsSync } = require("node:fs");
+    Object.defineProperty(performance, "now", {value: () => existsSync("gruff-hook-args.log") ? 59900 : 0});
+  `,
+  );
+  const reply = evaluate(
+    root,
+    { tool_name: "MultiEdit", tool_input: { paths } },
+    { NODE_OPTIONS: "--require=./clock.cjs" },
+  );
+  assert.equal(reply.reasonCode, "coverage-incomplete");
+  assert.deepEqual(reply.coverage, {
+    status: "partial",
+    attemptedUnits: 3,
+    completedUnits: 1,
+    skippedUnits: 2,
+  });
+  assert.ok(
+    reply.findings.some((finding) => finding.code === "size.file-length"),
+  );
+  assert.match(reply.findings[0].message, /2 files unchecked/u);
+  assert.match(reply.findings[0].message, /src\/two\.ts.*src\/z\.ts/u);
+  assert.doesNotMatch(
+    readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
+    /z\.ts/u,
+  );
+});
+
+// The fixture writes a Python file without a config and two TypeScript files to give the batch a setup failure and a completed analysis.
+it("bounds Git after a completed file and retains an earlier setup failure", () => {
+  const root = makeEditedGruffContractProject(FINDING_GRUFF_CONTRACT_ENVELOPE);
+  const paths = ["src/first.py", "src/sample.ts", "src/third.ts"];
+  for (const path of paths) writeFileSync(join(root, path), "x\n");
+  // Advance the hook clock after the first analysis and check that the next Git query gets only the last 100 ms.
+  writeFileSync(
+    join(root, "clock.cjs"),
+    `
+    const { existsSync } = require("node:fs");
+    const child = require("node:child_process");
+    const spawn = child.spawnSync;
+    let now = 0;
+    Object.defineProperty(performance, "now", { value: () => existsSync("gruff-hook-args.log") ? 59900 + now : 0 });
+    child.spawnSync = (command, args, options) => {
+      if (command === "git" && existsSync("gruff-hook-args.log")) {
+        if (options.timeout > 100) throw new Error("Git exceeded the remaining budget");
+        now += 100;
+      }
+      return spawn(command, args, options);
+    };
+    require("node:module").syncBuiltinESMExports();
+  `,
+  );
+  const reply = evaluate(
+    root,
+    { tool_name: "MultiEdit", tool_input: { paths } },
+    { NODE_OPTIONS: "--require=./clock.cjs" },
+  );
+  assert.equal(reply.outcome, "unavailable");
+  assert.equal(reply.findings[0].code, "analyzer-config-missing");
+  assert.ok(
+    reply.findings.some((item) => item.code === "analysis-budget-exhausted"),
+  );
+  assert.ok(reply.findings.some((item) => item.code === "size.file-length"));
+  assert.equal(reply.coverage.completedUnits, 1);
+  assert.equal(reply.coverage.skippedUnits, 2);
+});
 
 /** Return the hook's result before provider adaptation, for an edit payload and optional analyzer overrides in a disposable project. */
 function evaluate(
@@ -154,6 +282,56 @@ it("keeps a TypeScript finding visible after twenty files share one setup failur
   assert.match(text, /quality\.example.*src\/sample\.ts/u);
   assert.ok(!text.includes(root));
   assert.doesNotMatch(text, /omitted/u);
+});
+
+it("distinguishes an unreadable edit from an empty file and keeps readable findings", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0)
+    return t.skip("mode 000 cannot reliably deny reads on this host");
+  const root = makeEditedGruffContractProject(FINDING_GRUFF_CONTRACT_ENVELOPE);
+  initGit(root);
+  const path = "src/unreadable.ts";
+  const file = join(root, path);
+  const edit = { tool_name: "Edit", tool_input: { file_path: path } };
+  writeFileSync(file, "");
+  const empty = evaluate(root, edit);
+  assert.equal(empty.outcome, "advisory");
+  assert.equal(empty.findings[0].code, "analysis-not-applicable");
+
+  writeFileSync(file, "export const count = 1;\n");
+  chmodSync(file, 0);
+  assert.throws(() => readFileSync(file), { code: "EACCES" });
+  const denied = evaluate(root, edit);
+  assert.equal(denied.outcome, "incomplete");
+  assert.equal(denied.reasonCode, "coverage-incomplete");
+  assert.deepEqual(denied.coverage, {
+    status: "none",
+    attemptedUnits: 1,
+    completedUnits: 0,
+    skippedUnits: 1,
+  });
+  assert.equal(denied.findings[0].code, "edited-file-unreadable");
+  assert.equal(denied.findings[0].target, path);
+  assert.match(denied.findings[0].message, /could not read/iu);
+
+  const mixed = evaluate(root, {
+    tool_name: "apply_patch",
+    tool_input: {
+      patch: `*** Begin Patch\n*** Update File: src/sample.ts\n*** Update File: ${path}\n*** End Patch`,
+    },
+  });
+  assert.equal(mixed.outcome, "incomplete");
+  assert.deepEqual(mixed.coverage, {
+    status: "partial",
+    attemptedUnits: 2,
+    completedUnits: 1,
+    skippedUnits: 1,
+  });
+  assert.deepEqual(mixed.findings[0], denied.findings[0]);
+  assert.ok(mixed.findings.some((row) => row.code === "size.file-length"));
+
+  const direct = runHook(root, edit, "/usr/bin:/bin");
+  assert.equal(direct.status, 0);
+  assert.match(String(direct.stderr), /src\/unreadable\.ts.*could not read/iu);
 });
 
 it("retains a missing-file advisory without a session after twenty Python paths", () => {

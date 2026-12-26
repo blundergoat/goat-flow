@@ -11,9 +11,9 @@ Batch JSON keeps the original per-group reports and adds `skippedGroups` and a s
 
 ## Context
 
-The earlier install summary printed one command per registered group when the batch could not pass on a healthy installation. Commit `4e8d2267` applied that choice. Timing is opt-in under [ADR-073](ADR-073-opt-in-pre-tool-timing-advice.md). With timing disabled, the Claude batch returned exit 1 despite passing all 14 runnable scenarios.
+The earlier install summary printed one command per registered group when the batch could not pass on a healthy installation. Commit `4e8d2267` applied that choice. With the optional reminder disabled, the Claude batch returned exit 1 despite passing all 14 runnable scenarios. [ADR-081](ADR-081-retire-milestone-reminders.md) retired that reminder. The same rule applies to optional Gruff checks.
 
-Antigravity still lacks model-visible Gruff feedback and verified Stop delivery. Copilot still lacks verified Stop delivery and a registration adapter. The registrar retains those provider limits in `src/cli/server/hooks-registry.ts` (search: `cannot deliver Gruff feedback to the active model` and `Copilot agentStop delivery is unverified`). Batch result policy lives in `src/cli/hooks-runtime-evidence.ts` (search: `optionalBatchSkipReason`).
+Copilot lacks verified Stop delivery and a registration adapter. See `src/cli/server/hooks-registry.ts` (search: `Copilot agentStop delivery is unverified`). Batch result policy lives in `src/cli/hooks-runtime-evidence.ts` (search: `optionalBatchSkipReason`).
 
 ## Consequences
 

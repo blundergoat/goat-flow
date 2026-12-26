@@ -6,8 +6,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Added
 
+- The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
-- Codex can remind you to start or resume a milestone clock. [Set up automatic or manual selection](docs/cli.md#milestone-clock-reminders).
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
 - `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
@@ -18,6 +18,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
+- **BREAKING: Command guards block recursive deletes of nested project folders, such as `rm -rf src/old-module`.** Use `git rm -r`, or run the delete yourself. Build output, caches and `.venv` can still be deleted. After `cd` into a temporary folder, give `rm` the full path.
+- `goat-flow hooks list` and the Hooks page show each hook’s name, ID and setup status. Re-sync skips the disable prompt for hooks already off.
 - `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
@@ -57,11 +59,31 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Removed
 
+- **BREAKING** The milestone reminder hook and `plans time select` and `release` commands are gone. [Start and stop the clock](docs/cli.md#start-and-stop-the-clock) directly. Upgrades keep existing receipts and remove reminder registrations and saved selections.
 - goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
 
 ### Fixed
 
-- Command guards accept reports up to 16 KB, including ones with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own command.
+- Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
+- When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
+- Gruff no longer writes health markers through linked folders or files.
+- `hooks verify` now fails when the end-of-turn hook rejects valid input. Text output explains why a check did not run.
+- Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
+- A turn can now end during an unfinished Git merge. Stop warns once about unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
+- Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
+- The guard [protects saved logins](docs/guardrails.md#protected-files), `.p12` bundles and `.env*` reads. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
+- Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
+- The `git stash` refusal explains how stashing can hide another session’s changes in a shared checkout.
+- Command guards allow long quoted notes after safe file commands such as `mkdir`, and long data input to `redact` and review validation, when the heredoc ends the call.
+- Command guards accept quoted reports with backticks sent through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own first-line command.
+- Command guards allow deleting or emptying files in a named folder in `/tmp`, or in the Windows or macOS temporary folder, including through a variable set once to that path.
+- Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
+- Command guards catch commands hidden by a quoted shell name, brackets around a heredoc, a comment ending in a backslash, or a value such as `x=$(a; b)`.
+- Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
+- Command guards catch a command in a `case` list that sits in a loop, `if`, function, brackets or pipe.
+- The dangerous command guard now blocks `(./gen.sh | bash)` and `(cat<server.key)` just as it does without parentheses.
+- The Git guard now blocks a commit or push that follows a looked-up value, such as `git -C $(git rev-parse --show-toplevel) push`.
+- Command guards allow output piped into your Python, Node, Perl or Ruby script, downloads into a checksum, and Git config paths set to `/dev/null`.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.

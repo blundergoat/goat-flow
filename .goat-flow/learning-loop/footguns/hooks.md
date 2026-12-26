@@ -1,6 +1,6 @@
 ---
 category: hooks
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Hook runtime delivery, provider result adapters, and policy-module correctness. Stop recovery lives in [hook-stop-recovery.md](hook-stop-recovery.md); execution cost and performance live in [hook-performance.md](hook-performance.md); scanner blind spots in [hook-scanning.md](hook-scanning.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md); the `deny-dangerous` policy parser in [deny-shell.md](deny-shell.md), [deny-secrets.md](deny-secrets.md), and [deny-writes.md](deny-writes.md).
@@ -145,7 +145,7 @@ Evidence: `test/integration/post-turn-launcher-recovery.test.ts` (search: `prese
 
 **Symptoms:** On 2026-12-04, both hooks returned exit 2 for the security review recipe. Removing `GIT_CONFIG_GLOBAL` alone left the required `GIT_COMMON_DIR` assignment, which both hooks also denied.
 
-**Why it happens:** The policy treats Git environment overrides as unresolved inputs even when a recipe gives them fixed values. See `src/hooks/policy-git.mts` (search: `isGitConfigEnvironmentUnresolved`).
+**Why it happens:** The policy treats most Git environment overrides as unresolved inputs even when a recipe gives them fixed values. See `src/hooks/policy-git.mts` (search: `isGitConfigEnvironmentUnresolved`). Since 2026-12-25 it accepts `/dev/null` for `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, while nothing else in the command gives them another value (search: `function usesOnlyNullGitConfigFiles`). `GIT_COMMON_DIR` is still denied.
 
 **Evidence:** Both hooks returned exit 0 for the revised read commands. Linux and Git for Windows read only the fixture's repository settings, including the common and worktree config in a linked checkout. The recipe lives in `workflow/skills/goat-security/references/common-threats.md` (search: `Start shell reads with`).
 

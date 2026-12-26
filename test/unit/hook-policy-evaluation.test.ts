@@ -19,6 +19,8 @@ import {
 import {
   RAW_POLICY_PAYLOAD_LIMIT_BYTES,
   readBoundedPolicyStdin,
+  policyCommandSizeRefusal,
+  policySegmentCountRefusal,
 } from "../../workflow/hooks/policy-input.mjs";
 
 let home = "";
@@ -115,6 +117,44 @@ describe("native policy provider responses", () => {
       stderr: "",
       exitCode: 0,
     });
+  });
+});
+
+describe("policy command inspection limits", () => {
+  it("measures command ceilings in UTF-8 bytes and admits confirmed quoted data", () => {
+    for (const [command, masked, boundedData] of [
+      ["a".repeat(16384), "", false],
+      ["λ".repeat(8192), "", false],
+      ["a".repeat(262144), "short", true],
+      ["a".repeat(20000), "a".repeat(16384), true],
+    ] as const) {
+      assert.equal(
+        policyCommandSizeRefusal(command, masked, boundedData),
+        null,
+      );
+    }
+    for (const [command, masked, boundedData, expectedLimit] of [
+      ["a".repeat(16385), "", false, 16384],
+      ["λ".repeat(8193), "", false, 16384],
+      ["a".repeat(20000), "short", false, 16384],
+      ["a".repeat(262145), "short", true, 262144],
+      ["a".repeat(20000), "a".repeat(16385), true, 16384],
+    ] as const) {
+      const refusal = policyCommandSizeRefusal(command, masked, boundedData);
+      assert.ok(refusal?.includes(String(expectedLimit) + "-byte"));
+      assert.match(
+        refusal,
+        /smaller independent calls|supported script route/u,
+      );
+    }
+  });
+  it("retains the 50-segment ceiling and names a safe recovery action", () => {
+    assert.equal(policySegmentCountRefusal(50), null);
+    assert.equal(policySegmentCountRefusal(0), null);
+    assert.match(
+      policySegmentCountRefusal(51) ?? "",
+      /50-segment.*51 segments.*smaller independent calls.*file tool/u,
+    );
   });
 });
 
@@ -217,8 +257,85 @@ describe("native policy request routing", () => {
     }
   });
 
+  it("checks literal file paths without interpreting shell syntax or editor text", async () => {
+    for (const [TargetFile, decision] of [
+      ["mkfs.md", "allow"],
+      ["docs/truncate log.md", "allow"],
+      ["docs/How .ENV works.md", "allow"],
+      ["docs/notes on credentials.json today.md", "allow"],
+      ["fixtures/.bundle.p12", "deny"],
+      ["docs/notes #1/.env", "deny"],
+      [String.raw`C:\team's docs\.codex\auth.json`, "deny"],
+      ["notes #1/client key.p12", "deny"],
+      ["x".repeat(16385), "deny"],
+      [undefined, "deny"],
+    ] as const) {
+      const outcome = await hook(
+        "deny-dangerous",
+        [],
+        JSON.stringify({
+          toolCall: {
+            name: "write_to_file",
+            args: { TargetFile, input: "mkfs" },
+          },
+        }),
+      );
+      assert.ok(outcome.kind === "response");
+      assert.equal(outcome.exitCode, 0);
+      assert.equal(JSON.parse(outcome.stdout).decision, decision, TargetFile);
+    }
+  });
+
+  it("checks every Copilot search folder and glob, including encoded arguments", async () => {
+    for (const [args, denied] of [
+      [{ paths: "src", pattern: ".env" }, false],
+      [{ paths: ["src", "docs #1"], glob: "*.ts" }, false],
+      [{ paths: ["fixtures/.docker", "docs"], glob: "config.json" }, true],
+      [{ paths: ["fixtures/.docker"], glob: "**/config.jso?" }, true],
+      [{ paths: "fixtures/.docker", glob: ["readme.md", "*.toml"] }, false],
+      [{ paths: "fixtures/.docker" }, true],
+      [{ paths: "fixtures/docs", glob: "config.json" }, false],
+      [{ paths: "fixtures", glob: ".docker/*.json" }, true],
+      [{ paths: "fixtures", glob: ".docker/**/config.json" }, true],
+      [{ paths: "fixtures", glob: ".config/hosts.yml" }, false],
+      [{ paths: "fixtures/.docker", glob: "[ab]-notes.md" }, false],
+      [{ paths: ["src", "docs #1/.env"] }, true],
+      [{ path: ".env", paths: ["src"] }, true],
+      [{ path: "src", paths: ["src", ".env"] }, true],
+      [{ paths: "src", glob: "**/.env*" }, true],
+      [{ paths: "src", glob: ["*.md", "*.p12"] }, true],
+      [{ path: "src", glob: ".env" }, true],
+      [{ paths: ["src", 12] }, true],
+      [{ paths: [] }, true],
+      [{ paths: [""] }, true],
+      [{ path: "  " }, true],
+      [{ glob: "*.ts" }, true],
+      [{ paths: "src", glob: null }, true],
+    ] as const) {
+      for (const [toolName, toolArgs] of [
+        ["grep", args],
+        ["rg", JSON.stringify(args)],
+      ]) {
+        const outcome = await hook(
+          "deny-dangerous",
+          [],
+          JSON.stringify({ toolName, toolArgs }),
+        );
+        assert.ok(outcome.kind === "response");
+        assert.equal(outcome.exitCode, 0);
+        if (denied)
+          assert.equal(
+            JSON.parse(outcome.stdout).permissionDecision,
+            "deny",
+            JSON.stringify(args),
+          );
+        else assert.equal(outcome.stdout, "", JSON.stringify(args));
+      }
+    }
+  });
+
   describe("native PowerShell decisions", () => {
-    const refused = /Cannot inspect native PowerShell/u;
+    const refused = /^Policy unchecked: Cannot inspect native PowerShell/u;
     const cases: ReadonlyArray<
       readonly [string, RegExp | null, RegExp | null]
     > = [
@@ -228,6 +345,15 @@ describe("native policy request routing", () => {
       ['Write-Output "typographic \u2018single\u2019 quotes"', null, null],
       ["Write-Output 'Set-Alias g gh; g pr create --fill'", null, null],
       ["Get-Content .env", /Policy secret:/u, null],
+      ["Get-Process | Select-Object Name,Id", null, null],
+      ["Get-Process | ? Name -eq chrome | ft Name,Id", null, null],
+      ["Get-Content notes.txt,.env", refused, refused],
+      [
+        "Get-Process | Where-Object Name -like (gh pr create)",
+        refused,
+        refused,
+      ],
+      ["Get-Process | Select-Object Name,Id | git push", null, /publication/u],
       ["gh pr create --fill", null, /Policy repository: GitHub write/u],
       ["Remove-Item build", /PowerShell destructive verb/u, null],
       ["& $env:GF_COMMAND --fill", refused, refused],
@@ -333,7 +459,7 @@ describe("native policy request routing", () => {
 
   it("routes provider tools by ownership and refuses requests it cannot inspect", async () => {
     const notExposed =
-      "BLOCKED: Policy deny-dangerous: Hook payload did not expose a bash command to evaluate\n";
+      "BLOCKED: Policy unchecked: Hook payload did not expose a command or file path to evaluate. Submit a tool request with a literal command or file path.\n";
     // These provider requests identify which guard owns the tool and what the user sees on stderr.
     for (const [guard, argv, stdin, stderr] of [
       [
@@ -366,7 +492,7 @@ describe("native policy request routing", () => {
         "deny-dangerous",
         ["echo hi"],
         '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}',
-        "BLOCKED: Policy deny-dangerous: Hook received both positional command and stdin payload. Submit exactly one command source.\n",
+        "BLOCKED: Policy unchecked: Hook received both positional command and stdin payload. Submit exactly one command source.\n",
       ],
       ["deny-dangerous", ["--check={not json"], "", ""],
     ] as const) {
@@ -603,6 +729,64 @@ describe("native policy request routing", () => {
 });
 
 describe("native policy dispatch and shell state", () => {
+  it("checks a one-word command in parentheses and still checks what follows it", async () => {
+    for (const [command, reason] of [
+      ["(./gen.sh | bash)", "destructive: Pipe to shell"],
+      ["(cd src && cat<server.key)", "secret: Secret-file access"],
+      ["if (cat<server.key); then ls; fi", "secret: Secret-file access"],
+      ["f() (./gen.sh|bash); f", "destructive: Pipe to shell"],
+      [
+        "echo a | { case a in *) (cat<server.key);; esac; }",
+        "secret: Secret-file access",
+      ],
+      [
+        "echo a |& case a in x|*) (gen | bash);; esac",
+        "destructive: Pipe to shell",
+      ],
+      ["echo case x in; (./gen.sh | bash)", "destructive: Pipe to shell"],
+      [
+        "case x in x) ls;\n\n(cat<server.key);; esac",
+        "secret: Secret-file access",
+      ],
+      [
+        "for i in x; do case x in x) (gen | bash);; esac; done",
+        "destructive: Pipe to shell",
+      ],
+      [
+        "f() { case x in x) (cat<server.key);; esac; }; f",
+        "secret: Secret-file access",
+      ],
+      ["case x in x) ls;; esac; (./gen.sh|bash)", "destructive: Pipe to shell"],
+      ["if (x) then eval ls; fi", "destructive: eval"],
+      ["while (x) do eval ls; done", "destructive: eval"],
+    ] as const) {
+      const result = await hook("deny-dangerous", [`--check=${command}`]);
+      assert.ok(result.kind === "response", command);
+      assert.equal(result.exitCode, 2, command);
+      assert.ok(
+        result.stderr.startsWith(`BLOCKED: Policy ${reason}`),
+        result.stderr,
+      );
+    }
+  });
+
+  it("keeps shell names in case patterns out of the pipeline check", async () => {
+    for (const command of [
+      "for s in bash; do case $s in zsh | bash )\n ls;; esac; done",
+      "case $s\nin\n zsh|bash) ls;; esac",
+      "case $s in a) ls;& zsh|sh) ls;;& (ksh|bash) ls;; esac",
+      "f() { case $s in a) ls;;\n zsh|bash) ls;; esac; }; f",
+      "(case $s in a) ls;; # next arm\n (zsh|bash) ls;; esac)",
+      "for s in a; do case $s in a) ls;;\n zsh|bash) ls;; esac; done",
+      "case $s in a) case $t in b) ls;; esac;;\n zsh | bash) ls;; esac",
+      "(./gen.sh | tee)",
+    ]) {
+      const result = await hook("deny-dangerous", [`--check=${command}`]);
+      assert.ok(result.kind === "response", command);
+      assert.equal(result.exitCode, 0, `${command}: ${result.stderr}`);
+    }
+  });
+
   it("applies each guard's rules, including nested and inline-shell commands", async () => {
     // A refused command prints its policy reason, while an allowed command leaves stderr empty.
     for (const [guard, command, prefix] of [

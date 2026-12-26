@@ -90,7 +90,7 @@ function damageCorpus(corpus, kind: string) {
 
 test("the framework corpus declares complete coverage", () => {
   assert.deepEqual(validateCorpus(validatedCorpus), {
-    cases: 2374,
+    cases: 2977,
     policies: 2,
   });
 });
@@ -121,14 +121,14 @@ test("projection repairs missing or stale smoke copies only on request and valid
   const { loadCorpus: readFixture } = await import(
     pathToFileURL(join(root, script)).href
   );
-  // Spawn the CLI to write both fixture copies and return its status and diagnostic.
-  const project = () =>
+  /** The CLI writes both smoke copies in the temporary project. A validation failure must leave the existing copies intact. */
+  const writeSmokeCopies = () =>
     spawnSync(process.execPath, [script, "--write-smoke"], {
       cwd: root,
       encoding: "utf8",
     });
   assert.throws(readFixture, /ENOENT/u);
-  const first = project();
+  const first = writeSmokeCopies();
   assert.equal(first.status, 0, first.stderr);
   const bytes = readFileSync(template, "utf8");
   const smoke = JSON.parse(bytes);
@@ -144,13 +144,13 @@ test("projection repairs missing or stale smoke copies only on request and valid
     writeFileSync(path, bytes + " ");
     assert.throws(readFixture, /mirror bytes/u);
     assert.equal(readFileSync(path, "utf8"), bytes + " ");
-    assert.equal(project().status, 0);
+    assert.equal(writeSmokeCopies().status, 0);
     assert.equal(readFileSync(path, "utf8"), bytes);
-    assert.equal(readFixture().rows.length, 2374);
+    assert.equal(readFixture().rows.length, 2977);
   }
   writeFileSync(full, JSON.stringify({ ...validatedCorpus, caseCount: 0 }));
   writeFileSync(mirror, "local");
-  assert.equal(project().status, 1);
+  assert.equal(writeSmokeCopies().status, 1);
   assert.equal(readFileSync(mirror, "utf8"), "local");
 });
 

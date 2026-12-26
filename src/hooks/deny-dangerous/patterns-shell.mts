@@ -10,8 +10,11 @@ import {
   isUnredirectedUnpipedPolicyReadOnly,
   normalizePolicyCommandCandidate,
   stripLeadingPolicyShellRedirections,
+  stripPolicyShellRedirections,
 } from "../policy-syntax.mjs";
 import {
+  isPolicyTemporaryPath,
+  resolvePolicyTemporaryPath,
   splitPolicyCommandSegments,
   splitPolicyTopLevelPipelineStages,
   type PolicySegmentContext,
@@ -41,23 +44,17 @@ export function rmHasRecursive(command: string): boolean {
   );
 }
 
-const disposableDirectories = new Set([
-  "node_modules",
-  "vendor",
-  "target",
-  "dist",
-  "out",
-  "build",
-  "coverage",
-  "__pycache__",
-  ".cache",
-  ".next",
-  ".nuxt",
-  ".turbo",
-]);
+/** Folder names that hold generated output or temporary work. `bin`, `logs` and `views` are left out: people keep real files there. */
+const disposableDirectories = new Set(
+  (
+    "node_modules vendor target dist out build coverage __pycache__ cache .cache .next .nuxt .turbo .venv venv .tox " +
+    ".pytest_cache .mypy_cache .ruff_cache .gradle .terraform .svelte-kit .output .angular .parcel-cache .vite " +
+    ".nyc_output test-results playwright-report storybook-static Pods DerivedData obj tmp scratchpad"
+  ).split(" "),
+);
 
 /**
- * Require a literal cleanup destination in the approved temporary scope.
+ * Allow a recursive delete only below a temporary folder or inside generated output, e.g. `/tmp/work` or `packages/app/dist`.
  *
  * @param target - decoded deletion operand
  * @returns true only for a literal target covered by the cleanup rule
@@ -66,28 +63,36 @@ function cleanupTargetIsScoped(target: string): boolean {
   if (!target || /[$\x60*?\[]/u.test(target)) return false;
   if (/\{[^]*(?:,|\.\.)[^]*\}/u.test(target)) return false;
   if (/\/\.\.?\//u.test("/" + target + "/")) return false;
-  if (/^\/tmp\/build-[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/u.test(target))
-    return true;
+  if (isPolicyTemporaryPath(target)) return true;
   if (/^(?:\/|~|[A-Za-z]:[/\\])/u.test(target)) return false;
-  return disposableDirectories.has(target) || target.includes("/");
+  const parts = target.split("/");
+  return (
+    !/(?:^|\/)\.git(?:\/|$)/iu.test(target) &&
+    parts.some((part) => disposableDirectories.has(part))
+  );
 }
 
 /**
- * Judge literal cleanup targets; wildcard spellings require manual review rather than filesystem expansion.
+ * Judge cleanup targets, ignoring redirections; wildcard spellings require manual review rather than filesystem expansion.
  *
  * @param command - recursive rm candidate with its original argument boundaries
+ * @param paths - variables that can only hold a path below a temporary folder; any other variable is refused
  * @returns true when every target can be admitted as scoped cleanup
  */
-export function rmIsSafelyScoped(command: string): boolean {
-  const targets = dropFirstPolicyShellWord(command).replace(
-    /^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu,
-    "",
-  );
+export function rmIsSafelyScoped(
+  command: string,
+  paths?: ReadonlyMap<string, string>,
+): boolean {
+  const targets = stripPolicyShellRedirections(
+    dropFirstPolicyShellWord(command),
+  )?.replace(/^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu, "");
   if (!targets) return false;
   for (const word of targets.split(/[ \t\n]+/u)) {
-    let target = stripPolicyShellQuotesForPathScan(word).replace(/\n+$/u, "");
+    let target = stripPolicyShellQuotesForPathScan(
+      resolvePolicyTemporaryPath(word, paths),
+    );
     if (target.startsWith("-")) continue;
-    target = target.replace(/^\.\//u, "").replace(/\/$/u, "");
+    target = target.replace(/^\.\//u, "").replace(/\/+$/u, "");
     if (!cleanupTargetIsScoped(target)) return false;
   }
   return true;
@@ -276,14 +281,54 @@ export function isDownloaderPipeSource(command: string): boolean {
   );
 }
 
+/** Programs that only hash or compare what they read, so a download cannot run through them. */
+const digestNames = new Set([
+  "sha1sum",
+  "sha224sum",
+  "sha256sum",
+  "sha384sum",
+  "sha512sum",
+  "shasum",
+  "md5sum",
+  "cksum",
+  "cmp",
+]);
+
 /**
- * Keep download display/transform consumers on the same allowlist as local data producers.
+ * Keep download display/transform consumers on the same allowlist as local data producers, plus checksum and compare tools.
  *
  * @param command - downstream stage receiving downloader output
- * @returns true when it is an allowed data-only consumer
+ * @returns true when it is an allowed data-only consumer; a checksum tool given by path could be any program, so it is refused
  */
 export function isInertDownloadPipeConsumer(command: string): boolean {
-  return isLocalDataPipeSource(command);
+  return (
+    isLocalDataPipeSource(command) ||
+    digestNames.has(normalizedProgramWords(command)[0] ?? "")
+  );
+}
+
+/**
+ * Catch a download that the stage's own program name does not show, e.g. `bash -c 'curl …' | node x.js`.
+ *
+ * @param stage - upstream stage that is not itself a recognized downloader
+ * @returns true when the stage names a downloader anywhere, runs a program held in a variable, or only closes a group or loop
+ */
+function mayHideDownload(stage: string): boolean {
+  if (isLocalDataPipeSource(stage)) return false;
+  // Groups are split at `;`, so `do curl …; done | node x.js` arrives here as only `done`, with the download already cut off.
+  const closesEarlierGroup =
+    /^[ \t\r\n\v\f]*(?:\}|(?:done|fi|esac)(?![A-Za-z0-9_-]))/u.test(stage) ||
+    stage.split(")").length > stage.split("(").length;
+  const programIsUnknown = (normalizedProgramWords(stage)[0] ?? "$").startsWith(
+    "$",
+  );
+  return (
+    closesEarlierGroup ||
+    programIsUnknown ||
+    stage
+      .split(/[ \t\r\n\v\f(){}'"\x60;|&/]+/u)
+      .some((word) => downloaderNames.has(word.replace(/\.exe$/iu, "")))
+  );
 }
 
 /**
@@ -297,6 +342,10 @@ function normalizedProgramWords(command: string): string[] {
   return normalized === null ? [] : splitPolicyShellWords(normalized);
 }
 
+/** Standalone flags whose next argument is the program, as `interpreter:flag`; Perl's `-c` only checks syntax, so it is not one. */
+const inlineProgramFlag =
+  /^(?:python3?:-c|node:(?:-e|--eval)|perl:-e|ruby:-e)$/u;
+
 /**
  * Preserve the reference's exact standalone inline flags, including flags after other operands.
  *
@@ -309,11 +358,7 @@ export function isInlineInterpreterCommand(command: string): boolean {
   const base = executable.slice(executable.lastIndexOf("/") + 1);
   return words
     .slice(1)
-    .some((word) =>
-      /^(?:python3?:-c|node:(?:-e|--eval)|perl:-e|ruby:-e)$/u.test(
-        base + ":" + word,
-      ),
-    );
+    .some((word) => inlineProgramFlag.test(base + ":" + word));
 }
 
 /** How far the interpreter scan can advance before it may identify a script operand. */
@@ -633,16 +678,43 @@ export function inlineProgramExecutesCommands(
   );
 }
 
+/** Arguments that make an interpreter run its input, as `interpreter:argument`: `-`, a stdin device or an interactive flag. */
+const pipedProgramArgument =
+  /^(?:[^:]*:(?:-|(?:--[^=]*=|-[A-Za-z])?\/+(?:dev\/+(?:stdin|fd)|proc)(?:\/[^]*)?)|python3?:-[bBdEhIOqRsSuvVx]*i[bBdEhiIOqRsSuvVx]*|node:(?:-i|--interactive))$/u;
+
+/**
+ * Catch an interpreter that runs piped text although its arguments also hold a program, e.g. `python3 - -c x` or `python3 -i app.py`.
+ *
+ * @param command - interpreter invocation receiving pipeline input
+ * @returns true when such an argument comes before the program; after it, `-` belongs to the program, e.g. `python3 app.py -`
+ */
+function runsPipedText(command: string): boolean {
+  const words = normalizedProgramWords(command);
+  const executable = words[0] ?? "";
+  const base = executable.slice(executable.lastIndexOf("/") + 1);
+  let isOptionOperand = false;
+  for (const word of words.slice(1)) {
+    if (pipedProgramArgument.test(base + ":" + word)) return true;
+    const action = interpreterOptionAction(base, word);
+    const startsProgram =
+      action === "positional" || inlineProgramFlag.test(base + ":" + word);
+    if (startsProgram && !isOptionOperand) return false;
+    isOptionOperand = !isOptionOperand && action === "skip_next";
+  }
+  return false;
+}
+
 /**
  * Only explicit inline programs and checked script operands establish that stdin is data.
  *
  * @param command - consumer command whose program source is under inspection
- * @returns true when the program comes from inspected inline text or an accepted script file
+ * @returns true when the program comes only from inspected inline text or an accepted script file
  */
 export function interpreterTreatsStdinAsData(command: string): boolean {
   return (
-    isInlineInterpreterCommand(command) ||
-    isScriptFileInterpreterCommand(command)
+    !runsPipedText(command) &&
+    (isInlineInterpreterCommand(command) ||
+      isScriptFileInterpreterCommand(command))
   );
 }
 
@@ -711,12 +783,14 @@ function legacyPipelineParts(unquoted: string): string[] {
  * @param current - downstream stage under inspection
  * @param sawDownload - whether its input was produced by a known download
  * @param explicitLocalInput - whether the producer established an allowed local data source
+ * @param hiddenDownload - whether an upstream stage could contain a download that its program name does not show
  * @returns the downstream refusal, or null when this consumer is admitted
  */
 function checkPipelineConsumer(
   current: string,
   sawDownload: boolean,
   explicitLocalInput: boolean,
+  hiddenDownload: boolean,
 ): string | null {
   if (sawDownload && !isInertDownloadPipeConsumer(current))
     return "Downloaded content reaches an executable or unknown pipeline consumer. Save and inspect it before running it.";
@@ -725,7 +799,7 @@ function checkPipelineConsumer(
       ? null
       : "Pipe to shell. Download or inspect first, then run; to feed a local script, redirect from a file (cmd < file) instead of piping.";
   if (isInterpreterCommand(current))
-    return explicitLocalInput && interpreterTreatsStdinAsData(current)
+    return !hiddenDownload && interpreterTreatsStdinAsData(current)
       ? null
       : "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.";
   return null;
@@ -738,16 +812,19 @@ function checkPipelineParts(
 ): string | null {
   let sawDownload = false;
   let allLocal = true;
+  let hiddenDownload = false;
   for (let index = 1; index < parts.length; index++) {
     const previous = parts[index - 1] ?? "";
     const current = parts[index] ?? "";
     sawDownload ||= isDownloaderPipeSource(previous);
     allLocal &&= isLocalDataPipeSource(previous);
+    hiddenDownload ||= mayHideDownload(previous);
     const explicitLocalInput = depth === 0 && !sawDownload && allLocal;
     const reason = checkPipelineConsumer(
       current,
       sawDownload,
       explicitLocalInput,
+      hiddenDownload,
     );
     if (reason !== null) return reason;
   }
@@ -1006,14 +1083,42 @@ const leadingInfrastructureCommand =
 
 type SegmentRule = (context: PolicySegmentContext) => string | null;
 
+/** GNU `parallel` launching `rm`, which appends targets from its input just as `xargs` does. */
+const parallelRemoval = /(?:^|[ \t/])parallel(?=[ \t])[^]*[ \t/"']rm[ \t]/u;
+
 /** Recursive cleanup needs a resolved, scoped target before it can run. */
 function recursiveRemovalReason(context: PolicySegmentContext): string | null {
   if (!rmHasRecursive(context.normalized)) return null;
   if (context.normalized.includes(".."))
     return "rm -r with path traversal (..). Resolve the full path first.";
-  return rmIsSafelyScoped(context.normalized)
+  if (!rmIsSafelyScoped(context.normalized, context.temporaryPaths))
+    return "rm -r without safe scoping. It can delete a folder and everything in it. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.";
+  return parallelRemoval.test(context.trimmed)
+    ? "parallel feeding rm -r hides recursive deletion targets. Review the input list and run manually."
+    : null;
+}
+
+/** A bare `:` or `true` may append, but may empty only the null device or a temporary file. Every redirection in the command counts. */
+function nullCommandRedirectReason(
+  context: PolicySegmentContext,
+): string | null {
+  if (!nullCommandRedirect.test(context.normalized)) return null;
+  const remaining = dropFirstPolicyShellWord(context.normalized).replace(
+    /[ \t\n\v\f\r]*[0-9]*(>>?)[ \t\n\v\f\r]*([^ \t\n\v\f\r<>|&;()]+)/gu,
+    (redirect, operator: string, word: string) => {
+      const target = stripPolicyShellQuotesForPathScan(
+        resolvePolicyTemporaryPath(word, context.temporaryPaths),
+      );
+      return operator === ">>" ||
+        target === "/dev/null" ||
+        isPolicyTemporaryPath(target)
+        ? ""
+        : redirect;
+    },
+  );
+  return /^[ \t\n\v\f\r]*$/u.test(remaining)
     ? null
-    : "rm -r without safe scoping. Only for already-approved deletion: use rm on each reviewed literal file, then rmdir on the empty directory. Confirm targets before deleting 5+ files; secret and human-only restrictions still apply.";
+    : "Null-command (: / true) followed by redirect truncates the target. Preserve the file; ask the user to truncate or overwrite it manually.";
 }
 
 /** Only a write to a real device is refused; `/dev/null`, stdout, stderr and file descriptors stay allowed. */
@@ -1155,11 +1260,7 @@ const destructiveRules: readonly SegmentRule[] = [
       bareRedirect.test(c.trimmed),
       "Redirect to empty file. This truncates the target. Preserve the file; ask the user to truncate or overwrite it manually.",
     ),
-  (c) =>
-    ruleReason(
-      nullCommandRedirect.test(c.normalized),
-      "Null-command (: / true) followed by redirect truncates the target. Preserve the file; ask the user to truncate or overwrite it manually.",
-    ),
+  nullCommandRedirectReason,
   (c) =>
     ruleReason(
       devNullRedirect.test(c.normalized),
@@ -1247,7 +1348,8 @@ export async function checkDestructiveSegment(
     return null;
   const cleanup =
     recursiveRemovalReason(context) ??
-    checkPipelineXargsDestructivePayloads(context.unquoted);
+    checkPipelineXargsDestructivePayloads(context.unquoted) ??
+    checkXargsDestructivePayload(context.trimmed);
   if (cleanup !== null) return deny(cleanup);
   const find = await findHasDestructiveAction(
     context.normalized,

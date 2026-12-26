@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -22,6 +23,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { PROFILES } from "../../src/cli/detect/agents.js";
+import { prepareManagedInstallStateForApply } from "../../src/cli/managed-setup-preview.js";
+import {
+  createManagedInstallStateRow,
+  writeManagedInstallStateV2,
+} from "../../src/cli/managed-setup-state.js";
 import { applyHookState } from "../../src/cli/server/hook-registrar.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
@@ -39,6 +45,162 @@ import {
 import type { AgentProfile } from "../../src/cli/types.js";
 
 export const HOOK_IDENTIFIER = "deny-dangerous";
+
+/**
+ * Writes an earlier installation with an edited reminder and a verified helper in a disposable checkout.
+ * Spawns the CLI and interrupts launcher replacement to check which registrations survive.
+ *
+ * @param root - disposable project directory
+ * @param action - operation whose retry the caller will exercise
+ * @returns assertions for the upgraded checkout, including the bytes that must survive
+ */
+export function seedRetiredReminder(
+  root: string,
+  action: "sync" | "install",
+): () => void {
+  runGit(root, ["init", "-q"]);
+  writePostTurnCapableSurfaces(root);
+  const config = join(root, ".goat-flow/config.yaml");
+  writeFileSync(
+    config,
+    'version: "1.22.0"\nhooks:\n  milestone-timing:\n    enabled: true\n  gruff-code-quality:\n    enabled: false\n',
+  );
+  const script = ".goat-flow/hooks/milestone-timing.mjs";
+  const helper = ".goat-flow/hooks/milestone-timing-state.mjs";
+  const savedCommand = [
+    ".goat-flow/hooks/run-hook.mjs",
+    script,
+    "timing-codex",
+  ];
+  const custom = { type: "command", command: "echo project-hook" };
+  const providers = [
+    ".claude/settings.json",
+    ".codex/hooks.json",
+    ".agents/hooks.json",
+  ];
+  for (const file of providers) {
+    const provider =
+      file === ".agents/hooks.json"
+        ? "antigravity"
+        : file === ".claude/settings.json"
+          ? "claude"
+          : "codex";
+    const hook = {
+      type: "command",
+      command:
+        "node " +
+        savedCommand.join(" ").replace("timing-codex", "timing-" + provider),
+    };
+    const settings =
+      file === ".agents/hooks.json"
+        ? {
+            "milestone-timing": { enabled: true, PreInvocation: [hook] },
+            local: { enabled: true, PreInvocation: [custom] },
+          }
+        : {
+            hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook, custom] }] },
+          };
+    writeFileSync(join(root, file), JSON.stringify(settings));
+  }
+  mkdirSync(join(root, ".goat-flow/hooks"), { recursive: true });
+  writeFileSync(join(root, script), "// edited locally\n");
+  writeFileSync(join(root, helper), "// original\n");
+  writeManagedInstallStateV2(root, {
+    schemaVersion: "goat-flow.install-state.v2",
+    files: [script, helper].map((path) =>
+      createManagedInstallStateRow({
+        path,
+        expectedSha256: createHash("sha256")
+          .update("// original\n")
+          .digest("hex"),
+        provenance: { kind: "verified-install", goatFlowVersion: "1.22.0" },
+      }),
+    ),
+    receipts: [],
+  });
+  prepareManagedInstallStateForApply(root);
+  const state = join(root, ".goat-flow/state/milestone-timing");
+  mkdirSync(state, { recursive: true });
+  const session = "a".repeat(64);
+  const selection = join(state, session + ".json");
+  const marker = join(state, session + "-" + "b".repeat(64) + ".sent");
+  const local = join(state, "local.json");
+  for (const path of [selection, marker, local]) writeFileSync(path, "{}");
+  const plan = join(root, ".goat-flow/plans/fixture");
+  mkdirSync(plan, { recursive: true });
+  const receipt = join(plan, "M01-saved.md");
+  const saved =
+    "# M01: Saved\n\n## Timing Receipt\n\n**Receipt state:** finalized\n";
+  writeFileSync(receipt, saved);
+  const preload = join(root, "interrupt.cjs");
+  const destination = join(root, ".goat-flow/hooks/hook-launch.mjs");
+  writeFileSync(
+    preload,
+    `const fs = require("node:fs");
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  if (to === ${JSON.stringify(destination)}) {
+    fs.writeFileSync(${JSON.stringify(join(root, "interrupted"))}, "");
+    throw new Error("interrupted launcher replacement");
+  }
+  return rename(from, to);
+};
+require("node:module").syncBuiltinESMExports();`,
+  );
+  const args =
+    action === "sync"
+      ? ["hooks", "sync", root]
+      : ["install", root, "--agent", "codex"];
+  const interrupted = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--require", preload, "src/cli/cli.ts", ...args],
+    {
+      encoding: "utf8",
+      cwd: join(import.meta.dirname, "../.."),
+      timeout: 30000,
+    },
+  );
+  assert.ok(
+    existsSync(join(root, "interrupted")),
+    interrupted.stderr + interrupted.stdout,
+  );
+  assert.notEqual(interrupted.status, 0);
+  for (const file of providers) {
+    assert.doesNotMatch(
+      readFileSync(join(root, file), "utf8"),
+      /milestone-timing/u,
+      file,
+    );
+  }
+  // Replay the retained arguments with the incoming launcher and the user's edited script.
+  const replay = spawnSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, "../../workflow/hooks/run-hook.mjs"),
+      ...savedCommand.slice(1),
+    ],
+    { cwd: root, input: "{}", encoding: "utf8", timeout: 5000 },
+  );
+  assert.equal(replay.status, 0, replay.stderr);
+  assert.equal(replay.stdout + replay.stderr, "");
+  return () => {
+    for (const file of providers) {
+      const settings = readFileSync(join(root, file), "utf8");
+      assert.ok(!settings.includes("milestone-timing"), file);
+      assert.match(settings, /echo project-hook/u, file);
+    }
+    assert.doesNotMatch(readFileSync(config, "utf8"), /milestone-timing/u);
+    assert.equal(
+      readFileSync(join(root, script), "utf8"),
+      "// edited locally\n",
+    );
+    assert.equal(existsSync(join(root, helper)), false);
+    assert.equal(existsSync(selection), false);
+    assert.equal(existsSync(marker), false);
+    assert.equal(readFileSync(local, "utf8"), "{}");
+    assert.equal(readFileSync(receipt, "utf8"), saved);
+  };
+}
 export const CLAUDE_SAFE_PAYLOAD =
   '{"tool_name":"Bash","tool_input":{"command":"echo safe"}}';
 export const CLAUDE_DANGEROUS_PAYLOAD =
@@ -46,23 +208,6 @@ export const CLAUDE_DANGEROUS_PAYLOAD =
 
 /** Exact enabled targets for every provider/hook pair the registry currently supports. */
 export const SUPPORTED_PROVIDER_HOOK_CASES = [
-  {
-    agent: PROFILES.claude,
-    hookId: "milestone-timing",
-    registrationTargets: [
-      {
-        event: "PreToolUse",
-        matcher: "Read|Edit|Write|Glob|Grep|Bash",
-      },
-    ],
-  },
-  {
-    agent: PROFILES.codex,
-    hookId: "milestone-timing",
-    registrationTargets: [
-      { event: "PreToolUse", matcher: "Bash|^apply_patch$" },
-    ],
-  },
   {
     agent: PROFILES.claude,
     hookId: "deny-git-mutations",
@@ -122,11 +267,6 @@ export const SUPPORTED_PROVIDER_HOOK_CASES = [
     agent: PROFILES.codex,
     hookId: "post-turn-safety",
     registrationTargets: [{ event: "Stop", matcher: null }],
-  },
-  {
-    agent: PROFILES.antigravity,
-    hookId: "milestone-timing",
-    registrationTargets: [{ event: "PreInvocation", matcher: null }],
   },
   {
     agent: PROFILES.antigravity,
@@ -385,20 +525,11 @@ function assertHookUnavailableResponse(
       "utf8",
     );
     const markers: Record<string, RegExp> = {
-      "milestone-timing": /timing-antigravity/u,
       "gruff-code-quality": /antigravity:gruff:/u,
       "post-turn-safety": /post-turn-safety: hook unavailable/u,
     };
     // When no hook-specific marker applies, check that the fallback launcher still refuses the action.
     assert.match(bootstrap, markers[hookSpec.id] ?? /decision:'deny'/u);
-    return;
-  }
-  // Timing advice never blocks a tool call, so a launcher that cannot start exits 0.
-  if (hookSpec.id === "milestone-timing") {
-    assert.match(
-      installedCommand,
-      /reportUnavailable=\(\)=>process.exit\(0\)/u,
-    );
     return;
   }
   // Quality-hook startup failures remain advisory instead of blocking the user's edit.

@@ -792,7 +792,7 @@ A milestone reads `ready:` only when no correction of an invalid field could mak
 
 Strict join errors and finished-plan join warnings are withheld while any dependency field is invalid, repeated, required but missing, unresolved or cyclic, while any Status is missing, unsupported or repeated, or while two files claim one milestone number; unrelated title and prose errors do not suppress join findings.
 
-The planning skill separately selects one session milestone and requires one final join: the unique participating dependency sink whose transitive dependencies cover every other participant. `abandoned`, `superseded`, and `deferred` are excluded; `blocked` remains participating. Multiple sinks or uncovered work needs a plan amendment before source work or timing, even after the CLI checker passes. Every milestone retains its own human gate and receipt; the final plan review waits for the join to be `human-verification-pending`, all other participants and join dependencies complete, and no sibling active work. Concurrent lanes require disjoint scopes, applicable write claims, and an agreed merge boundary; lane names grant no writer ownership.
+The planning skill requires one final join: the unique participating dependency sink whose transitive dependencies cover every other participant. `abandoned`, `superseded`, and `deferred` are excluded; `blocked` remains participating. Multiple sinks or uncovered work needs a plan amendment before source work or timing, even after the CLI checker passes. Every milestone retains its own human gate and receipt; the final plan review waits for the join to be `human-verification-pending`, all other participants and join dependencies complete, and no sibling active work. Concurrent lanes require disjoint scopes, applicable write claims, and an agreed merge boundary; lane names grant no writer ownership.
 
 Before using an older checker, stop every extra open receipt, retain one active milestone, and move the others to `blocked`. Each `Status reason:` records the prior state, downgrade pause, and cap-compatible resume condition. Rerun strict validation before downgrade; restore prior states only after lane-cap support returns, preserving task and receipt history.
 
@@ -827,30 +827,6 @@ Plan-level drift beyond 15 percentage points produces an advisory with exit 0. R
 Each timing transition saves a budget comparison inside the milestone's `## Timing Receipt` when it has a readable estimate. Open the file or use `plans time status` to see how much closed time the clock has recorded against the estimate. An open or discarded span contributes no seconds. JSON timing output includes `estimatedMinutes` and `budgetComparison` when available.
 
 If the agent discovers that work began before the clock, it can record `Actual: unavailable: <what the clock missed>` immediately, or a `retrospective:` figure in minutes once the receipt holds attributable work. Finalizing or reopening the clock preserves either line as written. Refresh a preserved figure from the receipt's allocated minutes before handoff. The closed spans still show how much time was recorded toward the budget.
-
-#### Milestone clock reminders
-
-Clock reminders are off by default. Enable them once per checkout with `goat-flow hooks enable milestone-timing`. Review the project hooks when the host prompts. Each session needs its own selection.
-
-**Interactive Codex on WSL2.** In Codex CLI 0.179.0 on Linux x64, launch `codex --no-alt-screen` from Bash. Include the opt-in in your ordinary request to start or resume a milestone. For example, “I’m in interactive Codex. Use clock reminders for this launch. Start M01 with goat-plan.” Repeat the opt-in when launching a resumed session. You don’t need to look up an ID or edit a profile.
-
-The skill passes your declaration to the selection command only. The CLI checks the host version and requires matching session and thread IDs. Use manual selection for other versions, operating systems, hosts and launch modes.
-
-On activation or resume, the authorized owner sets the milestone to `in-progress` or `testing-gate` before `goat-plan` runs `goat-flow plans time select <milestone-file> --current-session`. A `selected` result records the choice. An `unchanged` result preserves reminders already sent. Neither confirms delivery.
-
-Missing or disabled reminders return `disabled`. If selection returns `manual-fallback`, an earlier selection may still apply. Follow the message to repair the setting or select manually. Start the clock separately before work, even when selection fails. Stop work if Start fails.
-
-For manual selection or an override, use the native session ID for Codex or Claude. For Antigravity, use the conversation ID from the resume command shown when you exit AGY. Resume that conversation to receive the reminder.
-
-```bash
-goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>
-```
-
-A missing or paused clock prompts Claude and Codex before the first eligible tool. Antigravity checks before the next model call, even if that call uses no tools. Each selection allows one reminder per missing or paused episode. The ordinary `plans check` report also flags a missing or paused clock on active work when its checks find no errors. Pause the clock before yielding for approval.
-
-`goat-flow hooks verify . --agent codex --scenario timing-hook --trusted-target` checks that an unselected session stays silent. Run it only in a checkout you trust. To check a reminder, select an active milestone with a missing or paused clock and use an eligible tool in that same session. The reminder leaves the clock unchanged.
-
-Use `goat-flow plans time release --agent <codex|claude|antigravity> --session-id <id>` to release one selection. An override or release lasts until you select again or authorize another activation or resume. Use `goat-flow hooks disable milestone-timing` to remove the managed reminder registrations and saved selections for the checkout.
 
 #### Start and stop the clock
 
@@ -1113,7 +1089,7 @@ JSON contains the resolved `project` path, `scope` and a `guards` array. Each en
 The project saves each hook's enabled setting in `.goat-flow/config.yaml`. Enabling, disabling or syncing reconciles registrations for supported agents set up in that project. In `hooks list --json`, each hook's `projectAgentIds` lists the agents detected from project files. The `agents` object includes diagnostic records for every known agent.
 
 ```bash
-npx @blundergoat/goat-flow@latest hooks list                        # Show desired and per-agent effective state
+npx @blundergoat/goat-flow@latest hooks list                        # Show names, IDs and setup status by agent
 npx @blundergoat/goat-flow@latest hooks list --json                 # Machine-readable hook state
 npx @blundergoat/goat-flow@latest hooks enable gruff-code-quality   # Enable one hook and sync agent configs
 npx @blundergoat/goat-flow@latest hooks disable gruff-code-quality  # Disable one hook and sync agent configs
@@ -1131,13 +1107,34 @@ If a policy reports `Policy hook unavailable:`, the request was refused. Run `go
 
 The dashboard Hooks page provides **Sync official hooks** for the same operation. Missing files and copies identical to the bundle can be installed or adopted safely without previous install history. A pristine file from a recorded earlier install can advance to the current bundle. Differing local files with missing history or proven local edits require a separate replacement review: save wanted edits, inspect the listed files and affected hooks, then explicitly confirm. Cancel sends no replacement request. A changed file, choice, project, or incoming bundle invalidates the review. CLI sync refuses those replacements and directs you to the Hooks page.
 
-GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
+GitHub write checks belong to **Block Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
 On a new project, the first sync or toggle that creates `.goat-flow/config.yaml` records the running CLI version. This leaves installation incomplete. Run `install` to finish setup. Sync and toggles preserve existing versions. If retired skills identify a pre-1.0 layout without a config, both actions stop before writing and direct you to install 1.18.0 first.
 
 Sync and toggles check the complete destination set before applying changes and share cooperative write claims with public install. Newer installed hooks, unsafe destinations, invalid configuration or history, and another active writer remain refusals even with replacement approval. Disabled-only existing files stay intact; repairing a shared dependency can change the installation and proof state of another enabled hook, so the page refreshes every affected row.
 
 Successful sync records verified official hook hashes in canonical install history and preserves unrelated rows and full-install receipts. It creates no full-install receipt. If copying or history publication fails after earlier writes, the CLI and dashboard report the changed paths and recovery instructions. Inspect those paths, repair filesystem access, and retry; an interrupted history cutover is repaired through `goat-flow install`. The previous canonical state, or a receipt-free bootstrap checkpoint, remains available for recovery.
+
+#### Hook names and status
+
+Use the ID next to the name in `goat-flow hooks enable` or `goat-flow hooks disable`.
+
+| Hook | ID |
+|---|---|
+| Block dangerous commands | `deny-dangerous` |
+| Block Git and GitHub writes | `deny-git-mutations` |
+| End-of-turn safety check | `post-turn-safety` |
+| Gruff code quality | `gruff-code-quality` |
+
+`goat-flow hooks list . --format text` groups agents by status. Read **Needs attention** first. A shared repair command can affect several hooks.
+
+| Status | What to do |
+|---|---|
+| Configured | Local setup is complete. For current delivery evidence, check [provider delivery history](#provider-delivery-history). |
+| Needs setup | Follow the listed steps to register the hook or choose scan folders. |
+| Needs repair | Review the reported problem and follow the repair steps. Save any local edits before Sync. |
+| Disabled | Leave the hook off or enable it with its ID. |
+| Unsupported | Choose an agent that supports this hook. |
 
 #### Verify a trusted checkout
 
@@ -1147,11 +1144,10 @@ Choose an agent with `--agent <id>` and one group with `--scenario`, or use `--s
 |---|---|
 | `deny-hook` | The handler blocked the secret read and pipe to shell and allowed the read-only control. |
 | `git-mutations-hook` | The handler blocked commit, push, destructive Git operations, GitHub writes and a Git environment command. It allowed the read-only control. |
-| `post-turn-hook` | Stop returned a recognized result and treated the wrong event as incomplete. Check the observed result for a finding or an incomplete scan, even on a pass. |
+| `post-turn-hook` | Stop accepted valid input and rejected a different event with `input-invalid`. A finding or an incomplete scan can pass the valid input check. Read the observed result to see what Stop found. |
 | `gruff-hook` | The checks cover missing identity, a non-source edit that must stay quiet and a missing source file that must produce feedback. An unavailable analyzer can pass the feedback check. A real file scan needs separate evidence. |
-| `timing-hook` | A session without a selected milestone stayed silent. Check reminder delivery separately with a selected milestone. |
 
-Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error`. Only an accepted expected/observed match with a successfully written local event counts as `pass`. A single-group check exits `1` if any scenario fails to pass. Its JSON uses `goat-flow.hook-runtime-report.v1`.
+Each scenario reports `pass`, `fail`, `unsupported`, `not-configured`, or `error`. When a scenario cannot run, `--format text` shows why, for example `reason=target-marked-untrusted`. Only an accepted expected/observed match with a successfully written local event counts as `pass`. A single-group check exits `1` if any scenario fails to pass. Its JSON uses `goat-flow.hook-runtime-report.v1`.
 
 A batch requires both policy groups to pass. Disabled or provider-unsupported optional groups are skipped. The batch exits `1` when an enabled, supported group has missing setup or failed proof. The batch keeps every group's original result in `goat-flow.hook-runtime-batch.v1`, even after one fails. Its `skippedGroups` array names each skipped group and reason. The `summary.skipped` total counts their scenarios separately from `unsupported` and `notConfigured`. Reports and `hook.verify` events carry hook and scenario ids, verdict metadata, evidence level, duration, and reason codes - never input payloads, command operands, findings, stdout, or stderr.
 
@@ -1167,17 +1163,17 @@ In a goat-flow framework checkout, run `node workflow/hooks/deny-dangerous.mjs -
 
 #### Provider delivery history
 
-The Hooks page shows "verified on an earlier build" (`provider-capture-earlier-build`) for the two policy hooks and Gruff (`PostToolUse`) in Claude Code, Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop and milestone reminders in Claude Code, Codex CLI and Antigravity.
+In `goat-flow hooks list . --json`, each agent’s `effectiveState.status` records delivery evidence. It reports `provider-capture-earlier-build` for the two policy hooks and Gruff (`PostToolUse`) in Claude Code, Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop in Claude Code, Codex CLI and Antigravity.
 
-Windows and WSL sessions confirmed delivery before the hook files last changed. The status lists each host, agent version and capture date. No action is needed in your project. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+Windows and WSL sessions confirmed delivery before the hook files last changed. The CLI and Hooks page show **Configured** when local setup is complete and only the delivery evidence predates the current build. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
-Claude Code 2.1.346 delivered both policy reasons, Gruff findings, a Stop repair request and milestone reminders on Windows and WSL before the shared hook launcher updates (and Stop also predates the staged-copy isolation change in `post-turn/recovery.mjs`), so all five Claude hooks show "verified on an earlier build". Local verification checks the installed handlers; only fresh live captures can confirm delivery on the current runtime. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust to verify local configured commands.
+Claude Code 2.1.346 delivered both policy reasons, Gruff findings and a Stop repair request on Windows and WSL before the shared hook launcher updates (and Stop also predates the staged-copy isolation change in `post-turn/recovery.mjs`). Local verification checks the installed handlers; only fresh live captures can confirm delivery on the current runtime. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust to verify local configured commands.
 
-Antigravity CLI 1.5.29 delivered milestone reminders, Gruff findings and a Stop repair request on Windows and WSL before the current runtime changes. Local verification checks the installed handlers. Only fresh live captures can confirm delivery on the current build. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive an actual reminder.
+Antigravity CLI 1.5.29 delivered Gruff findings and a Stop repair request on Windows and WSL before the current runtime changes. Local verification checks the installed handlers. Only fresh live captures can confirm delivery on the current build. After reviewing the installed hooks, run `goat-flow hooks verify . --agent antigravity --scenario all --trusted-target` in a checkout you trust.
 
 For Antigravity, the Gruff identity check sends `PreInvocation` without a conversation ID. A prior `missing-tool-identity` result cannot satisfy this check. Rerun `hooks verify` with `--scenario gruff-hook` after updating the installation.
 
-Codex CLI 0.177.1 delivered both shell policy denials, Gruff feedback, a Stop repair request and the selected milestone reminder on Windows and WSL. The Windows policy check used Microsoft Execution Containers (`-c windows.sandbox=mxc`) after the legacy sandbox failed to start the allowed commands. Both allowed commands succeeded on both hosts. GitHub connector delivery remains unverified. The captures cover an earlier build. In a trusted project, run `goat-flow hooks verify . --agent codex --scenario all --trusted-target` to check the installed handlers. The timing scenario checks silence in an unbound session. [Select a milestone](#milestone-clock-reminders) to receive a reminder.
+Codex CLI 0.177.1 delivered both shell policy denials, Gruff feedback and a Stop repair request on Windows and WSL. The Windows policy check used Microsoft Execution Containers (`-c windows.sandbox=mxc`) after the legacy sandbox failed to start the allowed commands. Both allowed commands succeeded on both hosts. GitHub connector delivery remains unverified. The captures cover an earlier build. In a trusted project, run `goat-flow hooks verify . --agent codex --scenario all --trusted-target` to check the installed handlers.
 
 The following Codex captures are historical observations of their recorded registrations and runtime bytes.
 

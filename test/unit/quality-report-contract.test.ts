@@ -865,6 +865,13 @@ describe("quality report contract: CLI surfaces", () => {
               /goat-flow quality save [^\n]+/u,
               "cat <<'JSON'",
             ),
+            0,
+          ],
+          [
+            realisticBlock.replace(
+              /goat-flow quality save [^\n]+/u,
+              "npm run write <<'JSON'",
+            ),
             2,
           ],
         ] as const;

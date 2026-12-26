@@ -684,14 +684,42 @@ export async function readStagedBlob(budget, blob, check) {
     });
 }
 /**
- * Map each gap path to its staged blob id, one Git call per batch; null means the index was unreadable or a path is unmerged.
+ * Read Git's stage numbers the same way for the initial conflict list and the two binary checks.
+ * Stage 0 is a resolved file. A conflict can have a base (1), our version (2) and their version (3).
+ *
+ * @param records - NUL-separated index entries already split at record boundaries
+ * @param paths - receives the blob IDs for each path and stage
+ * @returns false if an entry is malformed or contradicts an earlier entry for that path
+ */
+export function collectIndexStages(records, paths) {
+    for (const record of records) {
+        if (record === "")
+            continue;
+        // Only the first tab separates metadata from the path. A filename can contain more tabs and newlines.
+        const fields = record.match(/^[0-7]+ ([0-9a-f]+) ([0-3])\t(.+)$/su);
+        if (!fields)
+            return false;
+        const path = fields[3];
+        const stage = Number(fields[2]);
+        const versions = paths.get(path) ?? new Map();
+        if (versions.has(stage) ||
+            versions.has(0) ||
+            (stage === 0 && versions.size > 0))
+            return false;
+        versions.set(stage, fields[1]);
+        paths.set(path, versions);
+    }
+    return true;
+}
+/**
+ * Keep each binary path's index stages so Stop can verify the same versions after scanning.
  *
  * Spawns an index query for each bounded path batch.
  *
  * @param budget - time shared with the working and staged content checks
  * @param pathBatches - Git-relative paths split to fit the host's command-line budget
  * @param maxBufferBytes - maximum bytes retained for each index lookup
- * @returns staged blob IDs, "timeout" on expiry, or null for a failed lookup or unresolved entry
+ * @returns blob IDs by path and stage, "timeout" on expiry, or null for a failed lookup or malformed entry
  */
 export function stagedBlobIds(budget, pathBatches, maxBufferBytes) {
     const blobs = new Map();
@@ -701,15 +729,8 @@ export function stagedBlobIds(budget, pathBatches, maxBufferBytes) {
             return "timeout";
         if (result.error || result.status !== 0)
             return null;
-        for (const record of result.stdout.toString("utf8").split("\0")) {
-            if (record === "")
-                continue;
-            // Example record: "100644 <blob> 0\tmodels/a.glb"; a conflict stage leaves the staged bytes ambiguous.
-            const fields = record.match(/^[0-7]+ ([0-9a-f]+) ([0-3])\t(.*)$/su);
-            if (fields === null || fields[2] !== "0")
-                return null;
-            blobs.set(fields[3], fields[1]);
-        }
+        if (!collectIndexStages(result.stdout.toString("utf8").split("\0"), blobs))
+            return null;
     }
     return blobs;
 }

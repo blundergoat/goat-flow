@@ -48,6 +48,8 @@ interface HookPage {
   syncOfficialHooks(): Promise<void>;
   /** Choose one hook's enabled state through the actual row action. */
   toggleHook(hook: HookRow, enabled: boolean): Promise<void>;
+  /** Reapply the saved switch without changing it. */
+  resyncHook(hook: HookRow): Promise<void>;
   /** Confirm the currently displayed replacement review, if it still belongs to this visit. */
   confirmHookReplacement(): Promise<void>;
   /** Dismiss the review without sending a write request. */
@@ -589,6 +591,20 @@ describe("dashboard hook actions", () => {
       assert.deepEqual(plain(page.ctx.hooksChangedPaths), []);
     });
   }
+
+  it("re-syncs an already disabled guard without a second disable prompt", async () => {
+    const page = hookPageFixture();
+    const hook = { ...HOOK, requiresConfirmDialog: true, enabled: false };
+    const saving = page.ctx.resyncHook(hook);
+    // This fixture cancels every prompt, so a disable warning would prevent the request.
+    assert.equal(page.requests.length, 1);
+    assert.deepEqual(JSON.parse(String(page.requests[0]?.init?.body)), {
+      enabled: false,
+    });
+    respond(page.requests[0], { hook, hooks: [hook] });
+    await saving;
+    assert.deepEqual(plain(page.ctx.hooksState), [hook]);
+  });
 
   it("sends no request when a user cancels disabling a guarded hook", async () => {
     const page = hookPageFixture();

@@ -125,14 +125,14 @@ describe("hook verified on an earlier build", () => {
 
     assert.equal(auditReport.hookCoverage.status, "pass");
     assert.deepEqual(auditReport.hookCoverage.summary, {
-      selectedSurfaces: 5,
+      selectedSurfaces: 4,
       requiredSurfaces: 3,
       requiredIneffective: 0,
       effective: 0,
       verifiedEarlier: 3,
       warning: 0,
       danger: 0,
-      disabled: 2,
+      disabled: 1,
     });
     assert.match(terminalCoverageLine ?? "", /PASS/u);
     assert.match(

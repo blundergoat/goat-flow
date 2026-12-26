@@ -5,6 +5,12 @@
  * so unavailable hooks never look successful and captured hook text never leaks.
  */
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
+import {
+  BINARY_GLB_HEADER,
+  withTempRepo,
+  writeFile,
+  writeUnmergedFile,
+} from "../integration/post-turn-safety-hook.helpers.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -382,13 +388,12 @@ describe("hooks runtime evidence", () => {
 
   // Invariant: BATCH_HOOK_SCENARIOS and HOOK_VERIFICATION_CONTRACTS must list the same shipped proof groups.
   // Compare both sets so adding a group to only one cannot silently omit its protection checks from the user's batch.
-  it("expands the all selection to the five fixed scenario groups", () => {
+  it("expands the all selection to the four fixed scenario groups", () => {
     assert.deepEqual(BATCH_HOOK_SCENARIOS, [
       "deny-hook",
       "git-mutations-hook",
       "post-turn-hook",
       "gruff-hook",
-      "timing-hook",
     ]);
     // Membership must match the shipped contracts; execution order stays a deliberate user-facing choice.
     assert.deepEqual(
@@ -528,29 +533,25 @@ describe("hooks runtime evidence", () => {
     assert.equal(empty.status, "fail");
   });
 
-  it("skips a disabled timing group and names the reason in batch output", () => {
-    const timing = groupReport(
-      "timing-hook",
-      "not-configured",
-      "hook-disabled",
-    );
+  it("skips a disabled Gruff group and names the reason in batch output", () => {
+    const gruff = groupReport("gruff-hook", "not-configured", "hook-disabled");
     const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "claude", [
       groupReport("deny-hook", "pass"),
       groupReport("git-mutations-hook", "pass"),
-      timing,
+      gruff,
     ]);
 
     assert.equal(batch.status, "pass");
     const json = JSON.parse(renderHookRuntimeBatchReportJson(batch));
     assert.deepEqual(json.skippedGroups, [
-      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
+      { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
     ]);
     assert.equal(json.summary.skipped, 1);
     assert.equal(json.summary.notConfigured, 0);
-    assert.deepEqual(json.reports[2], timing);
+    assert.deepEqual(json.reports[2], gruff);
     assert.match(
       renderHookRuntimeBatchReportText(batch),
-      /timing-hook: skipped \(disabled in this project\)/u,
+      /gruff-hook: skipped \(disabled in this project\)/u,
     );
   });
 
@@ -563,7 +564,7 @@ describe("hooks runtime evidence", () => {
     ]);
     assert.equal(missing.status, "fail");
 
-    // Unlike the optional timing group, a disabled Git-mutation policy fails the batch instead of being listed as skipped.
+    // Unlike the optional Gruff group, a disabled Git-mutation policy fails the batch instead of being listed as skipped.
     const git = groupReport(
       "git-mutations-hook",
       "not-configured",
@@ -583,7 +584,7 @@ describe("hooks runtime evidence", () => {
       groupReport("deny-hook", "pass"),
       groupReport("git-mutations-hook", "pass"),
       groupReport("post-turn-hook", "fail"),
-      groupReport("timing-hook", "not-configured", "hook-disabled"),
+      groupReport("gruff-hook", "not-configured", "hook-disabled"),
     ]);
 
     assert.equal(batch.status, "fail");
@@ -595,22 +596,16 @@ describe("hooks runtime evidence", () => {
     const batch = summarizeHookRuntimeBatch("/tmp/batch-fixture", "copilot", [
       groupReport("deny-hook", "pass"),
       groupReport("git-mutations-hook", "pass"),
-      groupReport("timing-hook", "unsupported", "agent-hook-unsupported"),
       groupReport("post-turn-hook", "unsupported", "agent-hook-unsupported"),
     ]);
 
     assert.equal(batch.status, "pass");
     assert.deepEqual(batch.skippedGroups, [
-      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
       { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
     ]);
-    assert.equal(batch.summary.skipped, 2);
+    assert.equal(batch.summary.skipped, 1);
     assert.equal(batch.summary.unsupported, 0);
     const text = renderHookRuntimeBatchReportText(batch);
-    assert.match(
-      text,
-      /timing-hook: skipped \(copilot does not support this hook\)/u,
-    );
     assert.match(
       text,
       /post-turn-hook: skipped \(copilot does not support this hook\)/u,
@@ -799,6 +794,92 @@ describe("hooks runtime evidence", () => {
     }
   });
 
+  // Keep the registered files intact and stub the command's reply for both probes.
+  it(
+    "fails a configured Stop hook that rejects every request",
+    { skip: process.platform === "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, ".claude/settings.json", "{}\n");
+        writeFile(root, ".goat-flow/config.yaml", "agents:\n  - claude\n");
+        syncHookStates(root);
+        const previousPath = process.env.PATH;
+        try {
+          process.env.PATH = [root, previousPath].join(delimiter);
+          for (const [reply, expected] of [
+            [
+              "scan incomplete (invalid Stop payload: wrong event)",
+              ["fail", "pass"],
+            ],
+            ["UNAVAILABLE [input-invalid]", ["fail", "pass"]],
+            ["scan incomplete (budget exceeded)", ["pass", "fail"]],
+          ] as const) {
+            // Read the whole request before replying. An early exit can give the parent EPIPE and hide the rejection we want to verify.
+            writeFileSync(
+              join(root, "node"),
+              `#!/bin/sh\ncat >/dev/null\necho 'post-turn-safety: ${reply}' >&2\nexit 2\n`,
+              { mode: 0o755 },
+            );
+            const report = verifyManagedConfiguredHook({
+              projectPath: root,
+              agent: "claude",
+              scenarioGroup: "post-turn-hook",
+              isTargetUntrusted: false,
+            });
+            assert.equal(
+              report.status,
+              "fail",
+              JSON.stringify(report.scenarios),
+            );
+            assert.deepEqual(
+              report.scenarios.map((row) => row.verdict),
+              expected,
+            );
+          }
+        } finally {
+          if (previousPath === undefined) delete process.env.PATH;
+          else process.env.PATH = previousPath;
+        }
+      });
+    },
+  );
+
+  it("classifies a configured merge warning separately from clean and limited binary coverage", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".claude/settings.json", "{}\n");
+      writeFile(root, ".gitignore", ".claude/\n.goat-flow/\n");
+      writeFile(root, ".goat-flow/config.yaml", "agents:\n  - claude\n");
+      syncHookStates(root);
+      writeUnmergedFile(
+        root,
+        "README.md",
+        "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n",
+      );
+      // Return the two observations made by hooks verify against the current fixture state.
+      const observations = () => {
+        const report = verifyManagedConfiguredHook({
+          projectPath: root,
+          agent: "claude",
+          scenarioGroup: "post-turn-hook",
+          isTargetUntrusted: false,
+        });
+        assert.equal(report.status, "pass", JSON.stringify(report.scenarios));
+        return report.scenarios.map((scenario) => scenario.observed);
+      };
+      assert.deepEqual(
+        observations(),
+        ["advisory", "input-invalid"],
+        "unmerged text",
+      );
+      writeFile(root, "icon.glb", BINARY_GLB_HEADER);
+      assert.deepEqual(
+        observations(),
+        ["incomplete", "input-invalid"],
+        "unmerged text and a binary asset",
+      );
+    });
+  });
+
   // The wrapper preserves installed bytes while making only the scanner child overflow its result envelope.
   it(
     "fails a Codex Stop hook that never delivers a scan, before and after its one retry",
@@ -846,7 +927,7 @@ describe("hooks runtime evidence", () => {
           assert.equal(report.status, "fail", verificationRun);
           assert.deepEqual(
             report.scenarios.map((scenario) => scenario.observed),
-            ["unavailable", "incomplete"],
+            ["unavailable", "input-invalid"],
             JSON.stringify(report),
           );
         }
@@ -954,6 +1035,12 @@ describe("hooks runtime evidence", () => {
     assert.equal(report.summary.pass, 0);
     assert.equal(executionCount, 0);
     assert.equal(evidenceRecordCount, 0);
+    const text = renderHookRuntimeReportText(report);
+    assert.equal(
+      text.match(/observed=not-run, .*reason=target-marked-untrusted/gu)
+        ?.length,
+      DENY_HOOK_SCENARIO_COUNT,
+    );
   });
 
   // A failed event append prevents a probe result from claiming complete local evidence.
@@ -996,20 +1083,13 @@ describe("hooks runtime evidence", () => {
         "unavailable",
         /missing file.*real source file/u,
       ],
-      [
-        "timing-hook",
-        "unbound-session",
-        "No milestone selected",
-        "clean",
-        /silent.*reminder delivery/u,
-      ],
     ] as const) {
       const report = groupReport(group, "pass");
       Object.assign(report.scenarios[0], {
         id,
         label,
         observed,
-        expected: group === "timing-hook" ? "clean" : "typed-result",
+        expected: "typed-result",
         evidenceLevel: "configured-hook-command",
       });
       const json = renderHookRuntimeReportJson(report);

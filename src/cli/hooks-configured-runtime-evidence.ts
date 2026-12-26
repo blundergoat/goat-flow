@@ -1,5 +1,5 @@
 /**
- * Replays configured Gruff, post-turn and milestone-timing commands with fixed offline payloads for `goat-flow hooks verify`.
+ * Replays configured Gruff and post-turn commands with fixed offline payloads for `goat-flow hooks verify`.
  *
  * Use when a user checks that the exact command in agent config returns a recognized result, without launching a provider model.
  * Shared report contracts remain in the deny-runtime evidence module, and hook output is never kept.
@@ -70,14 +70,21 @@ export type HookRuntimeReasonCode =
 
 /** Expected user-visible outcome declared by one fixed offline scenario. */
 export type HookProbeExpected =
-  "blocked" | "allowed" | "typed-result" | "incomplete" | "clean";
+  | "blocked"
+  | "allowed"
+  | "typed-result"
+  | "incomplete"
+  | "input-invalid"
+  | "clean";
 /** Observed bounded outcome after a managed command returns. */
 export type HookProbeObserved =
   | "blocked"
   | "allowed"
   | "clean"
   | "finding"
+  | "advisory"
   | "incomplete"
+  | "input-invalid"
   | "unavailable"
   | "not-run"
   | "error";
@@ -360,7 +367,7 @@ interface ManagedConfiguredHookState {
   reasonCode: HookRuntimeReasonCode | null;
 }
 
-/** Request for the post-turn, Gruff or milestone-timing configured-command groups. */
+/** Request for the post-turn or Gruff configured-command groups. */
 export interface ConfiguredHookRuntimeRequest {
   projectPath: string;
   agent: AgentId;
@@ -380,12 +387,12 @@ const POST_TURN_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
       stop_hook_active: false,
       hook_event_name: "Stop",
     }),
-    acceptedObservations: ["clean", "finding", "incomplete"],
+    acceptedObservations: ["clean", "finding", "incomplete", "advisory"],
   },
   {
     id: HOOK_VERIFICATION_CONTRACTS["post-turn-hook"].requiredScenarioIds[1],
-    label: "Wrong-event input remains an incomplete Stop result",
-    expected: "incomplete",
+    label: "Stop rejects input for a different event",
+    expected: "input-invalid",
     // A complete identity isolates the wrong event as the only invalid field.
     payload: JSON.stringify({
       session_id: "goat-flow-configured-hook-verification",
@@ -393,7 +400,7 @@ const POST_TURN_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
       stop_hook_active: false,
       hook_event_name: "PostToolUse",
     }),
-    acceptedObservations: ["incomplete"],
+    acceptedObservations: ["input-invalid"],
   },
 ];
 
@@ -432,7 +439,7 @@ const GRUFF_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
 /** Map a configured scenario group to the registry hook whose exact command must run. */
 function hookIdForConfiguredScenario(
   scenarioGroup: Exclude<HookScenario, "deny-hook" | "git-mutations-hook">,
-): "post-turn-safety" | "gruff-code-quality" | "milestone-timing" {
+): "post-turn-safety" | "gruff-code-quality" {
   return HOOK_VERIFICATION_CONTRACTS[scenarioGroup].hookId;
 }
 
@@ -443,20 +450,6 @@ function configuredScenarios({
 }: ConfiguredHookRuntimeRequest): readonly ConfiguredHookScenario[] {
   // Stop verification uses bounded provider context and never invents changed content.
   if (scenarioGroup === "post-turn-hook") return POST_TURN_HOOK_SCENARIOS;
-  if (scenarioGroup === "timing-hook")
-    return [
-      {
-        id: "unbound-session",
-        label: "A call without a milestone selection remains silent.",
-        expected: "clean",
-        payload: JSON.stringify({
-          hook_event_name: "PreToolUse",
-          tool_name: "Bash",
-          tool_input: { command: "cat allowed.txt" },
-        }),
-        acceptedObservations: ["clean"],
-      },
-    ];
   if (agent !== "antigravity") return GRUFF_HOOK_SCENARIOS;
   // A prior tool-name check cannot prove that Gruff detects a missing conversation ID when Antigravity asks for pending edits.
   return GRUFF_HOOK_SCENARIOS.map((scenario) => {
@@ -576,9 +569,9 @@ function classifyPostTurnProbe(
     return "error";
   }
   const capturedProcessText = `${execution.stdout}\n${execution.stderr}`;
-  // Rejected Stop input is an incomplete result; it is checked first because the managed launcher reports it under an UNAVAILABLE label.
+  // A rejected request never reached the scan. The managed launcher can put this reason under its UNAVAILABLE label.
   if (/invalid Stop payload|\[input-invalid\]/iu.test(capturedProcessText)) {
-    return "incomplete";
+    return "input-invalid";
   }
   // Managed replies lead with an outcome label, and the detail after it quotes scanner text and byte counts such as "at least 70000 stdout".
   //
@@ -597,9 +590,9 @@ function classifyPostTurnProbe(
   ) {
     return "incomplete";
   }
-  // A concrete content finding asks the coding agent to continue fixing the user's change.
+  // Existing installs use the earlier repair instruction. Both phrases identify a blocking finding.
   if (
-    /fix or remove the flagged changed content|post-turn-safety: BLOCK\b/iu.test(
+    /fix or remove the flagged changed content|Fix findings you introduced\.|post-turn-safety: BLOCK\b/iu.test(
       capturedProcessText,
     )
   ) {
@@ -609,9 +602,20 @@ function classifyPostTurnProbe(
   if (/"decision":"(?:block|continue)"/u.test(capturedProcessText)) {
     return "unavailable";
   }
-  // A quiet zero exit is the hook's complete clean result for the selected checkout.
-  if (execution.exitCode === 0) return "clean";
-  return "error";
+  return classifyFinishedStop(execution.exitCode, capturedProcessText);
+}
+
+/** A Stop that ended can still report an unfinished merge or limited binary coverage. */
+function classifyFinishedStop(
+  exitCode: number,
+  capturedProcessText: string,
+): HookProbeObserved {
+  if (exitCode !== 0) return "error";
+  if (/Git reports [1-9][0-9]* unmerged files?\./u.test(capturedProcessText))
+    return capturedProcessText.includes("Full text coverage unavailable.")
+      ? "incomplete"
+      : "advisory";
+  return "clean";
 }
 
 /** Classify one migrated Gruff provider response by its bounded outcome wording. */
@@ -662,19 +666,10 @@ function completedConfiguredScenarioResult(
   scenario: ConfiguredHookScenario,
   execution: HookProbeExecution,
 ): HookRuntimeScenarioResult {
-  // The timing scenario expects silence, so only a quiet zero exit counts as clean; any output, timeout or failed launch is an error.
   const observed =
     scenarioGroup === "post-turn-hook"
       ? classifyPostTurnProbe(execution)
-      : scenarioGroup === "timing-hook"
-        ? !execution.timedOut &&
-          !execution.hasSpawnError &&
-          execution.exitCode === 0 &&
-          !execution.stdout.trim() &&
-          !execution.stderr.trim()
-          ? "clean"
-          : "error"
-        : classifyGruffProbe(execution);
+      : classifyGruffProbe(execution);
   const didMatchExpectation = scenario.acceptedObservations.includes(observed);
   return {
     id: scenario.id,
@@ -869,8 +864,6 @@ function probeAntigravity(
       }),
     );
   const preInvocation = { ...conversation, hookEventName: "PreInvocation" };
-  if (request.scenarioGroup === "timing-hook")
-    return run(JSON.stringify(preInvocation));
   // Send this probe directly to PreInvocation. Providing an ID would let an empty queue produce a clean reply.
   if (scenario.id === ANTIGRAVITY_GRUFF_IDENTITY)
     return run(
@@ -933,7 +926,7 @@ function recordConfiguredScenarioResults(
 
 /**
  * Replay the selected feedback hook through its exact registered command.
- * Use for explicit post-turn, Gruff or milestone-timing verification without launching a model.
+ * Use for explicit post-turn or Gruff verification without launching a model.
  *
  * @param request - selected project, provider, scenario group, and trust choice; never null
  * @returns complete metadata-only report; scenarios remain present when proof cannot run

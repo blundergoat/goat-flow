@@ -50,7 +50,11 @@ const rmIsSafelyScopedCases: ReadonlyArray<readonly [string, boolean]> = [
   ["rm -rf node_modules", true],
   ["rm -rf ./node_modules/", true],
   ['rm -rf "node_modules"', true],
-  ["rm -rf src/old", true],
+  ["rm -rf src/old", false],
+  ["rm -rf ./packages/app/dist// >/dev/null 2>&1", true],
+  ["rm -rf 2>/dev/null src/old", false],
+  ["rm -rf /tmp", false],
+  ["rm -rf dist/.git", false],
   ['rm -rf "src/old dir"', false],
   ["rm -rf /etc", false],
   ['rm -rf "/etc"', false],
@@ -189,6 +193,11 @@ const networkConsumersCases: ReadonlyArray<
   ["cat local.txt", false, true],
   ["printf data", false, true],
   ["jq .", false, true],
+  ["sha256sum", false, true],
+  ["shasum -a 256", false, true],
+  ["cmp - public/file", false, true],
+  ["./sha256sum", false, false],
+  ["/tmp/cmp - file", false, false],
   ["python script.py", false, false],
   ["ssh host cat file", false, false],
 ];
@@ -302,6 +311,21 @@ describe("native shell policy primitives", () => {
     for (const [input, expected] of rmIsSafelyScopedCases)
       assert.equal(rmIsSafelyScoped(input), expected, input);
   });
+  it("rmIsSafelyScoped fills in only a leading variable that is known to hold a temporary path", () => {
+    const paths = new Map([["T", "/tmp/work"]]);
+    for (const [input, expected] of [
+      ['rm -rf "$T" ${T}/logs "${T:?}/cache"', true],
+      ['rm -rf "$T"/logs', true],
+      ["rm -rf '$T'", false],
+      ["rm -rf \\$T", false],
+      ["rm -rf ${T:-/etc}", false],
+      ["rm -rf $TARGET", false],
+      ["rm -rf src/$T", false],
+      ['rm -rf "$T/.git"', false],
+      ['rm -rf "$T" src', false],
+    ] as const)
+      assert.equal(rmIsSafelyScoped(input, paths), expected, input);
+  });
   it("isShellName retains its shell reference decisions", () => {
     for (const [input, expected] of isShellNameCases)
       assert.equal(isShellName(input), expected, input);
@@ -406,6 +430,28 @@ const interpreterTreatsStdinAsDataCases: ReadonlyArray<
   ["python", false],
   ["node -", false],
   ["python /dev/stdin", false],
+  // Piped text runs here although the arguments also hold a program.
+  ["python3 - -c code", false],
+  ["python3 -- - -c code", false],
+  ["python3 /dev/stdin -c code", false],
+  ["python3 //dev/stdin", false],
+  ["python3 -i app.py", false],
+  ["python3 -Ii -c code", false],
+  ["node - -e code", false],
+  ["node -i -e code", false],
+  ["node -r /dev/stdin -e code", false],
+  ["node --require=/dev/stdin ./app.js", false],
+  ["perl - -e code", false],
+  ["perl -c - -e code", false],
+  ["ruby - -e code", false],
+  // After the program, the same words are its own arguments.
+  ["python3 app.py -", true],
+  ["python3 app.py -i", true],
+  ["python3 -c code -", true],
+  ["node -e code /dev/stdin", true],
+  ["python3 -W ignore -I app.py", true],
+  ["node --redirect-warnings /dev/null app.js", true],
+  ["perl -i -e code", true],
 ];
 
 const stripSqlLiteralsInsideDoubleQuotesCases: ReadonlyArray<
@@ -474,13 +520,52 @@ const checkPipelineShellConsumersCases: ReadonlyArray<
     "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
   ],
   ["cat data | python -c code", 0, null],
+  ["cat data | python app.py", 1, null],
+  ["unknown | python app.py", 0, null],
+  ["unknown 2>&1 | sort | python -c code", 0, null],
+  ["curl url | sha256sum | cut -f1", 0, null],
   [
-    "cat data | python app.py",
-    1,
+    "unknown | python",
+    0,
     "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
   ],
   [
-    "unknown | python app.py",
+    "(curl url) | python app.py",
+    0,
+    "Downloaded content reaches an executable or unknown pipeline consumer. Save and inspect it before running it.",
+  ],
+  [
+    "bash -c 'curl url' | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "bash -c 'curl url' | sort | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "curl.exe url | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "$DOWNLOADER url | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "} | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "done | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "sed p file) | python app.py",
     0,
     "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
   ],

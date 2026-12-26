@@ -822,7 +822,7 @@ describe("reviewed Node policy protections", () => {
     ["python3 -", 'print("Document the `preview` command.")'],
     ["node -", 'console.log("Document the `preview` command.");'],
   ] as const) {
-    it(`explains the backtick denial for a chained ${reader} heredoc and allows the reader alone`, () => {
+    it(`allows literal backticks in a quoted ${reader} heredoc after folder setup`, () => {
       const hook = join(hooks, "deny-dangerous.mjs");
       const heredoc = `${reader} <<'NOTE'\n${body}\nNOTE`;
       const chained = checkInstalledPolicy(
@@ -830,16 +830,25 @@ describe("reviewed Node policy protections", () => {
         project,
         `mkdir -p build && ${heredoc}`,
       );
-      assert.equal(chained.status, 2, chained.stderr);
-      assert.match(
-        chained.stderr,
-        /run the heredoc command in its own tool call with no other command on the opening line/u,
-      );
+      assert.equal(chained.status, 0, chained.stderr);
+      assert.equal(chained.stderr, "");
       const alone = checkInstalledPolicy(hook, project, heredoc);
       assert.equal(alone.status, 0, alone.stderr);
       assert.equal(alone.stderr, "");
     });
   }
+  it("keeps the backtick denial when an unknown command precedes the quoted body", () => {
+    const result = checkInstalledPolicy(
+      join(hooks, "deny-dangerous.mjs"),
+      project,
+      "npm run write && cat <<'NOTE'\nDocument the `preview` command.\nNOTE",
+    );
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(
+      result.stderr,
+      /run the heredoc command in its own tool call with no other command on the opening line/u,
+    );
+  });
   for (const fixture of cases) {
     for (const [index, policy] of (
       ["deny-dangerous", "deny-git-mutations"] as const

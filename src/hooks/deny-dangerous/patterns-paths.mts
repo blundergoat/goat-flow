@@ -1,5 +1,11 @@
 /** Recognize protected credential operands without reading files or executing commands. */
-import { asciiLowerCase, type PolicyDenial } from "../policy-input.mjs";
+import { posix } from "node:path";
+import {
+  asciiLowerCase,
+  policyFileFilterMaySelect,
+  type PolicyDenial,
+  type PolicyFileOperands,
+} from "../policy-input.mjs";
 import {
   splitPolicyTopLevelPipelineStages,
   type PolicySegmentContext,
@@ -192,23 +198,45 @@ function jqQueryData(words: readonly string[], start: number): Set<number> {
   return queryIndices;
 }
 
+/** ZIP exclusion lists end at the next option or a standalone @. Leave unknown option operands under inspection. */
+function zipExclusionData(
+  words: readonly string[],
+  start: number,
+): Set<number> {
+  const patternIndices = new Set<number>();
+  let excluding = false;
+  for (let index = start; index < words.length; index++) {
+    const word = words[index] ?? "";
+    if (word.startsWith("-")) {
+      excluding = /^(?:-x|--exclude(?:=.*)?)$/su.test(word);
+      // Recurse, quiet, junk paths and compression levels take no following option value.
+      if (!excluding && !/^-[rqj0-9]+$/u.test(word)) break;
+    } else if (word === "@") {
+      excluding = false;
+    }
+    if (excluding && !word.startsWith("@")) patternIndices.add(index);
+  }
+  return patternIndices;
+}
+
 /**
- * Scope query exemptions to the actual jq or yq invocation.
+ * Scope query and archive data exemptions to the command that owns the arguments.
  *
  * @param words - decoded shell words that may include wrappers
  * @param commandVerb - normalized command name used to find the interpreter
- * @returns indices proven to be query data, or an empty set when the command cannot be attributed
+ * @returns indices proven to be data, or an empty set when the command cannot be attributed
  */
-function queryDataIndices(
+function nonFileArgumentIndices(
   words: readonly string[],
   commandVerb: string,
 ): Set<number> {
-  if (commandVerb !== "jq" && commandVerb !== "yq") return new Set();
+  if (!["jq", "yq", "zip"].includes(commandVerb)) return new Set();
   const commandIndex = words.findIndex(
     (word) =>
       asciiLowerCase(word.slice(word.lastIndexOf("/") + 1)) === commandVerb,
   );
   if (commandIndex < 0) return new Set();
+  if (commandVerb === "zip") return zipExclusionData(words, commandIndex + 1);
   if (commandVerb === "jq") return jqQueryData(words, commandIndex + 1);
   // yq may interpret a positional expression as a filename; only explicit expressions are data.
   for (let index = commandIndex + 1; index < words.length; index++) {
@@ -220,8 +248,15 @@ function queryDataIndices(
   return new Set();
 }
 
+/** Check the final filename, including any spaces in a native file-tool path. */
+function keyMaterialFileName(path: string): boolean {
+  const base = asciiLowerCase(path.slice(path.lastIndexOf("/") + 1));
+  // Bash ERE dot spans quoted newlines, which remain part of a single filename.
+  return base.endsWith(".p12") || /^[^.].*\.(pem|key|pfx)$/su.test(base);
+}
+
 /**
- * Recognize key-file extensions while excluding only proven jq/yq query data.
+ * Recognize key-file extensions while excluding only proven jq/yq query data and ZIP exclusion patterns.
  *
  * @param input - candidate path and command text
  * @param commandVerb - normalized query-tool name when one was established
@@ -229,16 +264,12 @@ function queryDataIndices(
  */
 export function keyMaterialPathTouch(input: string, commandVerb = ""): boolean {
   const words = splitPolicyShellWords(input);
-  const queryIndices = queryDataIndices(words, commandVerb);
+  const nonFileIndices = nonFileArgumentIndices(words, commandVerb);
   return words.some((word, index) => {
-    if (queryIndices.has(index)) return false;
+    if (nonFileIndices.has(index)) return false;
     let candidate = word.slice(word.indexOf("=") + 1);
     candidate = candidate.slice(candidate.indexOf(":") + 1);
-    const base = asciiLowerCase(
-      candidate.slice(candidate.lastIndexOf("/") + 1),
-    );
-    // Bash ERE dot spans quoted newlines, which remain part of a single filename.
-    return /^[^.].*\.(pem|key|pfx)$/su.test(base);
+    return keyMaterialFileName(candidate);
   });
 }
 
@@ -260,24 +291,189 @@ function maskEnvExamples(input: string): string {
     );
 }
 
+/** Directory-qualified filenames are also the targets used to check scoped search filters. */
+const scopedCredentialFiles = [
+  ".claude/.credentials.json",
+  ".codex/auth.json",
+  ".gemini/oauth_creds.json",
+  ".config/github-copilot/apps.json",
+  ".config/github-copilot/hosts.json",
+  ".azure/msal_token_cache.json",
+  ".terraform.d/credentials.tfrc.json",
+  ".docker/config.json",
+  ".kube/config",
+  ".config/gh/hosts.yml",
+];
+// Installed audit clients recognize these plaintext-store rules in the shipped evaluator.
+const plaintextCredentialFile =
+  /(?:^|\/)(?:\.netrc|\.git-credentials|\.config\/gh\/hosts\.yml|\.pgpass)$/u;
 const secretStorePatterns = [
   /(^|[ \t\r\n\v\f=:/"'])(\.ssh|\.aws|\.config\/gcloud|\.gnupg)(\/|[ \t\r\n\v\f]|$|["'])/u,
-  /(^|[ \t\r\n\v\f=:/"'])(\.docker\/config\.json|\.kube\/config|\.netrc|\.git-credentials|\.config\/gh\/hosts\.yml|\.pgpass)([ \t\r\n\v\f]|$|["'])/u,
   /application_default_credentials\.json/u,
   /(^|[ \t\r\n\v\f=:/"'])(credentials\.json|\.npmrc|\.pypirc)([ \t\r\n\v\f]|$|\.|["'])/u,
 ];
 
-/** Remove only proven query arguments before scanning credential paths; file-valued options remain inspectable. */
-function pathInputWithoutQueryData(input: string, commandVerb: string): string {
+/** Require the complete store name at a path boundary. */
+function isKnownCredentialFile(path: string): boolean {
+  if (plaintextCredentialFile.test(path)) return true;
+  const qualified = "/" + path;
+  return scopedCredentialFiles.some((file) => qualified.endsWith("/" + file));
+}
+
+/** Shell operands can follow an assignment or a drive prefix. A literal provider filename has neither boundary. */
+function shellNamesCredentialFile(candidate: string): boolean {
+  return candidate
+    .split(/[ \t\r\n\v\f"']+/u)
+    .some((word) =>
+      isKnownCredentialFile(
+        word.slice(Math.max(word.lastIndexOf("="), word.lastIndexOf(":")) + 1),
+      ),
+    );
+}
+
+/** A native tool already supplied one filename. Shell quotes and whitespace are ordinary characters here. */
+function isProtectedFilePath(path: string): boolean {
+  const base = posix.basename(path);
+  return (
+    (base !== ".env.example" &&
+      /^\.[Ee][Nn][Vv][A-Za-z0-9_.-]*(?:$|[*?[])/u.test(base)) ||
+    isKnownCredentialFile(path) ||
+    /(?:^|\/)(?:\.ssh|\.aws|\.config\/gcloud|\.gnupg)(?:\/|$)/u.test(path) ||
+    base === "application_default_credentials.json" ||
+    /^(?:credentials\.json|\.npmrc|\.pypirc)(?:$|\.)/u.test(base) ||
+    keyMaterialFileName(base)
+  );
+}
+
+/** Collect only credential names under an explicitly named store. Ordinary project searches stay usable. */
+function credentialNamesBelow(root: string, names: Set<string>): void {
+  const qualified = "/" + root;
+  for (const file of scopedCredentialFiles) {
+    for (
+      let slash = file.indexOf("/");
+      slash >= 0;
+      slash = file.indexOf("/", slash + 1)
+    ) {
+      if (qualified.endsWith("/" + file.slice(0, slash)))
+        names.add(file.slice(slash + 1));
+    }
+  }
+}
+
+/** An explicit store directory in a filter has the same meaning as that directory in a search root. */
+function filterNamesCredentialStore(filter: string): boolean {
+  const path = "/" + filter;
+  return scopedCredentialFiles.some((file) => {
+    const slash = file.indexOf("/");
+    if (slash < 0) return false;
+    const directory = "/" + file.slice(0, slash + 1);
+    const start = path.lastIndexOf(directory);
+    return (
+      start >= 0 &&
+      policyFileFilterMaySelect(
+        path.slice(start + directory.length),
+        file.slice(slash + 1),
+      )
+    );
+  });
+}
+
+/** Normalize provider separators before comparing a complete path or search root. */
+function normalizeProviderPath(path: string): string {
+  return posix.normalize(path.replaceAll("\\", "/")).replace(/\/$/u, "");
+}
+
+/**
+ * Inspect literal paths and search filters without expanding a glob or reading the filesystem.
+ * @returns the first protected operand or undefined when the file request may continue
+ */
+export function protectedProviderFile({
+  paths,
+  globs,
+}: PolicyFileOperands): string | undefined {
+  const roots = paths.map(normalizeProviderPath);
+  const direct = roots.find(isProtectedFilePath);
+  if (direct !== undefined || globs === undefined) return direct;
+  const scoped = new Set<string>();
+  for (const root of roots) credentialNamesBelow(root, scoped);
+  if (!globs.length) return scoped.values().next().value;
+  for (const raw of globs) {
+    const filter = normalizeProviderPath(raw);
+    if (isProtectedFilePath(filter) || filterNamesCredentialStore(filter))
+      return filter;
+    if (
+      !posix.isAbsolute(filter) &&
+      [...scoped].some((name) =>
+        policyFileFilterMaySelect(
+          filter,
+          filter.includes("/") ? name : posix.basename(name),
+        ),
+      )
+    )
+      return filter;
+  }
+  return undefined;
+}
+
+/** Remove query text and ZIP exclusion patterns. File-valued options remain inspectable. */
+function pathInputWithoutData(input: string, commandVerb: string): string {
   const words = splitPolicyShellWords(input);
-  const queryIndices = queryDataIndices(words, commandVerb);
-  return queryIndices.size === 0
+  const nonFileIndices = nonFileArgumentIndices(words, commandVerb);
+  return nonFileIndices.size === 0
     ? input
     : joinPolicyShellWords(
-        words.filter((_, index) => !queryIndices.has(index)),
+        words.filter((_, index) => !nonFileIndices.has(index)),
         0,
         "argv",
       );
+}
+
+/** Prepare shell quoting and Windows operands only for command text. */
+function shellPathCandidate(input: string, commandVerb: string): string {
+  const paths = pathInputWithoutData(input, commandVerb);
+  let candidate = /['"\\<]/u.test(paths)
+    ? stripPolicyShellQuotesForPathScan(paths).replace(/\n+$/u, "")
+    : paths;
+  const windows = paths.includes("\\") ? windowsPathScanView(paths) : "";
+  if (windows) candidate += " " + windows;
+  return candidate;
+}
+
+// Search and upload helpers pass individual file operands without a command verb.
+const envFileReaders = new Set(
+  "cat tac head tail less more bat nl sed awk grep egrep rg cp mv scp rsync tar zip base64 xxd od strings source . get-content".split(
+    " ",
+  ),
+);
+const envWildcard = /(^|[ \t\r\n\v\f=:/"'])\.[Ee][Nn][Vv][A-Za-z0-9_.-]*[*?[]/u;
+
+/** A wildcard can select credentials when the command consumes file contents. */
+function readsEnvWildcard(
+  candidate: string,
+  commandVerb: string,
+  input: string,
+): boolean {
+  if (!envWildcard.test(candidate)) return false;
+  if (commandVerb && !envFileReaders.has(commandVerb)) return false;
+  if (!["tar", "rsync"].includes(commandVerb)) return true;
+  // Only the original quoting tells us where an exclusion with spaces ends.
+  return archiveReadsEnvWildcard(splitPolicyShellWords(input));
+}
+
+/** Keep archive exclusion patterns separate from the files the archive will contain. */
+function archiveReadsEnvWildcard(words: readonly string[]): boolean {
+  let options = true;
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index] ?? "";
+    if (word === "--") options = false;
+    if (options && word === "--exclude") {
+      index++;
+      continue;
+    }
+    if (options && word.startsWith("--exclude=")) continue;
+    if (envWildcard.test(word)) return true;
+  }
+  return false;
 }
 
 /**
@@ -287,24 +483,26 @@ function pathInputWithoutQueryData(input: string, commandVerb: string): string {
  * @param commandVerb - normalized command name used to interpret query arguments
  * @returns true when a protected file operand remains after the known data exclusions
  */
-export function isSecretPathTouch(input: string, commandVerb = ""): boolean {
-  const paths = pathInputWithoutQueryData(input, commandVerb);
-  let candidate = /['"\\<]/u.test(paths)
-    ? stripPolicyShellQuotesForPathScan(paths).replace(/\n+$/u, "")
-    : paths;
-  const windows = paths.includes("\\") ? windowsPathScanView(paths) : "";
-  if (windows) candidate += " " + windows;
+export function isSecretPathTouch(
+  input: string | { path: string },
+  commandVerb = "",
+): boolean {
+  if (typeof input !== "string")
+    return isProtectedFilePath(normalizeProviderPath(input.path));
+  const candidate = shellPathCandidate(input, commandVerb);
   const envScan = candidate.includes(".env.example")
     ? maskEnvExamples(candidate)
     : candidate;
   return (
-    /(^|[ \t\r\n\v\f=:/"'])\.env[A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
+    /(^|[ \t\r\n\v\f=:/"'])\.[Ee][Nn][Vv][A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
       envScan,
     ) ||
-    /(>>|>\||>)[ \t\r\n\v\f]*["']?\.env[A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
+    /(>>|>\||>)[ \t\r\n\v\f]*["']?\.[Ee][Nn][Vv][A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
       envScan,
     ) ||
+    readsEnvWildcard(envScan, commandVerb, input) ||
     secretStorePatterns.some((pattern) => pattern.test(candidate)) ||
+    shellNamesCredentialFile(candidate) ||
     keyMaterialPathTouch(input, commandVerb)
   );
 }
@@ -1074,6 +1272,21 @@ function searchCommandTouchesSecret(
     : searchFileOperandsTouchSecret(candidate);
 }
 
+/**
+ * Only a complete metadata check may name .env. Pipeline stages and substitutions
+ * run at greater depth, where a reader could consume the listed file name.
+ */
+function isEnvMetadataCheck(context: PolicySegmentContext): boolean {
+  if (context.depth !== 0) return false;
+  const command = context.trimmed.trimEnd().replaceAll(/[ \t]+/gu, " ");
+  return (
+    /^\[ -f \.[Ee][Nn][Vv] \]$/u.test(command) ||
+    /^(?:test -f|ls(?: -[al]+)?|git (?:ls-files|check-ignore)(?: --)?) \.[Ee][Nn][Vv]$/u.test(
+      command,
+    )
+  );
+}
+
 /** Pick the operand scan for this verb: curl options, search operands, git log paths, or the generic path scan; null cannot be inspected. */
 function commandTouchesSecret(
   context: PolicySegmentContext,
@@ -1091,7 +1304,10 @@ function commandTouchesSecret(
     const candidate = gitLogCandidateWithoutSearchValues(trimmed, git);
     if (candidate !== null) return isSecretPathTouch(candidate, verb);
   }
-  return isSecretPathTouch(text, verb);
+  if (isSecretPathTouch(text, verb)) return true;
+  // A value in front can hold a quote that hides the file name, so the command is also judged without it: `x="$(...)" cat 'server.key'`.
+  const command = normalizePolicyCommandCandidate(text);
+  return command !== null && isSecretPathTouch(command, verb);
 }
 
 /**
@@ -1119,12 +1335,22 @@ export async function checkSecretSegment(
   const disclosure = await credentialDisclosureDenial(context.trimmed, options);
   if (disclosure.denial !== null) return disclosure.denial;
   const touches =
-    scan.touches || commandTouchesSecret(context, scan.text, disclosure.git);
+    scan.touches ||
+    (!isEnvMetadataCheck(context) &&
+      commandTouchesSecret(context, scan.text, disclosure.git));
   if (touches === null) return { scope: "secret", reason: secretSyntaxRefusal };
-  return touches
-    ? {
-        scope: "secret",
-        reason: `Secret-file access (${context.verb}). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields.`,
-      }
-    : null;
+  return touches ? secretFileDenial(context.verb) : null;
+}
+
+/**
+ * Use the same refusal for shell commands and native file tools.
+ *
+ * @param name - shell verb or final filename
+ * @returns the secret policy's denial for the provider
+ */
+export function secretFileDenial(name: string): PolicyDenial {
+  return {
+    scope: "secret",
+    reason: `Secret-file access (${name}). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields.`,
+  };
 }

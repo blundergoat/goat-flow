@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -128,9 +128,28 @@ A bare copy does not escape it: Git 2.43 reads a bare repository's attributes fr
 
 **Evidence:** Replays with GLB headers in direct, Claude legacy, managed Claude and Codex modes and a two-root controller originally blocked every callback. The first repair let unchanged retries end. A later Codex replay with 15 staged images and fonts reproduced the next fresh turn blocking again. See `test/integration/post-turn-safety-hook.test.ts` (search: `warns once per registered Claude and Codex Stop` and `blocks a real finding beside a binary`). `src/hooks/post-turn/scanner.mts` (search: `checkBinaryFiles`) checks each copy before `finishScan` can end with a warning.
 
+An unfinished Git merge also kept the turn open. With one unmerged file, the Claude launcher exited 2, Codex answered `block` and Antigravity answered `continue`. Check the index for the specific path before classifying its conflict markers. Once the user stages that path, any markers still in its added lines must block again. The registered launcher replay lives in `test/integration/post-turn-safety-hook.test.ts` (search: "registered Stop with an unfinished merge"). The staging transition lives in `test/integration/post-turn-safety-hook-scanning.test.ts` (search: "underline and blocks the markers once staged").
+
+Git left an unmerged image out of the diff while its working copy matched `HEAD`. Editing the image then made Stop reject all three index stages. Check each distinct version and compare the stages with the initial conflict list before allowing the turn to end. A missing index entry during the first lookup once produced “No action required”. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: "unmerged binary files").
+
 **Verification:** Recheck working files after the staged reads. A change during that interval previously produced a “No action required” warning. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks a working file changed`). When testing the diagnostic cap, use separate gaps. Grouped binary files count as one row per repository. See `test/integration/post-turn-safety-controller.test.ts` (search: `keeps a deciding later-child finding`).
 
 After regenerating the Stop hook, `test/integration/hook-provider-captures.test.ts` (search: `reports the December Claude Stop deliveries`) identified four more changed runtime files. Check the exact list against the generated files. Keep those captures labelled as earlier builds until a new capture verifies delivery.
+
+## Footgun: A Git command stopped on Windows can leave its index.lock behind
+
+**Status:** active | **Created:** 2026-12-25 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Let a Git command that a hook no longer needs run to its end, and stop it only when it hangs.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** `git diff` does not only read. If a file looks edited but has the same content, Git updates its index at the end, and takes a lock for that. When you drop a question, let Git finish, and stop it only after a few seconds. The time limit in `src/hooks/post-turn/recovery.mts` (search: `export function runScanGit`) ends Git in the same way, so keep that limit far above a normal run.
+
+**Symptoms:** The next `git add` or `git commit` fails, because `index.lock` exists and Git thinks that another Git is still running.
+
+**Why it happens:** On Linux, Git removes its lock when it is asked to stop. Windows cannot ask. It ends the program at once, and the lock stays.
+
+**What was measured:** On 2026-12-25, in a checkout of 1,478 files with Git 2.56.1 on native Windows, stopping `ucrt64\bin\git.exe diff` part-way left the lock in 182 of 647 tries. Stopping `cmd\git.exe` left none in 327, because that program only starts the real one, which ran on. Linux left none in 371. The end-of-turn hook itself left none in 90 runs, so this is a danger and not a failure that a user reported.
 
 ## Resolved Entries
 

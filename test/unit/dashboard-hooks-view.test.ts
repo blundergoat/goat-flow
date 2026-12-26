@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { runInNewContext } from "node:vm";
 import { ScriptTarget, transpileModule } from "typescript";
+import { renderHooksText } from "../../src/cli/hooks-command.js";
 import { listHookSpecs } from "../../src/cli/server/hooks-registry.js";
 import {
   readAllHookStates,
@@ -42,11 +43,6 @@ const view = runInNewContext(`${script}
     command: string | null;
     severity: string;
   }>;
-  hookDeliveryEvidence: (hook: HookState) => Array<{
-    label: string;
-    severity: string;
-    detail: string;
-  }>;
   hookMatchesFilter: (hook: HookState, filter: string) => boolean;
   hookSectionFor: (hook: HookState) => string;
 };
@@ -62,20 +58,20 @@ function projectHook(id = "deny-dangerous"): HookState {
 }
 
 describe("dashboard Hooks view", () => {
-  it("keeps release evidence behind a separate disclosure inside Agent details", () => {
+  it("shows the saved ID beside the hook name and keeps repair steps in Agent details", () => {
     const html = readFileSync(resolve(DASHBOARD, "views/hooks.html"), "utf8");
-    const evidence = html.match(
-      /<details\s+class="gf-hook-evidence"[\s\S]*?<\/details>/u,
-    )?.[0];
-    assert.ok(evidence);
-    assert.match(evidence, /Maintainer diagnostics/u);
-    assert.match(evidence, /hookDeliveryEvidence\(hook\)/u);
-    assert.doesNotMatch(evidence, /<details[^>]*\bopen\b/u);
+    assert.match(
+      html,
+      /<h2 x-text="hook.name"><\/h2>\s*<code x-text="hook.id"><\/code>/u,
+    );
+    assert.doesNotMatch(
+      html,
+      /hookDeliveryEvidence|earlier build|Maintainer diagnostics/iu,
+    );
     const diagnostics = html.match(
       /<details class="gf-hook-diagnostics">[\s\S]*?<\/details>/u,
     )?.[0];
     assert.ok(diagnostics);
-    assert.ok(diagnostics.includes(evidence));
     assert.match(diagnostics, /Agent details/u);
     assert.match(diagnostics, /hookDiagnostics\(hook\)/u);
     assert.match(diagnostics, /x-text="row.command"/u);
@@ -105,20 +101,30 @@ describe("dashboard Hooks view", () => {
     const hook = projectHook();
     hook.projectAgentIds = ["codex"];
     const state = hook.agents.codex;
-    assert.equal(view.hookCoverage(hook)[0].label, "Not registered");
+    assert.equal(view.hookCoverage(hook)[0].label, "Needs setup");
     state.registrationIssue = "command-or-response-mismatch";
-    assert.equal(
-      view.hookCoverage(hook)[0].label,
-      "Registered command differs",
-    );
-    assert.equal(
-      view.hookDeliveryEvidence(hook)[0].label,
-      "Registered command differs",
-    );
+    assert.equal(view.hookCoverage(hook)[0].label, "Needs repair");
     assert.match(view.hookDiagnostics(hook)[0].detail, /Review local edits/u);
   });
 
-  it("groups local configuration without promoting historical delivery to effective", () => {
+  it("keeps both the scan-root fix and the local command warning visible", () => {
+    const hook = projectHook("post-turn-safety");
+    hook.projectAgentIds = ["codex"];
+    hook.agents.codex.effectiveState = {
+      status: "effective",
+      severity: "success",
+    };
+    assert.equal(view.hookCoverage(hook)[0].label, "Needs setup");
+    assert.match(renderHooksText([hook], "."), /codex: Needs setup/u);
+    hook.agents.codex.registrationIssue = "command-or-response-mismatch";
+    const [row] = view.hookDiagnostics(hook);
+    assert.equal(row.label, "Needs repair");
+    assert.match(row.detail, /Review local edits/u);
+    assert.match(row.detail, /Configure valid scan roots/u);
+    assert.equal(row.command, null);
+  });
+
+  it("distinguishes an unresolved delivery warning from an earlier successful capture", () => {
     const hook = projectHook();
     hook.projectAgentIds = ["codex", "claude"];
     const local = {
@@ -148,23 +154,16 @@ describe("dashboard Hooks view", () => {
       effectiveStateLabel: "verified on an earlier build",
     };
     const coverage = view.hookCoverage(hook);
-    assert.equal(coverage.length, 1);
-    assert.equal(coverage[0].label, "Configured");
-    assert.equal(coverage[0].agents.join(), "Codex,claude");
-    assert.equal(coverage[0].severity, "neutral");
-    assert.equal(view.hookMatchesFilter(hook, "attention"), false);
+    assert.equal(coverage.length, 2);
+    assert.equal(coverage[0].label, "Needs repair");
+    assert.equal(coverage[0].severity, "warning");
+    assert.equal(coverage[1].label, "Configured");
+    assert.equal(coverage[1].severity, "neutral");
+    assert.equal(view.hookMatchesFilter(hook, "attention"), true);
     assert.equal(view.hookMatchesFilter(hook, "drift"), false);
     const details = view.hookDiagnostics(hook);
-    assert.equal(details[0].label, "Configured");
-    assert.equal(details[1].label, "Configured");
-    assert.equal(details[0].detail, "");
-    assert.equal(details[1].detail, "");
-    const evidence = view.hookDeliveryEvidence(hook);
-    assert.equal(evidence[0].label, "provider capture stale");
-    assert.equal(evidence[0].detail, local.repairSummary);
-    assert.equal(evidence[0].severity, "warning");
-    assert.equal(evidence[1].label, "verified on an earlier build");
-    assert.equal(evidence[1].severity, "neutral");
+    assert.equal(details[0].detail, local.repairSummary);
+    assert.doesNotMatch(details[1].detail, /earlier build|recapture/iu);
   });
 
   it("explains configured Antigravity delivery without a manual workaround", () => {
@@ -175,9 +174,11 @@ describe("dashboard Hooks view", () => {
       const hook = projectHook(id);
       hook.projectAgentIds = ["antigravity"];
       hook.enabled = true;
+      hook.scanRoots = null;
       assert.equal(hook.agents.antigravity.supported, true);
       Object.assign(hook.agents.antigravity, {
         drift: undefined,
+        registrationIssue: null,
         effectiveState: { status: "effective", severity: "neutral" },
       });
       const [row] = view.hookDiagnostics(hook);
@@ -186,14 +187,16 @@ describe("dashboard Hooks view", () => {
       assert.equal(row.command, null);
     }
     const html = readFileSync(resolve(DASHBOARD, "views/hooks.html"), "utf8");
-    assert.match(html, /codex\|claude\|antigravity/u);
-    assert.match(html, /conversation ID/u);
+    assert.doesNotMatch(
+      html,
+      /plans time select|Select a milestone for this session/u,
+    );
   });
 
-  it("describes supported timing as configured and keeps its provider gap in maintainer diagnostics", () => {
-    const hook = projectHook("milestone-timing");
+  it("keeps missing provider documentation visible when Gruff is enabled", () => {
+    const hook = projectHook("gruff-code-quality");
     hook.projectAgentIds = ["codex"];
-    assert.equal(view.hookDeliveryEvidence(hook).length, 0);
+    assert.equal(view.hookCoverage(hook)[0].label, "Disabled");
     hook.enabled = true;
     Object.assign(hook.agents.codex, {
       installed: true,
@@ -203,13 +206,8 @@ describe("dashboard Hooks view", () => {
       effectiveState: { status: "provider-undocumented", severity: "warning" },
       effectiveStateLabel: "provider undocumented",
     });
-    assert.equal(view.hookDiagnostics(hook)[0].label, "Configured");
-    assert.equal(view.hookDiagnostics(hook)[0].detail, "");
-    assert.equal(
-      view.hookDeliveryEvidence(hook)[0].label,
-      "provider undocumented",
-    );
-    assert.equal(view.hookMatchesFilter(hook, "attention"), false);
+    assert.equal(view.hookDiagnostics(hook)[0].label, "Needs repair");
+    assert.equal(view.hookMatchesFilter(hook, "attention"), true);
   });
 
   it("keeps a missing project record distinct from a provider exclusion", () => {
@@ -222,6 +220,12 @@ describe("dashboard Hooks view", () => {
 
   const issues: HookAgentState["effectiveState"][] = [
     { status: "installation-stale", severity: "warning" },
+    { status: "provider-undocumented", severity: "warning" },
+    { status: "provider-documentation-stale", severity: "warning" },
+    { status: "provider-capture-absent", severity: "warning" },
+    { status: "provider-capture-stale", severity: "warning" },
+    { status: "provider-capture-inconclusive", severity: "warning" },
+    { status: "provider-capture-untrusted", severity: "danger" },
     { status: "runtime-untrusted", severity: "danger" },
     { status: "result-undelivered", severity: "danger" },
     { status: "not-observed", severity: "warning" },
@@ -233,25 +237,32 @@ describe("dashboard Hooks view", () => {
       hook.projectAgentIds = ["codex"];
       Object.assign(hook.agents.codex, {
         drift: undefined,
+        registrationIssue: null,
+        repairCommand: null,
+        repairSummary: "Check the installation.",
         effectiveState: issue,
         effectiveStateLabel: issue.status,
       });
       assert.equal(view.hookMatchesFilter(hook, "attention"), true);
       assert.equal(view.hookMatchesFilter(hook, "drift"), false);
       assert.equal(view.hookCoverage(hook)[0].severity, issue.severity);
+      assert.match(
+        view.hookDiagnostics(hook)[0].detail,
+        /Check the installation/u,
+      );
+      const text = renderHooksText([hook], ".");
+      assert.match(text, /codex: Needs repair/u);
+      assert.match(text, /Check the installation/u);
+      assert.equal(view.hookCoverage(hook)[0].label, "Needs repair");
     });
   }
 
-  it("keeps the optional clock in Workflow and flags a registration that ignores the off choice", () => {
-    const hook = projectHook("milestone-timing");
-    hook.projectAgentIds = ["codex", "copilot"];
-    assert.equal(hook.name, "Milestone clock reminders");
-    assert.match(hook.description, /plans time select/u);
-    assert.equal(view.hookSectionFor(hook), "workflow");
+  it("keeps Gruff in Quality and flags a registration that ignores the off choice", () => {
+    const hook = projectHook("gruff-code-quality");
+    hook.projectAgentIds = ["codex"];
+    assert.equal(view.hookSectionFor(hook), "quality");
     assert.equal(view.hookMatchesFilter(hook, "disabled"), true);
     assert.equal(view.hookMatchesFilter(hook, "attention"), false);
-    assert.equal(view.hookCoverage(hook)[1].label, "Unsupported");
-    assert.match(view.hookDiagnostics(hook)[1].detail, /Copilot/u);
     hook.agents.codex.drift = "desired-off-actual-on";
     assert.equal(view.hookMatchesFilter(hook, "attention"), true);
     assert.match(view.hookDiagnostics(hook)[0].detail, /Re-sync/u);
@@ -273,14 +284,14 @@ describe("dashboard Hooks view", () => {
       providerExclusions
         .map(({ hookId, providerId }) => `${hookId}/${providerId}`)
         .sort(),
-      ["milestone-timing/copilot", "post-turn-safety/copilot"],
+      ["post-turn-safety/copilot"],
     );
     // Every excluded provider gives the Hooks screen a practical reason beside its non-green state.
     for (const providerExclusion of providerExclusions) {
       const exclusionId = `${providerExclusion.hookId}/${providerExclusion.providerId}`;
       assert.equal(
-        providerExclusion.event === "PreToolUse",
-        providerExclusion.hookId === "milestone-timing",
+        providerExclusion.event,
+        "Stop",
         `${exclusionId} must preserve existing pre-tool policy coverage`,
       );
       assert.match(

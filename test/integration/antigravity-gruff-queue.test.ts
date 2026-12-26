@@ -21,6 +21,10 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { it, type TestContext } from "node:test";
 import { antigravityEdit } from "../../workflow/hooks/gruff/antigravity.mjs";
+import {
+  parseEditRequest,
+  selectedPaths,
+} from "../../workflow/hooks/gruff/scope.mjs";
 
 const owner = createHash("sha256").update("owner").digest("hex");
 
@@ -453,6 +457,57 @@ it("keeps all 21 missed edits when a sibling first encounters a full directory o
   expired.completeClaim();
 
   assert.deepEqual(readdirSync(queue), []);
+});
+
+// The fixture writes an edit in one folder and claims it from another. The scan must use the edit's original location exactly once.
+it("keeps the Antigravity edit folder across PreInvocation", (t) => {
+  const { root } = fixture(t);
+  const cwd = join(root, "pkg");
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, "file.ts"), "export {};\n");
+  // Decode the event with the working folder supplied at that stage of the conversation.
+  const event = (hookEventName: string, folder: string) =>
+    parseEditRequest(
+      Buffer.from(
+        JSON.stringify({
+          hookEventName,
+          cwd: folder,
+          conversationId: "owner",
+          toolCall: { name: "edit_file", args: { Path: "file.ts" } },
+        }),
+      ),
+    );
+  assert.equal(antigravityEdit(root, event("PostToolUse", cwd)), null);
+  const batch = antigravityEdit(
+    root,
+    event("PreInvocation", join(root, ".goat-flow")),
+  );
+  assert.ok(batch && batch !== "invalid-event");
+  assert.deepEqual(selectedPaths(root, batch).paths, ["pkg/file.ts"]);
+  batch.completeClaim();
+});
+
+// Queue a mixed edit. The missing folder affects only the relative source paths, and the README needs no analyzer.
+it("queues absolute edits and counts only unresolved source paths after the edit folder disappears", (t) => {
+  const { root, take } = fixture(t);
+  const absolute = join(root, "edited.ts");
+  const paths = [absolute, "one.ts", "two.ts", "README.md"];
+  const event = parseEditRequest(
+    Buffer.from(
+      JSON.stringify({
+        hookEventName: "PostToolUse",
+        cwd: join(root, "removed"),
+        conversationId: "owner",
+        toolCall: { name: "edit_file", args: { paths } },
+      }),
+    ),
+  );
+  antigravityEdit(root, event);
+  const batch = take("owner");
+  assert.ok(batch && batch !== "invalid-event");
+  assert.deepEqual(batch.paths, [absolute]);
+  assert.equal(batch.missedEdits, 2);
+  batch.completeClaim();
 });
 
 it("keeps a bounded UTF-8 prefix and accounts for every omitted path", (t) => {

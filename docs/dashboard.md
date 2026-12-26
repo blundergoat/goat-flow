@@ -50,17 +50,17 @@ Choose **Any agent**, **Claude** or **Codex** independently of the Runner. Use *
 
 ### Hooks
 
-Each switch saves one choice for the selected project in `.goat-flow/config.yaml`. The card groups agents detected in that project. **Configured** means the local setup is in place. Open **Agent details** for setup instructions, support limitations and repair commands.
+Each switch saves one choice for the selected project in `.goat-flow/config.yaml`. The cards show **Block dangerous commands**, **Block Git and GitHub writes**, **End-of-turn safety check** and **Gruff code quality**. Use the [ID beside each name](cli.md#hook-names-and-status) in the CLI.
 
-**Feedback unavailable** means the agent cannot see the hook’s result automatically. **Unsupported** means Goat Flow skips registration for that agent.
+**Configured** means local setup is complete. For **Needs setup** or **Needs repair**, open **Agent details** and follow the steps for that agent. **Disabled** reflects your saved choice. **Unsupported** means the agent cannot run this hook.
 
-Antigravity queues Gruff feedback for the next model call in the same conversation. The Hooks page shows **verified on an earlier build** because the last Windows and WSL delivery checks predate the queue changes. Its Stop hook can resume the turn once to address a safety finding.
+**Re-sync** keeps a disabled hook off without asking you to disable it again. You still need to confirm a new request to turn off a protected hook.
 
-For release checks, expand **Maintainer diagnostics** inside **Agent details**. It shows the recorded delivery status for each agent, including evidence from earlier builds. Only `effective` confirms delivery for the current build.
+Antigravity queues Gruff feedback for the next model call in the same conversation. Its Stop hook can resume the turn once to address a safety finding.
+
+For release checks, run `goat-flow hooks list . --json` and read each agent’s `effectiveState.status`. Only `effective` confirms delivery for the current build. See [provider delivery history](cli.md#provider-delivery-history).
 
 Choose **Needs attention** for missing registrations, outdated files, trust issues, failed delivery or outstanding runtime checks. **Drift** shows where the saved choice and the installation disagree, including a hook that stayed registered after you disabled it.
-
-**Milestone clock reminders** is off by default. Enabling it registers the hook. Each session still needs a [selected milestone](cli.md#milestone-clock-reminders). In interactive Codex CLI 0.179.0 on WSL2 Linux x64, tell `goat-plan` “I’m in interactive Codex. Use clock reminders for this launch.” Other sessions use manual selection. If activation reports `manual-fallback`, an earlier choice may still apply. Select or release it with the CLI. Disabling reminders clears all saved selections in this checkout. Reminders leave the clock and receipt unchanged.
 
 `Sync official hooks` repairs hook files and registrations while keeping your enabled choices. Review local differences before replacing files. For a project upgrade across all enrolled agents, choose `Review project upgrade`, inspect the changes and select `Apply reviewed upgrade` to confirm.
 

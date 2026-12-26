@@ -65,6 +65,8 @@ export function installPostTurnHook(root: string, nodeChildCode = ""): void {
   );
   writeFileSync(scannerEntrypoint, instrumented);
 }
+// A minimal GLB header: its NUL bytes make Git and the scanner treat the file as binary.
+export const BINARY_GLB_HEADER = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
 export const TEST_AWS_ACCESS_KEY = `AKIA${"1234567890ABCDEF"}`;
 export const TEST_GITHUB_TOKEN = `ghp_${"abcdefghijklmnopqrsttestuvwxyzABCD"}`;
 export const TEST_FINE_GRAINED_GITHUB_TOKEN = `github_pat_${"a".repeat(20)}`;
@@ -244,6 +246,36 @@ export function runGit(root: string, args: string[]): string {
   return result.stdout.trim();
 }
 
+/** Model an unfinished merge without another branch or commit.
+ * Side effects: replaces the tracked path's index entry with three conflict stages and writes its working copy.
+ * @param root - disposable Git repository with a commit
+ * @param path - tracked file from that commit
+ * @param content - working text the Stop hook should inspect
+ * @returns nothing. The index stays unmerged until the test stages its resolution.
+ */
+export function writeUnmergedFile(
+  root: string,
+  path: string,
+  content: string,
+): void {
+  const blob = runGit(root, ["rev-parse", `HEAD:${path}`]);
+  const entries = [
+    `0 ${"0".repeat(blob.length)}\t${path}`,
+    ...[1, 2, 3].map((stage) => `100644 ${blob} ${stage}\t${path}`),
+  ];
+  const index = spawnSync("git", ["update-index", "-z", "--index-info"], {
+    cwd: root,
+    encoding: "utf8",
+    input: entries.join("\0") + "\0",
+  });
+  assert.equal(index.status, 0, index.stderr);
+  assert.equal(
+    runGit(root, ["ls-files", "--unmerged", "--", path]).split("\n").length,
+    3,
+  );
+  writeFile(root, path, content);
+}
+
 /** Commit the complete fixture state so later edits are visible as changed repository content.
  *
  * @param root - non-empty fixture root whose complete user state is committed
@@ -415,6 +447,91 @@ export function buildStopPayload(
     hook_event_name: "Stop",
     stop_hook_active: isStopHookActive,
   });
+}
+
+/** Run one Stop through the installed launcher with the host's registration mode and input.
+ * Side effects: starts a local Node subprocess in the fixture repository.
+ *
+ * @param root - disposable repository containing the installed hook tree
+ * @param provider - host whose warning or decision the test will inspect
+ * @param active - true for a continuation requested by an earlier Stop
+ * @param turn - Codex turn identity. Reuse it for a replay.
+ * @returns the provider-facing exit status, stdout and stderr
+ */
+export function launchRegisteredStop(
+  root: string,
+  provider: "claude" | "codex" | "antigravity",
+  active = false,
+  turn = "turn",
+) {
+  const mode =
+    provider === "claude"
+      ? "post-turn"
+      : `${provider}:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000`;
+  const payload =
+    provider === "antigravity"
+      ? {
+          hookEventName: "Stop",
+          conversationId: mode,
+          executionNum: Number(active),
+          continuationActive: active,
+          terminationReason: "NO_TOOL_CALL",
+        }
+      : {
+          session_id: mode,
+          turn_id: turn,
+          hook_event_name: "Stop",
+          stop_hook_active: active,
+        };
+  // Inherited hook settings can select another mode and mask a registration error.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith("GOAT_FLOW_"),
+    ),
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(root, ".goat-flow/hooks/run-hook.mjs"),
+      ".goat-flow/hooks/post-turn-safety.mjs",
+      mode,
+    ],
+    { cwd: root, encoding: "utf8", input: JSON.stringify(payload), env },
+  );
+  assert.equal(result.error, undefined, String(result.error));
+  return result;
+}
+
+/**
+ * Run one Stop for the shared fixture session, as if the agent ended its turn.
+ *
+ * @param root - fixture repository the agent worked in
+ * @param isReplay - true means the provider is retrying after the previous Stop blocked
+ * @param env - extra hook environment; empty runs the default scanner
+ * @returns hook process result; status 2 means the turn stays blocked
+ */
+export function runBinaryStop(
+  root: string,
+  isReplay: boolean,
+  env: Record<string, string> = {},
+) {
+  return runHook(root, env, buildStopPayload("binary-secret", isReplay));
+}
+
+/**
+ * Resolve the host-specific private staging root inside an isolated temporary directory.
+ *
+ * @param scratchRoot - temporary directory the hook is told to use
+ * @returns path of the staging folder the hook would use there; the folder may not exist
+ */
+export function expectedPrivateStagingRoot(scratchRoot: string): string {
+  const uid = process.getuid?.();
+  // Platforms without a numeric user ID share the unsuffixed staging folder name.
+  const folderName =
+    uid === undefined
+      ? "goat-flow-post-turn-staged-v1"
+      : `goat-flow-post-turn-staged-v1-${String(uid)}`;
+  return join(scratchRoot, folderName);
 }
 
 /** A command fault names one absolute executable and its observable failure. */
@@ -703,7 +820,7 @@ export function assertHookIncomplete(
   assert.match(result.stderr, /post-turn-safety: .*scan incomplete/iu);
   assert.doesNotMatch(
     result.stderr,
-    /fix or remove the flagged changed content/u,
+    /fix or remove the flagged changed content|Fix findings you introduced\./u,
   );
   assert.equal(
     result.stderr.includes(root),

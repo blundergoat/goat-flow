@@ -4,11 +4,7 @@
  * The registry decides whether the recorded hosts together support showing “verified on an earlier build.”
  */
 import { claudeDelivery } from "./hook-provider-claude.js";
-import {
-  earlierCodexReceipts,
-  codexTimingEvidence,
-  codexDelivery,
-} from "./hook-provider-codex.js";
+import { earlierCodexReceipts, codexDelivery } from "./hook-provider-codex.js";
 import type { HookProviderHostEvidence } from "./hook-contracts.js";
 
 /**
@@ -260,23 +256,19 @@ const RUNTIME_SHA256_GRUFF_PUBLIC_LAUNCHER: Readonly<Record<string, string>> = {
 };
 
 /**
- * Each host ran trusted CLI sessions for all three events. The Gruff sessions below were repeated with the public gruff-ts 0.7.0 launcher.
+ * These captures cover Gruff and Stop. The Gruff sessions below were repeated with the public gruff-ts 0.7.0 launcher.
  * Each event digest binds its native system message, tool sequence, visible answer and resulting files.
  * The approval digest binds the scoped trust instruction, fixture prompt, host, config and runtime hashes.
  */
 function antigravityCapture(
   caseId: string,
   host: "windows" | "wsl",
-  canonicalEvent: HookProviderHostEvidence["canonicalEvent"],
+  canonicalEvent: "post-tool" | "turn-stop",
   capturedAt: string,
   artifactSha256: string,
   approvalPacketSha256: string,
 ): HookProviderHostEvidence {
   const event = {
-    "pre-tool": [
-      "PreInvocation",
-      "The model named the selected milestone after receiving its reminder before the first tool call.",
-    ],
     "post-tool": [
       "PostToolUse",
       "The next PreInvocation delivered docs.missing-exported-function-doc after edit_file. The model named the rule.",
@@ -372,11 +364,6 @@ const novemberCodexReceipts = earlierCodexReceipts({
   providerVersion: "0.169.0",
   runtimeSha256: RUNTIME_SHA256_NOVEMBER_15,
 });
-
-/** Select timing separately because its PreToolUse matcher includes apply_patch. */
-export const CODEX_TIMING_HOST_EVIDENCE = codexTimingEvidence(
-  RUNTIME_SHA256_CODEX_0177,
-);
 
 /** Reviewed host observations. Only verified rows attest current delivery. */
 export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
@@ -942,14 +929,6 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       },
     },
     antigravityCapture(
-      "C19",
-      "windows",
-      "pre-tool",
-      "2026-12-12T05:52:33Z",
-      "5bad178b45f252f340b50fe5f23ebd11e5cf6ea957e9723a23cea7ba77d41816",
-      "2539c79ddee16f0475b876eec83598a77aea22783076d62793818ddd4bd026cf",
-    ),
-    antigravityCapture(
       "C20",
       "windows",
       "post-tool",
@@ -964,14 +943,6 @@ export const HOOK_PROVIDER_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
       "2026-12-12T05:52:52Z",
       "6e8bfa6505c1e7f53eee8a74fd7b2c6230d0c1990783930a0e05cd1c68e75f5e",
       "2539c79ddee16f0475b876eec83598a77aea22783076d62793818ddd4bd026cf",
-    ),
-    antigravityCapture(
-      "C22",
-      "wsl",
-      "pre-tool",
-      "2026-12-12T05:52:31Z",
-      "cf2b1eaf8f5b498a9d4f179d773a40827a6f606489475dfe06f59e6d8a970889",
-      "0b48807480cd5d6b4a5683289a433962f933dae0ab2edf7777a5467c917e69f9",
     ),
     antigravityCapture(
       "C23",

@@ -6,12 +6,17 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs, {
   cpSync,
+  existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import ts from "typescript";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
@@ -106,6 +111,269 @@ export function runPackageNpm(cwd: string, args: string[]): string {
     result.error?.message || result.stderr || result.stdout,
   );
   return result.stdout;
+}
+
+/**
+ * Track the test file's disposable package workspaces until its teardown.
+ * Packing writes the current checkout's tarball inside a tracked workspace, next to any extracted package.
+ *
+ * @param projectRoot - built checkout to package
+ * @returns workspace creation, archive preparation and explicit teardown for the owning suite
+ */
+export function createPackedPackageWorkspaces(projectRoot: string) {
+  const disposablePackagePaths: string[] = [];
+
+  /**
+   * Create one isolated package workspace and register it for test cleanup.
+   * Use when npm pack or extraction must not leave release artifacts in the repository.
+   *
+   * @param workspaceName - non-empty case label in the temp folder prefix; an empty label hides which test created a leftover folder
+   * @returns Absolute disposable path; never empty after the operating system creates it.
+   */
+  function makeDisposablePackageWorkspace(workspaceName: string): string {
+    const disposablePackagePath = mkdtempSync(
+      join(tmpdir(), `goat-flow-${workspaceName}-`),
+    );
+    disposablePackagePaths.push(disposablePackagePath);
+    return disposablePackagePath;
+  }
+
+  /** Produce a real archive even when prepublishOnly inherited npm_config_dry_run. */
+  function packCandidate() {
+    const directory = makeDisposablePackageWorkspace("packed-hook-canary");
+    const output = runPackageNpm(projectRoot, [
+      "pack",
+      "--json",
+      "--ignore-scripts",
+      "--dry-run=false",
+      "--pack-destination",
+      directory,
+    ]);
+    const [record] = JSON.parse(output) as Array<{
+      filename: string;
+      files: { path: string }[];
+    }>;
+    assert.ok(record?.filename && record.files.length);
+    return {
+      archive: join(directory, basename(record.filename)),
+      files: record.files.map((file) => file.path),
+    };
+  }
+
+  /** Removes the test's workspace directories from the filesystem after its checks finish, including their extracted archives. */
+  function cleanUp() {
+    for (const disposablePackagePath of disposablePackagePaths) {
+      rmSync(disposablePackagePath, { recursive: true, force: true });
+    }
+  }
+  return {
+    makeDisposablePackageWorkspace,
+    packCandidate,
+    cleanUp,
+  };
+}
+
+/**
+ * Spawns the disposable npm-style command exactly where a package user would run it.
+ * Use for version, fresh-install, and hook-sync checks against archived CLI bytes.
+ *
+ * @param packedCliLaunchPath - non-empty bin link or declared JavaScript entry; empty cannot start the package
+ * @param cliArguments - user-entered CLI arguments; empty means the package should show its default flow
+ *
+ * @param workingDirectoryPath - existing user cwd; empty would make root resolution meaningless
+ * @param environment - process environment when a consumer runs under a restricted launch policy
+ * @returns Captured process result; empty output is valid only when the selected command is silent.
+ */
+export function runPackedCli(
+  packedCliLaunchPath: string,
+  cliArguments: string[],
+  workingDirectoryPath: string,
+  environment: NodeJS.ProcessEnv = process.env,
+) {
+  return spawnSync(process.execPath, [packedCliLaunchPath, ...cliArguments], {
+    cwd: workingDirectoryPath,
+    encoding: "utf8",
+    env: environment,
+    timeout: 120_000,
+  });
+}
+
+/**
+ * Walk an old install through Sync's review as a user would: `hooks sync` refuses, the Hooks page approves, and a second sync converges.
+ *
+ * For example, a user upgrading a 1.16.0 Codex project has no saved install hashes, so its registered launcher needs that review first.
+ * Starts child processes that replace reviewed files in the disposable project.
+ *
+ * @param packedPackageRoot - extracted package whose handler performs the review; empty cannot locate that handler
+ * @param packedCliLaunchPath - archived CLI entry; empty cannot start the user's Sync command
+ *
+ * @param projectPath - existing disposable install; empty would lose the selected-project boundary
+ * @param reviewPaths - files the review must list, in Sync's order; the retired launcher comes first while a registration names it
+ * @returns final CLI result; empty output is valid when Sync finishes silently
+ */
+export function reviewAndSyncPackedHooks(
+  packedPackageRoot: string,
+  packedCliLaunchPath: string,
+  projectPath: string,
+  reviewPaths: readonly string[],
+) {
+  const priorFiles = [".codex/hooks.json", ...reviewPaths];
+  const priorBytes = priorFiles.map((file) =>
+    readFileSync(join(projectPath, file)),
+  );
+  const refused = runPackedCli(
+    packedCliLaunchPath,
+    ["hooks", "sync", projectPath],
+    projectPath,
+  );
+  assert.equal(refused.status, 1, refused.stderr || refused.stdout);
+  assert.match(refused.stderr, /review and explicitly replace/u);
+  // Asking for review must preserve the user's launcher and provider configuration.
+  for (const [index, file] of priorFiles.entries()) {
+    assert.deepEqual(readFileSync(join(projectPath, file)), priorBytes[index]);
+  }
+  const registrarUrl = pathToFileURL(
+    join(packedPackageRoot, "dist/cli/server/hook-registrar.js"),
+  ).href;
+  const reviewed = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import assert from "node:assert/strict";
+    const { syncHookStates } = await import(${JSON.stringify(registrarUrl)});
+    const projectPath = ${JSON.stringify(projectPath)};
+    let review;
+    // An old launcher without recorded install history requires the user's replacement review.
+    try { syncHookStates(projectPath); } catch (error) { review = error.details; }
+    assert.equal(review?.code, "hook-replacement-required");
+    assert.deepEqual(review.paths, ${JSON.stringify(reviewPaths)});
+    assert.equal(review.replacementAvailable, true);
+    syncHookStates(projectPath, { replace: true, confirmationIdentity: review.confirmationIdentity });
+  `,
+    ],
+    { cwd: projectPath, encoding: "utf8", timeout: 120_000 },
+  );
+  assert.equal(reviewed.status, 0, reviewed.stderr || reviewed.stdout);
+  return runPackedCli(
+    packedCliLaunchPath,
+    ["hooks", "sync", projectPath],
+    projectPath,
+  );
+}
+
+/**
+ * Read an exact prior-release file for a real upgrade fixture.
+ *
+ * Use when migration behavior must not be approximated from current source.
+ * Side effects: starts a read-only Git process without changing the checkout.
+ *
+ * @param projectRoot - checkout whose release tags supply the fixture
+ * @param releaseVersion - release version used to select the exact `v`-prefixed tag
+ *
+ * @param relativePath - non-empty tagged file path; empty cannot identify prior release bytes
+ * @returns Tagged bytes, or `null` when a shallow checkout cannot provide the release fixture.
+ */
+export function readTaggedReleaseFile(
+  projectRoot: string,
+  releaseVersion: string,
+  relativePath: string,
+): string | null {
+  const taggedFileResult = spawnSync(
+    "git",
+    ["show", `v${releaseVersion}:${relativePath}`],
+    {
+      cwd: projectRoot,
+      encoding: "utf8",
+    },
+  );
+  // A shallow checkout cannot claim that an exact tagged migration scenario ran.
+  return taggedFileResult.status === 0 ? taggedFileResult.stdout : null;
+}
+
+/**
+ * Verify that a fresh archived install publishes the smoke corpus and supports only the smoke self-test.
+ *
+ * @param project - disposable checkout after the package installs both guards
+ * @param packedPackageRoot - archive whose smoke corpus is the expected installed copy
+ * @param environment - restricted consumer environment used to launch the installed guards
+ * @returns corpus path and matching bytes for the later Sync and audit checks
+ */
+export function assertInstalledSmokePolicy(
+  project: string,
+  packedPackageRoot: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  const template = join(packedPackageRoot, "workflow/hooks/deny-dangerous");
+  assert.equal(existsSync(join(template, "corpus.json")), false);
+  const smoke = readFileSync(join(template, "corpus.smoke.json"));
+  assert.equal(JSON.parse(smoke.toString()).rows.length, 170);
+  const corpusPath = ".goat-flow/hooks/deny-dangerous/corpus.json";
+  const installed = join(project, corpusPath);
+  assert.deepEqual(readFileSync(installed), smoke);
+  for (const policy of ["deny-dangerous", "deny-git-mutations"]) {
+    const script = join(project, ".goat-flow/hooks", policy + ".mjs");
+    const probe = runPackedCli(
+      script,
+      ["--self-test=smoke"],
+      project,
+      environment,
+    );
+    assert.equal(probe.status, 0, probe.stderr);
+    assert.match(probe.stdout, /PASS:.*mode=smoke/u);
+    for (const mode of ["--self-test", "--self-test=full"]) {
+      const full = runPackedCli(script, [mode], project, environment);
+      assert.equal(full.status, 1, full.stderr);
+      assert.match(full.stderr, /smoke-only/u);
+      assert.doesNotMatch(full.stdout + full.stderr, /PASS:/u);
+    }
+  }
+  return { corpusPath, installed, smoke };
+}
+
+/**
+ * Run the installed policy under the same process restriction as the archived installer.
+ * The journal must record the process guard loading and no attempts to launch shell tools.
+ *
+ * @param project - disposable Codex checkout containing the installed guard
+ * @param environment - restricted consumer environment with its own process journal
+ */
+export function assertPackagedPolicyProcessGuard(
+  project: string,
+  environment: NodeJS.ProcessEnv,
+): void {
+  // Run the installed policy script directly under the restricted environment, so the spawn journal below also covers policy runs.
+  for (const [command, status] of [
+    ["echo safe", 0],
+    ["rm -rf /", 2],
+  ] as const) {
+    const candidate = spawnSync(
+      process.execPath,
+      [join(project, ".goat-flow/hooks/deny-dangerous.mjs"), "--root", project],
+      {
+        cwd: project,
+        env: environment,
+        encoding: "utf8",
+        input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+      },
+    );
+    assert.equal(
+      candidate.status,
+      status,
+      candidate.stderr || candidate.stdout,
+    );
+  }
+  const journal = readFileSync(environment.GOAT_TEST_SPAWN_LOG ?? "", "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { event: string });
+  assert.ok(journal.some((entry) => entry.event === "loaded"));
+  assert.equal(
+    journal.filter((entry) => entry.event === "denied").length,
+    0,
+    "archived installer and candidate policy must launch no shell tools",
+  );
 }
 
 /**

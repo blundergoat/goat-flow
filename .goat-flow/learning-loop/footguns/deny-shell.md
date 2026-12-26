@@ -1,6 +1,6 @@
 ---
 category: deny-shell
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-26
 ---
 
 Command-grammar and parser traps in the deny hook: how a command string is split into segments, stages, substitutions, and heredoc bodies before any policy runs. A miss here silently un-guards every policy layered on top.
@@ -48,7 +48,7 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 
 **Status:** active | **Created:** 2026-05-25 | **Evidence:** ACTUAL_MEASURED
 **Severity:** SECURITY
-**Incident count:** 10 | **Latest occurrence:** 2026-12-24
+**Incident count:** 12 | **Latest occurrence:** 2026-12-26
 
 **Prevention:**
 1. Decide "is the body inert?" with an allowlist of safe consumers, never a blocklist of shells. Mask a quoted heredoc body only when every command in the continuation-joined opener pipeline, including every `<(...)`/`>(...)` interior, is a known non-shell consumer (cat, grep, sed, awk, jq, python, php, node, psql, and similar). Shells, `xargs`/`parallel`, `source`/`.`, `read`/`mapfile`, control keywords, `ssh`, and unknown commands leave the body inspectable. A masking false positive is recoverable ("run manually"); a masking miss is a silent bypass.
@@ -56,7 +56,10 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 3. Every masking edit tests both sides: inert report data is allowed, shell-fed bodies stay inspectable, and commands after `<<-` tab-indented delimiters are scanned. Self-test helpers exercise the same path as runtime, including the 50-segment cap.
 4. Keep workflow, `scripts/`, and installed hook mirrors byte-identical after heredoc edits.
 5. Find the opener as Bash reads it, not with a regex over the raw line. Here-strings, quoted or commented `<<'x'` text, CRLF or concatenated delimiters and arithmetic shifts are not quoted heredocs; when in doubt, leave every later body visible.
-6. The consumer check reads only the opener line, with its quoted words removed. Bash still runs those words, and the lines around the opener can feed the body to a shell. Accept a new command only as typed, on the first line and as the only command there. Test quoted words before, inside and after it, a trailing `|`, and a line above that opens a quote, a loop or `{`.
+6. Judge everything that receives the body, not only the opener line: the command inside the brackets, the rest of the pipeline on later lines, and whatever follows each closing `)`, `}`, `fi`, `done` or `esac`. Replace a quoted word with a placeholder instead of removing it, because Bash still runs it. Accept a new command only as typed, on the first line and as the only command there.
+7. Join a line that ends in a backslash only where Bash does. Bash does not join it inside a comment or single quotes. An inner shell does join it, as in `bash -c '...'`, so join it when that text is judged.
+8. Compare old and new verdicts over the whole command history, and search random forms against real Bash. The saved cases alone missed both false blocks and bypasses.
+9. Grant new setup names or the wider byte allowance only when the quoted body ends the call. Earlier lines can redefine names; later lines can run the written file.
 
 **Symptoms:** Masking quoted heredoc bodies fixes false positives on inert JSON and prose but bypasses policy whenever the masker's idea of "inert" is wrong. A `<<-` terminator not recognised left a later `rm -rf /` masked; a 60-line inert `python - <<'PY'` body counted as 60 segments and tripped `Command has more than 50 chained segments`; and `xargs -I{} bash -c '{}' <<'X'`, `while read l; do bash -c "$l"; done <<'X'`, `source /dev/stdin <<'X'`, a `cat <<'X' \` line continued into `| bash`, `b"ash"`, `read x <<'X' ... X; bash -c "$x"`, and `cat > >(bash) <<'X'` each masked a body holding `rm -rf /` at some point. On 2026-10-19 the shipped hooks still allowed `rm -rf /` on the line after `cat <<<'x'`, `echo "<<'x'"`, `true # <<'x'`, `cat <<'EO'"F"` or a CRLF opener: the opener regex matched text Bash never reads as a heredoc.
 
@@ -73,8 +76,10 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 - **Recurrence 2026-06-06 (process substitution):** Process-substitution routing plus cap tuning, pipeline 32 to 64 and substitution 64 to 32, so that worst-case allowed time bounds near 2.4s.
 - **Recurrence 2026-06-07:** The process-substitution fork-DoS bound.
 - **Recurrence 2026-10-19:** Opener-regex bypasses found while porting the masker.
-- **Recurrence 2026-12-24:** A one-line change to accept reports sent through `npx` passed both full suites and 13 planned cases, but it also hid the body of `npx '-c' 'bash' --no -- ...`, which Bash runs. A probe caught it before the edit. `src/hooks/policy-heredoc.mts` (search: `Match the line as typed`) then checked the raw line at top level, and `test/unit/hook-policy-primitives.test.ts` (search: `including words hidden in quotes`) covers the refused forms. The same probe showed that the guards still allow `rm -rf /` in the body of `'bash' '-s' cat <<'X'` and of `( cat <<'X' ... ) | bash`, and with `goat-flow redact` in place of `cat`.
-- **Recurrence 2026-12-24 (review of that change):** The new rule looked for quoted words only up to the end of the `npx` prefix, and counted only brackets as nesting. Eight more forms hid a `git push` from the Git guard, such as `... redact </dev/null; 'bash' '-s' cat <<'X'`, a trailing `|` with `bash` after the body, and `{`, the save, then `} | bash`. `deny-dangerous` still blocked the six that pipe into a shell. It missed the first example and one with a quote left open on the line above, so those two also hid `rm -rf /`. Both full suites and a fuzz run had passed. `src/hooks/policy-heredoc.mts` (search: `secondCommandSyntax`) now accepts the form only as the first line and the only command on it. The same forms with `cat` or `goat-flow redact` still pass.
+- **Recurrence 2026-12-24:** A one-line change to accept reports sent through `npx` passed both full suites and 13 planned cases, but it also hid the body of `npx '-c' 'bash' --no -- ...`, which Bash runs. `src/hooks/policy-heredoc.mts` (search: `Match the line as typed`) then checked the raw line, and `test/unit/hook-policy-primitives.test.ts` (search: `including words hidden in quotes`) covers the refused forms.
+- **Recurrence 2026-12-24 (review of that change):** Eight more forms hid a `git push` from the Git guard, such as `... redact </dev/null; 'bash' '-s' cat <<'X'`, a trailing `|` with `bash` after the body, and `{`, the save, then `} | bash`. Two of them also hid `rm -rf /` from `deny-dangerous`. Both full suites and a fuzz run had passed. `src/hooks/policy-heredoc.mts` (search: `secondCommandSyntax`) now accepts the form only as the first line and the only command on it.
+- **Recurrence 2026-12-25 (receivers around the body):** The same forms with `cat` or `goat-flow redact` were still allowed, as were `echo "$(bash <<'X' ...)"` and `# note \` with a command on the next line. `src/hooks/policy-heredoc.mts` (search: `function noteOutputIsInert`) now judges each receiver, and (search: `function lineContinues`) decides which lines join. The first version passed every planned case. A search against real Bash then found a shell reading the body inside `$( )`, and past commands showed that `count(){ ...; }` made every body visible. `test/unit/hook-policy-primitives.test.ts` (search: `keeps a body visible when a shell receives it`) covers both sides.
+- **Recurrence 2026-12-26:** The first M03 trial let an earlier `mkdir` function run a written script; both guards allowed it. The first-line setup rule then blocked it. Replay found four newly allowed calls that ran written scripts after quoted bodies. `src/hooks/policy-heredoc.mts` (search: `const newSetupMask`), (search: `function bodyHasNoFollowingText`) and `src/hooks/policy-evaluation.mts` (search: `function hasBoundedQuotedData`) now require first-line, final-body conditions for new allowances. `workflow/hooks/deny-dangerous/corpus.json` (search: `setup writer followed by a script run`) retains the case.
 
 ---
 

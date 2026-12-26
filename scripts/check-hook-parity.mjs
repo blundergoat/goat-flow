@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 /**
- * The policy parity check a maintainer runs before accepting a change to the deny-dangerous or deny-git-mutations hooks.
+ * Compare the packaged or installed deny hooks with the expected replies in `workflow/hooks/deny-dangerous/corpus.json`.
+ * After regenerating a hook, run `--stage=candidate --require-complete` to check every row. CI checks the installed stage.
  *
- * Example: after editing a rule in `src/hooks/` and running `npm run generate:hook-runtime`, run this with `--stage=candidate --require-complete`.
- * CI runs it with `--stage=installed` in the `hook-port-controls` and `hook-port-controls-wsl` jobs, so a regression fails the job log.
+ * Use `--case=<id>` to replay one row or `--list-divergent` to report differences without accepting them.
+ * Setting `LC_ALL` to C or C.UTF-8 selects that locale. Other settings run both.
  *
- * - The framework corpus `workflow/hooks/deny-dangerous/corpus.json` is the only source of expected decisions.
- * - Run `--write-smoke` alone to refresh the package and installed smoke copies after a reviewed change.
- * - Every corpus row runs through the real Node hook in both pinned locales, C and C.UTF-8.
- * - `--list-divergent` prints differences for investigation; it never turns them into accepted expectations.
+ * Run `--write-smoke` on its own to refresh the packaged and installed smoke copies after a reviewed corpus change.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -150,7 +148,8 @@ function isApprovedException(row) {
  * Runs on every stage and from `test/integration/hook-parity.test.ts`, which feeds it deliberately damaged copies.
  *
  * @param corpus - the parsed corpus with its declared `caseCount` and rows
- * @returns the case and policy totals; any missing, duplicated, edited or unapproved row throws with the row ID
+ * @returns the number of cases and the number of policies after validation
+ * @throws if a row fails validation or the corpus totals disagree with the expected counts
  */
 export function validateCorpus(corpus) {
   assert.equal(corpus.schemaVersion, 1, "corpus schema");
@@ -209,7 +208,7 @@ export function validateCorpus(corpus) {
     }
   }
   // The original self-test counts omit the contract and regression cases.
-  assert.equal(corpus.rows.length, 2374, "full corpus inventory");
+  assert.equal(corpus.rows.length, 2977, "full corpus inventory");
   return { cases: corpus.caseCount, policies: policyNames.length };
 }
 

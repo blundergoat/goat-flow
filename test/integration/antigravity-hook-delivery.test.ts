@@ -25,7 +25,44 @@ import {
   readAllHookStates,
 } from "../../src/cli/server/hook-registrar.js";
 import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
-import { selectTimingMilestone } from "../../src/hooks/milestone-timing-state.mjs";
+
+// Writes an empty registration file and spawns the shipped bootstrap with cached arguments.
+it("ignores only the cached Antigravity reminder when its registration is gone", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "goat-retired-AGY-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = join(root, ".agents");
+  mkdirSync(directory);
+  writeFileSync(join(directory, "hooks.json"), "{}");
+  const hooks = join(import.meta.dirname, "../../workflow/hooks");
+  for (const [script, mode, silent] of [
+    ["milestone-timing", "timing-antigravity", true],
+    ["milestone-timing", "timing-codex", false],
+    ["deny-dangerous", "timing-antigravity", false],
+    ["deny-git-mutations", "timing-antigravity", false],
+  ] as const) {
+    const args = [
+      join(hooks, "antigravity-hook-bootstrap.cjs"),
+      `.goat-flow/hooks/${script}.mjs`,
+      mode,
+      "CLAUDE_PROJECT_DIR",
+      ".agents/hooks.json",
+      ".goat-flow/hooks/run-hook.mjs",
+    ];
+    const result = spawnSync(process.execPath, args, {
+      cwd: directory,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+      input: "{}",
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    const context = `${script} / ${mode}`;
+    assert.equal(result.status, 0, `${context} — ${result.stderr}`);
+    assert.equal(result.stderr, "", context);
+    // Antigravity reports an unavailable guard as a JSON denial with exit status zero.
+    if (silent) assert.equal(result.stdout, "", context);
+    else assert.equal(JSON.parse(result.stdout).decision, "deny", context);
+  }
+});
 
 it("delivers AGY feedback once per conversation, bounds Stop and verifies each installed handler", (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "goat-AGY-test-")));
@@ -34,7 +71,7 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   const directory = join(root, ".agents");
   mkdirSync(directory);
   writeFileSync(join(directory, "hooks.json"), "{}");
-  const hooks = ["gruff-code-quality", "milestone-timing", "post-turn-safety"];
+  const hooks = ["gruff-code-quality", "post-turn-safety"];
   for (const id of hooks) applyHookState(id, true, root);
   const config = JSON.parse(
     readFileSync(join(directory, "hooks.json"), "utf8"),
@@ -82,23 +119,6 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
       }),
     );
   }
-  /** A quiet timing hook sends no bytes. Gruff must acknowledge an edit with a JSON object. */
-  const timing = () => invoke("milestone-timing", "PreInvocation").reply;
-  assert.equal(timing(), null);
-  const plans = join(root, ".goat-flow", "plans", "trial");
-  mkdirSync(plans, { recursive: true });
-  const milestone = join(plans, "M01-clock.md");
-  writeFileSync(
-    milestone,
-    "# M01: Clock\n\n**Status:** in-progress\n\n## Objective\n\nUse one clock.\n",
-  );
-  selectTimingMilestone(root, "antigravity", "test-one", milestone);
-  assert.match(
-    timing().injectSteps[0].systemMessage.systemMessage,
-    /M01-clock\.md/u,
-  );
-  assert.equal(timing(), null);
-
   /** Consume pending edits for one conversation and return its model feedback. */
   const gruff = (conversationId: string) =>
     invoke("gruff-code-quality", "PreInvocation", { conversationId }).reply;
@@ -1096,11 +1116,7 @@ function assertInstalledHookProof(root: string, hooks: readonly string[]) {
     );
   for (const id of hooks)
     assert.equal(localGate(id), "scenario-unverified", id);
-  for (const scenarioGroup of [
-    "timing-hook",
-    "gruff-hook",
-    "post-turn-hook",
-  ] as const) {
+  for (const scenarioGroup of ["gruff-hook", "post-turn-hook"] as const) {
     const proof = verifyManagedConfiguredHook({
       projectPath: root,
       agent: "antigravity",

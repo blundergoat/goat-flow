@@ -30,7 +30,11 @@ import { getPackageVersion, getTemplatePath } from "../paths.js";
 import { prepareAgentHookState } from "../server/agent-hook-writer.js";
 import { entryReferencesSpec } from "../server/agent-hook-command.js";
 import { readAllHookStates, type HookState } from "../server/hook-registrar.js";
-import { listHookSpecs, type HookSpec } from "../server/hooks-registry.js";
+import {
+  listHookSpecs,
+  INSTALL_RETIRED_HOOKS,
+  type HookSpec,
+} from "../server/hooks-registry.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import {
   compareVersions,
@@ -63,6 +67,7 @@ import {
 } from "./config.js";
 import { migrateInstallerDirectories } from "./migrations.js";
 import {
+  clearRetiredTimingSelections,
   inspectRuntimeRetirement,
   removeRetiredRuntimeFile,
   retiredRuntimeReferences,
@@ -143,7 +148,8 @@ function containsManagedRegistration(settingsNode: unknown): boolean {
   // A string, number or empty value in the user's settings cannot hold a hook command.
   if (!settingsNode || typeof settingsNode !== "object") return false;
   // A goat-flow managed command anywhere in this part of the settings means the file is enrolled.
-  if (listHookSpecs().some((spec) => entryReferencesSpec(settingsNode, spec)))
+  const managed = [...listHookSpecs(), ...INSTALL_RETIRED_HOOKS];
+  if (managed.some((spec) => entryReferencesSpec(settingsNode, spec)))
     return true;
   return Object.values(settingsNode).some(containsManagedRegistration);
 }
@@ -228,6 +234,9 @@ function updatedRegistration(
   );
   const scanRoots = postTurn?.scanRoots;
   if (selectedHook === null) reportPostTurnSkip(postTurn, agent, diagnostic);
+  // A sibling provider may still run a retired hook even during a targeted policy repair.
+  for (const spec of INSTALL_RETIRED_HOOKS)
+    next = prepareAgentHookState(next, agent, spec, false);
   for (const spec of listHookSpecs()) {
     if (selectedHook && spec.id !== selectedHook) continue;
     const isEnabled = registrationEnabled(spec, agent, config, scanRoots);
@@ -398,6 +407,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   )
     output(`  ✓ ${agent.hookConfigFile} (hook registrations updated in place)`);
   removed += finishRuntimeRetirement(options, retirement.files, output);
+  clearRetiredTimingSelections(project);
   // Only ordinary installs merge legacy tasks and choose an initial plan.
   if (!options.upgrade) writeInitialPlanMarker(project);
   removed += retireRenamedPlaybooks(options, retirement.expected, output);

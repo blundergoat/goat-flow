@@ -3,13 +3,15 @@
 /**
  * Check changes a user could commit before the agent ends its turn.
  *
- * Scan tracked edits, staged changes and new files Git would include. Report likely secrets and unresolved merge conflicts by path.
- * Completed binary checks can end the turn with a warning when only full-text coverage is missing.
+ * Scan tracked edits, staged copies and new files Git would include. Text findings identify their first matching line.
+ * A completed scan can end the turn with a warning about Git's unmerged files or limited binary coverage.
  */
-import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, readSync, } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { credentialAssignmentFamilies } from "./assignments.mjs";
-import { binaryCheckWarning, recordBinaryChecks, recordPostTurnResultFinding, } from "./context.mjs";
-import { clearStopReentryState, finishInfrastructureFailure, readBinaryBlocks, readStagedBlob, remainingScanMs, runScanGit, stagedBlobIds, } from "./recovery.mjs";
+import { API_TOKEN_LABEL, PRIVATE_KEY, createBinaryTextScan, scanWorkingBinary, workingBinaryIsStable, } from "./binary.mjs";
+import { binaryCheckWarning, findingOwnershipAdvice, recordBinaryChecks, recordPostTurnResultFinding, unmergedFileWarning, } from "./context.mjs";
+import { clearStopReentryState, collectIndexStages, finishInfrastructureFailure, readStagedBlob, remainingScanMs, runScanGit, stagedBlobIds, } from "./recovery.mjs";
 // Limit the number of paths per Git command to reduce command-line length on Windows.
 const CHUNK_SIZE = 64;
 // An oversized Git response leaves coverage incomplete instead of exhausting hook memory.
@@ -19,46 +21,25 @@ const BINARY_PROBE_BYTES = 32_768;
 // Git's built-in IDs for a tree with no files, one per hash. Git accepts them in every repository without storing them.
 const EMPTY_TREE_SHA1 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const EMPTY_TREE_SHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
-// Longest unbroken binary run held in memory; a longer run is scanned, then trimmed to its tail.
-const BINARY_LINE_WINDOW_CHARS = 1_048_576;
-// Tail kept after a trim; longer than any detector needs, so a token cut by the trim still matches.
-const BINARY_LINE_OVERLAP_CHARS = 4_096;
-// Key data near a private-key header inside a compiled program; one pattern serves the header's own line and the lines after it.
-//
-// - Shape: 32 or more base64 characters with an upper-case letter, a lower-case letter and a digit, or the legacy encrypted-PEM marker.
-// - Start: the way encoded key bytes begin: "M" then "A" to "P" (PEM), "b3Blbn" (OpenSSH), or "l" or "x" (PGP). A build path rarely begins so.
-// - Position: at the start of a stretch of base64 text, or right after a line break written as an escape: \n, `n, %0A, \u000a, \x0a or \012.
-const KEY_DATA_NEAR_HEADER = /(?:(?<![A-Za-z0-9+/])|(?<=\\[nr]|`[nr]|%0[AaDd]|\\u000[AaDd]|\\x0[AaDd]|\\01[25]))(?:(?=[A-Za-z0-9+/]*[a-z])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[0-9])(?=M[A-P]|b3Blbn|[lx])[A-Za-z0-9+/]{32,}|Proc-Type: 4,ENCRYPTED)/u;
-// Lines after a bare header in a compiled program that may still hold its key data, enough to pass several PGP "Comment:" lines.
-const KEY_BODY_SEARCH_RUNS = 8;
-// One line of binary text worth checking: a run of at least 20 bytes between newlines or NUL bytes.
-// Shorter runs cannot hold a finding, because the shortest detectable secret (an AWS access key) is 20 characters.
-const BINARY_TEXT_RUN = /[^\n\0]{20,}/gu;
 // Global patterns: every match on a line is checked, so a placeholder earlier on the line cannot hide a real token.
 const AWS_TOKEN = /(AKIA|ASIA)[A-Z0-9]{16}/gu;
 const GITHUB_TOKEN = /gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}/gu;
 const NPM_TOKEN = /npm_[A-Za-z0-9]{36,}/gu;
 const SLACK_TOKEN = /xox[baprs]-[A-Za-z0-9-]{20,}/gu;
+const STRIPE_LIVE_KEY = /\b[sr]k_live_[A-Za-z0-9]{24,}/gu;
+const GOOGLE_API_KEY = /\bAIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/gu;
+// Bound the scheme, user, password and host so they fit together in the binary reader's 4,096-character overlap.
+const CONNECTION_URL = /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/([^:/?#@"'\x00-\x20]{1,255}):([^/?#@"'<>{}\[\]\x00-\x20]{1,2048})@([A-Za-z0-9._-]{1,253})(?![A-Za-z0-9._-])/gu;
+// A subdomain of example.org is a sample. An unrelated domain can also have a host named "example".
+const SAMPLE_HOST = /^(127\.0\.0\.1|host\.docker\.internal)$|(^|\.)example\.[^.]+$|\.(test|invalid)$/iu;
+const SAMPLE_PASSWORD = /^(?:password|pass|pwd|\$(?:env:)?[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\$\(.+\)|%[A-Za-z_][A-Za-z0-9_]*%)$/iu;
 const API_TOKEN = /sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/gu;
-// A provider label anywhere before an `sk-` token marks it as an API key, even when the token is glued to other text.
-const API_TOKEN_LABEL = /OPENAI|ANTHROPIC|API_KEY|TOKEN/u;
 // A character that makes an unlabelled `sk-` match part of a longer word rather than a standalone token.
 const WORD_CHARACTER = /[A-Za-z0-9_]/u;
-// Encrypted PKCS#8 and PGP key blocks expose key material too, so they block like the other private-key headers.
-const PRIVATE_KEY = /-----BEGIN[ \t\n\v\f\r](RSA[ \t\n\v\f\r]|DSA[ \t\n\v\f\r]|EC[ \t\n\v\f\r]|OPENSSH[ \t\n\v\f\r]|ENCRYPTED[ \t\n\v\f\r])?PRIVATE[ \t\n\v\f\r]KEY-----|-----BEGIN[ \t\n\v\f\r]PGP[ \t\n\v\f\r]PRIVATE[ \t\n\v\f\r]KEY[ \t\n\v\f\r]BLOCK-----/u;
-// Text examined for key data after a header and at the start of each later line; it bounds the cost of one check on hostile input.
-const KEY_DATA_SEARCH_CHARS = 1_024;
-// First four bytes of an ELF, Mach-O, Java class or WebAssembly file, read as one big-endian number.
-const PROGRAM_SIGNATURES = new Set([
-    0x7f454c46, 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe,
-    0x0061736d,
-]);
-const PLACEHOLDER_ALL_X = /^(gh[pousr]_|github_pat_|npm_|sk-)?x+$/u;
+const PLACEHOLDER_ALL_X = /^(gh[pousr]_|github_pat_|npm_|sk-|[sr]k_live_|aiza)?x+$/u;
 const PLACEHOLDER_MARKER = /(^|[_-])(example|placeholder|changeme|change-me|change_me|dummy|fake|sample|test|redacted|xxxx|your-token|your_token|your-key|your_key|your-api-key|your_api_key|not-a-secret)([_-]|$)/u;
-// Keep lines that can trigger a detector and the headers needed to attribute findings to a file.
-const DIFF_GLOBAL_CANDIDATE = /^diff --git |^\+\+\+ |^\+<<<<<<< |^\+.*(-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,})|^\+>>>>>>> /su;
-const DIFF_STEM_CANDIDATE = /^\+.*(token|secret|password|api[-_]?key|private[-_]?key)/isu;
-const CONTENT_GLOBAL_CANDIDATE = /^<<<<<<< |^>>>>>>> |-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/u;
+// Use the same filters for added diff lines and untracked files so a secret cannot disappear when the user stages it.
+const CONTENT_GLOBAL_CANDIDATE = /^<<<<<<< |^>>>>>>> |-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}|[sr]k_live_|AIza|:\/\//u;
 const CONTENT_STEM_CANDIDATE = /token|secret|password|api[-_]?key|private[-_]?key/iu;
 const ENV_ASSIGNMENT_FILE = /^(\.env.*|.*\.env|.*\.env\..*|dockerfile|dockerfile\..*|.*\.dockerfile|.*\.sh|.*\.bash|.*\.zsh|.*\.ksh|.*\.yaml|.*\.yml|.*\.ini|.*\.toml|.*\.properties|.*\.conf|.*\.cfg)$/su;
 /**
@@ -248,22 +229,23 @@ function isEnvAssignmentFile(path) {
 /**
  * Use the path and hazard family as a fingerprint so repeated matches produce one finding without disclosing the matching text.
  */
-function reportFinding(state, path, family) {
+function reportFinding(state, path, family, lineNumber) {
     const fingerprint = `${path}|${family}`;
     // One warning per path and family covers repeated matches, including the staged and working copies.
     if (state.reported.has(fingerprint))
         return;
     state.reported.add(fingerprint);
     state.findings += 1;
-    recordPostTurnResultFinding(state.context, "safety-hazard", `Blocked ${family} in changed content`, path);
+    const location = lineNumber === undefined ? "" : ` (line ${lineNumber})`;
+    recordPostTurnResultFinding(state.context, "safety-hazard", `Blocked ${family} in changed content${location}`, path);
     // Direct terminal use shows capped findings; managed mode keeps them in JSON without duplicate diagnostics.
     if (!state.context.managedResultMode && state.findings <= state.maxFindings)
-        process.stderr.write(`post-turn-safety: blocked ${family} in ${path}\n`);
+        process.stderr.write(`post-turn-safety: blocked ${family} in ${path}${location}\n`);
 }
 // Reset ordered conflict-marker state when scanning moves to another file.
 function resetMergeConflictScan(state, path) {
     state.conflictPath = path;
-    state.isConflictOpen = false;
+    state.conflictStartLine = 0;
 }
 /**
  * Report a closing conflict marker that follows an opening one in the same file.
@@ -271,61 +253,102 @@ function resetMergeConflictScan(state, path) {
  * The `=======` separator is not required. When it matches a heading underline, Git reports it as an unchanged line.
  * A heading underline alone never reports.
  */
-function scanMergeConflictMarker(state, path, line) {
+function scanMergeConflictMarker(state, path, line, lineNumber) {
+    // Git owns the conflict in these files. Their added lines still pass through every secret check.
+    if (state.unmergedPaths.has(path))
+        return;
     // A new file cannot complete a conflict sequence started in the previous file.
     if (state.conflictPath !== path)
         resetMergeConflictScan(state, path);
     // An opening marker starts a possible conflict. It warrants no warning on its own.
     if (line.startsWith("<<<<<<< "))
-        state.isConflictOpen = true;
+        state.conflictStartLine ||= lineNumber;
     // A closing marker ends the sequence so later lines cannot complete a different conflict.
     else if (line.startsWith(">>>>>>> ")) {
-        if (state.isConflictOpen)
-            reportFinding(state, path, "merge conflict marker");
-        state.isConflictOpen = false;
+        if (state.conflictStartLine > 0)
+            reportFinding(state, path, "merge conflict marker", state.conflictStartLine);
+        state.conflictStartLine = 0;
     }
 }
-// Apply every detector to one changed line the user authored.
-function scanLine(state, path, rawLine) {
+// Check one line of the selected copy. Its author is unknown.
+function scanLine(state, path, rawLine, lineNumber, tokenFamilies) {
     // A Windows-edited line carries one trailing CR; remove it before user-facing detectors run.
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    scanMergeConflictMarker(state, path, line);
-    scanTokens(state, path, line);
+    if (tokenFamilies === undefined)
+        scanMergeConflictMarker(state, path, line, lineNumber);
+    // A full staged-blob lookup only locates token families already detected while streaming its bytes.
+    scanTokens(line, (family) => {
+        if (tokenFamilies === undefined || tokenFamilies.has(family))
+            reportFinding(state, path, family, lineNumber);
+    });
+    if (tokenFamilies !== undefined)
+        return;
     // Config-shaped files also receive literal credential-assignment checks.
     if (isEnvAssignmentFile(path))
         // One config line can expose more than one kind of credential. Name every affected family.
         for (const family of credentialAssignmentFamilies(path, line, isPlaceholderToken))
-            reportFinding(state, path, family);
+            reportFinding(state, path, family, lineNumber);
 }
 /**
- * Report private-key headers and provider token shapes in one line, skipping obvious placeholders.
+ * Report private-key headers, provider keys and passwords in connection URLs, skipping obvious placeholders.
  *
- * @param state - scan state that records findings for the user
- * @param path - repository path named in any finding
  * @param line - one line of changed content; empty finds nothing
+ * @param report - reports a matched family for the caller's text line or binary path
  * @param options - binary-run context; empty means an ordinary text line, where a key header alone blocks
  */
-function scanTokens(state, path, line, options = {}) {
-    // In text a private-key header means the file can expose a key block; a binary run is judged by its file kind in scanBinaryRun.
+function scanTokens(line, report, options = {}) {
+    // In text a private-key header means the file can expose a key block; a binary run is judged by its file kind in binary.mts.
     if (!options.isBinaryRun && PRIVATE_KEY.test(line))
-        reportFinding(state, path, "private key block");
-    reportFirstRealToken(state, path, "AWS access key", AWS_TOKEN, line);
+        report("private key block");
+    reportFirstRealToken(report, "AWS access key", AWS_TOKEN, line);
     // Both legacy and fine-grained GitHub tokens share one user-facing family.
-    reportFirstRealToken(state, path, "GitHub token", GITHUB_TOKEN, line);
-    reportFirstRealToken(state, path, "npm token", NPM_TOKEN, line);
-    reportFirstRealToken(state, path, "Slack token", SLACK_TOKEN, line);
+    reportFirstRealToken(report, "GitHub token", GITHUB_TOKEN, line);
+    reportFirstRealToken(report, "npm token", NPM_TOKEN, line);
+    reportFirstRealToken(report, "Slack token", SLACK_TOKEN, line);
+    reportFirstRealToken(report, "Stripe live key", STRIPE_LIVE_KEY, line);
+    reportFirstRealToken(report, "Google API key", GOOGLE_API_KEY, line, options.isPartial);
+    if (hasConnectionPassword(line, options.isPartial))
+        report("database password");
     // Without binary-run context no label was trimmed away, so a label counts only when it is on this line.
-    reportFirstRealApiToken(state, path, line, options.isLabelEarlier ?? false);
+    reportFirstRealApiToken(report, line, options.isLabelEarlier ?? false);
+}
+// A window can end halfway through a sample hostname or just before a character that makes a Google key too long.
+// In that case the next window contains the complete match, including its right boundary.
+function* completeMatches(line, pattern, isPartial = false) {
+    for (const match of line.matchAll(pattern)) {
+        if (isPartial && match.index + match[0].length === line.length)
+            break;
+        yield match;
+    }
+}
+// A sample URL can share a line with a live connection. Check each password separately and keep all URL components out of the finding.
+function hasConnectionPassword(line, isPartial) {
+    if (!line.includes("://"))
+        return false;
+    const urls = completeMatches(line, CONNECTION_URL, isPartial);
+    for (const [, user, password, host] of urls) {
+        if (!host || !password || isSampleHost(host))
+            continue;
+        if (password === user || SAMPLE_PASSWORD.test(password))
+            continue;
+        if (!isPlaceholderToken(password))
+            return true;
+    }
+    return false;
+}
+// A trailing DNS dot on a local or example host must not turn a sample into a finding.
+function isSampleHost(host) {
+    const hostname = host.replace(/\.$/u, "");
+    return !hostname.includes(".") || SAMPLE_HOST.test(hostname);
 }
 /**
  * Report an `sk-` API key that is labelled earlier in the line or stands alone, skipping obvious placeholders.
  *
- * @param state - scan state that records findings for the user
- * @param path - repository path named in the finding
+ * @param report - records the matched family for the caller's line or binary path
  * @param line - one line of changed content; empty finds nothing
  * @param isLabelEarlier - true when a provider label was trimmed out of this line before the scanned text
  */
-function reportFirstRealApiToken(state, path, line, isLabelEarlier) {
+function reportFirstRealApiToken(report, line, isLabelEarlier) {
     // A line with no provider label leaves -1, so only a trimmed-away label or a standalone key can match.
     const labelAt = API_TOKEN_LABEL.exec(line)?.index ?? -1;
     // Each `sk-` match is an API key when a label came earlier in the line or when it stands alone, not glued to a word.
@@ -334,7 +357,7 @@ function reportFirstRealApiToken(state, path, line, isLabelEarlier) {
         const isStandalone = match.index === 0 || !WORD_CHARACTER.test(line.charAt(match.index - 1));
         // The first real labelled or standalone key blocks the Stop; one finding per family is enough.
         if ((isLabelled || isStandalone) && !isPlaceholderToken(match[0])) {
-            reportFinding(state, path, "API token");
+            report("API token");
             break;
         }
     }
@@ -342,18 +365,18 @@ function reportFirstRealApiToken(state, path, line, isLabelEarlier) {
 /**
  * Report a token family when any match on the line is real, so an example value earlier on the line cannot hide a real secret.
  *
- * @param state - scan state that records findings for the user
- * @param path - repository path named in the finding
+ * @param report - records the matched family for the caller's line or binary path
  * @param family - user-facing token family, such as "GitHub token"
  * @param pattern - global token pattern for this family
  * @param line - one line of changed content; empty finds nothing
+ * @param isPartial - defer a match at the edge of a binary window when the next character can disqualify it
  */
-function reportFirstRealToken(state, path, family, pattern, line) {
+function reportFirstRealToken(report, family, pattern, line, isPartial) {
     // The first match that is not an obvious placeholder is enough to block the Stop.
-    for (const match of line.matchAll(pattern)) {
+    for (const match of completeMatches(line, pattern, isPartial)) {
         // A placeholder or example value is skipped, so a real token later on the line still reports.
         if (!isPlaceholderToken(match[0])) {
-            reportFinding(state, path, family);
+            report(family);
             break;
         }
     }
@@ -413,6 +436,7 @@ function consumeDiffHeader(state, section, line) {
     if (line.startsWith("diff --git ")) {
         section.isExpectingHeader = true;
         section.isScanningFile = false;
+        section.nextLine = 0;
         return true;
     }
     // Only the first destination header after a section starts can select a file for the user's findings.
@@ -431,38 +455,49 @@ function consumeDiffHeader(state, section, line) {
 }
 // Choose checks for a diff line. A null result skips ordinary text with no detector match.
 function diffCandidateKind(line) {
-    // Keep headers and possible secrets or conflicts in every file, regardless of its extension.
-    if (DIFF_GLOBAL_CANDIDATE.test(line))
+    if (!line.startsWith("+"))
+        return null;
+    const content = line.slice(1);
+    if (CONTENT_GLOBAL_CANDIDATE.test(content))
         return "global";
     // Other lines only need a closer look when they could assign credentials in a config file.
-    return DIFF_STEM_CANDIDATE.test(line) ? "stem" : null;
+    return CONTENT_STEM_CANDIDATE.test(content) ? "stem" : null;
+}
+// Read hunk offsets in the destination file. Removed lines have no destination number, while additions and context both advance it.
+function destinationLineNumber(section, line) {
+    if (line.startsWith("@@ ")) {
+        const hunk = /^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@/u.exec(line);
+        section.nextLine = Number(hunk?.[1] ?? 0);
+        return 0;
+    }
+    if (section.nextLine === 0 || !(line.startsWith("+") || line.startsWith(" ")))
+        return 0;
+    return section.nextLine++;
 }
 // Scan one Git diff stream in the user's file and line order; empty added content produces no finding.
-function scanDiffStream(state, stream) {
+function scanDiffStream(state, stream, tokenFamilies) {
     const section = {
         path: "",
         isScanningFile: false,
         isConfigFile: false,
         isExpectingHeader: false,
+        nextLine: 0,
     };
     // Follow Git's order so each added line is checked against its own file's settings.
     for (const line of stream.split("\n")) {
+        if (consumeDiffHeader(state, section, line) || !section.isScanningFile)
+            continue;
+        const lineNumber = destinationLineNumber(section, line);
+        if (lineNumber === 0)
+            continue;
         const candidate = diffCandidateKind(line);
-        // Ordinary diff lines cannot select a file or trigger any of the checks below.
         if (candidate === null)
             continue;
-        // A timeout leaves the rest of the diff unchecked, even if earlier files had no findings.
         if (!budgetCheck(state))
             return;
-        // A header names the file for later findings. Its own text is outside the user's added lines.
-        if (candidate === "global" && consumeDiffHeader(state, section, line))
-            continue;
-        // After the destination header every '+' line is added content, including text that itself starts with '++'.
-        if (!section.isScanningFile || !line.startsWith("+"))
-            continue;
         // A generic password field triggers extra checks only in configuration and shell files.
         if (candidate === "global" || section.isConfigFile)
-            scanLine(state, section.path, line.slice(1));
+            scanLine(state, section.path, line.slice(1), lineNumber, tokenFamilies);
     }
 }
 // Git provides no added text hunks for these paths. Check each distinct file after text scanning.
@@ -480,9 +515,10 @@ function recordBinaryPaths(state, inventory) {
  * @param state - scan state that records findings, failures and the time budget
  * @param diffCommand - `diff` with the options and revision that select the user's changes
  * @param paths - repository paths to compare
+ * @param tokenFamilies - previously detected byte-scan families to locate. Omit for a normal added-line scan.
  * @returns False if Git failed or the budget ran out, so some added lines are unchecked
  */
-function scanAddedLines(state, diffCommand, paths) {
+function scanAddedLines(state, diffCommand, paths, tokenFamilies) {
     const stream = runGit(state, [
         "-c",
         "core.quotepath=off",
@@ -504,7 +540,9 @@ function scanAddedLines(state, diffCommand, paths) {
     ], "Git diff command failed");
     if (stream === null)
         return false;
-    scanDiffStream(state, stream.toString("latin1"));
+    // A failed binary probe can leave the file's type unknown. A forced diff with any NUL byte cannot supply text locations.
+    if (tokenFamilies === undefined || !stream.includes(0))
+        scanDiffStream(state, stream.toString("latin1"), tokenFamilies);
     return budgetCheck(state);
 }
 // Check one worktree or staged path batch, pairing the text diff with a list of the files Git left out of it.
@@ -556,7 +594,7 @@ function scanContentFiles(state, paths) {
             const isConfigFile = isEnvAssignmentFile(path);
             resetMergeConflictScan(state, path);
             // Read the file in order so a merge conflict can span several added lines.
-            for (const line of content.split("\n")) {
+            for (const [index, line] of content.split("\n").entries()) {
                 const isGlobal = CONTENT_GLOBAL_CANDIDATE.test(line);
                 // Skip lines without a possible finding. Only configuration and shell files need the extra assignment checks.
                 if (!isGlobal && !(isConfigFile && CONTENT_STEM_CANDIDATE.test(line)))
@@ -564,7 +602,7 @@ function scanContentFiles(state, paths) {
                 // A long file can use up the remaining time before the next batch begins.
                 if (!budgetCheck(state))
                     return;
-                scanLine(state, path, line);
+                scanLine(state, path, line, index + 1);
             }
         }
     }
@@ -601,8 +639,9 @@ function createScanState(context) {
         maxSeconds: numericSetting(environment.GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS?.replace(/^0+(?=[0-9])/u, ""), 60),
         findings: 0,
         reported: new Set(),
+        unmergedPaths: new Map(),
         conflictPath: "",
-        isConflictOpen: false,
+        conflictStartLine: 0,
         isBailed: false,
         incompleteKind: "",
         incompleteReason: "",
@@ -662,256 +701,13 @@ function reportIncompleteScan(state) {
             process.stderr.write(`post-turn-safety: scan incomplete. ${detail}\n`);
     }
 }
-/**
- * Begin one reading of the byte stream before its first chunk identifies the file kind.
- *
- * @returns independent state for raw, even-position, or odd-position text
- */
-function emptyBinaryTextView() {
+// Give one binary file the same token checks, findings and time budget as ordinary text.
+function binaryChecks(state, report) {
     return {
-        pending: "",
-        isLabelEarlier: false,
-        keyHeaderRunsLeft: 0,
-        isProgram: false,
-    };
-}
-/**
- * Tell whether bytes start a Python bytecode file: a two-byte version, CR LF, then a flags word that uses only its two lowest bits.
- *
- * @param bytes - the first bytes of the file; at least 8
- * @returns true when the bytes carry that header
- */
-function isPythonBytecode(bytes) {
-    return bytes.readUInt16BE(2) === 0x0d0a && bytes.readUInt32LE(4) <= 3;
-}
-/**
- * Tell whether bytes start a Windows program: "MZ", with the position of a "PE" signature stored at byte 60.
- *
- * @param bytes - the first bytes of the file; fewer than 64 means not a Windows program
- * @returns true when the stored position holds the signature inside these bytes
- */
-function isWindowsProgram(bytes) {
-    // An "MZ" start alone is two ordinary letters, so the signature it points to must be present too.
-    if (bytes.length < 64 || bytes.readUInt16BE(0) !== 0x4d5a)
-        return false;
-    const signatureAt = bytes.readUInt32LE(60);
-    return (signatureAt + 4 <= bytes.length &&
-        bytes.readUInt32BE(signatureAt) === 0x50450000);
-}
-/**
- * Tell whether a file is a compiled program, library or bytecode file, judged by the signature in its first bytes.
- *
- * Such a file often holds key-header text in its string table with no key, so its headers need key data before they are reported.
- * Every other binary file is treated like text, where a header alone is reported.
- *
- * @param bytes - the first bytes of the file; fewer than 8 means not a program
- * @returns true for an ELF, Windows PE, Mach-O, static library, Java class, WebAssembly or Python bytecode file
- */
-function isCompiledProgram(bytes) {
-    // A file too short to hold a signature is not a program.
-    if (bytes.length < 8)
-        return false;
-    return (
-    // ELF, Mach-O, Java class and WebAssembly files start with a fixed four-byte number.
-    PROGRAM_SIGNATURES.has(bytes.readUInt32BE(0)) ||
-        // A static library is an ar archive, which starts with this text.
-        bytes.toString("latin1", 0, 8) === "!<arch>\n" ||
-        isPythonBytecode(bytes) ||
-        isWindowsProgram(bytes));
-}
-/**
- * Check whether a header in a compiled program has nearby key data on the same line.
- *
- * A Go program can embed a full credential in JSON with escaped newlines.
- * Unrelated text in a compiled program can also contain the header alone.
- *
- * @param run - one run of binary text that contains at least one key header
- * @returns True when at least one header has nearby text matching the key data pattern.
- */
-function hasKeyDataOnHeaderRun(run) {
-    let rest = run;
-    let header = PRIVATE_KEY.exec(rest);
-    // Every header on the run is checked, so bare header text earlier on the line cannot hide a real key after it.
-    while (header !== null) {
-        rest = rest.slice(header.index + header[0].length);
-        // Nearby text matching the key data pattern is enough to flag a possible embedded key.
-        if (KEY_DATA_NEAR_HEADER.test(rest.slice(0, KEY_DATA_SEARCH_CHARS)))
-            return true;
-        header = PRIVATE_KEY.exec(rest);
-    }
-    return false;
-}
-/**
- * Check a section of binary text for likely secrets.
- *
- * A compiled library can contain a private-key header as ordinary text, so flag it only when nearby text also resembles key data.
- * Other binary files use the same header check as plain text.
- *
- * @param state - scan state that records findings for the user
- * @param path - repository path named in any finding
- * @param view - text view that remembers an open key header between runs
- * @param run - binary text between breaks or a window into a long line. An empty final line supplies no new matches.
- * @param isLabelEarlier - true when a provider label was trimmed out of this run's line
- */
-function scanBinaryRun(state, path, view, run, isLabelEarlier) {
-    // A bare header on an earlier run of a compiled program is still waiting for its key data.
-    if (view.keyHeaderRunsLeft > 0) {
-        // Text resembling key data soon after the header warrants a warning about a possible embedded key.
-        if (KEY_DATA_NEAR_HEADER.test(run.slice(0, KEY_DATA_SEARCH_CHARS)))
-            reportFinding(state, path, "private key block");
-        view.keyHeaderRunsLeft -= 1;
-    }
-    // A header in a compiled library may be part of the program's ordinary strings.
-    if (PRIVATE_KEY.test(run)) {
-        // Outside a compiled program a header alone is reported, as in text; in a program a one-line key carries its data on the header's run.
-        if (!view.isProgram || hasKeyDataOnHeaderRun(run)) {
-            reportFinding(state, path, "private key block");
-        }
-        else {
-            // A bare header in a program opens a short search for its key data; header text in a string table normally has none.
-            view.keyHeaderRunsLeft = KEY_BODY_SEARCH_RUNS;
-        }
-    }
-    scanTokens(state, path, run, { isLabelEarlier, isBinaryRun: true });
-}
-/**
- * Scan one chunk of a binary text view line by line, keeping an unfinished line for the next chunk.
- * Used for both the working file and its staged copy.
- *
- * @param state - scan state that records findings and the time budget
- * @param path - repository path named in any finding the user sees
- * @param view - text view whose unfinished line carries across chunks
- * @param text - next chunk of this view as latin1 text; empty adds nothing
- * @returns false when the time budget ran out, which leaves the turn blocked
- */
-function scanBinaryView(state, path, view, text) {
-    const combined = view.pending + text;
-    const lastBreak = Math.max(combined.lastIndexOf("\n"), combined.lastIndexOf("\0"));
-    const carriedLabel = view.isLabelEarlier;
-    view.pending = combined.slice(lastBreak + 1);
-    // Only runs long enough to hold a secret are visited, so zero-padded assets and short binary fragments scan quickly.
-    for (const match of combined
-        .slice(0, Math.max(lastBreak, 0))
-        .matchAll(BINARY_TEXT_RUN)) {
-        // A spent budget stops here, and the user's turn stays blocked.
-        if (!budgetCheck(state))
-            return false;
-        // Only the run that finishes the carried line inherits a label trimmed from that line.
-        scanBinaryRun(state, path, view, match[0], carriedLabel && match.index === 0);
-    }
-    // A line break ended the carried line, so its trimmed label no longer applies.
-    if (lastBreak >= 0)
-        view.isLabelEarlier = false;
-    // A huge run with no line break is scanned in windows, so a large asset is neither skipped nor held whole in memory.
-    if (view.pending.length > BINARY_LINE_WINDOW_CHARS) {
-        scanBinaryRun(state, path, view, view.pending, view.isLabelEarlier);
-        // Remember a label about to be trimmed; the slice reaches a little into the kept tail, so a label cut in half still counts.
-        view.isLabelEarlier ||= API_TOKEN_LABEL.test(view.pending.slice(0, -BINARY_LINE_OVERLAP_CHARS + 16));
-        view.pending = view.pending.slice(-BINARY_LINE_OVERLAP_CHARS);
-    }
-    return true;
-}
-/**
- * Check alternating bytes for ASCII characters stored as UTF-16, such as text saved by a Windows tool.
- *
- * Keep a byte only beside a NUL, as in A followed by a zero byte in UTF-16LE.
- * Separate other bytes so unrelated fragments from a library's symbol table cannot combine into a token.
- *
- * @param bytes - bytes to split; the byte after the last emitted one serves only as lookahead
- * @param offset - file position of `bytes[0]`; it keeps both views aligned across chunks
- * @param previousByte - the file byte just before `bytes`; -1 at the start of the file
- * @param end - number of leading bytes to emit; 0 emits nothing
- * @returns even-position and odd-position text, with NUL characters as separators
- */
-function utf16Views(bytes, offset, previousByte, end) {
-    const evenBytes = Buffer.allocUnsafe(Math.ceil(end / 2) + 1);
-    const oddBytes = Buffer.allocUnsafe(Math.ceil(end / 2) + 1);
-    let evenLength = 0;
-    let oddLength = 0;
-    // Each emitted byte goes to the view that matches its position in the whole file, not just in this chunk.
-    for (let index = 0; index < end; index += 1) {
-        const byte = bytes[index];
-        const before = index > 0 ? bytes[index - 1] : previousByte;
-        const after = index + 1 < bytes.length ? bytes[index + 1] : -1;
-        // Only a non-NUL byte with a NUL neighbour is a UTF-16 character; anything else becomes a separator.
-        const decodedByte = byte !== 0 && (before === 0 || after === 0) ? byte : 0;
-        // Even file positions carry UTF-16LE text that starts on an even byte, or UTF-16BE text that starts one byte later.
-        if ((offset + index) % 2 === 0)
-            evenBytes[evenLength++] = decodedByte;
-        else
-            oddBytes[oddLength++] = decodedByte;
-    }
-    return [
-        evenBytes.toString("latin1", 0, evenLength),
-        oddBytes.toString("latin1", 0, oddLength),
-    ];
-}
-/**
- * Check one binary byte stream for secrets as raw text and as UTF-16 in either byte order.
- * Feed it each chunk in file order, then finish it; any false result leaves the agent's turn blocked.
- *
- * @param state - scan state that records findings and the time budget
- * @param path - repository path named in any finding the user sees
- * @returns feed and finish steps that report false when the time budget ran out
- */
-function createBinaryTextScan(state, path) {
-    const raw = emptyBinaryTextView();
-    const even = emptyBinaryTextView();
-    const odd = emptyBinaryTextView();
-    let isFirstChunk = true;
-    // The last byte of each chunk waits for the next chunk, because its UTF-16 status depends on the byte after it.
-    let heldBytes = Buffer.alloc(0);
-    let previousByte = -1;
-    let offset = 0;
-    // Emit the UTF-16 views for `block`, all but its last byte unless this is the end of the file.
-    const scanUtf16 = (block, isEnd) => {
-        const end = isEnd ? block.length : Math.max(block.length - 1, 0);
-        const [evenText, oddText] = utf16Views(block, offset, previousByte, end);
-        offset += end;
-        // Remember the byte before the held one, so the next chunk can judge it.
-        if (end > 0)
-            previousByte = block[end - 1];
-        heldBytes = block.subarray(end);
-        return (scanBinaryView(state, path, even, evenText) &&
-            scanBinaryView(state, path, odd, oddText));
-    };
-    return {
-        /**
-         * Check a chunk using each binary text view while retaining any character that crosses chunks.
-         *
-         * @param bytes - next consecutive block from the same open file
-         * @returns true while the scan remains within its time budget
-         */
-        feed(bytes) {
-            // The first chunk starts the file, so its leading bytes tell whether this is a compiled program.
-            if (isFirstChunk) {
-                isFirstChunk = false;
-                const isProgram = isCompiledProgram(bytes);
-                // All three readings of the file share the answer.
-                for (const view of [raw, even, odd])
-                    view.isProgram = isProgram;
-            }
-            // The caller reuses its read buffer, so the held byte is copied before the next read overwrites it.
-            const block = Buffer.concat([heldBytes, bytes]);
-            return (scanBinaryView(state, path, raw, bytes.toString("latin1")) &&
-                scanUtf16(block, false));
-        },
-        /**
-         * Flush the final pending byte and any unterminated text lines before accepting coverage.
-         *
-         * @returns false when the budget prevents the final text from being checked
-         */
-        finish() {
-            // The held last byte of the file has no byte after it, so it is judged here.
-            if (!scanUtf16(heldBytes, true))
-                return false;
-            // A spent budget means the last lines were never checked, so the turn stays blocked.
-            if (!budgetCheck(state))
-                return false;
-            // The file's last line has no terminator, so each view checks it here.
-            for (const view of [raw, even, odd])
-                scanBinaryRun(state, path, view, view.pending, view.isLabelEarlier);
-            return true;
+        isWithinBudget: () => budgetCheck(state),
+        reportFinding: report,
+        scanTokens: (run, isLabelEarlier, isPartial) => {
+            scanTokens(run, report, { isLabelEarlier, isPartial, isBinaryRun: true });
         },
     };
 }
@@ -979,22 +775,64 @@ function stagedTextBaseline(state, path, blob) {
     return start.includes(0) ? emptyTree : "HEAD";
 }
 /**
- * Check the added lines of staged text that Git reports as binary, the way an ordinary staged file is checked.
+ * Check text that Git reports as binary. Only a resolved file can supply a staged diff.
  *
- * Text committed earlier cannot block an unrelated edit.
+ * The coverage contract requires added lines for resolved files and a direct check of each unresolved version.
  *
  * @param state - scan state that records findings, failures and the time budget
  * @param path - repository path of the staged text
  * @param blob - staged blob id from the index; never empty
- * @returns False if Git could not supply the added lines. The turn remains blocked until they can be checked.
+ * @param families - token families already found in this blob whose line numbers may still be missing
+ * @returns False if Git cannot supply the required text or the scan runs out of time. Stop keeps the turn open.
  */
-function scanHiddenStagedText(state, path, blob) {
+function scanHiddenStagedText(state, path, blob, families) {
+    if (state.unmergedPaths.has(path))
+        return scanConflictText(state, path, blob);
     const baseline = stagedTextBaseline(state, path, blob);
     if (baseline === null)
         return false;
-    if (baseline === "unchanged")
+    if (baseline !== "unchanged" &&
+        !scanAddedLines(state, ["--literal-pathspecs", "diff", "--cached", "--text", baseline], [path]))
+        return false;
+    return locateByteScanFindings(state, path, families, true);
+}
+// Locate already-detected tokens when Git hid the text diff or the byte scan also saw a token outside the added lines.
+function locateByteScanFindings(state, path, families, cached) {
+    if (![...families].some((family) => !state.reported.has(`${path}|${family}`)))
         return true;
-    return scanAddedLines(state, ["--literal-pathspecs", "diff", "--cached", "--text", baseline], [path]);
+    // The empty tree makes every destination line available. Git supplies the correct object ID for the repository's hash format.
+    const emptyTree = runGit(state, ["hash-object", "-t", "tree", "--stdin"], "Git empty tree lookup failed");
+    if (emptyTree === null)
+        return false;
+    const command = [
+        "--literal-pathspecs",
+        "diff",
+        ...(cached ? ["--cached"] : []),
+        "--text",
+        emptyTree.toString("ascii").trim(),
+    ];
+    return scanAddedLines(state, command, [path], families);
+}
+// A conflict can have a text version behind a binary working copy. Git's cached diff cannot supply lines for an unresolved stage.
+function scanConflictText(state, path, blob) {
+    const result = runScanGit(state, ["cat-file", "blob", blob], {
+        maxBuffer: Math.min(state.maxFileBytes, GIT_OUTPUT_LIMIT_BYTES),
+    });
+    if (!result) {
+        markTimeout(state);
+        return false;
+    }
+    if (result.error || result.status !== 0)
+        return false;
+    for (const [index, line] of result.stdout
+        .toString("latin1")
+        .split("\n")
+        .entries()) {
+        if (!budgetCheck(state))
+            return false;
+        scanLine(state, path, line, index + 1);
+    }
+    return true;
 }
 /**
  * Start Git to read the staged version through a pipe on Windows or a private temporary file on POSIX.
@@ -1009,22 +847,25 @@ function scanHiddenStagedText(state, path, blob) {
 async function scanStagedBlob(state, path, blob) {
     if (!budgetCheck(state))
         return false;
-    const scan = createBinaryTextScan(state, path);
+    // Git can hide a text diff behind a binary attribute. Keep only family names until the stream establishes which copy it read.
+    const families = new Set();
+    const scan = createBinaryTextScan(binaryChecks(state, (family) => families.add(family)));
     const staged = { hasNulByte: false };
     try {
         const complete = await readStagedBlob(state, blob, (bytes) => {
             staged.hasNulByte ||= bytes.includes(0);
             return budgetCheck(state) && scan.feed(bytes);
         });
-        if (complete === "timeout")
+        if (complete === "timeout") {
             markTimeout(state);
-        if (!budgetCheck(state))
             return false;
+        }
         if (complete) {
             if (!scan.finish())
                 return false;
-            // Without a NUL byte the staged copy is text whose diff Git hides, so it also needs the line checks.
-            return staged.hasNulByte || scanHiddenStagedText(state, path, blob);
+            if (staged.hasNulByte)
+                return true;
+            return scanHiddenStagedText(state, path, blob, families);
         }
     }
     catch {
@@ -1032,66 +873,30 @@ async function scanStagedBlob(state, path, blob) {
         if (!budgetCheck(state))
             return false;
     }
+    finally {
+        // Preserve detections from a binary or interrupted read. A text finding located above already has its line.
+        for (const family of families)
+            reportFinding(state, path, family);
+    }
     markScanIncomplete(state, "command", "Git binary blob read failed");
     return false;
 }
-// A file replaced or touched during the read cannot support a completed check.
-function isSameBinaryFile(before, after) {
-    return (after.isFile() &&
-        after.size === before.size &&
-        after.dev === before.dev &&
-        after.ino === before.ino &&
-        after.mtimeMs === before.mtimeMs &&
-        after.ctimeMs === before.ctimeMs);
-}
-// Retain the working file's identity until all working and staged reads have finished.
-function scanWorkingBinary(state, path) {
-    try {
-        const before = lstatSync(path, { throwIfNoEntry: false });
-        if (before === undefined)
-            return "missing";
-        // A path now pointing to a link or directory no longer identifies a readable asset.
-        if (!before.isFile())
-            return null;
-        const descriptor = openSync(path, "r");
-        try {
-            // If an editor replaced the file while it was opening, the scan cannot certify the original version.
-            if (!isSameBinaryFile(before, fstatSync(descriptor)))
-                return null;
-            const scan = createBinaryTextScan(state, path);
-            const result = readBinaryBlocks(descriptor, (bytes) => budgetCheck(state) && scan.feed(bytes));
-            if (!result || !scan.finish())
-                return null;
-            // Git also reports suppressed text diffs as binary. Only a real NUL byte qualifies.
-            return result.total === before.size && result.hasNulByte ? before : null;
-        }
-        finally {
-            closeSync(descriptor);
-        }
-    }
-    catch {
-        // A user may have moved the asset after Git listed it. Report the gap once when the working copy check fails.
-        return null;
-    }
-}
-// A file can change or disappear while the scanner reads its staged copy or another file.
-function workingBinaryIsStable(path, before) {
-    try {
-        return isSameBinaryFile(before, lstatSync(path));
-    }
-    catch {
-        // An asset deleted while another file was being checked invalidates the earlier result. Stop will ask for a retry.
-        return false;
-    }
-}
 // Keep the working file's identity for the final check, or give the user the reason to retry.
-async function scanBinaryCopies(state, path, blob) {
-    const before = scanWorkingBinary(state, path);
-    // Check the staged asset even if the user removed the working copy or replaced it with text.
-    if (blob !== undefined && !(await scanStagedBlob(state, path, blob)))
+async function scanBinaryCopies(state, path, stages) {
+    const families = new Set();
+    const before = scanWorkingBinary(binaryChecks(state, (family) => families.add(family)), path);
+    if (before === null)
+        locateByteScanFindings(state, path, families, false);
+    for (const family of families)
+        reportFinding(state, path, family);
+    // Two stages can refer to the same bytes. Check each distinct version even if the working copy was removed.
+    for (const blob of new Set(stages?.values())) {
+        if (await scanStagedBlob(state, path, blob))
+            continue;
         return process.platform === "win32"
             ? "binary check could not finish for the staged copy. Check that Git can read the staged file."
             : "binary check could not finish for the staged copy. Check that Git can read the staged file and that temporary storage is available.";
+    }
     // A changing file or text with its Git diff disabled needs review before the turn can end.
     if (before === null)
         return "binary check could not finish for the working copy. Check that the file is stable and readable. For text, check the Git diff attributes.";
@@ -1129,12 +934,17 @@ async function checkBinaryFiles(state) {
         }
         checked.push({ path, before });
     }
-    // Confirm both views at the end, including files read early in a long batch.
+    // The user can resolve a conflict between the initial inventory and the first lookup, or while a different file is being checked.
     const current = lookup("verify");
     if (current === null)
         return;
-    const unstable = checked.find(({ path, before }) => current.get(path) !== blobs.get(path) ||
-        !workingBinaryIsStable(path, before));
+    const unstable = checked.find(({ path, before }) => {
+        const stages = blobs.get(path);
+        const conflict = stages?.has(0) ? undefined : stages;
+        return (!isDeepStrictEqual(conflict, state.unmergedPaths.get(path)) ||
+            !isDeepStrictEqual(stages, current.get(path)) ||
+            !workingBinaryIsStable(path, before));
+    });
     // If a user saves or stages another version during the scan, ask them to retry against the new content.
     if (unstable) {
         markCoverageGap(state, unstable.path, "binary check could not finish. The file changed or became unavailable. Retry when it is stable and readable.");
@@ -1178,17 +988,31 @@ async function finishScan(state, root, variant) {
         // Tell the user how many distinct findings exceed the output limit.
         if (state.findings > state.maxFindings)
             process.stderr.write(`post-turn-safety: ${state.findings - state.maxFindings} additional finding(s) hidden by output cap.\n`);
-        process.stderr.write("post-turn-safety: fix or remove the flagged changed content before stopping.\n");
+        process.stderr.write(`post-turn-safety: ${findingOwnershipAdvice}\n`);
         return 2;
     }
-    // When only full-text coverage is missing, completed binary checks let the turn finish with a warning.
-    if (context.binaryFilesChecked !== undefined) {
-        // Print one terminal warning for direct runs. Managed runs deliver the count through the provider.
-        if (!context.managedResultMode)
-            process.stderr.write(`post-turn-safety: ${binaryCheckWarning(context.binaryFilesChecked)}\n`);
-        return 0;
+    return finishScanWarnings(state);
+}
+// Emit a merge or binary warning only after findings and infrastructure recovery have been handled.
+function finishScanWarnings(state) {
+    const context = state.context;
+    if ((context.coverageGap || state.isBailed) &&
+        context.binaryFilesChecked === undefined)
+        return 2;
+    const warnings = [];
+    if (context.binaryFilesChecked !== undefined)
+        warnings.push(binaryCheckWarning(context.binaryFilesChecked));
+    if (state.unmergedPaths.size > 0) {
+        context.unmergedFiles = state.unmergedPaths.size;
+        const message = unmergedFileWarning(context.unmergedFiles);
+        warnings.push(message);
+        // A binary warning already accounts for the repository via its own finding.
+        if (context.binaryFilesChecked === undefined)
+            recordPostTurnResultFinding(context, "unmerged-files", message, "project");
     }
-    return context.coverageGap || state.isBailed ? 2 : 0;
+    if (!context.managedResultMode && warnings.length > 0)
+        process.stderr.write(`post-turn-safety: ${warnings.join(" ")}\n`);
+    return 0;
 }
 /**
  * Starts Git to find a baseline for comparing edits. Exit 128 selects the scan used before the first commit.
@@ -1215,6 +1039,15 @@ function collectInventories(state, hasHead) {
      * @returns Matching paths. An empty list can mean no changes or a failed query, so callers also check the scan status.
      */
     const collect = (args) => hasBailed(state) ? [] : collectPaths(state, args);
+    if (!collectIndexStages(collect(["ls-files", "-u", "-z"]), state.unmergedPaths))
+        markScanIncomplete(state, "command", "Git conflict inventory failed");
+    // Git may leave our binary unchanged on disk. A diff against HEAD then omits the path despite the other versions in the index.
+    for (const path of state.unmergedPaths.keys()) {
+        if (!budgetCheck(state))
+            break;
+        if (classifyFile(state, path) === "binary")
+            state.binaryPaths.add(path);
+    }
     // Worktree inventory runs first so later staged deduplication knows what was scanned.
     const worktreePaths = collect(hasHead
         ? ["diff", "--name-only", "-z", "--diff-filter=ACMRT", "HEAD", "--"]
@@ -1251,6 +1084,7 @@ export async function scanChangedContent(context, root) {
     // With no changes, clear old recovery state and let the user finish without scan batches.
     if (budgetCheck(state) &&
         changedCount === 0 &&
+        state.unmergedPaths.size === 0 &&
         state.coverageGaps.size === 0) {
         clearStopReentryState(context, root);
         return 0;

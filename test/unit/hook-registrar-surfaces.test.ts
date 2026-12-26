@@ -33,6 +33,7 @@ import {
   HOOK_IDENTIFIER,
   GENERATED_AGENT_SURFACES,
   withTempProject,
+  seedRetiredReminder,
   assertMissing,
   assertPresent,
   assertCodexPreToolUseOnly,
@@ -803,6 +804,17 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
       assert.doesNotMatch(claudeSettings, /post-turn-validate\.sh/u);
       assert.doesNotMatch(codexHooks, /post-turn-validate\.sh/u);
       assert.doesNotMatch(antigravityHooks, /post-turn-validate\.sh/u);
+    });
+  });
+
+  it("sync retires the clock reminder across providers and preserves user edits", () => {
+    withTempProject((root) => {
+      const checkRetirement = seedRetiredReminder(root, "sync");
+      const states = syncHookStates(root);
+      assert.ok(!states.some(({ id }) => id === "milestone-timing"));
+      checkRetirement();
+      syncHookStates(root);
+      checkRetirement();
     });
   });
 

@@ -201,6 +201,42 @@ describe("policy comment and subshell context", () => {
       );
     }
   });
+  it("keeps the bracket that ends a case pattern wherever the list stands", () => {
+    for (const row of [
+      ["do case $x in a) git status", "do case $x in a) git status"],
+      [
+        "then\ncase x in a | b) git status",
+        "then\ncase x in a | b) git status",
+      ],
+      ["f() { case x in *) git status", "f() { case x in *) git status"],
+      ["time -p case x in *) git status", "time -p case x in *) git status"],
+      ["ls | case x in *) git status", "ls | case x in *) git status"],
+      [
+        "{ case x in $(echo a b)) git status",
+        "{ case x in $(echo a b)) git status",
+      ],
+      // The second list starts right after the bracket that ends the first pattern.
+      [
+        "do case x in a) case y in b) git status",
+        "do case x in a) case y in b) git status",
+      ],
+      // The last bracket ends the subshell, so it goes while the pattern's bracket stays.
+      ["(ls | case x in a) git status)", "ls | case x in a) git status"],
+      // These words only look like a list, so the bracket must not stick to the file name.
+      ["(cat case x in server.key)", "cat case x in server.key"],
+      ["(cat '| case x in' server.key)", "cat '| case x in' server.key"],
+      [
+        String.raw`(cat '| case x in a' \'\|server.key)`,
+        String.raw`cat '| case x in a' \'\|server.key`,
+      ],
+    ] as const) {
+      assert.equal(
+        stripPolicySubshellParentheses(row[0]),
+        row[1],
+        JSON.stringify(row),
+      );
+    }
+  });
   it("requires redirect and pipe context before bypassing write-policy checks for inspection", () => {
     for (const row of [
       ["cat file", { verb: "cat", hasRedirect: false, hasPipe: false }, true],
@@ -559,6 +595,22 @@ describe("policy composed command normalization", () => {
       ["(( git status", "git status"],
       ["{ git status", "git status"],
       ["case x in value) git status", "git status"],
+      ["case x in $(echo a b)|c) git status", "git status"],
+      ["do case x in a) case y in b) git status", "git status"],
+      ["$(echo a b)|c) git status", "git status"],
+      // Nothing follows the bracket, so this is the end of a subshell and the shell in it must still be judged.
+      ["$(echo a b) | sh )", "$(echo a b) | sh )"],
+      // A closing brace or keyword ends a block and never starts a command, so the bracket before it also ended a subshell.
+      ...["}", "then", "do", "done", "else", "elif", "fi", "esac"].map(
+        (closer) =>
+          [
+            `$(echo a b) | sh ) ${closer} ls`,
+            `$(echo a b) | sh ) ${closer} ls`,
+          ] as const,
+      ),
+      ["$(echo a b) | sh ) {fd}>log", "$(echo a b) | sh ) {fd}>log"],
+      ["$(echo a b) | sh )# note", "$(echo a b) | sh )# note"],
+      ["$(echo a b)|c) { git status", "git status"],
       ["coproc worker { git status", "git status"],
       ["coproc git status", "git status"],
       ["then git status", "git status"],
@@ -578,6 +630,7 @@ describe("policy composed command normalization", () => {
       ["not-a-wrapper git status", "not-a-wrapper git status"],
       ["2>file git status", "git status"],
       ["'git' status", "git status"],
+      ["NAME=\"O'Neil\" 'git' status", "git status"],
       ["C:\\Git\\git.exe status", "C:Gitgit.exe status"],
     ] as const) {
       assert.equal(

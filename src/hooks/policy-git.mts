@@ -188,6 +188,39 @@ function doesDeclarationExport(
   return isExported;
 }
 
+/**
+ * `/dev/null` gives Git an empty config file, which cannot add an alias or a command.
+ * That holds only while nothing else in the request can repoint the variable, e.g. a later `for` or `declare` after an export.
+ *
+ * @param request - complete command text, before heredoc text is hidden
+ * @returns true when every mention of the two config-file variables assigns `/dev/null`
+ */
+export function usesOnlyNullGitConfigFiles(request: string): boolean {
+  if (request.includes("$'")) return false;
+  const unquoted = request.replaceAll("\\\n", "").replace(/["'\\]/gu, "");
+  return !/GIT_CONFIG_(?:GLOBAL|SYSTEM)(?!=\/dev\/null(?:[ \t\r\n\v\f;&|)}\x60]|$))/u.test(
+    unquoted,
+  );
+}
+
+/**
+ * Decode a segment for the config-source checks, leaving out `/dev/null` config files that nothing in the request can repoint.
+ *
+ * @param segment - raw shell segment, including its assignments
+ * @param nullConfigIsFinal - result of `usesOnlyNullGitConfigFiles`; when absent or false, every word is kept
+ * @returns decoded words in their original order
+ */
+export function gitConfigSourceWords(
+  segment: string,
+  nullConfigIsFinal?: boolean,
+): string[] {
+  const words = splitPolicyShellWords(segment);
+  if (!nullConfigIsFinal) return words;
+  return words.filter(
+    (word) => !/^GIT_CONFIG_(?:GLOBAL|SYSTEM)=\/dev\/null$/u.test(word),
+  );
+}
+
 /** Empty config overrides retain their existing safe meaning; nonliteral sources remain unproved. */
 function isVisibleGitSourceAssignmentUnresolved(
   word: string,
@@ -216,15 +249,17 @@ function isVisibleGitSourceAssignmentUnresolved(
  * @param raw - original segment including assignments that wrapper normalization can hide
  * @param verb - normalized command name used to determine whether Git may run
  * @param priorSourceChange - whether an earlier segment selected an unverified config source
+ * @param nullConfigIsFinal - whether the request never gives the config-file variables a value other than `/dev/null`
  * @returns true when alias inspection cannot rely on the effective Git config
  */
 export function isGitConfigEnvironmentUnresolved(
   raw: string,
   verb: string,
   priorSourceChange = false,
+  nullConfigIsFinal?: boolean,
 ): boolean {
   if (priorSourceChange && canHostGitCommand(verb)) return true;
-  const words = splitPolicyShellWords(raw);
+  const words = gitConfigSourceWords(raw, nullConfigIsFinal);
   const scanAfterVerb = verb === "export" || doesDeclarationExport(words, verb);
   for (const word of words) {
     const commandWord = normalizePolicyGitExecutableWord(word);
