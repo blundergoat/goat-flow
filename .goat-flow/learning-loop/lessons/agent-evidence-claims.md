@@ -135,7 +135,7 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 **Decision changed:** Before cutting a sentence as redundant, name the exact surviving location, confirm every reader who needed the rule loads that location first, and add or re-point a contract assertion there before the cut.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-09-18
+**Incident count:** 3 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** Treat "already said elsewhere" as an evidence claim with three parts: where, reachable by whom, asserted how. Before cutting the old wording, search inbound semantic anchors as well as contract assertions; preserve a cited phrase or explicitly migrate its consumers. A cut that cannot fill all three is not a cut. Measure the token delta per pair first; pipe-joined lists are nearly free under a whitespace cap, prose is not, and the cheapest-looking cut is often a single-owner rule.
 
@@ -145,6 +145,8 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 
 
 **Recurrence 2026-09-18:** The quality follow-up retained the accepted-risk and unavailable-tool rules in goat-security Phases 5/6, but removed the Constraints sentence cited by a lesson. All 240 skill contracts passed; `stats --check` then reported a stale reference. Rule equivalence did not preserve citation identity. Evidence: `.goat-flow/learning-loop/lessons/agent-behavior.md` (search: `A written repair list is a diagnosis, not a proof`) cites `workflow/skills/goat-security/SKILL.md` (search: `MUST NOT let accepted risk`). Preserve that anchor in the smaller proposed cut; validate learning references before declaring a trim complete.
+
+**Recurrence 2026-12-27:** Shortening the hooks README merged facts that differ by agent. It said no turn can end while a secret remains, but Antigravity lets it end after one retry. It also said Antigravity keeps retry records, but only Claude Code and Codex do. Every blocking example had been tested, and these two sentences had not. When a cut turns per-agent text into one sentence, replay that sentence for each agent it names. `workflow/hooks/README.md` (search: `Antigravity keeps no record`), `src/hooks/hook-launch.mts` (search: `function endAntigravityStop`).
 
 ---
 

@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { runInNewContext } from "node:vm";
 import { ScriptTarget, transpileModule } from "typescript";
+import { renderGruffSetup } from "../../src/cli/help.js";
 import { renderHooksText } from "../../src/cli/hooks-command.js";
 import { listHookSpecs } from "../../src/cli/server/hooks-registry.js";
 import {
@@ -191,6 +192,37 @@ describe("dashboard Hooks view", () => {
       html,
       /plans time select|Select a milestone for this session/u,
     );
+  });
+
+  it("states the same Gruff needs beside the switch as the terminal does", () => {
+    const html = readFileSync(resolve(DASHBOARD, "views/hooks.html"), "utf8");
+    const note = html
+      .match(/<p class="[^"]*gf-hook-needs">(.*?)<\/p>/su)?.[1]
+      ?.replace(/\s+/gu, " ");
+    const terminal = renderGruffSetup().join("\n");
+    const guide = /https:\S+/u.exec(terminal)?.[0];
+    assert.ok(note);
+    assert.ok(guide);
+    // Without both, Gruff cannot check the edits the user turned it on for.
+    assert.match(note, /Gruff analyzer for each language/u);
+    assert.match(terminal, /Gruff analyzer for each language/u);
+    assert.match(
+      note,
+      /\.gruff-&lt;lang&gt;\.yaml.*\.gruff-&lt;lang&gt;\.yml/u,
+    );
+    assert.match(terminal, /\.gruff-<lang>\.yaml or \.gruff-<lang>\.yml/u);
+    // The guide must open the section that explains this setup, not the top of a long page.
+    assert.ok(note.includes(`href="${guide}"`));
+    const headings = readFileSync(
+      resolve(DASHBOARD, "../../docs/cli.md"),
+      "utf8",
+    )
+      .split("\n")
+      .filter((line) => line.startsWith("#"))
+      .map((line) =>
+        line.replace(/^#+ /u, "").toLowerCase().replaceAll(" ", "-"),
+      );
+    assert.ok(headings.includes(guide.split("#")[1] ?? ""));
   });
 
   it("keeps missing provider documentation visible when Gruff is enabled", () => {

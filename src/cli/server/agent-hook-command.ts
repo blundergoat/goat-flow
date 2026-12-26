@@ -983,7 +983,7 @@ export function matcherForAgent(agent: AgentProfile, spec: HookSpec): string {
 }
 
 /**
- * Select provider tool names that replace the registry matcher for policy checks.
+ * Select provider tool names that replace the registry matcher.
  * Use before general matcher translation; null means this hook/provider pair has no override.
  *
  * @param agentId - provider whose tool names appear in the registration

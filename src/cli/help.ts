@@ -30,6 +30,8 @@ interface VisibleHelpTopic<
   subcommands?: HelpDetailRows;
   /** Omitted when the command has no command-specific flags to show the user. */
   flags?: HelpDetailRows;
+  /** Omitted when the command cannot turn on Gruff feedback. */
+  gruffSetup?: HelpDetailRows;
   examples: readonly [string, ...string[]];
 }
 
@@ -48,6 +50,22 @@ type HelpTopic<Name extends Command = Command> = Name extends VisibleHelpCommand
 type HelpCatalog = {
   [Name in Command]: HelpTopic<Name>;
 };
+
+/** What Gruff feedback needs before it can check an edit. The Hooks page states the same two needs. */
+const GRUFF_SETUP_ROWS: HelpDetailRows = [
+  [
+    "Analyzer",
+    "A Gruff analyzer for each language you want checked, such as gruff-ts. You can install it in the project.",
+  ],
+  [
+    "Config",
+    "A .gruff-<lang>.yaml or .gruff-<lang>.yml file in the project, such as .gruff-ts.yaml.",
+  ],
+  [
+    "Guide",
+    "https://github.com/blundergoat/goat-flow/blob/main/docs/cli.md#setting-up-gruff-feedback",
+  ],
+];
 
 /**
  * Typed owner for help visibility and top-level command summaries.
@@ -272,6 +290,7 @@ const COMMAND_HELP_CATALOG = {
       ["--trusted-target", "Allow the selected configured hook to run."],
       ["--format <type>", "Choose text or json output."],
     ],
+    gruffSetup: GRUFF_SETUP_ROWS,
     examples: [
       "goat-flow hooks list",
       'goat-flow hooks check "git status" --format text',
@@ -665,6 +684,16 @@ function renderHelpSection(
 }
 
 /**
+ * Render what a user must have in place before Gruff feedback can check an edit.
+ * Use after `hooks enable gruff-code-quality`, so the needs appear while the user is still setting it up.
+ *
+ * @returns section lines that start with a blank separator
+ */
+export function renderGruffSetup(): string[] {
+  return renderHelpSection("Gruff feedback setup", GRUFF_SETUP_ROWS);
+}
+
+/**
  * Render scoped guidance after a user names an active top-level command.
  * Use before dispatch so missing project state cannot block the requested help.
  *
@@ -682,6 +711,7 @@ function renderContextualHelp(helpTopic: VisibleHelpTopic): string {
     ...renderHelpSection("Managed state", helpTopic.managedState),
     ...renderHelpSection("Subcommands", helpTopic.subcommands),
     ...renderHelpSection("Flags", helpTopic.flags),
+    ...renderHelpSection("Gruff feedback setup", helpTopic.gruffSetup),
     "",
     "Examples:",
     ...helpTopic.examples.map((exampleCommand) => `  ${exampleCommand}`),

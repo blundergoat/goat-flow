@@ -275,7 +275,8 @@ const HOOKS: HookSpec[] = [
     description:
       "Check each edited source file with its nearest gruff-* config and return attributable line, symbol, file, and project feedback.",
     event: "PostToolUse",
-    matcher: "Edit|Write|Bash",
+    // Gruff checks edited files. Running it after shell commands too would slow each one with nothing to check.
+    matcher: "Edit|Write",
     scriptFiles: [
       ...NATIVE_LAUNCH_RUNTIME_FILES,
       "gruff-code-quality.mjs",

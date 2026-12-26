@@ -151,20 +151,6 @@ function eventEntries(config: AgentHookJsonObject, event: string): unknown[] {
 }
 
 /**
- * Split a shared matcher into the individual rows Claude and Codex display.
- * Use while writing or checking tool-triggered hook registrations.
- *
- * @param matcher - pipe-delimited registry matcher; empty text yields no event rows
- * @returns trimmed non-empty matcher parts; empty means no tool-specific registration
- */
-function matcherParts(matcher: string): string[] {
-  return matcher
-    .split("|")
-    .map((part) => part.trim())
-    .filter(Boolean);
-}
-
-/**
  * Derive the complete managed state for one supported agent and hook.
  * Use so sync, status, and config writes interpret the user's toggle identically.
  *
@@ -209,10 +195,8 @@ function registrationTargets(
   const event = hookEventKey(agent, spec);
   if (spec.event === "Stop" || agent.id === "copilot")
     return [{ event, matcher: null }];
-  const matcher = matcherForAgent(agent, spec);
-  if (["deny-dangerous", "deny-git-mutations"].includes(spec.id))
-    return [{ event, matcher }];
-  return matcherParts(matcher).map((part) => ({ event, matcher: part }));
+  // Claude and Codex accept alternatives in one matcher, so each hook needs only one registration.
+  return [{ event, matcher: matcherForAgent(agent, spec) }];
 }
 
 /**
@@ -473,47 +457,37 @@ export function retiredHookRegistrations(
   return INSTALL_RETIRED_HOOKS.filter(
     (spec) =>
       (agent.id === "antigravity" && Object.hasOwn(settings, spec.id)) ||
-      managedRegistrationCommandCount(rows, spec) > 0,
+      managedRegistrationCommands(rows, spec).length > 0,
   ).map((spec) => spec.id);
 }
 
 /**
- * Count direct managed commands across every provider config shape.
+ * Collect direct managed commands across every provider config shape.
  * Use so duplicate or misplaced rows cannot look installed merely because one exact row exists.
  *
  * @param registrationNode - parsed config value; null, empty, or primitive values contain no commands
  *
  * @param spec - managed hook contract; empty script metadata matches no command
- * @returns physical managed command count; zero means the user has no registration for this hook
+ * @returns each physical managed command; empty means the user has no registration for this hook
  */
-function managedRegistrationCommandCount(
+function managedRegistrationCommands(
   registrationNode: unknown,
   spec: HookSpec,
-): number {
+): AgentHookJsonObject[] {
   // Every array item may contain one direct command or another provider wrapper.
   if (Array.isArray(registrationNode)) {
-    return registrationNode.reduce<number>(
-      (count, nestedValue) =>
-        count + managedRegistrationCommandCount(nestedValue, spec),
-      0,
+    return registrationNode.flatMap((nestedValue) =>
+      managedRegistrationCommands(nestedValue, spec),
     );
   }
   // Null and primitive values cannot contain a managed command.
-  if (!isAgentHookJsonObject(registrationNode)) return 0;
-  const directManagedCommandCount = commandEntryReferencesSpec(
-    registrationNode,
-    spec,
-  )
-    ? 1
-    : 0;
-  return (
-    directManagedCommandCount +
-    Object.values(registrationNode).reduce<number>(
-      (count, nestedValue) =>
-        count + managedRegistrationCommandCount(nestedValue, spec),
-      0,
-    )
+  if (!isAgentHookJsonObject(registrationNode)) return [];
+  const nestedCommands = Object.values(registrationNode).flatMap(
+    (nestedValue) => managedRegistrationCommands(nestedValue, spec),
   );
+  return commandEntryReferencesSpec(registrationNode, spec)
+    ? [registrationNode, ...nestedCommands]
+    : nestedCommands;
 }
 
 /**
@@ -566,8 +540,8 @@ function hasAllExpectedEntries(
   const desiredState = deriveManagedHookDesiredState(agent, spec, true);
   // Extra or missing managed commands mean at least one user action lacks exactly one row.
   if (
-    managedRegistrationCommandCount(registrationRows(config, agent), spec) !==
-    desiredState.registrationTargets.length
+    managedRegistrationCommands(registrationRows(config, agent), spec)
+      .length !== desiredState.registrationTargets.length
   ) {
     return false;
   }
@@ -650,6 +624,27 @@ function hasRetiredDenyRegistration(
 }
 
 /**
+ * Tell plain extra copies apart from extra rows that hold an edited command.
+ * Sync replaces every one of them, so an edited command must reach the user as an edit, not only as an extra row.
+ *
+ * @param commands - every managed command found for the hook
+ * @param agent - provider whose generated command each one is compared with
+ * @param spec - managed hook that owns the commands
+ * @returns a command mismatch when any command was edited; otherwise a plain duplicate
+ */
+function extraRegistrationIssue(
+  commands: AgentHookJsonObject[],
+  agent: AgentProfile,
+  spec: HookSpec,
+): AgentHookRegistrationIssue {
+  return commands.every((command) =>
+    entryMatchesSpecCommand(command, agent, spec),
+  )
+    ? "duplicate-registration"
+    : "command-or-response-mismatch";
+}
+
+/**
  * Name the first exact registration link users need to repair.
  * Use after parsing succeeds but installed state is not yet known.
  *
@@ -665,7 +660,7 @@ function registrationIssue(
   spec: HookSpec,
 ): AgentHookRegistrationIssue | undefined {
   const desiredState = deriveManagedHookDesiredState(agent, spec, true);
-  const managedCommandCount = managedRegistrationCommandCount(
+  const managedCommands = managedRegistrationCommands(
     registrationRows(config, agent),
     spec,
   );
@@ -675,10 +670,10 @@ function registrationIssue(
   if (hasRetiredDenyRegistration(config, agent, spec))
     return "retired-registration";
   // No managed command anywhere means this hook was never registered or was removed.
-  if (managedCommandCount === 0) return "registration-missing";
+  if (managedCommands.length === 0) return "registration-missing";
   // More physical commands than desired can run the same managed hook twice for one user action.
-  if (managedCommandCount > desiredState.registrationTargets.length) {
-    return "duplicate-registration";
+  if (managedCommands.length > desiredState.registrationTargets.length) {
+    return extraRegistrationIssue(managedCommands, agent, spec);
   }
   for (const target of desiredState.registrationTargets) {
     const rows = expectedEventEntries(config, agent, spec, target.event);
@@ -869,7 +864,7 @@ export function prepareAgentHookState(
       // Remove this hook's owned definition or stale aliases before adding the registration requested by the user.
       if (
         definitionId === spec.id ||
-        managedRegistrationCommandCount(definition, spec) > 0
+        managedRegistrationCommands(definition, spec).length > 0
       ) {
         Reflect.deleteProperty(config, definitionId);
       }

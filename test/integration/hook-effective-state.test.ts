@@ -630,7 +630,7 @@ describe("effective hook state", () => {
     assert.ok(denyEventEntry);
     denyEventEntry.matcher = "Read";
     const gruffEventEntry = matcherSettings.hooks.PostToolUse?.find(
-      (eventEntry) => eventEntry.matcher === "Edit",
+      (eventEntry) => eventEntry.matcher === "Edit|Write",
     );
     assert.ok(gruffEventEntry);
     gruffEventEntry.matcher = "Read";

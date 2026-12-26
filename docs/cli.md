@@ -1076,6 +1076,8 @@ goat-flow hooks check 'git status' --format text
 goat-flow hooks check 'gh pr merge 1' . --format json
 ```
 
+The guards judge only the text of the command. They never open a script that it runs, so `ALLOW` for `bash scripts/deploy.sh` says nothing about what that script does. See the [limitations](guardrails.md#limitations).
+
 Both guards allow the first example. In the second, `deny-dangerous` allows the command and `deny-git-mutations` blocks the GitHub write. A completed check exits `0` even for `BLOCK`. Read each verdict to decide what to do.
 
 An evaluator failure exits `1` without verdicts. If the command needs an alias lookup, check that Git can start. Invalid usage, including a missing project directory, exits `2`. Put options before `--` if the command text starts with a dash.
@@ -1103,7 +1105,7 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario all -
 
 If a policy reports `Policy hook unavailable:`, the request was refused. Run `goat-flow hooks list . --format text` from the affected project root. Use a separate terminal if the agent cannot run commands. Review any proposed repair before applying it. Use `goat-flow hooks sync .` for missing or outdated official hooks and `goat-flow upgrade .` to review a project upgrade across enrolled agents. Check the listed replacements and protection changes before confirming. See [recovery for older installations](#recovering-an-older-policy-installation).
 
-`enable` and `disable` require a `<hook-id>` (exit 2 if omitted). `sync` reapplies the `.goat-flow/config.yaml` hook state to supported agent configurations in the selected project without changing which hooks are enabled. It copies official files bundled with the running CLI; it does not download a release or upgrade the package.
+`enable` and `disable` require a `<hook-id>` (exit 2 if omitted). `sync` reapplies the `.goat-flow/config.yaml` hook state to supported agent configurations in the selected project without changing which hooks are enabled. It copies official files bundled with the running CLI; it does not download a release or upgrade the package. If you edit the config file by hand, the [hook guide](../workflow/hooks/README.md#turn-a-hook-on-or-off) shows which changes need `sync`.
 
 The dashboard Hooks page provides **Sync official hooks** for the same operation. Missing files and copies identical to the bundle can be installed or adopted safely without previous install history. A pristine file from a recorded earlier install can advance to the current bundle. Differing local files with missing history or proven local edits require a separate replacement review: save wanted edits, inspect the listed files and affected hooks, then explicitly confirm. Cancel sends no replacement request. A changed file, choice, project, or incoming bundle invalidates the review. CLI sync refuses those replacements and directs you to the Hooks page.
 
@@ -1165,7 +1167,7 @@ In a goat-flow framework checkout, run `node workflow/hooks/deny-dangerous.mjs -
 
 In `goat-flow hooks list . --json`, each agent’s `effectiveState.status` records delivery evidence. It reports `provider-capture-earlier-build` for the two policy hooks and Gruff (`PostToolUse`) in Claude Code, Codex CLI, Copilot CLI and Antigravity. The same status applies to Stop in Claude Code, Codex CLI and Antigravity.
 
-Windows and WSL sessions confirmed delivery before the hook files last changed. The CLI and Hooks page show **Configured** when local setup is complete and only the delivery evidence predates the current build. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/README.md#windows-and-wsl-delivery-captures).
+Windows and WSL sessions confirmed delivery before the hook files last changed. The CLI and Hooks page show **Configured** when local setup is complete and only the delivery evidence predates the current build. `audit` counts these hooks separately from ineffective hooks. See the [Windows and WSL capture matrix](../workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures).
 
 Claude Code 2.1.346 delivered both policy reasons, Gruff findings and a Stop repair request on Windows and WSL before the shared hook launcher updates (and Stop also predates the staged-copy isolation change in `post-turn/recovery.mjs`). Local verification checks the installed handlers; only fresh live captures can confirm delivery on the current runtime. Run `goat-flow hooks verify . --agent claude --scenario all --trusted-target` in a checkout you trust to verify local configured commands.
 
@@ -1206,7 +1208,12 @@ describe their tested bytes; a local replay or lifecycle probe does not renew th
 
 #### Setting up Gruff feedback
 
-Gruff feedback is off after a fresh install. Turn it on, then replay its registered command:
+Gruff feedback is off after a fresh install. It needs two things:
+
+- a Gruff analyzer for each language you want checked, such as `gruff-ts`. You can install it in the project.
+- a `.gruff-<lang>.yaml` or `.gruff-<lang>.yml` file in the project, such as `.gruff-ts.yaml`.
+
+With both in place, turn it on, then replay its registered command:
 
 ```bash
 npx @blundergoat/goat-flow@latest hooks enable gruff-code-quality
@@ -1215,9 +1222,11 @@ npx @blundergoat/goat-flow@latest hooks verify . --agent claude --scenario gruff
 
 The missing-file check accepts feedback even when the analyzer is unavailable. To check analysis, edit a source file with a known finding and confirm that the finding comes back.
 
+In Claude Code, the hook runs after the `Edit` and `Write` tools. It does not check files that a shell command changes. Projects set up by 1.22.0 or earlier keep running it after every shell command until you upgrade them or run `hooks sync` with a later release. An older release puts the old registration back.
+
 In Antigravity, `PostToolUse` queues successful edits. Look for feedback at the next `PreInvocation` in the same conversation. Queued paths expire after ten minutes. If no feedback arrives, run Gruff directly to verify the edit.
 
-For each edited file, the hook takes the nearest `.goat-flow/config.yaml` above the file as the owning install and the nearest `.gruff-<lang>.yaml` above the file as the analyzer config. The owning install's `hooks.gruff-code-quality.binaries.<lang>` names an analyzer outside the standard locations; the path is relative to that install and must stay inside it. Setting `enabled: false` there skips that project's files, and no parent project analyses them.
+For each edited file, the hook takes the nearest `.goat-flow/config.yaml` above the file as the owning install and the nearest `.gruff-<lang>.yaml` or `.gruff-<lang>.yml` above the file as the analyzer config. The config search stops at the owning install's root, so a nested install needs its own file. If a folder has both, the hook asks you to keep one. The owning install's `hooks.gruff-code-quality.binaries.<lang>` names an analyzer outside the standard locations; the path is relative to that install and must stay inside it. Setting `enabled: false` there skips that project's files, and no parent project analyses them.
 
 The hook skips untracked files that Git ignores, even when the agent names them. Each file’s own repository determines which rules apply. Tracked files remain eligible even if they match an ignore rule. You can still run Gruff directly on an ignored file.
 

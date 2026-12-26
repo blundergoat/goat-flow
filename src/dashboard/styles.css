@@ -5303,6 +5303,10 @@ body {
   font-size: 13px;
   line-height: 1.45;
 }
+.gf-hook-needs {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
 .gf-hook-coverage,
 .gf-hook-meta {
   display: flex;

@@ -242,11 +242,7 @@ export const SUPPORTED_PROVIDER_HOOK_CASES = [
   {
     agent: PROFILES.claude,
     hookId: "gruff-code-quality",
-    registrationTargets: [
-      { event: "PostToolUse", matcher: "Edit" },
-      { event: "PostToolUse", matcher: "Write" },
-      { event: "PostToolUse", matcher: "Bash" },
-    ],
+    registrationTargets: [{ event: "PostToolUse", matcher: "Edit|Write" }],
   },
   {
     agent: PROFILES.claude,

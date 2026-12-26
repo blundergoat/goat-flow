@@ -23,18 +23,18 @@ Only `gh issue comment` and `gh pr comment` qualify for the comment exception. U
 
 | Agent | Runtime mechanism | Primary locations |
 | --- | --- | --- |
-| Claude Code | `PreToolUse` entries matching `Bash\|PowerShell` and invoking central hooks, plus settings deny patterns | `.claude/settings.json`, `.goat-flow/hooks/` |
+| Claude Code | `PreToolUse` entries matching `Bash\|PowerShell\|Monitor` and invoking central hooks, plus settings deny patterns | `.claude/settings.json`, `.goat-flow/hooks/` |
 | Codex | `PreToolUse` entries for Bash and a TOML permission profile. The Git guard also matches `mcp__codex_apps__github_` tool names. | `.codex/hooks.json`, `.codex/config.toml`, `.goat-flow/hooks/` |
 | Copilot CLI | `preToolUse` hooks registered in `.github/hooks/hooks.json` and invoking central hooks | `.github/hooks/hooks.json`, `.goat-flow/hooks/` |
 | Antigravity | `PreToolUse` hooks registered in `.agents/hooks.json` and invoking central hooks | `.agents/hooks.json`, `.goat-flow/hooks/` |
 
-Enabled Claude Code deny hooks inspect literal native PowerShell commands with both policies. Dynamic execution and session-state changes that cannot be inspected remain blocked. To refresh existing Claude registrations, run `goat-flow hooks sync .` in the selected project and restart Claude Code.
+Enabled Claude Code deny hooks inspect literal native PowerShell commands with both policies. Dynamic execution and session-state changes that cannot be inspected remain blocked. For `Monitor`, they inspect shell commands and leave WebSocket watches alone. To refresh existing Claude registrations, run `goat-flow hooks sync .` in the selected project and restart Claude Code.
 
 ### Protected files
 
 The dangerous-command guard checks paths in shell commands and in file requests that Copilot CLI and Antigravity send to it. You can edit a note whose filename starts with a command name. In Copilot searches, the guard checks each supplied path and glob. Claude Code and Codex use their own permissions for native file tools.
 
-The guard blocks reads of `.env` in any letter case and patterns such as `.env*` in commands that read, copy or load files. You can still read `.env.example`, list names with `ls -la .env*` and exclude the pattern from an archive. Protected key bundles include `.p12` files.
+The guard blocks reads of `.env` in any letter case. It also blocks patterns such as `.env*` in common commands that read, copy or load files, such as `cat`, `grep`, `cp`, `tar` and `source`. It does not check the pattern in every command, so `sort .env*` still runs. You can still read `.env.example`, list names with `ls -la .env*` and exclude the pattern from an archive. Protected key bundles include `.p12` files.
 
 The guard also protects these saved logins.
 
@@ -118,7 +118,7 @@ For shell-context problems, distinguish the hook's launcher from the command bei
 
 ## Windows command grammar
 
-Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The full framework corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
+Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The guards check literal commands sent through `cmd /c`, Git Bash's `cmd //c`, `powershell -Command`, `pwsh -Command` and `wsl`, also when `xargs` starts them. They refuse encoded or piped-in code, `Invoke-Expression` and WSL administration such as `wsl --shutdown`. `powershell -File <path>` is allowed, and the script is not read. The full framework corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
 
 Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery.
 
@@ -144,5 +144,7 @@ See the [CLI recovery steps](cli.md#recovering-an-older-policy-installation) for
 ## Limitations
 
 The shared parser is a defense-in-depth check for proposed command text. It applies the existing Git and GitHub write rules to commands wrapped in supported `xargs`, `find -exec`, `watch`, shell-c, and common GNU Parallel forms. It also blocks exact credential directories, protected curl file operands, and downloaded bytes passed to executable or unknown pipeline consumers. Known read-only download filters, local data passed to an explicit script file, and literal `vendor` or `target` cleanup remain available.
+
+The guards judge the text of a command. They do not open a script that the command runs, so `bash scripts/deploy.sh` is allowed whatever that script does. Read a script before you let an agent run it.
 
 The hooks do not interpret arbitrary shell state or replace runtime permissions. Variable-computed executable names, shell aliases the policy cannot resolve, arbitrary interpreter bodies, and unsupported wrapper grammar may remain outside classification. Keep provider deny lists, filesystem permissions, process sandboxing, and operating-system credentials as the hard boundary. Inspect and run an unclear command manually.

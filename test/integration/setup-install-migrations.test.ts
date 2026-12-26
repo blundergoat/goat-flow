@@ -8,7 +8,7 @@ import { before, describe, it } from "node:test";
 import { copyHookTree } from "../helpers/hook-entrypoint.js";
 import { seedRetiredReminder } from "../unit/hook-registrar.helpers.js";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -33,6 +33,16 @@ import {
   runInstaller,
   runInstallerWithEnvironment,
 } from "./setup-install.helpers.js";
+
+/** Tell whether a guard refused the command. Codex exits 2. Claude exits 0 with the refusal in its JSON reply. */
+function guardRefused(result: SpawnSyncReturns<string>): boolean {
+  if (result.status === 2)
+    return /BLOCKED: Policy|Policy hook unavailable:/u.test(result.stderr);
+  assert.equal(result.status, 0, result.stderr);
+  if (result.stdout === "") return false;
+  const reply = JSON.parse(result.stdout).hookSpecificOutput;
+  return reply?.permissionDecision === "deny";
+}
 
 describe("setup --apply installer upgrade migrations", () => {
   it("install retires the clock reminder for all enrolled providers without manual cleanup", () => {
@@ -128,12 +138,12 @@ describe("setup --apply installer upgrade migrations", () => {
         });
       assert.ok(
         decisions("git status").every(
-          (results) => results.length === 1 && results[0]?.status === 0,
+          (results) => results.length === 1 && !results.some(guardRefused),
         ),
       );
       assert.ok(
         decisions("git push origin main").every((results) =>
-          results.some((result) => result.status === 2),
+          results.some(guardRefused),
         ),
       );
       const shimDirectory = join(root, "interruption-tools");
@@ -165,14 +175,7 @@ require("node:module").syncBuiltinESMExports();
         /M20 interrupted replacement|atomic replacement failed/u,
       );
       for (const results of decisions("git push origin main")) {
-        assert.ok(
-          results.some(
-            (result) =>
-              result.status === 2 &&
-              /BLOCKED: Policy|Policy hook unavailable:/u.test(result.stderr),
-          ),
-          JSON.stringify(results),
-        );
+        assert.ok(results.some(guardRefused), JSON.stringify(results));
       }
       const retried = runCliInstaller(root, "--agent", "codex");
       assert.equal(retried.status, 0, retried.stderr || retried.stdout);
@@ -185,15 +188,11 @@ require("node:module").syncBuiltinESMExports();
         assert.match(config, /node user-hook\.js/u);
       }
       for (const results of decisions("git push origin main")) {
-        assert.deepEqual(
-          results.map((result) => result.status),
-          [0, 2],
-        );
+        // Only the Git guard owns the push once the split has finished.
+        assert.deepEqual(results.map(guardRefused), [false, true]);
       }
       assert.ok(
-        decisions("git status").every((results) =>
-          results.every((result) => result.status === 0),
-        ),
+        decisions("git status").every((results) => !results.some(guardRefused)),
       );
     });
   }

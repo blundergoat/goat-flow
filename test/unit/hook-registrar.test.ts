@@ -161,7 +161,7 @@ describe("hook registrar: launchers and installation", () => {
         true,
       );
       const gruffSpec = getHookSpec("gruff-code-quality");
-      assert.equal(gruffSpec?.matcher, "Edit|Write|Bash");
+      assert.equal(gruffSpec?.matcher, "Edit|Write");
       assert.equal(
         gruffSpec?.deliveryContract?.resultProtocol,
         "goat-flow.hook-result.v1",
@@ -320,6 +320,56 @@ describe("hook registrar: launchers and installation", () => {
       });
     });
   }
+
+  // Writes the three-row Claude shape that releases through 1.22.0 registered. Sync replaces every managed command, so an
+  // edited one must be reported as an edit even though there are also too many rows.
+  it("reports an edited command among extra rows before Sync replaces it", () => {
+    withTempProject((root) => {
+      const gruffSpec = getHookSpec("gruff-code-quality");
+      assert.ok(gruffSpec);
+      writeAgentHookState(root, PROFILES.claude, gruffSpec, true);
+      const configPath = join(root, ".claude", "settings.json");
+      const config = JSON.parse(readFileSync(configPath, "utf-8")) as {
+        hooks: { PostToolUse: Array<{ hooks: Array<{ args: string[] }> }> };
+      };
+      const [handler] = config.hooks.PostToolUse[0]?.hooks ?? [];
+      assert.ok(handler);
+      const edited = structuredClone(handler);
+      edited.args.push("--mine");
+      const issueWith = (
+        ...rows: Array<{ matcher: string; hooks: unknown[] }>
+      ) => {
+        writeFileSync(
+          configPath,
+          JSON.stringify({ hooks: { PostToolUse: rows } }),
+        );
+        return readAgentHookState(root, PROFILES.claude, gruffSpec)
+          .registrationIssue;
+      };
+
+      assert.equal(
+        issueWith(
+          { matcher: "Edit", hooks: [handler] },
+          { matcher: "Write", hooks: [handler] },
+          { matcher: "Bash", hooks: [handler] },
+        ),
+        "duplicate-registration",
+      );
+      assert.equal(
+        issueWith(
+          { matcher: "Edit", hooks: [handler] },
+          { matcher: "Write", hooks: [handler] },
+          { matcher: "Bash", hooks: [edited] },
+        ),
+        "command-or-response-mismatch",
+      );
+      // The edited command shares its row with an exact one, so checking whole rows would miss it.
+      assert.equal(
+        issueWith({ matcher: "Edit|Write", hooks: [handler, edited] }),
+        "command-or-response-mismatch",
+      );
+    });
+  });
 
   it("converges duplicate and mixed stale and current rows across three CLI syncs", () => {
     withTempProject((root) => {

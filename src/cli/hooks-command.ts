@@ -10,6 +10,7 @@ import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import { BATCH_HOOK_SCENARIOS } from "./cli-types.js";
 import type { HookScenario, ParsedCLI } from "./cli-types.js";
+import { renderGruffSetup } from "./help.js";
 import type {
   HookAgentState,
   HookState,
@@ -206,14 +207,18 @@ function renderHooksResult(
 
 /**
  * Render the changed hook as one terminal row or a JSON object containing `hook`.
- * This preserves the existing toggle output contract for scripts.
+ * Turning Gruff on also prints what it needs. JSON leaves that out, so scripts keep the same toggle output.
  */
 function renderHookToggleResult(options: ParsedCLI, hook: HookState): void {
+  if (options.format === "json") {
+    writeOutput(options, JSON.stringify({ hook }, null, 2));
+    return;
+  }
+  const setup =
+    hook.id === "gruff-code-quality" && hook.enabled ? renderGruffSetup() : [];
   writeOutput(
     options,
-    options.format === "json"
-      ? JSON.stringify({ hook }, null, 2)
-      : renderHooksText([hook], options.projectPath),
+    [renderHooksText([hook], options.projectPath), ...setup].join("\n"),
   );
 }
 

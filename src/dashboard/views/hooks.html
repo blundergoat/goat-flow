@@ -420,6 +420,22 @@
                   <code x-text="hook.id"></code>
                 </div>
                 <p class="gf-hook-description" x-text="hook.description"></p>
+                <template x-if="hook.id === 'gruff-code-quality'">
+                  <p class="gf-hook-description gf-hook-needs">
+                    <strong>Needs:</strong> a Gruff analyzer for each language
+                    you want checked, such as <code>gruff-ts</code>, which you
+                    can install in the project. It also needs a
+                    <code>.gruff-&lt;lang&gt;.yaml</code> or
+                    <code>.gruff-&lt;lang&gt;.yml</code> file in the project.
+                    <a
+                      href="https://github.com/blundergoat/goat-flow/blob/main/docs/cli.md#setting-up-gruff-feedback"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="gf-link"
+                      >Setup guide</a
+                    >
+                  </p>
+                </template>
 
                 <div
                   class="gf-hook-coverage"

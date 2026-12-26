@@ -57,7 +57,7 @@ The regression in `test/integration/hook-command-spawn-matrix.test.ts` (search: 
 - Claude handlers bypass host-shell tokenization; the live Windows capture delivered `BLOCKED: Policy destructive:` at exit 2.
 - Claude rows carry `bash: "exit 0"` and `powershell: "exit 0"`; they change local routing for hosts that combine config sources and establish no provider-delivery evidence.
 - Claude policy rows carry `onFailure: "block"`; a Claude policy row that lacks it is drift that `hooks sync` repairs, and the field is never written for Codex, Copilot, or Antigravity.
-- Codex gains `commandWindows` with `command` byte-identical. Later applicable captures and remaining scenario gates are recorded in `workflow/hooks/README.md` (search: `The Codex Gruff gate is therefore`) and `src/cli/server/hooks-registry.ts` (search: `hook-provider-adapter.v1:codex:turn-stop`).
+- Codex gains `commandWindows` with `command` byte-identical. Later applicable captures and remaining scenario gates are recorded in `workflow/hooks/delivery-history.md` (search: `The Codex Gruff gate is therefore`) and `src/cli/server/hooks-registry.ts` (search: `hook-provider-adapter.v1:codex:turn-stop`).
 - `hooks sync` and the standalone installer migrate historical inline rows and converge duplicate or mixed rows to one registration (`test/unit/hook-registrar.test.ts`, `test/integration/setup-install-agent-matrix.test.ts`).
 
 ## Reversibility
