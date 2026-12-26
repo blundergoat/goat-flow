@@ -202,10 +202,13 @@ export function isEdit(request) {
     const tool = request.tool.toLowerCase();
     // Copilot also uses this editor to view files. Only its writing commands warrant a scan.
     if (tool === "str_replace_editor") {
-        const args = argumentObject(request.payload.toolArgs ??
-            request.payload.tool_args ??
-            request.payload.tool_input);
-        return ["create", "str_replace", "insert", "undo_edit"].includes(stringValue(args.command));
+        const command = stringValue(...[
+            request.payload.toolArgs,
+            request.payload.tool_args,
+            request.payload.tool_input,
+            object(request.payload.toolCall).args,
+        ].map((value) => argumentObject(value).command));
+        return ["create", "str_replace", "insert", "undo_edit"].includes(command);
     }
     return ([
         "create",
@@ -443,9 +446,15 @@ export function analyzerTarget(root, path, binary, owner) {
     }
     return null;
 }
-/** Claude can limit an install to one package within its checkout. Compare physical paths on both sides. */
+/** Only Claude uses this environment setting to limit an install to part of a checkout. */
+function claudeProjectDirectory() {
+    return (process.env.GOAT_FLOW_HOOK_PROVIDER ?? "claude") === "claude"
+        ? process.env.CLAUDE_PROJECT_DIR
+        : undefined;
+}
+/** Compare the selected file and Claude's project boundary by physical path. */
 function withinProvider(path) {
-    const project = process.env.CLAUDE_PROJECT_DIR;
+    const project = claudeProjectDirectory();
     if (!project)
         return true;
     try {
@@ -468,7 +477,7 @@ export function editDirectory(root, request) {
         return root;
     try {
         const base = realpathSync.native(root);
-        const directory = realpathSync.native(resolve(root, request.cwd));
+        const directory = physicalPath(base, request.cwd);
         if (!withinProvider(directory))
             return null;
         if (directory === base)
@@ -505,8 +514,15 @@ function enabledSource(base, path) {
     return (supported(path) &&
         ownerSettings(ownerRoot(base, path)).choice !== "disabled");
 }
-/** Let the filesystem resolve a link before a following parent component can cancel it. */
-function physicalPath(directory, path) {
+/**
+ * Resolve filesystem links before interpreting trailing parent components.
+ *
+ * @param directory - base directory for a relative path
+ * @param path - provider path with its parent components intact
+ * @returns the existing physical path
+ * @throws when the filesystem cannot resolve the path
+ */
+export function physicalPath(directory, path) {
     return realpathSync.native(isAbsolute(path) ? path : `${directory}${sep}${path}`);
 }
 /**
@@ -627,7 +643,7 @@ export function selectedPaths(root, request) {
  */
 export function unattributedPaths(root, request) {
     // Use Claude's project boundary when available. An unset or empty value uses the selected root.
-    const boundary = resolve(process.env.CLAUDE_PROJECT_DIR || root);
+    const boundary = resolve(claudeProjectDirectory() || root);
     const { directory, named, unresolved } = namedEdits(root, request);
     // This install cannot establish module support for an unreachable owner.
     const candidates = named.filter((path) => !isTypeScriptModule(path));

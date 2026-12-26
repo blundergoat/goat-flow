@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -131,6 +131,8 @@ A bare copy does not escape it: Git 2.43 reads a bare repository's attributes fr
 An unfinished Git merge also kept the turn open. With one unmerged file, the Claude launcher exited 2, Codex answered `block` and Antigravity answered `continue`. Check the index for the specific path before classifying its conflict markers. Once the user stages that path, any markers still in its added lines must block again. The registered launcher replay lives in `test/integration/post-turn-safety-hook.test.ts` (search: "registered Stop with an unfinished merge"). The staging transition lives in `test/integration/post-turn-safety-hook-scanning.test.ts` (search: "underline and blocks the markers once staged").
 
 Git left an unmerged image out of the diff while its working copy matched `HEAD`. Editing the image then made Stop reject all three index stages. Check each distinct version and compare the stages with the initial conflict list before allowing the turn to end. A missing index entry during the first lookup once produced “No action required”. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: "unmerged binary files").
+
+Stop also blocked on a submodule conflict because it tried to read a commit as a file. Keep mode `160000` entries in the index comparison and skip them when reading file contents. See `src/hooks/post-turn/scanner.mts` (search: "distinctBlobs") and `test/integration/post-turn-safety-binary-gap.test.ts` (search: "warns once for a submodule conflict").
 
 **Verification:** Recheck working files after the staged reads. A change during that interval previously produced a “No action required” warning. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks a working file changed`). When testing the diagnostic cap, use separate gaps. Grouped binary files count as one row per repository. See `test/integration/post-turn-safety-controller.test.ts` (search: `keeps a deciding later-child finding`).
 

@@ -12,7 +12,11 @@ import {
   physicalDirectory,
   relativePathEscapesRoot,
 } from "./hook-scan-paths.js";
-import { clearRetiredTimingSelections } from "../installer/retired-runtime.js";
+import {
+  clearRetiredTimingSelections,
+  validateRetiredTimingSelections,
+} from "../installer/retired-runtime.js";
+import { removeRetiredReminder } from "../installer/config.js";
 import { getAgentProfiles } from "../agents/registry.js";
 import { classifyProjectState } from "../classify-state.js";
 import {
@@ -1089,7 +1093,7 @@ function prepareGitProtection(
 }
 
 /**
- * Reads the saved config before Sync or a toggle can create it.
+ * Read the config and prepare any retired reminder edit without writing to disk.
  *
  * @returns Existing text, including an empty document, or null for a new config.
  * @throws {HookRegistrarError} when retired skills require an intermediate upgrade.
@@ -1109,7 +1113,7 @@ function readConfigForHookChange(
       409,
     );
   }
-  return savedConfig;
+  return savedConfig === null ? null : removeRetiredReminder(savedConfig);
 }
 
 /** Validate an off toggle before preparing any config or installation writes. */
@@ -1122,10 +1126,45 @@ function assertDisabledPolicyReady(change: PreparedHookChange): void {
 
 /** Clear obsolete selections only after the provider changes have succeeded. */
 class HookChangeWithCleanup extends PreparedHookChange {
+  /**
+   * Prepare the hook operation and check access to the obsolete state.
+   *
+   * @param projectPath - selected checkout
+   * @param intent - the requested Sync or toggle
+   * @throws when the old state cannot be inspected safely
+   */
+  constructor(projectPath: string, intent: HookChangeIntent) {
+    super(projectPath, intent);
+    try {
+      validateRetiredTimingSelections(projectPath);
+    } catch {
+      throw new HookRegistrarError(
+        "Repair .goat-flow/state/milestone-timing before changing hook files.",
+        409,
+      );
+    }
+  }
+
   /** Apply the approved file set before retiring the old reminder state. */
   override apply(tracker?: Parameters<PreparedHookChange["apply"]>[0]): void {
     super.apply(tracker);
-    clearRetiredTimingSelections(this.projectPath);
+    try {
+      clearRetiredTimingSelections(this.projectPath);
+    } catch {
+      const changedPaths = this.changedPaths();
+      throw new HookRegistrarError(
+        "Failed to clear obsolete reminder state after applying hook files.",
+        500,
+        {
+          code: "hook-apply-failed",
+          paths: [".goat-flow/state/milestone-timing"],
+          hookIds: [],
+          replacementAvailable: false,
+          changedPaths,
+          recovery: "Check the reminder directory permissions and retry Sync.",
+        },
+      );
+    }
   }
 }
 
@@ -1149,7 +1188,9 @@ function prepareHookChange(
   const config = prepareHookConfig(
     savedConfig,
     intent.kind === "toggle" ? intent : undefined,
-    REMOVED_HOOK_TOMBSTONES.map((spec) => spec.id),
+    REMOVED_HOOK_TOMBSTONES.map((spec) => spec.id).filter(
+      (id) => id !== "milestone-timing",
+    ),
   );
   change.replaceText(configPath, config);
   const configuredChoices = readConfiguredHookChoices(config);

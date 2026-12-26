@@ -104,10 +104,12 @@ export function policyWordStartsWithRedirection(word) {
  *
  * @param command - text after the wrapper's name
  * @param index - number of option words before the first child word; at or past the end means the wrapper was given nothing to run
- * @returns "command" with the argv-quoted child, or "absent" when no child word remains
+ * @returns the argv-quoted child, "absent" when none remains, or "unresolved" for a dynamic prefix
  */
 function finishPolicyPrefix(command, index) {
     const child = policyArgvAfter(command, index);
+    if (child === null)
+        return { kind: "unresolved" };
     return child === ""
         ? { kind: "absent" }
         : { kind: "command", command: child };
@@ -120,9 +122,18 @@ function finishPolicyPrefix(command, index) {
  * @returns "absent" for a redirection-only exec, otherwise the argv payload from finishPolicyPrefix
  */
 function finishPolicyExecPrefix(command, index) {
+    const child = finishPolicyPrefix(command, index);
+    if (child.kind !== "command")
+        return child;
     return policyWordStartsWithRedirection(splitPolicyShellWordsAfter(command, index)[0] ?? "")
         ? { kind: "absent" }
-        : finishPolicyPrefix(command, index);
+        : child;
+}
+/** A wrapper that exits itself still needs literal option boundaries. */
+function finishWithoutChild(command, index) {
+    return policyArgvAfter(command, index) === null
+        ? { kind: "unresolved" }
+        : { kind: "absent" };
 }
 /**
  * Reveal the program `exec` replaces the shell with, e.g. `exec -a name git status` is judged as `git status`.
@@ -151,7 +162,7 @@ export function normalizePolicyExecPrefix(command) {
         else
             return finishPolicyExecPrefix(command, index);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 // `--help` and `--version` print and exit, so a wrapper given either launches no child.
 const terminalOptions = new Set(["--help", "--version"]);
@@ -186,14 +197,14 @@ export function normalizePolicyTimeoutPrefix(command) {
         else if (timeoutFlags.has(word) || timeoutAttachedOption.test(word))
             index++;
         else if (terminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         // The first word that is not an option is the duration; the command follows it.
         else
             return finishPolicyPrefix(command, index + 1);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 const setsidFlags = new Set(["--ctty", "--fork", "--wait"]);
 /**
@@ -212,13 +223,13 @@ export function normalizePolicySetsidPrefix(command) {
         if (setsidFlags.has(word) || /^-[cfw]+$/u.test(word))
             index++;
         else if (terminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         else
             return finishPolicyPrefix(command, index);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 const stdbufValueOptions = new Set([
     "-i",
@@ -250,13 +261,13 @@ export function normalizePolicyStdbufPrefix(command) {
         else if (stdbufAttachedOption.test(word))
             index++;
         else if (terminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         else
             return finishPolicyPrefix(command, index);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 const ioniceValueOptions = new Set(["-c", "-n", "--class", "--classdata"]);
 // `-p`/`--pid` retargets a process that already exists; ionice, taskset and chrt all share this shape and launch nothing with it.
@@ -277,7 +288,7 @@ export function normalizePolicyIonicePrefix(command) {
         if (word === "--")
             return finishPolicyPrefix(command, index + 1);
         if (ioniceProcessOption.test(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         if (ioniceValueOptions.has(word)) {
             if (index + 1 >= words.length)
                 return { kind: "unresolved" };
@@ -286,13 +297,13 @@ export function normalizePolicyIonicePrefix(command) {
         else if (ioniceSingleOption.test(word))
             index++;
         else if (terminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         else
             return finishPolicyPrefix(command, index);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 // taskset's flags take no value of their own; `-c` only changes how the following mask operand is read.
 const tasksetFlags = new Set(["-a", "--all-tasks", "-c", "--cpu-list"]);
@@ -312,18 +323,18 @@ export function normalizePolicyTasksetPrefix(command) {
         if (word === "--")
             return finishPolicyPrefix(command, index + 2);
         if (ioniceProcessOption.test(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         if (tasksetFlags.has(word))
             index++;
         else if (terminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         // The first word that is not a flag is the CPU mask or list; the command follows it.
         else
             return finishPolicyPrefix(command, index + 1);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 const chrtFlags = new Set([
     "-f",
@@ -377,7 +388,7 @@ export function normalizePolicyChrtPrefix(command) {
         if (word === "--")
             return finishPolicyPrefix(command, index + 2);
         if (ioniceProcessOption.test(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         if (chrtValueOptions.has(word)) {
             if (index + 1 >= words.length)
                 return { kind: "unresolved" };
@@ -386,14 +397,14 @@ export function normalizePolicyChrtPrefix(command) {
         else if (isChrtSingleOption(word))
             index++;
         else if (chrtTerminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         // The first word that is not an option is the priority; the command follows it.
         else
             return finishPolicyPrefix(command, index + 1);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }
 const flockCommandOptions = new Set(["-c", "--command"]);
 const flockValueOptions = new Set([
@@ -431,21 +442,22 @@ function isFlockSingleOption(word) {
 /**
  * Read flock's `-c`/`--command` form, whose value is shell text rather than argv, e.g. `flock -c 'git status && echo ok' lock`.
  *
+ * @param command - raw flock arguments used to verify the command boundary
  * @param words - flock's split words
  * @param index - position of the word to inspect
  * @returns "command" with the shell text (possibly empty), "unresolved" when the option has no value, or null when this word is not that option
  */
-function readPolicyFlockCommandOption(words, index) {
+function readPolicyFlockCommandOption(command, words, index) {
     const word = words[index] ?? "";
-    if (flockCommandOptions.has(word))
-        return index + 1 < words.length
-            ? { kind: "command", command: words[index + 1] ?? "" }
-            : { kind: "unresolved" };
-    if (word.startsWith("-c") && word.length > 2)
-        return { kind: "command", command: word.slice(2) };
-    if (word.startsWith("--command="))
-        return { kind: "command", command: word.slice("--command=".length) };
-    return null;
+    const separate = flockCommandOptions.has(word);
+    const attached = /^(?:-c(?!$)|--command=)(.*)$/su.exec(word);
+    const operand = separate ? index + 1 : index;
+    const body = separate ? words[operand] : attached?.[1];
+    if (body === undefined)
+        return separate ? { kind: "unresolved" } : null;
+    return policyArgvAfter(command, operand) === null
+        ? { kind: "unresolved" }
+        : { kind: "command", command: body };
 }
 /**
  * Build flock's child after its lock file or descriptor: a separate `-c`/`--command` next switches to shell text, anything else is argv.
@@ -458,9 +470,11 @@ function readPolicyFlockCommandOption(words, index) {
  */
 function finishPolicyFlockPrefix(command, words, lockIndex) {
     const index = lockIndex + 1;
-    return flockCommandOptions.has(words[index] ?? "")
-        ? (readPolicyFlockCommandOption(words, index) ?? { kind: "unresolved" })
-        : finishPolicyPrefix(command, index);
+    if (!flockCommandOptions.has(words[index] ?? ""))
+        return finishPolicyPrefix(command, index);
+    return (readPolicyFlockCommandOption(command, words, index) ?? {
+        kind: "unresolved",
+    });
 }
 /**
  * Reveal the command `flock` runs while holding a lock, e.g. `flock lock git status` is judged as `git status`.
@@ -477,7 +491,7 @@ export function normalizePolicyFlockPrefix(command) {
         if (word === "--")
             return finishPolicyFlockPrefix(command, words, index + 1);
         // An explicit `-c text` before the lock is shell text and is judged as typed, quotes included.
-        const explicitShellText = readPolicyFlockCommandOption(words, index);
+        const explicitShellText = readPolicyFlockCommandOption(command, words, index);
         if (explicitShellText !== null)
             return explicitShellText;
         if (flockValueOptions.has(word)) {
@@ -488,11 +502,11 @@ export function normalizePolicyFlockPrefix(command) {
         else if (isFlockSingleOption(word))
             index++;
         else if (terminalOptions.has(word))
-            return { kind: "absent" };
+            return finishWithoutChild(command, index);
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         else
             return finishPolicyFlockPrefix(command, words, index);
     }
-    return { kind: "absent" };
+    return finishWithoutChild(command, index);
 }

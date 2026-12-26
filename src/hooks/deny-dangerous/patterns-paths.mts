@@ -360,27 +360,23 @@ function credentialNamesBelow(root: string, names: Set<string>): void {
   }
 }
 
-/** An explicit store directory in a filter has the same meaning as that directory in a search root. */
+/** Match directory filters against known stores while leaving broad recursive filename searches usable. */
 function filterNamesCredentialStore(filter: string): boolean {
-  const path = "/" + filter;
-  return scopedCredentialFiles.some((file) => {
-    const slash = file.indexOf("/");
-    if (slash < 0) return false;
-    const directory = "/" + file.slice(0, slash + 1);
-    const start = path.lastIndexOf(directory);
-    return (
-      start >= 0 &&
-      policyFileFilterMaySelect(
-        path.slice(start + directory.length),
-        file.slice(slash + 1),
-      )
+  const segments = filter.split("/").slice(-3);
+  return segments.slice(0, -1).some((segment, index) => {
+    if (segment === "" || segment === "**") return false;
+    const suffix = segments.slice(index).join("/");
+    return scopedCredentialFiles.some((file) =>
+      policyFileFilterMaySelect(suffix, file),
     );
   });
 }
 
 /** Normalize provider separators before comparing a complete path or search root. */
 function normalizeProviderPath(path: string): string {
-  return posix.normalize(path.replaceAll("\\", "/")).replace(/\/$/u, "");
+  return posix
+    .normalize(path.replaceAll("\\", "/").replace(/^[A-Za-z]:/u, ""))
+    .replace(/\/$/u, "");
 }
 
 /**
@@ -1277,7 +1273,7 @@ function searchCommandTouchesSecret(
  * run at greater depth, where a reader could consume the listed file name.
  */
 function isEnvMetadataCheck(context: PolicySegmentContext): boolean {
-  if (context.depth !== 0) return false;
+  if (context.depth !== 0 || !context.standalone) return false;
   const command = context.trimmed.trimEnd().replaceAll(/[ \t]+/gu, " ");
   return (
     /^\[ -f \.[Ee][Nn][Vv] \]$/u.test(command) ||

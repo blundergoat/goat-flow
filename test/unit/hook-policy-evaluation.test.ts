@@ -315,6 +315,7 @@ describe("native policy request routing", () => {
       for (const [toolName, toolArgs] of [
         ["grep", args],
         ["rg", JSON.stringify(args)],
+        ["grep_search", args],
       ]) {
         const outcome = await hook(
           "deny-dangerous",

@@ -11,7 +11,7 @@ Guardrails are goat-flow's runtime command-safety hooks. Each agent registers `d
 | Policy store | `.goat-flow/hooks/deny-dangerous/` | Policy rule modules, Git and GitHub command classifiers, and the shared `corpus.json` |
 | Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the installed smoke cases for the selected policy with `--self-test=smoke` |
 
-The dangerous policy allows a recursive delete only for a named folder in a temporary folder, or for generated output such as `dist`, `node_modules` or `.venv`, and never inside `.git`. The temporary folders are `/tmp`, `/var/folders/.../T` on macOS and `C:/Users/<name>/AppData/Local/Temp` on Windows. The policy does not follow `cd` or read `$TEMP`, so give the full path with forward slashes.
+The dangerous policy allows recursive cleanup of literal paths in generated folders such as `dist`, `node_modules` and `.venv`, and in named `/tmp/build-*` folders. It protects `.git` paths. Use forward slashes and give the exact path. Cleanup elsewhere requires a manual command.
 
 GitHub write checks belong to **Block Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
@@ -32,7 +32,7 @@ Enabled Claude Code deny hooks inspect literal native PowerShell commands with b
 
 ### Protected files
 
-The dangerous-command guard checks paths in shell commands and in file requests that Copilot CLI and Antigravity send to it. You can edit a note whose filename starts with a command name. In Copilot searches, the guard checks each supplied path and glob. Claude Code and Codex use their own permissions for native file tools.
+The dangerous-command guard checks paths in shell commands and in file requests that Copilot CLI and Antigravity send to it. You can edit a note whose filename starts with a command name. For their search tools, the guard checks the supplied paths and filename filters. Claude Code and Codex use their own permissions for native file tools.
 
 The guard blocks reads of `.env` in any letter case. It also blocks patterns such as `.env*` in common commands that read, copy or load files, such as `cat`, `grep`, `cp`, `tar` and `source`. It does not check the pattern in every command, so `sort .env*` still runs. You can still read `.env.example`, list names with `ls -la .env*` and exclude the pattern from an archive. Protected key bundles include `.p12` files.
 

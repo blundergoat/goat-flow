@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { credentialAssignmentFamilies } from "./assignments.mjs";
 import { API_TOKEN_LABEL, PRIVATE_KEY, createBinaryTextScan, scanWorkingBinary, workingBinaryIsStable, } from "./binary.mjs";
 import { binaryCheckWarning, findingOwnershipAdvice, recordBinaryChecks, recordPostTurnResultFinding, unmergedFileWarning, } from "./context.mjs";
-import { clearStopReentryState, collectIndexStages, finishInfrastructureFailure, readStagedBlob, remainingScanMs, runScanGit, stagedBlobIds, } from "./recovery.mjs";
+import { clearStopReentryState, collectIndexStages, finishInfrastructureFailure, readIndexStages, readStagedBlob, remainingScanMs, runScanGit, } from "./recovery.mjs";
 // Limit the number of paths per Git command to reduce command-line length on Windows.
 const CHUNK_SIZE = 64;
 // An oversized Git response leaves coverage incomplete instead of exhausting hook memory.
@@ -842,9 +842,10 @@ function scanConflictText(state, path, blob) {
  * @param state - scan state that records findings, failures and the time budget
  * @param path - repository path named in any finding the user sees
  * @param blob - staged blob id from the index; never empty
+ * @param limitedPaths - optional set for binary stages behind a text working copy
  * @returns False if the copy or scan cannot finish. The turn remains blocked until the staged version can be checked.
  */
-async function scanStagedBlob(state, path, blob) {
+async function scanStagedBlob(state, path, blob, limitedPaths) {
     if (!budgetCheck(state))
         return false;
     // Git can hide a text diff behind a binary attribute. Keep only family names until the stream establishes which copy it read.
@@ -863,8 +864,10 @@ async function scanStagedBlob(state, path, blob) {
         if (complete) {
             if (!scan.finish())
                 return false;
-            if (staged.hasNulByte)
+            if (staged.hasNulByte) {
+                limitedPaths?.add(path);
                 return true;
+            }
             return scanHiddenStagedText(state, path, blob, families);
         }
     }
@@ -881,6 +884,14 @@ async function scanStagedBlob(state, path, blob) {
     markScanIncomplete(state, "command", "Git binary blob read failed");
     return false;
 }
+// Mode 160000 points to a commit in another repository. Only file blobs have content to scan here.
+function distinctBlobs(stages) {
+    const blobs = new Set();
+    for (const { mode, id } of stages?.values() ?? [])
+        if (mode !== "160000")
+            blobs.add(id);
+    return blobs;
+}
 // Keep the working file's identity for the final check, or give the user the reason to retry.
 async function scanBinaryCopies(state, path, stages) {
     const families = new Set();
@@ -890,7 +901,7 @@ async function scanBinaryCopies(state, path, stages) {
     for (const family of families)
         reportFinding(state, path, family);
     // Two stages can refer to the same bytes. Check each distinct version even if the working copy was removed.
-    for (const blob of new Set(stages?.values())) {
+    for (const blob of distinctBlobs(stages)) {
         if (await scanStagedBlob(state, path, blob))
             continue;
         return process.platform === "win32"
@@ -904,13 +915,41 @@ async function scanBinaryCopies(state, path, stages) {
         return "The working copy is missing. Restore the file or update the index if you intended to delete it, then retry.";
     return before;
 }
+/** Read each distinct conflict stage that the ordinary text diffs omit. */
+async function checkTextConflicts(state, paths, limitedPaths) {
+    for (const path of paths) {
+        for (const blob of distinctBlobs(state.unmergedPaths.get(path))) {
+            if (await scanStagedBlob(state, path, blob, limitedPaths))
+                continue;
+            if (state.incompleteKind !== "budget")
+                markCoverageGap(state, path, "could not scan a Git conflict stage");
+            return;
+        }
+    }
+}
+/** A staged resolution revokes the marker exemption used by the text diff. */
+function verifyTextConflictStages(state, paths) {
+    const current = readIndexStages(state, chunksOf(paths), GIT_OUTPUT_LIMIT_BYTES);
+    if (current === "timeout") {
+        markTimeout(state);
+        return;
+    }
+    if (current === null) {
+        markCoverageGap(state, "project", "could not verify Git conflict stages");
+        return;
+    }
+    for (const path of paths) {
+        if (!isDeepStrictEqual(current.get(path), state.unmergedPaths.get(path)))
+            markCoverageGap(state, path, "Git conflict stages changed; retry the scan");
+    }
+}
 // A check applies to this invocation only. Never infer completion from Git classification or a previous Stop.
 async function checkBinaryFiles(state) {
     const paths = [...state.binaryPaths];
     const batches = chunksOf(paths);
     // Either lookup can exhaust the budget. Keep that separate from an unreadable index.
     const lookup = (step) => {
-        const ids = stagedBlobIds(state, batches, GIT_OUTPUT_LIMIT_BYTES);
+        const ids = readIndexStages(state, batches, GIT_OUTPUT_LIMIT_BYTES);
         if (ids === "timeout")
             return markTimeout(state);
         if (ids === null) {
@@ -950,24 +989,27 @@ async function checkBinaryFiles(state) {
         markCoverageGap(state, unstable.path, "binary check could not finish. The file changed or became unavailable. Retry when it is stable and readable.");
         return;
     }
-    // A timeout or a finding still blocks this turn even if all the file identities match.
-    if (!budgetCheck(state) || state.findings > 0)
-        return;
-    recordBinaryChecks(state.context, state.binaryPaths);
 }
 // Finish any eligible binary checks before recording the coverage and findings for this Stop.
 async function recordScanCoverage(state) {
     const context = state.context;
+    const textConflicts = [...state.unmergedPaths.keys()].filter((path) => !state.binaryPaths.has(path));
+    const limitedPaths = new Set();
+    if (!state.isBailed)
+        await checkTextConflicts(state, textConflicts, limitedPaths);
+    /** Both the content checks and the final identity checks share the Stop budget. */
+    const canFinish = () => budgetCheck(state) && state.findings === 0 && state.coverageGaps.size === 0;
     // Run the extra binary checks only when they are the last obstacle to ending the turn.
-    if (state.binaryPaths.size > 0 &&
-        state.findings === 0 &&
-        !state.isBailed &&
-        state.coverageGaps.size === 0)
+    if (state.binaryPaths.size > 0 && canFinish())
         await checkBinaryFiles(state);
+    if (!state.isBailed)
+        verifyTextConflictStages(state, textConflicts);
+    const binaryPaths = new Set([...state.binaryPaths, ...limitedPaths]);
+    if (binaryPaths.size > 0 && canFinish())
+        recordBinaryChecks(context, binaryPaths);
     context.detectedFindings = state.findings;
     context.incomplete = state.isBailed;
-    context.coverageGap =
-        state.coverageGaps.size > 0 || state.binaryPaths.size > 0;
+    context.coverageGap = state.coverageGaps.size > 0 || binaryPaths.size > 0;
     // Preserve the specific failure so the agent can distinguish a timeout from a failed command.
     if (state.incompleteReason !== "")
         context.detail = state.incompleteReason;

@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { describe, it } from "node:test";
+import { load } from "js-yaml";
 import {
   applyHookState,
   filesystemPathsAreEquivalent,
@@ -815,6 +816,29 @@ describe("hook registrar: surface detection, toggles, and sync", () => {
       checkRetirement();
       syncHookStates(root);
       checkRetirement();
+    });
+  });
+
+  it("sync keeps valid YAML when the reminder was the only hook choice", () => {
+    withTempProject((root) => {
+      runGit(root, ["init", "-q"]);
+      writePostTurnCapableSurfaces(root);
+      const path = join(root, ".goat-flow/config.yaml");
+      const header = 'version: "1.22.0"\r\nhooks: # preferences\r\n';
+      writeFileSync(
+        path,
+        header + "  milestone-timing:\r\n    enabled: true\r\n",
+      );
+
+      syncHookStates(root);
+      const saved = readFileSync(path, "utf8");
+      assert.ok(saved.startsWith(header));
+      assert.deepEqual(load(saved), {
+        version: "1.22.0",
+        hooks: { "deny-git-mutations": { enabled: true } },
+      });
+      syncHookStates(root);
+      assert.equal(readFileSync(path, "utf8"), saved);
     });
   });
 

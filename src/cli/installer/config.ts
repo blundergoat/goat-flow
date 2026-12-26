@@ -5,7 +5,16 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { load } from "js-yaml";
-import { isScalar, parseDocument } from "yaml";
+import {
+  isAlias,
+  isMap,
+  isNode,
+  isScalar,
+  parseDocument,
+  stringify,
+  type CST,
+  type YAMLMap,
+} from "yaml";
 import { LEGACY_DENY_DANGEROUS_HOOK_IDS } from "../server/agent-hook-command.js";
 
 /**
@@ -74,16 +83,6 @@ function hookDefaults(enabled: string) {
     ["post-turn-safety", "true"],
     ["gruff-code-quality", "false"],
   ] as const;
-}
-
-/**
- * Check for the obsolete reminder switch in either flow or block YAML.
- *
- * @param content - existing project config
- * @returns whether install will remove the old switch
- */
-export function hasRetiredReminder(content: string): boolean {
-  return Object.hasOwn(readHookMap(content) ?? {}, "milestone-timing");
 }
 
 /**
@@ -311,14 +310,109 @@ function mergeBlockHooks(
   return changed;
 }
 
-/** Preserve other YAML settings, comments and newline style when removing the old reminder. */
-function removeRetiredReminder(content: string): string {
-  if (!hasRetiredReminder(content)) return content;
-  const document = parseDocument(content);
-  if (!document.deleteIn(["hooks", "milestone-timing"])) return content;
-  let updated = document.toString({ lineWidth: 0 });
-  if (!content.endsWith("\n")) updated = updated.trimEnd();
-  return content.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated;
+/** Splice out an explicit reminder pair and its separator, preserving surrounding YAML. */
+function withoutReminderPair(content: string, hooks: YAMLMap, index: number) {
+  const pair = hooks.items[index];
+  if (!pair || !isScalar(pair.key) || !pair.key.range) return content;
+  const [start, keyEnd] = pair.key.range;
+  const end = isNode(pair.value) ? (pair.value.range?.[1] ?? keyEnd) : keyEnd;
+  return hooks.srcToken?.type === "flow-collection"
+    ? withoutFlowReminderPair(content, hooks.srcToken.items, index, start, end)
+    : withoutBlockReminderPair(content, start, end, hooks.items.length === 1);
+}
+
+/** Drop the comma token independently so comments between entries survive. */
+function withoutFlowReminderPair(
+  content: string,
+  items: CST.CollectionItem[],
+  index: number,
+  start: number,
+  end: number,
+): string {
+  const comma = [
+    ...(items[index + 1]?.start ?? []),
+    ...(items[index]?.start ?? []),
+  ].find((token) => token.type === "comma");
+  const remaining = content.slice(0, start) + content.slice(end);
+  if (!comma) return remaining;
+  const offset =
+    comma.offset < start ? comma.offset : comma.offset - (end - start);
+  return remaining.slice(0, offset) + remaining.slice(offset + 1);
+}
+
+/** Keep an empty mapping when the retired entry was the only block pair. */
+function withoutBlockReminderPair(
+  content: string,
+  start: number,
+  end: number,
+  soleEntry: boolean,
+): string {
+  const first = content.lastIndexOf("\n", start - 1) + 1;
+  const newline = content.indexOf("\n", Math.max(start, end - 1));
+  const last = newline === -1 ? content.length : newline + 1;
+  if (soleEntry) {
+    const eol = /\r?\n$/u.exec(content.slice(start, last))?.[0] ?? "";
+    return content.slice(0, start) + "{}" + eol + content.slice(last);
+  }
+  return content.slice(0, first) + content.slice(last);
+}
+
+/** Write out an inherited mapping only inside the hooks value's original span. */
+function withoutInheritedReminder(
+  content: string,
+  hooks: unknown,
+  remaining: HookMap,
+): string {
+  if ((!isMap(hooks) && !isAlias(hooks)) || !hooks.range) return content;
+  const [start, end] = hooks.range;
+  const block = isMap(hooks) && !hooks.flow;
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const indent = content.slice(content.lastIndexOf("\n", start - 1) + 1, start);
+  const printed = stringify(remaining, {
+    collectionStyle: block ? "block" : "flow",
+    lineWidth: 0,
+  })
+    .trimEnd()
+    .replaceAll("\n", block ? eol + indent : eol);
+  const trailing = /\r?\n$/u.exec(content.slice(start, end))?.[0] ?? "";
+  return content.slice(0, start) + printed + trailing + content.slice(end);
+}
+
+/**
+ * Remove the obsolete switch when its other YAML references can be preserved.
+ * A shared anchor that still needs the obsolete entry keeps it as inert data.
+ *
+ * @param content - current project config
+ * @returns the migrated text, or the original if removal would change other values
+ */
+export function removeRetiredReminder(content: string): string {
+  const choices = readHookMap(content);
+  if (!choices || !Object.hasOwn(choices, "milestone-timing")) return content;
+  const remaining = { ...choices };
+  Reflect.deleteProperty(remaining, "milestone-timing");
+  const hooks = parseDocument(content, { keepSourceTokens: true }).get(
+    "hooks",
+    true,
+  );
+  const index = isMap(hooks)
+    ? hooks.items.findIndex(
+        ({ key }) => isScalar(key) && key.value === "milestone-timing",
+      )
+    : -1;
+  try {
+    const next =
+      isMap(hooks) && index >= 0
+        ? withoutReminderPair(content, hooks, index)
+        : withoutInheritedReminder(content, hooks, remaining);
+    const expected = {
+      ...(load(content) as Record<string, unknown>),
+      hooks: remaining,
+    };
+    return isDeepStrictEqual(load(next), expected) ? next : content;
+  } catch {
+    // A removed entry can own an anchor still used outside hooks.
+    return content;
+  }
 }
 
 /**
@@ -359,9 +453,22 @@ function mergeHooks(
   enabled: string,
   node: string,
 ): boolean {
-  return node.startsWith("{")
-    ? mergeFlowHooks(lines, index, hooks, enabled)
-    : mergeBlockHooks(lines, index, hooks, enabled, node);
+  if (node.startsWith("{")) return mergeFlowHooks(lines, index, hooks, enabled);
+  if (
+    node === "" ||
+    /^&[^\s#]+(?:\s+#.*)?$/u.test(node) ||
+    node.startsWith("#")
+  ) {
+    const offset = lines
+      .slice(index + 1)
+      .findIndex(
+        (line) => line.trim() !== "" && !line.trimStart().startsWith("#"),
+      );
+    const nested = index + 1 + offset;
+    if (offset >= 0 && /^[ \t]+\{/u.test(lines[nested] ?? ""))
+      return mergeFlowHooks(lines, nested, hooks, enabled);
+  }
+  return mergeBlockHooks(lines, index, hooks, enabled, node);
 }
 
 /** Scaffold explicit controls after all existing project content. */

@@ -71,6 +71,7 @@ import {
   inspectRuntimeRetirement,
   removeRetiredRuntimeFile,
   retiredRuntimeReferences,
+  validateRetiredTimingSelections,
   type RuntimeRetirementFile,
 } from "./retired-runtime.js";
 import {
@@ -328,6 +329,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   if (!profile?.skills_dir)
     throw new Error(`manifest profile for '${options.agent}' is incomplete`);
   assertProjectAdmission(options, profile);
+  validateRetiredTimingSelections(project);
   // Both Claude settings files need the same decision from before configureProject advances the saved version.
   const retireLegacy =
     options.agent === "claude" && retiresLegacyClaudeRules(project);
@@ -407,7 +409,11 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   )
     output(`  ✓ ${agent.hookConfigFile} (hook registrations updated in place)`);
   removed += finishRuntimeRetirement(options, retirement.files, output);
-  clearRetiredTimingSelections(project);
+  clearRetiredTimingSelections(project, () => {
+    output(
+      "Hook files were updated. Could not clear obsolete state in .goat-flow/state/milestone-timing. Check the directory permissions and retry.",
+    );
+  });
   // Only ordinary installs merge legacy tasks and choose an initial plan.
   if (!options.upgrade) writeInitialPlanMarker(project);
   removed += retireRenamedPlaybooks(options, retirement.expected, output);

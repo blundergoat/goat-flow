@@ -2,8 +2,8 @@
 // goat-flow-hook-version: 1.22.0
 /** Attribute only changed source lines, keeping a failed Git query distinct from no repository. */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
-import { git, hasRepositoryMarker, object, } from "./scope.mjs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { editDirectory, git, hasRepositoryMarker, object, physicalPath, } from "./scope.mjs";
 /**
  * Reads a file and returns a range covering all of its lines, for a new file or one outside any Git repository.
  *
@@ -87,13 +87,15 @@ function payloadRanges(request) {
         .join(",");
 }
 /** Follow a file back through its old names, stopping at creation or an earlier occupant of the same path. */
-function editsForDestination(root, { patches, patchAliases, cwd }, absolute) {
+function editsForDestination(root, { patches, patchAliases }, directory, absolute) {
     // Physical aliases are project-relative. A moved-away name still belongs to the original edit directory.
     const key = (path) => {
         const alias = patchAliases?.get(path);
-        return alias === undefined
-            ? resolve(root, cwd ?? "", path)
-            : resolve(root, alias);
+        if (alias !== undefined)
+            return resolve(root, alias);
+        if (isAbsolute(path))
+            return resolve(path);
+        return directory === null ? null : resolve(directory, path);
     };
     const edits = [];
     let name = absolute;
@@ -109,8 +111,12 @@ function editsForDestination(root, { patches, patchAliases, cwd }, absolute) {
         edits.push(section);
         if (section.operation === "Add")
             break;
-        if (section.movedFrom)
-            name = key(section.movedFrom);
+        if (section.movedFrom) {
+            const previous = key(section.movedFrom);
+            if (previous === null)
+                break;
+            name = previous;
+        }
     }
     return edits.reverse();
 }
@@ -263,11 +269,11 @@ function isClaudeFileEdit(request) {
  * Bind Claude's supplied patch evidence to the exact file named by the tool.
  *
  * @param request - normalized provider event and original arguments
- * @param root - project root for events that omit the working directory
+ * @param directory - physical edit directory, or null when unavailable
  * @param absolute - selected physical file whose ranges are requested
  * @returns the current edit's exact ranges, or null when the event cannot prove them
  */
-function claudeRanges(request, root, absolute) {
+function claudeRanges(request, directory, absolute) {
     if (!isClaudeFileEdit(request))
         return null;
     const input = object(request.payload.tool_input);
@@ -275,11 +281,18 @@ function claudeRanges(request, root, absolute) {
     if (typeof input.file_path !== "string" ||
         request.paths[0] !== input.file_path)
         return null;
-    const directory = resolve(root, request.cwd ?? "");
-    if (typeof response.filePath === "string" &&
-        resolve(directory, response.filePath) !==
-            resolve(directory, input.file_path))
-        return null;
+    if (typeof response.filePath === "string") {
+        if (directory === null && !isAbsolute(response.filePath))
+            return null;
+        try {
+            if (physicalPath(directory ?? dirname(absolute), response.filePath) !==
+                physicalPath(dirname(absolute), absolute))
+                return null;
+        }
+        catch {
+            return null;
+        }
+    }
     return claudeEditLines(request.tool, input, response, absolute);
 }
 /** An empty creation or a context-only patch cannot establish a deletion. */
@@ -492,7 +505,8 @@ function gitRanges(absolute, allowCached, moved) {
  */
 export function changedRanges(request, root, path, count, allowCached) {
     const absolute = resolve(root, path);
-    const sections = editsForDestination(root, request, absolute);
+    const directory = editDirectory(root, request);
+    const sections = editsForDestination(root, request, directory, absolute);
     const moved = sections.some((section) => section.movedFrom !== undefined);
     // A unified edit can shift earlier hunks and flat provider ranges for this file.
     if (sections.length > 1 &&
@@ -504,6 +518,6 @@ export function changedRanges(request, root, path, count, allowCached) {
     const text = count === 1 ? payloadRanges(request) : "";
     if (text)
         return { text, status: "ready" };
-    const event = count === 1 ? claudeRanges(request, root, absolute) : null;
+    const event = count === 1 ? claudeRanges(request, directory, absolute) : null;
     return event ?? gitRanges(absolute, allowCached, moved);
 }

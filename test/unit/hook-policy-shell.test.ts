@@ -54,6 +54,9 @@ const rmIsSafelyScopedCases: ReadonlyArray<readonly [string, boolean]> = [
   ["rm -rf ./packages/app/dist// >/dev/null 2>&1", true],
   ["rm -rf 2>/dev/null src/old", false],
   ["rm -rf /tmp", false],
+  ["rm -rf /tmp/project", false],
+  ["rm -rf /private/var/folders/ab/c1_d2/T/project", false],
+  ["rm -rf C:/Users/me/AppData/Local/Temp/project", false],
   ["rm -rf dist/.git", false],
   ['rm -rf "src/old dir"', false],
   ["rm -rf /etc", false],
@@ -216,7 +219,7 @@ const isInlineInterpreterCommandCases: ReadonlyArray<
   ["node --eval=code", false],
   ["python -cprint", false],
   ["perl -E code", false],
-  ["python script.py -c argument", true],
+  ["python script.py -c argument", false],
   ["sh -c code", false],
 ];
 
@@ -310,21 +313,6 @@ describe("native shell policy primitives", () => {
   it("rmIsSafelyScoped requires explicit targets without wildcard spellings", () => {
     for (const [input, expected] of rmIsSafelyScopedCases)
       assert.equal(rmIsSafelyScoped(input), expected, input);
-  });
-  it("rmIsSafelyScoped fills in only a leading variable that is known to hold a temporary path", () => {
-    const paths = new Map([["T", "/tmp/work"]]);
-    for (const [input, expected] of [
-      ['rm -rf "$T" ${T}/logs "${T:?}/cache"', true],
-      ['rm -rf "$T"/logs', true],
-      ["rm -rf '$T'", false],
-      ["rm -rf \\$T", false],
-      ["rm -rf ${T:-/etc}", false],
-      ["rm -rf $TARGET", false],
-      ["rm -rf src/$T", false],
-      ['rm -rf "$T/.git"', false],
-      ['rm -rf "$T" src', false],
-    ] as const)
-      assert.equal(rmIsSafelyScoped(input, paths), expected, input);
   });
   it("isShellName retains its shell reference decisions", () => {
     for (const [input, expected] of isShellNameCases)
@@ -451,6 +439,8 @@ const interpreterTreatsStdinAsDataCases: ReadonlyArray<
   ["node -e code /dev/stdin", true],
   ["python3 -W ignore -I app.py", true],
   ["node --redirect-warnings /dev/null app.js", true],
+  ["node --test-name-pattern=/dev/stdin app.js", true],
+  ["node --test-name-pattern /dev/stdin app.js", true],
   ["perl -i -e code", true],
 ];
 
@@ -521,8 +511,16 @@ const checkPipelineShellConsumersCases: ReadonlyArray<
   ],
   ["cat data | python -c code", 0, null],
   ["cat data | python app.py", 1, null],
-  ["unknown | python app.py", 0, null],
-  ["unknown 2>&1 | sort | python -c code", 0, null],
+  [
+    "unknown | python app.py",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
+  [
+    "unknown 2>&1 | sort | python -c code",
+    0,
+    "Pipe to interpreter. Download or inspect first, then run; to feed local data to inline interpreter code, redirect from a file (cmd < file) instead of piping.",
+  ],
   ["curl url | sha256sum | cut -f1", 0, null],
   [
     "unknown | python",

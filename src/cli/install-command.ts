@@ -31,7 +31,10 @@ import {
   HARD_LINK_UNSUPPORTED_ADVICE,
   lacksHardLinkSupport,
 } from "./installer/atomic-files.js";
-import { hasRetiredReminder, missingHookToggles } from "./installer/config.js";
+import {
+  missingHookToggles,
+  removeRetiredReminder,
+} from "./installer/config.js";
 import {
   claudePermissionsNeedMigration,
   codexPermissionProfileNeedsMigration,
@@ -517,7 +520,7 @@ function pendingConfigMigrationEdits(
     );
   // A requested version change appears as a config edit in the install preview.
   if (migratesConfigVersion) edits.push("update the version field");
-  if (hasRetiredReminder(configText))
+  if (removeRetiredReminder(configText) !== configText)
     edits.push("remove the retired reminder switch");
   const absentToggles = missingHookToggles(configText);
   // Missing hook choices are listed so the user can see which defaults setup will add.
@@ -548,7 +551,7 @@ function pendingMigrations(
     addPendingMigration(
       migrations,
       ".goat-flow/config.yaml",
-      `Install edits this user-owned file in place to ${configEdits.join("; ")}. Every other line, comment, and hook choice stays byte-stable.`,
+      `Install edits this user-owned file in place to ${configEdits.join(", ")}. Other settings and saved choices keep their values. An inherited hooks mapping may be written out in place.`,
     );
   }
 

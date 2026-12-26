@@ -888,9 +888,9 @@ export function splitPolicyShellWordsAfter(
  *
  * @param command - raw shell text that starts with the wrapper's options and their values
  * @param count - number of raw words that belong to the wrapper
- * @returns the wrapped command; empty when nothing remains
+ * @returns the wrapped command, empty when none remains, or null when an expansion can change the wrapper boundary
  */
-export function policyArgvAfter(command: string, count: number): string {
+export function policyArgvAfter(command: string, count: number): string | null {
   const argv: string[] = [];
   let rest = command;
   for (let index = 0; ; index++) {
@@ -898,6 +898,7 @@ export function policyArgvAfter(command: string, count: number): string {
     if (rest === "") return argv.join(" ");
     const end = firstPolicyShellWordEnd(rest);
     const raw = end < 0 ? rest : rest.slice(0, end);
+    if (index <= count && hasPolicyShellWordExpansion(raw)) return null;
     const words = index < count ? [] : splitPolicyShellWords(raw);
     if (words.length > 1) argv.push(raw);
     else if (words.length === 1)
@@ -1317,9 +1318,11 @@ function finishPolicyWatchPayload(
   index: number,
   mode: PolicyWordJoinMode,
 ): PolicyWrapperPayload {
+  const child = policyArgvAfter(command, index);
+  if (child === null) return { kind: "unresolved" };
   const words = splitPolicyShellWordsAfter(command, index);
   return mode === "argv" && words.length > 0
-    ? { kind: "command", command: policyArgvAfter(command, index) }
+    ? { kind: "command", command: child }
     : finishPolicyWrapperPayload(words, 0, mode);
 }
 

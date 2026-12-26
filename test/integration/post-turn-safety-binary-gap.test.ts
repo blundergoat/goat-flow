@@ -193,6 +193,23 @@ function writeBinaryConflict(
 }
 
 describe("unmerged binary files", () => {
+  it("warns once for a submodule conflict without reading its commits as files", () => {
+    withTempRepo((root) => {
+      const ours = runGit(root, ["rev-parse", "HEAD"]);
+      // The other submodule commit need not exist in the parent repository.
+      const theirs = "1".repeat(ours.length);
+      const index = spawnSync("git", ["update-index", "--index-info"], {
+        cwd: root,
+        encoding: "utf8",
+        input: `160000 ${ours} 2\tmodule\n160000 ${theirs} 3\tmodule\n`,
+      });
+      assert.equal(index.status, 0, index.stderr);
+      const result = runStop(root, false);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /1 unmerged file/u);
+    });
+  });
+
   it("counts one clean conflict once and rechecks the working copy on retry", () => {
     withTempRepo((root) => {
       writeBinaryConflict(root, "scene.glb", [undefined, "\0ours", "\0theirs"]);
@@ -222,18 +239,60 @@ describe("unmerged binary files", () => {
     });
   }
 
-  it("checks the incoming version even when Git has kept the committed working copy", () => {
+  for (const [kind, prefix] of [
+    ["binary", "\0"],
+    ["text", ""],
+  ] as const) {
+    it(`checks an incoming ${kind} version when Git keeps the committed working copy`, () => {
+      withTempRepo((root) => {
+        const path = "scene.attachment";
+        const ours = prefix + "ours";
+        writeFile(root, path, ours);
+        commitAll(root, "conflict baseline");
+        writeBinaryConflict(
+          root,
+          path,
+          [prefix + "base", ours, prefix + TEST_API_TOKEN + "\n"],
+          ours,
+        );
+        assert.equal(runGit(root, ["diff", "--name-only", "HEAD"]), "");
+        assertBlocksEveryStop(root, /blocked API token in scene\.attachment/u);
+      });
+    });
+  }
+
+  it("requires a retry when the text index no longer has the scanned conflict stages", () => {
     withTempRepo((root) => {
-      writeFile(root, "scene.glb", "\0ours");
-      commitAll(root, "binary baseline");
       writeBinaryConflict(
         root,
-        "scene.glb",
-        ["\0base", "\0ours", `\0${TEST_API_TOKEN}\n`],
-        "\0ours",
+        "notes.txt",
+        ["base", "ours", "theirs"],
+        "ours",
       );
-      assert.equal(runGit(root, ["diff", "--name-only", "HEAD"]), "");
-      assertBlocksEveryStop(root, /blocked API token in scene\.glb/u);
+      withCommandShim(
+        resolveExecutable("git"),
+        { when: { includes: ["ls-files", "-s"] }, status: 0 },
+        (env) => {
+          const result = runStop(root, false, env);
+          assert.equal(result.status, 2, result.stderr);
+          assert.match(
+            result.stderr,
+            /notes\.txt.*Git conflict stages changed/u,
+          );
+        },
+      );
+    });
+  });
+
+  it("reports limited coverage for a binary stage behind a text working copy", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(
+        root,
+        "notes.txt",
+        ["base", "ours", "\0theirs"],
+        "ours",
+      );
+      assertWarnsOnly(root);
     });
   });
 

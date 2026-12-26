@@ -16,7 +16,7 @@ Intake began before the clock started. In a disposable replay, a file read compl
 
 In native runs, Codex CLI 0.173.0 and Claude Code 2.1.333 each delivered a `PreToolUse` tag before an allowed read. Both models quoted it, and a separate hook denied a sentinel read. At `Stop`, Claude received the tag and resumed the turn. Codex's handler emitted the tag, and the turn ended without it in the native rollout.
 
-Antigravity CLI 1.5.29 received the selected milestone in `PreInvocation` before the first tool on Windows and WSL. The binding uses the native conversation ID. This event can also precede a tool-free reply.
+Antigravity CLI 1.5.29 received the selected milestone in `PreInvocation` before the first tool on Windows and WSL. The binding uses the native conversation ID. This event can also precede a tool-free reply. See the [C19 and C22 delivery captures](https://github.com/blundergoat/goat-flow/blob/3967693465ee32ce7be88700bfe92cef51943ec9/workflow/hooks/README.md#windows-and-wsl-delivery-captures).
 
 The former launcher supplied context once per missing or paused episode. [ADR-081](ADR-081-retire-milestone-reminders.md) retired the reminder and session selections.
 

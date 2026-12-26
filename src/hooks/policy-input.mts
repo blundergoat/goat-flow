@@ -169,6 +169,7 @@ function firstPolicyPath(
   return firstString(
     toolInput.file_path,
     toolInput.path,
+    toolInput.SearchPath,
     toolCall.AbsolutePath,
     toolCall.TargetFile,
     toolCall.FilePath,
@@ -283,9 +284,15 @@ function policyFilePaths(
   const toolArgsSnake = decodedArguments(payload.tool_args);
   const path = firstPolicyPath(payload, toolArgs, toolArgsSnake);
   let paths = path.trim() ? [path] : [];
-  if (!["grep", "rg"].includes(asciiLowerCase(tool))) return { paths };
+  if (!["grep", "rg", "grep_search"].includes(asciiLowerCase(tool)))
+    return { paths };
   let globs: string[] = [];
-  for (const args of [toolArgs, toolArgsSnake]) {
+  for (const args of [
+    toolArgs,
+    toolArgsSnake,
+    decodedArguments(payload.tool_input),
+    decodedArguments(objectRecord(payload.toolCall)?.args),
+  ]) {
     const folders = searchOperands(args.paths);
     const patterns = searchOperands(args.glob);
     if (!folders || !patterns) return { paths: [], globs: [] };

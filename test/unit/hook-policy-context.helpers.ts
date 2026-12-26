@@ -41,5 +41,6 @@ export function segmentContext(
     hasPipe: unquoted.replaceAll("||", "").includes("|"),
     depth: 0,
     inlineCommandHost,
+    standalone: !/[;&\n]/u.test(trimmed),
   };
 }

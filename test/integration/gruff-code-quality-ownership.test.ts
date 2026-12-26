@@ -157,7 +157,7 @@ describe("gruff-code-quality hook analyzer selection and reuse", () => {
   );
 
   // The fixture writes a nested file. Its numbered hunk must survive translation to a project-relative path.
-  it("attributes a Codex patch to the file in the edit folder", () => {
+  it("attributes a Codex patch to the edit folder with an inherited Claude boundary", () => {
     const root = makeRoot();
     const cwd = join(root, "packages", "a");
     writeAnalysablePackage(cwd);
@@ -168,7 +168,7 @@ describe("gruff-code-quality hook analyzer selection and reuse", () => {
       root,
       { tool_name: "apply_patch", cwd, tool_input: { patch } },
       "/usr/bin:/bin",
-      {},
+      { CLAUDE_PROJECT_DIR: makeRoot() },
       "codex",
     );
     assert.equal(readMigratedGruffResult(run).outcome, "advisory");
@@ -192,11 +192,14 @@ describe("gruff-code-quality hook analyzer selection and reuse", () => {
       const cwd = join(root, "packages", "a");
       writeAnalysablePackage(cwd);
       const args = { path: "src/sample.ts", command };
-      const payload = {
-        cwd,
-        toolName,
-        toolArgs: command === "insert" ? args : JSON.stringify(args),
-      };
+      const payload =
+        command === "str_replace"
+          ? { cwd, toolCall: { name: toolName, args } }
+          : {
+              cwd,
+              toolName,
+              toolArgs: command === "insert" ? args : JSON.stringify(args),
+            };
       const reply = readMigratedGruffResult(
         runMigratedHook(root, payload, "/usr/bin:/bin", {}, "copilot"),
       );

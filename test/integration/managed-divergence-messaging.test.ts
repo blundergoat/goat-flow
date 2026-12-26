@@ -690,7 +690,7 @@ describe("guarded hook sync", () => {
       // Gruff is off by default; replacing the edited file must leave every hook's on/off choice at that default.
       assert.ok(
         hookRows.every(
-          (hook) => (hook.enabled === hook.id) !== "gruff-code-quality",
+          (hook) => hook.enabled === (hook.id !== "gruff-code-quality"),
         ),
       );
       const stateBytes = readFileSync(

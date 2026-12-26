@@ -7,10 +7,10 @@ import { checkGitHostedCommands, checkGitSegment, usesAssignedGitExecutable, } f
 import { checkRepositorySegment, isBlockedGitHubConnectorTool, } from "./deny-dangerous/github-command.mjs";
 import { checkSecretSegment, protectedProviderFile, secretFileDenial, } from "./deny-dangerous/patterns-paths.mjs";
 import { checkCommandChainPolicy, checkDestructiveSegment, findHasDestructiveAction, isDownloaderPipeSource, isShellCommand, checkPipelineShellConsumers, } from "./deny-dangerous/patterns-shell.mjs";
-import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, usesOnlyNullGitConfigFiles, } from "./policy-git.mjs";
+import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, } from "./policy-git.mjs";
 import { maskSafeQuotedHeredocBodies, joinPolicyContinuedLines, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
 import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, MISSING_POLICY_INPUT_REASON, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
-import { findPolicyNativeLaunchedCommands, findPolicyTemporaryPaths, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, policyTextOutsideQuotes, } from "./policy-segments.mjs";
+import { findPolicyNativeLaunchedCommands, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, policyTextOutsideQuotes, } from "./policy-segments.mjs";
 import { checkPolicyCommandSubstitutions, } from "./policy-substitutions.mjs";
 import { countPolicySubstitutionOpeners, findPolicyNativeConditionalCommands, findPolicyNativeShellCommand, policyCasePatternSegments, policySubshellCommand, stripPolicyCasePrefix, findUnmatchedPolicyClosingParen, normalizePolicyCommandCandidate, stripPolicySubshellParentheses, stripUnquotedPolicyShellComments, } from "./policy-syntax.mjs";
 import { dropFirstPolicyShellWord, joinPolicyShellWords, splitPolicyShellWords, stripPolicyXargsPayload, } from "./policy-words.mjs";
@@ -70,8 +70,7 @@ function segmentFacts(policy, normalized, depth, state) {
         hasPipe: unquoted.replaceAll("||", "").includes("|"),
         depth,
         inlineCommandHost: state.inlineCommandHost,
-        // Quoted or escaped text may be meant for another shell, such as `watch '...'`, which does not know these variables.
-        temporaryPaths: /['\\]/u.test(policy) ? new Map() : state.temporaryPaths,
+        standalone: state.standalone,
     };
 }
 /** Each real pipeline stage runs on its own, so each gets the complete policy before the combined segment is judged. */
@@ -93,15 +92,14 @@ async function checkPipelineStages(policy, context, evaluate) {
 /** Inspect the decoded `-c` body, preserving raw forwarded argv and refusing unsupported executable positional expansion. */
 function commandStringBody(source, words, index) {
     const body = words[index + 1] ?? "";
-    const candidate = (normalizePolicyCommandCandidate(body) ?? "").replace(/\n+$/u, "");
-    const innerWords = splitPolicyShellWords(candidate);
-    if (innerWords.length === 1 &&
-        (innerWords[0] === "$@" || innerWords[0] === "${@}")) {
+    // This forwarding form takes its arguments from the outer invocation.
+    if (/^(?:exec[ \t]+)?"\$(?:@|\{@\})"$/u.test(body.trim())) {
         let forwarded = source;
         for (let dropped = 0; dropped < index + 3; dropped++)
             forwarded = dropFirstPolicyShellWord(forwarded);
         return { kind: "body", body: forwarded };
     }
+    const candidate = (normalizePolicyCommandCandidate(body) ?? "").replace(/\n+$/u, "");
     if (/\$\{?[@*0-9]/u.test(body) &&
         (!/^(?:echo|printf)[ \t\n\v\f\r]/u.test(candidate) || /[;|&\n]/u.test(body)))
         return {
@@ -345,7 +343,7 @@ async function checkPolicySegment(segment, depth, run, inherited) {
     if (prepared.kind === "denied")
         return prepared.denial;
     const { context } = prepared;
-    if (isGitConfigEnvironmentUnresolved(context.trimmed, context.verb, state.configEnvUnresolved, state.nullConfigIsFinal))
+    if (isGitConfigEnvironmentUnresolved(context.trimmed, context.verb, state.configEnvUnresolved))
         return {
             scope,
             reason: "Visible Git configuration environment can change aliases or executable commands without hook inspection; use literal git -c values or ask the user to run it manually.",
@@ -457,7 +455,7 @@ async function checkChainedSegment(segment, depth, run, state, chain, startsPatt
     });
     state.directory = tracked.directory;
     state.directoryUnknown = tracked.unknown;
-    state.configEnvUnresolved = trackPolicyGitConfigEnvironment(directorySegment, state.configEnvUnresolved, state.nullConfigIsFinal);
+    state.configEnvUnresolved = trackPolicyGitConfigEnvironment(directorySegment, state.configEnvUnresolved);
     if (closing.includes(")"))
         closeSubshells(closing, chain.stack, state);
     return null;
@@ -549,8 +547,6 @@ async function checkPolicyCommandSegments(input, depth, run, inherited) {
     const split = splitInspectedChain(input, depth, run, state);
     if ("reason" in split)
         return split;
-    // Recomputed for every list, so a child shell such as `bash -c` never relies on a value it does not inherit.
-    state.temporaryPaths = findPolicyTemporaryPaths(input, split.segments, depth);
     state.continuedPipeline.denial ??= checkContinuedPipeline(input, run.guard, state.inlineCommandHost, depth);
     const chainState = {
         background: split.background,
@@ -743,9 +739,8 @@ async function evaluatePolicyCommand(run, command, host = "") {
             directoryUnknown: false,
             hostedDirectoryUnknown: false,
             configEnvUnresolved: false,
-            nullConfigIsFinal: usesOnlyNullGitConfigFiles(command),
             assignedGitExecutables: new Set(),
-            temporaryPaths: new Map(),
+            standalone: split.kind === "segments" && split.segments.length === 1,
             inlineCommandHost: host,
             activeScope: run.guard,
             processSubstitution,

@@ -17,7 +17,7 @@ If a command was refused, find its message in the [command guard guide](../../do
 
 | Refused | Example |
 |---|---|
-| Deleting folders outside temporary folders and build output | `rm -rf src/old-module`, `find . -name '*.log' -delete` |
+| Deleting folders outside recognized build output and caches | `rm -rf src/old-module`, `find . -name '*.log' -delete` |
 | Reading or copying files that hold secrets | `cat .env`, `cp -r ~/.ssh /tmp/export`, `gh auth token` |
 | Running a download or piped text as a program | `curl -s https://example.com/install.sh \| sh`, `echo hi \| bash` |
 | Emptying a file | `> important.txt`, `truncate -s 0 important.txt` |
@@ -158,7 +158,7 @@ It looks for private keys, access tokens from AWS, GitHub, npm and Slack, litera
 
 **What it reads.** Tracked and staged files are checked on their added lines, whatever their size. New files that Git does not ignore are read whole, up to a size limit. An "allow this" comment on a new finding does not hide it.
 
-**During an unfinished merge**, it warns once about the paths Git lists as unmerged and lets the turn end. Secrets in those files still block. So do conflict markers in any other file.
+**During an unfinished merge**, it checks the versions in the Git index and warns once about the paths Git lists as unmerged. Secrets in those versions or in added working lines still block. So do conflict markers in any other file. If the index changes during the check, Stop asks you to retry.
 
 **Someone else's work.** A finding asks the agent to fix what it introduced. If the change predates its work, belongs to someone else or looks intentional, the agent should leave it and ask you.
 

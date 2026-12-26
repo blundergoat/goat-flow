@@ -27,7 +27,6 @@ import {
 import {
   checkGitCommandEnvironment,
   isGitConfigEnvironmentUnresolved,
-  usesOnlyNullGitConfigFiles,
 } from "./policy-git.mjs";
 import {
   maskSafeQuotedHeredocBodies,
@@ -55,7 +54,6 @@ import {
 } from "./policy-input.mjs";
 import {
   findPolicyNativeLaunchedCommands,
-  findPolicyTemporaryPaths,
   findPolicyNativeScriptBlockCommands,
   inspectPolicyPowerShellSyntax,
   policyPowerShellPipelineSource,
@@ -111,9 +109,8 @@ interface EvaluationState {
   directoryUnknown: boolean;
   hostedDirectoryUnknown: boolean;
   configEnvUnresolved: boolean;
-  nullConfigIsFinal: boolean;
   assignedGitExecutables: Set<string>;
-  temporaryPaths: ReadonlyMap<string, string>;
+  standalone: boolean;
   inlineCommandHost: string;
   activeScope: string;
   processSubstitution: { denial: PolicyDenial | null };
@@ -193,8 +190,7 @@ function segmentFacts(
     hasPipe: unquoted.replaceAll("||", "").includes("|"),
     depth,
     inlineCommandHost: state.inlineCommandHost,
-    // Quoted or escaped text may be meant for another shell, such as `watch '...'`, which does not know these variables.
-    temporaryPaths: /['\\]/u.test(policy) ? new Map() : state.temporaryPaths,
+    standalone: state.standalone,
   };
 }
 
@@ -233,20 +229,17 @@ function commandStringBody(
   index: number,
 ): InlineBody {
   const body = words[index + 1] ?? "";
-  const candidate = (normalizePolicyCommandCandidate(body) ?? "").replace(
-    /\n+$/u,
-    "",
-  );
-  const innerWords = splitPolicyShellWords(candidate);
-  if (
-    innerWords.length === 1 &&
-    (innerWords[0] === "$@" || innerWords[0] === "${@}")
-  ) {
+  // This forwarding form takes its arguments from the outer invocation.
+  if (/^(?:exec[ \t]+)?"\$(?:@|\{@\})"$/u.test(body.trim())) {
     let forwarded = source;
     for (let dropped = 0; dropped < index + 3; dropped++)
       forwarded = dropFirstPolicyShellWord(forwarded);
     return { kind: "body", body: forwarded };
   }
+  const candidate = (normalizePolicyCommandCandidate(body) ?? "").replace(
+    /\n+$/u,
+    "",
+  );
   if (
     /\$\{?[@*0-9]/u.test(body) &&
     (!/^(?:echo|printf)[ \t\n\v\f\r]/u.test(candidate) || /[;|&\n]/u.test(body))
@@ -620,7 +613,6 @@ async function checkPolicySegment(
       context.trimmed,
       context.verb,
       state.configEnvUnresolved,
-      state.nullConfigIsFinal,
     )
   )
     return {
@@ -784,7 +776,6 @@ async function checkChainedSegment(
   state.configEnvUnresolved = trackPolicyGitConfigEnvironment(
     directorySegment,
     state.configEnvUnresolved,
-    state.nullConfigIsFinal,
   );
   if (closing.includes(")")) closeSubshells(closing, chain.stack, state);
   return null;
@@ -903,8 +894,6 @@ async function checkPolicyCommandSegments(
   };
   const split = splitInspectedChain(input, depth, run, state);
   if ("reason" in split) return split;
-  // Recomputed for every list, so a child shell such as `bash -c` never relies on a value it does not inherit.
-  state.temporaryPaths = findPolicyTemporaryPaths(input, split.segments, depth);
   state.continuedPipeline.denial ??= checkContinuedPipeline(
     input,
     run.guard,
@@ -1161,9 +1150,8 @@ async function evaluatePolicyCommand(
       directoryUnknown: false,
       hostedDirectoryUnknown: false,
       configEnvUnresolved: false,
-      nullConfigIsFinal: usesOnlyNullGitConfigFiles(command),
       assignedGitExecutables: new Set(),
-      temporaryPaths: new Map(),
+      standalone: split.kind === "segments" && split.segments.length === 1,
       inlineCommandHost: host,
       activeScope: run.guard,
       processSubstitution,

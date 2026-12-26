@@ -763,7 +763,7 @@ export function splitPolicyShellWordsAfter(command, count) {
  *
  * @param command - raw shell text that starts with the wrapper's options and their values
  * @param count - number of raw words that belong to the wrapper
- * @returns the wrapped command; empty when nothing remains
+ * @returns the wrapped command, empty when none remains, or null when an expansion can change the wrapper boundary
  */
 export function policyArgvAfter(command, count) {
     const argv = [];
@@ -774,6 +774,8 @@ export function policyArgvAfter(command, count) {
             return argv.join(" ");
         const end = firstPolicyShellWordEnd(rest);
         const raw = end < 0 ? rest : rest.slice(0, end);
+        if (index <= count && hasPolicyShellWordExpansion(raw))
+            return null;
         const words = index < count ? [] : splitPolicyShellWords(raw);
         if (words.length > 1)
             argv.push(raw);
@@ -1151,9 +1153,12 @@ function isWatchSingleOption(word) {
 }
 /** Return watch's command from word `index` on: separate arguments after `-x`, otherwise text that a shell reads again. */
 function finishPolicyWatchPayload(command, index, mode) {
+    const child = policyArgvAfter(command, index);
+    if (child === null)
+        return { kind: "unresolved" };
     const words = splitPolicyShellWordsAfter(command, index);
     return mode === "argv" && words.length > 0
-        ? { kind: "command", command: policyArgvAfter(command, index) }
+        ? { kind: "command", command: child }
         : finishPolicyWrapperPayload(words, 0, mode);
 }
 /** Keep watch's explicit exec mode separate from its default shell-text interpretation. */

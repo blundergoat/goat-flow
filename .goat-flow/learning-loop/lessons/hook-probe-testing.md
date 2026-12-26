@@ -85,7 +85,7 @@ Finish regenerating the hooks before running the upgrade and Sync suites. Regene
 
 **Status:** active | **Created:** 2026-05-27 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 9 | **Latest occurrence:** 2026-09-27
+**Incident count:** 10 | **Latest occurrence:** 2026-12-27
 
 **Decision changed:** Test native conditions and both branches before replacing broad word matching with executable-verb checks.
 **Trigger phase:** ACT | **Caught at:** VERIFY
@@ -103,6 +103,7 @@ Preserve script blocks before splitting their separators, inspect executable bod
 
 The recurring mistake is proving the reported spelling without testing nearby executable and inert forms. The incident ledger retains each distinct boundary:
 
+- **Recurrence 2026-12-27:** A new check for uncertain wrapper arguments also refused a shell forwarding a literal `git status` invocation. The full policy corpus caught the regression. Verify the caller's known argument list before refusing a forwarding form. See `src/hooks/policy-evaluation.mts` (search: `function commandStringBody`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `selftest-deny-git-mutations-660dc6dd9f6f3af8-1`).
 - **Recurrence 2026-08-19:** jq bundles and yq options bypassed file checks, while `yq eval` was mistaken for shell evaluation. Nine of 463 RED cases failed; the corrected corpus passed 470. Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-paths.sh` (search: `yq auto-detects whether a positional token is an expression or a file`), `src/hooks/deny-dangerous/patterns-shell.mts` (search: `checkDestructiveSegment`), and `workflow/hooks/deny-dangerous/corpus.json` (search: `jq literal key-looking string argument`), (search: `jq bundled raw filter file`), (search: `yq eval subcommand key query`).
 - **Recurrence 2026-09-18:** Quoted Git flags bypassed checks while printed interpreter operators were denied; 17 RED assertions covered the missing quoting and interpolation boundaries. Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `git alias quoted hard-reset argument`), (search: `Perl printed qx operator text`), (search: `Ruby percent-x in executable string interpolation`). Current-installed upgrade fixtures also caught Git protection becoming off during Sync: `test/integration/hook-effective-state.test.ts` (search: `preserves a missing Git choice during current-installed`).
 - **Recurrence 2026-09-18:** Sync retained a YAML anchor, but toggles and direct saves removed it and broke references. Validate every writer, unrelated settings and repeated preparation; finish learning edits before the final index check. Evidence: `src/cli/config/writer.ts` (search: `replaceTopLevelHooksBlock`, `retainHooksAnchor`) and `test/unit/config-writer.test.ts` (search: `keeps hook anchors usable during an ordinary`). The extracted helper also restored the enforced complexity budget.

@@ -1004,16 +1004,20 @@ function normalizePolicyNicePayload(command) {
         else if (/^(?:-n.+|--adjustment=.*|-[0-9].*)$/su.test(word))
             index++;
         else if (wrapperQueries.has(word))
-            return { kind: "terminal", command: "nice " + command };
+            return nicePayload(command, index, "terminal");
         else if (word.startsWith("-"))
             return { kind: "unresolved" };
         else
             break;
     }
-    return {
-        kind: "command",
-        command: policyArgvAfter(command, index),
-    };
+    return nicePayload(command, index, "command");
+}
+/** Keep nice's option and child boundaries literal in both launch and information forms. */
+function nicePayload(command, index, kind) {
+    const child = policyArgvAfter(command, index);
+    if (child === null)
+        return { kind: "unresolved" };
+    return { kind, command: kind === "terminal" ? "nice " + command : child };
 }
 // Wrappers whose parser reads the text after the wrapper word and returns a structured payload.
 const normalizedOptionWrappers = new Map([

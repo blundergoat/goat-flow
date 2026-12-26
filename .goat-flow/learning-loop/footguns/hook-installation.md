@@ -1,6 +1,6 @@
 ---
 category: hook-installation
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** Hook install, launch, registration, and config-drift plumbing. The `deny-dangerous` policy parser lives in [deny-shell.md](deny-shell.md), [deny-secrets.md](deny-secrets.md), and [deny-writes.md](deny-writes.md); runtime delivery and provider adapters live in [hooks.md](hooks.md).
@@ -235,7 +235,7 @@ Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `recovers a ful
 **Decision changed:** Infer the existing sibling indentation before inserting a hook into a block mapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-12-12
+**Incident count:** 6 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** Preserve existing child indentation and unrelated bytes in both CLI and standalone migrations. Check parsed sibling settings as well as the newly added setting, then repeat migration to prove it converges. Flow mappings and whole-map aliases retain their separate handling. Read saved hook choices through the YAML parser, never a pattern that assumes two-space keys.
 
@@ -250,3 +250,5 @@ Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `recovers a ful
 **Recurrence 2026-12-11:** The upgrade preview matched saved hook choices with a pattern that expected exactly two spaces before the key. With the same hooks block indented four spaces, the registrar still read `deny-dangerous` as Off, but the preview reported no saved choice and dropped the warning that the upgrade turns that guard off. It now reads choices through the config parser: `src/cli/upgrade-preview.ts` (search: `function readSavedHookIds(`). The case `test/integration/setup-install-upgrade.test.ts` (search: `reads a saved Off choice from a hooks block indented four spaces`) failed before the repair.
 
 **Recurrence 2026-12-12:** The install preview still treated four-space keys as absent. It asked for another upgrade even when the writer produced identical YAML. Restoring a Stop guard by rewriting the hooks section also dropped an anchor used by another setting. `src/cli/installer/config.ts` (search: `reviewedHookConfig`) now reads the saved mapping and changes only the reviewed switches. `test/integration/setup-install-upgrade.test.ts` (search: `preserves unrelated YAML`) checks both outcomes.
+
+**Recurrence 2026-12-27:** Removing the last reminder left `{}` below the hooks header. Sync inserted a block entry beside it and refused the resulting YAML. Locate the flow mapping by its parsed range before inserting a choice. See `src/cli/config/writer.ts` (search: "insertGitHookChoice") and `test/unit/hook-registrar-surfaces.test.ts` (search: "reminder was the only hook choice").

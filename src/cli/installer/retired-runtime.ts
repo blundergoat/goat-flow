@@ -29,29 +29,56 @@ import {
   RETIRED_TIMING_PATHS,
 } from "../retired-paths.js";
 
-/**
- * Removes the retired reminder’s selection files and sent markers from the checkout filesystem.
- * Receipts are stored separately. A linked state directory never grants access to its target.
- *
- * @param project - project whose provider registrations have been updated
- * @returns Nothing. A missing state directory needs no cleanup.
- * @throws When a directory is unsafe or its files cannot be inspected or removed.
- */
-export function clearRetiredTimingSelections(project: string): void {
+/** Find the retired state directory or return null. @throws when an ancestor is unsafe or unreadable. */
+function retiredTimingDirectory(project: string): string | null {
   let state = project;
   for (const name of [".goat-flow", "state", "milestone-timing"]) {
     state = join(state, name);
     const entry = lstatSync(state, { throwIfNoEntry: false });
-    if (!entry) return;
+    if (!entry) return null;
     if (!entry.isDirectory())
       throw new Error(`Unsafe reminder state directory: ${state}`);
   }
-  for (const entry of readdirSync(state, { withFileTypes: true })) {
-    if (
-      entry.isFile() &&
-      /^[0-9a-f]{64}(?:[.]json|-[0-9a-f]{64}[.]sent)$/u.test(entry.name)
-    )
-      rmSync(join(state, entry.name), { force: true });
+  return state;
+}
+
+/**
+ * Check an existing reminder directory before changing hook files.
+ *
+ * @param project - selected checkout
+ * @returns Nothing. A missing directory needs no cleanup.
+ * @throws when the directory is unsafe or cannot be listed
+ */
+export function validateRetiredTimingSelections(project: string): void {
+  const state = retiredTimingDirectory(project);
+  if (state !== null) readdirSync(state);
+}
+
+/**
+ * Remove the retired reminder's selection files and sent markers from the filesystem.
+ *
+ * @param project - checkout whose provider registrations have been updated
+ * @param onFailure - optional installer warning when the files have already been applied
+ * @returns Nothing. A missing directory needs no cleanup.
+ * @throws when cleanup fails and the caller has no warning handler
+ */
+export function clearRetiredTimingSelections(
+  project: string,
+  onFailure?: () => void,
+): void {
+  try {
+    const state = retiredTimingDirectory(project);
+    if (state === null) return;
+    for (const entry of readdirSync(state, { withFileTypes: true })) {
+      if (
+        entry.isFile() &&
+        /^[0-9a-f]{64}(?:[.]json|-[0-9a-f]{64}[.]sent)$/u.test(entry.name)
+      )
+        rmSync(join(state, entry.name), { force: true });
+    }
+  } catch (error) {
+    if (!onFailure) throw error;
+    onFailure();
   }
 }
 

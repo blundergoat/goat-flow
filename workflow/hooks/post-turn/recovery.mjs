@@ -684,11 +684,11 @@ export async function readStagedBlob(budget, blob, check) {
     });
 }
 /**
- * Read Git's stage numbers the same way for the initial conflict list and the two binary checks.
+ * Read Git's stage numbers the same way for the initial conflict list and subsequent checks.
  * Stage 0 is a resolved file. A conflict can have a base (1), our version (2) and their version (3).
  *
  * @param records - NUL-separated index entries already split at record boundaries
- * @param paths - receives the blob IDs for each path and stage
+ * @param paths - receives each path's staged versions
  * @returns false if an entry is malformed or contradicts an earlier entry for that path
  */
 export function collectIndexStages(records, paths) {
@@ -696,41 +696,43 @@ export function collectIndexStages(records, paths) {
         if (record === "")
             continue;
         // Only the first tab separates metadata from the path. A filename can contain more tabs and newlines.
-        const fields = record.match(/^[0-7]+ ([0-9a-f]+) ([0-3])\t(.+)$/su);
+        const fields = record.match(/^([0-7]+) ([0-9a-f]+) ([0-3])\t(.+)$/su);
         if (!fields)
             return false;
-        const path = fields[3];
-        const stage = Number(fields[2]);
+        const mode = fields[1];
+        const id = fields[2];
+        const stage = Number(fields[3]);
+        const path = fields[4];
         const versions = paths.get(path) ?? new Map();
         if (versions.has(stage) ||
             versions.has(0) ||
             (stage === 0 && versions.size > 0))
             return false;
-        versions.set(stage, fields[1]);
+        versions.set(stage, { mode, id });
         paths.set(path, versions);
     }
     return true;
 }
 /**
- * Keep each binary path's index stages so Stop can verify the same versions after scanning.
+ * Read index stages so Stop can verify the same versions after scanning.
  *
  * Spawns an index query for each bounded path batch.
  *
  * @param budget - time shared with the working and staged content checks
  * @param pathBatches - Git-relative paths split to fit the host's command-line budget
  * @param maxBufferBytes - maximum bytes retained for each index lookup
- * @returns blob IDs by path and stage, "timeout" on expiry, or null for a failed lookup or malformed entry
+ * @returns versions by path and stage, "timeout" on expiry, or null for a failed lookup or malformed entry
  */
-export function stagedBlobIds(budget, pathBatches, maxBufferBytes) {
-    const blobs = new Map();
+export function readIndexStages(budget, pathBatches, maxBufferBytes) {
+    const paths = new Map();
     for (const chunk of pathBatches) {
         const result = runScanGit(budget, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...chunk], { maxBuffer: maxBufferBytes });
         if (!result)
             return "timeout";
         if (result.error || result.status !== 0)
             return null;
-        if (!collectIndexStages(result.stdout.toString("utf8").split("\0"), blobs))
+        if (!collectIndexStages(result.stdout.toString("utf8").split("\0"), paths))
             return null;
     }
-    return blobs;
+    return paths;
 }

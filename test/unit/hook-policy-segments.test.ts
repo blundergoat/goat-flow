@@ -13,9 +13,7 @@ import {
   findPolicyNativeLaunchedCommands,
   findPolicyNativeScriptBlockBodies,
   findPolicyNativeScriptBlockCommands,
-  findPolicyTemporaryPaths,
   inspectPolicyPowerShellSyntax,
-  isPolicyTemporaryPath,
   policyTextOutsideQuotes,
   splitPolicyCommandSegments,
   splitPolicyTopLevelPipelineStages,
@@ -989,111 +987,6 @@ describe("commands after quoted text", () => {
   });
 });
 
-describe("temporary paths", () => {
-  it("accepts a named folder below the Linux, macOS and Windows temporary folders", () => {
-    for (const path of [
-      "/tmp/work/log.txt",
-      "/private/tmp/work",
-      "/var/folders/ab/c1_d2/T/work",
-      "/private/var/folders/ab/c1_d2/T/work/log.txt",
-      "C:/Users/me/AppData/Local/Temp/work",
-      "/c/Users/first.last/AppData/Local/Temp/work",
-      "/mnt/d/users/RUNNER~1/appdata/local/temp/work",
-    ])
-      assert.equal(isPolicyTemporaryPath(path), true, path);
-  });
-
-  it("refuses the temporary folder itself, its neighbours, Git data and paths that climb", () => {
-    for (const path of [
-      "/tmp",
-      "/TMP/work",
-      "/tmp/.X11-unix",
-      "/private/etc/work",
-      "/var/folders/ab/c1_d2/T",
-      "/var/folders/ab/c1_d2/C/work",
-      "C:/Users/me/AppData/Local/Temp",
-      "C:/Users/me/AppData/Local/Temporary/work",
-      "C:/Users/me/AppData/LocalLow/Temp/work",
-      "C:/Users/../AppData/Local/Temp/work",
-      "C:/Users/me/AppData/Local/Temp/work/../../../x",
-      "C:/Users/me/AppData/Local/Temp/work/.GIT",
-      "C:/Users/me/AppData/Local/Temp/a b",
-      "src/C:/Users/me/AppData/Local/Temp/work",
-    ])
-      assert.equal(isPolicyTemporaryPath(path), false, path);
-  });
-});
-
-describe("variables that hold a temporary path", () => {
-  /** Split a list the way the evaluator does, then return the proven variables. */
-  const provenPaths = (input: string, depth = 0): Record<string, string> => {
-    const split = splitPolicyCommandSegments(input);
-    assert.equal(split.kind, "segments", input);
-    return Object.fromEntries(
-      findPolicyTemporaryPaths(
-        input,
-        split.kind === "segments" ? split.segments : [],
-        depth,
-      ),
-    );
-  };
-
-  it("trusts a value set once, even when its name also appears in paths, options or later reads", () => {
-    for (const [input, expected] of [
-      [
-        "tmp=/tmp/work; mytool --tmp /tmp/other/tmp.log $tmp",
-        { tmp: "/tmp/work" },
-      ],
-      [
-        "# setup\n\nS='/tmp/a'\nD=\"$S/b\" # copy\necho ${D%/*}",
-        { S: "/tmp/a", D: "/tmp/a/b" },
-      ],
-      ["cd x || exit 1\nT=/tmp/work && ls $T", { T: "/tmp/work" }],
-      ["export PATH=$HOME/bin:$PATH; T=/tmp/work", { T: "/tmp/work" }],
-      [
-        'S="C:/Users/me/AppData/Local/Temp/a" && ls "$S/b"',
-        { S: "C:/Users/me/AppData/Local/Temp/a" },
-      ],
-      [
-        "T=/tmp/work\ncat > a <<'EOF'\n__goat_quoted_heredoc_body__\nEOF\nls $T",
-        { T: "/tmp/work" },
-      ],
-    ] as const)
-      assert.deepEqual(provenPaths(input), expected, input);
-  });
-
-  it("drops a variable that any other part of the command could set, skip or hide", () => {
-    for (const input of [
-      "T=/tmp/work; echo a | while read -r T; do ls $T; done",
-      "T=/tmp/work; read -raT < list",
-      "T=/tmp/work; declare -n ref=T; ref=src",
-      "T=/tmp/work; (( T = 1 ))",
-      "T=/tmp/work; case x in x) source ./env.sh;; esac",
-      "T=/tmp/work; if . ./env.sh; then ls; fi",
-      "T=/tmp/work; A=1 eval $code",
-      "T=/tmp/work; unset `cat names`",
-      "T=/tmp/work; read $'\\x54' < list",
-      "ls $T; T=/tmp/work",
-      'ls "$T"x; T=/tmp/work',
-      "T=/tmp/work && sleep 1 & ls $T",
-      "true ||\n\n# note\nT=/tmp/work",
-      "ls |\nT=/tmp/work",
-      "echo 'a\nT=/tmp/work\nb'",
-      "T=/tmp/work; trap $handler DEBUG",
-      "T=/tmp/work\nssh host <<'EOF'\n__goat_quoted_heredoc_body__\nls $T\nEOF",
-      "T=/tmp/work ls",
-      "PWD=/tmp/work; cd /; ls $PWD",
-      "REPLY=/tmp/work; read < list; ls $REPLY",
-      "_=/tmp/work; echo src; ls $_",
-      "T=/tmp",
-      "T=/tmp/../etc",
-      "T=/tmp/work/.git",
-    ])
-      assert.deepEqual(provenPaths(input), {}, input);
-    assert.deepEqual(provenPaths("T=/tmp/work; ls $T", 1), {}, "nested list");
-  });
-});
-
 describe("tracked Git segment context", () => {
   // It writes a temporary folder with spaces, a child folder and a plain file, so each directory-tracking case resolves against real paths.
   it("tracks literal directories and preserves uncertainty for dynamic, backgrounded or missing destinations", (t) => {
@@ -1159,15 +1052,15 @@ describe("tracked Git segment context", () => {
       );
     }
   });
-  it("forgets a null-device config file only when the request leaves it as the final value", () => {
+  it("keeps null-device config overrides visible to the Git guard", () => {
     for (const [segment, expected] of [
-      ["export GIT_CONFIG_GLOBAL=/dev/null", false],
-      ["declare -x GIT_CONFIG_SYSTEM=/dev/null", false],
+      ["export GIT_CONFIG_GLOBAL=/dev/null", true],
+      ["declare -x GIT_CONFIG_SYSTEM=/dev/null", true],
       ["export GIT_CONFIG_GLOBAL=/dev/null HOME=x", true],
       ["export GIT_CONFIG_COUNT=/dev/null", true],
     ] as const)
       assert.equal(
-        trackPolicyGitConfigEnvironment(segment, false, true),
+        trackPolicyGitConfigEnvironment(segment, false),
         expected,
         segment,
       );

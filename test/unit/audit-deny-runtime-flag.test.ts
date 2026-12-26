@@ -227,11 +227,9 @@ describe("audit library target execution default", () => {
       fs: createFS(PROJECT_ROOT),
     });
     const facts = stubAgentFacts();
-    const reason = "Policy repository: Native fixture refusal.";
     const deny = {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: reason,
     };
     let renderClaudeReply: ((reason: string) => string) | null = null;
     let categoryOverride: string | undefined;
@@ -282,23 +280,33 @@ describe("audit library target execution default", () => {
     );
     categoryOverride = undefined;
     for (const invalid of [
-      "",
-      "{",
-      JSON.stringify({
-        hookSpecificOutput: { ...deny, permissionDecision: "allow" },
-      }),
-      JSON.stringify({
-        hookSpecificOutput: { ...deny, hookEventName: "PostToolUse" },
-      }),
-      JSON.stringify({
-        hookSpecificOutput: { ...deny, permissionDecisionReason: "" },
-      }),
+      () => "",
+      () => "{",
+      (reason: string) =>
+        JSON.stringify({
+          hookSpecificOutput: {
+            ...deny,
+            permissionDecision: "allow",
+            permissionDecisionReason: reason,
+          },
+        }),
+      (reason: string) =>
+        JSON.stringify({
+          hookSpecificOutput: {
+            ...deny,
+            hookEventName: "PostToolUse",
+            permissionDecisionReason: reason,
+          },
+        }),
+      () =>
+        JSON.stringify({
+          hookSpecificOutput: { ...deny, permissionDecisionReason: "" },
+        }),
     ]) {
-      renderClaudeReply = () => invalid;
+      renderClaudeReply = invalid;
       assert.match(
         configuredHookRuntimeFailure(context, facts)?.message ?? "",
         /expected block response/u,
-        invalid,
       );
     }
   });

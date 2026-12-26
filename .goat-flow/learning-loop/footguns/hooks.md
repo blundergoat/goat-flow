@@ -145,7 +145,7 @@ Evidence: `test/integration/post-turn-launcher-recovery.test.ts` (search: `prese
 
 **Symptoms:** On 2026-12-04, both hooks returned exit 2 for the security review recipe. Removing `GIT_CONFIG_GLOBAL` alone left the required `GIT_COMMON_DIR` assignment, which both hooks also denied.
 
-**Why it happens:** The policy treats most Git environment overrides as unresolved inputs even when a recipe gives them fixed values. See `src/hooks/policy-git.mts` (search: `isGitConfigEnvironmentUnresolved`). Since 2026-12-25 it accepts `/dev/null` for `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, while nothing else in the command gives them another value (search: `function usesOnlyNullGitConfigFiles`). `GIT_COMMON_DIR` is still denied.
+**Why it happens:** A command can select a different Git configuration than the alias lookup sees. The hooks treat these overrides as unresolved, including `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` set to `/dev/null`, and explicit changes to `GIT_COMMON_DIR`. See `src/hooks/policy-git.mts` (search: `isGitConfigEnvironmentUnresolved`).
 
 **Evidence:** Both hooks returned exit 0 for the revised read commands. Linux and Git for Windows read only the fixture's repository settings, including the common and worktree config in a linked checkout. The recipe lives in `workflow/skills/goat-security/references/common-threats.md` (search: `Start shell reads with`).
 

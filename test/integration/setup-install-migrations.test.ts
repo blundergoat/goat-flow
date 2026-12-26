@@ -5,6 +5,7 @@
  * Fixtures cover historical layouts, provider registrations, config aliases, and repeated installation.
  */
 import { before, describe, it } from "node:test";
+import { load } from "js-yaml";
 import { copyHookTree } from "../helpers/hook-entrypoint.js";
 import { seedRetiredReminder } from "../unit/hook-registrar.helpers.js";
 import assert from "node:assert/strict";
@@ -16,6 +17,7 @@ import { dirname, join } from "node:path";
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { managedInstallStatePath } from "../../src/cli/managed-setup-state.js";
+import { ensureConfigHooks } from "../../src/cli/installer/config.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import {
   readAgentHookState,
@@ -45,6 +47,33 @@ function guardRefused(result: SpawnSyncReturns<string>): boolean {
 }
 
 describe("setup --apply installer upgrade migrations", () => {
+  it("retires a switch without breaking shared YAML or changing unrelated bytes", () => {
+    const settings = "skills: {install: all}";
+    const defaults =
+      "defaults: &saved {milestone-timing: true, gruff-code-quality: {enabled: true}}";
+    for (const [source, inherited] of [
+      ["hooks:\r\n  milestone-timing: true", false],
+      [
+        "hooks: {milestone-timing: true, gruff-code-quality: {enabled: true}}",
+        false,
+      ],
+      [defaults + "\nhooks: *saved", true],
+      [defaults + "\nhooks:\n  <<: *saved", true],
+    ] as const) {
+      const eol = source.includes("\r\n") ? "\r\n" : "\n";
+      const migrated = ensureConfigHooks(settings + eol + source + eol);
+      assert.ok(migrated.startsWith(settings + eol));
+      const parsed = load(migrated) as { hooks: Record<string, unknown> };
+      assert.equal(Object.hasOwn(parsed.hooks, "milestone-timing"), false);
+      assert.equal(ensureConfigHooks(migrated), migrated);
+      if (inherited) assert.ok(migrated.includes(defaults + eol));
+    }
+    const shared =
+      settings + "\nhooks: {milestone-timing: &entry true}\ncopy: *entry\n";
+    const migrated = load(ensureConfigHooks(shared)) as { copy: boolean };
+    assert.equal(migrated.copy, true);
+  });
+
   it("install retires the clock reminder for all enrolled providers without manual cleanup", () => {
     const root = makeTempProject();
     const checkRetirement = seedRetiredReminder(root, "install");

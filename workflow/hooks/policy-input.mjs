@@ -127,7 +127,7 @@ export function extractPolicyToolName(payload) {
 function firstPolicyPath(payload, toolArgs, toolArgsSnake) {
     const toolInput = objectRecord(payload.tool_input) ?? {};
     const toolCall = objectRecord(objectRecord(payload.toolCall)?.args) ?? {};
-    return firstString(toolInput.file_path, toolInput.path, toolCall.AbsolutePath, toolCall.TargetFile, toolCall.FilePath, toolCall.SearchPath, toolCall.path, toolCall.file_path, payload.path, payload.file_path, toolArgs.file_path, toolArgs.path, toolArgs.AbsolutePath, toolArgs.TargetFile, toolArgs.FilePath, toolArgs.SearchPath, toolArgsSnake.file_path, toolArgsSnake.path, toolArgsSnake.AbsolutePath, toolArgsSnake.TargetFile, toolArgsSnake.FilePath, toolArgsSnake.SearchPath, toolCall.Path);
+    return firstString(toolInput.file_path, toolInput.path, toolInput.SearchPath, toolCall.AbsolutePath, toolCall.TargetFile, toolCall.FilePath, toolCall.SearchPath, toolCall.path, toolCall.file_path, payload.path, payload.file_path, toolArgs.file_path, toolArgs.path, toolArgs.AbsolutePath, toolArgs.TargetFile, toolArgs.FilePath, toolArgs.SearchPath, toolArgsSnake.file_path, toolArgsSnake.path, toolArgsSnake.AbsolutePath, toolArgsSnake.TargetFile, toolArgsSnake.FilePath, toolArgsSnake.SearchPath, toolCall.Path);
 }
 /** Refuse the whole search when a supplied operand cannot be inspected. */
 function searchOperands(operand) {
@@ -192,10 +192,15 @@ function policyFilePaths(payload, tool) {
     const toolArgsSnake = decodedArguments(payload.tool_args);
     const path = firstPolicyPath(payload, toolArgs, toolArgsSnake);
     let paths = path.trim() ? [path] : [];
-    if (!["grep", "rg"].includes(asciiLowerCase(tool)))
+    if (!["grep", "rg", "grep_search"].includes(asciiLowerCase(tool)))
         return { paths };
     let globs = [];
-    for (const args of [toolArgs, toolArgsSnake]) {
+    for (const args of [
+        toolArgs,
+        toolArgsSnake,
+        decodedArguments(payload.tool_input),
+        decodedArguments(objectRecord(payload.toolCall)?.args),
+    ]) {
         const folders = searchOperands(args.paths);
         const patterns = searchOperands(args.glob);
         if (!folders || !patterns)
