@@ -106,13 +106,6 @@ const observations = {
     ["stderr", "model-context"],
     "The hook reason reached the model inside Claude Code's hook-error text, which also carried the inline launcher source.",
   ],
-  timing: [
-    "pre-tool",
-    "PreToolUse",
-    "Before the Read, the reminder named the selected milestone file. The clock stayed unchanged.",
-    ["stdout-json", "model-context"],
-    "The stream-json output has no hook entry. The reminder is in the session transcript as hook context for the Read.",
-  ],
   gruff: [
     "post-tool",
     "PostToolUse",
@@ -133,7 +126,7 @@ const observations = {
  * Record one reviewed Claude Code 2.1.346 delivery as historical after shared launcher runtime updates.
  *
  * @param host - operating system that executed the project hooks
- * @param purpose - behavior exercised, distinguishing a timing reminder from a policy decision on the same event
+ * @param purpose - behavior exercised in this session
  * @param capturedAt - UTC timestamp when the provider's output stream ended
  * @param artifactSha256 - digest of the capture record together with the hook entries copied from the provider's session transcript
  * @param approvalPacketSha256 - digest binding the approved scope, prompt, fixture settings, session id and runtime inventory
@@ -184,8 +177,6 @@ export function claudeDelivery(
       ? "The staged-copy cleanup fix and shared hook launcher updates changed post-turn/recovery.mjs and the shared runtime after this delivery."
       : purpose === "gruff"
         ? "The Gruff queue recovery and shared hook launcher updates changed gruff-code-quality.mjs and the shared runtime after this delivery."
-        : purpose === "timing"
-          ? "The checkout timing and shared hook launcher updates changed milestone-timing-state.mjs and the shared runtime after this delivery."
           : "The shared hook launcher runtime changed after this delivery.";
   return {
     host,
@@ -203,28 +194,3 @@ export function claudeDelivery(
     historicalCapture: receipt,
   };
 }
-
-/** The clock reminder shares PreToolUse with the shell policies, so its rows stay out of the policy hooks' evidence. */
-export const CLAUDE_TIMING_HOST_EVIDENCE: readonly HookProviderHostEvidence[] =
-  [
-    {
-      caseId: "C27",
-      ...claudeDelivery(
-        "windows",
-        "timing",
-        "2026-12-13T07:02:15.609Z",
-        "a59b44acee4927f8d8eede0843564e9bbdaa19a6e2cb3477e26605943ac9818b",
-        "02a48feaefbb0c9e1a812b5714e8c74a75cffcaf8cd89a0ea923e0c7fc4e12b2",
-      ),
-    },
-    {
-      caseId: "C28",
-      ...claudeDelivery(
-        "wsl",
-        "timing",
-        "2026-12-13T06:57:54.654Z",
-        "96943392cfa4e34777ca96a8c46c44b307c9c545ea38def33ee1d7909b683803",
-        "ca8b41bba4ac9d6561249838b11cf7f6d3873383070e09927f84f5ec59fb3ecb",
-      ),
-    },
-  ];

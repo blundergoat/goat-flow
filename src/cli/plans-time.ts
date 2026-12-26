@@ -13,19 +13,16 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
   type Stats,
 } from "node:fs";
-import { release } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import type { ParsedCLI } from "./cli-types.js";
-import { readTimingReminderSetting } from "./config/writer.js";
 import {
   recordEvidenceEvent,
   type AppendEvidenceEnvelopeResult,
@@ -52,43 +49,6 @@ import {
   maskNonRenderedMarkdown,
   readRenderedMarkdownFieldValues,
 } from "./rendered-markdown.js";
-
-// Use the same portable binding implementation shipped to target projects.
-// Loading the workflow asset also keeps hook candidates outside the CLI build's dist tree.
-const timingBindings = (await import(
-  new URL("../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
-    .href
-)) as {
-  /**
-   * Remember which milestone an agent session is timing, so the opt-in reminder watches that milestone's clock.
-   *
-   * @param root - project that owns the milestone; the binding is stored inside it
-   * @param provider - agent host the session belongs to
-   * @param session - host session id; selecting again for the same session replaces its earlier milestone
-   * @param milestone - milestone the session is working on; it must sit inside this project's plans folder
-   * @param mode - automatic selection preserves the generation on retry
-   * @returns Whether the session's selection changed.
-   */
-  selectTimingMilestone(
-    root: string,
-    provider: "claude" | "codex" | "antigravity",
-    session: string,
-    milestone: string,
-    mode?: "automatic",
-  ): "selected" | "unchanged";
-  /**
-   * Forget the session's milestone, so the reminder stops watching it.
-   *
-   * @param root - project that holds the binding
-   * @param provider - agent host the session belongs to
-   * @param session - host session id; a session with no binding is left alone without an error
-   */
-  releaseTimingMilestone(
-    root: string,
-    provider: "claude" | "codex" | "antigravity",
-    session: string,
-  ): void;
-};
 
 /** Stable CLI errors that tell users how to recover without echoing milestone content. */
 const TIMING_ERROR = {
@@ -992,149 +952,7 @@ function renderPlanTimeResult(
 }
 
 /**
- * Give timing state the checkout's physical root: the form the hooks see, and the only form the state module accepts.
- * A checkout reached through a linked parent folder, such as a macOS temp folder, is still the same checkout.
- *
- * @param checkoutRoot - checkout root as typed, or as derived from the milestone path
- * @returns the root with every link resolved; a root that cannot be resolved is returned unchanged for the state module to judge
- */
-function physicalCheckoutRoot(checkoutRoot: string): string {
-  try {
-    return realpathSync(checkoutRoot);
-  } catch {
-    // A missing root stays as typed: the state module treats a release with nothing saved as harmless and reports any other fault.
-    return checkoutRoot;
-  }
-}
-
-/**
- * Return the session for a declared interactive Codex launch on the tested WSL2 host.
- * A child inherits the session ID but gets another thread. Other hosts can inherit both.
- */
-function currentCodexOwner(): string | undefined {
-  const env = process.env;
-  if (
-    env.GOAT_FLOW_CODEX_MODE !== "interactive" ||
-    env.CODEX_VERSION !== "0.179.0" ||
-    process.platform !== "linux" ||
-    process.arch !== "x64" ||
-    !release().includes("microsoft-standard-WSL2")
-  )
-    return undefined;
-  const otherHost = [
-    "CLAUDECODE",
-    "CLAUDE_CODE_SESSION_ID",
-    "ANTIGRAVITY_AGENT",
-    "ANTIGRAVITY_CONVERSATION_ID",
-  ].some((key) => env[key] !== undefined);
-  if (otherHost || env.CODEX_SESSION_ID !== env.CODEX_THREAD_ID)
-    return undefined;
-  // The shared binding writer validates the session format before creating any state.
-  return env.CODEX_SESSION_ID;
-}
-
-/**
- * Save a reminder selection in the physical checkout only when timing is enabled.
- * @param milestone - the owner's chosen milestone after activation or resume
- * @returns A selection outcome or manual recovery instructions without session IDs or filesystem errors.
- */
-function selectCurrentSession(milestone: string) {
-  const fallback = {
-    outcome: "manual-fallback",
-    message:
-      "Selection unavailable. A previous selection may still apply. To select manually, run goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>. Start the clock separately.",
-  };
-  try {
-    const target = resolvePlanFileContext(milestone);
-    const root = realpathSync(target.projectRoot);
-    const enabled = readTimingReminderSetting(root);
-    if (enabled === null)
-      return {
-        outcome: "manual-fallback",
-        message:
-          "Could not read reminder settings. Check .goat-flow/config.yaml and set hooks.milestone-timing.enabled to true or false. A previous selection may still apply. Start the clock separately.",
-      };
-    if (!enabled) return { outcome: "disabled" };
-    const session = currentCodexOwner();
-    if (!session) return fallback;
-    const outcome = timingBindings.selectTimingMilestone(
-      root,
-      "codex",
-      session,
-      join(root, relative(target.projectRoot, target.milestonePath)),
-      "automatic",
-    );
-    return { outcome, provider: "codex" };
-  } catch {
-    // A bad path, config or state directory must leave the owner's independent Start available.
-    return fallback;
-  }
-}
-
-/**
- * Bind an agent session to the milestone it is timing, or release it, for the opt-in timing reminder.
- * Neither action touches the milestone's receipt or its clock.
- *
- * @param options - current-session selection or an explicit agent and session ID
- * @param action - `select` binds the session to the milestone path given; `release` clears the session's binding
- * @throws {CLIError} when explicit selection or release lacks a valid identity or milestone path
- */
-function handleTimingSelection(
-  options: ParsedCLI,
-  action: "select" | "release",
-): void {
-  if (action === "select" && options.plansTimeCurrentSession) {
-    writeOutput(
-      options,
-      JSON.stringify({
-        action,
-        ...selectCurrentSession(options.projectPath),
-      }),
-    );
-    return;
-  }
-  const provider = options.agent;
-  const session = options.plansTimeSessionId;
-  // The reminder is keyed by host and session, so a missing or unsupported value leaves nothing to bind.
-  if (
-    (provider !== "claude" &&
-      provider !== "codex" &&
-      provider !== "antigravity") ||
-    !session
-  ) {
-    throw new CLIError(
-      "Timing selection requires --agent codex, claude or antigravity and --session-id.",
-      2,
-    );
-  }
-  // Select remembers which milestone this session is working on.
-  if (action === "select") {
-    const target = resolvePlanFileContext(options.projectPath);
-    const checkoutRoot = physicalCheckoutRoot(target.projectRoot);
-    timingBindings.selectTimingMilestone(
-      checkoutRoot,
-      provider,
-      session,
-      // The milestone keeps its place under the physical root, so the state module still inspects each folder on the way to it.
-      join(checkoutRoot, relative(target.projectRoot, target.milestonePath)),
-    );
-  } else {
-    // Release forgets it, for example when the owner moves the session on to unrelated work.
-    timingBindings.releaseTimingMilestone(
-      physicalCheckoutRoot(options.projectPath),
-      provider,
-      session,
-    );
-  }
-  writeOutput(
-    options,
-    JSON.stringify({ action, provider, projectPath: options.projectPath }),
-  );
-}
-
-/**
  * Run the `plans time` command the owner typed and print what it did.
- * This is the entry point for start, stop, status, select and release.
  *
  * @param options - parsed CLI request; absent timing fields produce a usage error
  * @returns nothing; the timing change is written and its result printed
@@ -1145,11 +963,6 @@ export function handlePlansTimeCommand(options: ParsedCLI): void {
   // Example: the owner typed `plans time` with no action, so they get the usage error.
   if (action === null) {
     throw new CLIError("plans time requires start, stop, or status.", 2);
-  }
-  // Selection may read the milestone to check eligibility. Neither action changes the clock.
-  if (action === "select" || action === "release") {
-    handleTimingSelection(options, action);
-    return;
   }
   let transition: PlanTimeTransition;
   if (action === "start") {

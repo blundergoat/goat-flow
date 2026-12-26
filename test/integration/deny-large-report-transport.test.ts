@@ -1,4 +1,4 @@
-/** Large report transport stays bounded while executable openers and continuations remain inspected. */
+/** Large quoted heredoc data stays bounded while executable openers and continuations remain inspected. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -46,32 +46,37 @@ describe("bounded large-report heredoc transport", () => {
     {
       name: "directory prefix",
       command: "cd . && goat-flow quality save .",
-      expected: [2, 2],
+      expected: [0, 0],
     },
     {
       name: "built CLI",
       command: "node dist/cli/cli.js quality save .",
-      expected: [2, 2],
+      expected: [0, 0],
     },
     {
       name: "installed redactor",
       command: "goat-flow redact",
-      expected: [2, 2],
+      expected: [0, 0],
     },
     {
       name: "source redactor",
       command: "node --import tsx src/cli/cli.ts redact",
-      expected: [2, 2],
+      expected: [0, 0],
     },
     {
       name: "installed review validator",
       command: "goat-flow review validate",
-      expected: [2, 2],
+      expected: [0, 0],
     },
     {
       name: "source review validator",
       command: "node --import tsx src/cli/cli.ts review validate",
-      expected: [2, 2],
+      expected: [0, 0],
+    },
+    {
+      name: "quoted note writer",
+      command: "mkdir -p notes && cat > notes/report.md",
+      expected: [0, 0],
     },
     {
       name: "unquoted delimiter",
@@ -133,4 +138,20 @@ describe("bounded large-report heredoc transport", () => {
       });
     }
   }
+
+  it("retains the command-text ceiling when a written script is invoked later", () => {
+    const command =
+      "mkdir -p notes && cat > notes/run.mjs <<'REPORT'\n" +
+      "x".repeat(17000) +
+      "\nREPORT\nnode notes/run.mjs";
+    for (const hook of ["deny-dangerous", "deny-git-mutations"]) {
+      const result = checkInstalledPolicy(
+        resolve(fixtureHooks, `${hook}.sh`),
+        policyFixture,
+        command,
+      );
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /16384-byte policy inspection limit/u);
+    }
+  });
 });

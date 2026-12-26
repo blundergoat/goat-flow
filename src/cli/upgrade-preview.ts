@@ -54,7 +54,7 @@ import {
 } from "./managed-setup-state.js";
 import { readManagedTargetEvidence } from "./managed-setup-write-set.js";
 import { getPackageVersion, getTemplatePath } from "./paths.js";
-import { RETIRED_RUNTIME_PATHS } from "./retired-paths.js";
+import { RETIRED_RUNTIME_PATHS, RETIRED_TIMING_PATHS } from "./retired-paths.js";
 import {
   entryReferencesScript,
   isAgentHookJsonObject,
@@ -410,8 +410,9 @@ function asReviewedUpgrade(row: MergedRow): MergedRow {
     return {
       ...row,
       action: "preserve",
-      reason:
-        "Kept: it differs from goat-flow's copy. Its registrations move to the Node hooks, so it stops running.",
+      reason: RETIRED_TIMING_PATHS.includes(row.path)
+        ? "Kept your edits. Install removes the reminder registrations."
+        : "Kept: it differs from goat-flow's copy. Its registrations move to the Node hooks, so it stops running.",
     };
   if (row.state === "missing")
     return {
@@ -839,7 +840,9 @@ function localFileAttention(row: MergedRow): UpgradeAttention[] {
       kind: isRetiredHook ? "edited-retired-hook" : "edited-official-file",
       agents: row.agents,
       path: row.path,
-      message: isRetiredHook
+      message: RETIRED_TIMING_PATHS.includes(row.path)
+        ? `${row.path} keeps your edits. Install removes the reminder registrations.`
+        : isRetiredHook
         ? `${row.path} is kept because it differs from goat-flow's copy. It stops running once each agent moves to the Node hooks.`
         : `${row.path} differs from goat-flow's copy. The upgrade replaces it with the release copy; save your edits elsewhere first if you need them.`,
     },

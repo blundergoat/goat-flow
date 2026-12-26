@@ -428,7 +428,7 @@ export function parseHookScenarioArg(
   // Verification must not choose a proof group the user did not explicitly request.
   if (scenarioArg === undefined) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
       2,
     );
   }
@@ -437,12 +437,11 @@ export function parseHookScenarioArg(
     scenarioArg !== "deny-hook" &&
     scenarioArg !== "git-mutations-hook" &&
     scenarioArg !== "post-turn-hook" &&
-    scenarioArg !== "timing-hook" &&
     scenarioArg !== "gruff-hook" &&
     scenarioArg !== "all"
   ) {
     throw new CLIError(
-      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
       2,
     );
   }
@@ -474,10 +473,10 @@ export function parsePlansPositionals(positionals: string[]): {
  * Read the timing action and milestone file the user wants to record against.
  *
  * @param action - timing verb such as start or stop; omitted means none was typed
- * @param milestonePath - milestone file to record against; for release it is an optional checkout path that defaults to the current directory
+ * @param milestonePath - milestone file to record against
  * @param extraPositionals - anything typed beyond those two, which is always a mistake
- * @returns the parsed timing action and resolved milestone or checkout path
- * @throws CLIError when the action is unknown, a non-release action has no milestone file, or extra arguments were supplied
+ * @returns the parsed timing action and resolved milestone path
+ * @throws CLIError when the action is unknown, the milestone file is missing, or extra arguments were supplied
  */
 function parsePlansTimePositionals(
   action: string | undefined,
@@ -492,23 +491,12 @@ function parsePlansTimePositionals(
     "start",
     "stop",
     "status",
-    "select",
-    "release",
   ];
   if (!action || !validActions.includes(action))
     throw new CLIError(
-      'plans time requires action "start", "stop", or "status", or an explicit "select" or "release".',
+      'plans time requires action "start", "stop", or "status".',
       2,
     );
-  if (action === "release") {
-    if (extraPositionals.length)
-      throw new CLIError("plans time release accepts one checkout path.", 2);
-    return {
-      plansSubcommand: "time",
-      plansTimeAction: action,
-      projectPath: resolve(milestonePath ?? "."),
-    };
-  }
   if (!milestonePath || extraPositionals.length > 0) {
     throw new CLIError(
       `plans time ${action} requires one <milestone-file>.`,

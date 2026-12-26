@@ -6,6 +6,7 @@
  */
 import { before, describe, it } from "node:test";
 import { copyHookTree } from "../helpers/hook-entrypoint.js";
+import { seedRetiredReminder } from "../unit/hook-registrar.helpers.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -34,6 +35,14 @@ import {
 } from "./setup-install.helpers.js";
 
 describe("setup --apply installer upgrade migrations", () => {
+  it("install retires the clock reminder for all enrolled providers without manual cleanup", () => {
+    const root = makeTempProject();
+    const checkRetirement = seedRetiredReminder(root);
+    const result = runCliInstaller(root, "--agent", "codex");
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    checkRetirement();
+  });
+
   // ADD INTEGRATION: final-state tests cannot prove Git protection survives an interrupted split.
   //
   // Each fixture writes legacy Git coverage, interrupts a real atomic installer write, then retries.

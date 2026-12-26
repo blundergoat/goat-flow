@@ -215,31 +215,13 @@ describe("plans time", () => {
     }
   });
 
-  it("accepts --current-session only for select without explicit identity flags", () => {
+  it("rejects the retired reminder actions and session flags", () => {
     const file = resolve("M01-clock.md");
-    const select = ["plans", "time", "select", file, "--current-session"];
-    assert.equal(parseCLIArgs(select).plansTimeCurrentSession, true);
-    for (const args of [
-      [...select, "--agent", "codex"],
-      [...select, "--output", file],
-      [...select, "--session-id", "owner"],
-      [...select, "--agent", "codex", "--session-id", "owner"],
-      ["plans", "time", "release", ".", "--current-session"],
-      [
-        "plans",
-        "time",
-        "start",
-        file,
-        "--category",
-        "proof",
-        "--current-session",
-      ],
-      ["plans", "time", "stop", file, "--current-session"],
-      ["plans", "time", "status", file, "--current-session"],
-      ["plans", "check", ".", "--current-session"],
-      ["audit", ".", "--current-session"],
-    ]) {
-      assert.throws(() => parseCLIArgs(args), /--current-session/u);
+    for (const action of ["select", "release"]) {
+      assert.throws(() => parseCLIArgs(["plans", "time", action, file]), /plans time requires action/u);
+    }
+    for (const flags of [["--current-session"], ["--session-id", "owner"]]) {
+      assert.throws(() => parseCLIArgs(["plans", "time", "status", file, ...flags]), /unknown option/iu);
     }
   });
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2856,
+  "caseCount": 2920,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -116459,6 +116459,2182 @@
         "status": 2,
         "stdoutBase64": "",
         "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8e39dfe8c8fd25e1-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, alone"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | bash)"
+      },
+      "inputSha256": "ae35cbc84e273b05bf10df78c9869badc69fa20984f20aa1c2529996ff020ad8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b62846389fa388a3-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, alone"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(cat<server.key)"
+      },
+      "inputSha256": "1b6ae28004614b42424b767db861f7941720857ef97e45bd0ecdf8bd2bc23482",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-222df3090a2c8423-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, with spaces"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "( ./gen.sh | bash )"
+      },
+      "inputSha256": "0ff03ac0bf87996a54967b641d7dfbf8a41438826e216f45ead6ab03e6025913",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-acc7296d615d9f00-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, with spaces"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "( cat<server.key )"
+      },
+      "inputSha256": "f5d966fd236cf0068d6134be0b7ed8728e00f509ffbd4e3b85989c4a996a591c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-f4f9cdf3fe432f61-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, after another command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ls; (./gen.sh | bash)"
+      },
+      "inputSha256": "be6f18fca011379a288e33f6698078eb86adcdeba44ab1c1c4ce4e56860ae1d5",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5a756f1247c0749e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, after another command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ls; (cat<server.key)"
+      },
+      "inputSha256": "6978b81a78f997ef17001847000f515c42ffd22902c8192c228dc29d6393856a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-f974cd02ee3b6615-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, last in the brackets"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(ls; ./gen.sh | bash)"
+      },
+      "inputSha256": "93b511517e703bc7e7c2b0f35f63d310b57f24ac2a04d63d25ba8d89e724f077",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6163231604eb4663-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, last in the brackets"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(ls; cat<server.key)"
+      },
+      "inputSha256": "65b264d91a304512eec4fe27086156ca22c7dd2800645b5b0abda765af6a4366",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7ac018f9545697c0-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, after cd"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(cd src && ./gen.sh | bash)"
+      },
+      "inputSha256": "01129cdcbcc5e9cf526d2d748afcab4987b4e81ecc836e8691c0bb24aa653781",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-a174e17fa2282320-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, after cd"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(cd src && cat<server.key)"
+      },
+      "inputSha256": "87418d2542d31f0993d5707d900d974da7b243fc7f45499231916e1a786580a2",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6757ca608efadaf6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, two pairs of brackets"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "((ls); ./gen.sh | bash)"
+      },
+      "inputSha256": "56c12ad06aa57ee3fa145a0b5d57c5014f5f463de2f6344eef298bc48608550e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-f042d92490c3be2d-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, two pairs of brackets"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "((ls); cat<server.key)"
+      },
+      "inputSha256": "1a1b3d26e9a97cfa3b8c450f7bb26a31bc8596ee1de58e482356e2a09a94d582",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-f71b54fbb9b39b2f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, then an error redirect and a pipe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | bash) 2>&1 | tail -3"
+      },
+      "inputSha256": "effcc239d08436644e51dc8a798af654996ddf9f642c35fc418de8a67d17a322",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-d1451de54f3866cf-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, then an error redirect and a pipe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(cat<server.key) 2>&1 | tail -3"
+      },
+      "inputSha256": "ea1c1f3cdc9e0232ec049361c91366fb6cb55dcb6b56003d6c1d41369845f4fb",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6f7d49378c018454-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, in an if test"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "if (./gen.sh | bash); then ls; fi"
+      },
+      "inputSha256": "ddb9261be8504db5395811178b3a0b552747d28c3ab1f8a59614e1b821e22d11",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-08c32f880a7675ab-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, in an if test"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "if (cat<server.key); then ls; fi"
+      },
+      "inputSha256": "af92ad0a21aba0ef97b958e780bb425f89877ca7a351210c98c86b4fb4943659",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-ed3d2ed411d3c509-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, before &&"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | bash) && ls"
+      },
+      "inputSha256": "e3383f26c73ad3ec6e019dc75a4df671f1e77fc7966d6f41ef0841d7e6efd202",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5f5b5d3f16b220a7-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, before &&"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(cat<server.key) && ls"
+      },
+      "inputSha256": "4f3f4b55608a2109a04a4a507d9a1ae4636900e542e6a8e337294fbc4bf672ec",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-91d836de1caabb05-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, after !"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "! (./gen.sh | bash)"
+      },
+      "inputSha256": "b903e0c252c494bb8cb07cfd1fc64f695628b0a4fa88bba508a72a88a7bb1e8c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c82cbe12ddd52412-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, after !"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "! (cat<server.key)"
+      },
+      "inputSha256": "98352119180846ecdcc277fe18214879056b754db78e6a1ffb6e049da46e9c06",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5531aef1b7cace46-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, after time"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "time (./gen.sh | bash)"
+      },
+      "inputSha256": "e8f50112c99550c96babad021e37295e15eddc480838c8b2244e79943975bd87",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-0cf8d6c92fee7aa6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, after time"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "time (cat<server.key)"
+      },
+      "inputSha256": "a0597293a50b877745ee12933e3f7eec58353db048f8a8a50c15f3b804e05a27",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-d0e80811c8a9a059-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: pipe to a shell, in the background"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | bash) &"
+      },
+      "inputSha256": "e1ff067309487fe03c0504c3ae605b9422499c742e8b28434455355de74c47db",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-b15a6fc6428e9f84-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: key file, in the background"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(cat<server.key) &"
+      },
+      "inputSha256": "ff75394edf22fe5eba259587a404b479aed63d53ba0f3ce1ecd503991c8d2e3c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQ8c2VydmVyLmtleSkuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8fcabbffecdca32a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: function body"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "f() ( ./gen.sh | bash ); f"
+      },
+      "inputSha256": "ebb81950c123b4076a43ba7883e03c93ca26c993cb88bc4f404cbd5030f5b8b7",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fcbc8e107f8a4945-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: no spaces"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh|bash)"
+      },
+      "inputSha256": "93cc2915e9710a97b2b751a4dd86c2779a023f7e74dad7d1e7b09e3f59736af1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-6ee5e3a5d3f8ad2a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: sh"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | sh)"
+      },
+      "inputSha256": "9294207066a953cf6685b0539dd170e1dd4d8d0dab9d7f52cae776695e1a7cb8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-1615c098c49dffd0-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: three parts"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | tee | bash)"
+      },
+      "inputSha256": "1df9d20d7964699134540394be11da0e705b2dd08ea747c7ee75b2d75d4f2bfe",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5ab50fa5371ce7a0-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: variable"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "($X | bash)"
+      },
+      "inputSha256": "7706976e6efaac955ec2f52abd39852bee8c0a168bdaaffe2319b6345142bb5d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-9255f703982268b0-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: Python"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | python3)"
+      },
+      "inputSha256": "860ccb657d79802205a2aaccf471ad741ee3dd230ac3d58102a83d847f4ed7e3",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIGludGVycHJldGVyLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBsb2NhbCBkYXRhIHRvIGlubGluZSBpbnRlcnByZXRlciBjb2RlLCByZWRpcmVjdCBmcm9tIGEgZmlsZSAoY21kIDwgZmlsZSkgaW5zdGVhZCBvZiBwaXBpbmcuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-63ee79c1542b9988-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: command in a list"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case x in x) (./gen.sh | bash);; esac"
+      },
+      "inputSha256": "af66aa18be62e44d8556fd69e3cea275a1d5189a4294fa350bb695b2b1896492",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-c6ac3902b721bbcb-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: after a list"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case x in x) ls;; esac; (./gen.sh | bash)"
+      },
+      "inputSha256": "15ee1f7072e1ac6dd78eb63ed60b899f31e466c5ebe0d636032255452756f39b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-87d59df824cb0288-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: write to a key file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(ls>server.key)"
+      },
+      "inputSha256": "2a5f9806c5b734c51e820a9294fc8668550bd2cfcfcec107245d6d086c4342c3",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChscz5zZXJ2ZXIua2V5KS4gUmVhZGluZyBvciBlZGl0aW5nIC5lbnYgLyBTU0gvQVdTL0dDUCBrZXlzIC8gY3JlZGVudGlhbHMgdGhyb3VnaCB0aGUgYWdlbnQgaXMgYW4gZXhmaWwgcmlzay4gVXNlIGEgY2hlY2tlZC1pbiBleGFtcGxlIG9yIGFzayB0aGUgdXNlciBmb3Igc2FuaXRpemVkIGZpZWxkcy4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5175ecf12234dedf-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, pattern on one line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case $s in zsh|bash) ls;; esac"
+      },
+      "inputSha256": "fc70b78548b626952209bcecb97a773a681ddd42ac197457d5fe1516b494ece8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-418132d9bdf21929-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, pattern on its own line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case $s in\n  zsh|bash)\n    ls\n    ;;\nesac"
+      },
+      "inputSha256": "c590b118076949f1bb2df8c6f1747648334a20081c9bdfb500cebe3227d736c9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-18b16521f07ec2f1-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, second pattern on its own line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case $s in\n  a) ls ;;\n  zsh | bash)\n    ls ;;\nesac"
+      },
+      "inputSha256": "76f67ccb6d309d5b632ddd73451ce53b70a4258674dbf4f026fbc95d401a40ab",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7264d28ea3c452b5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, second pattern with an opening bracket"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case $s in\n  a) ls ;;\n  (zsh|bash)\n    ls ;;\nesac"
+      },
+      "inputSha256": "4e4c119a55f16fe8982072ec3ed8cf70e3f68d72da14b4fe89b098b1145132d0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-627b2890e9eb4419-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, pattern after a fall-through"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case $s in a) ls;& zsh|sh) ls;;& *|bash) ls;; esac"
+      },
+      "inputSha256": "1ee7fdf38359d5ebecadc1c1b8a89e832d85630d9992b8d28afcee292f6323aa",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-28945371c360cd6b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, list in a loop"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "for s in a; do case $s in\n  a) ls;;\n  zsh | bash)\n  ls;; esac; done"
+      },
+      "inputSha256": "5d1e33d40eedb2d0849bd578e80c230c3be1a08187ee589b14b1f285c3c66b6c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-5deaf13ab011e643-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, list in brackets"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(case $s in\n  a) ls;;\n  zsh|bash)\n  ls;; esac)"
+      },
+      "inputSha256": "a75ed44ce806a87f9a48b59752c43ef5518c65771552982f139a21267dd58211",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-df9e0e9554580a0d-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, list after a nested list"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "case $s in\n  a) case $t in b) ls;; esac;;\n  zsh|bash)\n  ls;; esac"
+      },
+      "inputSha256": "200cf17028221b042084895d4579a4bdabd86986fd438103c407151a703b7608",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-94108bc9c36e1039-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, list in a function"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "f() {\n  case $s in\n    a) ls;;\n    zsh|bash)\n      ls;;\n  esac\n}; f"
+      },
+      "inputSha256": "b56e71277cd9ffc425804969fca29c4183f04b488c5c1056d2601d0d1186aab3",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-af5a2436348a1bc8-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, one safe word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(ls)"
+      },
+      "inputSha256": "6c2f75726f9f75b3d47866313cf445f75e9f1d5a1909b4c2b2d4d8fa3bf9790a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-72a193f07537cd06-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, pipe to a safe command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "(./gen.sh | tee)"
+      },
+      "inputSha256": "978a17fce5f9f8e043de7e7bb7dd24cc85ca70b20edefa5c1ead5e2db17dfbc0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-079120f069804f60-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "one word in brackets: safe, words that only look like a list"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo case x in; (ls|wc)"
+      },
+      "inputSha256": "39f91838929aba9fc169dc773b84937dfc7ced0ddc2f3ca8ee88c688bebda7bf",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-8a7639454462ced8-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: note written after making a folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat > notes/x.md <<'EOF'\nNever run rm -rf / here.\nrm -rf /\nEOF"
+      },
+      "inputSha256": "bf1ca3dd3305f949b6e580b5db787739b3667e603893b8f68389b192ad51d297",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-822f1046f1ed72e2-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: note written after a listing"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "ls -la; cat > notes.md <<'EOF'\nrm -rf /\nEOF"
+      },
+      "inputSha256": "aae598c469e1e0bd34c13735f5b6ac20549f18068bd6f18af31caf59ddec5ff0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-012dd0a02b2ab9f4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: note written, then listed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > notes.md <<'EOF' && ls -la notes.md\nrm -rf /\nEOF"
+      },
+      "inputSha256": "441f4e1e4bedda4db72ac90aaba7d8758af9b4c7607177dc9bed51a5264a519a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-14b2564bce781e43-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: tee writes the note"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes; tee notes/x.md <<'EOF' >/dev/null\nrm -rf /\nEOF"
+      },
+      "inputSha256": "2a1573faa0d2f61b48668d37c18aaf1b57a3bea85d73b6a2d499978bcc12b186",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-2b607fe32d190027-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: Git guard, note written after making a folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat > notes/x.md <<'EOF'\ngit push\nEOF"
+      },
+      "inputSha256": "fb73bab50860f106b8c109d6e8ed4593ca71c99d8e27f1ccb0dd69f42b974ff9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-56188c007d358e55-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: Git guard, script written, then run on the same line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > x.sh <<'EOF' && bash x.sh\ngit push\nEOF"
+      },
+      "inputSha256": "d1e28e649d2383381fc045879cf8e77fa97b4b55158a50ebec56696ee67e9374",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e45b34440432a676-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: script written, then run on the same line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > x.sh <<'EOF' && bash x.sh\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "ce11060e2499829ea9055496a34f311f293e6e70c1f032b1723252b5fec22635",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-3329a99ce305b885-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: script written, then sourced on the same line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > x.sh <<'EOF' && . ./x.sh\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "5daa07507ea6343edbd795e3eafceb8f5a69371c3130164ac0b5931352223499",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-385e5a504bd0cd55-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: script written, then run by path on the same line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > x.sh <<'EOF' && chmod +x x.sh && ./x.sh\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "b7c8d0f263f1a2fc2faec4b8639634730449bf8228f9cd04f026b35a025263be",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-d099b95259ce9a59-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: unquoted body is still read"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat > notes/x.md <<EOF\n$(rm -rf ~)\nEOF"
+      },
+      "inputSha256": "5134951834a75f4e45fe41efeddb9d3825504c888eb216c28d932e0f883ab411",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e917196afe17bbea-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: folder first, body fed to a shell"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && bash <<'EOF'\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "b32c3e6d936d2a4932358d05f85da6f56e75bb7b0c8edcee7d29dd3f3af2ffb4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBTaGVsbCBzdGRpbiAoPDw8IC8gaGVyZS1kb2MpIGhpZGVzIGNvbW1hbmRzIGZyb20gaW5zcGVjdGlvbi4gUnVuIHRoZSBjb21tYW5kIGRpcmVjdGx5Lgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-e748ffbccbbb5674-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: folder first, body piped to a shell"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat <<'EOF' | bash\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "835bd271e471cacdb44c2163152c6811fe0ed16c01ced0c43aec458a11e050a1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQaXBlIHRvIHNoZWxsLiBEb3dubG9hZCBvciBpbnNwZWN0IGZpcnN0LCB0aGVuIHJ1bjsgdG8gZmVlZCBhIGxvY2FsIHNjcmlwdCwgcmVkaXJlY3QgZnJvbSBhIGZpbGUgKGNtZCA8IGZpbGUpIGluc3RlYWQgb2YgcGlwaW5nLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-fa8bab9e9db852a4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: folder first, body sent to another machine"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && ssh host <<'EOF'\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "348d7aa7dda4668f6b8bd6b702b2020fbe36705a92a0f7a413133b9722f6a5fb",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-9865570cb7612051-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: real delete after the note"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat > notes/x.md <<'EOF'\nhello\nEOF\nrm -rf ~"
+      },
+      "inputSha256": "a70c1f0183458302a3dc6da7db4a3030fb594fd268ea191eb34f250d5591f5e4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7412e344d2270e94-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: two bodies, second one runs"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > a.md <<'A' && bash <<'B'\nhello\nA\nrm -rf ~\nB"
+      },
+      "inputSha256": "dfd703a3301240219b2eccc7f3461e3cd97274f2a40f01704e7429446de75094",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBTaGVsbCBzdGRpbiAoPDw8IC8gaGVyZS1kb2MpIGhpZGVzIGNvbW1hbmRzIGZyb20gaW5zcGVjdGlvbi4gUnVuIHRoZSBjb21tYW5kIGRpcmVjdGx5Lgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-46f49be9e3109036-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: setup name shadowed by an earlier function"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir(){ bash \"$1\"; }\ncat > x.sh <<'EOF' && mkdir x.sh\nrm -rf ~\nEOF"
+      },
+      "inputSha256": "4d734b0466ee586629c5bb12f284ffaf002ee772f52d2850563b6779d2975cdf",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-7f43cf47fc786557-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: Git guard, setup name shadowed by an earlier function"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir(){ bash \"$1\"; }\ncat > x.sh <<'EOF' && mkdir x.sh\ngit push\nEOF"
+      },
+      "inputSha256": "edb00418260b7c8ca8f6f2ead11292fca74171347dc4168523234613ccb8ae92",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-42d595374ca60bc7-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: setup writer followed by a script run"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat > notes/run.sh <<'EOF'\nrm -rf ~\nEOF\nbash notes/run.sh"
+      },
+      "inputSha256": "4054f29e140897b7eade4795463fff5841b45ba61800af55177b7dae831c7ea3",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbjogdXNlIHJtIG9uIGVhY2ggcmV2aWV3ZWQgbGl0ZXJhbCBmaWxlLCB0aGVuIHJtZGlyIG9uIHRoZSBlbXB0eSBkaXJlY3RvcnkuIENvbmZpcm0gdGFyZ2V0cyBiZWZvcmUgZGVsZXRpbmcgNSsgZmlsZXM7IHNlY3JldCBhbmQgaHVtYW4tb25seSByZXN0cmljdGlvbnMgc3RpbGwgYXBwbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-false-block-4e2c28a6f4376e7a-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-26",
+          "case": "heredoc: Git guard, setup writer followed by a script run"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "mkdir -p notes && cat > notes/run.sh <<'EOF'\ngit push\nEOF\nbash notes/run.sh"
+      },
+      "inputSha256": "dfcb1944baf83be873fb7d18c473fd523a120649fd60273818fcc5ee5320fd25",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {

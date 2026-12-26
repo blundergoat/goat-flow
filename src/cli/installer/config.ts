@@ -73,8 +73,17 @@ function hookDefaults(enabled: string) {
     ["deny-git-mutations", enabled],
     ["post-turn-safety", "true"],
     ["gruff-code-quality", "false"],
-    ["milestone-timing", "false"],
   ] as const;
+}
+
+/**
+ * Check for the obsolete reminder switch in either flow or block YAML.
+ *
+ * @param content - existing project config
+ * @returns whether install will remove the old switch
+ */
+export function hasRetiredReminder(content: string): boolean {
+  return Object.hasOwn(readHookMap(content) ?? {}, "milestone-timing");
 }
 
 /**
@@ -309,6 +318,14 @@ function mergeBlockHooks(
  * @returns the text with any missing hook toggles added, or the original text when none is missing
  */
 export function ensureConfigHooks(content: string): string {
+  // Keep comments and unrelated settings when the retired key is present.
+  if (hasRetiredReminder(content)) {
+    const document = parseDocument(content);
+    document.deleteIn(["hooks", "milestone-timing"]);
+    let updated = document.toString({lineWidth: 0});
+    if (!content.endsWith("\n")) updated = updated.trimEnd();
+    content = content.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated;
+  }
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const hadFinalNewline = /\r?\n$/u.test(content);
   const lines = content.split(/\r?\n/u);
@@ -359,8 +376,6 @@ function appendHookDefaults(content: string, eol: string): string {
     "    enabled: true",
     "  post-turn-safety:",
     "    enabled: true",
-    "  milestone-timing:",
-    "    enabled: false",
     "  gruff-code-quality:",
     "    enabled: false",
     "",

@@ -276,23 +276,23 @@ export function isPolicySecretFileTool(tool: string): boolean {
 }
 
 /**
- * Enforce UTF-8 byte ceilings after the caller has classified and masked any bounded quality-report data.
+ * Enforce UTF-8 byte ceilings after the caller has confirmed and masked quoted heredoc data.
  *
  * @param command - original request text subject to the hard byte ceiling
  * @param maskedCommand - request with previously verified data sections masked
- * @param boundedQualityData - whether a recognized quality report may use the masked size
+ * @param boundedQuotedData - whether a confirmed quoted heredoc body may use the masked size
  * @returns the applicable refusal text, or null when the command fits its inspection budget
  */
 export function policyCommandSizeRefusal(
   command: string,
   maskedCommand: string,
-  boundedQualityData = false,
+  boundedQuotedData = false,
 ): string | null {
   const commandBytes = Buffer.byteLength(command, "utf8");
   if (commandBytes > 262144)
     return "Command exceeds the 262144-byte policy inspection limit. Split executable commands into smaller independent calls or use a supported script route; send report data through the approved stdin/file transport.";
   if (commandBytes <= 16384) return null;
-  if (boundedQualityData && Buffer.byteLength(maskedCommand, "utf8") <= 16384)
+  if (boundedQuotedData && Buffer.byteLength(maskedCommand, "utf8") <= 16384)
     return null;
   return "Command exceeds the 16384-byte policy inspection limit. Split executable commands into smaller independent calls or use a supported script route; send report data through the approved stdin/file transport.";
 }

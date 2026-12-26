@@ -43,30 +43,44 @@ const quotedSpan = /\\[^\n]|'[^'\n]*'|"(?:[^"\\\n]|\\[^\n])*"/gu;
 const quotedWord = "__goat_quoted_word__";
 const processSubstitution = /[<>]\(([^()]*)\)/u;
 const leadingSpace = /^[ \t\n\v\f\r]+/u;
+const literalSetupCommand = /^(?:mkdir|cp|mv|ls|diff|touch|date|rmdir|ln)(?=[ \t\r\n\v\f]|$)/u;
 /** Accept inert stdin consumers and literal setup commands; unresolved wrappers remain inspectable. */
-function openerStageIsInert(segment) {
+function openerStageIsInert(segment, literalSetupAllowed) {
     if (segment === "")
         return true;
     const normalized = normalizePolicyCommandCandidate(segment);
     if (normalized === null)
         return false;
-    // Literal assignments and cd do not consume the heredoc as commands; a substitution could.
+    // The named setup utilities do not interpret the note as shell input.
     if (!/[$\x60]/u.test(segment) &&
-        (normalized === "" || firstPolicyWordBase(normalized) === "cd"))
+        (normalized === "" ||
+            firstPolicyWordBase(normalized) === "cd" ||
+            (literalSetupAllowed &&
+                literalSetupCommand.test(segment) &&
+                literalSetupCommand.test(normalized))))
         return true;
     return (isInertHeredocConsumer(firstPolicyWordBase(normalized)) ||
         goatFlowCliConsumesHeredocData(normalized));
 }
 /**
- * Decide whether every consumer named on a heredoc opener reads data rather than shell commands,
+ * Decide whether every stage on a heredoc opener leaves its quoted body as data,
  * e.g. `cat > out.json <<'EOF'` qualifies while `cat <<'EOF' | bash` and `cat <<'EOF' > >(sh)` do not.
  * A quoted span becomes a placeholder word first, because Bash still runs `'bash' '-s' cat`. Each process-substitution interior must
  * qualify on its own.
  *
  * @param opener - the logical opener line as the agent typed it
- * @returns true only when every stage is a known non-shell consumer; unresolved normalization, unknown commands and exceeded bounds return false
+ * @returns true only when every stage is inert; unresolved normalization, unknown commands and exceeded bounds return false
  */
 export function heredocCommandListIsInert(opener) {
+    return commandListIsInert(opener, true);
+}
+/** Shell expansion or a PATH assignment makes a setup name untrustworthy. */
+function openerAllowsLiteralSetup(opener) {
+    return !/[$\x60]/u.test(opener) && !/(?:^|[;&| \t])PATH[ \t]*=/u.test(opener);
+}
+/** Keep inert readers eligible when prior lines make setup names untrustworthy. */
+function commandListIsInert(opener, allowLiteralSetup) {
+    const literalSetupAllowed = allowLiteralSetup && openerAllowsLiteralSetup(opener);
     let scan = opener
         .replace(quotedSpan, (span) => (span.startsWith("\\") ? span : quotedWord))
         .replace(/\n+$/u, "");
@@ -77,7 +91,8 @@ export function heredocCommandListIsInert(opener) {
         const match = processSubstitution.exec(scan);
         if (match === null)
             break;
-        if (iterations > 32 || !heredocCommandListIsInert(match[1] ?? ""))
+        if (iterations > 32 ||
+            !commandListIsInert(match[1] ?? "", allowLiteralSetup))
             return false;
         // A reviewed interior becomes a placeholder so the outer opener splits without rescanning it.
         scan = scan.replace(match[0], " __goat_ps__ ");
@@ -85,7 +100,7 @@ export function heredocCommandListIsInert(opener) {
     const segments = splitIfs(scan.replaceAll("\n", ";"), ";&|");
     if (segments.length === 0 || segments.length > 64)
         return false;
-    return segments.every((segment) => openerStageIsInert(segment.replace(leadingSpace, "")));
+    return segments.every((segment) => openerStageIsInert(segment.replace(leadingSpace, ""), literalSetupAllowed));
 }
 const commandFrameOpeners = [
     ["$((", "(("],
@@ -732,13 +747,31 @@ function noteOutputIsInert(outline, bodyLine, lineShowsReader) {
     }));
     return [{ start: 0, end: text.length }, ...levels].every((bounds) => levelReadsData(outlineLevel(text, outline.groups, bounds), lineShowsReader && around.length === 0));
 }
+/** A quoted terminator must match the line Bash reads, including optional tab stripping. */
+function isHeredocDelimiterLine(line, body) {
+    return (line === body.delimiter ||
+        (body.stripTabs && line.replace(/^\t+/u, "") === body.delimiter));
+}
+/** A new setup-name body is masked only if no nonblank text follows its delimiter. */
+function bodyHasNoFollowingText(lines, start, body) {
+    for (let index = start; index < lines.length; index++) {
+        if (isHeredocDelimiterLine(lines[index] ?? "", body))
+            return lines.slice(index + 1).every((line) => line.trim() === "");
+    }
+    return false;
+}
+/** Apply the final-body restriction only to newly trusted setup names. */
+function shouldMaskQuotedBody(body, lines, index, outline, start) {
+    return (body.mask &&
+        (!body.requiresFinalBody || bodyHasNoFollowingText(lines, index, body)) &&
+        noteOutputIsInert(outline, index, !outline.dataLineStarts.has(start)));
+}
 /** Copy one body until its delimiter line, collapsing a masked body to a single placeholder line. */
 function appendHeredocBody(lines, start, body, output) {
     let masked = false;
     for (let index = start; index < lines.length; index++) {
         const line = lines[index] ?? "";
-        const stripped = body.stripTabs ? line.replace(/^\t+/u, "") : line;
-        if (line === body.delimiter || stripped === body.delimiter) {
+        if (isHeredocDelimiterLine(line, body)) {
             output.push(`${line}\n`);
             return index + 1;
         }
@@ -755,6 +788,7 @@ function appendHeredocBody(lines, start, body, output) {
  * e.g. `cat > report.json <<'JSON'` plus its body becomes the opener, `__goat_quoted_heredoc_body__` and the closing `JSON` line.
  * A body stays visible unless the opener's consumers are inert, everything that receives their output only reads it, and an independent Bash-style scan
  * confirms the same opener, delimiter and body start;
+ * a newly allowed setup name also requires the body to end the call.
  * here-strings, quoted or commented opener text, unquoted or partly quoted delimiters and nested arithmetic or case syntax therefore keep later lines inspectable.
  *
  * @param input - the complete multi-line command as the agent typed it
@@ -774,10 +808,10 @@ export function maskSafeQuotedHeredocBodies(input) {
             logical = logical.slice(0, -1) + (lines[index++] ?? "");
         output.push(`${logical}\n`);
         const body = heredocOpenerBody(logical, confirmed.get(index), start);
-        if (body?.mask)
-            body.mask = noteOutputIsInert(outline, index, !outline.dataLineStarts.has(start));
-        if (body !== null)
+        if (body !== null) {
+            body.mask = shouldMaskQuotedBody(body, lines, index, outline, start);
             index = appendHeredocBody(lines, index, body, output);
+        }
     }
     return output.join("").slice(0, -1);
 }
@@ -789,6 +823,21 @@ export function maskSafeQuotedHeredocBodies(input) {
 const pinnedNpxDataCommand = /^[ \t]*npx[ \t]+--no[ \t]+--[ \t]+@blundergoat\/goat-flow@[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?[ \t]+(?=(?:quality[ \t]+save|review[ \t]+validate|redact)(?:[ \t]|$))/u;
 /** Matches a character that can add a second command to the line, e.g. the `;` in `npx ... redact </dev/null; 'bash' '-s' cat <<'X'`. */
 const secondCommandSyntax = /[;&|()\x60]/u;
+/** Keep the pinned npx transport only when its opener is the sole first-line command. */
+function heredocConsumers(logical, start) {
+    return start === 0 && !secondCommandSyntax.test(logical)
+        ? logical.replace(pinnedNpxDataCommand, "goat-flow ")
+        : logical;
+}
+/** Preserve the old reader decision and mark a newly trusted setup name for a final-body check. */
+function heredocMaskDecision(consumers, start, matchesReal) {
+    const priorMask = matchesReal && commandListIsInert(consumers, false);
+    const newSetupMask = matchesReal &&
+        !priorMask &&
+        start === 0 &&
+        commandListIsInert(consumers, true);
+    return { mask: priorMask || newSetupMask, requiresFinalBody: newSetupMask };
+}
 /** Describe the body after a quoted opener; it is masked only when Bash would read the same body and every consumer is inert. */
 function heredocOpenerBody(logical, real, start) {
     const opener = singleQuotedOpener.exec(logical) ?? doubleQuotedOpener.exec(logical);
@@ -798,34 +847,13 @@ function heredocOpenerBody(logical, real, start) {
     const stripTabs = opener[1] === "<<-";
     // Match the line as typed: the consumer check drops quoted words, so `npx '-c' 'bash' --no -- ...` would look pinned there.
     // It must be the first line and the only command on it: `redact` can print the report, and a line above could open a quote, loop or `{ ... } | bash` that runs it.
-    const consumers = start === 0 && !secondCommandSyntax.test(logical)
-        ? logical.replace(pinnedNpxDataCommand, "goat-flow ")
-        : logical;
-    const mask = real?.delimiter === delimiter &&
+    const consumers = heredocConsumers(logical, start);
+    const matchesReal = real?.delimiter === delimiter &&
         real.stripTabs === stripTabs &&
-        real.operatorLine >= start &&
-        heredocCommandListIsInert(consumers);
-    return { delimiter, stripTabs, mask };
-}
-const qualitySaveArguments = /^quality[ \t\n\v\f\r]+save(?:[ \t\n\v\f\r]|$)/u;
-const sourceQualitySaveArguments = /^--import(?:=tsx|[ \t\n\v\f\r]+tsx)[ \t\n\v\f\r]+src\/cli\/cli\.ts[ \t\n\v\f\r]+quality[ \t\n\v\f\r]+save(?:[ \t\n\v\f\r]|$)/u;
-/**
- * Admit the larger report-data allowance only for a masked quality-report save, from the installed command or the source CLI,
- * e.g. `goat-flow quality save . <<'JSON'` followed by the masked body; every other large command keeps the ordinary limit.
- *
- * @param commandPolicy - the command after heredoc masking
- * @returns true when a masked body exists and the first line normalizes to a quality save; unresolved normalization returns false
- */
-export function largeQualitySaveHeredocIsBoundedData(commandPolicy) {
-    if (!commandPolicy.includes("__goat_quoted_heredoc_body__"))
-        return false;
-    const opener = commandPolicy.split("\n", 1)[0] ?? "";
-    const normalized = normalizePolicyCommandCandidate(opener) ?? "";
-    const word = normalized.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "";
-    const base = word.slice(word.lastIndexOf("/") + 1);
-    const args = normalized.slice(word.length).replace(leadingSpace, "");
-    if (base === "goat-flow")
-        return qualitySaveArguments.test(args);
-    return ((base === "node" || base === "nodejs") &&
-        sourceQualitySaveArguments.test(args));
+        real.operatorLine >= start;
+    return {
+        delimiter,
+        stripTabs,
+        ...heredocMaskDecision(consumers, start, matchesReal),
+    };
 }

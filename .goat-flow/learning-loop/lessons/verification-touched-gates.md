@@ -1,6 +1,6 @@
 ---
 category: verification-touched-gates
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** The static gates a touched TypeScript file must pass before a focused GREEN counts as verification - the repository formatter, file-scoped ESLint, Knip and Gruff - and the ledger of runs that claimed GREEN first. Repo-wide formatter and lint debt is [verification-formatting.md](verification-formatting.md); adding or tuning a preflight gate is [verification-preflight.md](verification-preflight.md).
@@ -12,10 +12,18 @@ last_reviewed: 2026-12-19
 **Decision changed:** After the first focused GREEN on any TypeScript change, run the repository formatter, file-scoped ESLint, the exact Knip command, and targeted Gruff before any suite, preflight, or completion claim; a receipt without their literal output is incomplete.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 97 | **Latest occurrence:** 2026-12-19
+**Incident count:** 98 | **Latest occurrence:** 2026-12-26
 **Merged:** 2026-09-05 - renamed from "New tests need formatter gate before verification claims"; absorbed "Slow installer round-trip catches prompt/test lint debt" (2026-04-26, 5 incidents), "Format touched TypeScript tests before repo-wide preflight" (2026-04-30), "Preflight TypeScript gates include Knip binary policy and touched-test formatting" (2026-06-07, 28 incidents), and "Format patched hook test fixtures before full preflight" (2026-06-02, 2 incidents) from `.goat-flow/learning-loop/lessons/hook-testing.md`, plus five touched-file recurrences previously logged under the attribution lesson above and one 2026-08-09 static-gate recurrence from `.goat-flow/learning-loop/lessons/verification-gruff.md`; the count is the sum of the declared totals.
 
-**Prevention:** After the first focused GREEN that touches TypeScript, and before any later aggregate suite, preflight, or completion claim, run `npm run check:touched` and quote each selected result. It checks touched formatting; for changed `src/*.ts`, it also runs file-scoped ESLint, typecheck, and the repository Gruff ratchet. `test/**` sits outside the lint project. Then run and quote the exact Knip command from `scripts/preflight-checks.sh` (search: `knip_command=(`), never an invented `npm run knip` or a bare `npx knip`, which exhausts the default heap; run targeted Gruff on the touched files too. Keep helpers module-private until a current consumer imports them, and reference child-process fixtures with `fileURLToPath(new URL(...))` so Knip can see them, as in `test/helpers/concurrent-quality-workers.ts` (search: `quality-capture-concurrency-worker.ts`). When a later gate fails, fix it, rerun that gate, then restart the sequence; every earlier proof is stale. A milestone that edits `src/` lists `npx eslint src/cli src/dashboard` and `bash scripts/prettier-check.sh` in its Commands table. For goat-clarity, freeze the check and write commands before mutation; anchors `workflow/skills/goat-clarity/SKILL.md` (search: `Formatter proof:`) and `test/contract/skill-hardening-clarity.test.ts` (search: `freezes repository formatter commands and proof before mutation`).
+**Prevention:** After the first focused TypeScript run, before broader tests or completion claims, run and quote:
+
+- `npm run check:touched` for formatting, source ESLint, typecheck and the Gruff ratchet. Tests need their own suite.
+- Knip exactly as in `scripts/preflight-checks.sh` (search: `knip_command=(`). Bare `npx knip` exhausts the default heap. Keep unconsumed helpers private and reference child fixtures with `fileURLToPath(new URL(...))` as in `test/helpers/concurrent-quality-workers.ts` (search: `quality-capture-concurrency-worker.ts`).
+- Targeted Gruff on touched files.
+
+After a failure, fix and rerun that gate, then restart the sequence. Source milestones list `npx eslint src/cli src/dashboard` and `bash scripts/prettier-check.sh`. Freeze formatter commands before clarity edits. See `workflow/skills/goat-clarity/SKILL.md` (search: `Formatter proof:`) and `test/contract/skill-hardening-clarity.test.ts` (search: `freezes repository formatter commands and proof before mutation`).
+
+**Recurrence 2026-12-26:** After history replay, ESLint flagged complexity 13 (limit 10) in `checkPolicyCommandSegments` (`src/hooks/policy-evaluation.mts`) and `policyCasePatternSegments` (`src/hooks/policy-syntax.mts`). Moving work to `checkChainedSegment` and `nextSegmentOffset` cleared both.
 
 **Recurrence 2026-12-19:** I ran broader tests before ESLint flagged complexity 11 (limit 10) in `selectScanFiles` (`src/cli/security/scan-snapshot.ts`) and `checkBinaryFiles` (`src/hooks/post-turn/scanner.mts`). Extracting `visitFolders` and `scanBinaryCopies` cleared both errors.
 

@@ -26,7 +26,6 @@ import {
   usesOnlyNullGitConfigFiles,
 } from "./policy-git.mjs";
 import {
-  largeQualitySaveHeredocIsBoundedData,
   maskSafeQuotedHeredocBodies,
   joinPolicyContinuedLines,
   joinPolicyPipelineLines,
@@ -71,6 +70,8 @@ import {
   countPolicySubstitutionOpeners,
   findPolicyNativeConditionalCommands,
   findPolicyNativeShellCommand,
+  policyCasePatternSegments,
+  policySubshellCommand,
   stripPolicyCasePrefix,
   findUnmatchedPolicyClosingParen,
   normalizePolicyCommandCandidate,
@@ -733,7 +734,18 @@ async function checkChainedSegment(
   run: PolicyRun,
   state: EvaluationState,
   chain: { background: boolean; stack: SubshellSnapshot[] },
+  startsPattern: boolean,
 ): Promise<PolicyDenial | null> {
+  if (run.guard === "deny-dangerous") {
+    const extra = await checkSubshellCommands(
+      segment,
+      startsPattern,
+      depth,
+      run,
+      state,
+    );
+    if (extra !== null) return extra;
+  }
   let directorySegment = segment;
   while (directorySegment.startsWith("(")) {
     chain.stack.push({
@@ -799,6 +811,58 @@ function splitInspectedChain(
   return cap === null ? split : deny(cap);
 }
 
+/**
+ * A pipeline can feed a whole list such as `ls | case x in x) (gen | sh)`. Use the splitter to locate each
+ * stage, but keep its tail so a pipe inside the group stays with its producer.
+ */
+function* subshellCandidates(segment: string, host: string): Generator<string> {
+  yield segment;
+  if (!segment.includes("|")) return;
+  const stages = splitPolicyTopLevelPipelineStages(segment, host);
+  if (stages.kind !== "segments") return;
+  let offset = 0;
+  for (const stage of stages.segments) {
+    if (
+      offset > 0 &&
+      /^[ \t]*(?:[({]|(?:case|if|while|until|time|!)[ \t])/u.test(stage)
+    )
+      yield segment.slice(offset).replace(leadingSpace, "");
+    offset += stage.length;
+    offset += segment.startsWith("|&", offset) ? 2 : 1;
+  }
+}
+
+/** Judge the ambiguous command too. The ordinary check inspects substitutions, so avoid recursing on them twice at every level. */
+async function checkSubshellCommands(
+  segment: string,
+  startsPattern: boolean,
+  depth: number,
+  run: PolicyRun,
+  state: EvaluationState,
+): Promise<PolicyDenial | null> {
+  if (!segment.includes(")")) return null;
+  for (const candidate of subshellCandidates(
+    segment,
+    state.inlineCommandHost,
+  )) {
+    const command = policySubshellCommand(
+      candidate,
+      startsPattern && candidate === segment,
+    );
+    if (command === null) continue;
+    const normalized = normalizePolicyCommandCandidate(command);
+    if (normalized === null)
+      return { scope: "destructive", reason: syntaxRefusal };
+    const denial = await checkDangerousRules(
+      segmentFacts(command, normalized, depth, state),
+      run,
+      state,
+    );
+    if (denial !== null) return denial;
+  }
+  return null;
+}
+
 /** Join continued lines in an inner shell's text. The request itself is joined earlier; cmd and PowerShell do not join at a backslash. */
 function shellTextAsRead(input: string, depth: number, host: string): string {
   return depth > 0 && !slashPathHosts.has(host)
@@ -845,7 +909,8 @@ async function checkPolicyCommandSegments(
     background: split.background,
     stack: [],
   };
-  for (const raw of split.segments) {
+  const patterns = policyCasePatternSegments(input, split.segments);
+  for (const [index, raw] of split.segments.entries()) {
     const segment = raw.replace(leadingSpace, "").replace(trailingSpace, "");
     if (segment === "") continue;
     const native = await checkNativeSegmentForms(segment, depth, run, state);
@@ -857,6 +922,7 @@ async function checkPolicyCommandSegments(
       run,
       state,
       chainState,
+      patterns.has(index),
     );
     if (denial !== null) return denial;
   }
@@ -995,6 +1061,39 @@ function policyCommandProjection(command: string, host: string): string {
     : command;
 }
 
+const qualitySaveArguments = /^quality[ \t\n\v\f\r]+save(?:[ \t\n\v\f\r]|$)/u;
+const sourceQualitySaveArguments =
+  /^--import(?:=tsx|[ \t\n\v\f\r]+tsx)[ \t\n\v\f\r]+src\/cli\/cli\.ts[ \t\n\v\f\r]+quality[ \t\n\v\f\r]+save(?:[ \t\n\v\f\r]|$)/u;
+
+/** Keep the pre-existing quality-save transport while narrowing the new allowance. */
+function priorQualitySaveWithQuotedBody(policy: string): boolean {
+  const opener = policy.split("\n", 1)[0] ?? "";
+  const normalized = normalizePolicyCommandCandidate(opener) ?? "";
+  const word = normalized.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "";
+  const base = word.slice(word.lastIndexOf("/") + 1);
+  const args = normalized.slice(word.length).replace(leadingSpace, "");
+  if (base === "goat-flow") return qualitySaveArguments.test(args);
+  return (
+    (base === "node" || base === "nodejs") &&
+    sourceQualitySaveArguments.test(args)
+  );
+}
+
+/** Preserve quality-save transport; otherwise only a final quoted POSIX body can omit bytes from the 16 KB count. */
+function hasBoundedQuotedData(
+  command: string,
+  policy: string,
+  host: string,
+): boolean {
+  const marker = "__goat_quoted_heredoc_body__";
+  if (host !== "" || command.includes(marker)) return false;
+  const start = policy.indexOf(marker);
+  if (start < 0) return false;
+  if (priorQualitySaveWithQuotedBody(policy)) return true;
+  if (policy.indexOf(marker, start + marker.length) >= 0) return false;
+  return /^\n[^\n]+[ \t\r\n\v\f]*$/u.test(policy.slice(start + marker.length));
+}
+
 /** Enforce request bounds before inspecting commands under the selected shell grammar. */
 async function evaluatePolicyCommand(
   run: PolicyRun,
@@ -1010,7 +1109,7 @@ async function evaluatePolicyCommand(
   const size = policyCommandSizeRefusal(
     command,
     policy,
-    host === "" && largeQualitySaveHeredocIsBoundedData(policy),
+    hasBoundedQuotedData(command, policy, host),
   );
   if (size !== null) return guardDenial(size);
   const split = splitPolicyCommandSegments(policy, host);

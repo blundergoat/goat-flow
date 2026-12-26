@@ -21,7 +21,6 @@ import {
   heredocCommandListIsInert,
   joinPolicyContinuedLines,
   maskSafeQuotedHeredocBodies,
-  largeQualitySaveHeredocIsBoundedData,
 } from "../../workflow/hooks/policy-heredoc.mjs";
 import {
   firstPolicyWordBase,
@@ -1197,36 +1196,79 @@ describe("policy heredoc body masking", () => {
       assert.equal(maskSafeQuotedHeredocBodies(input), input, input);
   });
 
-  it("admits the larger report allowance only for a masked quality save from the installed or source CLI", () => {
-    /** Mask the quoted heredoc body of a small findings report opened with the given line. */
-    const report = (opener: string) =>
-      maskSafeQuotedHeredocBodies(`${opener}\n{"findings":[]}\nJSON`);
-    for (const opener of [
-      "goat-flow quality save . <<'JSON'",
-      "/usr/local/bin/goat-flow quality save --json <<'JSON'",
-      "sudo goat-flow quality save . <<'JSON'",
-      "node --import tsx src/cli/cli.ts quality save . <<'JSON'",
-      "nodejs --import=tsx src/cli/cli.ts quality save . <<'JSON'",
-    ])
+  it("masks quoted note data beside literal setup and leaves an executable neighbour visible", () => {
+    for (const setup of [
+      "mkdir -p notes",
+      "cp source target",
+      "mv source target",
+      "ls -la",
+      "diff source target",
+      "touch target",
+      "date",
+      "rmdir old",
+      "ln source target",
+      "MODE=plain",
+      "cd notes",
+    ]) {
+      const opener = `${setup} && cat > note.md <<'X'`;
       assert.equal(
-        largeQualitySaveHeredocIsBoundedData(report(opener)),
-        true,
+        maskSafeQuotedHeredocBodies(`${opener}\nrm -rf /\nX`),
+        `${opener}\n__goat_quoted_heredoc_body__\nX`,
         opener,
       );
+    }
+    for (const setup of [
+      "bash -s",
+      "source ./note.md",
+      ". ./note.md",
+      "eval cat",
+      "xargs sh",
+      "ssh host",
+      "npm run write",
+      "./mkdir notes",
+      "PATH=./bin; mkdir notes",
+      "mkdir $(date)",
+    ]) {
+      const input = `${setup} && cat > note.md <<'X'\nrm -rf /\nX`;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, setup);
+    }
+  });
+
+  it("keeps both quoted bodies visible if either opener on the line runs one", () => {
     for (const opener of [
-      "goat-flow quality save . <<'JSON' | bash",
-      "goat-flow quality save . <<JSON",
-      "goat-flow quality save-more <<'JSON'",
-      "goat-flow review validate <<'JSON'",
-      "cat > report.json <<'JSON'",
-      "node src/cli/cli.ts quality save . <<'JSON'",
-      "node --import tsx ./src/cli/cli.ts quality save . <<'JSON'",
-      "timeout --bogus goat-flow quality save . <<'JSON'",
-    ])
-      assert.equal(
-        largeQualitySaveHeredocIsBoundedData(report(opener)),
-        false,
-        opener,
-      );
+      "cat > a.md <<'A' && bash <<'B'",
+      "bash <<'A' && cat > b.md <<'B'",
+    ]) {
+      const input = `${opener}\nfirst body\nA\nrm -rf /\nB`;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, opener);
+    }
+  });
+
+  it("does not trust a setup name after an earlier line, while preserving an inert reader", () => {
+    const writer = "cat > x.sh <<'X' && mkdir x.sh\nrm -rf ~\nX";
+    for (const prefix of [
+      'mkdir(){ bash "$1"; }\n',
+      "PATH=./bin\n",
+      "alias mkdir='bash'\n",
+    ]) {
+      const input = prefix + writer;
+      assert.equal(maskSafeQuotedHeredocBodies(input), input, prefix);
+    }
+    const reader = "echo first\ncat > note.md <<'X'\nrm -rf /\nX";
+    assert.equal(
+      maskSafeQuotedHeredocBodies(reader),
+      "echo first\ncat > note.md <<'X'\n__goat_quoted_heredoc_body__\nX",
+    );
+  });
+
+  it("keeps a new setup-name body visible when text follows its delimiter", () => {
+    const input =
+      "mkdir -p notes && cat > notes/run.sh <<'X'\nrm -rf ~\nX\nbash notes/run.sh";
+    assert.equal(maskSafeQuotedHeredocBodies(input), input);
+    const finalNote = "mkdir -p notes && cat > notes/note.md <<'X'\ntext\nX";
+    assert.equal(
+      maskSafeQuotedHeredocBodies(finalNote),
+      "mkdir -p notes && cat > notes/note.md <<'X'\n__goat_quoted_heredoc_body__\nX",
+    );
   });
 });

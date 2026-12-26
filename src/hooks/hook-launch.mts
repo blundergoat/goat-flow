@@ -127,12 +127,6 @@ export function runNativeHookProcessUntilDeadline(
     acceptedStopInput = null,
   }: { shouldCaptureResult: boolean; acceptedStopInput?: Buffer | null },
 ): Promise<CapturedHookProcessResult> {
-  // Timing evaluators supply text only. Capture it before wrapping it as host context.
-  if (
-    hookScriptPath.endsWith("/milestone-timing.mjs") ||
-    hookScriptPath.endsWith("\\milestone-timing.mjs")
-  )
-    shouldCaptureResult = true;
   const hookProcess = spawn(
     process.execPath,
     [hookScriptPath, "--root", projectRoot],
@@ -243,9 +237,6 @@ const LEGACY_HOOK_DEADLINES_MS = new Map([
   ["policy", 25_000],
   ["antigravity", 25_000],
   ["copilot", 25_000],
-  ["timing-codex", 5_000],
-  ["timing-antigravity", 5_000],
-  ["timing-claude", 5_000],
   ["gruff", 75_000],
   ["post-turn", 75_000],
 ]);
@@ -300,13 +291,7 @@ export async function prepareHookLaunchRuntime(
     }
     return {
       failureReason: null,
-      // The timing hook reads the agent name from GOAT_FLOW_HOOK_PROVIDER and stays silent without it.
-      hookEnvironment: hookResponseMode.startsWith("timing-")
-        ? {
-            ...initialHookEnvironment,
-            GOAT_FLOW_HOOK_PROVIDER: hookResponseMode.slice(7),
-          }
-        : initialHookEnvironment,
+      hookEnvironment: initialHookEnvironment,
       launchContract: null,
       providerAdapterRuntime: null,
       launchTimeout,
@@ -380,32 +365,12 @@ function reportProviderPolicyUnavailable(
   return null;
 }
 
-/**
- * Decide whether an unavailable hook may stay silent because it only gives timing advice.
- *
- * @param mode - launch mode from the agent's hook registration
- * @param hookIdentifier - hook name; the two policy guards never count as advice, whatever their mode
- * @returns true for a timing mode on any hook other than a policy guard
- */
-function isAdvisoryTimingFailure(
-  mode: string,
-  hookIdentifier: string,
-): boolean {
-  return (
-    ["timing-codex", "timing-claude", "timing-antigravity"].includes(mode) &&
-    hookIdentifier !== "deny-dangerous" &&
-    hookIdentifier !== "deny-git-mutations"
-  );
-}
-
 /** Report the existing policy refusal, blocking post-turn failure or advisory Gruff skip; returns the host status. */
 function reportNativeHookUnavailable(
   mode: string,
   reason: string,
   hookIdentifier: string,
 ): number {
-  // A failed timing reminder is advice only, so the tool call proceeds without a report. A policy guard given a timing mode still blocks.
-  if (isAdvisoryTimingFailure(mode, hookIdentifier)) return 0;
   const parts = mode.split(":");
   const provider = ["antigravity", "copilot"].includes(mode)
     ? mode
@@ -884,38 +849,6 @@ function renderNativeLegacyPolicyExecution(
   return status;
 }
 
-/** Emit only bounded context from a successful timing evaluator, preserving every permission decision. */
-function renderTimingContext(
-  execution: CapturedHookProcessResult,
-  mode: string,
-): number {
-  const text = execution.stdout;
-  if (
-    !execution.timedOut &&
-    !execution.launchError &&
-    execution.status === 0 &&
-    !execution.hasExceededOutputLimit &&
-    !execution.hasInvalidUtf8Output &&
-    text.length > 0 &&
-    text.length <= 4096 &&
-    !/[\x00-\x1f\x7f]/u.test(text)
-  ) {
-    process.stdout.write(
-      JSON.stringify(
-        mode === "timing-antigravity"
-          ? { injectSteps: [{ systemMessage: { systemMessage: text } }] }
-          : {
-              hookSpecificOutput: {
-                hookEventName: "PreToolUse",
-                additionalContext: text,
-              },
-            },
-      ) + "\n",
-    );
-  }
-  return 0;
-}
-
 /** Distinguish an Antigravity Gruff phase context from a managed Stop context. */
 function isAntigravityGruffContext(
   context: ManagedStopContext | AntigravityGruffContext | null,
@@ -1003,8 +936,6 @@ export async function renderNativeHookExecutionResult(
   hookIdentifier: string,
   invocationContext: ManagedStopContext | AntigravityGruffContext | null = null,
 ): Promise<number> {
-  if (["timing-codex", "timing-claude", "timing-antigravity"].includes(mode))
-    return renderTimingContext(execution, mode);
   const { stopContext, antigravityGruffPhase } =
     splitInvocationContext(invocationContext);
   const processError = launcherFailureForProcessError(execution, launchTimeout);

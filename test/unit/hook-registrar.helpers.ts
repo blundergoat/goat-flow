@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -22,6 +23,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { PROFILES } from "../../src/cli/detect/agents.js";
+import { prepareManagedInstallStateForApply } from "../../src/cli/managed-setup-preview.js";
+import {
+  createManagedInstallStateRow,
+  writeManagedInstallStateV2,
+} from "../../src/cli/managed-setup-state.js";
 import { applyHookState } from "../../src/cli/server/hook-registrar.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
@@ -39,6 +45,67 @@ import {
 import type { AgentProfile } from "../../src/cli/types.js";
 
 export const HOOK_IDENTIFIER = "deny-dangerous";
+
+/**
+ * Write an earlier installation with an edited reminder and a verified helper in a disposable checkout.
+ * Invariant: install and Sync retire the registration while preserving edits, local commands and receipts.
+ */
+export function seedRetiredReminder(root: string): () => void {
+  runGit(root, ["init", "-q"]);
+  writePostTurnCapableSurfaces(root);
+  const config = join(root, ".goat-flow/config.yaml");
+  writeFileSync(config, 'version: "1.22.0"\nhooks:\n  milestone-timing:\n    enabled: true\n  gruff-code-quality:\n    enabled: false\n');
+  const script = ".goat-flow/hooks/milestone-timing.mjs";
+  const helper = ".goat-flow/hooks/milestone-timing-state.mjs";
+  const hook = { type: "command", command: "node " + script };
+  const custom = { type: "command", command: "echo project-hook" };
+  const providers = [".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json"];
+  for (const file of providers) {
+    const settings = file === ".agents/hooks.json"
+      ? { "milestone-timing": { enabled: true, PreInvocation: [hook] }, local: { enabled: true, PreInvocation: [custom] } }
+      : { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook, custom] }] } };
+    writeFileSync(join(root, file), JSON.stringify(settings));
+  }
+  mkdirSync(join(root, ".goat-flow/hooks"), { recursive: true });
+  writeFileSync(join(root, script), "// edited locally\n");
+  writeFileSync(join(root, helper), "// original\n");
+  writeManagedInstallStateV2(root, {
+    schemaVersion: "goat-flow.install-state.v2",
+    files: [script, helper].map((path) => createManagedInstallStateRow({
+      path,
+      expectedSha256: createHash("sha256").update("// original\n").digest("hex"),
+      provenance: { kind: "verified-install", goatFlowVersion: "1.22.0" },
+    })),
+    receipts: [],
+  });
+  prepareManagedInstallStateForApply(root);
+  const state = join(root, ".goat-flow/state/milestone-timing");
+  mkdirSync(state, { recursive: true });
+  const session = "a".repeat(64);
+  const selection = join(state, session + ".json");
+  const marker = join(state, session + "-" + "b".repeat(64) + ".sent");
+  const local = join(state, "local.json");
+  for (const path of [selection, marker, local]) writeFileSync(path, "{}");
+  const plan = join(root, ".goat-flow/plans/fixture");
+  mkdirSync(plan, { recursive: true });
+  const receipt = join(plan, "M01-saved.md");
+  const saved = "# M01: Saved\n\n## Timing Receipt\n\n**Receipt state:** finalized\n";
+  writeFileSync(receipt, saved);
+  return () => {
+    for (const file of providers) {
+      const settings = readFileSync(join(root, file), "utf8");
+      assert.ok(!settings.includes("milestone-timing"), file);
+      assert.match(settings, /echo project-hook/u, file);
+    }
+    assert.doesNotMatch(readFileSync(config, "utf8"), /milestone-timing/u);
+    assert.equal(readFileSync(join(root, script), "utf8"), "// edited locally\n");
+    assert.equal(existsSync(join(root, helper)), false);
+    assert.equal(existsSync(selection), false);
+    assert.equal(existsSync(marker), false);
+    assert.equal(readFileSync(local, "utf8"), "{}");
+    assert.equal(readFileSync(receipt, "utf8"), saved);
+  };
+}
 export const CLAUDE_SAFE_PAYLOAD =
   '{"tool_name":"Bash","tool_input":{"command":"echo safe"}}';
 export const CLAUDE_DANGEROUS_PAYLOAD =

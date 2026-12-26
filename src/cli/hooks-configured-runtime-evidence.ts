@@ -1,5 +1,5 @@
 /**
- * Replays configured Gruff, post-turn and milestone-timing commands with fixed offline payloads for `goat-flow hooks verify`.
+ * Replays configured Gruff and post-turn commands with fixed offline payloads for `goat-flow hooks verify`.
  *
  * Use when a user checks that the exact command in agent config returns a recognized result, without launching a provider model.
  * Shared report contracts remain in the deny-runtime evidence module, and hook output is never kept.
@@ -360,7 +360,7 @@ interface ManagedConfiguredHookState {
   reasonCode: HookRuntimeReasonCode | null;
 }
 
-/** Request for the post-turn, Gruff or milestone-timing configured-command groups. */
+/** Request for the post-turn or Gruff configured-command groups. */
 export interface ConfiguredHookRuntimeRequest {
   projectPath: string;
   agent: AgentId;
@@ -432,7 +432,7 @@ const GRUFF_HOOK_SCENARIOS: readonly ConfiguredHookScenario[] = [
 /** Map a configured scenario group to the registry hook whose exact command must run. */
 function hookIdForConfiguredScenario(
   scenarioGroup: Exclude<HookScenario, "deny-hook" | "git-mutations-hook">,
-): "post-turn-safety" | "gruff-code-quality" | "milestone-timing" {
+): "post-turn-safety" | "gruff-code-quality" {
   return HOOK_VERIFICATION_CONTRACTS[scenarioGroup].hookId;
 }
 
@@ -443,20 +443,6 @@ function configuredScenarios({
 }: ConfiguredHookRuntimeRequest): readonly ConfiguredHookScenario[] {
   // Stop verification uses bounded provider context and never invents changed content.
   if (scenarioGroup === "post-turn-hook") return POST_TURN_HOOK_SCENARIOS;
-  if (scenarioGroup === "timing-hook")
-    return [
-      {
-        id: "unbound-session",
-        label: "A call without a milestone selection remains silent.",
-        expected: "clean",
-        payload: JSON.stringify({
-          hook_event_name: "PreToolUse",
-          tool_name: "Bash",
-          tool_input: { command: "cat allowed.txt" },
-        }),
-        acceptedObservations: ["clean"],
-      },
-    ];
   if (agent !== "antigravity") return GRUFF_HOOK_SCENARIOS;
   // A prior tool-name check cannot prove that Gruff detects a missing conversation ID when Antigravity asks for pending edits.
   return GRUFF_HOOK_SCENARIOS.map((scenario) => {
@@ -662,18 +648,9 @@ function completedConfiguredScenarioResult(
   scenario: ConfiguredHookScenario,
   execution: HookProbeExecution,
 ): HookRuntimeScenarioResult {
-  // The timing scenario expects silence, so only a quiet zero exit counts as clean; any output, timeout or failed launch is an error.
   const observed =
     scenarioGroup === "post-turn-hook"
       ? classifyPostTurnProbe(execution)
-      : scenarioGroup === "timing-hook"
-        ? !execution.timedOut &&
-          !execution.hasSpawnError &&
-          execution.exitCode === 0 &&
-          !execution.stdout.trim() &&
-          !execution.stderr.trim()
-          ? "clean"
-          : "error"
         : classifyGruffProbe(execution);
   const didMatchExpectation = scenario.acceptedObservations.includes(observed);
   return {
@@ -869,8 +846,6 @@ function probeAntigravity(
       }),
     );
   const preInvocation = { ...conversation, hookEventName: "PreInvocation" };
-  if (request.scenarioGroup === "timing-hook")
-    return run(JSON.stringify(preInvocation));
   // Send this probe directly to PreInvocation. Providing an ID would let an empty queue produce a clean reply.
   if (scenario.id === ANTIGRAVITY_GRUFF_IDENTITY)
     return run(
@@ -933,7 +908,7 @@ function recordConfiguredScenarioResults(
 
 /**
  * Replay the selected feedback hook through its exact registered command.
- * Use for explicit post-turn, Gruff or milestone-timing verification without launching a model.
+ * Use for explicit post-turn or Gruff verification without launching a model.
  *
  * @param request - selected project, provider, scenario group, and trust choice; never null
  * @returns complete metadata-only report; scenarios remain present when proof cannot run

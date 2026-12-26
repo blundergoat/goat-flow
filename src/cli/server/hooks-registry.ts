@@ -14,9 +14,7 @@ import {
   type HookProviderHostEvidence,
 } from "../hook-contracts.js";
 
-import { CLAUDE_TIMING_HOST_EVIDENCE } from "../hook-provider-claude.js";
 import {
-  CODEX_TIMING_HOST_EVIDENCE,
   HOOK_PROVIDER_HOST_EVIDENCE,
 } from "../hook-provider-captures.js";
 
@@ -268,52 +266,6 @@ const HOOKS: HookSpec[] = [
     },
   },
   {
-    id: "milestone-timing",
-    displayName: "milestone timing",
-    description:
-      "Enabling reminders leaves the milestone choice to each session. Use goat-flow plans time select for Claude, Codex or Antigravity. A reminder never starts the clock.",
-    event: "PreToolUse",
-    matcher: "Read|Edit|Write|Glob|Grep|Bash",
-    scriptFiles: [
-      ...NATIVE_LAUNCH_RUNTIME_FILES,
-      "milestone-timing.mjs",
-      "milestone-timing-state.mjs",
-    ],
-    primaryScript: "milestone-timing.mjs",
-    togglable: true,
-    defaultEnabled: false,
-    requiresConfirmDialog: false,
-    deliveryContract: {
-      resultProtocol: "legacy",
-      adapterVersion: "1",
-      launcherDeadlineMs: 5000,
-    },
-    providerEvidence: {
-      claude: {
-        identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
-        hostCaptures: CLAUDE_TIMING_HOST_EVIDENCE,
-      },
-      codex: {
-        identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
-        hostCaptures: CODEX_TIMING_HOST_EVIDENCE,
-      },
-      antigravity: {
-        identity: "hook-provider-adapter.v1:antigravity:pre-invocation",
-        effectiveSupportGate: "provider-capture-earlier-build",
-        hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
-          (capture) =>
-            capture.provider === "antigravity" &&
-            capture.providerEventName === "PreInvocation",
-        ),
-      },
-    },
-    unsupportedAgents: {
-      copilot: "Copilot pre-tool timing delivery has not been qualified.",
-    },
-  },
-  {
     id: "gruff-code-quality",
     displayName: "gruff code quality",
     description:
@@ -456,6 +408,18 @@ const HOOKS_BY_IDENTIFIER = new Map(HOOKS.map((hook) => [hook.id, hook]));
 
 /** Retired hook identities recognized only for tombstone cleanup and registration-history diffs, never returned by `listHookSpecs`. */
 export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
+  {
+    id: "milestone-timing",
+    displayName: "Removed milestone clock reminder",
+    description: "Clean up the retired reminder and its saved session selections.",
+    event: "PreToolUse",
+    matcher: "",
+    scriptFiles: ["milestone-timing.mjs", "milestone-timing-state.mjs"],
+    primaryScript: "milestone-timing.mjs",
+    togglable: false,
+    defaultEnabled: false,
+    requiresConfirmDialog: false,
+  },
   {
     id: "plan-checkbox-guard",
     displayName: "Removed plan checkbox guard",

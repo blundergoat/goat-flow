@@ -1001,8 +1001,6 @@ function passingProbeScope(report: HookRuntimeReport): string {
       return "Stop returned a recognized response. A finding or an incomplete scan can pass this check.";
     case "gruff-hook":
       return "Gruff returned feedback for a missing file. This check does not scan a real source file.";
-    case "timing-hook":
-      return "The session stayed silent without a selected milestone. This check does not test reminder delivery.";
   }
 }
 

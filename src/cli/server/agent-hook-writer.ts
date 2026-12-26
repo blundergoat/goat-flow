@@ -25,7 +25,7 @@ import {
   type AgentHookJsonObject,
 } from "./agent-hook-command.js";
 import { writeFileAtomic } from "./safe-exec.js";
-import type { HookSpec } from "./hooks-registry.js";
+import { REMOVED_HOOK_TOMBSTONES, type HookSpec } from "./hooks-registry.js";
 
 /** Result of reading an agent hook config without mutating it. */
 export interface AgentHookReadState {
@@ -201,7 +201,6 @@ function registrationTargets(
 ): ManagedHookRegistrationTarget[] {
   if (agent.id === "antigravity") {
     const beforeModel = { event: "PreInvocation", matcher: null };
-    if (spec.id === "milestone-timing") return [beforeModel];
     if (spec.event === "Stop") return [{ event: "Stop", matcher: null }];
     const tool = { event: spec.event, matcher: matcherForAgent(agent, spec) };
     // Gruff records edited paths on PostToolUse. Only PreInvocation can deliver the findings to the model.
@@ -212,7 +211,7 @@ function registrationTargets(
     return [{ event, matcher: null }];
   const matcher = matcherForAgent(agent, spec);
   if (
-    ["milestone-timing", "deny-dangerous", "deny-git-mutations"].includes(
+    ["deny-dangerous", "deny-git-mutations"].includes(
       spec.id,
     )
   )
@@ -459,6 +458,23 @@ function registrationRows(
       if (Array.isArray(entries)) rows.push(...entries);
   }
   return rows;
+}
+
+/**
+ * Find removed hooks by their owned provider commands, including obsolete events.
+ *
+ * @param projectPath - project with the provider settings
+ * @param agent - provider whose existing registrations are being previewed
+ * @returns the retired hook ids that install will unregister
+ */
+export function retiredHookRegistrations(projectPath: string, agent: AgentProfile): string[] {
+  if (!agent.hookConfigFile) return [];
+  const {value} = readJsonFile(configPath(projectPath, agent));
+  const rows = registrationRows(value, agent);
+  return REMOVED_HOOK_TOMBSTONES.filter((spec) =>
+    (agent.id === "antigravity" && Object.hasOwn(value, spec.id)) ||
+    managedRegistrationCommandCount(rows, spec) > 0
+  ).map((spec) => spec.id);
 }
 
 /**

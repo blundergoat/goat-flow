@@ -3,7 +3,7 @@
  * An ordinary install keeps edited copies unless the user names the exact path for removal.
  * Shared runtime files must stay until every provider has stopped using them.
  */
-import { readFileSync, unlinkSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getAgentProfiles } from "../agents/registry.js";
 import {
@@ -20,7 +20,29 @@ import {
   RENAMED_PLAYBOOKS,
   RETIRED_PATHS,
   RETIRED_RUNTIME_PATHS,
+  RETIRED_TIMING_PATHS,
 } from "../retired-paths.js";
+
+/**
+ * Discard only the session selections and sent markers owned by the removed reminder.
+ * Receipts are stored separately. A linked state directory never grants access to its target.
+ *
+ * @param project - project whose provider registrations have been updated
+ * @throws When a directory is unsafe or its files cannot be inspected or removed.
+ */
+export function clearRetiredTimingSelections(project: string): void {
+  let state = project;
+  for (const name of [".goat-flow", "state", "milestone-timing"]) {
+    state = join(state, name);
+    const entry = lstatSync(state, { throwIfNoEntry: false });
+    if (!entry) return;
+    if (!entry.isDirectory()) throw new Error(`Unsafe reminder state directory: ${state}`);
+  }
+  for (const entry of readdirSync(state, { withFileTypes: true })) {
+    if (entry.isFile() && /^[0-9a-f]{64}(?:[.]json|-[0-9a-f]{64}[.]sent)$/u.test(entry.name))
+      rmSync(join(state, entry.name), { force: true });
+  }
+}
 
 /** Shown for a recorded retired path whose file is already gone. */
 const ABSENT_REASON =
@@ -172,7 +194,9 @@ export function inspectRuntimeRetirement(
 ): RuntimeRetirementFile[] {
   const retired = retiredRuntimePaths(packagePaths);
   // One registration can still load shared helpers, so review all unverified runtime files even if the command names only the launcher.
-  const isRegistered = retiredRegistrationConfigs(project, retired).length > 0;
+  // The optional reminder can always be unregistered while keeping edited copies.
+  const policyPaths = retired.filter((path) => !RETIRED_TIMING_PATHS.includes(path));
+  const isRegistered = retiredRegistrationConfigs(project, policyPaths).length > 0;
   return retired.flatMap((path) => {
     const target = readManagedTargetEvidence(project, path);
     const expectedSha256 = expected.get(path) ?? null;
@@ -187,7 +211,7 @@ export function inspectRuntimeRetirement(
         expectedSha256,
         canRemove,
         needsMigrationReview:
-          isRegistered && target.status !== "missing" && !canRemove,
+          isRegistered && policyPaths.includes(path) && target.status !== "missing" && !canRemove,
       },
     ];
   });

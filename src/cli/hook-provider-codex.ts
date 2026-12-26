@@ -81,11 +81,6 @@ const observations = {
     "PreToolUse",
     "The model quoted both shell policy denials. The Node version and Git status controls succeeded. The probes did not exercise the GitHub connector.",
   ],
-  timing: [
-    "pre-tool",
-    "PreToolUse",
-    "The model quoted the selected milestone filename after an allowed patch. The clock stayed unchanged.",
-  ],
   gruff: [
     "post-tool",
     "PostToolUse",
@@ -102,7 +97,7 @@ const observations = {
  * Retain one reviewed Codex CLI 0.177.1 delivery after its hook files changed.
  *
  * @param host - operating system that executed the project hooks
- * @param purpose - behavior exercised, distinguishing a timing reminder from a policy decision on the same event
+ * @param purpose - behavior exercised in this session
  * @param runtimeSha256 - hashes of every installed hook file for this session
  * @param capturedAt - UTC timestamp when the native event stream completed
  * @param artifactSha256 - digest of the captured JSONL and stderr
@@ -158,39 +153,4 @@ export function codexDelivery(
       runtimeSha256,
     },
   };
-}
-
-/**
- * Keep the clock reminder's two PreToolUse observations separate from the shell-policy observations on the same event.
- *
- * @param runtimeSha256 - shared inventory of the two reviewed installs
- * @returns the Windows and WSL host rows, each with its historical reminder receipt
- */
-export function codexTimingEvidence(
-  runtimeSha256: Runtime,
-): readonly HookProviderHostEvidence[] {
-  return [
-    {
-      caseId: "C25",
-      ...codexDelivery(
-        "windows",
-        "timing",
-        runtimeSha256,
-        "2026-12-12T09:58:22Z",
-        "94ae4cd48941364cb0b8e078b1c71980a69f317ddecad4aabb14184059bbce52",
-        "c15119c7a8846fccc7daf9b930316f2807e59ac062e7024e62a4d04c42f5ab9a",
-      ),
-    },
-    {
-      caseId: "C26",
-      ...codexDelivery(
-        "wsl",
-        "timing",
-        runtimeSha256,
-        "2026-12-12T09:57:36Z",
-        "a1bc55df894d78186a80dd65c8a26c16808519f0ba94a5ac3be494607a98ffd3",
-        "90006df79367f67bdf1198f4118946d03310b099fd3ccadc0ea238899fdb462b",
-      ),
-    },
-  ];
 }

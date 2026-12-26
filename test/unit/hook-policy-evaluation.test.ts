@@ -121,7 +121,7 @@ describe("native policy provider responses", () => {
 });
 
 describe("policy command inspection limits", () => {
-  it("measures command ceilings in UTF-8 bytes and admits only classified bounded report data", () => {
+  it("measures command ceilings in UTF-8 bytes and admits confirmed quoted data", () => {
     for (const [command, masked, boundedData] of [
       ["a".repeat(16384), "", false],
       ["λ".repeat(8192), "", false],
@@ -136,6 +136,7 @@ describe("policy command inspection limits", () => {
     for (const [command, masked, boundedData, expectedLimit] of [
       ["a".repeat(16385), "", false, 16384],
       ["λ".repeat(8193), "", false, 16384],
+      ["a".repeat(20000), "short", false, 16384],
       ["a".repeat(262145), "short", true, 262144],
       ["a".repeat(20000), "a".repeat(16385), true, 16384],
     ] as const) {
@@ -642,6 +643,64 @@ describe("native policy request routing", () => {
 });
 
 describe("native policy dispatch and shell state", () => {
+  it("checks a one-word command in parentheses and still checks what follows it", async () => {
+    for (const [command, reason] of [
+      ["(./gen.sh | bash)", "destructive: Pipe to shell"],
+      ["(cd src && cat<server.key)", "secret: Secret-file access"],
+      ["if (cat<server.key); then ls; fi", "secret: Secret-file access"],
+      ["f() (./gen.sh|bash); f", "destructive: Pipe to shell"],
+      [
+        "echo a | { case a in *) (cat<server.key);; esac; }",
+        "secret: Secret-file access",
+      ],
+      [
+        "echo a |& case a in x|*) (gen | bash);; esac",
+        "destructive: Pipe to shell",
+      ],
+      ["echo case x in; (./gen.sh | bash)", "destructive: Pipe to shell"],
+      [
+        "case x in x) ls;\n\n(cat<server.key);; esac",
+        "secret: Secret-file access",
+      ],
+      [
+        "for i in x; do case x in x) (gen | bash);; esac; done",
+        "destructive: Pipe to shell",
+      ],
+      [
+        "f() { case x in x) (cat<server.key);; esac; }; f",
+        "secret: Secret-file access",
+      ],
+      ["case x in x) ls;; esac; (./gen.sh|bash)", "destructive: Pipe to shell"],
+      ["if (x) then eval ls; fi", "destructive: eval"],
+      ["while (x) do eval ls; done", "destructive: eval"],
+    ] as const) {
+      const result = await hook("deny-dangerous", [`--check=${command}`]);
+      assert.ok(result.kind === "response", command);
+      assert.equal(result.exitCode, 2, command);
+      assert.ok(
+        result.stderr.startsWith(`BLOCKED: Policy ${reason}`),
+        result.stderr,
+      );
+    }
+  });
+
+  it("keeps shell names in case patterns out of the pipeline check", async () => {
+    for (const command of [
+      "for s in bash; do case $s in zsh | bash )\n ls;; esac; done",
+      "case $s\nin\n zsh|bash) ls;; esac",
+      "case $s in a) ls;& zsh|sh) ls;;& (ksh|bash) ls;; esac",
+      "f() { case $s in a) ls;;\n zsh|bash) ls;; esac; }; f",
+      "(case $s in a) ls;; # next arm\n (zsh|bash) ls;; esac)",
+      "for s in a; do case $s in a) ls;;\n zsh|bash) ls;; esac; done",
+      "case $s in a) case $t in b) ls;; esac;;\n zsh | bash) ls;; esac",
+      "(./gen.sh | tee)",
+    ]) {
+      const result = await hook("deny-dangerous", [`--check=${command}`]);
+      assert.ok(result.kind === "response", command);
+      assert.equal(result.exitCode, 0, `${command}: ${result.stderr}`);
+    }
+  });
+
   it("applies each guard's rules, including nested and inline-shell commands", async () => {
     // A refused command prints its policy reason, while an allowed command leaves stderr empty.
     for (const [guard, command, prefix] of [

@@ -31,7 +31,7 @@ import {
   HARD_LINK_UNSUPPORTED_ADVICE,
   lacksHardLinkSupport,
 } from "./installer/atomic-files.js";
-import { missingHookToggles } from "./installer/config.js";
+import { hasRetiredReminder, missingHookToggles } from "./installer/config.js";
 import {
   claudePermissionsNeedMigration,
   codexPermissionProfileNeedsMigration,
@@ -87,6 +87,7 @@ import {
 import {
   deriveManagedHookDesiredState,
   readAgentHookState,
+  retiredHookRegistrations,
 } from "./server/agent-hook-writer.js";
 import { readAllHookStates, type HookState } from "./server/hook-registrar.js";
 import { listHookSpecs, type HookSpec } from "./server/hooks-registry.js";
@@ -234,6 +235,7 @@ export function hasManagedProviderRegistration(
   agent: AgentId,
 ): boolean {
   const profile = getAgentProfile(agent);
+  if (retiredHookRegistrations(projectPath, profile).length > 0) return true;
   // Any supported managed hook establishes enrollment, including a stale registration that setup will repair.
   return listHookSpecs().some((spec) => {
     // Unsupported hooks have no expected entries and cannot prove that this provider was installed.
@@ -303,7 +305,7 @@ function pendingHookConfigEdits(
   const edits: Record<HookRegistrationEdit, string[]> = {
     restore: [],
     repair: [],
-    remove: [],
+    remove: retiredHookRegistrations(projectPath, profile),
   };
 
   const removalReasons: string[] = [];
@@ -515,6 +517,7 @@ function pendingConfigMigrationEdits(
     );
   // A requested version change appears as a config edit in the install preview.
   if (migratesConfigVersion) edits.push("update the version field");
+  if (hasRetiredReminder(configText)) edits.push("remove the retired reminder switch");
   const absentToggles = missingHookToggles(configText);
   // Missing hook choices are listed so the user can see which defaults setup will add.
   if (absentToggles.length > 0) {

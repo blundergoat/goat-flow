@@ -243,7 +243,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
   // Direct callers must select one bounded offline scenario group before target hook code runs.
   if (options.hookScenario === null) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
       2,
     );
   }
