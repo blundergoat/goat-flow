@@ -503,14 +503,14 @@ function rootGitignoreNeedsMigration(projectPath: string): boolean {
     .some((line) => equivalentEntries.has(line.trim()));
 }
 
-/** Describe every in-place migration the existing Goat Flow config requires. */
-function pendingConfigMigrationEdits(
+/** Describe the planned config edits and which parts of the file will keep their original bytes. */
+function pendingConfigMigration(
   options: ParsedCLI,
   agent: AgentId,
-): string[] {
+): string | null {
   const configText = readTargetConfigText(options.projectPath);
   // An absent or unsafe config supplies no existing top-level settings to migrate.
-  if (configText === null) return [];
+  if (configText === null) return null;
 
   const edits: string[] = [];
   const migratesConfigVersion =
@@ -527,7 +527,12 @@ function pendingConfigMigrationEdits(
   if (absentToggles.length > 0) {
     edits.push(`add hook toggles: ${absentToggles.join(", ")}`);
   }
-  return edits;
+  if (edits.length === 0) return null;
+  const preservationClaim =
+    migratesConfigVersion && edits.length === 1
+      ? "All other lines stay byte-stable."
+      : "Other settings and saved choices keep their values. An inherited hooks mapping may be written out in place.";
+  return `Install edits this user-owned file in place to ${edits.join(", ")}. ${preservationClaim}`;
 }
 
 /**
@@ -545,15 +550,9 @@ function pendingMigrations(
   reviewedHooks?: readonly HookState[],
 ): ReadonlyMap<string, string> {
   const migrations = new Map<string, string>();
-  const configEdits = pendingConfigMigrationEdits(options, agent);
-  // Only changed project config receives a migration row in the install preview.
-  if (configEdits.length > 0) {
-    addPendingMigration(
-      migrations,
-      ".goat-flow/config.yaml",
-      `Install edits this user-owned file in place to ${configEdits.join(", ")}. Other settings and saved choices keep their values. An inherited hooks mapping may be written out in place.`,
-    );
-  }
+  const configMigration = pendingConfigMigration(options, agent);
+  if (configMigration)
+    addPendingMigration(migrations, ".goat-flow/config.yaml", configMigration);
 
   const profile = getAgentProfile(agent);
   const hookConfigEdits = pendingHookConfigEdits(

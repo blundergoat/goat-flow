@@ -249,6 +249,7 @@ describe("1.15.0 consumer upgrade", () => {
     // The row names the edit, because "may change" is not something a user can check afterwards.
     assert.match(configRow.reason, /update the version field/u);
     assert.match(configRow.reason, /byte-stable/u);
+    assert.doesNotMatch(configRow.reason, /inherited hooks/u);
 
     const migrated = runCliInstaller(
       consumer.projectPath,
@@ -268,6 +269,22 @@ describe("1.15.0 consumer upgrade", () => {
       consumer.userConfig.replace(/^version: .*$/mu, ""),
       "a version migration must change nothing but the version line",
     );
+  });
+
+  it("warns when a version update also retires an inherited hook", () => {
+    const consumer = measuredConsumerTarget("claude");
+    writeFileSync(
+      consumer.configPath,
+      'version: "1.18.0"\ndefaults: &saved {milestone-timing: {enabled: true}}\nhooks: *saved\n',
+    );
+    const config = previewRows(consumer.projectPath, "claude").find(
+      (row) => row.path === ".goat-flow/config.yaml",
+    );
+    assert.equal(config?.action, "migrate");
+    assert.match(config.reason, /update the version field/u);
+    assert.match(config.reason, /remove the retired reminder switch/u);
+    assert.match(config.reason, /inherited hooks/u);
+    assert.doesNotMatch(config.reason, /byte-stable/u);
   });
 
   /**
