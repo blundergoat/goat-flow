@@ -12,7 +12,7 @@ last_reviewed: 2026-12-26
 **Decision changed:** After the first focused GREEN on any TypeScript change, run the repository formatter, file-scoped ESLint, the exact Knip command, and targeted Gruff before any suite, preflight, or completion claim; a receipt without their literal output is incomplete.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 98 | **Latest occurrence:** 2026-12-26
+**Incident count:** 99 | **Latest occurrence:** 2026-12-26
 **Merged:** 2026-09-05 - renamed from "New tests need formatter gate before verification claims"; absorbed "Slow installer round-trip catches prompt/test lint debt" (2026-04-26, 5 incidents), "Format touched TypeScript tests before repo-wide preflight" (2026-04-30), "Preflight TypeScript gates include Knip binary policy and touched-test formatting" (2026-06-07, 28 incidents), and "Format patched hook test fixtures before full preflight" (2026-06-02, 2 incidents) from `.goat-flow/learning-loop/lessons/hook-testing.md`, plus five touched-file recurrences previously logged under the attribution lesson above and one 2026-08-09 static-gate recurrence from `.goat-flow/learning-loop/lessons/verification-gruff.md`; the count is the sum of the declared totals.
 
 **Prevention:** After the first focused TypeScript run, before broader tests or completion claims, run and quote:
@@ -23,7 +23,7 @@ last_reviewed: 2026-12-26
 
 After a failure, fix and rerun that gate, then restart the sequence. Source milestones list `npx eslint src/cli src/dashboard` and `bash scripts/prettier-check.sh`. Freeze formatter commands before clarity edits. See `workflow/skills/goat-clarity/SKILL.md` (search: `Formatter proof:`) and `test/contract/skill-hardening-clarity.test.ts` (search: `freezes repository formatter commands and proof before mutation`).
 
-**Recurrence 2026-12-26:** After history replay, ESLint flagged complexity 13 (limit 10) in `checkPolicyCommandSegments` (`src/hooks/policy-evaluation.mts`) and `policyCasePatternSegments` (`src/hooks/policy-syntax.mts`). Moving work to `checkChainedSegment` and `nextSegmentOffset` cleared both.
+**Recurrence 2026-12-26:** ESLint capped complexity at 10. After replay, `checkPolicyCommandSegments` and `policyCasePatternSegments` scored 13. Extracting `checkChainedSegment` (`src/hooks/policy-evaluation.mts`) and `nextSegmentOffset` (`src/hooks/policy-syntax.mts`) fixed both. Moving the `.env` check to `checkSecretSegment` fixed `commandTouchesSecret` (11).
 
 **Recurrence 2026-12-19:** I ran broader tests before ESLint flagged complexity 11 (limit 10) in `selectScanFiles` (`src/cli/security/scan-snapshot.ts`) and `checkBinaryFiles` (`src/hooks/post-turn/scanner.mts`). Extracting `visitFolders` and `scanBinaryCopies` cleared both errors.
 

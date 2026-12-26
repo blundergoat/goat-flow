@@ -24,6 +24,19 @@ import {
 } from "../../workflow/hooks/policy-segments.mjs";
 
 describe("policy native block and launch inspection", () => {
+  for (const [command, cause] of [
+    ["Write-Output first,second", "a comma-separated argument list"],
+    ['Write-Output "$name"', "a variable ($) inside a quoted string"],
+    ["Write-Output {", "an unclosed script block"],
+    ['"text".GetType()', "a method call"],
+  ]) {
+    it(`names the PowerShell construct that stopped inspection: ${cause}`, () => {
+      assert.equal(
+        inspectPolicyPowerShellSyntax(command),
+        `Cannot inspect native PowerShell syntax (${cause}). Use separate literal commands with explicit arguments.`,
+      );
+    });
+  }
   for (const command of [
     "(Get-Location).Path",
     "Get-Content control.txt",
@@ -32,6 +45,14 @@ describe("policy native block and launch inspection", () => {
     "git -c color.ui=false status",
     "& 'gh.exe' pr create --fill",
     "Get-ChildItem | Select-Object Name",
+    "Get-Process | Select-Object Name,Id",
+    "Get-ChildItem | Format-Table Name,Length -AutoSize",
+    "Get-Process | FL Name, Id, CPU",
+    "Get-Process | Sort-Object Name,Id -Descending",
+    "Get-Process | select Name,Id | ft Name,Id",
+    "Get-Process | sort Name,Id | Format-List Name,Id",
+    "Get-Process | Where-Object Name -like chrome",
+    "Get-Process | ? Id -gt 1",
     "if (Test-Path .git) { git status } else { Write-Output missing }",
     "if ($true) { Write-Output Ready }",
     "if ($true) { Write-Output Ready }; Write-Output Done",
@@ -59,6 +80,16 @@ describe("policy native block and launch inspection", () => {
     "return (gh pr create --fill)",
     '"text".GetType()',
     "Get-Process | ForEach-Object Kill",
+    "Get-Content notes.txt,.env",
+    "Get-Content .env,notes.txt",
+    "Get-Process | Select-Object Name,.env",
+    "Get-Process | Select-Object Name,Id | Get-Content first,second",
+    "Get-Process | Select-Object Name,Id; Remove-Item a,b",
+    "Write-Output Select-Object Name,Id",
+    "Get-Process | Where-Object Name -like (gh pr create)",
+    "Get-Process | ? Name -eq chrome -or Id -gt 1",
+    "Get-Process | ? Name -eq $process",
+    "Get-Process | % Name -eq chrome",
     "pwsh -File unchecked.ps1",
     ". (Get-Command gh) pr create --fill",
     "Get-Content commands.txt | % {& $_}",

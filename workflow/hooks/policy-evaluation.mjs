@@ -5,11 +5,11 @@ import { isatty } from "node:tty";
 import { homedir } from "node:os";
 import { checkGitHostedCommands, checkGitSegment, usesAssignedGitExecutable, } from "./deny-dangerous/git-command.mjs";
 import { checkRepositorySegment, isBlockedGitHubConnectorTool, } from "./deny-dangerous/github-command.mjs";
-import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
+import { checkSecretSegment, protectedProviderFile, secretFileDenial, } from "./deny-dangerous/patterns-paths.mjs";
 import { checkCommandChainPolicy, checkDestructiveSegment, findHasDestructiveAction, isDownloaderPipeSource, isShellCommand, checkPipelineShellConsumers, } from "./deny-dangerous/patterns-shell.mjs";
 import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, usesOnlyNullGitConfigFiles, } from "./policy-git.mjs";
 import { maskSafeQuotedHeredocBodies, joinPolicyContinuedLines, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
-import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
+import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, MISSING_POLICY_INPUT_REASON, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
 import { findPolicyNativeLaunchedCommands, findPolicyTemporaryPaths, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, policyTextOutsideQuotes, } from "./policy-segments.mjs";
 import { checkPolicyCommandSubstitutions, } from "./policy-substitutions.mjs";
 import { countPolicySubstitutionOpeners, findPolicyNativeConditionalCommands, findPolicyNativeShellCommand, policyCasePatternSegments, policySubshellCommand, stripPolicyCasePrefix, findUnmatchedPolicyClosingParen, normalizePolicyCommandCandidate, stripPolicySubshellParentheses, stripUnquotedPolicyShellComments, } from "./policy-syntax.mjs";
@@ -572,6 +572,22 @@ async function checkPolicyCommandSegments(input, depth, run, inherited) {
     }
     return null;
 }
+/** These refusals report incomplete inspection, regardless of which guard encountered them. */
+const uncheckedReasonPrefixes = [
+    "Cannot inspect ",
+    "Backtick command substitution",
+    "Complex command substitution",
+    "Unrecognised Git global option",
+    "Git ext transport with escaped spaces cannot be inspected",
+    "Command exceeds the ",
+    "Command has too many command substitutions",
+    "Hook payload did not expose",
+    "Hook payload exceeds",
+    "Hook received both positional",
+    "Native command prefixes exceed inspection depth",
+    "Native conditional nesting exceeds inspection depth",
+    "PowerShell script-block nesting exceeds inspection depth",
+];
 /**
  * Render a verdict through the provider's channel: Copilot and Antigravity read JSON on stdout with exit 0, everyone else reads
  * `BLOCKED: Policy <scope>: <reason>` on stderr with exit 2. An allowed Antigravity request still needs an explicit allow envelope.
@@ -587,7 +603,10 @@ export function renderPolicyResponse(mode, denial) {
             stderr: "",
             exitCode: 0,
         };
-    const reason = `Policy ${denial.scope}: ${denial.reason}`;
+    const scope = uncheckedReasonPrefixes.some((prefix) => denial.reason.startsWith(prefix))
+        ? "unchecked"
+        : denial.scope;
+    const reason = `Policy ${scope}: ${denial.reason}`;
     if (mode === "copilot-json")
         return {
             stdout: `${JSON.stringify({ permissionDecision: "deny", permissionDecisionReason: reason })}\n`,
@@ -652,17 +671,15 @@ function ownsPolicyRequest(run, request) {
         isPolicyPowerShellTool(request.tool) ||
         (run.guard === "deny-dangerous" && isPolicySecretFileTool(request.tool)));
 }
-/**
- * Read a file tool's request as a path, not shell text: a Windows backslash is a separator there.
- * Read as an escape, it would collapse `C:\Users\me\.env` into one word, and the denial would name that word.
- *
- * @param request - the parsed provider request; shell and PowerShell text keep their own escapes
- * @returns the text to evaluate, with file-tool backslashes turned into forward slashes
- */
-function policyRequestText(request) {
-    return isPolicySecretFileTool(request.tool)
-        ? request.command.replaceAll("\\", "/")
-        : request.command;
+/** Inspect literal paths and their search filters after enforcing the request's byte limit. */
+function evaluatePolicyFiles(run, files, text) {
+    const size = policyCommandSizeRefusal(text, text);
+    if (size !== null)
+        return { scope: run.guard, reason: size };
+    const path = protectedProviderFile(files);
+    return path === undefined
+        ? null
+        : secretFileDenial(path.slice(path.lastIndexOf("/") + 1));
 }
 /** Keep native path separators literal and mask only POSIX heredoc data. */
 function policyCommandProjection(command, host) {
@@ -792,11 +809,13 @@ export async function runPolicyHook(run, input) {
         return respond(request.structured
             ? {
                 scope: run.guard,
-                reason: "Hook payload did not expose a bash command to evaluate",
+                reason: MISSING_POLICY_INPUT_REASON,
             }
             : null);
+    if (request.files)
+        return respond(evaluatePolicyFiles(run, request.files, request.command));
     const host = isPolicyPowerShellTool(request.tool) ? "powershell" : "";
-    return respond(await evaluatePolicyCommand(run, policyRequestText(request), host));
+    return respond(await evaluatePolicyCommand(run, request.command, host));
 }
 /** Finish before the launcher's kill deadline: its configured timeout or the 25-second policy ceiling, less two seconds to reply. */
 function policyDeadlineAt(environment) {

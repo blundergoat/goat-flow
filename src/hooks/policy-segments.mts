@@ -714,39 +714,59 @@ function powerShellConstantLength(input: string, index: number): number {
 }
 
 /** Find a complete inert string; interpolation and unterminated strings have no inspectable literal boundary. */
-function powerShellLiteralEnd(input: string, start: number): number {
+function powerShellLiteralEnd(
+  input: string,
+  start: number,
+): number | { cause: string } {
   const quote = input.charAt(start);
   const alternateQuote =
     quote === "'" ? /[\u2018-\u201b]/u : /[\u201c-\u201f]/u;
   for (let index = start + 1; index < input.length; index++) {
     const char = input.charAt(index);
-    if (alternateQuote.test(char)) return -1;
-    if (quote === '"' && (char === "$" || char === "`")) return -1;
+    if (alternateQuote.test(char)) return { cause: "a typographic quote" };
+    if (quote === '"' && char === "$")
+      return { cause: "a variable ($) inside a quoted string" };
+    if (quote === '"' && char === "`")
+      return { cause: "a backtick escape inside a quoted string" };
     if (char !== quote) continue;
     if (input.charAt(index + 1) !== quote) return index;
     index++;
   }
-  return -1;
+  return { cause: "an unterminated quoted string" };
 }
 
-/** Reject unsupported expansions and native delimiters before the ASCII command readers can misinterpret them. */
-function isUnsupportedPowerShellCharacter(char: string): boolean {
+/** Only these ASCII tokens and the non-ASCII delimiters below interrupt literal scanning. */
+const powerShellTokenCauses = new Map([
+  ["$", "a variable or subexpression ($)"],
+  ["`", "a backtick escape"],
+  ["@", "an @ expression"],
+  ["[", "square brackets"],
+  ["]", "square brackets"],
+  ["<", "the < token"],
+]);
+const powerShellNonAsciiDelimiter =
+  /[\u0085\u00a0\u1680\u2000-\u200a\u2013-\u201f\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
+
+/** Identify only the unquoted delimiters that the literal reader rejects. */
+function powerShellDelimiterCause(char: string): string | undefined {
   return (
-    "$`@[]<,".includes(char) ||
-    /[\u0085\u00a0\u1680\u2000-\u200a\u2013-\u201f\u2028\u2029\u202f\u205f\u3000\ufeff]/u.test(
-      char,
-    )
+    powerShellTokenCauses.get(char) ??
+    (powerShellNonAsciiDelimiter.test(char)
+      ? "a non-ASCII delimiter"
+      : undefined)
   );
 }
 
 /** Keep literal strings inert while rejecting syntax that would assemble executable PowerShell at runtime. */
-function powerShellLiteralProjection(input: string): string | null {
+function powerShellLiteralProjection(
+  input: string,
+): string | { cause: string } {
   let projection = "";
   for (let index = 0; index < input.length; index++) {
     const char = input.charAt(index);
     if ("\"'".includes(char)) {
       const end = powerShellLiteralEnd(input, index);
-      if (end < 0) return null;
+      if (typeof end !== "number") return end;
       projection += " ".repeat(end - index + 1);
       index = end;
       continue;
@@ -762,7 +782,8 @@ function powerShellLiteralProjection(input: string): string | null {
       index += length - 1;
       continue;
     }
-    if (isUnsupportedPowerShellCharacter(char)) return null;
+    const cause = powerShellDelimiterCause(char);
+    if (cause) return { cause };
     projection += char;
   }
   return projection;
@@ -853,36 +874,59 @@ function hasUninspectedPowerShellExpression(projection: string): boolean {
 }
 
 /** Reject group boundaries that cannot be passed intact to the native command readers. */
-function hasUnbalancedPowerShellGroups(projection: string): boolean {
+function unbalancedPowerShellGroup(projection: string): string | null {
   const stack: string[] = [];
   for (const char of projection) {
-    if (char === "(" || char === "{") stack.push(char);
-    else if (char === ")" || char === "}") {
-      if (stack.pop() !== (char === ")" ? "(" : "{")) return true;
+    if ("({".includes(char)) stack.push(char);
+    else if (")}".includes(char)) {
+      if (stack.pop() !== (char === ")" ? "(" : "{"))
+        return char === "}"
+          ? "unmatched script-block braces"
+          : "unmatched parentheses";
     }
   }
-  return stack.length !== 0;
+  if (stack.length === 0) return null;
+  return stack.includes("{")
+    ? "an unclosed script block"
+    : "unclosed parentheses";
 }
 
+// Check commas on the complete stage after splitting the pipeline. Other verbs
+// can use them to pass several file names to a reader as a single argument.
+const powerShellFieldList =
+  /^(?:select-object|select|format-table|ft|format-list|fl|sort-object|sort)[ \t]+[a-z0-9]+(?:[ \t]*,[ \t]*[a-z0-9]+)+(?:[ \t]+-(?:autosize|descending))?$/u;
+
 /** Keep the location control while refusing operators whose executable value is not literal. */
-function hasUninspectedPowerShellOperators(source: string): boolean {
+function powerShellOperatorCause(source: string): string | null {
   const projection = powerShellLiteralProjection(source);
-  if (projection === null) return true;
+  if (typeof projection !== "string") return projection.cause;
   if (
-    projection.includes("--%") ||
-    projection.includes("+") ||
-    /(?:^|[^&])&[ \t\r\n]*\(/u.test(projection)
+    projection.includes(",") &&
+    !powerShellFieldList.test(asciiLowerCase(source))
   )
-    return true;
+    return "a comma-separated argument list";
+  if (projection.includes("--%")) return "the stop-parsing token (--%)";
+  if (projection.includes("+")) return "the + operator";
+  if (/(?:^|[^&])&[ \t\r\n]*\(/u.test(projection))
+    return "a computed command after &";
+  return powerShellExpressionCause(source, projection);
+}
+
+/** Identify expressions and member calls after excluding the supported literal location query. */
+function powerShellExpressionCause(
+  source: string,
+  projection: string,
+): string | null {
   const literalLocation =
     /^[ \t\r\n]*\([ \t]*get-location[ \t]*\)\.path[ \t\r\n]*$/u.test(
       asciiLowerCase(source),
     );
-  return (
-    !literalLocation &&
-    (hasUninspectedPowerShellExpression(projection) ||
-      /[)}][ \t\r\n]*\./u.test(projection))
-  );
+  if (literalLocation) return null;
+  if (/[)}][ \t\r\n]*\./u.test(projection)) return "a member access";
+  if (!hasUninspectedPowerShellExpression(projection)) return null;
+  return /\.[a-zA-Z_][a-zA-Z0-9_]*[ \t]*\(/u.test(projection)
+    ? "a method call"
+    : "a parenthesized expression";
 }
 
 /** A native child shell must expose a command body, unless it only prints help or its version. */
@@ -901,12 +945,18 @@ function hidesPowerShellChildScript(
   );
 }
 
-/** Member-invocation shorthand needs a literal body before its execution can be inspected. */
+/** A property comparison has no executable body. Other shorthand can invoke a member. */
 function hasUninspectedPowerShellMemberCall(
   segment: string,
   words: readonly string[],
   verb: string,
 ): boolean {
+  if (
+    /^(?:where-object|\?)[ \t]+[a-z][a-z0-9]*[ \t]+-(?:eq|ne|gt|ge|lt|le|like|notlike)[ \t]+[a-z0-9][a-z0-9._-]*$/u.test(
+      asciiLowerCase(segment),
+    )
+  )
+    return false;
   return (
     ["foreach-object", "%", "where-object", "?"].includes(verb) &&
     !segment
@@ -916,21 +966,35 @@ function hasUninspectedPowerShellMemberCall(
   );
 }
 
-/** Reject literal commands that change untracked state or invoke bodies the native readers cannot inspect. */
-function isUninspectedPowerShellSegment(input: string): boolean {
+/** A dot-sourced or child script needs a body visible to the policy reader. */
+function isUninspectedPowerShellSegment(
+  words: readonly string[],
+  word: string,
+  verb: string,
+  segment: string,
+): boolean {
+  return (
+    (words[0] === "." && (word === "" || word.startsWith("("))) ||
+    /\.(?:ps1|psm1|psd1)$/u.test(verb) ||
+    hidesPowerShellChildScript(verb, words, segment)
+  );
+}
+
+/** Return the rejected part of one pipeline stage without including its arguments. */
+function powerShellSegmentCause(input: string): string | null {
   const segment = input.trim();
-  if (hasUninspectedPowerShellOperators(segment)) return true;
+  const operator = powerShellOperatorCause(segment);
+  if (operator !== null) return operator;
   const words = splitPolicyShellWords(segment);
   const dot = words[0] === ".";
   const word = asciiLowerCase(words[dot ? 1 : 0] ?? "").replaceAll("\\", "/");
   const verb = word.slice(word.lastIndexOf("/") + 1);
-  if (dot && (word === "" || word.startsWith("("))) return true;
-  if (hasUninspectedPowerShellMemberCall(segment, words, verb)) return true;
-  return (
-    /\.(?:ps1|psm1|psd1)$/u.test(verb) ||
-    untrackedPowerShellCommands.has(verb) ||
-    hidesPowerShellChildScript(verb, words, segment)
-  );
+  if (hasUninspectedPowerShellMemberCall(segment, words, verb))
+    return "a member invocation";
+  if (untrackedPowerShellCommands.has(verb)) return `the ${verb} command`;
+  return isUninspectedPowerShellSegment(words, word, verb, segment)
+    ? "a script invocation"
+    : null;
 }
 
 /**
@@ -940,15 +1004,25 @@ function isUninspectedPowerShellSegment(input: string): boolean {
  * @returns a refusal for unsupported syntax, or null when it can be inspected
  */
 export function inspectPolicyPowerShellSyntax(input: string): string | null {
-  const refusal =
-    "Cannot inspect native PowerShell execution or session-state changes. Use separate literal commands without dynamic syntax.";
+  // Keep the recovery advice beside the syntax that stopped this inspection.
+  function refusal(cause: string): string {
+    return `Cannot inspect native PowerShell syntax (${cause}). Use separate literal commands with explicit arguments.`;
+  }
   const source = policyPowerShellPipelineSource(input, "powershell") ?? input;
   const projection = powerShellLiteralProjection(source);
-  if (projection === null) return refusal;
-  if (hasUnbalancedPowerShellGroups(projection)) return refusal;
+  if (typeof projection !== "string") return refusal(projection.cause);
+  const unbalanced = unbalancedPowerShellGroup(projection);
+  if (unbalanced !== null) return refusal(unbalanced);
   const split = splitPolicyCommandSegments(source, "powershell", true);
-  if (split.kind === "unresolved") return refusal;
-  return split.segments.some(isUninspectedPowerShellSegment) ? refusal : null;
+  if (split.kind === "unresolved")
+    return refusal(
+      split.reason === "script-block" ? "a script block" : "a conditional",
+    );
+  for (const segment of split.segments) {
+    const cause = powerShellSegmentCause(segment);
+    if (cause !== null) return refusal(cause);
+  }
+  return null;
 }
 
 /**

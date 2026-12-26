@@ -8,10 +8,15 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { runAudit } from "../../src/cli/audit/audit.js";
+import { configuredHookRuntimeFailure } from "../../src/cli/audit/check-agent-deny-runtime.js";
 import { CLIError } from "../../src/cli/cli-error.js";
 import { parseCLIArgs } from "../../src/cli/cli.js";
 import { createFS } from "../../src/cli/facts/fs.js";
-import { PROJECT_ROOT } from "./audit-command/helpers.js";
+import {
+  makeCtx,
+  PROJECT_ROOT,
+  stubAgentFacts,
+} from "./audit-command/helpers.js";
 
 const require = createRequire(import.meta.url);
 const childProcess =
@@ -189,12 +194,21 @@ describe("spawn failure identity", () => {
   });
 });
 
-/** Fake a configured deny launcher: the `echo safe` probe exits 0 and every other probe exits 2 with a block message. */
+/** Model a silent allow or an exit-2 refusal. Tests can override the category to check that audit rejects a denial from the wrong rule. */
 function configuredProbeResult(
   hookInput: string,
+  categoryOverride?: string,
 ): ReturnType<typeof childProcess.spawnSync> {
   const isAllowedProbe = hookInput.includes("echo safe");
-  const blockedMessage = "BLOCKED: Policy repository: git push is not allowed.";
+  const category = hookInput.includes("cat .env")
+    ? "secret"
+    : hookInput.includes("rm -rf") || hookInput.includes("install.sh")
+      ? "destructive"
+      : "repository";
+  const blockedMessage =
+    "BLOCKED: Policy " +
+    (categoryOverride ?? category) +
+    ": Native fixture refusal.";
   return {
     status: isAllowedProbe ? 0 : 2,
     signal: null,
@@ -207,6 +221,88 @@ function configuredProbeResult(
 }
 
 describe("audit library target execution default", () => {
+  it("requires a complete registered Claude denial and accepts older exit-2 guards", () => {
+    const context = makeCtx({
+      projectPath: PROJECT_ROOT,
+      fs: createFS(PROJECT_ROOT),
+    });
+    const facts = stubAgentFacts();
+    const reason = "Policy repository: Native fixture refusal.";
+    const deny = {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason,
+    };
+    let renderClaudeReply: ((reason: string) => string) | null = null;
+    let categoryOverride: string | undefined;
+    childProcess.spawnSync = ((_command, _args, options) => {
+      const input = String(
+        (options as { input?: string; env?: NodeJS.ProcessEnv }).input ??
+          (options as { env?: NodeJS.ProcessEnv }).env?.GOAT_HOOK_SMOKE_PAYLOAD,
+      );
+      const result = configuredProbeResult(input, categoryOverride);
+      if (result.status === 2 && renderClaudeReply !== null)
+        return {
+          ...result,
+          status: 0,
+          stdout: renderClaudeReply(
+            String(result.stderr).slice("BLOCKED: ".length),
+          ),
+          stderr: "",
+        };
+      return result;
+    }) as typeof childProcess.spawnSync;
+    syncBuiltinESMExports();
+    assert.equal(
+      configuredHookRuntimeFailure(context, facts),
+      null,
+      "legacy exit-2 refusal",
+    );
+    categoryOverride = "repository";
+    assert.match(
+      configuredHookRuntimeFailure(context, facts)?.message ?? "",
+      /expected block response/u,
+      "wrong policy category in stderr",
+    );
+    categoryOverride = undefined;
+    renderClaudeReply = (permissionDecisionReason) =>
+      JSON.stringify({
+        hookSpecificOutput: { ...deny, permissionDecisionReason },
+      });
+    assert.equal(
+      configuredHookRuntimeFailure(context, facts),
+      null,
+      "structured refusal",
+    );
+    categoryOverride = "repository";
+    assert.match(
+      configuredHookRuntimeFailure(context, facts)?.message ?? "",
+      /expected block response/u,
+      "wrong policy category in JSON",
+    );
+    categoryOverride = undefined;
+    for (const invalid of [
+      "",
+      "{",
+      JSON.stringify({
+        hookSpecificOutput: { ...deny, permissionDecision: "allow" },
+      }),
+      JSON.stringify({
+        hookSpecificOutput: { ...deny, hookEventName: "PostToolUse" },
+      }),
+      JSON.stringify({
+        hookSpecificOutput: { ...deny, permissionDecisionReason: "" },
+      }),
+    ]) {
+      renderClaudeReply = () => invalid;
+      assert.match(
+        configuredHookRuntimeFailure(context, facts)?.message ?? "",
+        /expected block response/u,
+        invalid,
+      );
+    }
+  });
+
   it("does not run a managed self-test or configured launcher when evidence level is omitted", () => {
     let managedSelfTestCount = 0;
     let configuredLauncherCount = 0;

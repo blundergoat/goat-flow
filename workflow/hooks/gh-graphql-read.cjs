@@ -1,8 +1,8 @@
 /**
- * Admit one literal GitHub GraphQL query without executing command text or reading request files.
+ * Classify a proposed `gh api` call for the GitHub write guard before the command runs.
+ * The native guard supplies the original shell text and decoded arguments. This helper sends no request and opens no request file.
  *
- * Bash supplies raw command text and decoded API operands; the helper classifies them without sending a GitHub request.
- * Exit 0 admits a query, 2 denies unsafe or unresolved input, and 3 leaves a REST request to the existing policy.
+ * A result of 0 admits the selected GraphQL query. A 2 blocks the request. A 3 returns a REST request to the guard for method and body checks.
  */
 "use strict";
 
@@ -13,20 +13,30 @@ const BOOL_FLAGS = new Set(["include", "paginate", "slurp", "silent", "verbose",
 const SHORT_FLAGS = { F: "field", f: "raw-field", X: "method", H: "header", q: "jq", t: "template", p: "preview", i: "include", h: "help" };
 
 /**
- * Recheck literal shell words because the Bash policy's decoded arguments have lost quote provenance.
- * Reject expansion and control syntax instead of guessing the bytes gh would receive.
+ * Recover quoting from the original shell text because the decoded arguments no longer show which characters were quoted.
+ * For a REST path, record the word containing simple double-quoted variables so the caller can verify it is the endpoint.
  */
-function literalWords(text) {
+function literalWords(text, allowPathVariables) {
   const state = { words: [], word: "", quote: "", started: false };
+  const variable = /\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/uy;
+  let variableWord = null;
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
-    if (state.quote !== "'" && char === "\\") {
+    if (allowPathVariables && char === "$" && state.quote === '"') {
+      variableWord ??= state.words.length;
+      if (variableWord !== state.words.length) return null;
+      variable.lastIndex = i;
+      const match = variable.exec(text);
+      if (!match) return null;
+      state.word += match[0];
+      i = variable.lastIndex - 1;
+    } else if (state.quote !== "'" && char === "\\") {
       if (!appendEscapedCharacter(state, text[++i])) return null;
     } else if (!appendLiteralCharacter(state, char)) return null;
   }
   if (state.quote) return null;
   finishLiteralWord(state);
-  return state.words;
+  return { words: state.words, variableWord };
 }
 
 /** Keep quoted empty arguments while discarding unquoted whitespace. */
@@ -81,7 +91,7 @@ function appendLiteralCharacter(state, char) {
  */
 function apiRequest(args) {
   const flags = [];
-  const endpoints = [];
+  let endpointIndex = null;
   let hasEndedOptions = false;
   for (let i = 0; i < args.length; i += 1) {
     const word = args[i];
@@ -90,14 +100,15 @@ function apiRequest(args) {
       continue;
     }
     if (hasEndedOptions || !word.startsWith("-") || word === "-") {
-      endpoints.push(word);
+      if (endpointIndex !== null) return null;
+      endpointIndex = i;
       continue;
     }
     const lastIndex = word.startsWith("--") ? readLongOption(args, i, flags) : readShortOptions(args, i, flags);
     if (lastIndex === null) return null;
     i = lastIndex;
   }
-  return endpoints.length === 1 ? { endpoint: endpoints[0], flags } : null;
+  return endpointIndex === null ? null : { endpoint: args[endpointIndex], endpointIndex, flags };
 }
 
 /** Return the last consumed argv index, or null when the long option cannot be resolved. */
@@ -234,15 +245,19 @@ function classify(rawStage, args) {
   if (!isBoundedInput(rawStage, args)) return 2;
   const request = apiRequest(args);
   if (!request) return 2;
-  const literalArgs = hasLiteralArguments(rawStage, args);
   if (!isGraphqlOrUnresolvedEndpoint(request.endpoint)) {
-    // REST keeps its policy, but a dynamic endpoint could resolve to GraphQL.
     const endpoint = request.endpoint.replace(/\{(?:owner|repo|branch)\}/gu, "");
-    return literalArgs || !/[$`*?\[\]{}\\]/u.test(endpoint) ? 3 : 2;
+    if (!/[$`*?\[\]{}\\]/u.test(endpoint)) return 3;
+    // A literal path prefix keeps the expanded argument from becoming an option.
+    // Fields and request bodies are never part of the quoted-path exception, even with GET.
+    const quotedPath = /^\/?[A-Za-z0-9][A-Za-z0-9._-]*\//u.test(endpoint)
+      && request.flags.every(([name, value]) => !["field", "raw-field", "input"].includes(name)
+        && (name !== "method" || /^(?:GET|HEAD)$/iu.test(value)));
+    return matchesApiArguments(rawStage, args, quotedPath ? request.endpointIndex : null) ? 3 : 2;
   }
   // Only gh's canonical GraphQL mode has the inspected variable and pagination semantics.
   if (request.endpoint !== "graphql") return 2;
-  if (!literalArgs) return 2;
+  if (!matchesApiArguments(rawStage, args, null)) return 2;
 
   const selection = graphqlSelection(request.flags);
   if (!selection) return 2;
@@ -262,9 +277,12 @@ function isBoundedInput(rawStage, args) {
 }
 
 /** Require raw shell provenance to reproduce the decoded API arguments byte for byte. */
-function hasLiteralArguments(rawStage, args) {
-  const words = literalWords(rawStage);
-  const apiIndex = words ? words.length - args.length - 1 : -1;
+function matchesApiArguments(rawStage, args, pathIndex) {
+  const parsed = literalWords(rawStage, pathIndex !== null);
+  if (!parsed) return false;
+  const { words, variableWord } = parsed;
+  const apiIndex = words.length - args.length - 1;
+  if (variableWord !== null && variableWord !== apiIndex + 1 + pathIndex) return false;
   return apiIndex >= 1 && words[apiIndex] === "api" && args.every((word, i) => words[apiIndex + i + 1] === word);
 }
 
@@ -299,7 +317,7 @@ function applyGraphqlField(selection, flag, operand) {
 }
 
 module.exports = { classify };
-// A shell invocation needs an exit decision; importing classify for tests has no process-exit side effect.
+// The native guard calls classify directly. The standalone entrypoint reports the same result as its exit status.
 if (require.main === module) {
   // Stdin preserves /graphql exactly when Git Bash would otherwise rewrite it as a Windows path.
   if (process.argv[2] === "--stdin-argv") {

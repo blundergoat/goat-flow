@@ -32,7 +32,7 @@ Skipped tests are normal. Each hook skips the tests that belong to the other one
 
 ## Why was this command blocked?
 
-1. **Read the message.** A goat-flow refusal names its rule, such as `Policy destructive:`. Claude Code and Codex show `BLOCKED:` in front of it. `Policy hook unavailable` means the hook itself is broken, so see [Troubleshooting](#troubleshooting). Any other refusal came from the agent's own permission settings, its built-in safety check or another hook. Look there instead, for example at `permissions.deny` in `.claude/settings.json`, because testing this hook will not explain it.
+1. **Read the message.** A goat-flow refusal names its rule, such as `Policy destructive:`. `Policy unchecked:` means the guard could not inspect the command. Use the next step in its reason. Claude Code shows that reason directly. Codex and direct guard runs add `BLOCKED:` in front of it. `Policy hook unavailable` means the hook itself is broken, so see [Troubleshooting](#troubleshooting). Any other refusal came from the agent's own permission settings, its built-in safety check or another hook. Look there instead, for example at `permissions.deny` in `.claude/settings.json`, because testing this hook will not explain it.
 2. **Preview the command in your own terminal.** This prints `ALLOW` or `BLOCK` for each hook:
 
    ```bash

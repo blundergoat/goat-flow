@@ -917,7 +917,7 @@ function recursiveRemovalReason(context) {
     if (context.normalized.includes(".."))
         return "rm -r with path traversal (..). Resolve the full path first.";
     if (!rmIsSafelyScoped(context.normalized, context.temporaryPaths))
-        return "rm -r without safe scoping. Only for already-approved deletion: use rm on each reviewed literal file, then rmdir on the empty directory. Confirm targets before deleting 5+ files; secret and human-only restrictions still apply.";
+        return "rm -r without safe scoping. It can delete a folder and everything in it. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.";
     return parallelRemoval.test(context.trimmed)
         ? "parallel feeding rm -r hides recursive deletion targets. Review the input list and run manually."
         : null;

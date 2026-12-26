@@ -269,6 +269,21 @@ describe("policy input primitives", () => {
     );
   });
 
+  it("selects a provider only from keys in the outer object", () => {
+    for (const [payload, mode] of [
+      ['{"tool_name":"Bash","description":"toolCall"}', "stderr-exit"],
+      ['{"data":{"toolName":"bash","toolCall":{}}}', "stderr-exit"],
+      ['[{"toolCall":{}}]', "stderr-exit"],
+      [
+        '{"toolName":"bash","toolArgs":{"tool_name":"toolCall"}}',
+        "copilot-json",
+      ],
+      ['{"toolCall":{"args":{"toolName":"view"}}}', "antigravity-json"],
+      [String.raw`{"tool\u004eame":"view"}`, "copilot-json"],
+    ] as const)
+      assert.equal(detectPolicyOutputMode(payload), mode, payload);
+  });
+
   it("retains response-channel precedence for malformed provider requests", () => {
     assert.equal(detectPolicyOutputMode('{"toolName":'), "copilot-json");
     assert.equal(detectPolicyOutputMode('{"toolCall":'), "antigravity-json");

@@ -5,7 +5,7 @@
  * The launcher passes through the event and delivers the result in the format the agent expects.
  */
 import { spawn } from "node:child_process";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, writeSync } from "node:fs";
 import { isAbsolute, relative, resolve, win32 } from "node:path";
 import type { HookOutputMeasurement } from "./hook-output.mjs";
 import {
@@ -750,6 +750,23 @@ function reportUnavailableWithoutAdapter(
   );
 }
 
+/** Give a timed-out policy the same retry advice whether its evaluator started or missed the startup deadline. */
+function policyTimeoutAdvice(
+  hookIdentifier: string,
+  failure: NativeLauncherFailure,
+): NativeLauncherFailure {
+  if (
+    failure.unavailableReasonCode !== "execution-timeout" ||
+    !["deny-dangerous", "deny-git-mutations"].includes(hookIdentifier)
+  )
+    return failure;
+  return {
+    ...failure,
+    userFacingReason:
+      "The policy check timed out before it finished. The proposed command did not run. Retry the same command",
+  };
+}
+
 /**
  * Report one launcher failure through existing provider recovery or the legacy fallback.
  * Returns the host status; shared-runtime loading errors propagate to the caller.
@@ -758,7 +775,7 @@ function reportUnavailableWithoutAdapter(
  * @param adapter - resolved provider adapter when one was available
  * @param contract - validated managed launch contract when present
  * @param hookIdentifier - registered hook that could not run
- * @param failure - startup failure and any Stop or Antigravity Gruff phase context needed for delivery
+ * @param launchFailure - startup failure and any Stop or Antigravity Gruff phase context needed for delivery
  * @returns the exit status after the failure is delivered through the selected channel
  */
 export async function reportNativeLauncherUnavailable(
@@ -766,8 +783,9 @@ export async function reportNativeLauncherUnavailable(
   adapter: HookProviderAdapterRuntime | null,
   contract: HookLaunchContract | null,
   hookIdentifier: string,
-  failure: NativeLauncherFailure,
+  launchFailure: NativeLauncherFailure,
 ): Promise<number> {
+  const failure = policyTimeoutAdvice(hookIdentifier, launchFailure);
   const stopContext = failure.stopContext ?? null;
   const antigravityGruffPhase = failure.antigravityGruffPhase ?? null;
   if (mode.startsWith("antigravity:post-turn:"))
@@ -842,11 +860,72 @@ function renderNativeLegacyPolicyExecution(
       hookIdentifier,
     );
   }
+  const claudeStatus = registeredClaudePolicyStatus(
+    mode,
+    execution,
+    hookIdentifier,
+  );
+  if (claudeStatus !== null) return claudeStatus;
   // An empty reply adds nothing to the caller's output.
   if (execution.stdout.length > 0) process.stdout.write(execution.stdout);
   // Forward any diagnostics that explain the decision.
   if (execution.stderr.length > 0) process.stderr.write(execution.stderr);
   return status;
+}
+
+/** Use the saved Claude operands because other hosts can inherit CLAUDE_PROJECT_DIR. */
+function registeredClaudePolicyStatus(
+  mode: string,
+  execution: CapturedHookProcessResult,
+  hookIdentifier: string,
+): number | null {
+  if (
+    mode !== "policy" ||
+    process.argv[3] !== "CLAUDE_PROJECT_DIR" ||
+    process.argv[4] !== ".claude/settings.json"
+  )
+    return null;
+  if (execution.status === 0) {
+    // The native guard's allow is silent. Never forward ambiguous data as a successful hook reply.
+    if (execution.stdout === "" && execution.stderr === "") return 0;
+    return reportNativeHookUnavailable(
+      mode,
+      "policy returned unexpected output for an allow",
+      hookIdentifier,
+    );
+  }
+  return writeRegisteredClaudeRefusal(execution) ? 0 : null;
+}
+
+/** The bootstrap exits immediately. A refusal needs a complete synchronous write to survive that exit. */
+function writeRegisteredClaudeRefusal(
+  execution: CapturedHookProcessResult,
+): boolean {
+  if (
+    execution.stdout !== "" ||
+    execution.stderr.includes("Policy hook unavailable:")
+  )
+    return false;
+  const match =
+    /^BLOCKED: (Policy (?:destructive|repository|secret|unchecked|deny-dangerous|deny-git-mutations): [^\r\n]+)\n$/u.exec(
+      execution.stderr,
+    );
+  if (!match || match[0] !== execution.stderr) return false;
+  const bytes = Buffer.from(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: match[1],
+      },
+    }) + "\n",
+  );
+  try {
+    return writeSync(1, bytes) === bytes.length;
+  } catch {
+    // The caller retains the original exit-2 refusal if stdout is closed.
+    return false;
+  }
 }
 
 /** Distinguish an Antigravity Gruff phase context from a managed Stop context. */

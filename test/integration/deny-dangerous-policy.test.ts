@@ -784,19 +784,19 @@ const parserBoundaryCases: ParserBoundaryCase[] = [
     name: "dangerous backtick substitution remains blocked",
     userCommand: 'echo "`rm -rf /`"',
     expectedStatus: 2,
-    expectedPolicyMessage: /Policy destructive/u,
+    expectedPolicyMessage: /Policy unchecked: Backtick command substitution/u,
   },
   {
     name: "incomplete command substitution remains blocked",
     userCommand: 'echo "$(date"',
     expectedStatus: 2,
-    expectedPolicyMessage: /Policy destructive/u,
+    expectedPolicyMessage: /Policy unchecked: Complex command substitution/u,
   },
   {
     name: "incomplete process substitution remains blocked",
     userCommand: "cat <(sort",
     expectedStatus: 2,
-    expectedPolicyMessage: /Policy destructive/u,
+    expectedPolicyMessage: /Policy unchecked: Complex command substitution/u,
   },
   {
     name: "genuine benign process substitution remains recursively checked and allowed",

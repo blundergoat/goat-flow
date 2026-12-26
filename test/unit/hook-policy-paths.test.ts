@@ -58,6 +58,10 @@ it("normalizes rooted Windows operands while retaining POSIX escapes", () => {
 it("protects key files while excluding proven jq and yq query data", () => {
   const cases: ReadonlyArray<readonly [string[], boolean]> = [
     [["cat keys/private.PEM", "cat"], true],
+    [["cat keys/client.P12", "cat"], true],
+    [["cat fixtures/.bundle.P12", "cat"], true],
+    [["jq -r .metadata.p12 input.json", "jq"], false],
+    [["cat keys/client.p12.example", "cat"], false],
     [["cat 'private\nname.key'", "cat"], true],
     [["cat 'private\u2028name.key'", "cat"], true],
     [["cat .key", "cat"], false],
@@ -98,6 +102,11 @@ it("protects credential paths and retains sample and application controls", () =
   const cases: ReadonlyArray<readonly [string[], boolean]> = [
     [["cat .env"], true],
     [["cat .env.local"], true],
+    [["cat .EnV.LOCAL"], true],
+    [["cat .ENV.example"], true],
+    [["cat .Env*", "cat"], true],
+    [["source secrets/.env?", "source"], true],
+    [["cp .env.[ab] out", "cp"], true],
     [["cat .env.example"], false],
     [["cat .env.example.local"], true],
     [["printf x>.env.example"], false],
@@ -115,6 +124,17 @@ it("protects credential paths and retains sample and application controls", () =
     [["cat ~/.netrc"], true],
     [["cat ~/.git-credentials"], true],
     [["cat ~/.config/gh/hosts.yml"], true],
+    [["cat ~/.claude/.credentials.json"], true],
+    [["cat ~/.codex/auth.json"], true],
+    [["cat ~/.gemini/oauth_creds.json"], true],
+    [["cat ~/.config/github-copilot/apps.json"], true],
+    [["cat ~/.config/github-copilot/hosts.json"], true],
+    [["cat ~/.azure/msal_token_cache.json"], true],
+    [["cat ~/.terraform.d/credentials.tfrc.json"], true],
+    [["cat src/auth.json"], false],
+    [["cat ~/.claude/settings.json"], false],
+    [["cat ~/.codex/config.toml"], false],
+    [["cat ~/.config/github-copilot/apps.json.example"], false],
     [["cat ~/.pgpass"], true],
     [["cat application_default_credentials.json"], true],
     [["cat credentials.json"], true],
@@ -507,6 +527,24 @@ it("applies secret-segment rules with one Git inspection and keeps Git's own ref
     };
     for (const [command, scope, reason] of [
       ["cat .env", "secret", /Secret-file access \(cat\)/],
+      [
+        "tar cf out.tar --exclude='.env*' private/.env*",
+        "secret",
+        /Secret-file access/,
+      ],
+      [
+        "rsync --exclude .env* .env.local* backup/",
+        "secret",
+        /Secret-file access/,
+      ],
+      ["grep value .env*", "secret", /Secret-file access/],
+      ["zip notes.zip .env* -x '*.tmp'", "secret", /Secret-file access/],
+      ["zip -x '*.tmp' @ notes.zip .env*", "secret", /Secret-file access/],
+      ["ls .env > .env", "secret", /Secret-file access/],
+      ["test -f .env.local", "secret", /Secret-file access/],
+      ["git show :.env", "secret", /Secret-file access/],
+      ["git ls-files --with-tree=.env", "secret", /Secret-file access/],
+      ["git check-ignore .env .env.local", "secret", /Secret-file access/],
       ["echo hi > .env", "secret", /Secret-file access \(echo\)/],
       ["gh auth token", "secret", /GitHub authentication token/],
       ["xargs git credential fill", "secret", /Git credential output/],
@@ -518,7 +556,31 @@ it("applies secret-segment rules with one Git inspection and keeps Git's own ref
       assert.equal(denial?.scope, scope, command);
       assert.match(denial?.reason ?? "", reason, command);
     }
+    // Pipeline producers and nested commands cannot use the standalone metadata exception.
+    const nested = { ...segmentContext("ls .env"), depth: 1 };
+    assert.equal((await checkSecretSegment(nested, options))?.scope, "secret");
     for (const command of [
+      "test -f .env",
+      "test -f .ENV",
+      "[ -f .EnV ]",
+      "ls -la .eNv",
+      "git ls-files .ENV",
+      "git check-ignore -- .EnV",
+      "[ -f .env ]",
+      "ls .env",
+      "ls -la .env",
+      "git check-ignore .env",
+      "git ls-files -- .env",
+      "ls -la .env*",
+      "git ls-files '.env*'",
+      "find . -name '.env*'",
+      "rsync --exclude '.env*' src/ out/",
+      "tar czf out.tgz --exclude='.env*' .",
+      "tar czf out.tgz --exclude='old files/.env*' .",
+      "zip notes.zip notes.txt -x '.env*' '*.tmp'",
+      "zip -rq notes.zip docs -x '.env' '*.p12'",
+      "zip notes.zip notes.txt --exclude=.env",
+      "zip -x '*.tmp' '.env*' @ notes.zip notes.txt",
       "cat .env.example",
       "echo hello",
       "grep secret src/",

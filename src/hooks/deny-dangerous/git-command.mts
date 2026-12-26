@@ -815,6 +815,8 @@ export function gitHistoryBlockReason(context: GitCommandContext): string {
   }
   if (verb === "commit")
     return "git commit is not allowed. Ask the user to commit manually.";
+  if (verb === "stash")
+    return "git stash can hide other sessions' changes in a shared checkout. Ask the user to run it manually.";
   if (!verb)
     return "A Git alias in this command can write Git history, so it is not allowed. Ask the user to run it manually.";
   return `git ${verb} is not allowed: it writes Git history. Ask the user to run it manually.`;

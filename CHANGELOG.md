@@ -63,6 +63,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
+- The guard [protects saved logins](docs/guardrails.md#protected-files), `.p12` bundles and `.env*` reads. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
+- Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
+- The `git stash` refusal explains how stashing can hide another session’s changes in a shared checkout.
 - Command guards allow long quoted notes after safe file commands such as `mkdir`, and long data input to `redact` and review validation, when the heredoc ends the call.
 - Command guards accept quoted reports with backticks sent through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own first-line command.
 - Command guards allow deleting or emptying files in a named folder in `/tmp`, or in the Windows or macOS temporary folder, including through a variable set once to that path.

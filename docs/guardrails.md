@@ -30,6 +30,31 @@ Only `gh issue comment` and `gh pr comment` qualify for the comment exception. U
 
 Enabled Claude Code deny hooks inspect literal native PowerShell commands with both policies. Dynamic execution and session-state changes that cannot be inspected remain blocked. To refresh existing Claude registrations, run `goat-flow hooks sync .` in the selected project and restart Claude Code.
 
+### Protected files
+
+The dangerous-command guard checks paths in shell commands and in file requests that Copilot CLI and Antigravity send to it. You can edit a note whose filename starts with a command name. In Copilot searches, the guard checks each supplied path and glob. Claude Code and Codex use their own permissions for native file tools.
+
+The guard blocks reads of `.env` in any letter case and patterns such as `.env*` in commands that read, copy or load files. You can still read `.env.example`, list names with `ls -la .env*` and exclude the pattern from an archive. Protected key bundles include `.p12` files.
+
+The guard also protects these saved logins.
+
+| Tool | Protected path under your home directory |
+| --- | --- |
+| Claude Code | `.claude/.credentials.json` |
+| Codex | `.codex/auth.json` |
+| Gemini CLI | `.gemini/oauth_creds.json` |
+| GitHub Copilot | `.config/github-copilot/apps.json` and `.config/github-copilot/hosts.json` |
+| Azure CLI | `.azure/msal_token_cache.json` |
+| Terraform | `.terraform.d/credentials.tfrc.json` |
+
+The check uses the path you supply. It does not inspect file contents or discover credentials under other names.
+
+### Read-only checks
+
+- In a `gh api` read, put a simple variable inside double quotes after a literal path prefix, as in `gh api "repos/$repo/pulls"`. Keep fields, request bodies and write methods out of that call.
+- To check for `.env` without reading it, use `test -f .env`, `[ -f .env ]`, `ls -la .env`, `git ls-files .env` or `git check-ignore .env`. Run the check directly. Piping the file name to a reader stays blocked.
+- In PowerShell, list fields with `Select-Object`, `Format-Table`, `Format-List` or `Sort-Object`. For example, `Get-Process | Where-Object Name -like chrome | Select-Object Name,Id` uses one property comparison and two field names. Commas in file arguments stay blocked.
+
 ## Verification
 
 Installed projects include 170 smoke cases shared by the two guards. Run the checks offline from the project root.
@@ -39,7 +64,7 @@ Installed projects include 170 smoke cases shared by the two guards. Run the che
 - `goat-flow hooks list --json`
 - After trusting the selected checkout: `goat-flow hooks verify . --agent <id> --scenario all --trusted-target` to require both policy groups and check the agent's enabled, supported optional hooks. The report names each skipped optional group and its reason
 
-The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,920 cases, including the 16 that need a broken installation.
+The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers all 2,977 cases, including the 16 that need a broken installation.
 
 - `node workflow/hooks/deny-dangerous.mjs --self-test=full`
 - `node workflow/hooks/deny-git-mutations.mjs --self-test=full`
@@ -73,15 +98,18 @@ Both policies default on. A reviewed project upgrade keeps a running legacy guar
 
 ## Troubleshooting a blocked check
 
-A policy denial means the hook rejected the proposed command. An unavailable policy check also blocks the pending tool, but its diagnostic describes an execution problem rather than a finding about the command.
+A refusal includes the policy label and a reason. Claude Code shows the reason from its registered hook. Codex and direct guard runs prefix it with `BLOCKED:`. An unavailable policy check also blocks the pending tool.
 
 | Diagnostic | Meaning and next step |
 | --- | --- |
 | A named policy or command-syntax denial | Review the proposed command against the named rule. Retrying after a delay does not change the rule. |
-| `Cannot inspect native PowerShell execution or session-state changes` | Use separate literal commands without dynamic syntax. A PowerShell launcher does not change the proposed command's shell; retain its tool-shell context when retrying. |
+| `Policy unchecked:` | The guard could not read enough of the command to decide whether it was safe. Follow the reason it gives. At the 50-segment limit, it reports the number of parts it counted. Use a file tool for long text. |
+| `Cannot inspect native PowerShell syntax` | The reason names the syntax, such as a comma-separated argument list or a method call. Retry with separate literal PowerShell commands and explicit arguments. |
+| `rm -r without safe scoping` | Recursive removal can delete the entire folder. For an approved tracked project folder, use `git rm -r -- <folder>`. Confirm deletion of five or more files first. Ask the user to handle other targets. |
 | `Policy hook unavailable` | Read the named hook and reason. Check Node availability and the installed entrypoint and shared policy store; repair an incomplete installation before retrying. |
 | `sh: 1: node: not found` or `node: Permission denied` at exit status 127 | Node never started, so no policy code ran; this is the host-prerequisite failure described below the table. The agent may run hooks with a different PATH than your terminal: Antigravity on WSL starts them without your shell profile, so it cannot see a `node` from nvm, fnm, volta, asdf or mise. `Permission denied` means a non-executable entry named `node`, such as a directory, came first on that PATH. Install Node where the system PATH finds it, such as the NodeSource `nodejs` package at `/usr/bin/node`. On WSL, `goat-flow audit` and `goat-flow hooks verify --agent antigravity` print a warning when this applies. |
-| `exceeded its deadline; process-tree termination was requested` | The launcher reached its deadline. Let other verification work finish, then retry the same check once on its own. If it times out again, retain the diagnostic and investigate the named hook. A successful sequential retry does not establish what caused the original timeout. |
+| `The policy check timed out before it finished` | The command did not run. Retry the same command. |
+| `exceeded its deadline; process-tree termination was requested` | Gruff or the end-of-turn check reached its deadline. Let other verification work finish, then retry the same check once on its own. If it times out again, retain the diagnostic and investigate the named hook. |
 | `hook timeout configuration is invalid` | Remove or correct `GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS`. An unset or empty value uses the registered deadline; a supplied value must be a positive whole number of milliseconds. Values above the registered ceiling are capped at that ceiling. |
 
 The launcher can report these failures only after Node starts. A host that cannot start Node or rejects the handler before launch has a host-prerequisite failure; the hook cannot guarantee a blocking response at that earlier boundary. Claude is the exception: both policy registrations carry `onFailure: "block"`, so Claude Code 2.1.295 or later blocks the command itself when the handler cannot start, times out, or exits with an unexpected status. Run `goat-flow hooks sync` on an existing installation to add that field; other agents keep the host-prerequisite limit.

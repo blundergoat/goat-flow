@@ -73,6 +73,18 @@ const booleanOptions: ReadonlyArray<readonly [string, boolean]> = [
 
 const apiCommands: ReadonlyArray<readonly [string, boolean]> = [
   ["gh api --help", false],
+  ['gh api "repos/$r/pulls"', false],
+  ['gh api -X GET repos/"${owner}"/"$project"/pulls --paginate', false],
+  ['gh api "/repos/$r/pulls" --method=HEAD', false],
+  ["gh api repos/$r/pulls", true],
+  ['gh api "$r/pulls"', true],
+  ['gh api "repos/$r/pulls" $options', true],
+  ['gh api "repos/$r" --method PATCH', true],
+  ['gh api "repos/$r" -X GET -f state=open', true],
+  ['gh api "repos/$r" --input data.json', true],
+  ['gh api "repos/$r" -iXPOST', true],
+  ['gh api "repos/$r" --jq "$filter"', true],
+  ['gh api "repos/${r:-fallback}"', true],
   ["gh api -h", false],
   ["gh api", true],
   ["gh --repo owner/project api --help", true],

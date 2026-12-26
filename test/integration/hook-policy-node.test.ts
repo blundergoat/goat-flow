@@ -282,7 +282,7 @@ for (const [policy, denied, stderr] of [
   [
     "deny-dangerous",
     "rm -rf /",
-    "BLOCKED: Policy destructive: rm -r without safe scoping. Only for already-approved deletion: use rm on each reviewed literal file, then rmdir on the empty directory. Confirm targets before deleting 5+ files; secret and human-only restrictions still apply.\n",
+    "BLOCKED: Policy destructive: rm -r without safe scoping. It can delete a folder and everything in it. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.\n",
   ],
   [
     "deny-git-mutations",
@@ -442,7 +442,7 @@ test("candidate entrypoints answer JSON providers on stdout and route tool owner
   assert.equal(conflict.status, 2);
   assert.equal(
     conflict.stderr,
-    "BLOCKED: Policy deny-dangerous: Hook received both positional command and stdin payload. Submit exactly one command source.\n",
+    "BLOCKED: Policy unchecked: Hook received both positional command and stdin payload. Submit exactly one command source.\n",
   );
 });
 
@@ -572,6 +572,50 @@ async function delayedPolicyInput(
 }
 
 for (const policy of ["deny-dangerous", "deny-git-mutations"]) {
+  test(`${policy} keeps the provider's refusal channel during startup failure`, (context) => {
+    const { root, hooks, environment } = candidateFixture(context);
+    rmSync(join(hooks, "policy-evaluation.mjs"));
+    for (const [input, channel] of [
+      [
+        '{"tool_name":"Bash","tool_input":{"description":"toolCall"}}',
+        "stderr",
+      ],
+      [
+        '{"toolName":"bash","toolArgs":{"tool_name":"toolCall"}}',
+        "permissionDecision",
+      ],
+      [
+        '{"toolCall":{"name":"run_command","args":{"toolName":"bash"}}}',
+        "decision",
+      ],
+      ['{"toolName":', "permissionDecision"],
+      ['{"toolCall":', "decision"],
+    ] as const) {
+      const result = spawnSync(
+        process.execPath,
+        [join(hooks, `${policy}.mjs`)],
+        {
+          cwd: root,
+          env: environment,
+          input,
+          encoding: "utf8",
+          timeout: 10000,
+        },
+      );
+      assert.equal(result.error, undefined);
+      if (channel === "stderr") {
+        assert.equal(result.status, 2);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, /^Policy hook unavailable/u);
+      } else {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stderr, "");
+        assert.equal(JSON.parse(result.stdout)[channel], "deny", input);
+      }
+    }
+    assertNoSpawnDenials(environment);
+  });
+
   for (const isIncomplete of [false, true]) {
     test(`${policy} waits for delayed provider input with ${isIncomplete ? "missing" : "healthy"} modules`, async (context) => {
       const result = await delayedPolicyInput(context, policy, isIncomplete);

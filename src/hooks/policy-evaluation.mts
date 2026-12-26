@@ -11,7 +11,11 @@ import {
   checkRepositorySegment,
   isBlockedGitHubConnectorTool,
 } from "./deny-dangerous/github-command.mjs";
-import { checkSecretSegment } from "./deny-dangerous/patterns-paths.mjs";
+import {
+  checkSecretSegment,
+  protectedProviderFile,
+  secretFileDenial,
+} from "./deny-dangerous/patterns-paths.mjs";
 import {
   checkCommandChainPolicy,
   checkDestructiveSegment,
@@ -35,6 +39,7 @@ import {
   isPolicySecretFileTool,
   isPolicyShellTool,
   isPolicyPowerShellTool,
+  MISSING_POLICY_INPUT_REASON,
   policyCommandSizeRefusal,
   policySegmentCountRefusal,
   rawPolicyInputRefusal,
@@ -42,6 +47,7 @@ import {
   readPolicyArguments,
   readPolicyRequest,
   type PolicyArguments,
+  type PolicyFileOperands,
   type PolicyHookInput,
   type PolicyOutputMode,
   type RequestState,
@@ -936,6 +942,23 @@ export interface PolicyResponse {
   exitCode: number;
 }
 
+/** These refusals report incomplete inspection, regardless of which guard encountered them. */
+const uncheckedReasonPrefixes: readonly string[] = [
+  "Cannot inspect ",
+  "Backtick command substitution",
+  "Complex command substitution",
+  "Unrecognised Git global option",
+  "Git ext transport with escaped spaces cannot be inspected",
+  "Command exceeds the ",
+  "Command has too many command substitutions",
+  "Hook payload did not expose",
+  "Hook payload exceeds",
+  "Hook received both positional",
+  "Native command prefixes exceed inspection depth",
+  "Native conditional nesting exceeds inspection depth",
+  "PowerShell script-block nesting exceeds inspection depth",
+];
+
 /**
  * Render a verdict through the provider's channel: Copilot and Antigravity read JSON on stdout with exit 0, everyone else reads
  * `BLOCKED: Policy <scope>: <reason>` on stderr with exit 2. An allowed Antigravity request still needs an explicit allow envelope.
@@ -954,7 +977,12 @@ export function renderPolicyResponse(
       stderr: "",
       exitCode: 0,
     };
-  const reason = `Policy ${denial.scope}: ${denial.reason}`;
+  const scope = uncheckedReasonPrefixes.some((prefix) =>
+    denial.reason.startsWith(prefix),
+  )
+    ? "unchecked"
+    : denial.scope;
+  const reason = `Policy ${scope}: ${denial.reason}`;
   if (mode === "copilot-json")
     return {
       stdout: `${JSON.stringify({ permissionDecision: "deny", permissionDecisionReason: reason })}\n`,
@@ -1040,17 +1068,18 @@ function ownsPolicyRequest(run: PolicyRun, request: RequestState): boolean {
   );
 }
 
-/**
- * Read a file tool's request as a path, not shell text: a Windows backslash is a separator there.
- * Read as an escape, it would collapse `C:\Users\me\.env` into one word, and the denial would name that word.
- *
- * @param request - the parsed provider request; shell and PowerShell text keep their own escapes
- * @returns the text to evaluate, with file-tool backslashes turned into forward slashes
- */
-function policyRequestText(request: RequestState): string {
-  return isPolicySecretFileTool(request.tool)
-    ? request.command.replaceAll("\\", "/")
-    : request.command;
+/** Inspect literal paths and their search filters after enforcing the request's byte limit. */
+function evaluatePolicyFiles(
+  run: PolicyRun,
+  files: PolicyFileOperands,
+  text: string,
+): PolicyDenial | null {
+  const size = policyCommandSizeRefusal(text, text);
+  if (size !== null) return { scope: run.guard, reason: size };
+  const path = protectedProviderFile(files);
+  return path === undefined
+    ? null
+    : secretFileDenial(path.slice(path.lastIndexOf("/") + 1));
 }
 
 /** Keep native path separators literal and mask only POSIX heredoc data. */
@@ -1211,14 +1240,14 @@ export async function runPolicyHook(
       request.structured
         ? {
             scope: run.guard,
-            reason: "Hook payload did not expose a bash command to evaluate",
+            reason: MISSING_POLICY_INPUT_REASON,
           }
         : null,
     );
+  if (request.files)
+    return respond(evaluatePolicyFiles(run, request.files, request.command));
   const host = isPolicyPowerShellTool(request.tool) ? "powershell" : "";
-  return respond(
-    await evaluatePolicyCommand(run, policyRequestText(request), host),
-  );
+  return respond(await evaluatePolicyCommand(run, request.command, host));
 }
 
 /** Finish before the launcher's kill deadline: its configured timeout or the 25-second policy ceiling, less two seconds to reply. */

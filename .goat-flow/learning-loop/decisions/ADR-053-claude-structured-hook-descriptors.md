@@ -53,6 +53,7 @@ The regression in `test/integration/hook-command-spawn-matrix.test.ts` (search: 
 
 ## Consequences
 
+- On 2026-12-26, Claude Code 2.1.358 on Linux displayed only the reason for a policy refusal through its registered exec-form handler. The launcher recognizes the Claude registration and synchronously writes a `PreToolUse` JSON denial. Exit 0 requires a complete write. A crash, timeout, invalid refusal or failed write keeps exit 2. See `src/hooks/hook-launch.mts` (search: `writeRegisteredClaudeRefusal`) and `test/integration/hook-command-native-replay.test.ts` (search: `keeps Claude blocked when a refusal cannot be delivered`).
 - Claude handlers bypass host-shell tokenization; the live Windows capture delivered `BLOCKED: Policy destructive:` at exit 2.
 - Claude rows carry `bash: "exit 0"` and `powershell: "exit 0"`; they change local routing for hosts that combine config sources and establish no provider-delivery evidence.
 - Claude policy rows carry `onFailure: "block"`; a Claude policy row that lacks it is drift that `hooks sync` repairs, and the field is never written for Codex, Copilot, or Antigravity.

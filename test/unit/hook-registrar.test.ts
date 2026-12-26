@@ -914,8 +914,12 @@ describe("hook registrar: launchers and installation", () => {
         CLAUDE_DANGEROUS_PAYLOAD,
         withEnv,
       );
-      assert.equal(scratchBlocked.status, 2);
-      assert.match(scratchBlocked.stderr, /BLOCKED: Policy/u);
+      assert.equal(scratchBlocked.status, 0, scratchBlocked.stderr);
+      assert.equal(scratchBlocked.stderr, "");
+      const denial = JSON.parse(scratchBlocked.stdout).hookSpecificOutput;
+      assert.equal(denial.hookEventName, "PreToolUse");
+      assert.equal(denial.permissionDecision, "deny");
+      assert.match(denial.permissionDecisionReason, /^Policy /u);
       const withoutEnv = runClaudeLauncher(mainLauncher, scratch);
       assert.equal(withoutEnv.status, 2);
       assert.match(withoutEnv.stderr, /Policy hook unavailable/u);

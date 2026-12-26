@@ -8,6 +8,8 @@
 import { readSync } from "node:fs";
 /** Raw provider envelopes may encode a valid 256 KiB command with JSON escapes, but must not consume unbounded memory. */
 export const RAW_POLICY_PAYLOAD_LIMIT_BYTES = 2 * 1024 * 1024;
+/** Recovery for a missing or unreadable tool request, shared with stdin read failures. */
+export const MISSING_POLICY_INPUT_REASON = "Hook payload did not expose a command or file path to evaluate. Submit a tool request with a literal command or file path.";
 /**
  * Read at most one byte beyond the raw envelope limit so the policy can refuse oversized stdin without buffering the rest.
  *
@@ -62,12 +64,34 @@ export function parsePolicyPayload(payload) {
     return record;
 }
 /**
- * Choose the existing response channel even when malformed input cannot be decoded.
+ * Choose the reply channel using only the provider envelope's own keys.
  *
- * @param payload - raw provider text, which may be truncated or invalid JSON
- * @returns the channel suggested by provider key spelling, or the generic stderr channel
+ * @param payload - decoded envelope or raw provider text, which can be truncated
+ * @returns the provider channel, with a spelling-based fallback for malformed input
  */
 export function detectPolicyOutputMode(payload) {
+    let parsed;
+    if (typeof payload === "string") {
+        try {
+            parsed = objectRecord(JSON.parse(payload));
+        }
+        catch {
+            return guessPolicyOutputMode(payload);
+        }
+    }
+    else {
+        parsed = payload;
+    }
+    if (!parsed)
+        return "stderr-exit";
+    if (Object.hasOwn(parsed, "toolName") && !Object.hasOwn(parsed, "tool_name"))
+        return "copilot-json";
+    if (Object.hasOwn(parsed, "toolCall"))
+        return "antigravity-json";
+    return "stderr-exit";
+}
+/** Oversized, invalid or incomplete bytes cannot provide a trusted envelope. */
+function guessPolicyOutputMode(payload) {
     if (payload.includes('"toolName"') && !payload.includes('"tool_name"'))
         return "copilot-json";
     if (payload.includes('"toolCall"'))
@@ -99,6 +123,88 @@ function decodedArguments(encodedArguments) {
 export function extractPolicyToolName(payload) {
     return firstString(payload.toolName, payload.tool_name, objectRecord(payload.toolCall)?.name, payload.name);
 }
+/** Keep the same path field precedence for shell operands and native file tools. */
+function firstPolicyPath(payload, toolArgs, toolArgsSnake) {
+    const toolInput = objectRecord(payload.tool_input) ?? {};
+    const toolCall = objectRecord(objectRecord(payload.toolCall)?.args) ?? {};
+    return firstString(toolInput.file_path, toolInput.path, toolCall.AbsolutePath, toolCall.TargetFile, toolCall.FilePath, toolCall.SearchPath, toolCall.path, toolCall.file_path, payload.path, payload.file_path, toolArgs.file_path, toolArgs.path, toolArgs.AbsolutePath, toolArgs.TargetFile, toolArgs.FilePath, toolArgs.SearchPath, toolArgsSnake.file_path, toolArgsSnake.path, toolArgsSnake.AbsolutePath, toolArgsSnake.TargetFile, toolArgsSnake.FilePath, toolArgsSnake.SearchPath, toolCall.Path);
+}
+/** Refuse the whole search when a supplied operand cannot be inspected. */
+function searchOperands(operand) {
+    if (operand === undefined)
+        return [];
+    const items = Array.isArray(operand) ? operand : [operand];
+    if (!items.length ||
+        !items.every((item) => typeof item === "string" && item.trim() !== ""))
+        return null;
+    return items;
+}
+/** Widen unsupported glob groups to a wildcard and keep the surrounding pattern. An unresolved group may still select a protected name. */
+function boundedSearchPattern(filter) {
+    const group = filter.search(/[@+?!*]?[[{(]/u);
+    if (group < 0)
+        return filter;
+    const end = Math.max(filter.lastIndexOf("]"), filter.lastIndexOf("}"), filter.lastIndexOf(")"));
+    return (filter.slice(0, group) + "**" + (end < group ? "" : filter.slice(end + 1)));
+}
+/** A single star stays inside a filename. A globstar followed by a slash consumes zero or more whole directories. */
+function advanceSearchWildcard(token, name, reachable) {
+    let earlier = false;
+    for (let i = 0; i < name.length; i++) {
+        earlier ||= reachable[i] === true;
+        const consume = token === "**/"
+            ? earlier && name[i] === "/"
+            : reachable[i] && (token === "**" || name[i] !== "/");
+        if (consume)
+            reachable[i + 1] = true;
+    }
+}
+/**
+ * Compare a provider glob with a short, known target. Each slot represents a matched prefix of the target.
+ * @param filter - the normalized filename filter supplied by the search tool
+ * @param name - the protected basename or path relative to the search root
+ * @returns true if the filter could include the name, including when an exclusion alone leaves it unresolved
+ */
+export function policyFileFilterMaySelect(filter, name) {
+    if (filter.startsWith("!"))
+        return true;
+    const pattern = boundedSearchPattern(filter);
+    const reachable = Array(name.length + 1).fill(false);
+    reachable[0] = true;
+    for (const [token] of pattern.matchAll(/\*\*\/?|\*|[^]/gu)) {
+        if (token.startsWith("*")) {
+            advanceSearchWildcard(token, name, reachable);
+        }
+        else {
+            // Scan backward so this token consumes one character. A forward scan could reuse a match it had just recorded.
+            for (let i = name.length; i > 0; i--)
+                reachable[i] =
+                    reachable[i - 1] === true &&
+                        (token === name[i - 1] || (token === "?" && name[i - 1] !== "/"));
+            reachable[0] = false;
+        }
+    }
+    return reachable[name.length] === true;
+}
+/** A file tool needs an explicit path. A search glob never supplies the missing folder. */
+function policyFilePaths(payload, tool) {
+    const toolArgs = decodedArguments(payload.toolArgs);
+    const toolArgsSnake = decodedArguments(payload.tool_args);
+    const path = firstPolicyPath(payload, toolArgs, toolArgsSnake);
+    let paths = path.trim() ? [path] : [];
+    if (!["grep", "rg"].includes(asciiLowerCase(tool)))
+        return { paths };
+    let globs = [];
+    for (const args of [toolArgs, toolArgsSnake]) {
+        const folders = searchOperands(args.paths);
+        const patterns = searchOperands(args.glob);
+        if (!folders || !patterns)
+            return { paths: [], globs: [] };
+        paths = paths.concat(folders);
+        globs = globs.concat(patterns);
+    }
+    return { paths, globs: paths.length ? globs : [] };
+}
 /**
  * Extract command/path fields in provider precedence; embedded argument JSON is never executed.
  *
@@ -114,7 +220,7 @@ export function extractPolicyCommandText(payload, checkCommand = "") {
     const toolArgs = decodedArguments(payload.toolArgs);
     const toolArgsSnake = decodedArguments(payload.tool_args);
     let command = firstString(toolInput.command, toolCall.CommandLine, toolCall.command, toolCall.commandLine, toolCall.input, payload.command, payload.input, toolArgs.command, toolArgs.CommandLine, toolArgs.commandLine, toolArgs.input, toolArgsSnake.command, toolArgsSnake.CommandLine, toolArgsSnake.commandLine, toolArgsSnake.input);
-    const path = firstString(toolInput.file_path, toolInput.path, toolCall.AbsolutePath, toolCall.TargetFile, toolCall.FilePath, toolCall.SearchPath, toolCall.path, toolCall.file_path, payload.path, payload.file_path, toolArgs.file_path, toolArgs.path, toolArgs.AbsolutePath, toolArgs.TargetFile, toolArgs.FilePath, toolArgs.SearchPath, toolArgsSnake.file_path, toolArgsSnake.path, toolArgsSnake.AbsolutePath, toolArgsSnake.TargetFile, toolArgsSnake.FilePath, toolArgsSnake.SearchPath, toolCall.Path);
+    const path = firstPolicyPath(payload, toolArgs, toolArgsSnake);
     if (path && !command.includes(path))
         command += " " + path;
     return command.replace(/^ /u, "");
@@ -214,7 +320,7 @@ export function policyCommandSizeRefusal(command, maskedCommand, boundedQuotedDa
  */
 export function policySegmentCountRefusal(segmentCount) {
     return segmentCount > 50
-        ? "Command exceeds the 50-segment policy inspection limit. Split it into smaller independent calls or use a supported script route."
+        ? `Command exceeds the 50-segment policy inspection limit (${segmentCount} segments). Split it into smaller independent calls. Use a file tool for long text.`
         : null;
 }
 const leadingRequestSpace = /^[ \t\n\v\f\r]+/u;
@@ -289,8 +395,25 @@ export function rawPolicyInputRefusal(args, input) {
     if (raw.byteLength <= RAW_POLICY_PAYLOAD_LIMIT_BYTES)
         return null;
     return {
-        mode: detectPolicyOutputMode(Buffer.from(raw).toString("latin1")),
+        mode: guessPolicyOutputMode(Buffer.from(raw).toString("latin1")),
         reason: `Hook payload exceeds the ${RAW_POLICY_PAYLOAD_LIMIT_BYTES}-byte policy input limit. Submit a smaller provider request.`,
+    };
+}
+/** Only the size check uses the joined text. The file policy receives each path separately. */
+function providerRequest(parsed) {
+    const tool = extractPolicyToolName(parsed);
+    const files = isPolicySecretFileTool(tool)
+        ? policyFilePaths(parsed, tool)
+        : undefined;
+    return {
+        mode: detectPolicyOutputMode(parsed),
+        tool,
+        ...(files && { files }),
+        command: files
+            ? files.paths.concat(files.globs ?? []).join(" ")
+            : extractPolicyCommandText(parsed),
+        structured: true,
+        webSocketOnly: isPolicyWebSocketMonitor(parsed),
     };
 }
 /**
@@ -324,8 +447,8 @@ export function readPolicyRequest(args, input) {
         // Undecodable bytes expose no command the policy could trust.
         const raw = Buffer.from(readStdin()).toString("latin1");
         return {
-            mode: detectPolicyOutputMode(raw),
-            reason: "Hook payload did not expose a bash command to evaluate",
+            mode: guessPolicyOutputMode(raw),
+            reason: MISSING_POLICY_INPUT_REASON,
         };
     }
     const structured = args.check === "" &&
@@ -340,23 +463,13 @@ export function readPolicyRequest(args, input) {
                 webSocketOnly: false,
             },
         };
-    const mode = detectPolicyOutputMode(payload);
     try {
-        const parsed = parsePolicyPayload(payload);
-        return {
-            request: {
-                mode,
-                tool: extractPolicyToolName(parsed),
-                command: extractPolicyCommandText(parsed),
-                structured,
-                webSocketOnly: isPolicyWebSocketMonitor(parsed),
-            },
-        };
+        return { request: providerRequest(parsePolicyPayload(payload)) };
     }
     catch {
         return {
-            mode,
-            reason: "Hook payload did not expose a bash command to evaluate",
+            mode: guessPolicyOutputMode(payload),
+            reason: MISSING_POLICY_INPUT_REASON,
         };
     }
 }

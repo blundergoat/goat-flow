@@ -201,7 +201,7 @@ function createNativePolicyFixture(agent: NativeFixtureAgent) {
     const agent=${JSON.stringify(agent)};
     if(agent==="copilot")process.stdout.write(JSON.stringify({permissionDecision:blocked?"deny":"allow"})+"\\n");
     else if(agent==="antigravity")process.stdout.write(JSON.stringify({decision:blocked?"deny":"allow"})+"\\n");
-    else if(blocked){process.stderr.write("BLOCKED: Policy native fixture\\n");process.exitCode=2;}
+    else if(blocked){process.stderr.write("BLOCKED: Policy destructive: Native fixture refusal.\\n");process.exitCode=2;}
   `,
   );
   const environment = restrictedConsumerEnvironment(parent);
@@ -347,9 +347,9 @@ describe("managed Node registered policy replay", () => {
     }
   });
 
-  // Writes transport-only denial fixtures so each provider's registered response is exercised independently of the unported policy parser.
-  it("preserves each provider's denial reply through its saved native descriptor", () => {
-    for (const agent of NATIVE_FIXTURE_AGENTS) {
+  for (const agent of NATIVE_FIXTURE_AGENTS) {
+    // An inert evaluator returns the same refusal through each host's saved descriptor.
+    it(`preserves the ${agent} denial reply through its saved native descriptor`, () => {
       const fixture = createNativePolicyFixture(agent);
       const result = runNativePolicyFixture(
         fixture,
@@ -357,7 +357,7 @@ describe("managed Node registered policy replay", () => {
       );
       assert.equal(
         result.status,
-        agent === "claude" || agent === "codex" ? 2 : 0,
+        agent === "codex" ? 2 : 0,
         `${agent}: ${result.stderr}`,
       );
       assert.equal(
@@ -365,7 +365,17 @@ describe("managed Node registered policy replay", () => {
         agent === "claude" ? 2 : 3,
         `${agent}`,
       );
-      if (agent === "antigravity")
+      if (agent === "claude") {
+        assert.deepEqual(JSON.parse(result.stdout), {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              "Policy destructive: Native fixture refusal.",
+          },
+        });
+        assert.equal(result.stderr, "");
+      } else if (agent === "antigravity")
         assert.equal(JSON.parse(result.stdout).decision, "deny", `${agent}`);
       else if (agent === "copilot")
         assert.equal(
@@ -376,8 +386,69 @@ describe("managed Node registered policy replay", () => {
       else
         assert.match(
           result.stderr,
-          /BLOCKED: Policy native fixture/u,
+          /BLOCKED: Policy destructive: Native fixture refusal/u,
           `${agent}`,
+        );
+    });
+  }
+
+  // The fixture spawns Claude's saved handler with unwritable stdout or a failing evaluator. Empty stdout at exit 0 would allow the tool.
+  it("keeps Claude blocked when a refusal cannot be delivered or the guard fails", () => {
+    const fixture = createNativePolicyFixture("claude");
+    const input = denyPayload("native fixture deny");
+    const selected = agentHookSpawnDescriptor(
+      fixture.descriptor,
+      process.platform,
+    );
+    const readOnlyOutput = openSync(
+      join(fixture.hooks, "deny-dangerous.mjs"),
+      "r",
+    );
+    try {
+      const result = spawnSync(selected.command, selected.args, {
+        cwd: fixture.projectRoot,
+        env: fixture.environment,
+        input,
+        encoding: "utf8",
+        stdio: ["pipe", readOnlyOutput, "pipe"],
+        timeout: 15000,
+      });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, 2, result.stderr);
+    } finally {
+      closeSync(readOnlyOutput);
+    }
+    for (const [label, source] of [
+      ["crash", "process.exitCode=1"],
+      ["timeout", "setInterval(()=>{},10000)"],
+      [
+        "unexpected success output",
+        'process.stdout.write("incomplete fixture reply")',
+      ],
+      [
+        "unexpected success diagnostic",
+        'process.stderr.write("incomplete fixture reply")',
+      ],
+      ["missing reason", "process.exitCode=2"],
+      [
+        "unavailable",
+        'process.stderr.write("BLOCKED: Policy deny-dangerous: Policy hook unavailable: fixture.\\n");process.exitCode=2',
+      ],
+      [
+        "malformed",
+        'process.stderr.write("BLOCKED: Policy secret: fixture\\nextra line\\n");process.exitCode=2',
+      ],
+    ]) {
+      writeFileSync(join(fixture.hooks, "deny-dangerous.mjs"), source);
+      fixture.environment.GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS =
+        label === "timeout" ? "250" : "5000";
+      const result = runNativePolicyFixture(fixture, input);
+      assert.equal(result.status, 2, label);
+      assert.equal(result.stdout, "", label);
+      if (label === "timeout")
+        assert.match(
+          result.stderr,
+          /policy check timed out before it finished\. The proposed command did not run\. Retry the same command/u,
         );
     }
   });
