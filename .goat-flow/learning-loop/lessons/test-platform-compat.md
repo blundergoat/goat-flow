@@ -1,6 +1,6 @@
 ---
 category: test-platform-compat
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** Platform and runtime differences that break tests - CI Node versions older than local, Windows path/URL shapes and symlink privileges, filesystem-clock skew, and npm scripts that assume a POSIX shell. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md); shell and process behaviour under a test is [test-shell-environment.md](test-shell-environment.md).
@@ -80,7 +80,7 @@ spawnSync(process.execPath, ["--import", TSX_LOADER_URL, CLI_PATH, ...args], ...
 
 ## Lesson: Windows test runs require explicit EPERM handling for symlink fixtures
 
-**Status:** active | **Created:** 2026-05-11 | **Trigger phase:** ACT | **Incident count:** 6 | **Latest occurrence:** 2026-09-27
+**Status:** active | **Created:** 2026-05-11 | **Trigger phase:** ACT | **Incident count:** 7 | **Latest occurrence:** 2026-12-27
 **Severity:** INTEGRATION
 **Caught at:** VERIFY
 
@@ -111,6 +111,8 @@ function symlinkOrSkip(t: TestContext, target: string, link: string): boolean {
 Each test that uses `symlinkSync` accepts a `TestContext` arg (`(t) => { ... }`) and bails early when the helper returns false. Evidence: `test/integration/main-guard.test.ts` (search: `symlinkOrSkip`), `test/unit/skill-quality/helpers.ts` (search: `symlinkOrSkip`), `test/unit/terminal-uploads.test.ts` (search: `symlinkOrSkip`).
 
 Incident ledger: distinguish a missing fixture capability from a product failure, and keep unrelated assertions running.
+
+- **Recurrence 2026-12-27:** The instruction-evaluator test stopped at its first file link with Windows `EPERM`. A directory junction let the same host exercise both rejected paths and the oversized-file assertion. The isolated test passed with zero skips. `test/unit/instruction-evaluator.test.ts` (search: `reports rejected reads and unsafe references`).
 
 - **Recurrence 2026-08-22 (ACTUAL_MEASURED):** Three managed-shape fixtures and an existing scan-root fixture raised symlink `EPERM`; hard-linked variants ran. Guard only link mutations at their owning `TestContext`, preserving other filesystem failures. Anchors: `test/unit/hook-registrar-surfaces.test.ts` (search: `mutateOrSkip`) and `test/unit/hook-registrar.helpers.ts` (search: `MANAGED_SHAPE_MUTATIONS`).
 - **Recurrence 2026-08-22 (ACTUAL_MEASURED):** Focused ADR-053 suites passed, but the native fast suite failed on unguarded symlinks and a `C:\...` hook path whose backslashes Bash consumed, returning 127. Anchors: `test/unit/hooks-runtime-evidence.test.ts` (search: `still executes a regular in-checkout hook script`).

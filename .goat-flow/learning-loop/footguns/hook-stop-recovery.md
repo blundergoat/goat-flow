@@ -1,6 +1,6 @@
 ---
 category: hook-stop-recovery
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** Stop recovery: whether a registered Stop hook reaches the model past project and hook trust gates, and whether the Stop re-entry guard can keep its state. Runtime delivery, provider result adapters, and policy-module correctness live in [hooks.md](hooks.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md).
@@ -28,6 +28,23 @@ last_reviewed: 2026-11-30
 **Why it happens:** Documented support, trust state, and live delivery change independently. By 2026-08-09 Codex and Antigravity documented `PostToolUse` and `Stop` and Copilot documented `postToolUse` and `agentStop`, which made the earlier capture stale evidence rather than proof that delivery works. **Recurrence 2026-08-10 on Codex CLI 0.147.0:** ignoring user configuration also removed the project trust record, so the project hook layer stayed inactive even with handler review bypassed; a session-only whole-table project trust override activated it and PostToolUse and Stop then delivered in exec and interactive modes, while the provider-owned timeout stayed silent, so Goat Flow must finish first and return its own unavailable response.
 
 **Evidence:** `src/cli/server/hooks-registry.ts` (search: `hook-provider-adapter.v1:codex:turn-stop`) is the Codex Stop evidence gate; `src/cli/hook-contracts.ts` (search: `assessHookProviderEvidence`) keeps official documentation, dated live capture, trust, and result delivery as separate states; `workflow/hooks/hook-launch-runtime.mjs` (search: `prepareProviderLauncherUnavailableDelivery`) and `test/integration/hook-consumer-canary.test.ts` (search: `writeObservedCodexFeedbackConfig`) cover the 2026-08-10 shape. `.goat-flow/learning-loop/decisions/ADR-037-separate-post-turn-safety-from-validation.md` (search: `That path is a tombstone`) removes the plan checkbox guard from shipped hooks. `post-turn-safety` was held to the same standard on 2026-06-14, when Antigravity joined Codex in its `unsupportedAgents`; a default-on secret scanner whose Stop event may never fire is false assurance because the dashboard still reports it installed. Provider contracts: [Codex hooks](https://developers.openai.com/codex/hooks), [Antigravity hooks](https://www.antigravity.google/docs/hooks), [GitHub Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference).
+
+## Footgun: A Stop failure inside the scanner skips the launcher's retry limit
+
+**Status:** active | **Created:** 2026-12-27 | **Evidence:** ACTUAL_MEASURED
+**Severity:** INTEGRATION
+**Decision changed:** Test Stop recovery by removing each real scanner module. A stub in place of the scanner only tests the launcher.
+**Trigger phase:** VERIFY
+
+**Prevention:** Use the launcher's verified Stop event to decide whether a startup failure can end a Claude retry. A module with no callable scanner entry point also fails at startup. Once the scanner starts, a crash must block because a finding may have gone unreported. Managed and controller runs pass the failure to the parent that owns the retry.
+
+**Symptoms:** With `post-turn/scanner.mjs` missing or unparsable, Claude Code blocked every Stop. Removing `run-hook.mjs`, `hook-launch.mjs` or `post-turn-safety.mjs` blocked once and then ended the turn, as documented.
+
+**Why it happens:** Two processes can report an unavailable scan. The launcher knows whether Claude is already continuing. The scanner's own final `catch` reported the failure without that fact, so each Stop looked like the first. The recovery tests replaced the scanner with a stub and never reached that `catch`.
+
+**Evidence:** `src/hooks/post-turn-safety.mts` (search: `failedScanStopContext`); `src/hooks/hook-launch.mts` (search: `isRepeatedClaudeStop`); `test/integration/post-turn-launcher-recovery.test.ts` (search: `leaves Codex its own retry`).
+
+**Follow-up on 2026-12-27:** The legacy scanner accepted an eventless session that the launcher could not verify. Reusing its fingerprint let that retry end after a load failure. A missing scanner export caused the opposite error and kept a verified retry blocked. The native fixtures now check both boundaries in `test/integration/post-turn-launcher-recovery.test.ts` (search: `invalidClaudeStopInputs`) and (search: `no callable entry point`).
 
 ## Footgun: Absolute `mkdir -p` under Git Bash on a WSL network path leaves the Stop re-entry guard without state
 

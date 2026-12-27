@@ -24,7 +24,10 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { installPostTurnHook } from "./post-turn-safety-hook.helpers.js";
+import {
+  createCommittedRepo,
+  installPostTurnHook,
+} from "./post-turn-safety-hook.helpers.js";
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 import {
@@ -49,6 +52,13 @@ const launcherPath = selectedHookPath(
 const stopMode = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 const scriptArgument = ".goat-flow/hooks/post-turn-safety.mjs";
 const invalidClaudeStopInputs = [
+  '{"session_id":"legacy-session","stop_hook_active":true}',
+  '{"hook_event_name":"Stop","session_id":"   ","stop_hook_active":true}',
+  JSON.stringify({
+    hook_event_name: "Stop",
+    session_id: "é".repeat(257),
+    stop_hook_active: true,
+  }),
   '{"hook_event_name":"Stop","stop_hook_active":true}',
   '{"hook_event_name":"PostToolUse","session_id":"claude-session","stop_hook_active":true}',
   '{"hook_event_name":"Stop","session_id":"claude-session","stop_hook_active":"true"}',
@@ -95,6 +105,22 @@ function launchStop(
       env: { ...process.env, ...overrides.environment },
     },
   );
+}
+
+/** Run Claude's Stop, which names no turn; `input` replaces the valid event. */
+function launchClaudeStop(
+  projectRoot: string,
+  isStopHookActive: boolean,
+  input = JSON.stringify({
+    hook_event_name: "Stop",
+    session_id: "claude-session",
+    stop_hook_active: isStopHookActive,
+  }),
+) {
+  return launchStop(projectRoot, "claude-turn", isStopHookActive, {
+    responseMode: "post-turn",
+    input,
+  });
 }
 
 /** Supply the minimum scanner result so assertions isolate the response a user sees.
@@ -282,6 +308,55 @@ describe("continuation recovery", () => {
         assert.equal(replay(false).status, 2);
       }));
   }
+  // The scanner loads these itself: the first before it reads the Stop input, the second after.
+  for (const missingModule of ["context.mjs", "recovery.mjs"]) {
+    it(`bounds Claude Stop when the scanner cannot load ${missingModule} and leaves Codex its own retry`, () =>
+      withProject((projectRoot) => {
+        installPostTurnHook(projectRoot);
+        rmSync(join(projectRoot, ".goat-flow/hooks/post-turn", missingModule));
+        assert.equal(launchClaudeStop(projectRoot, false).status, 2);
+        for (let continuation = 0; continuation < 2; continuation += 1) {
+          const repeated = launchClaudeStop(projectRoot, true);
+          assert.equal(repeated.status, 0, repeated.stderr);
+          assert.match(repeated.stderr, /ending repeated Stop.*no clean scan/u);
+        }
+        for (const input of invalidClaudeStopInputs)
+          assert.equal(
+            launchClaudeStop(projectRoot, true, input).status,
+            2,
+            input,
+          );
+        assertBlocked(launchStop(projectRoot, "codex-turn"));
+        assertWarning(launchStop(projectRoot, "codex-turn", true));
+      }));
+  }
+  it("bounds Claude recovery when the installed scanner has no callable entry point", () =>
+    withProject((projectRoot) => {
+      createCommittedRepo(projectRoot);
+      installPostTurnHook(projectRoot);
+      writeFileSync(
+        join(projectRoot, ".goat-flow/hooks/post-turn/scanner.mjs"),
+        "export {};\n",
+      );
+      assert.equal(launchClaudeStop(projectRoot, false).status, 2);
+      const retry = launchClaudeStop(projectRoot, true);
+      assert.equal(retry.status, 0, retry.stderr);
+      assert.match(retry.stderr, /ending repeated Stop.*no clean scan/u);
+    }));
+  it("keeps blocking Claude when the scanner crashes after it starts, because a finding may be lost", () =>
+    withProject((projectRoot) => {
+      createCommittedRepo(projectRoot);
+      installPostTurnHook(projectRoot);
+      writeFileSync(
+        join(projectRoot, ".goat-flow/hooks/post-turn/scanner.mjs"),
+        "export function scanChangedContent() { throw new Error('crash'); }\n",
+      );
+      for (const isStopHookActive of [false, true, true]) {
+        const reply = launchClaudeStop(projectRoot, isStopHookActive);
+        assert.equal(reply.status, 2, reply.stderr);
+        assert.match(reply.stderr, /hook unavailable/u);
+      }
+    }));
   for (const startupFailure of ["missing script", "invalid timeout"] as const) {
     it(`bounds Claude launcher ${startupFailure} without releasing repaired safety findings`, () =>
       withProject((projectRoot) => {

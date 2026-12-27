@@ -1094,7 +1094,7 @@ def remember_replaced(candidate, previous):
     """Keep a retry record in the new release until Playwright can reclaim the old builds."""
     if previous and previous != base:
         info = previous.stat()
-        (candidate / PENDING_GC).write_text(f"{previous.name}\n{info.st_dev}:{info.st_ino}\n", encoding="ascii")
+        (candidate / PENDING_GC).write_bytes(f"{previous.name}\n{info.st_dev}:{info.st_ino}\n".encode("ascii"))
 
 
 def pending_release(active, native):
@@ -1102,7 +1102,8 @@ def pending_release(active, native):
     record = active / PENDING_GC
     if not os.path.lexists(record):
         return None
-    match = plain_file(record) and re.fullmatch(rb"(release\.[A-Za-z0-9_-]+)\n(\d+):(\d+)\n", record.read_bytes())
+    # Older Windows releases wrote the same receipt with CRLF.
+    match = plain_file(record) and re.fullmatch(rb"(release\.[A-Za-z0-9_-]+)\r?\n(\d+):(\d+)\r?\n", record.read_bytes())
     if match:
         previous = active.parent / match[1].decode()
         if previous != active and previous.is_dir() and not redirected(previous):

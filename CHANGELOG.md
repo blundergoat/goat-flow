@@ -72,7 +72,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Gruff no longer writes health markers through linked folders or files.
 - `hooks verify` now fails when the end-of-turn hook rejects valid input. Text output explains why a check did not run.
 - Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
-- A turn can now end during an unfinished Git merge. Stop warns once about unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
+- A turn can now end during an unfinished Git merge. Each Stop gives one warning with the number of unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
 - Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
 - The guard [protects saved logins](docs/guardrails.md#protected-files) and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
 - Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
@@ -82,7 +82,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
 - Command guards catch commands hidden by a quoted shell name, brackets (including brackets around a heredoc), a comment ending in a backslash, a nested `case` list, a looked-up value or a value that holds several commands, such as `x=$(a; b)`. Examples are `(./gen.sh | bash)`, `(cat<server.key)` and `git -C $(git rev-parse --show-toplevel) push`.
 - Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
-- Command guards allow local data piped into checked Python, Node, Perl or Ruby programs and allow downloads into a checksum.
+- Command guards allow downloads into a checksum.
+- Command guards find the command after `env` or `sudo` when a setting has an unusual name or an option is quoted, such as `env A-b=1 rm -rf /` or `sudo "-n" git push`. They also read quoted options after `time`, `command`, `builtin` and `nohup`. All of these used to pass unchecked.
+- Command guards refuse a Git command after `export` sets a Git configuration variable through a partly computed name, such as `export "${n}GLOBAL=file"`.
+- Command guards allow PowerShell output piped into a Bash filter, such as `powershell -Command "Get-Date" | grep '[0-9]'`.
+- In Claude Code, a missing or broken end-of-turn scanner file blocks once, then the turn ends with a warning. It used to block every time.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.

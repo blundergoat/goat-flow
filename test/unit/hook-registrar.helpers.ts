@@ -763,7 +763,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
 /** Writes a cleaned temporary target project for hook-registrar assertions.
  *
  * @param scenario - the case body, given the project root; the directory is removed afterwards even on throw
- * @throws the scenario's own error, or a removal error other than a Windows EBUSY that clears within five attempts
+ * @throws the scenario's own error or a removal error that persists after the bounded Windows retries
  */
 export function withTempProject(scenario: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "goat-flow-hook-registrar-"));
@@ -781,10 +781,10 @@ export function withTempProject(scenario: (root: string) => void): void {
         });
         break;
       } catch (error) {
-        // Windows can briefly hold a directory after a launcher exits. Retry a busy folder only, then surface any persistent failure.
+        // An open launcher handle can report either Windows error. Keep the existing retry budget.
         if (
           process.platform !== "win32" ||
-          (error as NodeJS.ErrnoException).code !== "EBUSY" ||
+          !(errorHasCode(error, "EBUSY") || errorHasCode(error, "EPERM")) ||
           attempt === 5
         ) {
           throw error;

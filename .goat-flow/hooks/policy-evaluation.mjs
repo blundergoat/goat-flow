@@ -133,12 +133,15 @@ function posixShellBody(source) {
     return { kind: "body", body: "" };
 }
 /** Read the body an inline shell runs; a Windows host's body must be literal and readable. */
-function inlineShellBody(verb, source) {
+function inlineShellBody(verb, source, host) {
     if (posixShells.has(verb))
         return posixShellBody(source);
     if (!nativeShells.has(asciiLowerCase(verb)))
         return { kind: "body", body: "" };
-    const payload = findPolicyNativeShellCommand(source);
+    // The outer shell runs what follows its own pipe, and each stage has had its own check. In
+    // `powershell -Command "Get-Date" | grep '[0-9]'`, the grep pattern is not PowerShell text.
+    const stages = splitPolicyTopLevelPipelineStages(source, host);
+    const payload = findPolicyNativeShellCommand(stages.kind === "segments" ? (stages.segments[0] ?? source) : source);
     if (payload.kind === "unresolved")
         return {
             kind: "refused",
@@ -160,7 +163,7 @@ async function checkInlineShellBody(context, run, state, scope) {
     }
     const word = (source.split(/[ \t\n\v\f\r]/u, 1)[0] ?? "").replaceAll("\\", "/");
     const verb = word.slice(word.lastIndexOf("/") + 1);
-    const inline = inlineShellBody(verb, source);
+    const inline = inlineShellBody(verb, source, state.inlineCommandHost);
     if (inline.kind === "refused")
         return { scope, reason: inline.reason };
     if (inline.body === "")
@@ -517,11 +520,17 @@ async function checkSubshellCommands(segment, startsPattern, depth, run, state) 
     }
     return null;
 }
-/** Join continued lines in an inner shell's text. The request itself is joined earlier; cmd and PowerShell do not join at a backslash. */
+/** Resolve a directly bound printer in the outer Bash request and join continuations in nested POSIX shells. */
 function shellTextAsRead(input, depth, host) {
+    if (depth === 0 && host === "")
+        return resolveInitialEnvPrinter(input);
     return depth > 0 && !slashPathHosts.has(host)
         ? joinPolicyContinuedLines(input)
         : input;
+}
+/** Recognize an immediately bound echo or printf. Their argv is data, even when it spells a Git command. */
+function resolveInitialEnvPrinter(input) {
+    return input.replace(/^(?<prefix>[ \t]*(?<name>[a-z][a-z0-9_]*)=(?<printer>echo|printf)[ \t]*(?:;|&&)[ \t]*env[ \t]+)"\$(?:\k<name>|\{\k<name>\})"(?=[ \t]|$)/u, "$<prefix>$<printer>");
 }
 /**
  * Give every executable segment of a command its complete verdict, e.g. both sides of `cd docs && git push`, in order and with

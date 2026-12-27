@@ -4,8 +4,8 @@
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { asciiLowerCase } from "./policy-input.mjs";
-import { isGitConfigSourceVariable, isGitConfigSourceAmbientlyExported, } from "./policy-git.mjs";
-import { joinPolicyShellWords, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, splitPolicyShellWords, isPolicyShift, policyHeredocLinesEnd, policySpanEnd, readPolicyHeredocName, } from "./policy-words.mjs";
+import { computedGitConfigSources, isGitConfigSourceVariable, isGitConfigSourceAmbientlyExported, } from "./policy-git.mjs";
+import { joinPolicyShellWords, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, splitPolicyShellWords, splitPolicyEnvironmentWords, isPolicyShift, policyHeredocLinesEnd, policySpanEnd, readPolicyHeredocName, } from "./policy-words.mjs";
 import { findPolicyNativeCommandGroup, findPolicyNativeShellCommand, } from "./policy-syntax.mjs";
 /** Escaped and quoted braces remain argument data rather than executable block boundaries. */
 function consumeBlockQuote(state, char) {
@@ -967,16 +967,19 @@ export function trackPolicyGitShellDirectory(segment, context) {
  *
  * @param word - decoded shell word after the declaration verb
  * @param append - whether the declaration accepts append assignments
- * @returns the case-sensitive variable name when it can select Git config, or null
+ * @returns case-sensitive variable names that can select Git config; a computed name can match several, a literal one at most one
  */
-function exportedConfigName(word, append) {
+function exportedConfigNames(word, append) {
     if (/^[-+]/u.test(word))
-        return null;
+        return [];
+    const computed = computedGitConfigSources(word);
+    if (computed.length > 0)
+        return computed;
     const match = append
         ? /^([A-Za-z_][A-Za-z0-9_]*)(?:\+?=|$)/u.exec(word)
         : /^([A-Za-z_][A-Za-z0-9_]*)(?:=|$)/u.exec(word);
     const name = match?.[1] ?? "";
-    return isGitConfigSourceVariable(name) ? name : null;
+    return isGitConfigSourceVariable(name) ? [name] : [];
 }
 /**
  * Track declarations that can persist an environment change beyond the current segment.
@@ -986,10 +989,7 @@ function exportedConfigName(word, append) {
  */
 function declarationChangesGitConfig(words) {
     const exports = words.some((word) => word.startsWith("-") && word.includes("x"));
-    return words.some((word) => {
-        const name = exportedConfigName(word, true);
-        return (name !== null && (exports || isGitConfigSourceAmbientlyExported(name)));
-    });
+    return words.some((word) => exportedConfigNames(word, true).some((name) => exports || isGitConfigSourceAmbientlyExported(name)));
 }
 /**
  * Account for shell builtins whose operand names can change Git's source environment.
@@ -1001,7 +1001,7 @@ function declarationChangesGitConfig(words) {
 function builtinChangesGitConfig(verb, words) {
     switch (verb) {
         case "export":
-            return words.some((word) => exportedConfigName(word, false) !== null);
+            return words.some((word) => exportedConfigNames(word, false).length > 0);
         case "read":
         case "mapfile":
         case "readarray":
@@ -1046,9 +1046,10 @@ export function trackPolicyGitConfigEnvironment(segment, unresolved = false) {
         return true;
     while (/^(?:\(|\{(?:[ \t\r\n\v\f]|$))/u.test(segment))
         segment = segment.slice(1).replace(/^[ \t\r\n\v\f]+/u, "");
-    if (!/(?:HOME|GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG)/u.test(segment))
+    // A computed name may spell none of these, but it always needs an expansion.
+    if (!/HOME|GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG|[$`]/u.test(segment))
         return false;
-    const words = splitPolicyShellWords(segment);
+    const words = splitPolicyEnvironmentWords(segment);
     const { index, sourceAssignment } = configCommandStart(words);
     const command = words[index] ?? "";
     if (sourceAssignment && command === "")

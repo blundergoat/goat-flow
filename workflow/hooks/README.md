@@ -158,7 +158,7 @@ It looks for private keys, access tokens from AWS, GitHub, npm and Slack, litera
 
 **What it reads.** Tracked and staged files are checked on their added lines, whatever their size. New files that Git does not ignore are read whole, up to a size limit. An "allow this" comment on a new finding does not hide it.
 
-**During an unfinished merge**, it checks the versions in the Git index and warns once about the paths Git lists as unmerged. Secrets in those versions or in added working lines still block. So do conflict markers in any other file. If the index changes during the check, Stop asks you to retry.
+**During an unfinished merge**, it checks the versions in the Git index. Each time a turn ends, one warning gives the number of unmerged files. Secrets in those versions or in added working lines still block. So do conflict markers in any other file. If the index changes during the check, Stop asks you to retry.
 
 **Someone else's work.** A finding asks the agent to fix what it introduced. If the change predates its work, belongs to someone else or looks intentional, the agent should leave it and ask you.
 
@@ -183,7 +183,7 @@ Each path must be the top folder of a Git repository inside the project. One bad
 
 ### Retries
 
-- **Claude Code** ends the turn when the same scanner failure happens twice in a row, and says that no clean scan was recorded.
+- **Claude Code** ends a verified retry when the scanner still cannot start or the same recorded infrastructure failure recurs. It reports that no clean scan was recorded. A crash after scanning starts blocks the turn because the scanner may have lost a finding.
 - **Codex** retries once per turn when the scanner itself fails. After that, the turn ends with a visible warning.
 - **Antigravity** asks for one continuation. After that, or after a cancelled turn or host error, the turn ends and the reason goes to stderr. A finished turn alone does not mean a clean scan. If the launcher is missing, no scan runs and the hook exits with status 2.
 - **Retry records** in Claude Code and Codex hold hashes and fixed metadata in the project's ignored scratchpad. They must be regular files that you own with mode `0600`. Native Windows has no such mode, so records there rely on the workspace's own permissions. Claude Code's record is removed when the retry or a later scan finishes. Codex removes records older than seven days when it writes a new one. Antigravity keeps no record.

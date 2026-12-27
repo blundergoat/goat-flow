@@ -263,9 +263,10 @@ function isStopPayload(candidatePayload) {
  *
  * @param context - Stop state that will receive the validated session facts or a safe failure reason
  * @param input - provider stream, defaulting to the hook's stdin
+ * @param onStopFields - optional receiver for the three fields the launcher checks on a startup failure
  * @returns true for valid input or a direct invocation with no payload; false for invalid or oversized input
  */
-export async function readStopContext(context, input = process.stdin) {
+export async function readStopContext(context, input = process.stdin, onStopFields) {
     try {
         const payload = await readStopPayload(input);
         if (payload === "")
@@ -280,6 +281,10 @@ export async function readStopContext(context, input = process.stdin) {
             .update(parsedPayload.session_id)
             .digest("hex");
         context.stopHookActive = parsedPayload.stop_hook_active;
+        if (onStopFields && parsedPayload.hook_event_name === "Stop") {
+            const { session_id, hook_event_name, stop_hook_active } = parsedPayload;
+            onStopFields({ session_id, hook_event_name, stop_hook_active });
+        }
         return true;
     }
     catch (error) {

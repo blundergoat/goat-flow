@@ -2,7 +2,7 @@
 // goat-flow-hook-version: 1.22.0
 /** Classify Git configuration command payloads without evaluating or launching their contents. */
 import { asciiLowerCase } from "./policy-input.mjs";
-import { normalizePolicyGitExecutableWord, splitPolicyShellWords, } from "./policy-words.mjs";
+import { environmentNameExpansion, normalizePolicyGitExecutableWord, splitPolicyEnvironmentWords, } from "./policy-words.mjs";
 const literalCommandKeys = new Set([
     "core.pager",
     "core.fsmonitor",
@@ -105,8 +105,63 @@ const gitCommandEnvironmentVariables = new Set([
  */
 export function isGitConfigSourceVariable(name) {
     return (gitConfigSourceVariables.has(name) ||
-        name.startsWith("GIT_CONFIG_KEY_") ||
-        name.startsWith("GIT_CONFIG_VALUE_"));
+        /^GIT_CONFIG_(?:KEY|VALUE)_[0-9]+$/u.test(name));
+}
+/**
+ * Whether a name mixes expansions with literal text.
+ * Scripts load ordinary settings with `export "$k=$v"`, so a name that is only expansions says nothing about Git.
+ */
+function isPartlyComputed(parts) {
+    return parts.length > 1 && parts.some((part) => part !== "");
+}
+/**
+ * Split a computed variable name into the literal text around its expansions, e.g. `${n}GLOBAL=/tmp/x` gives `["", "GLOBAL"]`.
+ *
+ * @param word - decoded shell word that may start with a computed name
+ * @returns the literal parts in order, or null when the name is literal, has no literal text at all or cannot name a variable
+ */
+function computedNameParts(word) {
+    if (!word.includes(environmentNameExpansion))
+        return null;
+    const name = word.split("=", 1)[0]?.replace(/\+$/u, "") ?? "";
+    const parts = name.split(environmentNameExpansion);
+    return isPartlyComputed(parts) &&
+        parts.every((part) => /^[A-Za-z0-9_]*$/u.test(part))
+        ? parts
+        : null;
+}
+/** Whether some expansion values turn the literal parts into this exact name. */
+function canSpellName(parts, name) {
+    const first = parts[0] ?? "";
+    const last = parts.at(-1) ?? "";
+    const end = name.length - last.length;
+    if (!name.startsWith(first) || !name.endsWith(last))
+        return false;
+    let position = first.length;
+    for (const part of parts.slice(1, -1)) {
+        const found = name.indexOf(part, position);
+        if (found < 0)
+            return false;
+        position = found + part.length;
+    }
+    return position <= end;
+}
+/**
+ * List the Git configuration variables a computed name could select, e.g. `GIT_CONFIG_$n` but not `APP_$n`.
+ *
+ * @param word - decoded shell word after a declaration verb or before a hosted command
+ * @returns possible variable names; empty for a literal name or one that cannot spell a Git configuration source
+ */
+export function computedGitConfigSources(word) {
+    const parts = computedNameParts(word);
+    if (parts === null)
+        return [];
+    // All literal digits must land in the index. A zero covers the case where the expansion supplies every digit.
+    const index = parts.join("").replace(/[^0-9]+/gu, "") || "0";
+    return [
+        ...[...gitConfigSourceVariables].filter((name) => canSpellName(parts, name)),
+        ...["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"].filter((name) => canSpellName(parts, name + index)),
+    ];
 }
 /**
  * HOME and XDG_CONFIG_HOME remain visible to Git after an otherwise unexported shell declaration.
@@ -166,6 +221,10 @@ function doesDeclarationExport(words, verb) {
     }
     return isExported;
 }
+/** Whether a setting's computed name could select a Git configuration source; a bare expansion shows no setting to judge. */
+function setsComputedGitSource(word) {
+    return word.includes("=") && computedGitConfigSources(word).length > 0;
+}
 /** Empty config overrides retain their existing safe meaning; nonliteral sources remain unproved. */
 function isVisibleGitSourceAssignmentUnresolved(word, scanAfterVerb, verb) {
     const config = /^(GIT_CONFIG_(COUNT|PARAMETERS|KEY_[0-9]+|VALUE_[0-9]+|GLOBAL|SYSTEM))=(.*)$/su.exec(word);
@@ -176,8 +235,12 @@ function isVisibleGitSourceAssignmentUnresolved(word, scanAfterVerb, verb) {
             return injectedSetting !== "0";
         return !emptySafeConfigSources.has(name) || injectedSetting !== "";
     }
+    // `env "GIT_CONFIG_$n=file" git st` selects a config source without spelling its name.
+    const hostsGit = canHostGitCommand(verb);
+    if (hostsGit && setsComputedGitSource(word))
+        return true;
     return (/^(HOME|XDG_CONFIG_HOME|GIT_DIR|GIT_COMMON_DIR)\+?=/u.test(word) &&
-        (scanAfterVerb || canHostGitCommand(verb)));
+        (scanAfterVerb || hostsGit));
 }
 /**
  * Refuse visible config-source changes before prefix normalization can hide them from alias inspection.
@@ -190,7 +253,7 @@ function isVisibleGitSourceAssignmentUnresolved(word, scanAfterVerb, verb) {
 export function isGitConfigEnvironmentUnresolved(raw, verb, priorSourceChange = false) {
     if (priorSourceChange && canHostGitCommand(verb))
         return true;
-    const words = splitPolicyShellWords(raw);
+    const words = splitPolicyEnvironmentWords(raw);
     const scanAfterVerb = verb === "export" || doesDeclarationExport(words, verb);
     for (const word of words) {
         const commandWord = normalizePolicyGitExecutableWord(word);
@@ -204,6 +267,19 @@ export function isGitConfigEnvironmentUnresolved(raw, verb, priorSourceChange = 
     return false;
 }
 const environmentAssignment = /^([A-Za-z_][A-Za-z0-9_]*)=([^]*)$/u;
+/** Read the command a setting such as `GIT_PAGER=less` gives Git, including a computed name that can spell one of those variables. */
+function gitCommandSetting(word) {
+    const assignment = environmentAssignment.exec(word);
+    if (assignment !== null)
+        return isGitCommandEnvironmentVariable(assignment[1] ?? "")
+            ? (assignment[2] ?? "")
+            : null;
+    const parts = word.includes("=") ? computedNameParts(word) : null;
+    return parts !== null &&
+        [...gitCommandEnvironmentVariables].some((name) => canSpellName(parts, name))
+        ? word.slice(word.indexOf("=") + 1)
+        : null;
+}
 const shellDeclarationVerbs = new Set([
     "export",
     "declare",
@@ -219,11 +295,11 @@ function skipEnvOptions(words) {
         if (word === "--")
             return index + 1;
         if (["-S", "-s", "--split-string"].includes(word)) {
-            words.splice(index, 2, ...splitPolicyShellWords(words[index + 1] ?? ""));
+            words.splice(index, 2, ...splitPolicyEnvironmentWords(words[index + 1] ?? ""));
             continue;
         }
         if (word.startsWith("--split-string=")) {
-            words.splice(index, 1, ...splitPolicyShellWords(word.slice("--split-string=".length)));
+            words.splice(index, 1, ...splitPolicyEnvironmentWords(word.slice("--split-string=".length)));
             continue;
         }
         if (["-u", "--unset", "-C", "--chdir"].includes(word))
@@ -237,18 +313,17 @@ function skipEnvOptions(words) {
 }
 /** Read command-hosting values from the assignments that prefix a Git command; a later argument quoting the same text is data. */
 function gitPrefixEnvironmentCommands(raw) {
-    const words = splitPolicyShellWords(raw);
+    const words = splitPolicyEnvironmentWords(raw);
     const first = words[0] ?? "";
     const hosted = [];
-    let index = first.slice(first.lastIndexOf("/") + 1) === "env"
-        ? skipEnvOptions(words)
-        : 0;
-    for (; index < words.length; index++) {
-        const assignment = environmentAssignment.exec(words[index] ?? "");
-        if (assignment === null)
+    const isEnv = first.slice(first.lastIndexOf("/") + 1) === "env";
+    for (const word of words.slice(isEnv ? skipEnvOptions(words) : 0)) {
+        // env accepts any word with `=` as a setting; a shell accepts only plain names.
+        if (!(isEnv ? word.includes("=") : environmentAssignment.test(word)))
             break;
-        if (isGitCommandEnvironmentVariable(assignment[1] ?? ""))
-            hosted.push(assignment[2] ?? "");
+        const value = gitCommandSetting(word);
+        if (value !== null)
+            hosted.push(value);
     }
     return hosted;
 }
@@ -258,14 +333,11 @@ function exportedAssignmentCommand(word, verb) {
         return null;
     if (word.slice(word.lastIndexOf("/") + 1) === verb)
         return null;
-    const assignment = environmentAssignment.exec(word);
-    return assignment && isGitCommandEnvironmentVariable(assignment[1] ?? "")
-        ? (assignment[2] ?? "")
-        : null;
+    return gitCommandSetting(word);
 }
 /** Read command-hosting values that `export` or any `-x` declaration hands to a later Git command; a plain declaration stays shell-local. */
 function exportedEnvironmentCommands(raw, verb) {
-    const words = splitPolicyShellWords(raw);
+    const words = splitPolicyEnvironmentWords(raw);
     const exported = verb === "export" ||
         words.some((word) => word.startsWith("-") && word.includes("x"));
     if (!exported)

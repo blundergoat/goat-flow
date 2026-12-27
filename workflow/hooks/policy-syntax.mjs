@@ -9,7 +9,7 @@
  * the Node runtime replaces it. Nothing here executes text or expands shell syntax: when a shape cannot be read safely the
  * helpers return null, "unresolved" or -1 so the hook can refuse the command with a reason instead of guessing what would run.
  */
-import { dropFirstPolicyShellWord, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, isPolicySubshellCommandSubstitution, joinPolicyShellWords, policyArgvAfter, splitPolicyCommandWords, splitPolicyShellWords, splitPolicyShellWordsAfter, normalizeLeadingPolicyWord, normalizePolicyGitExecutableWord, normalizePolicyGhExecutableWord, normalizePolicyEnvPrefix, startsWithPolicyAssignment, stripPolicyAssignmentPrefix, stripPolicyXargsPayload, stripPolicyWatchPayload, stripPolicyParallelPayload, policySpanEnd, } from "./policy-words.mjs";
+import { dropFirstPolicyShellWord, isPolicyAnsiQuoteStart, isPolicyShellCommentBoundary, isPolicySubshellCommandSubstitution, joinPolicyShellWords, policyArgvAfter, splitPolicyCommandWords, splitPolicyShellWords, splitPolicyShellWordsAfter, normalizeLeadingPolicyWord, normalizePolicyGitExecutableWord, normalizePolicyGhExecutableWord, normalizePolicyEnvPrefix, startsWithPolicyAssignment, stripPolicyAssignmentPrefix, stripPolicyXargsPayload, stripPolicyWatchPayload, stripPolicyParallelPayload, unquotePolicyWrapperOption, policySpanEnd, } from "./policy-words.mjs";
 import { asciiLowerCase } from "./policy-input.mjs";
 import { normalizePolicyTimePrefix, normalizePolicySudoPrefix, normalizePolicyExecPrefix, normalizePolicyTimeoutPrefix, normalizePolicySetsidPrefix, normalizePolicyStdbufPrefix, normalizePolicyIonicePrefix, normalizePolicyTasksetPrefix, normalizePolicyChrtPrefix, normalizePolicyFlockPrefix, } from "./policy-prefixes.mjs";
 // A redirection word on its own (`2>`, `{fd}>`, `&>>`) takes the next word as its target; an attached form (`>out`) is complete by itself.
@@ -946,6 +946,11 @@ function stripControlPrefix(command) {
     }
     return null;
 }
+/** Drop the `--` that ends a wrapper's options, quoted or not, so the command after it is judged. */
+function dropOptionTerminator(command) {
+    const text = command.replace(/^[ \t\r\n\v\f]+/u, "");
+    return (unquotePolicyWrapperOption(text) ?? text).replace(/^--(?:[ \t\r\n\v\f]+|$)/u, "");
+}
 /**
  * Peel one layer of shell grammar from the front of a segment so `if git status` or `{ git status` is judged as `git status`.
  * `command -p --` and `builtin --` lookups are removed too; other options after `command` stay, since they are not shell grammar.
@@ -961,6 +966,7 @@ function stripPolicyCommandSyntax(command) {
             .replace(/^[ \t\r\n\v\f]+/u, "");
         // Only `-p` and `--` belong to the lookup itself; `command -v git` keeps `-v git` so the verb check sees what really runs.
         for (;;) {
+            command = unquotePolicyWrapperOption(command) ?? command;
             const option = /^(?:-p|--)[ \t\r\n\v\f]+/u.exec(command);
             if (!option)
                 return command;
@@ -969,10 +975,7 @@ function stripPolicyCommandSyntax(command) {
     }
     const builtinLookup = /^builtin[ \t\r\n\v\f]+/u.exec(command);
     if (builtinLookup)
-        return command
-            .slice(builtinLookup[0].length)
-            .replace(/^[ \t\r\n\v\f]+/u, "")
-            .replace(/^--(?:[ \t\r\n\v\f]+|$)/u, "");
+        return dropOptionTerminator(command.slice(builtinLookup[0].length));
     const caseBody = stripPolicyCasePrefix(command);
     if (caseBody !== command)
         return caseBody;
@@ -1036,11 +1039,11 @@ const repeatedCommandWrappers = new Map([
     ["watch", stripPolicyWatchPayload],
     ["parallel", stripPolicyParallelPayload],
 ]);
-// Wrappers whose parser returns plain text rather than a payload; nohup changes nothing about the command it runs.
+// Wrappers whose parser returns plain text rather than a payload; nohup has no options besides `--`.
 const textCommandWrappers = new Map([
     ["time", normalizePolicyTimePrefix],
     ["sudo", normalizePolicySudoPrefix],
-    ["nohup", (command) => command],
+    ["nohup", dropOptionTerminator],
 ]);
 /**
  * Remove a leading `KEY=value` assignment or an `env` prefix, e.g. `KEY=1 env -i git status` is judged as `git status`.

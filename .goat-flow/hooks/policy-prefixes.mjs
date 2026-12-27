@@ -9,7 +9,7 @@
  * and "unresolved" means an option the parser does not know, which makes the hook refuse the command instead of guessing.
  * time returns plain text; sudo returns null when an option prevents identifying the child.
  */
-import { dropFirstPolicyShellWord, policyArgvAfter, splitPolicyCommandWords, splitPolicyShellWordsAfter, } from "./policy-words.mjs";
+import { decodedFirstWord, dropFirstPolicyShellWord, policyArgvAfter, splitPolicyCommandWords, splitPolicyShellWordsAfter, stripPolicyWrapperSetting, unquotePolicyWrapperOption, } from "./policy-words.mjs";
 // time's own options: flags with no value, options with a separate value, and -f/-o with the value attached.
 const timeFlagPrefix = /^(?:--portability|--verbose|--quiet|--append|-p|-v|-q|-a)[ \t\r\n\v\f]+/u;
 const timeValuePrefix = /^(?:--format|--output|-f|-o)[ \t\r\n\v\f]+/u;
@@ -19,12 +19,15 @@ const timeAttachedShortPrefix = /^-[fo][^ \t\r\n\v\f]+[ \t\r\n\v\f]*/u;
  * Scanning stops at the first word time would not recognise, which stays visible to the caller together with everything after it.
  *
  * @param command - text after the `time` word; empty or whitespace-only text yields an empty string
- * @returns the remaining text starting at the timed command; empty when time was given settings but nothing to run
+ * @returns the remaining text starting at the timed command; empty when time was given settings but nothing to run, or null when a quoted option cannot be read
  */
 export function normalizePolicyTimePrefix(command) {
     let remaining = command;
     for (;;) {
-        remaining = remaining.replace(/^[ \t\r\n\v\f]+/u, "");
+        const plain = unquotePolicyWrapperOption(remaining.replace(/^[ \t\r\n\v\f]+/u, ""));
+        if (plain === null)
+            return null;
+        remaining = plain;
         const flag = timeFlagPrefix.exec(remaining);
         if (flag)
             remaining = remaining.slice(flag[0].length);
@@ -67,10 +70,13 @@ const sudoValuePrefix = /^(?:-[ugCDRTprthU]|--(?:user|group|close-from|chdir|chr
 export function normalizePolicySudoPrefix(command) {
     let remaining = command;
     for (;;) {
-        remaining = remaining.replace(/^[ \t\r\n\v\f]+/u, "");
+        const plain = unquotePolicyWrapperOption(remaining.replace(/^[ \t\r\n\v\f]+/u, ""));
+        if (plain === null)
+            return null;
+        remaining = plain;
         const terminator = /^--[ \t\r\n\v\f]+/u.exec(remaining);
         if (terminator)
-            return remaining.slice(terminator[0].length);
+            return stripSudoSettings(remaining.slice(terminator[0].length));
         const sudoOption = sudoValuePrefix.exec(remaining);
         if (sudoOption) {
             const operand = remaining.slice(sudoOption[0].length);
@@ -86,8 +92,25 @@ export function normalizePolicySudoPrefix(command) {
             remaining = dropFirstPolicyShellWord(remaining);
             continue;
         }
-        return remaining.startsWith("-") ? null : remaining;
+        if (remaining.startsWith("-"))
+            return null;
+        const afterSettings = stripSudoSettings(remaining);
+        if (afterSettings === remaining)
+            return remaining;
+        // sudo also accepts options after a setting, as in `sudo A=1 -u root git status`.
+        remaining = afterSettings;
     }
+}
+/** Skip the settings sudo passes to its command. A word that starts with `/` is always the command, even with `=` in it. */
+function stripSudoSettings(command) {
+    let remaining = command;
+    while (!decodedFirstWord(remaining).startsWith("/")) {
+        const next = stripPolicyWrapperSetting(remaining);
+        if (next === null)
+            break;
+        remaining = next;
+    }
+    return remaining;
 }
 /**
  * Tell whether a word is an I/O redirection such as `>log` or `2>>err` rather than a program name.

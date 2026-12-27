@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 2977,
+  "caseCount": 3002,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -120573,6 +120573,856 @@
         "status": 0,
         "stdoutBase64": "eyJwZXJtaXNzaW9uRGVjaXNpb24iOiJkZW55IiwicGVybWlzc2lvbkRlY2lzaW9uUmVhc29uIjoiUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICguZW52KikuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuIn0K",
         "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-gap-34ed60b35193501a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "env setting with a name a shell would reject: refused"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env A-b=1 rm -rf /"
+      },
+      "inputSha256": "34ed60b35193501ae278021db1f3f4ea77cff992cd061235b90a2a558998b782",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-3f0cd3971f663253-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "env setting with a name a shell would reject: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env a.b=1 ls"
+      },
+      "inputSha256": "3f0cd3971f6632531f278ad291f7c930d16397bf7b6055ae235ca1929210ff8c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-gap-1940faa06f5ddc54-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted sudo option: refused"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "sudo \"-n\" rm -rf /"
+      },
+      "inputSha256": "1940faa06f5ddc5461c0e57aaf37e98122c5aaee2bb4bbb602777c00c31e2de8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-60969e6aefde41d3-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted sudo option: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "sudo \"-n\" ls"
+      },
+      "inputSha256": "60969e6aefde41d38009241cd6a0c4de6bf44600e04e0b3d56e81104066dd2d4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-gap-7747c42bfb1e7cde-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "Windows shell output into a Bash filter: refused"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "powershell.exe -NoProfile -Command \"Remove-Item -Recurse -Force C:/x\" | grep '[0-9]'"
+      },
+      "inputSha256": "7747c42bfb1e7cdeec1d4ba77bff702062f0c15b0d0093386484269f8f50cc5a",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBQb3dlclNoZWxsIGRlc3RydWN0aXZlIHZlcmIuIFJ1biBtYW51YWxseSB3aXRoIGV4cGxpY2l0IGNvbmZpcm1hdGlvbi4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-4b54ae25efb4411b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "Windows shell output into a Bash filter: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "powershell.exe -NoProfile -Command \"Get-Date\" | grep '[0-9]'"
+      },
+      "inputSha256": "4b54ae25efb4411b0d7b4aed6ebabdef369c75f35fc5bdab4be567a60395b76d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-gap-cc78d4b71ae3a3f1-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "env setting with a computed name: refused"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env \"A$n=1\" git push"
+      },
+      "inputSha256": "cc78d4b71ae3a3f178256d4e9ef2bfd92f7e51678c49f65e6adeeb0f18d1a871",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-58ea0021e563d4ab-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "env setting with a computed name: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env \"A$n=1\" git status"
+      },
+      "inputSha256": "58ea0021e563d4ab4743cd3ba387e2f802cac2edaab93e1fd79b838f8ae846a1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-gap-18695ff07fcdc0a1-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted command option: refused"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "command \"-p\" git push"
+      },
+      "inputSha256": "18695ff07fcdc0a15686bd7aa9ca1bbc07f70f5e3e541ad77bf2c0ffc184b3cc",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-678180937b54e166-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted command option: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "command \"-p\" git status"
+      },
+      "inputSha256": "678180937b54e16665588132a731cc03e3d690aae7cd5b0d55019f90cf6f55e9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-gap-b81b1954880f3329-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "computed Git configuration name: refused"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "n=GIT_CONFIG_; export \"${n}GLOBAL=/tmp/a.cfg\"; git st"
+      },
+      "inputSha256": "b81b1954880f3329d1f5665d7bbb8b4f2b77a0f12a26b5af58a444f13e4a1274",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IFZpc2libGUgR2l0IGNvbmZpZ3VyYXRpb24gZW52aXJvbm1lbnQgY2FuIGNoYW5nZSBhbGlhc2VzIG9yIGV4ZWN1dGFibGUgY29tbWFuZHMgd2l0aG91dCBob29rIGluc3BlY3Rpb247IHVzZSBsaXRlcmFsIGdpdCAtYyB2YWx1ZXMgb3IgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-5634e6f779cad275-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "computed Git configuration name: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "n=api; export \"APP_${n}_URL=http://localhost\"; git status"
+      },
+      "inputSha256": "5634e6f779cad27555182a9a12a9f380ef4a19fb0fb2e64ea15254bdbd48194e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-false-block-df3b1c4a74709044-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "fully computed export name: allowed"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "export \"$k=$v\"; git status"
+      },
+      "inputSha256": "df3b1c4a747090441051953c3f568880cb2e8254139451fba6746e1c112c96c6",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-allow-83c3ceec586d4615-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted literal Git environment name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env 'GIT_CONFIG_$n=note' git status"
+      },
+      "inputSha256": "83c3ceec586d4615b079bc9c514c6562a6cf1aa142cdc0eb9752edb52ecad0ca",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-allow-83c3ceec586d4615-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted literal Git environment name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env 'GIT_CONFIG_$n=note' git status"
+      },
+      "inputSha256": "83c3ceec586d4615b079bc9c514c6562a6cf1aa142cdc0eb9752edb52ecad0ca",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-refusal-68864e2ec948ec1b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "expanded Git environment name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env \"GIT_CONFIG_$n=note\" git status"
+      },
+      "inputSha256": "68864e2ec948ec1bb5beab14f8104dc6c44d2466c0b677b9ca221e9ac1abed16",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-refusal-68864e2ec948ec1b-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "expanded Git environment name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env \"GIT_CONFIG_$n=note\" git status"
+      },
+      "inputSha256": "68864e2ec948ec1bb5beab14f8104dc6c44d2466c0b677b9ca221e9ac1abed16",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IFZpc2libGUgR2l0IGNvbmZpZ3VyYXRpb24gZW52aXJvbm1lbnQgY2FuIGNoYW5nZSBhbGlhc2VzIG9yIGV4ZWN1dGFibGUgY29tbWFuZHMgd2l0aG91dCBob29rIGluc3BlY3Rpb247IHVzZSBsaXRlcmFsIGdpdCAtYyB2YWx1ZXMgb3IgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-allow-8792b8e7010df878-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "digit in an ordinary environment prefix"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "n=1; export \"GIT2_CONFIG_KEY_${n}=label\"; git status"
+      },
+      "inputSha256": "8792b8e7010df878b6e931cdeae6b7e590dded91b8242cc11cf9c22c8accc5c0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-allow-8792b8e7010df878-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "digit in an ordinary environment prefix"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "n=1; export \"GIT2_CONFIG_KEY_${n}=label\"; git status"
+      },
+      "inputSha256": "8792b8e7010df878b6e931cdeae6b7e590dded91b8242cc11cf9c22c8accc5c0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-refusal-f9ac38faafe9e87b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "digit in a Git config index"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "n=1; export \"GIT_CONFIG_KEY_${n}=label\"; git status"
+      },
+      "inputSha256": "f9ac38faafe9e87b5bf146235a0a9ccd697546adec0f49f843d46b307b9cf808",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBWaXNpYmxlIEdpdCBjb25maWd1cmF0aW9uIGVudmlyb25tZW50IGNhbiBjaGFuZ2UgYWxpYXNlcyBvciBleGVjdXRhYmxlIGNvbW1hbmRzIHdpdGhvdXQgaG9vayBpbnNwZWN0aW9uOyB1c2UgbGl0ZXJhbCBnaXQgLWMgdmFsdWVzIG9yIGFzayB0aGUgdXNlciB0byBydW4gaXQgbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-refusal-f9ac38faafe9e87b-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "digit in a Git config index"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "n=1; export \"GIT_CONFIG_KEY_${n}=label\"; git status"
+      },
+      "inputSha256": "f9ac38faafe9e87b5bf146235a0a9ccd697546adec0f49f843d46b307b9cf808",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IFZpc2libGUgR2l0IGNvbmZpZ3VyYXRpb24gZW52aXJvbm1lbnQgY2FuIGNoYW5nZSBhbGlhc2VzIG9yIGV4ZWN1dGFibGUgY29tbWFuZHMgd2l0aG91dCBob29rIGluc3BlY3Rpb247IHVzZSBsaXRlcmFsIGdpdCAtYyB2YWx1ZXMgb3IgYXNrIHRoZSB1c2VyIHRvIHJ1biBpdCBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-allow-c98282dc75707489-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "env launches the named printer"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tool=echo; env \"$tool\" git push"
+      },
+      "inputSha256": "c98282dc75707489cd629221d0546402b64e5312f037bf9efd288f3ddfcda864",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-refusal-d50f15568adc31fd-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "env executable has no established binding"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "env \"$tool\" git push"
+      },
+      "inputSha256": "d50f15568adc31fd5b6a96049fe3b4088aaf60b5d43f3adeeab2025a8b70401e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-allow-3ebe2e9af02b0d07-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted sudo printer path with an equals sign"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "sudo '/opt/tools=v1/bin/echo' git push"
+      },
+      "inputSha256": "3ebe2e9af02b0d07407b84f0cfd03b3cc92bddf28031d2cafc0762eaacbe5ff6",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-wrapper-refusal-47f32885740a1078-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted sudo Git path with an equals sign"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "sudo '/opt/tools=v1/bin/git' push"
+      },
+      "inputSha256": "47f32885740a10788dd533b547bcf5f50d10d5d7110b3b41cd45467b30b6450d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
       },
       "exceptionId": null,
       "predicates": {

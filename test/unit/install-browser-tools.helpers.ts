@@ -29,6 +29,7 @@ export function createBrowserInstallerFixture(t: TestContext) {
   const env = {
     ...process.env,
     HOME: root,
+    USERPROFILE: root,
     PATH: [
       bin,
       process.platform === "win32" ? process.env.PATH : "/usr/bin:/bin",
@@ -79,6 +80,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("tools", sys.argv[1])
 tools = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tools)
+assert tools.HOME == Path(os.environ["HOME"]).resolve(), "installer escaped the disposable home"
 tools.root = Path(os.environ["BROWSER_TOOLS_HOME"])
 tools.base = Path(os.environ["BROWSER_TOOLS_VENV"])
 tools.bindir = Path(os.environ["BROWSER_TOOLS_BIN_DIR"])
