@@ -3,7 +3,6 @@
  * --check compares bytes without writing; --write refreshes declared modules and mirrors.
  * Typechecking belongs to tsconfig.hooks.json rather than this isolated transpilation step.
  */
-import { buildSync } from "esbuild";
 import {
   existsSync,
   mkdirSync,
@@ -118,21 +117,7 @@ function transpileHookModules(sources, sourceRoot, root, version) {
     const modulePath = relative(sourceRoot, source).replace(/\.mts$/u, ".mjs");
     const sourcePath = relative(root, source).split(sep).join("/");
     const banner = `${GENERATED} from ${sourcePath}\n// goat-flow-hook-version: ${version}\n`;
-    // The standalone timing hook shares the CLI's rendered-Markdown and receipt readers.
-    // Bundle that module so a target project needs only its installed hooks directory.
-    const emitted =
-      modulePath === "milestone-timing-state.mjs"
-        ? buildSync({
-            entryPoints: [source],
-            absWorkingDir: root,
-            bundle: true,
-            write: false,
-            platform: "node",
-            format: "esm",
-            target: "node20",
-            logLevel: "silent",
-          }).outputFiles[0].text
-        : result.outputText;
+    const emitted = result.outputText;
     const shebangEnd = emitted.startsWith("#!") ? emitted.indexOf("\n") + 1 : 0;
     generated.set(
       modulePath,
@@ -225,7 +210,6 @@ export function generateHookRuntime(root, mode) {
   const canonicalRoot = join(root, "workflow/hooks");
   const mirrorRoot = join(root, ".goat-flow/hooks");
   // Plain `.ts` helpers in `src/hooks` get the entry points' regex check, so a shorthand class there stops generation.
-  // Helpers bundled from `src/cli` are not checked here and can still carry `\s` or `\d` into the generated hooks.
   for (const helper of listModules(sourceRoot, ".ts")) {
     checkHookRegexPatterns(readFileSync(helper, "utf8"), helper);
   }
@@ -234,6 +218,10 @@ export function generateHookRuntime(root, mode) {
   const outputs = new Map();
   for (const [name, bytes] of generated)
     outputs.set(join(canonicalRoot, name), bytes);
+  // Publish the entry point that recognises retired registrations before replacing
+  // the launcher that no longer understands them. Map updates retain insertion order.
+  const entry = expected.get("run-hook.mjs");
+  if (entry) outputs.set(join(mirrorRoot, "run-hook.mjs"), entry);
   for (const [name, bytes] of expected)
     outputs.set(join(mirrorRoot, name), bytes);
   writeOrCheckRuntimeFiles(outputs, mode, root);

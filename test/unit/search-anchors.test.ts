@@ -1,7 +1,6 @@
 /** Test how semantic anchors read their file path and search needles, including the paths they must refuse to inspect. */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { evaluateSearchAnchors } from "../../src/cli/facts/shared/search-anchors.js";
 import { stubFS } from "../fixtures/projects/index.js";
 

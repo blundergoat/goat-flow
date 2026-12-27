@@ -3,6 +3,18 @@
 import { readFileSync } from "node:fs";
 import { isatty } from "node:tty";
 
+/** Remain independent of the runtime modules even when installation is incomplete. */
+function startupProviderKeys(payload: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    return parsed && typeof parsed === "object" ? Object.keys(parsed) : [];
+  } catch {
+    return ["toolName", "tool_name", "toolCall"].filter((key) =>
+      payload.includes(`"${key}"`),
+    );
+  }
+}
+
 /** Preserve the provider's refusal protocol even when the policy modules cannot load. */
 function reportStartupUnavailable(): number {
   const reason =
@@ -21,7 +33,8 @@ function reportStartupUnavailable(): number {
       // Unreadable input cannot establish a JSON provider, so keep the stderr refusal below.
     }
   }
-  if (payload.includes('"toolName"') && !payload.includes('"tool_name"')) {
+  const keys = startupProviderKeys(payload);
+  if (keys.includes("toolName") && !keys.includes("tool_name")) {
     process.stdout.write(
       JSON.stringify({
         permissionDecision: "deny",
@@ -30,7 +43,7 @@ function reportStartupUnavailable(): number {
     );
     return 0;
   }
-  if (payload.includes('"toolCall"')) {
+  if (keys.includes("toolCall")) {
     process.stdout.write(JSON.stringify({ decision: "deny", reason }) + "\n");
     return 0;
   }

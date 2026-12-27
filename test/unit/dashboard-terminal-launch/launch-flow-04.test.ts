@@ -10,7 +10,6 @@ import {
   describe,
   it,
   loadHelpers,
-  loadFixture,
   makeBrowserTerminalGlobals,
   makeContext,
   makeTerminalSession,

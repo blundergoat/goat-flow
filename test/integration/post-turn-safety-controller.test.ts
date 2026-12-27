@@ -26,6 +26,8 @@ import {
   writePostTurnScanRoots,
   runHook,
   withTempRepo,
+  writeUnmergedFile,
+  BINARY_GLB_HEADER,
 } from "./post-turn-safety-hook.helpers.js";
 
 const POST_TURN_SCANNER_VARIANTS = [
@@ -49,6 +51,62 @@ function assertManagedEnvelope(result: ReturnType<typeof runHook>) {
 }
 
 describe("post-turn-safety hook: explicit non-Git controller roots", () => {
+  it("summarizes unmerged files once across roots and keeps binary and blocking results", () => {
+    withTempController(["app", "docs", "assets"], (root, children) => {
+      const content = "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n";
+      writeUnmergedFile(children.app, "README.md", content);
+      writeUnmergedFile(children.docs, "README.md", content);
+      // Collect the controller verdict after each edit to its independent repositories.
+      const run = () =>
+        runHook(
+          root,
+          MANAGED_STOP_ENV,
+          buildStopPayload("merge-controller", false),
+        );
+      const merge = assertManagedEnvelope(run());
+      assert.equal(merge.outcome, "advisory");
+      assert.equal(merge.coverage.completedUnits, 3);
+      assert.equal(merge.findings.length, 1);
+      assert.match(merge.findings[0].message, /2 unmerged files/u);
+      const direct = runHook(root);
+      assert.equal(direct.status, 0, direct.stderr);
+      assert.equal((direct.stderr.match(/2 unmerged files/gu) ?? []).length, 1);
+
+      writeFile(children.app, "icon.glb", BINARY_GLB_HEADER);
+      writeFile(children.assets, "scene.glb", BINARY_GLB_HEADER);
+      const limited = assertManagedEnvelope(run());
+      assert.equal(limited.reasonCode, "binary-checks-completed");
+      assert.equal(limited.binaryFilesChecked, 2);
+      assert.equal(limited.coverage.skippedUnits, 2);
+      assert.match(limited.findings[0].message, /2 unmerged files/u);
+      const mixed = runHook(root);
+      assert.equal(mixed.status, 0, mixed.stderr);
+      assert.match(mixed.stderr, /2 binary files checked.*2 unmerged files/u);
+
+      writeFile(children.docs, "notes.txt", `safe\n${TEST_API_TOKEN}\n`);
+      const blocked = assertManagedEnvelope(run());
+      assert.equal(blocked.outcome, "block");
+      assert.equal(blocked.findings[0].target, "docs/notes.txt");
+      assert.match(blocked.findings[0].message, /API token.*line 2/u);
+      assert.ok(!JSON.stringify(blocked).includes(TEST_API_TOKEN));
+
+      writeFile(
+        children.docs,
+        "notes.txt",
+        "ordinary text exceeding the test limit\n",
+      );
+      const incomplete = assertManagedEnvelope(
+        runHook(
+          root,
+          { ...MANAGED_STOP_ENV, GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES: "16" },
+          buildStopPayload("merge-controller", false),
+        ),
+      );
+      assert.equal(incomplete.outcome, "incomplete");
+      assert.equal(incomplete.reasonCode, "coverage-incomplete");
+    });
+  });
+
   it("uses directory identity when an alias keeps a different physical spelling", () => {
     withTempController(["child"], (controllerRoot, childRoots) => {
       const alias = join(controllerRoot, "child-alias");

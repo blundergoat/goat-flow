@@ -284,6 +284,12 @@ describe("contextual CLI help", () => {
     assert.match(hooksHelp.stdout, /^  sync\s+/mu);
     assert.match(hooksHelp.stdout, /^  verify\s+/mu);
     assert.match(hooksHelp.stdout, /^  --scenario <name>\s+/mu);
+    assert.match(hooksHelp.stdout, /^Gruff feedback setup:$/mu);
+    assert.match(
+      hooksHelp.stdout,
+      /^  Analyzer\s+.*install it in the project/mu,
+    );
+    assert.match(hooksHelp.stdout, /^  Config\s+.*\.gruff-<lang>\.yaml/mu);
     assert.doesNotMatch(hooksHelp.stdout, /--harness/u);
   });
 

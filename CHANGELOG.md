@@ -6,8 +6,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Added
 
+- The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
-- Codex can remind you to start or resume a milestone clock. [Set up automatic or manual selection](docs/cli.md#milestone-clock-reminders).
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
 - `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
@@ -18,7 +18,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
-- `goat-flow hooks list` groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
+- **BREAKING: Command guards limit recursive deletion to literal paths in recognized build output and caches.** Use `git rm -r` for tracked project folders or run the delete yourself.
+- `goat-flow hooks list` and the Hooks page show each hook’s name, ID and setup status. The list groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
+- Re-sync on the Hooks page skips the disable prompt for hooks already off.
+- In Claude Code, Gruff runs after edits and writes, and no longer after every shell command. Upgrade or run `hooks sync` to switch an existing project.
+- The Hooks page, `hooks enable gruff-code-quality` and `hooks --help` list the analyzer and config file that Gruff needs. [Guide](docs/cli.md#setting-up-gruff-feedback)
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
 - `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
@@ -43,7 +47,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Agents keep detailed records of [test](workflow/skills/playbooks/test-selection.md) and [comment](workflow/skills/playbooks/code-comments.md) changes only for reviews and audits, not for ordinary edits.
 - When Playwright is missing, agents capture pages with browser-use and tell you, without stopping to ask. [Guide](workflow/skills/playbooks/page-capture.md)
 - The [playbook index](workflow/skills/playbooks/README.md) groups guides by task and shows how to add your own.
-- The [hook guide](workflow/skills/playbooks/hook-policy-testing.md) starts with why a command was blocked and what you can do about it.
+- The [hooks README](workflow/hooks/README.md) is less than half as long. It starts with what each hook blocks, how to check it and how to turn it off. [Delivery history](workflow/hooks/delivery-history.md) has its own page.
+- The [hook policy guide](workflow/skills/playbooks/hook-policy-testing.md) starts with why a command was blocked and what you can do about it.
 - One [writing diagnostics guide](workflow/skills/playbooks/writing-diagnostics.md) replaces two. Upgrades delete unedited old copies and list instruction files that still name them.
 - The [image guide](workflow/skills/playbooks/ai-image-creation.md) is less than half as long and starts from what you asked for: a prompt, a review or an image.
 - The [actionlint guide](workflow/skills/playbooks/actionlint.md) also checks scripts in `run:` steps when ShellCheck or Pyflakes is installed.
@@ -57,11 +62,32 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Removed
 
+- **BREAKING** The milestone reminder hook and `plans time select` and `release` commands are gone. [Start and stop the clock](docs/cli.md#start-and-stop-the-clock) directly. Upgrades keep existing receipts and remove reminder registrations and saved selections.
 - goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
 
 ### Fixed
 
-- Command guards accept reports up to 16 KB, including ones with backticks, saved through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own command.
+- Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
+- When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
+- Gruff no longer writes health markers through linked folders or files.
+- `hooks verify` now fails when the end-of-turn hook rejects valid input. Text output explains why a check did not run.
+- Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
+- A turn can now end during an unfinished Git merge. Each Stop gives one warning with the number of unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
+- Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
+- The guard [protects saved logins](docs/guardrails.md#protected-files) and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
+- Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
+- The `git stash` refusal explains how stashing can hide another session’s changes in a shared checkout.
+- Command guards allow long quoted notes after safe file commands such as `mkdir`, and long data input to `redact` and review validation, when the heredoc ends the call.
+- Command guards accept quoted reports with backticks sent through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own first-line command.
+- Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
+- Command guards catch commands hidden by a quoted shell name, brackets (including brackets around a heredoc), a comment ending in a backslash, a nested `case` list, a looked-up value or a value that holds several commands, such as `x=$(a; b)`. Examples are `(./gen.sh | bash)`, `(cat<server.key)` and `git -C $(git rev-parse --show-toplevel) push`.
+- Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
+- Command guards check the commands a heredoc runs after an apostrophe or `#`, such as `Don't run $(git push)` under `<<EOF`. To keep that as plain text, write `<<'EOF'`.
+- Command guards allow downloads into a checksum.
+- Command guards find the command after `env` or `sudo` when a setting has an unusual name or an option is quoted, such as `env A-b=1 rm -rf /` or `sudo "-n" git push`. They also read quoted options after `time`, `command`, `builtin` and `nohup`. All of these used to pass unchecked.
+- Command guards refuse a Git command after `export` sets a Git configuration variable through a partly computed name, such as `export "${n}GLOBAL=file"`.
+- Command guards allow PowerShell output piped into a Bash filter, such as `powershell -Command "Get-Date" | grep '[0-9]'`.
+- In Claude Code, a missing or broken end-of-turn scanner file blocks once, then the turn ends with a warning. It used to block every time.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
@@ -141,7 +167,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
 - `/goat-clarity` replaces em dashes with spaced hyphens only in sentences it edits or you select for punctuation cleanup. It preserves quotations and code.
 - The install menu explains that Yes can discard local edits to conflicting managed files. Return or No keeps those edits.
-- In Claude Code projects, the Hooks page shows each enabled hook as `scenario unverified` and `audit` warns about hook coverage until `goat-flow hooks verify . --agent claude --scenario all --trusted-target` passes. Fresh Windows and WSL captures with Claude Code 2.1.346 cover both policy hooks, Gruff, Stop and milestone reminders. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- In Claude Code projects, the Hooks page shows each enabled hook as `scenario unverified` and `audit` warns about hook coverage until `goat-flow hooks verify . --agent claude --scenario all --trusted-target` passes. Fresh Windows and WSL captures with Claude Code 2.1.346 cover both policy hooks, Gruff, Stop and milestone reminders. [Coverage and limits](workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures)
 
 ### Fixed
 
@@ -157,7 +183,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
 - `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
 - The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
-- In Codex and Antigravity projects, the Hooks page shows `verified on an earlier build` for both shell policy hooks, Gruff, Stop and milestone reminders. `hooks verify` checks the installed handlers. Confirming delivery on this build requires fresh Windows and WSL captures. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- In Codex and Antigravity projects, the Hooks page shows `verified on an earlier build` for both shell policy hooks, Gruff, Stop and milestone reminders. `hooks verify` checks the installed handlers. Confirming delivery on this build requires fresh Windows and WSL captures. [Coverage and limits](workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures)
 - Harness assessments in consumer projects use the matching npm release for `audit` and `stats` without requiring a goat-flow source checkout.
 - Skill quality reports now credit verification checklists and direct requests for supporting evidence in playbooks.
 - `install` keeps a guard switched off under a retired name such as `guard-destructive-shell`. It used to stop with `Policy configuration is invalid or unavailable`. With no saved `deny-git-mutations` choice, the Git guard is saved off too.
@@ -217,7 +243,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Node 20.12.0 is the new minimum.** Upgrade from 20.11.0 before installing or running this release.
 - **BREAKING: Direct upgrades start at 1.16.0.** From an earlier release, install 1.18.0 first, then 1.19.0. Downgrades to Bash-based releases are unsupported.
 - Hooks now run on Node. After upgrading, restart your agent and switch project instructions to the [Node self-tests](docs/guardrails.md#verification). Claude and Codex Stop hooks default to 4 MiB per whole file. Override with `GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES`.
-- On Windows and WSL, live runs confirmed that Claude received Gruff and Stop replies and Copilot received Gruff replies. Policy hooks and all Codex hooks had stale captures. Linux and macOS passed compatibility checks only. [Capture matrix](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- On Windows and WSL, live runs confirmed that Claude received Gruff and Stop replies and Copilot received Gruff replies. Policy hooks and all Codex hooks had stale captures. Linux and macOS passed compatibility checks only. [Capture matrix](workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures)
 - Quality retains the full report after a failed save and tells you how to retry. Milestone reviews precede acceptance. New plans separate notes, evidence and scripts. Existing plans can opt in.
 
 ### Deprecated

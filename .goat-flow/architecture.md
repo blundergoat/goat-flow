@@ -30,7 +30,7 @@ Mixed-policy ownership upgrades require independent policy consent before write 
 | Setup installer | `src/cli/installer/` | Manifest-driven installation with ownership checks, safe parent-path validation, and adjacent per-file atomic staging |
 | Setup steps | `workflow/setup/0*.md` | Six numbered setup steps (system overview, instruction file, skills, architecture + code map, customise, final verification) |
 | Skill templates | `workflow/skills/` | Reference prompts for the 8 goat-flow skill templates (7 functional, including direct `goat-clarity`, + 1 dispatcher) |
-| Hook scripts | `src/hooks/` (TypeScript source), `workflow/hooks/` (generated distribution), `.goat-flow/hooks/` (installed, active) | Native `deny-dangerous.mjs`, `deny-git-mutations.mjs`, opt-in `gruff-code-quality.mjs`, opt-in `milestone-timing.mjs` (pre-tool timing advice, ADR-073), and default `post-turn-safety.mjs` run through `run-hook.mjs`. Shared policy modules and bounded provider adapters install together. `scripts/generate-hook-runtime.mjs` compiles the native source; `workflow/hooks/agent-config/` holds generated provider configurations. No Bash hook runtime ships; install deletes retired Bash copies whose bytes match the saved install hash and keeps edited ones. |
+| Hook scripts | `src/hooks/` (TypeScript source), `workflow/hooks/` (generated distribution), `.goat-flow/hooks/` (installed, active) | Native `deny-dangerous.mjs`, `deny-git-mutations.mjs`, opt-in `gruff-code-quality.mjs`, and default `post-turn-safety.mjs` run through `run-hook.mjs`. Shared policy modules and bounded provider adapters install together. `scripts/generate-hook-runtime.mjs` compiles the native source; `workflow/hooks/agent-config/` holds generated provider configurations. No Bash hook runtime ships; install deletes retired Bash copies whose bytes match the saved install hash and keeps edited ones. |
 | Evaluation templates | `workflow/evaluation/` | Footguns/lessons/patterns templates |
 | Docs | `docs/` | CLI usage, dashboard guide |
 | CLI | `src/cli/` | 20 build checks (16 setup scope + 4 agent scope) + 20 AI harness installation checks (5 concerns), audit-driven setup prompts, quality prompt/history/diff surfaces, multi-agent support |
@@ -207,7 +207,7 @@ M01 timing adds `plan.time` and hook-registration history adds `hook.registratio
 
 ### Hook Provider and Result Contracts
 
-[ADR-073](learning-loop/decisions/ADR-073-opt-in-pre-tool-timing-advice.md) assigns milestone selection and receipt transitions to the owner. The optional reminder reads one checkout-local session binding and emits context once per missing or paused episode. Codex and Claude check before eligible tools. Antigravity checks the selected conversation before model invocation. The host and its policy hooks own permission decisions. Disabling timing reminders removes the registrations and local selection state.
+The milestone owner starts and stops timing with `goat-flow plans time`. No hook reads or changes a receipt ([ADR-081](learning-loop/decisions/ADR-081-retire-milestone-reminders.md)).
 
 `src/cli/hook-contracts.ts` is the provider-neutral contract boundary. Provider records keep official documentation separate from an exact live capture. A capture names provider version and mode, hook and adapter versions, configuration source, trust state, event and canonical tool, observed payload fields, response channels, timeout and continuation behavior, result delivery, and model visibility. Raw payload values are not part of this committed contract.
 

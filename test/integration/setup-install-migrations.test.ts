@@ -5,9 +5,11 @@
  * Fixtures cover historical layouts, provider registrations, config aliases, and repeated installation.
  */
 import { before, describe, it } from "node:test";
+import { load } from "js-yaml";
 import { copyHookTree } from "../helpers/hook-entrypoint.js";
+import { seedRetiredReminder } from "../unit/hook-registrar.helpers.js";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,6 +17,10 @@ import { dirname, join } from "node:path";
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { managedInstallStatePath } from "../../src/cli/managed-setup-state.js";
+import {
+  ensureConfigHooks,
+  missingHookToggles,
+} from "../../src/cli/installer/config.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import {
   readAgentHookState,
@@ -33,7 +39,133 @@ import {
   runInstallerWithEnvironment,
 } from "./setup-install.helpers.js";
 
+/** Tell whether a guard refused the command. Codex exits 2. Claude exits 0 with the refusal in its JSON reply. */
+function guardRefused(result: SpawnSyncReturns<string>): boolean {
+  if (result.status === 2)
+    return /BLOCKED: Policy|Policy hook unavailable:/u.test(result.stderr);
+  assert.equal(result.status, 0, result.stderr);
+  if (result.stdout === "") return false;
+  const reply = JSON.parse(result.stdout).hookSpecificOutput;
+  return reply?.permissionDecision === "deny";
+}
+
 describe("setup --apply installer upgrade migrations", () => {
+  it("retires a switch without breaking shared YAML or changing unrelated bytes", () => {
+    const settings = "skills: {install: all}";
+    const defaults =
+      "defaults: &saved {milestone-timing: true, gruff-code-quality: {enabled: true}}";
+    for (const [source, inherited] of [
+      ["hooks:\r\n  milestone-timing: true", false],
+      [
+        "hooks: {milestone-timing: true, gruff-code-quality: {enabled: true}}",
+        false,
+      ],
+      [defaults + "\nhooks: *saved", true],
+      [defaults + "\nhooks:\n  <<: *saved", true],
+      [
+        defaults +
+          "\nhooks:\n  <<: *saved\n  milestone-timing: {enabled: false}",
+        true,
+      ],
+    ] as const) {
+      const eol = source.includes("\r\n") ? "\r\n" : "\n";
+      const migrated = ensureConfigHooks(settings + eol + source + eol);
+      assert.ok(migrated.startsWith(settings + eol));
+      const parsed = load(migrated) as { hooks: Record<string, unknown> };
+      assert.equal(Object.hasOwn(parsed.hooks, "milestone-timing"), false);
+      assert.equal(ensureConfigHooks(migrated), migrated);
+      if (inherited) {
+        assert.ok(migrated.includes(defaults + eol));
+        assert.deepEqual(parsed.hooks["gruff-code-quality"], { enabled: true });
+      }
+    }
+    const shared =
+      settings + "\nhooks: {milestone-timing: &entry true}\ncopy: *entry\n";
+    const migrated = load(ensureConfigHooks(shared)) as { copy: boolean };
+    assert.equal(migrated.copy, true);
+  });
+
+  it("adds the missing hook even when an unrelated section uses the same key", () => {
+    const defaults = "defaults:\n  deny-git-mutations:\n    enabled: false\n";
+    const source =
+      defaults +
+      "hooks:\n  milestone-timing: {enabled: true}\n  post-turn-safety: {enabled: false}\n";
+    assert.ok(missingHookToggles(source).includes("deny-git-mutations"));
+    const migrated = ensureConfigHooks(source);
+    assert.ok(migrated.startsWith(defaults));
+    assert.deepEqual(missingHookToggles(migrated), []);
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.deepEqual(parsed.hooks["deny-git-mutations"], { enabled: true });
+    assert.deepEqual(parsed.hooks["post-turn-safety"], { enabled: false });
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
+  it("keeps a comment and its saved choice together when adding hook defaults", () => {
+    const choice =
+      "  gruff-code-quality:\r\n  # Use the project analyzer\r\n\r\n    enabled: true\r\n";
+    const nextSection = "skills: {install: all}\r\n";
+    const source =
+      "hooks:\r\n  milestone-timing: {enabled: true}\r\n" +
+      choice +
+      nextSection;
+    const migrated = ensureConfigHooks(source);
+    assert.ok(migrated.includes(choice));
+    assert.ok(migrated.endsWith(nextSection));
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.deepEqual(parsed.hooks["gruff-code-quality"], { enabled: true });
+    assert.deepEqual(missingHookToggles(migrated), []);
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
+  it("adds missing hooks when the saved mapping alias is on its own line", () => {
+    const defaults = "defaults: &saved {deny-dangerous: {enabled: false}}\n";
+    const source =
+      defaults + "hooks: # project choices\n    *saved # inherited\n";
+    const migrated = ensureConfigHooks(source);
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.ok(migrated.startsWith(defaults));
+    assert.ok(
+      migrated.includes(
+        "hooks: # project choices\n    <<: *saved # inherited\n",
+      ),
+    );
+    assert.deepEqual(parsed.hooks["deny-dangerous"], { enabled: false });
+    assert.deepEqual(parsed.hooks["deny-git-mutations"], { enabled: false });
+    assert.deepEqual(missingHookToggles(migrated), []);
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
+  it("preserves a hash-prefixed analyzer path in a YAML block scalar", () => {
+    const source = [
+      "hooks:",
+      "  gruff-code-quality:",
+      "    enabled: true",
+      "    binaries:",
+      "      typescript: |-",
+      "        #my-analyzer",
+      "skills: {install: all}",
+    ].join("\n");
+    const migrated = ensureConfigHooks(source);
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.deepEqual(parsed.hooks["gruff-code-quality"], {
+      enabled: true,
+      binaries: { typescript: "#my-analyzer" },
+    });
+    assert.deepEqual(missingHookToggles(migrated), []);
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
+  it("install retires the clock reminder for all enrolled providers without manual cleanup", () => {
+    const root = makeTempProject();
+    const checkRetirement = seedRetiredReminder(root, "install");
+    const result = runCliInstaller(root, "--agent", "codex");
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    checkRetirement();
+    const repeat = runCliInstaller(root, "--agent", "codex");
+    assert.equal(repeat.status, 0, repeat.stderr || repeat.stdout);
+    checkRetirement();
+  });
+
   // ADD INTEGRATION: final-state tests cannot prove Git protection survives an interrupted split.
   //
   // Each fixture writes legacy Git coverage, interrupts a real atomic installer write, then retries.
@@ -116,12 +248,12 @@ describe("setup --apply installer upgrade migrations", () => {
         });
       assert.ok(
         decisions("git status").every(
-          (results) => results.length === 1 && results[0]?.status === 0,
+          (results) => results.length === 1 && !results.some(guardRefused),
         ),
       );
       assert.ok(
         decisions("git push origin main").every((results) =>
-          results.some((result) => result.status === 2),
+          results.some(guardRefused),
         ),
       );
       const shimDirectory = join(root, "interruption-tools");
@@ -153,14 +285,7 @@ require("node:module").syncBuiltinESMExports();
         /M20 interrupted replacement|atomic replacement failed/u,
       );
       for (const results of decisions("git push origin main")) {
-        assert.ok(
-          results.some(
-            (result) =>
-              result.status === 2 &&
-              /BLOCKED: Policy|Policy hook unavailable:/u.test(result.stderr),
-          ),
-          JSON.stringify(results),
-        );
+        assert.ok(results.some(guardRefused), JSON.stringify(results));
       }
       const retried = runCliInstaller(root, "--agent", "codex");
       assert.equal(retried.status, 0, retried.stderr || retried.stdout);
@@ -173,15 +298,11 @@ require("node:module").syncBuiltinESMExports();
         assert.match(config, /node user-hook\.js/u);
       }
       for (const results of decisions("git push origin main")) {
-        assert.deepEqual(
-          results.map((result) => result.status),
-          [0, 2],
-        );
+        // Only the Git guard owns the push once the split has finished.
+        assert.deepEqual(results.map(guardRefused), [false, true]);
       }
       assert.ok(
-        decisions("git status").every((results) =>
-          results.every((result) => result.status === 0),
-        ),
+        decisions("git status").every((results) => !results.some(guardRefused)),
       );
     });
   }

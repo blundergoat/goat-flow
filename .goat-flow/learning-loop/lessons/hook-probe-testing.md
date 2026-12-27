@@ -1,6 +1,6 @@
 ---
 category: hook-probe-testing
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** Driving a hook with realistic input - per-agent payload shapes, registered-path smokes, and grammar probes that catch false positives. Reproducing a probe through the exact sandbox, child-process and hosted-environment boundary is [hook-probe-sandbox.md](hook-probe-sandbox.md). The script under test is [hook-script-authoring.md](hook-script-authoring.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
@@ -36,7 +36,7 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json`
 
 ## Lesson: Configured hook smoke must verify the registered guard path
 
-**Status:** active | **Created:** 2026-05-27 | **Incident count:** 14 | **Latest occurrence:** 2026-10-17
+**Status:** active | **Created:** 2026-05-27 | **Incident count:** 15 | **Latest occurrence:** 2026-12-26
 **Severity:** INTEGRATION
 
 **Decision changed:** Treat configured replay as a safe-and-dangerous semantic matrix, and make mocks identify the command boundary rather than infer it from call order.
@@ -75,11 +75,17 @@ Evidence: `workflow/hooks/deny-dangerous/corpus.json`
 
 **Recurrence 2026-10-17 (native caller controls):** A missing evaluator fails the first allow probe, before the blocked probe. The next control rewrote settings but reused createFS's cached reads. Assert the failed policy without pinning probe order, and create a fresh filesystem snapshot after fixture mutations. Evidence: `test/integration/hook-native-audit-discovery.test.ts` (search: `const context=()=>`) and `src/cli/facts/fs.ts` (search: `createCachedReadFile`).
 
+**Recurrence 2026-12-26 (registered Claude refusals):** Four lifecycle tests treated any exit 0 as an allow. The enabled guard now gives Claude a JSON denial at exit 0, while a disabled guard returns empty stdout. Assert both the status and the reply after Sync. A throwaway install also needed the shared policy-state module and its YAML dependency to reach the guard. In a separate corpus check, eight rows changed working directory and lost the relative guard path. Resolve the evaluator against the framework root before setting the fixture's working directory. Evidence: `test/integration/hook-command-spawn-matrix.test.ts` (search: `assertSavedDenial`) and `workflow/hooks/policy-corpus.mjs` (search: `materializePolicyRow`).
+
+The replay also found that unreadable Git commands still reported `Policy destructive:` because the first refusal prefix was accidentally converted to a number. Typechecking caught the same error. Assert the `Policy unchecked:` label as well as the cause in `test/unit/hook-policy-evaluation.test.ts` (search: `native PowerShell decisions`). During review, the configured audit accepted a repository refusal for a secret-file probe. Check the category expected for each command in both reply formats. The regression is in `test/unit/audit-deny-runtime-flag.test.ts` (search: `wrong policy category`).
+
+Finish regenerating the hooks before running the upgrade and Sync suites. Regeneration overlapped preflight during this review, and Sync rejected a change to the hook files between review and installation. The check is in `src/cli/server/hook-operation.ts` (search: `admitted.confirmationIdentity() !== reviewed.confirmationIdentity()`). The runtime cases still passed when a plaintext-store rule lost its static audit signature. Check the packaged hook too, using `test/unit/audit-command/hook-facts.test.ts` (search: `detects current deny hook secret coverage`).
+
 ## Lesson: Hook parser regressions need false-positive grammar probes
 
 **Status:** active | **Created:** 2026-05-27 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 9 | **Latest occurrence:** 2026-09-27
+**Incident count:** 10 | **Latest occurrence:** 2026-12-27
 
 **Decision changed:** Test native conditions and both branches before replacing broad word matching with executable-verb checks.
 **Trigger phase:** ACT | **Caught at:** VERIFY
@@ -97,6 +103,7 @@ Preserve script blocks before splitting their separators, inspect executable bod
 
 The recurring mistake is proving the reported spelling without testing nearby executable and inert forms. The incident ledger retains each distinct boundary:
 
+- **Recurrence 2026-12-27:** A new check for uncertain wrapper arguments also refused a shell forwarding a literal `git status` invocation. The full policy corpus caught the regression. Verify the caller's known argument list before refusing a forwarding form. See `src/hooks/policy-evaluation.mts` (search: `function commandStringBody`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `selftest-deny-git-mutations-660dc6dd9f6f3af8-1`).
 - **Recurrence 2026-08-19:** jq bundles and yq options bypassed file checks, while `yq eval` was mistaken for shell evaluation. Nine of 463 RED cases failed; the corrected corpus passed 470. Evidence: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-paths.sh` (search: `yq auto-detects whether a positional token is an expression or a file`), `src/hooks/deny-dangerous/patterns-shell.mts` (search: `checkDestructiveSegment`), and `workflow/hooks/deny-dangerous/corpus.json` (search: `jq literal key-looking string argument`), (search: `jq bundled raw filter file`), (search: `yq eval subcommand key query`).
 - **Recurrence 2026-09-18:** Quoted Git flags bypassed checks while printed interpreter operators were denied; 17 RED assertions covered the missing quoting and interpolation boundaries. Evidence: `workflow/hooks/deny-dangerous/corpus.json` (search: `git alias quoted hard-reset argument`), (search: `Perl printed qx operator text`), (search: `Ruby percent-x in executable string interpolation`). Current-installed upgrade fixtures also caught Git protection becoming off during Sync: `test/integration/hook-effective-state.test.ts` (search: `preserves a missing Git choice during current-installed`).
 - **Recurrence 2026-09-18:** Sync retained a YAML anchor, but toggles and direct saves removed it and broke references. Validate every writer, unrelated settings and repeated preparation; finish learning edits before the final index check. Evidence: `src/cli/config/writer.ts` (search: `replaceTopLevelHooksBlock`, `retainHooksAnchor`) and `test/unit/config-writer.test.ts` (search: `keeps hook anchors usable during an ordinary`). The extracted helper also restored the enforced complexity budget.
@@ -130,7 +137,11 @@ The recurring mistake is proving the reported spelling without testing nearby ex
 
 ## Lesson: Normalize agent hook payload variants before field access
 
-**Status:** active | **Created:** 2026-05-26
+**Status:** active | **Created:** 2026-05-26 | **Incident count:** 3 | **Latest occurrence:** 2026-12-26
+**Severity:** CORRECTNESS
+
+**Decision changed:** Keep native filenames intact. For a search, check what each filename filter selects under the supplied roots, then verify the reply reaches the provider.
+**Trigger phase:** ACT | **Caught at:** VERIFY
 
 **Prevention:** For hook payload parsing, normalize variant fields first, then read subfields. Keep self-tests for every registered agent payload shape in `workflow/hooks/deny-dangerous/corpus.json` (search: `expect_copilot_block`), (search: `expect_antigravity_block`) and run the full self-test after every extractor edit. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `def extract_command(value)`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `expect_antigravity_secret_file_block`).
 
@@ -139,6 +150,10 @@ The recurring mistake is proving the reported spelling without testing nearby ex
 **Root cause:** I added a new agent payload shape without first normalizing the existing polymorphic field shape shared by another agent. The fallback was present, but the earlier direct field access made it unreachable for string payloads.
 
 **Updated 2026-06-05:** The same parser gap recurred for file-tool paths instead of shell commands: jq normalized stringified Copilot `toolArgs` for `command`, but the path extractor did not parse stringified `path` / `file_path`. Safe non-bash payloads such as Copilot `view README.md` returned deny JSON until `extract_path` normalized object and string forms. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `def extract_path(value)`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `stringified non-bash file read`).
+
+**Recurrence 2026-12-26:** The hook treated a filename as shell text. It refused `mkfs.md` and missed a protected path after `#`. It also refused Copilot searches that supplied `paths`. Adding these branches directly to `readPolicyRequest` exceeded its lint limit. Keep intake separate from `src/hooks/policy-input.mts` (search: `function providerRequest`) and exercise both argument encodings in `test/unit/hook-policy-evaluation.test.ts` (search: `checks every Copilot search folder`).
+
+Keep the literal filename in the test. In `docs/guardrails.md` (search: `### Protected files`), describe the behavior. Preflight treated the bare Markdown filename from that test as a missing document.
 
 ## Lesson: Hook write-block tests must vary valid CLI grammar
 

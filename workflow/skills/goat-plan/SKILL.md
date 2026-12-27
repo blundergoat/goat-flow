@@ -193,7 +193,7 @@ Save outputs in `<plan>/evidence/`, findings in `<plan>/investigation-notes/`, h
 
 **Final join:** Exclude `abandoned`, `superseded`, and `deferred`; `blocked` still participates. Require one participating dependency sink whose transitive dependency closure covers every other participating milestone. Authors join every participating lane tip. `plans check --strict` fails a plan with open work that breaks this join; a fully complete plan gets an advisory instead. Multiple sinks or uncovered work requires a plan amendment before source work or timing; never guess.
 
-**Owner activation/resume:** Require authorization, lane checks and `in-progress` or `testing-gate`. Follow Timing receipts for Codex opt-in. Run `goat-flow plans time select <milestone-file> --current-session`, then Start independently. Stop on rejected Start. Skip selection during planning, orientation, delegation and pending acceptance.
+**Owner activation/resume:** Require authorization, lane checks and `in-progress` or `testing-gate`. Run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action. Stop on rejected Start.
 
 After implementation enter `testing-gate`. Run `goat-clarity` on written source before proof. Apply the preamble's Proof Gate, audit tasks and exit, rerun only stale/failed checks or when risk requires it.
 

@@ -1,6 +1,6 @@
 ---
 category: test-shell-environment
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** The shell and process layer under a test - stdin and EOF handling, tools that silently skip paths, inherited permission profiles, and why silent output is not proof a child never ran. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md).
@@ -22,7 +22,7 @@ last_reviewed: 2026-12-20
 
 **Status:** active | **Created:** 2026-09-12 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Verify cleanup through the installed package manager and budget the whole fixture before accepting timeout evidence.
-**Incident count:** 7 | **Latest occurrence:** 2026-12-07
+**Incident count:** 8 | **Latest occurrence:** 2026-12-27
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
@@ -33,6 +33,8 @@ last_reviewed: 2026-12-20
 **Root cause:** The fixture omitted npm's additional process layers. Killing the runner's direct child did not prove that the package script and its worker had stopped.
 
 **Correction:** Windows cleanup now invokes bounded `taskkill /T /F` while npm's root process still exists. The replacement test failed before the fix and passed afterward on Windows; the same focused suite passed on Linux. Evidence anchors: `scripts/preflight-command-runner.mjs` (search: "stopChildProcessGroup") and `test/integration/preflight-progress.test.ts` (search: "times out installed npm with exit 124 and removes its script and worker").
+
+**Recurrence 2026-12-27:** Five of 16 simultaneous npm fixtures left a process alive. Six Windows tree-stop calls hit the one-second limit. With five seconds for `taskkill` and the npm root held for a forced retry, all 16 passed. `scripts/preflight-command-runner.mjs` (search: `WINDOWS_TREE_STOP_TIMEOUT_MS`).
 
 **Recurrence 2026-10-24:** In one milestone, I accepted healthy scheduler overlap without checking a missing readiness signal. A native Windows fault probe made the shell worker exit before signaling; the outer spawn timed out after 15 seconds while its TypeScript peer remained alive. Bounding the fixture's wait made the same probe finish with the intended failure diagnostic and no surviving peer. The existing startup-failure test now enables the overlap barrier and requires a completed failure rather than a timeout. Owner: `test/integration/preflight-test-diagnostics.test.ts` (search: `overlap_deadline`, `reports a worker that exits before opening a report section`).
 

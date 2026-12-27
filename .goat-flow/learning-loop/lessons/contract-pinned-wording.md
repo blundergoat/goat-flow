@@ -94,7 +94,7 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 
 - **Recurrence 2026-09-09:** The clarity dependency case passed a path to a helper that requires Markdown text and a source label. The missing-heading
   setup exception did not test the intended rule. Correct arguments exposed the actual missing instruction before guidance changed.
-  `test/contract/skill-hardening.helpers.ts` (search: `readMarkdownSubsection`), `test/contract/skill-hardening-clarity.test.ts` (search: `uses
+  `test/contract/skill-hardening.helpers.ts` (search: `readMarkdownSubsection`), `test/contract/skill-hardening-clarity-proof.cases.ts` (search: `uses
   drift-safe selector inventories and content identity`).
 
 - **Recurrence 2026-09-09:** A claimed complete critique fixture omitted its second-pass prompt and clean marker. One original-loaded reader

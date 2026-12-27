@@ -627,39 +627,61 @@ test("native policy choices preserve unsupported-mode and unrelated-hook behavio
   assert.equal(unrelated.stderr, "");
 });
 
-// It spawns the launcher once per hook and timing mode in an empty temporary project, where no hook script exists.
-// A missing timing hook stays silent so the tool call proceeds; a policy guard launched in the same mode still refuses.
-test("unavailable hooks in a timing mode stay advisory only for the timing hook", (t) => {
+// Writes a marker script between replays and spawns Node to check that neither state blocks the provider.
+test("unavailable hooks in a timing mode stay advisory only for the timing hook", async (t) => {
   const { root } = fixture(t);
   const launcher = fileURLToPath(
     new URL("../../workflow/hooks/run-hook.mjs", import.meta.url),
   );
-  for (const mode of ["timing-claude", "timing-codex"]) {
-    for (const [hook, status, stderr] of [
-      ["milestone-timing", 0, ""],
-      [
-        "deny-dangerous",
-        2,
-        "BLOCKED: Policy hook unavailable: deny-dangerous: hook script was not found.\n",
-      ],
-      [
-        "deny-git-mutations",
-        2,
-        "BLOCKED: Policy hook unavailable: deny-git-mutations: hook script was not found.\n",
-      ],
-    ] as const) {
-      const result = spawnSync(process.execPath, [launcher, hook, mode], {
-        cwd: root,
-        env: environment,
-        input: "{}",
-        encoding: "utf8",
-        timeout: 5000,
-      });
-      assert.equal(result.status, status, `${hook} ${mode}: ${result.stderr}`);
-      assert.equal(result.stdout, "", `${hook} ${mode}`);
-      assert.equal(result.stderr, stderr, `${hook} ${mode}`);
+  const script = ".goat-flow/hooks/milestone-timing.mjs";
+  const marker = join(root, "ran");
+  mkdirSync(join(root, ".goat-flow/hooks"), { recursive: true });
+  const modes = ["timing-claude", "timing-codex", "timing-antigravity"];
+
+  /** Spawns the launcher with saved provider arguments against the fixture's files. */
+  function replay(hook: string, mode: string) {
+    return spawnSync(process.execPath, [launcher, hook, mode], {
+      cwd: root,
+      env: environment,
+      input: "{}",
+      encoding: "utf8",
+      timeout: 5000,
+    });
+  }
+
+  for (const present of [false, true]) {
+    if (present)
+      writeFileSync(
+        join(root, script),
+        'import { writeFileSync } from "node:fs"; writeFileSync("ran","1");',
+      );
+    for (const mode of modes) {
+      await t.test(
+        `${mode} with the script ${present ? "present" : "missing"}`,
+        () => {
+          const result = replay(script, mode);
+          assert.equal(result.status, 0, result.stderr);
+          assert.equal(result.stdout, "");
+          assert.equal(result.stderr, "");
+          assert.equal(existsSync(marker), false);
+        },
+      );
     }
   }
+  for (const mode of modes) {
+    for (const hook of ["deny-dangerous", "deny-git-mutations", "other"]) {
+      const failure = replay(`.goat-flow/hooks/${hook}.mjs`, mode);
+      assert.equal(failure.status, 2, `${hook} / ${mode} — ${failure.stderr}`);
+      assert.equal(failure.stdout, "");
+      assert.equal(
+        failure.stderr,
+        `BLOCKED: Policy hook unavailable: ${hook}: hook script was not found.\n`,
+      );
+    }
+    assert.equal(replay("../milestone-timing.mjs", mode).status, 2);
+  }
+  assert.equal(replay(script, "timing-unknown").status, 2);
+  assert.equal(existsSync(marker), false);
 });
 
 // It writes the policy reader missing and then as a module with no API, and protection must stay on with a repair message.

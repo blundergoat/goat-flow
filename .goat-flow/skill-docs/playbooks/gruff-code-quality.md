@@ -272,8 +272,8 @@ Read the `gruff-code-quality` reply after each edit. Antigravity queues edits fo
 | Result | Meaning | Action |
 |---|---|---|
 | Silent scan | No applicable source, findings or changed lines. The hook can skip `.mts` and `.cts` without config or stable `gruff-ts` 0.7.0+. | Carry on. If you expected a scan, run Gruff once. |
-| `ADVISORY` | Findings show `path:line` or plain path for file/project findings; capped replies note omitted count. Binary, empty/unreadable new, or ignored files may emit `analysis-not-applicable`. | Fix findings your edit caused and report the rest; notices need no action. |
-| `INCOMPLETE` | Supported source not fully analysed: outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output, or zero files | Do not call the edit checked. Run the analyzer directly and report the gap. |
+| `ADVISORY` | Findings show `path:line` or `path` and any omitted count. Binary, empty, missing or ignored files may emit `analysis-not-applicable`. | Fix findings you caused. Report others. Notices need no action. |
+| `INCOMPLETE` | Unreadable file (`edited-file-unreadable`), outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output or zero files analysed. | Check read access if needed. Run the analyzer directly and report unchecked files. |
 | `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope (repeated session advice shortens). Ask before installing software. |
 
 What decides one file's result:

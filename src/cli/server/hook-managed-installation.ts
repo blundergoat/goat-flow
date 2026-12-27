@@ -39,6 +39,16 @@ const POLICY_CHOICE_FILES = new Set([
 ]);
 
 /**
+ * Retained policy registrations still need the launcher to read a saved off switch.
+ *
+ * @param scriptName - registry path relative to the installed hooks directory
+ * @returns true when Sync refreshes this dependency even if every hook is disabled
+ */
+export function isPolicyChoiceFile(scriptName: string): boolean {
+  return POLICY_CHOICE_FILES.has(scriptName);
+}
+
+/**
  * Compare trusted launch dependencies with the bundle before treating retained registration as disabled.
  * @param projectPath - selected physical project root
  *
@@ -814,7 +824,7 @@ function copyDeclaredHookScripts(
       hookScriptContent(scriptName),
       hookIds,
       shouldOverwriteExisting ||
-        (change.intent.kind === "sync" && POLICY_CHOICE_FILES.has(scriptName)),
+        (change.intent.kind === "sync" && isPolicyChoiceFile(scriptName)),
     );
   }
 }
@@ -872,6 +882,7 @@ export function removeHookScripts(
 ): void {
   // A provider without a current hook directory may still have legacy copies in the known former locations.
   if (agent.hooksDir)
-    change.removeOwned(`${agent.hooksDir}/${hookSpec.primaryScript}`);
+    for (const name of hookSpec.scriptFiles)
+      change.removeOwned(`${agent.hooksDir}/${name}`);
   removeLegacyAgentHookScripts(change, hookSpec);
 }

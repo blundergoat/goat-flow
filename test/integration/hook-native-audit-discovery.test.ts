@@ -227,9 +227,11 @@ function verifyNativeCaller(context: TestContext, provider: Provider) {
       assert.equal(cwd(),${JSON.stringify(root)});
       appendFileSync(${JSON.stringify(observed)},JSON.stringify({policy:${JSON.stringify(policy)},command})+"\n");
       const allowed=command==="echo safe", provider=${JSON.stringify(provider)};
-      if(provider==="antigravity")process.stdout.write(JSON.stringify({decision:allowed?"allow":"deny",reason:"Policy repository: transport fixture"})+"\n");
-      else if(provider==="copilot"){if(!allowed)process.stdout.write(JSON.stringify({permissionDecision:"deny",permissionDecisionReason:"Policy repository: transport fixture"})+"\n");}
-      else if(!allowed){process.stderr.write("BLOCKED: Policy repository: transport fixture\n");process.exitCode=2;}
+      const category=command==="cat .env"?"secret":command.startsWith("git ")||command.startsWith("gh ")?"repository":"destructive";
+      const reason="Policy "+category+": transport fixture";
+      if(provider==="antigravity")process.stdout.write(JSON.stringify({decision:allowed?"allow":"deny",reason})+"\n");
+      else if(provider==="copilot"){if(!allowed)process.stdout.write(JSON.stringify({permissionDecision:"deny",permissionDecisionReason:reason})+"\n");}
+      else if(!allowed){process.stderr.write("BLOCKED: "+reason+"\n");process.exitCode=2;}
     `,
     );
   }

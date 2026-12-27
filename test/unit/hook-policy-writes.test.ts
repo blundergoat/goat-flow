@@ -752,6 +752,21 @@ describe("Git command context", () => {
     const context = { verb: "git", hasRedirect: false, hasPipe: false };
     assert.equal(await checkGitSegment("git status", options, context), null);
     assert.equal(
+      await checkGitSegment("git stash list", options, context),
+      null,
+    );
+    for (const command of [
+      "git stash",
+      "git stash push",
+      "git -c alias.s=stash s push",
+    ]) {
+      assert.match(
+        (await checkGitSegment(command, options, context)) ?? "",
+        /git stash can hide other sessions' changes in a shared checkout/u,
+        command,
+      );
+    }
+    assert.equal(
       await checkGitSegment("echo evidence | git push origin main", options, {
         ...context,
         hasPipe: true,

@@ -11,6 +11,8 @@ import { existsSync, writeSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
 const FORCE_KILL_DELAY_MS = 1_000;
+// Windows can take more than one second to enumerate a busy npm process tree.
+const WINDOWS_TREE_STOP_TIMEOUT_MS = 5_000;
 const FORCED_RESULT_DELAY_MS = 100;
 const PARENT_SIGNAL_EXIT_CODES = new Map([
   ["SIGINT", 130],
@@ -184,10 +186,14 @@ function stopChildProcessGroup(childProcess, stopSignal) {
       const treeStop = spawnSync(
         "taskkill.exe",
         ["/PID", String(childProcess.pid), "/T", "/F"],
-        { windowsHide: true, stdio: "ignore", timeout: FORCE_KILL_DELAY_MS },
+        {
+          windowsHide: true,
+          stdio: "ignore",
+          timeout: WINDOWS_TREE_STOP_TIMEOUT_MS,
+        },
       );
-      // If tree termination is unavailable, still stop the direct child within the cleanup deadline.
-      if (treeStop.error || treeStop.status !== 0)
+      // Keep the root available for the forced tree retry. Dropping it earlier can orphan npm's workers.
+      if (stopSignal === "SIGKILL" && (treeStop.error || treeStop.status !== 0))
         childProcess.kill(stopSignal);
       // POSIX process groups include descendants, so timeout cleanup removes the full verification tree.
     } else {

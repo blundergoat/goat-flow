@@ -1,6 +1,6 @@
 ---
 category: verification-environment
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Whether the build, tree, or sandbox that produced the evidence is the one the claim is about - a published package standing in for local source, a mutation sandbox that is not the checkout, and suite results taken while another session writes the tree. What counts as proof in general is [verification.md](verification.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -65,7 +65,7 @@ See `scripts/mutation-test.sh` (search: `test_filter`).
 
 **Status:** active | **Created:** 2026-04-05
 **Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-11-06
+**Incident count:** 3 | **Latest occurrence:** 2026-12-25
 **Decision changed:** Before overlapping operations, compare their write sets and snapshot read sets. Serialize work on a shared file, and re-read immediately before a read-modify-write.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -79,3 +79,5 @@ Treat a helper that snapshots a shared control record as owning that record unti
 **Root cause:** goat-flow was designed for single-agent sessions, so nothing serialises two appends to one bucket and a whole-file write from a stale read silently discards the other session's entry.
 
 **Recurrence 2026-11-06:** An offline hook rehearsal matched all five checks, but the host started a transport recorder before the rehearsal wrapper exited. Both used the same capture record. The recorder changed it between the wrapper's snapshots, and the wrapper rejected the phase with `Capture record changed during the phase`. No provider task ran and no one-use claim was spent. Preserve the failed receipt and require a fresh serialized rehearsal rather than granting the gate from the inner result. `AGENTS.md` (search: `Stop-the-line`) owns the recovery rule.
+
+**Recurrence 2026-12-25:** A trial patch passed every check on a copy of the code from the evening before. Overnight, another session committed an entry that cites a line which the patch replaces, so two preflight rows failed on the current code. A copy is a snapshot too: repeat `npm run check:touched` and preflight on the current commit before you hand over a patch. The entry is `.goat-flow/learning-loop/footguns/hook-performance.md` (search: `tsx-cache-$(id -u)`).

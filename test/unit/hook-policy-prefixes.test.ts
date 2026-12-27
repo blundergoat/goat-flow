@@ -29,6 +29,8 @@ describe("policy timing and privilege prefixes", () => {
       "--format '%E %C' --output='two files' git 'status'",
       "-f%E -oout -- git 'status'",
       "-f 'first\nsecond' git 'status'",
+      "\"-p\" '-v' git 'status'",
+      "-\"p\" -\\v --ver'bose' git 'status'",
     ])
       assert.equal(normalizePolicyTimePrefix(input), "git 'status'", input);
   });
@@ -53,6 +55,10 @@ describe("policy timing and privilege prefixes", () => {
       "--user=root --group=wheel --preserve-env=HOME git 'status'",
       "--askpass --background --non-interactive git 'status'",
       "--chdir=/repo -C 3 -R /root -T 5 -p prompt -- git 'status'",
+      "\"-n\" '-u' root git 'status'",
+      "-\"n\" -u'root' git 'status'",
+      "A-b=1 \"A$n=1\" -u root git 'status'",
+      "-- A-b=1 git 'status'",
     ])
       assert.equal(normalizePolicySudoPrefix(input), "git 'status'", input);
   });
@@ -63,6 +69,10 @@ describe("policy timing and privilege prefixes", () => {
       ["-u", null],
       ["-- -n git status", "-n git status"],
       ["git '--user=root' status", "git '--user=root' status"],
+      ["/opt/a=b/git status", "/opt/a=b/git status"],
+      ["'/opt/a=b/echo' git status", "'/opt/a=b/echo' git status"],
+      ["\\/opt/a=b/echo git status", "\\/opt/a=b/echo git status"],
+      ['"--prompt=two words" git status', null],
       ["", ""],
       ["\u00a0git status", "\u00a0git status"],
     ])

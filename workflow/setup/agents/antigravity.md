@@ -23,7 +23,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 - Do not copy goat-flow's controlling-workspace Router Table into downstream projects; adapt paths to the target.
 - Antigravity uses `agy` as the terminal binary; verify the installed build with `agy --version`.
 - Plugin migration from other agents: `agy plugin import gemini` or `agy plugin import claude` populates Antigravity from existing setups.
-- Review `.agents/hooks.json` for PreToolUse guardrails and Stop safety. When enabled, Gruff uses PostToolUse and PreInvocation together. Timing reminders use PreInvocation after explicit conversation selection.
+- Review `.agents/hooks.json` for PreToolUse guardrails and Stop safety. When enabled, Gruff uses PostToolUse and PreInvocation together.
 - User-level settings live at `~/.gemini/antigravity-cli/settings.json`; this is not a repo-local surface and is out of scope for per-project setup.
 - Sandbox/approval settings: Antigravity exposes `--sandbox` and `proceed-in-sandbox` permission modes through the binary, not via repo-local config files.
 

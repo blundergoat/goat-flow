@@ -1,6 +1,6 @@
 ---
 category: instruction-word-budgets
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** Word and line budgets for instruction and reference edits; preserve contract wording while restoring headroom. General guidance remains in [contract-testing.md](contract-testing.md).
@@ -15,9 +15,9 @@ last_reviewed: 2026-12-20
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Incident count:** 35 | **Corrected:** 2026-11-30 - raised from 33 to 34 because commit `3db68ef5` recorded the 2026-08-02 PR #57 CI failure below without counting it.
+**Incident count:** 36 | **Corrected:** 2026-11-30 - raised from 33 to 34 because commit `3db68ef5` recorded the 2026-08-02 PR #57 CI failure below without counting it.
 
-**Latest occurrence:** 2026-12-20
+**Latest occurrence:** 2026-12-26
 
 **Prevention:** Run `node --import tsx --test test/contract/skill-hardening-contracts.test.ts` immediately after each edit, before aggregate suites; compact before expanding scope. Check bucket headroom first; several sit within tens of bytes of the 40,000-byte gate.
 
@@ -65,6 +65,8 @@ last_reviewed: 2026-12-20
 **Recurrence 2026-09-20:** One new sentence in goat-plan's milestone reference, permitting a single likely floor, raised the file from 2,966 to 3,002 words. The plan had named the fast suite as the proof route, so the budget contract first ran there, after the three installed copies were written, and they had to be copied again. Trimming the new sentence left 2,986. The INDEX search before the work never used the word budget, although the milestone named reference budgets as a risk. `test/contract/skill-hardening-contracts.test.ts` (search: `progressive reference packs stay within the 3000-word cap per file`).
 
 **Recurrence 2026-12-20:** A paragraph about TypeScript module eligibility brought both Gruff playbook copies to 3,030 words. The existing “Silent scan” row in `workflow/skills/playbooks/gruff-code-quality.md` could carry the same guidance within the cap. The focused budget contract passed after that edit.
+
+**Recurrence 2026-12-26:** Updating two feedback rows in `workflow/skills/playbooks/gruff-code-quality.md` (search: `edited-file-unreadable`) took both copies from 2,996 to 3,024 words. `npm run check:touched` caught the overrun. Shortening the rows kept the read-access advice and brought each copy to 2,986 words.
 
 **Root cause:** Treated capped prose as tiny.
 

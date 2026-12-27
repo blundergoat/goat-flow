@@ -407,7 +407,7 @@ export function verifyRegistrationUnavailableLogWarning(
 }
 
 /**
- * Verify multi-row Gruff diffs (Claude Bash row and Antigravity PreInvocation row), retired
+ * Verify Gruff row diffs (Claude's single row and Antigravity's PreInvocation row), retired
  * `plan-checkbox-guard` tombstone removal, unknown-baseline handling, and direct installer permission tracking.
  * Side effects: creates and deletes disposable Claude/Antigravity fixtures and mutates hook configs on disk.
  * Invariant: secondary-row edits and tombstone removals appear in `changes`, unknown baselines emit `unknown`,
@@ -423,7 +423,7 @@ export function verifyMultiRowTombstoneUnknownAndObservationBoundaries(
     applyHookState("gruff-code-quality", true, projectPath);
     const claudePath = join(projectPath, ".claude/settings.json");
 
-    // 1. Secondary-row edit on Claude's 3-row Gruff registration (Bash matcher) must be reported.
+    // 1. An edit to Claude's single Gruff row must be reported. Part 2 covers a second row.
     const claudeDoc = JSON.parse(readFileSync(claudePath, "utf-8")) as {
       hooks: {
         PostToolUse: Array<{
@@ -436,11 +436,11 @@ export function verifyMultiRowTombstoneUnknownAndObservationBoundaries(
         }>;
       };
     };
-    const bashGroup = claudeDoc.hooks.PostToolUse.find(
-      (group) => group.matcher === "Bash",
+    const gruffGroup = claudeDoc.hooks.PostToolUse.find(
+      (group) => group.matcher === "Edit|Write",
     );
-    assert.ok(bashGroup?.hooks?.[0], "expected Claude Bash Gruff row");
-    bashGroup.hooks[0].timeout = 99;
+    assert.ok(gruffGroup?.hooks?.[0], "expected Claude's Gruff row");
+    gruffGroup.hooks[0].timeout = 99;
     writeFileSync(claudePath, `${JSON.stringify(claudeDoc, null, 2)}\n`);
     syncHookStates(projectPath);
     const claudeMultiRowFile = (

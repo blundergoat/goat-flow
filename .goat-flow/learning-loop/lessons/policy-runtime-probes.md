@@ -1,6 +1,6 @@
 ---
 category: policy-runtime-probes
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-27
 ---
 
 ## Lesson: Policy feature changes must include the frozen expectation owner
@@ -36,7 +36,7 @@ last_reviewed: 2026-12-21
 **Status:** active | **Created:** 2026-10-29
 **Decision changed:** Keep installable source and generated runtime stable for the full duration of integration, touched-file and preflight checks.
 **Trigger phase:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-12-10
+**Incident count:** 4 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** Finish edits to installable source, including Markdown, before starting broad checks. For runtime changes, generate both runtime trees and check their hashes. If source or runtime changes during a run, preserve its output and rerun on stable final bytes.
 
@@ -47,6 +47,8 @@ last_reviewed: 2026-12-21
 **Recurrence 2026-11-29:** A built-in playbook edit overlapped preflight. The fresh-install fixture reported changed inputs after admission, then passed on stable files. Evidence in `test/integration/managed-install-status.test.ts` (search: `renders confirmed and orphan evidence`) and `src/cli/install-command.ts` (search: `Managed install inputs changed after claim admission`).
 
 **Recurrence 2026-12-10:** A Windows installer helper moved and a comment changed after the native proof had run, so the recorded installer hash no longer matched the file. Every native case reran on the final bytes, about nine more minutes. When repeating the Windows proof, include both the entry point in `scripts/install-browser-tools.ps1` (search: `Join-Path $PSScriptRoot 'browser_tools.py'`) and the shared wrapper generator in `scripts/browser_tools.py` (search: `def wrapper(name)`).
+
+**Recurrence 2026-12-27:** I regenerated the Stop runtime to fix an ESLint complexity error while installer and Sync tests were running. Both detected changed inputs during admission. Finish lint and regeneration before starting those suites. See `src/hooks/post-turn/recovery.mts` (search: "collectIndexStages") and `test/integration/setup-install-migrations.test.ts` (search: "retains Git protection when the split stops").
 
 ## Lesson: Unicode policy probes need valid request encoding
 

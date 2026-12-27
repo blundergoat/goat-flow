@@ -27,10 +27,17 @@ const RETIRED_RUNTIME: readonly (readonly [string, string | null])[] = [
   ["deny-dangerous/deny-dangerous-self-test.sh", null],
 ];
 
-/** Bash hook runtime files the Node hooks replaced; install removes them once no provider config still runs them. */
-export const RETIRED_RUNTIME_PATHS: readonly string[] = RETIRED_RUNTIME.map(
-  ([name]) => `${HOOKS}/${name}`,
-);
+/** The optional reminder has no replacement. The owner still controls the clock. */
+export const RETIRED_TIMING_PATHS: readonly string[] = [
+  `${HOOKS}/milestone-timing.mjs`,
+  `${HOOKS}/milestone-timing-state.mjs`,
+];
+
+/** Install removes matching copies once no provider still runs them. */
+export const RETIRED_RUNTIME_PATHS: readonly string[] = [
+  ...RETIRED_RUNTIME.map(([name]) => `${HOOKS}/${name}`),
+  ...RETIRED_TIMING_PATHS,
+];
 
 /** Each old playbook path mapped to the playbook that replaced it. */
 export const RENAMED_PLAYBOOKS: ReadonlyMap<string, string> = new Map([
@@ -194,6 +201,11 @@ function replacementFor(
   path: string,
   option: string | undefined,
 ): RetiredReplacement {
+  if (RETIRED_TIMING_PATHS.includes(path))
+    return {
+      replacement: null,
+      note: "Remove the retired reminder call. Use goat-flow plans time to manage the clock.",
+    };
   const playbook = RENAMED_PLAYBOOKS.get(path);
   // A renamed playbook is replaced by the playbook that took its content.
   if (playbook) return { replacement: playbook, note: null };

@@ -4,6 +4,16 @@
 /** Decide deny-git-mutations policy natively; the launcher has already honored the saved policy choice. */
 import { readFileSync } from "node:fs";
 import { isatty } from "node:tty";
+/** Remain independent of the runtime modules even when installation is incomplete. */
+function startupProviderKeys(payload) {
+    try {
+        const parsed = JSON.parse(payload);
+        return parsed && typeof parsed === "object" ? Object.keys(parsed) : [];
+    }
+    catch {
+        return ["toolName", "tool_name", "toolCall"].filter((key) => payload.includes(`"${key}"`));
+    }
+}
 /** Preserve the provider's refusal protocol even when the policy modules cannot load. */
 function reportStartupUnavailable() {
     const reason = "Policy hook unavailable: deny-git-mutations.mjs cannot start: required policy runtime is unavailable. Request refused. From the affected project root, run `goat-flow hooks list . --format text` to see repair options.";
@@ -20,14 +30,15 @@ function reportStartupUnavailable() {
             // Unreadable input cannot establish a JSON provider, so keep the stderr refusal below.
         }
     }
-    if (payload.includes('"toolName"') && !payload.includes('"tool_name"')) {
+    const keys = startupProviderKeys(payload);
+    if (keys.includes("toolName") && !keys.includes("tool_name")) {
         process.stdout.write(JSON.stringify({
             permissionDecision: "deny",
             permissionDecisionReason: reason,
         }) + "\n");
         return 0;
     }
-    if (payload.includes('"toolCall"')) {
+    if (keys.includes("toolCall")) {
         process.stdout.write(JSON.stringify({ decision: "deny", reason }) + "\n");
         return 0;
     }

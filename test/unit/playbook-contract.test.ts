@@ -632,6 +632,13 @@ describe("browser playbooks and installers", () => {
         output: "python-stdin",
       },
       {
+        name: "stdin without a usage heading takes precedence",
+        help: `${currentStdinHelp}\n${legacyHelp}`,
+        helpStatus: 0,
+        status: 0,
+        output: "python-stdin",
+      },
+      {
         name: "version alone",
         help: "browser-use 0.1.9",
         helpStatus: 0,
@@ -833,7 +840,8 @@ ${selector}`,
         installerPath,
       );
       // Windows PowerShell 5.1 misreads non-ASCII text in BOM-less scripts.
-      if (extension === "ps1") assert.doesNotMatch(installer, /[^\x00-\x7F]/u);
+      if (extension === "ps1")
+        assert.doesNotMatch(installer, /[^\x00-\x7F]/u, installerPath);
     }
     assert.match(helper, /PINS = \("1\.0\.12", "1\.66\.1"\)/u);
     assert.match(

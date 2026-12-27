@@ -70,11 +70,13 @@ const FOLLOW_UP_LINE =
   /\(kept[: ]|^Project files that still call |^ {2}.+:\d+: .+ → /u;
 
 /**
- * Install each enrolled agent and publish the project version only after all receipts and indexes are written.
+ * Install the reviewed agents, or rebuild only their receipts when the installed files already match.
+ * The saved project version must stay at its previous value until all receipts are verified and the indexes are rebuilt.
  *
  * @param review - the upgrade rechecked while holding the destination claims
  * @param completed - collects verified agents so a later failure can report partial progress
  * @param retained - collects unique notices about kept local files and project lines that call a removed path
+ * @param registrationTracker - captures registration changes during a full install for the upgrade's verification record
  * @throws Error if installation, receipt verification, index generation or the final version write fails
  */
 function installReviewedAgents(

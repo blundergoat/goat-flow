@@ -52,27 +52,24 @@ const WINDOWS_POWERSHELL_REPLAY_AGENTS: ReadonlySet<string> = new Set([
 
 type HookVerificationScenario = keyof typeof HOOK_VERIFICATION_CONTRACTS;
 
-// Default fixtures leave timing and Gruff off where those hooks are supported.
+// Default fixtures leave Gruff off where it is supported.
 const DEFAULT_VERIFICATION = {
   claude: {
     pass: 11,
     skippedGroups: [
       { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
-      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
     ],
   },
   codex: {
     pass: 11,
     skippedGroups: [
       { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
-      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
     ],
   },
   antigravity: {
     pass: 11,
     skippedGroups: [
       { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
-      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
     ],
   },
   copilot: {
@@ -80,7 +77,6 @@ const DEFAULT_VERIFICATION = {
     skippedGroups: [
       { scenarioGroup: "post-turn-hook", reasonCode: "agent-hook-unsupported" },
       { scenarioGroup: "gruff-hook", reasonCode: "hook-disabled" },
-      { scenarioGroup: "timing-hook", reasonCode: "agent-hook-unsupported" },
     ],
   },
 };
@@ -342,7 +338,7 @@ describe("verified install summary", () => {
   }
 
   // Writes a fresh Git project, turns the opt-in Gruff hook on, reinstalls and spawns the single recommended all-groups run.
-  it("passes the recommended batch with Gruff enabled and timing disabled", () => {
+  it("passes the recommended batch with Gruff enabled", () => {
     const projectPath = makeTempProject();
     git(projectPath, ["init", "--initial-branch", "fixture"]);
     const install = runCliInstaller(projectPath, "--agent", "claude");
@@ -368,9 +364,7 @@ describe("verified install summary", () => {
     assert.equal(verifyAll.status, 0, verifyAll.stderr || verifyAll.stdout);
     const report = JSON.parse(verifyAll.stdout) as HookRuntimeBatchReport;
     assert.equal(report.summary.pass, 14);
-    assert.deepEqual(report.skippedGroups, [
-      { scenarioGroup: "timing-hook", reasonCode: "hook-disabled" },
-    ]);
+    assert.deepEqual(report.skippedGroups, []);
   });
 
   // Installs Codex into a fresh Git project (the post-turn hook registers only there), edits that hook and spawns hooks verify.

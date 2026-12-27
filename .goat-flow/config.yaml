@@ -54,8 +54,6 @@ hooks:
     enabled: true
   gruff-code-quality:
     enabled: true
-  milestone-timing:
-    enabled: true
   post-turn-safety:
     enabled: true
 line-limits:
