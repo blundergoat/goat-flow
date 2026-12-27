@@ -66,6 +66,7 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
   ".goat-flow/skill-docs/playbooks/actionlint.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
+  ".goat-flow/skill-docs/playbooks/ui-ux-design.md",
   ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
@@ -77,14 +78,18 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/skill-quality-testing/deployment.md",
 ];
 
-/** Produce a minimal compliant instruction file for skill-docs audit fixtures. */
-function compliantSkillDocsInstruction(): string {
+const webUiRoute =
+  "Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.";
+
+/** Produce a minimal instruction file with a replaceable web UI rule. */
+function compliantSkillDocsInstruction(uiRule = webUiRoute): string {
   return `# CLAUDE.md
 
 ## Execution Loop: READ -> SCOPE -> ACT -> VERIFY
 
 ### READ
 Before declaring any tool or capability unavailable, read the matching playbook in .goat-flow/skill-docs/playbooks/ and run that doc's "Availability Check" section verbatim.
+${uiRule}
 
 ### SCOPE
 
@@ -422,13 +427,81 @@ describe("audit build: skill-docs discoverability", () => {
     assert.match(result.message, /Router Table pointer/);
   });
 
-  it("passes when present instruction files contain the READ rule and Router Table pointer", () => {
+  it("gives a focused repair when a single agent lacks the web UI rule", () => {
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionFiles: { "AGENTS.md": compliantSkillDocsInstruction("") },
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /AGENTS\.md \(web UI READ rule\)/);
+    assert.ok(result.howToFix?.includes(webUiRoute));
+    assert.doesNotMatch(
+      result.howToFix,
+      /Before declaring any tool|Router Table/,
+    );
+  });
+
+  it("names every affected file when all agents lack the web UI rule", () => {
+    const missing = compliantSkillDocsInstruction("");
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionFiles: {
+          "AGENTS.md": missing,
+          "CLAUDE.md": missing,
+          ".github/copilot-instructions.md": missing,
+        },
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /AGENTS\.md \(web UI READ rule\)/);
+    assert.match(result.message, /CLAUDE\.md \(web UI READ rule\)/);
+    assert.match(
+      result.message,
+      /copilot-instructions\.md \(web UI READ rule\)/,
+    );
+    assert.equal(result.howToFix?.split(webUiRoute).length, 2);
+  });
+
+  it("requires an affirmative web UI rule in READ, even with a valid peer", () => {
+    const inverted = webUiRoute.replace(", read ", ", never read ");
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionFiles: {
+          "AGENTS.md": compliantSkillDocsInstruction(),
+          "CLAUDE.md": compliantSkillDocsInstruction(inverted) + webUiRoute,
+        },
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /CLAUDE\.md.*web UI/);
+    assert.doesNotMatch(result.message, /AGENTS\.md/);
+  });
+
+  it("passes when present instruction files contain both READ rules and the Router Table pointer", () => {
     const ctx = makeSkillDocsCtx({
       dirPresent: true,
       instructionContent: compliantSkillDocsInstruction(),
     });
 
     assert.equal(skillDocsCheck.skip, undefined);
+    assert.equal(skillDocsCheck.run(ctx), null);
+  });
+
+  it("accepts a wrapped web UI rule with a plain path in a compact READ step", () => {
+    const wrapped = webUiRoute
+      .replaceAll("`", "")
+      .replace(", read ", ",\n  read ");
+    const ctx = makeSkillDocsCtx({
+      dirPresent: true,
+      instructionContent: compliantSkillDocsInstruction(wrapped).replace(
+        "### READ",
+        "**READ**",
+      ),
+    });
     assert.equal(skillDocsCheck.run(ctx), null);
   });
 

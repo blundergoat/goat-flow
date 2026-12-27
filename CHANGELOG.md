@@ -9,6 +9,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - Codex can remind you to start or resume a milestone clock. [Set up automatic or manual selection](docs/cli.md#milestone-clock-reminders).
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
+- The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work. `goat-flow audit` flags missing instructions after an upgrade.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
 - `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
 

@@ -4,12 +4,20 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { describe, it } from "node:test";
 import { SHARED_ARTIFACT_MIRRORS } from "../../src/cli/audit/artifact-templates.js";
-import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
+import {
+  STANDALONE_PLAYBOOK_FILES,
+  WEB_UI_READ_RULE,
+} from "../../src/cli/audit/skill-docs-contract.js";
+import { loadManifest } from "../../src/cli/manifest/manifest.js";
 import {
   playbookFiles,
   playbookScripts,
   standalonePlaybooks,
 } from "../helpers/playbook-inventory.js";
+import {
+  readMarkdownSection,
+  readProjectFile,
+} from "./skill-hardening.helpers.js";
 
 const sourceDir = "workflow/skills/playbooks";
 const installedDir = ".goat-flow/skill-docs/playbooks";
@@ -70,6 +78,60 @@ function missingRegistrations(
 
 const emptyRows = { required: [], ownership: [], mirrors: [], audit: [] };
 describe("playbook registration", () => {
+  it("puts the web UI rule and capture exception in READ and setup guidance", () => {
+    const instructions = [
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".github/copilot-instructions.md",
+      "workflow/setup/reference/execution-loop.md",
+      ...["codex", "claude", "copilot", "antigravity"].map(
+        (agent) => `workflow/setup/agents/${agent}.md`,
+      ),
+    ];
+    const setup = readMarkdownSection(
+      "workflow/setup/02-instruction-file.md",
+      "Canonical audit snippets",
+    );
+    const rule = setup
+      .split("\n")
+      .find((line) => line.startsWith(`> ${WEB_UI_READ_RULE}`))
+      ?.slice(2);
+    assert.ok(rule?.includes("Skip capture-only requests."));
+    const missing = instructions.filter((path) => {
+      const read = readProjectFile(path).match(
+        /### READ\n([\s\S]*?)### SCOPE/,
+      )?.[1];
+      return !read?.split("\n").some((line) => line.trim() === `- ${rule}`);
+    });
+    assert.deepEqual(missing, []);
+  });
+
+  for (const [skill, task] of Object.entries({
+    plan: "planning web UI",
+    review: "reviewing web UI",
+    qa: "selecting web UI checks",
+  })) {
+    it(`routes goat-${skill} to the UI guide in Step 0`, () => {
+      const body = readProjectFile(`workflow/skills/goat-${skill}/SKILL.md`);
+      const intake = body.match(/## Step 0 - [^\n]+\n([\s\S]*?)\n## /)?.[1];
+      const route = `Before ${task}, read \`${installedPath("ui-ux-design.md")}\``;
+      assert.ok(
+        intake?.split("\n").some((line) => line.startsWith(route)),
+        route,
+      );
+    });
+  }
+
+  it("checks the web UI trigger and installed path for drift between agents", () => {
+    const phrases = loadManifest()
+      .instruction_file.parity_phrases.filter(
+        (rule) => rule.section === "Execution Loop",
+      )
+      .flatMap((rule) => rule.phrases);
+    assert.ok(phrases.includes(installedPath("ui-ux-design.md")));
+    assert.ok(phrases.some((phrase) => /before .*web UI/i.test(phrase)));
+  });
+
   it("registers each source file under its installed name", () => {
     const manifest = JSON.parse(
       readFileSync(

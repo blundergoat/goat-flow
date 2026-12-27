@@ -1,6 +1,5 @@
 # Copilot Instructions - v1.22.0 (2026-12-19)
-goat-flow is an AI coding agent harness and local dashboard built with TypeScript, Markdown, Node.js hooks and Bash checks. Design for Context, Constraints, Verification, Recovery and the Feedback loop.
-This repo is the controlling workspace for framework code. The dashboard and CLI run `audit` and `quality` against the selected target project. Keep project-specific harness content there.
+goat-flow is an AI coding agent harness and local dashboard built with TypeScript, Markdown, Node.js hooks and Bash checks. Design for Context, Constraints, Verification, Recovery and the Feedback loop. This repo is the controlling workspace for framework code. The dashboard and CLI run `audit` and `quality` against the selected target project. Keep project-specific harness content there.
 
 ## Truth Order
 User's explicit instruction (this session) > the active repository instruction contract > `.goat-flow/architecture.md` and accepted decisions > skills / templates (on-demand).
@@ -63,6 +62,7 @@ MUST read relevant files before changes, including all docs describing the same 
 - Prose surfaces route the same way before writing. In each case the trigger is touching the surface, not the request naming it.
   - `CHANGELOG.md` needs `changelog.md` and release notes need `release-notes.md`. For ordinary README prose, `docs/`, PR/issue text and learning-loop entries, you need `writing-human-facing-prose.md`.
   - README discovery rows, skills, playbooks, the shared preamble and conventions, instructions and hook messages need `writing-agent-facing-instructions.md`.
+- Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.
 - Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 
 ### SCOPE

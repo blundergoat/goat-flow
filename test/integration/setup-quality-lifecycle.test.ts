@@ -22,7 +22,10 @@ import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
-import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
+import {
+  STANDALONE_PLAYBOOK_FILES,
+  WEB_UI_READ_RULE,
+} from "../../src/cli/audit/skill-docs-contract.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import type { QualityMode } from "../../src/cli/quality/schema-types.js";
 import { KNOWN_AGENT_IDS } from "../../src/cli/types.js";
@@ -160,6 +163,7 @@ Run goat-flow audit . --agent codex --harness --check-drift before trusting setu
 Read target evidence before making claims.
 Before declaring any tool unavailable, read its playbook in \`.goat-flow/skill-docs/playbooks/\`
 and run the documented Availability Check.
+${WEB_UI_READ_RULE} Skip capture-only requests.
 
 ### SCOPE
 

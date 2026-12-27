@@ -1410,6 +1410,7 @@ const files = [
       "security-incident-handoff.md",
       "actionlint.md",
       "test-selection.md",
+      "ui-ux-design.md",
       "agent-instruction-files.md",
       "writing-agent-facing-instructions.md",
       "writing-fidelity-audit.md",
@@ -2690,6 +2691,12 @@ if [[ -f workflow/skills/playbooks/writing-diagnostics.md ]] && [[ -f .goat-flow
     fi
 else
     skip "writing-diagnostics.md sync (one or both files missing)"
+fi
+# The same UI guidance must reach agents in this repository and installed projects.
+if cmp -s workflow/skills/playbooks/ui-ux-design.md .goat-flow/skill-docs/playbooks/ui-ux-design.md; then
+    pass "ui-ux-design.md: template and installed copy match"
+else
+    fail "ui-ux-design.md: template and installed copy differ or a copy is missing"
 fi
 if cmp -s workflow/skills/playbooks/agent-instruction-files.md .goat-flow/skill-docs/playbooks/agent-instruction-files.md; then
     pass "agent-instruction-files.md: template and installed copy match"

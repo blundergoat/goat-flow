@@ -86,6 +86,8 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 **Depth mapping:** Regression Guard reads cited evidence plus code/tests. Scope semantics outrank dispatcher depth.
 
+Before selecting web UI checks, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md` for journeys and recovery. Respect no-run limits.
+
 **Gather:** scope, existing test plan, audience.
 
 **Standard Scope-Size Gate:** Count changed files before deep analysis. Above 20 files or 3000 changed lines, rank a load-bearing/interface slice; proceed after confirmation.
