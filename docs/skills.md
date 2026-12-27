@@ -2,6 +2,10 @@
 
 Use `/goat` to choose a workflow or invoke one of the seven `goat-` skills directly. The agent loads each skill's instructions on demand.
 
+Agents use the [UI/UX design playbook](../workflow/skills/playbooks/ui-ux-design.md) for web UI requests, even “Tidy this table and keep the depot filter.” `/goat-plan` defines what must still work, `/goat-review` checks usability, accessibility and recovery, and `/goat-qa` selects checks such as filtering, opening a row and returning to the same results. You can also ask for the change directly. Screenshots alone use the browser guides.
+
+After an upgrade, run `goat-flow audit .`. The installer preserves your project instructions. If the audit flags a missing web UI rule, add the suggested text under READ in each file it names for that rule.
+
 ## Skill Quality Surfaces
 
 The Skills page separates three quality verbs:

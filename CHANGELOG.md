@@ -9,6 +9,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
+- The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work. After an upgrade, `goat-flow audit` fails until you add the rule it prints to each instruction file it names.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
 - `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
 

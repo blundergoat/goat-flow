@@ -21,6 +21,7 @@ import {
   instructionRouterReferencesPath,
   missingSkillReferenceInstructionRequirements,
   presentInstructionFiles,
+  SKILL_REFERENCE_REPAIRS,
   standalonePlaybookContractFailure,
   STANDALONE_PLAYBOOK_FILES,
   textReferencesProjectPath,
@@ -483,9 +484,11 @@ const instructionFileSkillReferencePointer: BuildCheck = {
     // Contract failures explain why installed guidance is unsafe to load.
     if (playbookContractFailure !== null) return playbookContractFailure;
 
+    const repairs = new Set<string>();
     const missingRequirements = presentInstructionFiles(ctx).flatMap((path) => {
       const content = ctx.fs.readFile(path) ?? "";
       const missing = missingSkillReferenceInstructionRequirements(content);
+      for (const rule of missing) repairs.add(SKILL_REFERENCE_REPAIRS[rule]);
       return missing.length > 0 ? [`${path} (${missing.join(", ")})`] : [];
     });
     if (missingRequirements.length === 0) return null;
@@ -494,8 +497,7 @@ const instructionFileSkillReferencePointer: BuildCheck = {
       check: "Instruction file skill-docs pointer",
       message: `Instruction file(s) missing skill-docs READ rule or Router Table pointer: ${missingRequirements.join(", ")}`,
       evidence: missingRequirements[0]?.replace(/\s+\(.+\)$/, ""),
-      howToFix:
-        'Append to the existing READ step: "Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` (e.g. `browser-use.md`, `page-capture.md`) and run that doc\'s "Availability Check" section verbatim - project-local CLI tools at `~/.local/bin/` are valid; do not conflate "no harness/MCP tool" with "no tool"." Add a Router Table row for tool playbooks: | Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README.md index; read BEFORE declaring a tool unavailable) |.',
+      howToFix: [...repairs].join(" "),
     };
   },
 };
