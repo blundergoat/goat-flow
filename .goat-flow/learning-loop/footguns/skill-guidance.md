@@ -1,6 +1,6 @@
 ---
 category: skill-guidance
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** Editing shipped skill and playbook guidance: behavioural wording, authority alignment, contract caps, and load-budget signals. Skill candidacy and runtime authoring traps live in [skill-authoring.md](skill-authoring.md); mirror sync lives in [skills.md](skills.md). Review records and snapshots live in [review-evidence.md](review-evidence.md).
@@ -29,7 +29,7 @@ last_reviewed: 2026-12-21
 **Decision changed:** Measure the body budget and inventory phrase-pinning contracts, vocabulary consumers, and reconciliation owners before adding or compressing shipped skill guidance.
 **Trigger phase:** READ
 **Caught at:** ACT
-**Incident count:** 16 | **Latest occurrence:** 2026-12-24
+**Incident count:** 17 | **Latest occurrence:** 2026-12-28
 
 **Prevention:** Before editing a playbook or skill, measure its body word count, read its actual cap from `test/contract/skill-hardening-contracts.test.ts` rather than assuming the ADR-023 tier, and grep the contract tests for its filename to list the pinned phrases:
 
@@ -64,6 +64,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 - **Recurrence 2026-12-11:** A punctuation rule was measured against the goat-clarity cap and the `code-comments.md` rollout cap, but not against the routed range for `workflow/skills/playbooks/writing-sentence-diagnostics.md`. The body went from 1145 to 1174 words against a 1150 maximum, and `test/contract/skill-hardening-contracts.test.ts` (search: `writing playbooks stay within their routed context budgets`) failed until the paragraph was rewritten at 1148 words with its pinned phrases kept.
 - **Recurrence 2026-12-24:** A rewrite of `workflow/skills/playbooks/release-notes.md` passed 147 owning tests, then `goat-flow stats --check` failed on a `stale-ref`. The rewrite had cut the sentence saying that halving a draft diagnoses wordiness and is not a target, which `.goat-flow/learning-loop/lessons/skill-trial-evidence.md` (search: `A release-notes rule was proposed on two things`) cites as a deliberate rule. The sentence was restored verbatim.
 - **Recurrence 2026-12-24 (heading names):** Shortening `workflow/skills/playbooks/ai-image-creation.md` renamed `## Visual Quality Gate`. The checklist stayed, but the quality scorer reported `no evidence gate`, because `src/cli/quality/skill-quality-metrics.ts` (search: `function hasEvidenceRequirement`) finds a gate by its heading. The heading was restored. Run `test/unit/skill-quality/reference-scoring.test.ts` after renaming a playbook heading.
+- **Recurrence 2026-12-28:** Shortening “If rendering is unavailable” to “Without a renderer” in `workflow/skills/playbooks/ui-ux-design.md` (search: "If rendering is unavailable") dropped the score from 80/80 to 78/80. Restoring the original condition recovered both points. When editing a fallback, check `src/cli/quality/skill-quality-metrics.ts` (search: "const toolDependencyHandling"). It recognises “fallback” or “if” followed by “unavailable” on the same line.
 
 ## Footgun: Adjective-shaped style rules in shipped guidance do not constrain another agent's output
 
