@@ -1,10 +1,12 @@
 /** Attribute only changed source lines, keeping a failed Git query distinct from no repository. */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import {
+  editDirectory,
   git,
   hasRepositoryMarker,
   object,
+  physicalPath,
   type EditRequest,
 } from "./scope.mjs";
 
@@ -18,6 +20,7 @@ export interface EditRanges {
     | "none"
     | "clean"
     | "missing"
+    | "unreadable"
     | "failed";
   /** Only proven no-change cases can complete without starting the analyzer. */
   noneReason?: "deleted-file" | "rename-only" | "deleted-lines";
@@ -29,17 +32,28 @@ export interface EditRanges {
  * Reads a file and returns a range covering all of its lines, for a new file or one outside any Git repository.
  *
  * @param path - absolute path of the file to read
- * @returns `1-<line count>`, or an empty string when the file is empty or cannot be read
+ * @returns `1-<line count>`, an empty string for an empty or missing file, or null if the read failed
  */
-export function wholeFile(path: string): string {
+export function wholeFile(path: string): string | null {
+  let text: string;
   try {
-    const text = readFileSync(path, "utf8");
-    const count =
-      text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    return count > 0 ? `1-${count}` : "";
-  } catch {
-    return "";
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    return object(error).code === "ENOENT" ? "" : null;
   }
+  if (!text) return "";
+  const count = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+  return `1-${count}`;
+}
+
+/** Keep a failed read distinct from an edit with no lines to check. */
+function wholeFileRanges(
+  path: string,
+  status: "ready" | "whole-file" | "whole-file-move" = "ready",
+): EditRanges {
+  const text = wholeFile(path);
+  if (text === null) return { text: "", status: "unreadable" };
+  return { text, status: text ? status : "none" };
 }
 
 /** Read both hunk sizes so a later insertion cannot leave earlier ranges at stale offsets. */
@@ -108,10 +122,16 @@ function payloadRanges(request: EditRequest): string {
 function editsForDestination(
   root: string,
   { patches, patchAliases }: EditRequest,
+  directory: string | null,
   absolute: string,
 ): EditRequest["patches"] {
-  // Moved-away names may no longer exist. Keep their original spelling when tracing a move.
-  const key = (path: string) => resolve(root, patchAliases?.get(path) ?? path);
+  // Physical aliases are project-relative. A moved-away name still belongs to the original edit directory.
+  const key = (path: string) => {
+    const alias = patchAliases?.get(path);
+    if (alias !== undefined) return resolve(root, alias);
+    if (isAbsolute(path)) return resolve(path);
+    return directory === null ? null : resolve(directory, path);
+  };
   const edits: EditRequest["patches"] = [];
   let name = absolute;
   for (let index = patches.length - 1; index >= 0; index--) {
@@ -123,7 +143,11 @@ function editsForDestination(
     }
     edits.push(section);
     if (section.operation === "Add") break;
-    if (section.movedFrom) name = key(section.movedFrom);
+    if (section.movedFrom) {
+      const previous = key(section.movedFrom);
+      if (previous === null) break;
+      name = previous;
+    }
   }
   return edits.reverse();
 }
@@ -144,10 +168,8 @@ function patchRanges(
     return sections.length === 1
       ? { text: "", status: "none", noneReason: "deleted-file" }
       : null;
-  if (sections.some(({ operation }) => operation === "Add")) {
-    const text = wholeFile(absolute);
-    return { text, status: text ? "ready" : "none" };
-  }
+  if (sections.some(({ operation }) => operation === "Add"))
+    return wholeFileRanges(absolute);
   return updateRanges(sections);
 }
 
@@ -302,13 +324,13 @@ function isClaudeFileEdit(request: EditRequest): boolean {
  * Bind Claude's supplied patch evidence to the exact file named by the tool.
  *
  * @param request - normalized provider event and original arguments
- * @param root - project root that resolves the provider path
+ * @param directory - physical edit directory, or null when unavailable
  * @param absolute - selected physical file whose ranges are requested
  * @returns the current edit's exact ranges, or null when the event cannot prove them
  */
 function claudeRanges(
   request: EditRequest,
-  root: string,
+  directory: string | null,
   absolute: string,
 ): EditRanges | null {
   if (!isClaudeFileEdit(request)) return null;
@@ -319,11 +341,18 @@ function claudeRanges(
     request.paths[0] !== input.file_path
   )
     return null;
-  if (
-    typeof response.filePath === "string" &&
-    resolve(root, response.filePath) !== resolve(root, input.file_path)
-  )
-    return null;
+  if (typeof response.filePath === "string") {
+    if (directory === null && !isAbsolute(response.filePath)) return null;
+    try {
+      if (
+        physicalPath(directory ?? dirname(absolute), response.filePath) !==
+        physicalPath(dirname(absolute), absolute)
+      )
+        return null;
+    } catch {
+      return null;
+    }
+  }
   return claudeEditLines(request.tool, input, response, absolute);
 }
 
@@ -355,7 +384,7 @@ function claudeEditLines(
   absolute: string,
 ): EditRanges | null {
   if (tool === "Write" && response.type === "create")
-    return claudeLineResult(wholeFile(absolute));
+    return { ...wholeFileRanges(absolute), fromClaudeEvent: true };
   const patch = response.structuredPatch;
   const text = structuredRanges(patch);
   if (text !== null) {
@@ -379,12 +408,11 @@ function claudeEditLines(
  *
  * @param directory - nearest existing directory queried for a Git root
  * @param absolute - file to count when the checkout has no Git metadata
- * @returns whole-file or empty scope, or a failed status when a repository marker exists
+ * @returns whole-file scope, an empty or unreadable file, or a Git failure when a repository marker exists
  */
 function noRepository(directory: string, absolute: string): EditRanges {
   if (hasRepositoryMarker(directory)) return { text: "", status: "failed" };
-  const text = wholeFile(absolute);
-  return { text, status: text ? "whole-file" : "none" };
+  return wholeFileRanges(absolute, "whole-file");
 }
 
 /**
@@ -523,9 +551,7 @@ function repositoryRanges(
         return { text: "", status: "none", noneReason: "deleted-file" };
     }
     // Git sees every line as new even when a move preserved most of the file.
-    const text = wholeFile(absolute);
-    if (moved && text) return { text, status: "whole-file-move" };
-    return { text, status: text ? "ready" : "none" };
+    return wholeFileRanges(absolute, moved ? "whole-file-move" : "ready");
   }
   return trackedRanges(root, path, allowCached);
 }
@@ -579,7 +605,8 @@ export function changedRanges(
   allowCached: boolean,
 ): EditRanges {
   const absolute = resolve(root, path);
-  const sections = editsForDestination(root, request, absolute);
+  const directory = editDirectory(root, request);
+  const sections = editsForDestination(root, request, directory, absolute);
   const moved = sections.some((section) => section.movedFrom !== undefined);
   // A unified edit can shift earlier hunks and flat provider ranges for this file.
   if (
@@ -591,6 +618,6 @@ export function changedRanges(
   if (patch) return patch;
   const text = count === 1 ? payloadRanges(request) : "";
   if (text) return { text, status: "ready" };
-  const event = count === 1 ? claudeRanges(request, root, absolute) : null;
+  const event = count === 1 ? claudeRanges(request, directory, absolute) : null;
   return event ?? gitRanges(absolute, allowCached, moved);
 }

@@ -1,6 +1,6 @@
 ---
 category: test-execution-environment
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Choosing and invoking the right runner - which binary and loader actually execute, why a file argument may not narrow the suite, and when proof needs the published invocation path rather than source mode. Shell and process behaviour is [test-shell-environment.md](test-shell-environment.md).
@@ -8,14 +8,17 @@ last_reviewed: 2026-10-25
 ## Lesson: Matching missing fingerprints do not prove the test source matched
 
 **Status:** active | **Created:** 2026-10-25 | **Evidence:** OBSERVED
+**Incident count:** 2 | **Latest occurrence:** 2026-12-24
 **Decision changed:** Require non-null execution fingerprints before comparing them or crediting a test run to a reviewed workspace.
 **Trigger phase:** VERIFY
 
-**Prevention:** Check that each required identity exists before testing equality. When capture fails, retain the tool's reason and the direct process result separately; two missing identities cannot establish a source match.
+**Prevention:** Check that each required identity exists before testing equality. When capture fails, retain the tool's reason and the direct process result separately; two missing identities cannot establish a source match. The same holds for a before-and-after comparison: make it fail unless the thing under test ran on both sides, and break the new version on purpose once to see the comparison notice.
 
 **What happened:** During a review, the five-file snapshot succeeded but full execution-source capture reported that live review paths could not enter nested repositories. Both workspace fingerprints were `null`. The collector compared them as equal and incorrectly reported a match. Both Node suites passed, but the review validator refused to credit those runs to an unavailable workspace identity. The corrected receipt preserves the direct test results and marks their review gate binding unavailable.
 
 **Evidence:** `src/cli/review-validate.ts` (search: `function attemptMatches`) requires `snapshot.workspace !== null` before crediting an execution; `src/cli/review-validate-anchors.ts` (search: `live review paths cannot enter nested repositories`) owns the reported capture refusal.
+
+**Recurrence 2026-12-24:** A script compared Gruff's replies before and after a change and reported every case as identical. Its stand-in analyser had never started, so both versions had returned the same "unavailable" reply. The script now counts analyser starts and fails when there are none. The count follows the analyser start in `src/hooks/gruff/analyzer.mts` (search: `export async function invokeAnalyzer`).
 
 ---
 

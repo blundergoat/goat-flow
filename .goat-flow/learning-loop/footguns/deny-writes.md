@@ -11,7 +11,7 @@ Sibling buckets: `deny-git-history.md`, `deny-github.md`, `deny-shell.md`, `deny
 
 **Status:** active | **Created:** 2026-04-27 | **Evidence:** ACTUAL_MEASURED
 **Severity:** SECURITY
-**Incident count:** 9 | **Latest occurrence:** 2026-10-23
+**Incident count:** 10 | **Latest occurrence:** 2026-12-27
 
 **Prevention:**
 1. Normalize to the command word before calling `is_git_push`, and read "command word" as every unquoting layer the target program applies, not only the shell's. Do not add one-off regexes for the latest bypass.
@@ -20,6 +20,8 @@ Sibling buckets: `deny-git-history.md`, `deny-github.md`, `deny-shell.md`, `deny
 4. Fail closed when wrapper option arity is unknown, and apply the full policy to each pipeline stage. Preserve `xargs` context: its input can supply recursive-delete targets absent from the visible payload.
 5. Parse the entire provider response as one JSON object, and end the parent on any nested denial: JSON providers deny with exit 0 and the captured decision is forwarded once; text providers deny with exit 2, which exits the parent instead of reaching the unavailable-result message.
 6. Remove only one outer quote layer from an env split-string payload; preserve inner executable quotes for ordinary word normalization.
+
+**Recurrence 2026-12-27:** Both guards allowed `env A-b=1 rm -rf /`, `env "A$n=1" git push` and `sudo "-n" git push`. The prefix reader accepted only names a shell would accept, but `env` and `sudo` treat any word with `=` as a setting. It also matched options against raw text, so a quoted `"-n"` looked like the command. The same quoted-option gap existed in `command`, `builtin`, `time` and `nohup`. The first repair looked for quotes only at the start of the word, so `time -"p" git push` still passed. It also treated `export "$k=$v"` as a Git setting and refused a later `git status`. Match a wrapper's own grammar, after quote removal. Probe each wrapper with an odd setting name and with quotes before and after the dash, then run everyday commands through the old and new hooks to catch new refusals. Owners: `src/hooks/policy-words.mts` (search: `stripPolicyWrapperSetting`) and (search: `unquotePolicyWrapperOption`).
 
 **Recurrence 2026-08-19:** The same class reappeared one layer down, in an alias value. Git runs an alias through its own `split_cmdline`, which removes a second quoting layer, so `git -c 'alias.publish="push"' publish` reached the guard as the unrecognised command word `"push"` and was allowed, while `git -c 'alias.publish=push' publish` was denied. The Bash fix it describes has since been replaced; commit `802c9bc6` records the incident.
 

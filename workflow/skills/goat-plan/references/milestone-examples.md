@@ -235,7 +235,6 @@ If scope changes, reforecast all estimates before implementation resumes. Reconc
 Use absolute paths under `.goat-flow/plans/` from repository cwd. CLI stamps UTC/epoch seconds.
 
 1. **Begin:** resolve authorization, prerequisites, lane and cap; set exactly one rendered Status to `in-progress` or `testing-gate`, then start and inspect the category receipt before work. Pending consumes capacity but cannot Start.
-   Only if the owner explicitly requests reminders for this interactive Codex launch, prefix selection alone with `GOAT_FLOW_CODEX_MODE=interactive`. Never infer consent from files, history or IDs. Report fallback without IDs. Earlier selections may remain. Start independently.
 2. **Change category:** switch with the main activity. Keep recorded mixed allocations and explain approximate splits.
 3. **Pause:** Stop for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
 4. **Rejected Start:** stop work, preserve bytes/error, correct authorized state and retry prospectively. Never backfill or bypass gates.
@@ -244,7 +243,6 @@ Use absolute paths under `.goat-flow/plans/` from repository cwd. CLI stamps UTC
 7. **Authorized reset:** stop timing; fence exact historical receipts and Actual under `## Reset history`; remove their live representations. Reopen scoped Tasks/Proof/Mid-implementation proof/Exit checkboxes; clear current Actual and stale Status reason; set `not-started`; validate. Fenced history supplies no live metadata. Never erase inconvenient measurements.
 
 ```bash
-goat-flow plans time select <milestone-file> --current-session
 goat-flow plans time start <milestone-file> --category <product|proof|other>
 goat-flow plans time stop <milestone-file>
 goat-flow plans time status <milestone-file>

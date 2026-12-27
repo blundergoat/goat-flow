@@ -107,6 +107,11 @@ function preLaunchInputFailure(invocation) {
     }
     return invocation.gruffContext?.readFailure ?? null;
 }
+/** A provider can retain this exact registration after an upgrade removes the reminder. */
+function isRetiredReminder(scriptArgument, mode) {
+    return (scriptArgument === ".goat-flow/hooks/milestone-timing.mjs" &&
+        ["timing-codex", "timing-claude", "timing-antigravity"].includes(mode));
+}
 /**
  * Run one native hook for a caller-selected project and return its provider status.
  * Importing this module never launches a hook; registered bootstraps pass their validated root.
@@ -124,12 +129,20 @@ export async function runHookNative(scriptArgument, responseMode, options) {
     if (inputFailure !== null)
         return reportStartupFailure(invocation, inputFailure.reason, inputFailure.code);
     const script = resolve(root, scriptArgument);
-    const pathFailure = hookScriptContainmentFailure(root, script) ??
-        (!existsSync(script)
-            ? "hook script was not found"
-            : hookScriptShapeFailure(root, script));
-    if (pathFailure !== null)
-        return reportStartupFailure(invocation, pathFailure);
+    const containmentFailure = hookScriptContainmentFailure(root, script);
+    if (containmentFailure !== null)
+        return reportStartupFailure(invocation, containmentFailure);
+    const present = existsSync(script);
+    if (present) {
+        const shapeFailure = hookScriptShapeFailure(root, script);
+        if (shapeFailure !== null)
+            return reportStartupFailure(invocation, shapeFailure);
+    }
+    // Never run a retired script, including an edited copy that install preserved.
+    if (isRetiredReminder(scriptArgument, mode))
+        return 0;
+    if (!present)
+        return reportStartupFailure(invocation, "hook script was not found");
     const choice = await policyChoiceBeforeNativeLaunch(root, hookIdentifier, mode);
     if (choice !== null)
         return choice;

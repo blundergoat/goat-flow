@@ -1,6 +1,6 @@
 ---
 category: quality-reporting
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** The quality prompt-to-report pipeline: prompt generation, the agent session that runs it, report persistence, and `quality diff` comparison. How audit checks score and temper concerns lives in [quality.md](quality.md).
@@ -18,13 +18,13 @@ last_reviewed: 2026-12-24
 1. Keep the exact path from `quality save` (`OK <path>`). For a dashboard-staged draft, use `reportPath` from the successful receipt. Sorting filenames can hide a new report behind unrelated JSON files.
 2. From the assessed project, use the matching CLI to run `goat-flow quality validate "<path>"`. A new report must return `OK <path>`. Run `goat-flow quality history --agent <id> --mode <mode> --all --format json` and match the saved path and report ID (the filename without `.json`) in the same record. A diff needs two comparable reports.
 3. If the agent reports `persist-skipped` or emits JSON inline, check for an existing save before retrying through the prompt's supported transport. Never write a raw report directly or switch a dashboard-staged review to a shell saver.
-4. Exercise the prompt-derived heredoc above the ordinary hook ceiling, with large unquoted and generic-command controls that must remain blocked.
+4. Exercise the prompt-derived heredoc above the ordinary hook ceiling, with large unquoted and script-runner controls that must remain blocked.
 
 **Symptoms:** A quality review runs end to end, but `goat-flow quality history` reports no saved runs, `goat-flow quality diff` has nothing to compare, and no file appears under `.goat-flow/logs/quality/`.
 
 **Why it happens:** The prompt instructs the agent to send its final JSON through the bounded `quality save` command, which owns redaction, validation, filename selection, and the write. If the agent emits JSON inline, skips the command, or lacks permission, nothing persists, and the gitignored target directory gives no git-side hint.
 
-**Evidence:** `src/cli/prompt/compose-quality-contract.ts` (search: `Persist through the bounded saver`) requires the saver and forbids a raw fallback, and the same file (search: `Wrote quality report to`) requires a confirmation line naming the file; `src/cli/quality/quality-command.ts` (search: `handleQualitySaveSubcommand`) owns the write; `src/cli/quality/history-render.ts` (search: `No saved quality history`) reads only files on disk. **Recurrence 2026-08-28:** the deny hook refused a 17,065-byte quoted `quality save` command with `BLOCKED: Policy deny-dangerous: Command exceeds 16KB` while a 15,065-byte control passed, because a 60-field placeholder never exercised a thorough report's real command shape. `src/hooks/policy-heredoc.mts` (search: `largeQualitySaveHeredocIsBoundedData`) now admits the prompt's quoted data transport while keeping the ordinary ceiling, and `test/unit/quality-report-contract.test.ts` (search: `sends a thorough report block through the actual deny hook`) pushes a block over 16KB through the hook. The boundary rule is in `.goat-flow/learning-loop/patterns/refactoring.md` (search: `Put prompt side effects on the CLI side`).
+**Evidence:** `src/cli/prompt/compose-quality-contract.ts` (search: `Persist through the bounded saver`) requires the saver and forbids a raw fallback, and the same file (search: `Wrote quality report to`) requires a confirmation line naming the file; `src/cli/quality/quality-command.ts` (search: `handleQualitySaveSubcommand`) owns the write; `src/cli/quality/history-render.ts` (search: `No saved quality history`) reads only files on disk. **Recurrence 2026-08-28:** the deny hook refused a 17,065-byte quoted `quality save` command with `BLOCKED: Policy deny-dangerous: Command exceeds 16KB` while a 15,065-byte control passed, because a 60-field placeholder never exercised a thorough report's real command shape. `src/hooks/policy-heredoc.mts` (search: `maskSafeQuotedHeredocBodies`) confirms the quoted body, and `src/hooks/policy-input.mts` (search: `policyCommandSizeRefusal`) omits it from the ordinary command-text ceiling; `test/unit/quality-report-contract.test.ts` (search: `sends a thorough report block through the actual deny hook`) pushes a block over 16KB through the hook. The boundary rule is in `.goat-flow/learning-loop/patterns/refactoring.md` (search: `Put prompt side effects on the CLI side`).
 
 ---
 

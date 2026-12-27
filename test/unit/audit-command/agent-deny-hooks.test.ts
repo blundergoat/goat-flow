@@ -81,9 +81,13 @@ function codexRuntimeProbeResult(
   spawnError?: NodeJS.ErrnoException,
 ): ReturnType<typeof childProcess.spawnSync> {
   const isSafeUserCommand = hookInput.includes("echo safe");
+  const category = hookInput.includes("cat .env")
+    ? "secret"
+    : hookInput.includes("rm -rf") || hookInput.includes("install.sh")
+      ? "destructive"
+      : "repository";
   const blockedPolicyMessage =
-    "BLOCKED: Policy repository: git push is not allowed.";
-  // Safe work continues quietly; a repository write receives the policy block users expect.
+    "BLOCKED: Policy " + category + ": fixture refusal.";
   return {
     status: isSafeUserCommand ? 0 : 2,
     signal: null,

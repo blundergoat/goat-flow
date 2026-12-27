@@ -19,13 +19,21 @@ const SCRIPT = join(REPOSITORY_ROOT, "scripts", "check-path-integrity.sh");
  * Spawns the path check on one throwaway project, the way preflight runs it on the real repository.
  *
  * @param projectRoot - folder the script treats as the project; every path it checks is resolved inside it
- * @returns `passed` is true only on exit 0, so a failed check and a 10 second timeout both read false; `output` is everything the script printed
+ * @returns the completed check's verdict and combined output
+ * @throws when Bash cannot start, times out or exits on a signal
  */
 function runScript(projectRoot: string): { passed: boolean; output: string } {
   const result = spawnSync("bash", [SCRIPT, projectRoot], {
     encoding: "utf-8",
-    timeout: 10000,
+    // Git Bash starts several utilities even in the small fixture, which can exceed ten seconds under aggregate load.
+    timeout: process.platform === "win32" ? 30_000 : 10_000,
   });
+  assert.ifError(result.error);
+  assert.notEqual(
+    result.status,
+    null,
+    `path-integrity check ended on ${result.signal}`,
+  );
   const output = (result.stderr ?? "") + (result.stdout ?? "");
   return { passed: result.status === 0, output };
 }

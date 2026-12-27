@@ -29,16 +29,6 @@
       }
     ]
   },
-  "milestone-timing": {
-    "enabled": true,
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs .goat-flow/hooks/milestone-timing.mjs timing-antigravity CLAUDE_PROJECT_DIR .agents/hooks.json .goat-flow/hooks/run-hook.mjs",
-        "timeout": 30
-      }
-    ]
-  },
   "gruff-code-quality": {
     "enabled": true,
     "PostToolUse": [

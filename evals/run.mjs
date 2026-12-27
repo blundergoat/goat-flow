@@ -159,8 +159,16 @@ function sha256(bytes) {
 }
 
 /**
- * Builds the launch prompt for one sample: the owner files to read first, the fixture project to work in, fixture-specific instructions and the rule
- * that no human will answer.
+ * Build the handoff a native sub-agent receives for one isolated evaluation sample.
+ * Matched cases can share the same instructions so the prompt does not reveal which outcome is expected.
+ *
+ * @param {string} runId - Identifies the saved run that will collect the agent's evidence.
+ * @param {number} sample - Distinguishes repeated attempts within the same run.
+ * @param {string} project - Disposable project root the agent is allowed to work in.
+ * @param {string} owners - Directory containing the captured instructions for this sample.
+ * @param {object} definition - Case data that selects the fixture instructions and user request.
+ * @param {string} harness - Host whose native instructions determine how the agent reads the captured copies.
+ * @returns {string} Complete prompt to pass to the host's native sub-agent tool.
  */
 export function makePrompt(
   runId,

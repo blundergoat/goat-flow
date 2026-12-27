@@ -34,9 +34,13 @@ last_reviewed: 2026-12-28
 **Status:** active | **Created:** 2026-04-26
 **Severity:** CORRECTNESS
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
-**Incident count:** 5 | **Latest occurrence:** 2026-12-28
+**Incident count:** 6 | **Latest occurrence:** 2026-12-28
 
-**Prevention:** If preflight names a failing test after an unrelated change, run that test and then the same suite preflight selected. Find the selection order in `scripts/preflight-checks.sh` (search: `test_command=(npm run test:preflight)`). An interruption leaves the run incomplete. Keep the exit status and identify the cause before editing task files again. Respect a user stop. Repeat the full gate only when authorised and the cause has been addressed. Capture long TAP output to a fresh disposable path so the failing case survives beside the summary. Report which check failed, which direct suite passed and whether the failure reproduced. Coverage remains an explicit release check.
+**Prevention:** When preflight names a failing test, run its file alone, then run the exact suite preflight selected before changing task files. Preflight prefers `test:preflight` over `test:fast` and runs the selected command once. A nonzero exit fails the gate. See `scripts/preflight-checks.sh` (search: `check_tests()`) and `test/integration/preflight-test-diagnostics.test.ts` (search: `selects only`).
+
+If preflight is interrupted, mark the run incomplete. Keep the exit status and identify the cause before editing again. Respect a user stop. Repeat the full gate only when authorised and the cause has been addressed.
+
+If TAP output could be truncated, capture the first run to a fresh disposable path. Report the original failure, any gate fix, the direct suite result and whether preflight reproduced the failure. Coverage remains an explicit release check.
 
 **What happened:** After a quality-report fix cleared the ESLint error blocking preflight, two further preflight runs reached the fast test phase and failed on different tests, `agent deny hook template comparison` and then `harness does not affect build-only result`, while a direct `npm run test:fast` immediately afterwards reported `# pass 373` and `# fail 0`.
 
@@ -46,6 +50,8 @@ last_reviewed: 2026-12-28
 **Recurrence 2026-09-04:** A release repair's first `npm run test:full` stopped after the fast phase with `tests 2650`, `pass 2644`, `fail 1`, `skipped 5`, but truncated output no longer held the failing case. An immediate `npm run test:fast` captured to a fresh path exited 0 with `pass 2645`, and the exact full retry passed that plus the slow suite's `tests 474`, `pass 472`, `fail 0`, `skipped 2`. `package.json` (search: `"test:full": "npm run test:fast && npm run test:slow"`).
 
 **Recurrence 2026-12-06:** A hook comment and its installed copy changed during `npm test`. The upgrade test in `test/integration/hook-sync-recovery.test.ts` (search: `keeps a Gruff opt-out and its analyzer override`) received `Managed install inputs changed after claim admission` from `src/cli/install-command.ts` (search: `JSON.stringify(revalidatedPreview)`). With the template and mirror fixed in place, the isolated case passed and the full rerun reported `# pass 3891`, `# fail 0`, and `# skipped 6`. Finish comment corrections and mirror writes before starting tests that read install previews.
+
+**Recurrence 2026-12-26:** Preflight failed the timing comparison in `test/unit/plans-export.test.ts` (search: `scales near-linearly`). The test builds its own paragraph in memory, so the plan notes under investigation were never its input. Five isolated file runs each passed all 16 tests. The selected `npm run test:preflight` then reported 4,661 passes, no failures and six skips. Later that day the failure was reproduced with no code change: the test compared two timings of a few milliseconds, and with 28 copies running at once it failed 1 of 300 runs. Keeping the fastest of five samples was no better and failed 3 of 300. The test now times one 20,000-line paragraph against a fixed limit, and passed 400 of 400 runs under the same load. Measure a proposed fix for a flaky test under load before recommending it.
 
 **Recurrence 2026-12-28:** All 94 focused tests passed during the local UI/UX playbook review. Full preflight then exited 143 and reported only its interruption message. The runner maps SIGTERM to that status in `scripts/preflight-checks.sh` (search: `trap 'exit 143' TERM`). The report identified no individual failing check.
 
@@ -118,7 +124,7 @@ last_reviewed: 2026-12-28
 
 **Recurrence 2026-12-12:** The generated Gruff command worked in a disposable project populated from the registry, but the installer omitted `gruff/antigravity.mjs` until both lists in `workflow/manifest.json` included it. A build also caught an AGY row check copied into the Claude/Codex writer. Run the compiler and replay an installed dependency before treating generated registration parity as sufficient. See `test/integration/setup-install.test.ts` (search: `runs the installed Gruff hook`).
 
-**Recurrence 2026-12-12:** Renaming the milestone reminder in the registry made `npm run build` flag a stale managed hook contract. Codex writes that label into each registration (`src/cli/server/agent-hook-writer.ts`, search: `command.statusMessage = spec.displayName`). I kept the registered name and changed the listing title in `src/cli/server/hook-registrar.ts` (search: `Milestone clock reminders`). The build then accepted the existing contract.
+**Recurrence 2026-12-12:** Renaming the milestone reminder in the registry made `npm run build` flag a stale managed hook contract. Codex writes that label into each registration (`src/cli/server/agent-hook-writer.ts`, search: `command.statusMessage = spec.displayName`). Keeping the registered name and changing only the listing title let the build accept the existing contract. [ADR-081](../decisions/ADR-081-retire-milestone-reminders.md) later retired the reminder.
 
 ---
 

@@ -50,6 +50,7 @@ export interface FileResult {
 }
 /** Resolved file, analyzer and changed ranges for one invocation under a specific configuration. */
 interface FileContext {
+  deadlineMs: number;
   root: string;
   path: string;
   absolute: string;
@@ -785,7 +786,13 @@ async function contractResult(
   const args = ["hook", "--format", "json"];
   if (changedRangesFlag) args.push(changedRangesFlag, ctx.ranges);
   args.push(ctx.operand);
-  const reply = await invokeAnalyzer(ctx.command, args, ctx.target, ctx.binary);
+  const reply = await invokeAnalyzer(
+    ctx.command,
+    args,
+    ctx.target,
+    ctx.binary,
+    ctx.deadlineMs,
+  );
   const output = parseReply(reply.stdout);
   const failed = contractFailure(reply, output, ctx, version, args);
   if (failed) return failed;
@@ -930,6 +937,14 @@ function unscannedResult(ranges: EditRanges, path: string): FileResult | null {
       message: "This edit has no remaining source lines for Gruff to analyze",
       target: path,
     });
+  if (ranges.status === "unreadable")
+    return failure(
+      { path },
+      "edited-file-unreadable",
+      "Gruff could not read this file. Check read access and rerun the analyzer.",
+      "coverage-incomplete",
+      60,
+    );
   if (ranges.status === "failed")
     return failure(
       { path },
@@ -1023,7 +1038,7 @@ function explainWholeFileScan(
  * @param count - number of named files affecting attribution
  * @param allowCached - whether staged ranges can be used before the first commit
  * @param managed - whether provider feedback uses a managed reply
- * @param cache - capability replies retained for other files in this request
+ * @param batch - capability cache and deadline shared by all probes and file checks in this edit
  * @returns a scan or failure result, or null for a module outside the analyzer's scope
  */
 export async function inspectFile(
@@ -1033,8 +1048,9 @@ export async function inspectFile(
   count: number,
   allowCached: boolean,
   managed: boolean,
-  cache: Map<string, Capabilities>,
+  batch: { cache: Map<string, Capabilities>; deadlineMs: number },
 ): Promise<FileResult | null> {
+  const { cache, deadlineMs } = batch;
   const moduleCandidate = isTypeScriptModule(path);
   const ranges = changedRanges(request, root, path, count, allowCached);
   const unscanned = unscannedResult(ranges, path);
@@ -1045,6 +1061,7 @@ export async function inspectFile(
   // A missing range is irrelevant if the probe will exclude this module.
   if (unscanned && !moduleCandidate) return unscanned;
   const ctx: FileContext = {
+    deadlineMs,
     root,
     path,
     absolute: resolve(root, path),
@@ -1055,7 +1072,13 @@ export async function inspectFile(
     ranges: ranges.text,
     managed,
   };
-  const probe = await capabilities(command, target.root, binary, cache);
+  const probe = await capabilities(
+    command,
+    target.root,
+    binary,
+    cache,
+    deadlineMs,
+  );
   const caps = checkCapabilities(ctx, probe, selected.setting);
   if (!caps || "outcome" in caps) return caps;
   return scanEligibleFile(ctx, caps, ranges, unscanned);
@@ -1110,6 +1133,8 @@ export function renderDirectFailure(
     return;
   }
   let message = finding.message;
+  if (finding.code === "edited-file-unreadable")
+    message = `${path}: ${message}`;
   if (
     finding.code.startsWith("git-scope") ||
     finding.code === "analysis-not-applicable"

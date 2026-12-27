@@ -11,7 +11,9 @@
 import { createHash } from "node:crypto";
 import { posix as pathPosix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { load } from "js-yaml";
+import { readConfiguredHookChoices } from "../config/writer.js";
+import { disabledOnlyHookScripts } from "./check-goat-flow.js";
+import { isPolicyChoiceFile } from "../server/hook-managed-installation.js";
 import {
   classifyManagedSetupFile,
   managedSetupChangeDirection,
@@ -157,44 +159,9 @@ function ensureHookEntries(
   return newEntries;
 }
 
-// Read the user's saved hook choices for drift comparison; missing or invalid config uses a null fallback.
-function readExplicitHooks(fs: ReadonlyFS): Record<string, unknown> | null {
-  const config = fs.readFile(".goat-flow/config.yaml");
-  // Without readable project config, audit has no explicit hook choices to apply.
-  if (config === null) return null;
-  let parsed: unknown;
-  try {
-    // An empty config carries no saved toggles and leaves template defaults in place.
-    parsed = load(config) ?? {};
-  } catch {
-    // An unfinished YAML edit can make config invalid; setup validation owns that error, so drift ignores its toggles.
-    return null;
-  }
-  // A config without a hooks object supplies no explicit choices for drift to honor.
-  if (!isRecord(parsed) || !isRecord(parsed.hooks)) return null;
-  return parsed.hooks;
-}
-
-// Extract an explicit enabled boolean without treating missing config as disabled.
-function enabledFromHookConfig(hookEntry: unknown): boolean | null {
-  // Only a saved true/false value is a user choice; missing or mistyped values must not disable a hook.
-  if (!isRecord(hookEntry) || typeof hookEntry.enabled !== "boolean") {
-    return null;
-  }
-  return hookEntry.enabled;
-}
-
-// Resolve a hook toggle, including the legacy gruff-on-change alias used by existing configs.
-function explicitHookEnabled(fs: ReadonlyFS, hookId: string): boolean | null {
-  const hooks = readExplicitHooks(fs);
-  // No valid toggle section means the user's setup keeps its default expectation.
-  if (hooks === null) return null;
-  const explicit = enabledFromHookConfig(hooks[hookId]);
-  // A choice saved under the current hook name takes precedence over compatibility aliases.
-  if (explicit !== null) return explicit;
-  // Only the renamed Gruff hook has an older setting to consult for an existing user's choice.
-  if (hookId !== "gruff-code-quality") return null;
-  return enabledFromHookConfig(hooks["gruff-on-change"]);
+// Sync's parser resolves legacy hook names and ignores malformed switches.
+function readAuditHookChoices(fs: ReadonlyFS) {
+  return readConfiguredHookChoices(fs.readFile(".goat-flow/config.yaml") ?? "");
 }
 
 // Remove an empty event so users do not see a registered hook with no commands.
@@ -268,9 +235,9 @@ function applyExplicitHookToggle(
 ): void {
   // A hook Copilot cannot run must not create an expected registration for that user.
   if (spec.unsupportedAgents?.copilot) return;
-  const enabled = explicitHookEnabled(fs, spec.id);
+  const enabled = readAuditHookChoices(fs)[spec.id]?.enabled;
   // For example, a user who never changed this toggle keeps the template's default registration.
-  if (enabled === null) return;
+  if (enabled === undefined) return;
 
   const event = hookEventKey("copilot", spec);
   removeHookEntries(config, event, spec);
@@ -597,6 +564,7 @@ function compareHookArtifact(
   templateRel: string,
   installedRel: string,
   baselineRows: Map<string, ManagedInstallStateRow> | null,
+  dormant: ReadonlySet<string>,
 ): void {
   const texts = readHookArtifactTexts(
     fs,
@@ -607,6 +575,9 @@ function compareHookArtifact(
   );
   // A missing file is already reported, and an unreadable copy has no content to compare.
   if (texts === null) return;
+  // Sync restores missing files, but the only disabled dependencies it updates are the ones that read policy switches.
+  const script = pathPosix.relative("workflow/hooks", templateRel);
+  if (dormant.has(script) && !isPolicyChoiceFile(script)) return;
   // Ignore trailing whitespace so users see drift only when the hook content differs before that whitespace.
   if (texts.installed.trimEnd() !== texts.template.trimEnd()) {
     findings.push({
@@ -646,6 +617,7 @@ export function compareHooks(
   let checked = 0;
   const manifest = loadManifest();
   const baselineRows = managedBaselineRows(projectPath, findings);
+  const dormant = disabledOnlyHookScripts(readAuditHookChoices(fs));
 
   // Every selected agent contributes its own hook launcher and runtime files.
   for (const [agentId, agent] of Object.entries(manifest.agents)) {
@@ -671,6 +643,7 @@ export function compareHooks(
         templateRel,
         installedRel,
         baselineRows,
+        dormant,
       );
     }
 
@@ -911,25 +884,7 @@ export function compareManagedHookRegistrations(
 }
 
 /**
- * Include scripts when installed or enabled by their saved choice or registry default, so users are not warned about hooks they never chose.
- *
- * @param fs - ReadonlyFS rooted at the audited project.
- * @param spec - Registry hook spec whose script is a comparison candidate.
- * @param installedRel - Project-relative path of the installed hook script.
- * @returns True when the installed copy is present or the hook is enabled by its saved choice, else by its registry default.
- */
-function shouldCompareRegistryHookScript(
-  fs: ReadonlyFS,
-  spec: HookSpec,
-  installedRel: string,
-): boolean {
-  // An installed optional hook can become outdated even when the user has no saved toggle.
-  if (fs.exists(installedRel)) return true;
-  return explicitHookEnabled(fs, spec.id) ?? spec.defaultEnabled;
-}
-
-/**
- * Check optional registry scripts that the user installed or enabled, and report outdated copies with repair guidance.
+ * Check registry scripts outside the manifest when there is a local hook installation or an enabled owner.
  *
  * @param fs - the audited project's filesystem
  * @param projectPath - the audited project's root, used to resolve canonical baseline rows
@@ -949,8 +904,14 @@ export function compareRegistryHookScripts(
 ): number {
   let checked = 0;
   const baselineRows = managedBaselineRows(projectPath, findings);
-  // Registry-only hooks still need drift checks when the user opts into them.
-  for (const spec of listHookSpecs()) {
+  const choices = readAuditHookChoices(fs);
+  const dormant = disabledOnlyHookScripts(choices);
+  // Before the first install, only enabled hooks have files to repair.
+  const installed = fs.exists(".goat-flow/hooks");
+  const specs = listHookSpecs().filter(
+    (spec) => installed || (choices[spec.id]?.enabled ?? spec.defaultEnabled),
+  );
+  for (const spec of specs) {
     // Agent-scoped drift must not report scripts the selected runner cannot execute.
     if (agentFilter && spec.unsupportedAgents?.[agentFilter]) continue;
     // Shared top-level scripts can be compared once even when several agents use them.
@@ -960,8 +921,6 @@ export function compareRegistryHookScripts(
       const installedRel = pathPosix.join(".goat-flow/hooks", script);
       // A script already checked through an agent profile must not produce duplicate findings.
       if (checkedHookArtifacts.has(installedRel)) continue;
-      // A user who neither installed nor enabled this optional hook has no missing copy to repair.
-      if (!shouldCompareRegistryHookScript(fs, spec, installedRel)) continue;
       checked++;
       checkedHookArtifacts.add(installedRel);
       compareHookArtifact(
@@ -971,6 +930,7 @@ export function compareRegistryHookScripts(
         `workflow/hooks/${script}`,
         installedRel,
         baselineRows,
+        dormant,
       );
     }
   }

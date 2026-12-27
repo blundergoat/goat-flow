@@ -1317,8 +1317,6 @@ export function parseCLIArgs(argv: string[]): ParsedCLI {
       parsedString(parsedValues, "category"),
       plansPositionals.plansTimeAction,
     ),
-    plansTimeSessionId: parsedString(parsedValues, "session-id"),
-    plansTimeCurrentSession: parsedFlag(parsedValues, "current-session"),
     plansTimeFinalize: parsedFlag(parsedValues, "finalize"),
     plansTimeDiscardOpen: parsedFlag(parsedValues, "discard-open"),
     plansTimeConfirmLongSpan: parsedFlag(parsedValues, "confirm-long-span"),

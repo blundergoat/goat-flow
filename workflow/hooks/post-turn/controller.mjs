@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detachHookHelper } from "../process-tree.mjs";
-import { binaryCheckWarning } from "./context.mjs";
+import { addMergeNoticeToBinaryFinding, binaryCheckWarning, findingOwnershipAdvice, unmergedFileWarning, } from "./context.mjs";
 import { clearStopReentryState } from "./recovery.mjs";
 const resultSchema = "goat-flow.hook-result.v1";
 const allowedOutcomes = new Set([
@@ -117,23 +117,41 @@ function hasChildFailure(child) {
         (isRecord(execution.childOutput) &&
             execution.childOutput.failureStage !== undefined));
 }
-// A contradictory pass must not let another root's binary warning end the whole workspace's Stop.
+// Complete text coverage can support either a clean result or one attested Git merge notice.
+function hasCompleteChildScan(child) {
+    if (child.coverage.status !== "complete" ||
+        child.coverage.completedUnits !== 1 ||
+        child.binaryFilesChecked !== undefined)
+        return false;
+    if (child.outcome === "pass")
+        return (child.reasonCode === "completed-clean" &&
+            child.findings.length === 0 &&
+            child.unmergedFiles === undefined);
+    // The caller found the merge diagnostic. Its being the sole finding rules out another hazard or gap.
+    return (child.reasonCode === "findings-reported" &&
+        child.unmergedFiles !== undefined &&
+        child.findings.length === 1);
+}
+// A skipped diagnostic or interrupted capture cannot certify a warning-only child result.
+function hasChildWarningEvidence(child) {
+    const count = child.unmergedFiles;
+    return (child.summary === undefined &&
+        !hasChildFailure(child) &&
+        (count === undefined || (Number.isSafeInteger(count) && count > 0)));
+}
+// A contradictory child result must not let another root's warning end the whole workspace's Stop.
 function childDecisionIsConsistent(child) {
     const limited = child.reasonCode === "binary-checks-completed";
-    // Only the binary warning can claim checked files alongside a result other than a pass.
-    if (!limited && child.outcome !== "pass")
-        return child.binaryFilesChecked === undefined;
-    // A clean scan or a binary-only warning must be free of capture failures and finding summaries.
-    if (child.summary !== undefined || hasChildFailure(child))
+    const merge = child.outcome === "advisory" &&
+        child.findings.some((finding) => finding.code === "unmerged-files");
+    if (!limited && !merge && child.outcome !== "pass")
+        return (child.binaryFilesChecked === undefined &&
+            child.unmergedFiles === undefined);
+    if (!hasChildWarningEvidence(child))
         return false;
-    // Accept a warning without retry only when its count, coverage and finding agree.
-    if (limited)
-        return hasCompletedBinaryChecks(child);
-    return (child.reasonCode === "completed-clean" &&
-        child.coverage.status === "complete" &&
-        child.coverage.completedUnits === 1 &&
-        child.findings.length === 0 &&
-        child.binaryFilesChecked === undefined);
+    return limited
+        ? hasCompletedBinaryChecks(child)
+        : hasCompleteChildScan(child);
 }
 // Accept only the expected scanner contract before a child can contribute coverage or findings.
 function isValidChildResult(childReply, identity) {
@@ -466,16 +484,20 @@ async function scanControllerChild(settings, scanUnit) {
 /**
  * A blocked child determines the verdict before incomplete or unavailable coverage is considered.
  *
- * @param pending - roots still needing attention. An empty list leaves only clean scans and any validated binary warnings.
+ * @param pending - roots still needing attention. An empty list leaves only clean scans and validated warnings.
  * @param binaryFilesChecked - total files with completed binary checks. Zero means there is no binary warning to show.
+ * @param unmergedFiles - distinct unmerged paths across roots whose checks finished
  * @returns the combined outcome and the most specific reason supported by all relevant children
  */
-function aggregateDecision(pending, binaryFilesChecked) {
+function aggregateDecision(pending, binaryFilesChecked, unmergedFiles) {
     // When every root passed or finished its binary checks, any binary warning keeps the overall result incomplete.
-    if (pending.length === 0)
-        return binaryFilesChecked > 0
-            ? { outcome: "incomplete", reasonCode: "binary-checks-completed" }
-            : { outcome: "pass", reasonCode: "completed-clean" };
+    if (pending.length === 0) {
+        if (binaryFilesChecked > 0)
+            return { outcome: "incomplete", reasonCode: "binary-checks-completed" };
+        if (unmergedFiles > 0)
+            return { outcome: "advisory", reasonCode: "findings-reported" };
+        return { outcome: "pass", reasonCode: "completed-clean" };
+    }
     const outcomes = pending.map((child) => child.result.outcome);
     // A genuine child finding determines the controller block even when another root was unavailable.
     if (outcomes.includes("block"))
@@ -516,8 +538,10 @@ function childOutputSummary(childResults, runtime) {
  * Show findings that explain the decision first. Keep the configured repository order stable within each group.
  * Track omitted findings so a short response still accounts for everything the children reported.
  */
-function aggregateFindings(childResults, outcome) {
-    const collected = childResults.flatMap((child, rootIndex) => child.result.findings.map((finding) => ({
+function aggregateFindings(childResults, outcome, binaryWarning = false) {
+    const collected = childResults.flatMap((child, rootIndex) => child.result.findings
+        .filter((finding) => !binaryWarning || finding.code === "binary-checked")
+        .map((finding) => ({
         // A blocking root can also report coverage gaps. Keep hazards from every root ahead of those gaps.
         isDecisive: child.result.outcome === outcome &&
             finding.code !== "binary-checked" &&
@@ -542,14 +566,8 @@ function aggregateFindings(childResults, outcome) {
     };
     return { findings, summary };
 }
-/**
- * Combine child coverage and retained findings into one provider result for this turn.
- *
- * @param childResults - validated or synthetic results covering the configured roots
- * @param settings - controller identity, output budget, and shared start time
- * @returns the managed result envelope before the shared compaction step
- */
-function aggregateResult(childResults, settings) {
+// Credit only repositories whose complete text scan finished. Limited binary checks still count as skipped units.
+function controllerCoverage(childResults) {
     const coverage = childResults.reduce((total, child) => ({
         attemptedUnits: total.attemptedUnits + child.result.coverage.attemptedUnits,
         completedUnits: total.completedUnits + child.result.coverage.completedUnits,
@@ -561,24 +579,53 @@ function aggregateResult(childResults, settings) {
     if (coverage.completedUnits === coverage.attemptedUnits &&
         coverage.skippedUnits === 0)
         coverageStatus = "complete";
-    // A validated binary warning still contributes findings and incomplete coverage, but needs no retry.
+    return { status: coverageStatus, ...coverage };
+}
+// Combine the findings that explain the workspace decision, then attach one merge notice when all roots are accounted for.
+function controllerFindings(childResults, pending, outcome, reasonCode, unmergedFiles) {
+    // A known merge in one root cannot explain an unrecognized advisory from another, even if the other root sent no details.
+    const findingRoots = outcome === "advisory" && pending.length > 0 ? pending : childResults;
+    const { findings, summary } = aggregateFindings(findingRoots, outcome, reasonCode === "binary-checks-completed");
+    if (pending.length === 0 && unmergedFiles > 0) {
+        if (reasonCode === "binary-checks-completed")
+            addMergeNoticeToBinaryFinding(findings, unmergedFiles);
+        else
+            findings.splice(0, findings.length, {
+                code: "unmerged-files",
+                message: unmergedFileWarning(unmergedFiles),
+                target: "project",
+            });
+    }
+    return { findings, summary };
+}
+/**
+ * Combine child coverage and retained findings into one provider result for this turn.
+ *
+ * @param childResults - validated or synthetic results covering the configured roots
+ * @param settings - controller identity, output budget, and shared start time
+ * @returns the managed result envelope before the shared compaction step
+ */
+function aggregateResult(childResults, settings) {
+    // Verified merge and binary warnings contribute their counts without holding other repositories open.
     const pending = childResults.filter(({ result }) => result.outcome !== "pass" &&
-        result.reasonCode !== "binary-checks-completed");
+        result.reasonCode !== "binary-checks-completed" &&
+        result.unmergedFiles === undefined);
     // A completed binary check in another root must not prevent recovery from a scanner failure.
     const infrastructureOnly = pending.length > 0 &&
         pending.every((child) => ["incomplete", "unavailable"].includes(child.result.outcome) &&
             child.result.execution.failureClass === "infrastructure");
     // Only children that report a checked-file count contribute to the binary warning.
     const binaryFilesChecked = childResults.reduce((total, child) => total + (child.result.binaryFilesChecked ?? 0), 0);
-    const { outcome, reasonCode } = aggregateDecision(pending, binaryFilesChecked);
-    const { findings, summary } = aggregateFindings(childResults, outcome);
+    const unmergedFiles = childResults.reduce((total, child) => total + (child.result.unmergedFiles ?? 0), 0);
+    const { outcome, reasonCode } = aggregateDecision(pending, binaryFilesChecked, unmergedFiles);
+    const { findings, summary } = controllerFindings(childResults, pending, outcome, reasonCode, unmergedFiles);
     const childOutput = childOutputSummary(childResults, settings.managed?.runtime);
     return {
         schema: resultSchema,
         hookId: "post-turn-safety",
         event: "turn-stop",
         outcome,
-        coverage: { status: coverageStatus, ...coverage },
+        coverage: controllerCoverage(childResults),
         reasonCode,
         ...(reasonCode === "binary-checks-completed" ? { binaryFilesChecked } : {}),
         findings,
@@ -596,17 +643,32 @@ function aggregateResult(childResults, settings) {
         },
     };
 }
+// On a direct run the controller writes the same single notice that a managed provider would deliver.
+function directStopWarning(result) {
+    const first = result.findings[0];
+    if (result.binaryFilesChecked !== undefined) {
+        const mergeNotice = first?.message.split("\n")[1];
+        return [binaryCheckWarning(result.binaryFilesChecked), mergeNotice]
+            .filter(Boolean)
+            .join(" ");
+    }
+    if (result.outcome === "advisory" &&
+        result.findings.length === 1 &&
+        first?.code === "unmerged-files")
+        return first.message;
+    return undefined;
+}
 /**
  * Direct runs must print findings to stderr and return the status that tells the terminal whether the turn can finish.
  */
 function reportDirectResult(result) {
-    const { outcome, reasonCode, findings, binaryFilesChecked } = result;
+    const { outcome, reasonCode, findings } = result;
     // Complete clean legacy coverage ends without a terminal warning.
     if (outcome === "pass")
         return 0;
-    // In a direct run, a completed binary check can end the turn with a warning about missing text coverage.
-    if (binaryFilesChecked !== undefined) {
-        process.stderr.write(`post-turn-safety: ${binaryCheckWarning(binaryFilesChecked)}\n`);
+    const warning = directStopWarning(result);
+    if (warning !== undefined) {
+        process.stderr.write(`post-turn-safety: ${warning}\n`);
         return 0;
     }
     // Include the repository name so the user can distinguish the same relative path in different checkouts.
@@ -619,7 +681,7 @@ function reportDirectResult(result) {
     }
     // A known hazard needs content repair; other non-clean outcomes keep their incomplete-scan explanation.
     process.stderr.write(outcome === "block"
-        ? "post-turn-safety: fix or remove the flagged changed content before stopping.\n"
+        ? `post-turn-safety: ${findingOwnershipAdvice}\n`
         : "post-turn-safety: controller scan incomplete.\n");
     return 2;
 }

@@ -31,7 +31,10 @@ import {
   HARD_LINK_UNSUPPORTED_ADVICE,
   lacksHardLinkSupport,
 } from "./installer/atomic-files.js";
-import { missingHookToggles } from "./installer/config.js";
+import {
+  missingHookToggles,
+  removeRetiredReminder,
+} from "./installer/config.js";
 import {
   claudePermissionsNeedMigration,
   codexPermissionProfileNeedsMigration,
@@ -87,6 +90,7 @@ import {
 import {
   deriveManagedHookDesiredState,
   readAgentHookState,
+  retiredHookRegistrations,
 } from "./server/agent-hook-writer.js";
 import { readAllHookStates, type HookState } from "./server/hook-registrar.js";
 import { listHookSpecs, type HookSpec } from "./server/hooks-registry.js";
@@ -234,6 +238,7 @@ export function hasManagedProviderRegistration(
   agent: AgentId,
 ): boolean {
   const profile = getAgentProfile(agent);
+  if (retiredHookRegistrations(projectPath, profile).length > 0) return true;
   // Any supported managed hook establishes enrollment, including a stale registration that setup will repair.
   return listHookSpecs().some((spec) => {
     // Unsupported hooks have no expected entries and cannot prove that this provider was installed.
@@ -303,7 +308,7 @@ function pendingHookConfigEdits(
   const edits: Record<HookRegistrationEdit, string[]> = {
     restore: [],
     repair: [],
-    remove: [],
+    remove: retiredHookRegistrations(projectPath, profile),
   };
 
   const removalReasons: string[] = [];
@@ -498,14 +503,14 @@ function rootGitignoreNeedsMigration(projectPath: string): boolean {
     .some((line) => equivalentEntries.has(line.trim()));
 }
 
-/** Describe every in-place migration the existing Goat Flow config requires. */
-function pendingConfigMigrationEdits(
+/** Describe the planned config edits and which parts of the file will keep their original bytes. */
+function pendingConfigMigration(
   options: ParsedCLI,
   agent: AgentId,
-): string[] {
+): string | null {
   const configText = readTargetConfigText(options.projectPath);
   // An absent or unsafe config supplies no existing top-level settings to migrate.
-  if (configText === null) return [];
+  if (configText === null) return null;
 
   const edits: string[] = [];
   const migratesConfigVersion =
@@ -515,12 +520,19 @@ function pendingConfigMigrationEdits(
     );
   // A requested version change appears as a config edit in the install preview.
   if (migratesConfigVersion) edits.push("update the version field");
+  if (removeRetiredReminder(configText) !== configText)
+    edits.push("remove the retired reminder switch");
   const absentToggles = missingHookToggles(configText);
   // Missing hook choices are listed so the user can see which defaults setup will add.
   if (absentToggles.length > 0) {
     edits.push(`add hook toggles: ${absentToggles.join(", ")}`);
   }
-  return edits;
+  if (edits.length === 0) return null;
+  const preservationClaim =
+    migratesConfigVersion && edits.length === 1
+      ? "All other lines stay byte-stable."
+      : "Other settings and saved choices keep their values. An inherited hooks mapping may be written out in place.";
+  return `Install edits this user-owned file in place to ${edits.join(", ")}. ${preservationClaim}`;
 }
 
 /**
@@ -538,15 +550,9 @@ function pendingMigrations(
   reviewedHooks?: readonly HookState[],
 ): ReadonlyMap<string, string> {
   const migrations = new Map<string, string>();
-  const configEdits = pendingConfigMigrationEdits(options, agent);
-  // Only changed project config receives a migration row in the install preview.
-  if (configEdits.length > 0) {
-    addPendingMigration(
-      migrations,
-      ".goat-flow/config.yaml",
-      `Install edits this user-owned file in place to ${configEdits.join("; ")}. Every other line, comment, and hook choice stays byte-stable.`,
-    );
-  }
+  const configMigration = pendingConfigMigration(options, agent);
+  if (configMigration)
+    addPendingMigration(migrations, ".goat-flow/config.yaml", configMigration);
 
   const profile = getAgentProfile(agent);
   const hookConfigEdits = pendingHookConfigEdits(

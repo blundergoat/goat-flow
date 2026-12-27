@@ -136,7 +136,10 @@ describe("host-specific hook provider captures", () => {
     );
     assert.deepEqual(
       [...new Set(captures.map((row) => row.caseId))].sort(),
-      Array.from({ length: 28 }, (_, index) => "C" + (index + 1)).sort(),
+      // Keep the original ids for the remaining captures. C19, C22 and C25–C28 were reminder-only.
+      Array.from({ length: 24 }, (_, index) => "C" + (index + 1))
+        .filter((id) => !["C19", "C22"].includes(id))
+        .sort(),
     );
     const sha256 = /^[a-f0-9]{64}$/u;
     for (const row of captures) {
@@ -273,9 +276,7 @@ describe("host-specific hook provider captures", () => {
           assert.equal(row.provider, provider, label);
           assert.equal(
             row.providerEventName.toLowerCase(),
-            provider === "antigravity" && hook.id === "milestone-timing"
-              ? "preinvocation"
-              : hook.event.toLowerCase(),
+            hook.event.toLowerCase(),
             label,
           );
           // Only current captures must account for every runtime path the hook now loads. Historical receipts keep their original inventory.
@@ -298,14 +299,10 @@ describe("host-specific hook provider captures", () => {
       ["copilot", "gruff-code-quality", "C8", EARLIER_BUILD],
       ["claude", "deny-dangerous", "C1", EARLIER_BUILD],
       ["claude", "deny-git-mutations", "C1", EARLIER_BUILD],
-      ["claude", "milestone-timing", "C27", EARLIER_BUILD],
-      ["claude", "milestone-timing", "C28", EARLIER_BUILD],
       ["claude", "gruff-code-quality", "C2", EARLIER_BUILD],
       ["claude", "post-turn-safety", "C3", EARLIER_BUILD],
       ["codex", "deny-dangerous", "C4", EARLIER_BUILD],
       ["codex", "deny-git-mutations", "C4", EARLIER_BUILD],
-      ["codex", "milestone-timing", "C25", EARLIER_BUILD],
-      ["codex", "milestone-timing", "C26", EARLIER_BUILD],
       ["codex", "gruff-code-quality", "C5", EARLIER_BUILD],
       ["codex", "post-turn-safety", "C6", EARLIER_BUILD],
       ["claude", "deny-dangerous", "C10", EARLIER_BUILD],
@@ -323,9 +320,7 @@ describe("host-specific hook provider captures", () => {
       ["antigravity", "deny-git-mutations", "C9", EARLIER_BUILD],
       ["antigravity", "deny-dangerous", "C18", EARLIER_BUILD],
       ["antigravity", "deny-git-mutations", "C18", EARLIER_BUILD],
-      ["antigravity", "milestone-timing", "C19", EARLIER_BUILD],
       ["antigravity", "post-turn-safety", "C21", EARLIER_BUILD],
-      ["antigravity", "milestone-timing", "C22", EARLIER_BUILD],
       ["antigravity", "post-turn-safety", "C24", EARLIER_BUILD],
       ["antigravity", "gruff-code-quality", "C20", EARLIER_BUILD],
       ["antigravity", "gruff-code-quality", "C23", EARLIER_BUILD],
@@ -379,42 +374,6 @@ describe("host-specific hook provider captures", () => {
           label + ": verified delivery by host",
         );
       }
-    }
-  });
-
-  it("keeps clock reminders separate from the shell policy controls", () => {
-    // Timing shares PreToolUse with the policy hooks, so each provider keeps its reminder rows out of the policy evidence.
-    for (const [provider, caseIds] of [
-      ["claude", ["C27", "C28"]],
-      ["codex", ["C25", "C26"]],
-    ] as const) {
-      const timing =
-        getHookSpec("milestone-timing")?.providerEvidence?.[provider];
-      assert.ok(timing, provider);
-      assert.deepEqual(
-        timing.hostCaptures?.map((row) => row.caseId),
-        caseIds,
-      );
-      for (const row of timing.hostCaptures ?? []) {
-        const policy = hostEvidence(provider, row.host);
-        // A current row carries its capture; an incomplete one keeps only its historical receipt.
-        const receipt = row.capture ?? row.historicalCapture;
-        assert.equal(receipt?.modelResultVisibility, "visible", row.caseId);
-        assert.notEqual(
-          receipt?.artifactSha256,
-          (policy.capture ?? policy.historicalCapture)?.artifactSha256,
-          row.caseId,
-        );
-      }
-      assert.deepEqual(
-        getHookSpec("deny-dangerous")?.providerEvidence?.[
-          provider
-        ]?.hostCaptures?.filter((row) =>
-          (caseIds as readonly string[]).includes(row.caseId),
-        ),
-        [],
-        provider + ": timing rows must not count as policy delivery",
-      );
     }
   });
 
@@ -550,27 +509,20 @@ describe("host-specific hook provider captures", () => {
         originalCapture.artifactSha256,
         caseId,
       );
-      // The shared launcher modules changed after December 13, so these receipts describe an earlier build.
+      // Compare the shared launcher files. The complete historical inventory includes retired scripts.
+      const launchers = [
+        "run-hook.mjs",
+        "hook-launch.mjs",
+        "hook-launch-runtime.mjs",
+        "hook-provider-adapters.mjs",
+      ];
       assert.deepEqual(
-        filesChangedSinceCapture(historicalCapture, [
-          "run-hook.mjs",
-          "hook-launch.mjs",
-          "hook-launch-runtime.mjs",
-          "hook-provider-adapters.mjs",
-        ]),
-        [
-          "run-hook.mjs",
-          "hook-launch.mjs",
-          "hook-launch-runtime.mjs",
-          "hook-provider-adapters.mjs",
-        ],
+        filesChangedSinceCapture(historicalCapture, launchers),
+        launchers,
         caseId,
       );
       assert.notDeepEqual(
-        filesChangedSinceCapture(
-          originalCapture,
-          Object.keys(historicalCapture.runtimeSha256),
-        ),
+        filesChangedSinceCapture(originalCapture, launchers),
         [],
         caseId,
       );
@@ -604,10 +556,12 @@ describe("host-specific hook provider captures", () => {
         filesChangedSinceCapture(historicalCapture, hook.scriptFiles),
         [
           "run-hook.mjs",
+          "antigravity-hook-bootstrap.cjs",
           "hook-launch.mjs",
           "hook-launch-runtime.mjs",
           "hook-provider-adapters.mjs",
           "post-turn-safety.mjs",
+          "post-turn/binary.mjs",
           "post-turn/context.mjs",
           "post-turn/controller.mjs",
           "post-turn/recovery.mjs",
@@ -705,17 +659,14 @@ describe("host-specific hook provider captures", () => {
       "antigravity/deny-dangerous: windows+wsl",
       "antigravity/deny-git-mutations: windows+wsl",
       "antigravity/gruff-code-quality: windows+wsl",
-      "antigravity/milestone-timing: windows+wsl",
       "antigravity/post-turn-safety: windows+wsl",
       "claude/deny-dangerous: windows+wsl",
       "claude/deny-git-mutations: windows+wsl",
       "claude/gruff-code-quality: windows+wsl",
-      "claude/milestone-timing: windows+wsl",
       "claude/post-turn-safety: windows+wsl",
       "codex/deny-dangerous: windows+wsl",
       "codex/deny-git-mutations: windows+wsl",
       "codex/gruff-code-quality: windows+wsl",
-      "codex/milestone-timing: windows+wsl",
       "codex/post-turn-safety: windows+wsl",
       "copilot/deny-dangerous: windows+wsl",
       "copilot/deny-git-mutations: windows+wsl",

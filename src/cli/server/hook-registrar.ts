@@ -12,6 +12,11 @@ import {
   physicalDirectory,
   relativePathEscapesRoot,
 } from "./hook-scan-paths.js";
+import {
+  clearRetiredTimingSelections,
+  validateRetiredTimingSelections,
+} from "../installer/retired-runtime.js";
+import { removeRetiredReminder } from "../installer/config.js";
 import { getAgentProfiles } from "../agents/registry.js";
 import { classifyProjectState } from "../classify-state.js";
 import {
@@ -1041,11 +1046,7 @@ function readHookState(
   ) as Record<AgentId, HookAgentState>;
   return {
     id: spec.id,
-    // Codex embeds the registry displayName in installed commands. Keep the listing title independent.
-    name:
-      spec.id === "milestone-timing"
-        ? "Milestone clock reminders"
-        : spec.displayName,
+    name: spec.listingName ?? spec.displayName,
     description: spec.description,
     togglable: spec.togglable,
     enabled,
@@ -1092,7 +1093,7 @@ function prepareGitProtection(
 }
 
 /**
- * Reads the saved config before Sync or a toggle can create it.
+ * Read the config and prepare any retired reminder edit without writing to disk.
  *
  * @returns Existing text, including an empty document, or null for a new config.
  * @throws {HookRegistrarError} when retired skills require an intermediate upgrade.
@@ -1112,7 +1113,7 @@ function readConfigForHookChange(
       409,
     );
   }
-  return savedConfig;
+  return savedConfig === null ? null : removeRetiredReminder(savedConfig);
 }
 
 /** Validate an off toggle before preparing any config or installation writes. */
@@ -1123,57 +1124,48 @@ function assertDisabledPolicyReady(change: PreparedHookChange): void {
     assertPolicyDisableReady(change, resolveSpec(intent.hookId));
 }
 
-const timingState = (await import(
-  new URL("../../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
-    .href
-)) as {
+/** Clear obsolete selections only after the provider changes have succeeded. */
+class HookChangeWithCleanup extends PreparedHookChange {
   /**
-   * Removes saved milestone selections and reminder markers when the user turns timing off.
+   * Prepare the hook operation and check access to the obsolete state.
    *
-   * @param root - Selected project whose timing reminders are being disabled.
-   * @returns Nothing. A project with no saved selections needs no cleanup.
+   * @param projectPath - selected checkout
+   * @param intent - the requested Sync or toggle
+   * @throws when the old state cannot be inspected safely
    */
-  clearTimingSelections(root: string): void;
-};
+  constructor(projectPath: string, intent: HookChangeIntent) {
+    super(projectPath, intent);
+    try {
+      validateRetiredTimingSelections(projectPath);
+    } catch {
+      throw new HookRegistrarError(
+        "Repair .goat-flow/state/milestone-timing before changing hook files.",
+        409,
+      );
+    }
+  }
 
-/**
- * Applies a hook change that leaves milestone timing off in the selected project, whether a toggle turns it off or Sync runs while it is off.
- *
- * The installer still holds its claims when the saved selections are cleared.
- * The user's milestone files and timing receipts stay available.
- */
-class TimingOptOutChange extends PreparedHookChange {
-  /**
-   * Applies the prepared installation changes before clearing the project's timing reminders.
-   * @returns Nothing. If applying the hook changes fails, the saved selections remain in place.
-   */
+  /** Apply the approved file set before retiring the old reminder state. */
   override apply(tracker?: Parameters<PreparedHookChange["apply"]>[0]): void {
     super.apply(tracker);
-    // Timing state accepts only the physical root. A project opened through a linked parent folder is still this project.
-    timingState.clearTimingSelections(
-      physicalDirectory(this.projectPath) ?? this.projectPath,
-    );
+    try {
+      clearRetiredTimingSelections(this.projectPath);
+    } catch {
+      const changedPaths = this.changedPaths();
+      throw new HookRegistrarError(
+        "Failed to clear obsolete reminder state after applying hook files.",
+        500,
+        {
+          code: "hook-apply-failed",
+          paths: [".goat-flow/state/milestone-timing"],
+          hookIds: [],
+          replacementAvailable: false,
+          changedPaths,
+          recovery: "Check the reminder directory permissions and retry Sync.",
+        },
+      );
+    }
   }
-}
-
-/**
- * Chooses whether a dashboard toggle or hook sync also needs to clear saved timing reminders.
- *
- * @param projectPath - Project selected in the dashboard or on the command line.
- * @param intent - The hook toggle or sync requested for that project.
- * @returns A prepared change that performs any required timing cleanup when applied.
- */
-function createHookChange(
-  projectPath: string,
-  intent: HookChangeIntent,
-): PreparedHookChange {
-  const clearsTiming =
-    intent.kind === "toggle"
-      ? intent.hookId === "milestone-timing" && !intent.enabled
-      : !readHookEnabled(projectPath, "milestone-timing", false);
-  return clearsTiming
-    ? new TimingOptOutChange(projectPath, intent)
-    : new PreparedHookChange(projectPath, intent);
 }
 
 /**
@@ -1189,14 +1181,16 @@ function prepareHookChange(
   projectPath: string,
   intent: HookChangeIntent,
 ): PreparedHookChange {
-  const change = createHookChange(projectPath, intent);
+  const change = new HookChangeWithCleanup(projectPath, intent);
   const configPath = ".goat-flow/config.yaml";
   const savedConfig = readConfigForHookChange(change, configPath);
   assertDisabledPolicyReady(change);
   const config = prepareHookConfig(
     savedConfig,
     intent.kind === "toggle" ? intent : undefined,
-    REMOVED_HOOK_TOMBSTONES.map((spec) => spec.id),
+    REMOVED_HOOK_TOMBSTONES.map((spec) => spec.id).filter(
+      (id) => id !== "milestone-timing",
+    ),
   );
   change.replaceText(configPath, config);
   const configuredChoices = readConfiguredHookChoices(config);

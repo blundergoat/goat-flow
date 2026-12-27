@@ -296,6 +296,10 @@ describe("hook provider contracts", () => {
       join(process.cwd(), "workflow", "hooks", "README.md"),
       "utf8",
     );
+    const deliveryHistory = readFileSync(
+      join(process.cwd(), "workflow", "hooks", "delivery-history.md"),
+      "utf8",
+    );
     const cliGuide = readFileSync(
       join(process.cwd(), "docs", "cli.md"),
       "utf8",
@@ -306,7 +310,10 @@ describe("hook provider contracts", () => {
     );
     assertCurrentCodexDenyEvidence("deny-dangerous");
     assertCurrentCodexDenyEvidence("deny-git-mutations");
-    assertCodexGuideEvidence(hookReadme, "workflow/hooks/README.md");
+    assertCodexGuideEvidence(
+      deliveryHistory,
+      "workflow/hooks/delivery-history.md",
+    );
     assertCodexGuideEvidence(cliGuide, "docs/cli.md");
     // Simulate the reported drift while leaving Gruff's valid gate elsewhere in the guide.
     const staleStopGuide = cliGuide
@@ -321,7 +328,7 @@ describe("hook provider contracts", () => {
       assertHistoricalCodexStopEvidence(staleStopGuide, "stale Stop control"),
     );
     assert.doesNotMatch(
-      hookReadme,
+      `${hookReadme}\n${deliveryHistory}`,
       /current Codex registration has no fresh live-provider delivery evidence/iu,
     );
     assert.match(

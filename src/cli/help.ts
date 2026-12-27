@@ -30,6 +30,8 @@ interface VisibleHelpTopic<
   subcommands?: HelpDetailRows;
   /** Omitted when the command has no command-specific flags to show the user. */
   flags?: HelpDetailRows;
+  /** Omitted when the command cannot turn on Gruff feedback. */
+  gruffSetup?: HelpDetailRows;
   examples: readonly [string, ...string[]];
 }
 
@@ -48,6 +50,22 @@ type HelpTopic<Name extends Command = Command> = Name extends VisibleHelpCommand
 type HelpCatalog = {
   [Name in Command]: HelpTopic<Name>;
 };
+
+/** What Gruff feedback needs before it can check an edit. The Hooks page states the same two needs. */
+const GRUFF_SETUP_ROWS: HelpDetailRows = [
+  [
+    "Analyzer",
+    "A Gruff analyzer for each language you want checked, such as gruff-ts. You can install it in the project.",
+  ],
+  [
+    "Config",
+    "A .gruff-<lang>.yaml or .gruff-<lang>.yml file in the project, such as .gruff-ts.yaml.",
+  ],
+  [
+    "Guide",
+    "https://github.com/blundergoat/goat-flow/blob/main/docs/cli.md#setting-up-gruff-feedback",
+  ],
+];
 
 /**
  * Typed owner for help visibility and top-level command summaries.
@@ -267,11 +285,12 @@ const COMMAND_HELP_CATALOG = {
       ["--agent <id>", "Select the agent for hooks verify."],
       [
         "--scenario <name>",
-        "Choose deny-hook, git-mutations-hook, post-turn-hook, gruff-hook, timing-hook, or all.",
+        "Choose deny-hook, git-mutations-hook, post-turn-hook, gruff-hook, or all.",
       ],
       ["--trusted-target", "Allow the selected configured hook to run."],
       ["--format <type>", "Choose text or json output."],
     ],
+    gruffSetup: GRUFF_SETUP_ROWS,
     examples: [
       "goat-flow hooks list",
       'goat-flow hooks check "git status" --format text',
@@ -519,21 +538,14 @@ const COMMAND_HELP_CATALOG = {
       "goat-flow plans export <plan-path> [flags]",
       "goat-flow plans check <plan-path> [--strict] [--max-active <n>] [--band-quantiles <low,high>]",
       "goat-flow plans time <start|stop|status> <milestone-file> [flags]",
-      "goat-flow plans time select <milestone-file> --current-session",
-      "goat-flow plans time select <milestone-file> --agent <codex|claude|antigravity> --session-id <id>",
-      "goat-flow plans time release [checkout] --agent <codex|claude|antigravity> --session-id <id>",
     ],
     subcommands: [
       ["export", "Create a redacted portable preview or artifact."],
       ["check", "Validate milestone structure and effort accounting."],
-      ["time", "Manage the clock or select and release a session reminder."],
+      ["time", "Start, stop or check the milestone clock."],
     ],
     flags: [
       ["--strict", "Apply the current-plan authoring gate on check."],
-      [
-        "--current-session",
-        "With reminders enabled, tell goat-plan you want reminders for this interactive Codex launch (0.179.0, WSL2 Linux x64). Otherwise use --agent and --session-id. Start separately. Release one session or use hooks disable milestone-timing to clear all.",
-      ],
       [
         "--band-quantiles <low,high>",
         "Override plans.forecastBandQuantiles for check (default 10,90); require 0 < low < 50 < high < 100. Historical quantiles do not promise future coverage.",
@@ -672,6 +684,16 @@ function renderHelpSection(
 }
 
 /**
+ * Render what a user must have in place before Gruff feedback can check an edit.
+ * Use after `hooks enable gruff-code-quality`, so the needs appear while the user is still setting it up.
+ *
+ * @returns section lines that start with a blank separator
+ */
+export function renderGruffSetup(): string[] {
+  return renderHelpSection("Gruff feedback setup", GRUFF_SETUP_ROWS);
+}
+
+/**
  * Render scoped guidance after a user names an active top-level command.
  * Use before dispatch so missing project state cannot block the requested help.
  *
@@ -689,6 +711,7 @@ function renderContextualHelp(helpTopic: VisibleHelpTopic): string {
     ...renderHelpSection("Managed state", helpTopic.managedState),
     ...renderHelpSection("Subcommands", helpTopic.subcommands),
     ...renderHelpSection("Flags", helpTopic.flags),
+    ...renderHelpSection("Gruff feedback setup", helpTopic.gruffSetup),
     "",
     "Examples:",
     ...helpTopic.examples.map((exampleCommand) => `  ${exampleCommand}`),

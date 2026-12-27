@@ -180,6 +180,34 @@ function copilotHookConfigFindings(root: string): {
 }
 
 describe("checkDrift: hook templates", () => {
+  // The fixture writes stale copies of both shared files. Audit must still flag the launcher that reads the saved choices.
+  it("still checks the launcher that reads the off switches when every hook is disabled", () => {
+    const root = setupFixture();
+    try {
+      writeHookFixtures(root);
+      writeFileSync(
+        join(root, ".goat-flow/config.yaml"),
+        "hooks:\n" +
+          [...POLICY_HOOK_IDS, "post-turn-safety", "gruff-code-quality"]
+            .map((id) => `  ${id}:\n    enabled: false\n`)
+            .join(""),
+      );
+      const launcher = ".goat-flow/hooks/run-hook.mjs";
+      const policy = ".goat-flow/hooks/policy-evaluation.mjs";
+      writeFileSync(join(root, launcher), "// stale launcher\n");
+      writeFileSync(join(root, policy), "// stale shared policy\n");
+      const { findings } = checkDrift({
+        fs: createFS(root),
+        projectPath: root,
+        templateRoot: root,
+      });
+      assert.ok(findings.some((finding) => finding.path === launcher));
+      assert.ok(!findings.some((finding) => finding.path === policy));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // Fixture writes stale settings because the stable drift contract must fail at 60s and pass at 90s.
   it("reports stale managed hook timeouts and accepts the registry value", () => {
     const root = setupFixture();
@@ -915,7 +943,6 @@ describe("checkDrift: hook templates", () => {
       const codexHookIds = [
         "deny-dangerous",
         "deny-git-mutations",
-        "milestone-timing",
         "gruff-code-quality",
         "post-turn-safety",
       ] as const;
@@ -924,8 +951,6 @@ describe("checkDrift: hook templates", () => {
         [
           `version: "${getPackageVersion()}"`,
           "hooks:",
-          "  milestone-timing:",
-          "    enabled: true",
           "  gruff-code-quality:",
           "    enabled: true",
           "",

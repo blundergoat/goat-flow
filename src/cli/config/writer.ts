@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dump, load } from "js-yaml";
+import { isMap, parseDocument } from "yaml";
 import {
   isPolicyHook,
   parsePolicyChoices,
@@ -317,27 +318,6 @@ function readHookConfig(projectPath: string): HookConfigMap {
 }
 
 /**
- * Automatic selection needs to distinguish disabled reminders from an unreadable choice.
- * Missing settings default off. Ignore malformed entries for unrelated hooks.
- *
- * @param projectPath - checkout containing the reminder configuration
- * @returns null when the config or the reminder switch needs repair
- */
-export function readTimingReminderSetting(projectPath: string): boolean | null {
-  try {
-    const config = load(readConfigText(projectPath)) ?? {};
-    if (!isRecord(config)) return null;
-    if (config.hooks === undefined) return false;
-    if (!isRecord(config.hooks)) return null;
-    const entry = config.hooks["milestone-timing"];
-    if (entry === undefined) return false;
-    return readHookEntry("milestone-timing", entry)?.state.enabled ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Return one saved choice; policies validate strict config and default on when absent.
  *
  * @param projectPath - project whose goat-flow config stores hook overrides
@@ -500,6 +480,13 @@ function insertGitHookChoice(
   const entry = `  deny-git-mutations:\n    enabled: ${isGitEnabled}`;
   // Keep the user's existing YAML style when adding the separate Git protection choice.
   if (header) {
+    // Removing the last retired choice can leave an empty flow mapping below the header.
+    const mapping = parseDocument(text).get("hooks", true);
+    if (isMap(mapping) && mapping.flow && mapping.range) {
+      const open = mapping.range[0] + 1;
+      const separator = mapping.items.length === 0 ? "" : ",";
+      return `${text.slice(0, open)} deny-git-mutations: { enabled: ${isGitEnabled} }${separator}${text.slice(open)}`;
+    }
     // A missing header value means this section has no inline choices and can accept an indented entry.
     const headerValue = (header[2] ?? "").trim();
     // An empty or comment-only header uses a normal indented hook entry.
@@ -509,12 +496,6 @@ function insertGitHookChoice(
       const indent = hookChildIndent(text, end);
       const blockEntry = `${indent}deny-git-mutations:\n${indent.repeat(2)}enabled: ${isGitEnabled}`;
       return `${text.slice(0, end)}\n${blockEntry}${text.slice(end)}`;
-    }
-    // Keep an inline hooks mapping inline when adding the explicit choice.
-    if (headerValue.startsWith("{")) {
-      const open = header.index + header[0].indexOf("{") + 1;
-      const separator = text.slice(open).trimStart().startsWith("}") ? "" : ",";
-      return `${text.slice(0, open)} deny-git-mutations: { enabled: ${isGitEnabled} }${separator}${text.slice(open)}`;
     }
     // Preserve the user's shared YAML settings through a merge while adding this explicit choice.
     if (/^\*[\w-]+(?:\s+#.*)?$/u.test(headerValue)) {

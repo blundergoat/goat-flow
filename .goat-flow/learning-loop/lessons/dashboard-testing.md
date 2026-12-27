@@ -133,12 +133,15 @@ Check for that import even in tests named after another feature. Put suites that
 ## Lesson: Shell-backed performance probes must use the real shell environment
 
 **Status:** active | **Created:** 2026-04-29
+**Incident count:** 2 | **Latest occurrence:** 2026-12-24
 
-**Prevention:** For shell-backed audit or hook performance work, capture timings in an environment that can actually run the shell command before updating docs or naming the bottleneck. Prefer a built `dist` dashboard probe plus a focused integration test, and compare fresh against cached requests explicitly when a new cache is involved. Evidence anchors: `src/cli/server/dashboard-audit-routes.ts` (search: `const fresh = url.searchParams.get("fresh") === "true";`), `src/cli/server/dashboard-quality-routes.ts` (search: `function readQualityAuditCache`), `src/cli/audit/check-agent-deny-mechanism.ts` (search: `checkHookSelfTest`).
+**Prevention:** For shell-backed audit or hook performance work, capture timings in an environment that can actually run the shell command before updating docs or naming the bottleneck. Prefer a built `dist` dashboard probe plus a focused integration test, and compare fresh against cached requests explicitly when a new cache is involved. Keep the user's normal temporary folder and caches as well, and compare one result with recorded real use before you report it. Evidence anchors: `src/cli/server/dashboard-audit-routes.ts` (search: `const fresh = url.searchParams.get("fresh") === "true";`), `src/cli/server/dashboard-quality-routes.ts` (search: `function readQualityAuditCache`), `src/cli/audit/check-agent-deny-mechanism.ts` (search: `checkHookSelfTest`).
 
 **What happened:** Optimizing `/api/quality`, localhost timing probes inside the sandbox made the route look subsecond, about 379 ms with `runAudit` near 160 ms, and led to a bad footgun draft. A later probe against the built dashboard outside the sandbox measured fresh `?fresh=true` requests at about 30,573 ms and 30,182 ms, with only the cached repeat near 5 ms.
 
 **Root cause:** A sandbox timing probe was treated as representative for a route that shells out to `bash` through the deny-hook self-test; the sandbox path can understate real latency or skip the expensive branch entirely.
+
+**Recurrence 2026-12-24:** I timed the Gruff hook with `TMPDIR` set to a scratch folder and reported 823 ms per edit. With the normal temporary folder it took 996 ms, because part of the shared `tsx` cache there was damaged. Claude Code's own records for the same week had a median of 1,037 ms, and comparing with them first would have shown the gap. The trap itself is in `.goat-flow/learning-loop/footguns/hook-performance.md` (search: `One short gruff-ts command can slow every edit`).
 
 ---
 

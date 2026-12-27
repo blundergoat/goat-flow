@@ -284,24 +284,40 @@ test("version bump leaves package metadata intact when the hook compiler differs
   );
 });
 
-// The fixture writes a shared CLI module, generates the installed hook and imports its value from the consumer directory.
-test("the installed timing state module can read shared CLI code without the source tree", async (t) => {
+// Writes both generated launchers and spawns the old command with a script that fails if executed.
+test("regeneration leaves a saved clock reminder command inert", (t) => {
   const root = fixture(t);
-  addSources(root);
-  mkdirSync(join(root, "src/cli"));
+  const sources = join(root, "src/hooks");
+  mkdirSync(sources, { recursive: true });
+  for (const name of [
+    "run-hook",
+    "hook-launch",
+    "hook-output",
+    "hook-supervisor",
+    "process-tree",
+  ]) {
+    copyFileSync(
+      join(import.meta.dirname, "../../src/hooks", name + ".mts"),
+      join(sources, name + ".mts"),
+    );
+  }
+  const hooks = join(root, ".goat-flow/hooks");
+  const shared = "workflow/hooks/hook-launch-runtime.mjs";
+  mkdirSync(join(root, "workflow/hooks"), { recursive: true });
+  copyFileSync(join(import.meta.dirname, "../..", shared), join(root, shared));
+  const script = ".goat-flow/hooks/milestone-timing.mjs";
   writeFileSync(
-    join(root, "src/cli/reader.ts"),
-    "export const state = 'paused';",
+    join(sources, "milestone-timing.mts"),
+    'throw new Error("retired script ran");',
   );
-  writeFileSync(
-    join(root, "src/hooks/milestone-timing-state.mts"),
-    'export {state} from "./timing-advice.js";',
-  );
-  writeFileSync(
-    join(root, "src/hooks/timing-advice.ts"),
-    'export {state} from "../cli/reader.js";',
-  );
+  const saved = [join(hooks, "run-hook.mjs"), script, "timing-codex"];
   generateHookRuntime(root, "--write");
-  const installed = join(root, ".goat-flow/hooks/milestone-timing-state.mjs");
-  assert.equal((await import(pathToFileURL(installed).href)).state, "paused");
+  const result = spawnSync(process.execPath, saved, {
+    cwd: root,
+    input: "{}",
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout + result.stderr, "");
 });

@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { captureHookProcessUntilDeadline } from "../hook-supervisor.mjs";
 import { detachHookHelper } from "../process-tree.mjs";
-import { beneath, object, ownerSettings } from "./scope.mjs";
+import { AnalyzerBudgetExceeded, beneath, object, ownerSettings, } from "./scope.mjs";
 /**
  * Admit only runnable files so a directory or inaccessible path cannot satisfy discovery.
  *
@@ -266,8 +266,14 @@ export function timeoutSeconds(binary) {
  * @param command - resolved executable and its package-loader arguments
  * @param root - analyzer config directory used as the child process working directory
  * @param binary - language-specific command name used to pick the timeout
+ * @param deadlineMs - shared deadline on the performance clock. Standalone calls use only the analyzer's own timeout.
+ * @throws {AnalyzerBudgetExceeded} when the edit's remaining time runs out
  */
-export async function invokeAnalyzer(command, args, root, binary) {
+export async function invokeAnalyzer(command, args, root, binary, deadlineMs = Infinity) {
+    const remaining = deadlineMs - performance.now();
+    if (remaining <= 0)
+        throw new AnalyzerBudgetExceeded();
+    const timeoutMs = timeoutSeconds(binary) * 1000;
     const environment = {
         ...process.env,
         GOAT_FLOW_HOOK_PROVIDER_MODE: "managed",
@@ -282,7 +288,10 @@ export async function invokeAnalyzer(command, args, root, binary) {
         stdio: ["ignore", "pipe", "pipe"],
     });
     // Capture the full analyzer report within its own limit before choosing what fits in the agent's reply.
-    const analyzerRun = await captureHookProcessUntilDeadline(child, environment, timeoutSeconds(binary) * 1000, process.platform, true, { stdoutLimitBytes: 16_777_216, ownsProcessGroup: detached });
+    const analyzerRun = await captureHookProcessUntilDeadline(child, environment, Math.min(remaining, timeoutMs), process.platform, true, { stdoutLimitBytes: 16_777_216, ownsProcessGroup: detached });
+    // A shorter per-language timeout still belongs to this file. The next file can use the remaining time.
+    if (analyzerRun.timedOut && remaining <= timeoutMs)
+        throw new AnalyzerBudgetExceeded();
     return {
         status: analyzerRun.status,
         stdout: analyzerRun.stdout,
@@ -410,15 +419,16 @@ function parseCapabilities(reply, binary, rerun) {
  * @param root - directory the probe runs from; a different root probes again
  * @param binary - analyzer name, such as gruff-ts, used in messages and to choose the timeout
  * @param cache - results already probed during this hook run; a new result is stored here
+ * @param deadlineMs - the edit's shared deadline, including the capability handshake
  * @returns the advertised protocol version and any native changed-range flag, or an error explaining why the analyzer cannot be used
  */
-export async function capabilities(command, root, binary, cache) {
+export async function capabilities(command, root, binary, cache, deadlineMs) {
     const key = JSON.stringify([command.path, root]);
     const known = cache.get(key);
     if (known)
         return known;
     const args = ["hook", "--capabilities", "--format", "json"];
-    const reply = await invokeAnalyzer(command, args, root, binary);
+    const reply = await invokeAnalyzer(command, args, root, binary, deadlineMs);
     const capabilities = parseCapabilities(reply, binary, rerunAnalyzer(command, args, root));
     cache.set(key, capabilities);
     return capabilities;

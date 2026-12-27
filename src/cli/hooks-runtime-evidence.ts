@@ -1001,8 +1001,6 @@ function passingProbeScope(report: HookRuntimeReport): string {
       return "Stop returned a recognized response. A finding or an incomplete scan can pass this check.";
     case "gruff-hook":
       return "Gruff returned feedback for a missing file. This check does not scan a real source file.";
-    case "timing-hook":
-      return "The session stayed silent without a selected milestone. This check does not test reminder delivery.";
   }
 }
 
@@ -1016,7 +1014,10 @@ export function renderHookRuntimeReportText(report: HookRuntimeReport): string {
   const scenarioLines = report.scenarios.map(
     (scenario) =>
       `  ${scenario.id}: ${scenario.verdict} — ${scenario.label}\n` +
-      `    expected=${scenario.expected}, observed=${scenario.observed}, ${scenario.durationMs}ms, event=${scenario.wasEvidenceRecorded ? "recorded" : "missing"}`,
+      `    expected=${scenario.expected}, observed=${scenario.observed}, ${scenario.durationMs}ms, event=${scenario.wasEvidenceRecorded ? "recorded" : "missing"}` +
+      (scenario.observed === "not-run"
+        ? `, reason=${scenario.reasonCode}`
+        : ""),
   );
   return [
     `Hook runtime evidence: ${report.status.toUpperCase()}`,
