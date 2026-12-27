@@ -235,7 +235,7 @@ Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `recovers a ful
 **Decision changed:** Infer the existing sibling indentation before inserting a hook into a block mapping.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-12-27
+**Incident count:** 8 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** Preserve existing child indentation and unrelated bytes in both CLI and standalone migrations. Check parsed sibling settings as well as the newly added setting, then repeat migration to prove it converges. Flow mappings and whole-map aliases retain their separate handling. Use the parsed hooks mapping to decide which defaults are missing. Comments, whitespace and keys in other sections can mislead a line search.
 
@@ -254,3 +254,5 @@ Evidence: `test/integration/hook-sync-recovery.test.ts` (search: `recovers a ful
 **Recurrence 2026-12-27:** Removing the last reminder left `{}` below the hooks header. Sync inserted a block entry beside it and refused the resulting YAML. Locate the flow mapping by its parsed range before inserting a choice. See `src/cli/config/writer.ts` (search: "insertGitHookChoice") and `test/unit/hook-registrar-surfaces.test.ts` (search: "reminder was the only hook choice").
 
 **Recurrence 2026-12-27:** A key outside `hooks` suppressed a missing default, a comment split a saved choice, and deleting an override exposed an inherited reminder. Check the parsed result after removal. See `src/cli/installer/config.ts` (search: "removeRetiredReminder") and `test/integration/setup-install-migrations.test.ts` (search: "adds the missing hook").
+
+**Recurrence 2026-12-27:** Setup treated `#my-analyzer` inside a YAML block scalar as a comment. Inserting defaults above that line cleared the saved analyzer path. Append defaults at the parsed mapping’s end so scalar content stays with its setting. See `src/cli/installer/config.ts` (search: "insertHookEntryDefaults") and `test/integration/setup-install-migrations.test.ts` (search: "preserves a hash-prefixed analyzer path").

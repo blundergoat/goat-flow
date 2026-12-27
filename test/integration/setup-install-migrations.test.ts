@@ -117,6 +117,26 @@ describe("setup --apply installer upgrade migrations", () => {
     assert.equal(ensureConfigHooks(migrated), migrated);
   });
 
+  it("preserves a hash-prefixed analyzer path in a YAML block scalar", () => {
+    const source = [
+      "hooks:",
+      "  gruff-code-quality:",
+      "    enabled: true",
+      "    binaries:",
+      "      typescript: |-",
+      "        #my-analyzer",
+      "skills: {install: all}",
+    ].join("\n");
+    const migrated = ensureConfigHooks(source);
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.deepEqual(parsed.hooks["gruff-code-quality"], {
+      enabled: true,
+      binaries: { typescript: "#my-analyzer" },
+    });
+    assert.deepEqual(missingHookToggles(migrated), []);
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
   it("install retires the clock reminder for all enrolled providers without manual cleanup", () => {
     const root = makeTempProject();
     const checkRetirement = seedRetiredReminder(root, "install");

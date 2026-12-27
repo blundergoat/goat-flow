@@ -10,6 +10,7 @@ import {
   isMap,
   isNode,
   isScalar,
+  LineCounter,
   parseDocument,
   stringify,
   type CST,
@@ -191,14 +192,6 @@ function flowMappingCloseIndex(line: string): number {
   return -1;
 }
 
-/** Preserve the indentation chosen by the first existing hook entry. */
-function hookEntryIndent(lines: string[], hooksIndex: number): string {
-  const firstChild = lines
-    .slice(hooksIndex + 1)
-    .find((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
-  return (firstChild ?? "").match(/^( +)\S/u)?.[1] ?? "  ";
-}
-
 /**
  * Carry an explicit dangerous-guard choice to the switches install adds.
  * The policy reader treats the retired guard names as the same switch, so a choice saved under one of them counts too.
@@ -209,33 +202,6 @@ function legacyDangerousChoice(hooks: HookMap | null): string {
     if (typeof saved === "boolean") return String(saved);
   }
   return "true";
-}
-
-/** Append one missing choice after the last setting in the hooks block. */
-function insertHookEntry(
-  lines: string[],
-  hooksIndex: number,
-  hookId: string,
-  enabled: string,
-  parsedHooks: HookMap | null,
-) {
-  if (Object.hasOwn(parsedHooks ?? {}, hookId)) return false;
-  const indent = hookEntryIndent(lines, hooksIndex);
-  let insertAt = hooksIndex + 1;
-  // Comments and blank lines can separate a hook name from its nested settings.
-  for (let index = insertAt; index < lines.length; index += 1) {
-    const line = lines[index] ?? "";
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    if (!line.startsWith(indent)) break;
-    insertAt = index + 1;
-  }
-  lines.splice(
-    insertAt,
-    0,
-    `${indent}${hookId}:`,
-    `${indent.repeat(2)}enabled: ${enabled}`,
-  );
-  return true;
 }
 
 /** Add a hook entry to the flow mapping that opens on this line; returns null when the line has no opening brace. */
@@ -277,26 +243,39 @@ function mergeFlowHooks(
 }
 
 /** Preserve aliases through a merge key and append absent block entries at the existing indentation. */
-function mergeBlockHooks(
+function insertHookEntryDefaults(
   lines: string[],
   index: number,
   hooks: HookMap | null,
   enabled: string,
   node: string,
 ): boolean {
-  let changed = false;
-  const missing = hookDefaults(enabled).some(
+  const missing = hookDefaults(enabled).filter(
     ([id]) => !Object.hasOwn(hooks ?? {}, id),
   );
-  if (hooks !== null && missing && /^\*[^\s]+(?:\s+#.*)?$/u.test(node)) {
+  if (missing.length === 0) return false;
+  if (hooks !== null && /^\*[^\s]+(?:\s+#.*)?$/u.test(node)) {
     const line = lines[index] ?? "";
     lines[index] = line.slice(0, line.indexOf(":") + 1);
     lines.splice(index + 1, 0, `  <<: ${node}`);
-    changed = true;
   }
-  for (const [id, setting] of hookDefaults(enabled))
-    changed = insertHookEntry(lines, index, id, setting, hooks) || changed;
-  return changed;
+  // The mapping range includes scalar content, even when its last line looks like a comment.
+  const lineCounter = new LineCounter();
+  const map = parseDocument(lines.join("\n") + "\n", { lineCounter }).get(
+    "hooks",
+    true,
+  );
+  const range = isMap(map) ? map.range : null;
+  const indent = range
+    ? " ".repeat(lineCounter.linePos(range[0]).col - 1)
+    : "  ";
+  const insertAt = range ? lineCounter.linePos(range[1] - 1).line : index + 1;
+  const entries = missing.flatMap(([id, setting]) => [
+    `${indent}${id}:`,
+    `${indent.repeat(2)}enabled: ${setting}`,
+  ]);
+  lines.splice(insertAt, 0, ...entries);
+  return true;
 }
 
 /** Splice out an explicit reminder pair and its separator, preserving surrounding YAML. */
@@ -460,7 +439,7 @@ function mergeHooks(
     if (offset >= 0 && /^[ \t]+\{/u.test(lines[nested] ?? ""))
       return mergeFlowHooks(lines, nested, hooks, enabled);
   }
-  return mergeBlockHooks(lines, index, hooks, enabled, node);
+  return insertHookEntryDefaults(lines, index, hooks, enabled, node);
 }
 
 /** Scaffold explicit controls after all existing project content. */
