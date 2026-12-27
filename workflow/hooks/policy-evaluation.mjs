@@ -11,7 +11,7 @@ import { checkGitCommandEnvironment, isGitConfigEnvironmentUnresolved, } from ".
 import { maskSafeQuotedHeredocBodies, joinPolicyContinuedLines, joinPolicyPipelineLines, } from "./policy-heredoc.mjs";
 import { asciiLowerCase, isPolicySecretFileTool, isPolicyShellTool, isPolicyPowerShellTool, MISSING_POLICY_INPUT_REASON, policyCommandSizeRefusal, policySegmentCountRefusal, rawPolicyInputRefusal, readBoundedPolicyStdin, readPolicyArguments, readPolicyRequest, } from "./policy-input.mjs";
 import { findPolicyNativeLaunchedCommands, findPolicyNativeScriptBlockCommands, inspectPolicyPowerShellSyntax, policyPowerShellPipelineSource, policyUnresolvedSplitRefusal, splitPolicyCommandSegments, splitPolicyTopLevelPipelineStages, trackPolicyGitConfigEnvironment, trackPolicyGitShellDirectory, policyTextOutsideQuotes, } from "./policy-segments.mjs";
-import { checkPolicyCommandSubstitutions, } from "./policy-substitutions.mjs";
+import { checkPolicyCommandSubstitutions, checkPolicyHeredocSubstitutions, } from "./policy-substitutions.mjs";
 import { countPolicySubstitutionOpeners, findPolicyNativeConditionalCommands, findPolicyNativeShellCommand, policyCasePatternSegments, policySubshellCommand, stripPolicyCasePrefix, findUnmatchedPolicyClosingParen, normalizePolicyCommandCandidate, stripPolicySubshellParentheses, stripUnquotedPolicyShellComments, } from "./policy-syntax.mjs";
 import { dropFirstPolicyShellWord, joinPolicyShellWords, splitPolicyShellWords, stripPolicyXargsPayload, } from "./policy-words.mjs";
 const leadingSpace = /^[ \t\n\v\f\r]+/u;
@@ -533,6 +533,26 @@ function resolveInitialEnvPrinter(input) {
     return input.replace(/^(?<prefix>[ \t]*(?<name>[a-z][a-z0-9_]*)=(?<printer>echo|printf)[ \t]*(?:;|&&)[ \t]*env[ \t]+)"\$(?:\k<name>|\{\k<name>\})"(?=[ \t]|$)/u, "$<prefix>$<printer>");
 }
 /**
+ * Judge what Bash runs while it expands heredoc lines. The segment loop reads the same lines as commands, where a quote or `#` can
+ * hide a substitution that still runs, as in `Don't $(git push)`.
+ */
+async function checkExpandedHeredocLines(expandedLines, depth, run, state) {
+    const scope = run.guard === "deny-git-mutations" ? "repository" : "destructive";
+    // Each level reads its lines twice, so a deep nest would double the work until the hook times out.
+    if (expandedLines.length > 0 && depth > 3)
+        return {
+            scope,
+            reason: "Cannot inspect commands in heredocs nested this deeply. Run the inner commands directly.",
+        };
+    const evaluate = nestedEvaluator(run, state, scope);
+    for (const lines of expandedLines) {
+        const denial = await checkPolicyHeredocSubstitutions(lines, depth, scope, evaluate);
+        if (denial !== null)
+            return denial;
+    }
+    return null;
+}
+/**
  * Give every executable segment of a command its complete verdict, e.g. both sides of `cd docs && git push`, in order and with
  * the shell facts earlier segments leave behind. Nested evaluations receive copies of those facts.
  *
@@ -575,7 +595,7 @@ async function checkPolicyCommandSegments(input, depth, run, inherited) {
         if (denial !== null)
             return denial;
     }
-    return null;
+    return checkExpandedHeredocLines(split.expandedLines, depth, run, state);
 }
 /** These refusals report incomplete inspection, regardless of which guard encountered them. */
 const uncheckedReasonPrefixes = [

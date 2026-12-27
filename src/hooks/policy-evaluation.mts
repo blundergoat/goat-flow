@@ -63,10 +63,12 @@ import {
   trackPolicyGitConfigEnvironment,
   trackPolicyGitShellDirectory,
   type PolicySegmentContext,
+  type PolicySegmentSplit,
   policyTextOutsideQuotes,
 } from "./policy-segments.mjs";
 import {
   checkPolicyCommandSubstitutions,
+  checkPolicyHeredocSubstitutions,
   type PolicySegmentEvaluator,
   type PolicySubstitutionOutput,
 } from "./policy-substitutions.mjs";
@@ -796,7 +798,7 @@ function splitInspectedChain(
   depth: number,
   run: PolicyRun,
   state: EvaluationState,
-): { segments: string[]; background: boolean } | PolicyDenial {
+): Extract<PolicySegmentSplit, { kind: "segments" }> | PolicyDenial {
   /** Report why the whole command chain was refused before any individual segment could be checked. */
   const deny = (reason: string): PolicyDenial => ({
     scope: state.activeScope,
@@ -886,6 +888,38 @@ function resolveInitialEnvPrinter(input: string): string {
 }
 
 /**
+ * Judge what Bash runs while it expands heredoc lines. The segment loop reads the same lines as commands, where a quote or `#` can
+ * hide a substitution that still runs, as in `Don't $(git push)`.
+ */
+async function checkExpandedHeredocLines(
+  expandedLines: readonly string[],
+  depth: number,
+  run: PolicyRun,
+  state: EvaluationState,
+): Promise<PolicyDenial | null> {
+  const scope =
+    run.guard === "deny-git-mutations" ? "repository" : "destructive";
+  // Each level reads its lines twice, so a deep nest would double the work until the hook times out.
+  if (expandedLines.length > 0 && depth > 3)
+    return {
+      scope,
+      reason:
+        "Cannot inspect commands in heredocs nested this deeply. Run the inner commands directly.",
+    };
+  const evaluate = nestedEvaluator(run, state, scope);
+  for (const lines of expandedLines) {
+    const denial = await checkPolicyHeredocSubstitutions(
+      lines,
+      depth,
+      scope,
+      evaluate,
+    );
+    if (denial !== null) return denial;
+  }
+  return null;
+}
+
+/**
  * Give every executable segment of a command its complete verdict, e.g. both sides of `cd docs && git push`, in order and with
  * the shell facts earlier segments leave behind. Nested evaluations receive copies of those facts.
  *
@@ -939,7 +973,7 @@ async function checkPolicyCommandSegments(
     );
     if (denial !== null) return denial;
   }
-  return null;
+  return checkExpandedHeredocLines(split.expandedLines, depth, run, state);
 }
 
 /** A provider response: stdout and stderr bytes plus the process exit status. */

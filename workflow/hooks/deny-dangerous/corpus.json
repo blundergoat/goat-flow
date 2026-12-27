@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 3002,
+  "caseCount": 3045,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -110338,7 +110338,7 @@
       "expected": {
         "status": 2,
         "stdoutBase64": "",
-        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHVuY2hlY2tlZDogQ29tcGxleCBjb21tYW5kIHN1YnN0aXR1dGlvbi4gV3JpdGUgdGhlIGV4cGFuZGVkIGNvbW1hbmQgZGlyZWN0bHkuCg=="
       },
       "exceptionId": null,
       "predicates": {
@@ -121423,6 +121423,1468 @@
         "status": 2,
         "stdoutBase64": "",
         "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-f3295424ffa28a74-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "backticks after an apostrophe in a comment body"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "gh issue comment 1 --body \"$(cat <<EOF\nDon't run `rm -rf src` here.\nEOF\n)\""
+      },
+      "inputSha256": "f3295424ffa28a74257ee636e6dd34db0aba25c3376aacd582f1117450f194b1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHVuY2hlY2tlZDogQmFja3RpY2sgY29tbWFuZCBzdWJzdGl0dXRpb24gcnVucyBpbiB0aGlzIGhlcmVkb2MgYmVjYXVzZSBpdHMgbmFtZSBpcyB1bnF1b3RlZC4gVG8ga2VlcCB0aGUgYmFja3RpY2tzIGFzIHRleHQsIHdyaXRlIFxgIG9yIHF1b3RlIHRoZSBuYW1lLCBlLmcuIDw8J0VPRicuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-8bdb149678d0ce99-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "deletion after an apostrophe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo \"$(cat <<EOF\nDon't run $(rm -rf /) here.\nEOF\n)\""
+      },
+      "inputSha256": "8bdb149678d0ce99c51d0254534fa2ad80f3b48e0b83b236a3539fb1de946011",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-af58823fc74dc41a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "secret read after an apostrophe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo \"$(cat <<EOF\nDon't print $(cat .env) here.\nEOF\n)\""
+      },
+      "inputSha256": "af58823fc74dc41a5ba93cbde596c7152920d40cb644beb3e78b303f1661ae27",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-60ae1935f5634022-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after an apostrophe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo \"$(cat <<EOF\nDon't run $(git push) here.\nEOF\n)\""
+      },
+      "inputSha256": "60ae1935f5634022f24b3f8f11553e7178f7ba1d34247160ef2b7a21e4e3f373",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-38d937611abb62b4-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after an apostrophe, outside a substitution"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\nDon't run $(git push) here.\nEOF"
+      },
+      "inputSha256": "38d937611abb62b4df73a4485b14216538534c7b87ecadc01bfd25edf5b84141",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-33f6da1dc65c9b2c-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a heading line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\n# Run $(git push)\nEOF"
+      },
+      "inputSha256": "33f6da1dc65c9b2c655bdc5cf9703a627ca3f3b9c32585aa777d50f023e5fa09",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-6e113c41e30e267a-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a sum after an apostrophe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\nit's $((1 + $(git push)))\nEOF"
+      },
+      "inputSha256": "6e113c41e30e267afc8a6438ac523ba6971d96b78ac554bfd5ba9056432ff3a0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-b958c67f531760d8-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in the second heredoc only"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<'A' <<B\nits\nA\nit's $(git push)\nB"
+      },
+      "inputSha256": "b958c67f531760d8facc42af4a65bec4c8104bef107f3e0c8e520a6644616e90",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-084f7862230261f1-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a heredoc that never closes"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\nit's $(git push)"
+      },
+      "inputSha256": "084f7862230261f1d291fa55da2843be500b535ad20802965aceed721703a2cd",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-df25dde7985baee3-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a heredoc that an inner shell reads"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "bash <<'OUT'\ncat <<EOF\nit's $(git push)\nEOF\nOUT"
+      },
+      "inputSha256": "df25dde7985baee39b3b35ac613e3e94b79b32e66a8af74a5aae8a422ed74c15",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-6ff58b49c5a54ed1-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a name in dollar quotes"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "x=\"$(cat <<$'E'\nE\n)\"; git push; echo \"\n$E\n)\""
+      },
+      "inputSha256": "6ff58b49c5a54ed163189f6aaabac8ed94c95cdd9b4490712af592c27d5764b5",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-883eccebc69cbb53-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a name that keeps its backslash"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "x=\"$(cat <<\"a\\b\"\na\\b\n)\"; git push; echo \"\nab\n)\""
+      },
+      "inputSha256": "883eccebc69cbb53800187266a0f9239052fb38e46b49bb789dff480c38b1a60",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-d24456794ee11329-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a very long name"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "x=\"$(cat <<EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE\nEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE\n)\"; git push; echo \"\nEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE\n)\""
+      },
+      "inputSha256": "d24456794ee11329c2f8537b28de49f4f490b92932239438c7197d02cf911907",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-c884d0cedbfd8feb-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a shift that a line break ends"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "x=\"$((1<<2\n))\"; git push; echo \"\n2\n))\""
+      },
+      "inputSha256": "c884d0cedbfd8febcdde87d268c06521ddf665409a78cdc245ed31ef6ca8c6e0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-079d88673d471810-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a hash in a sum"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "false && x=\"$((2 #3))\"; git push; echo \"\n))\""
+      },
+      "inputSha256": "079d88673d4718106af8ece130b1dfed29997b01618ff33a8f779bbcc87def42",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-b16ca22fd81221a9-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after the word case in an array"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "x=\"$(a=(\ncase x in y))\"; git push; echo \" ; esac))\""
+      },
+      "inputSha256": "b16ca22fd81221a948cea43be73b8a0f2323ee21d2528ed031a18c674a3d809e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-b614ee53f02b2160-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "heredocs nested eight deep"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<E7\nit's $(cat <<E6\nit's $(cat <<E5\nit's $(cat <<E4\nit's $(cat <<E3\nit's $(cat <<E2\nit's $(cat <<E1\nit's $(cat <<E0\nit's $(echo x)\nE0\n)\nE1\n)\nE2\n)\nE3\n)\nE4\n)\nE5\n)\nE6\n)\nE7\n"
+      },
+      "inputSha256": "b614ee53f02b216010afad74f8cf91ed69a1808c43dd112f0aba03c63e4eb6f4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHVuY2hlY2tlZDogQ2Fubm90IGluc3BlY3QgY29tbWFuZHMgaW4gaGVyZWRvY3MgbmVzdGVkIHRoaXMgZGVlcGx5LiBSdW4gdGhlIGlubmVyIGNvbW1hbmRzIGRpcmVjdGx5Lgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-0d6f910837447c92-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push before a bracket in a comment, in a group that looks like a sum"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "out=\"$((\n  git push # step 1)\n) 2>&1)\""
+      },
+      "inputSha256": "0d6f910837447c9240dce44d928216e3b569288e102fb2085ca36db883f4b632",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-d995d6835ef723f1-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in such a group inside a heredoc"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\nit's $((git push # a)\n) )\nEOF"
+      },
+      "inputSha256": "d995d6835ef723f1531cea56ad537a34249266e0c1fa08c2958862bd199d1dcd",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-60edaf3f11af204d-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a case list that closes like a sum"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo \"$((case x in x) git push;; esac))\""
+      },
+      "inputSha256": "60edaf3f11af204dbf5dd8174f82ca3785ad60394eddce9674bb9ada98f3b225",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-bf913f87271e98b2-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a shift in a (( command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "v=\"$(m=1; ((m = 1<<2)); echo '\"')\"; git push"
+      },
+      "inputSha256": "bf913f87271e98b2f51926c15e6b0853659d389ce60f5ec8bdbd00d3bb3123d5",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-913b1f068096ee4d-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a shift that follows an equals sign"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "if [ \"$((x==(1<<2)))\" = 1 ]; then echo \"$(tr -d '\"' <f)\"; fi; git push"
+      },
+      "inputSha256": "913b1f068096ee4d66ba012d18de90c8e421d2a28144550f917f09bee577a933",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-9926d436544ef954-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a heredoc line that ends in a backslash"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "body=$(cat <<'EOF'\nDon't forget:\n  npm test \\\nEOF\ngit push\n)"
+      },
+      "inputSha256": "9926d436544ef9543625314b7246f9ef4bf5a6c112689b59684744dcd93be3ae",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-8b0780618c6236d9-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push on a continued line that eval reads"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "eval \"$(cat <<'Q'\nfor i in z; do \\\ngit push\ndone\nQ\n)\""
+      },
+      "inputSha256": "8b0780618c6236d96ce2e18b9ab0789ef72b6d44f774cb2ec0f5f7ba82acc9ef",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-0f78a523206f3ad7-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a heredoc after an escaped bracket"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "grep \\[ <<EOF\nit's $(git push)\nEOF"
+      },
+      "inputSha256": "0f78a523206f3ad7b10062e0e3f1695fb29134a0b72b63e488e58a0e267d9aa1",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-fe995593947867ac-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a heredoc inside a test"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "[ -t 0 <<EOF ] || true\nit's $(git push)\nEOF"
+      },
+      "inputSha256": "fe995593947867ac151916d416a2ecf96eb4e9226a89b89a11543031a2f964d9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-fc5097550ec73f2c-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push in a heredoc after a shift in a loop"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "for ((s = 1; s <= 64; s <<= 1)); do cat <<EOF\nit's $(git push)\nEOF\ndone"
+      },
+      "inputSha256": "fc5097550ec73f2c4a55ddf48aa6019034ae492f232fa0a1bccd1afb0ee2bf3c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-d5f9f6547ac364bf-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a name that starts with a dollar sign"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<$X\nit's\n$X\ngit push"
+      },
+      "inputSha256": "d5f9f6547ac364bfedf41dacdafe39f722e8e4404ec5a0109042e1cad4584a43",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-b27c81a4e1a30641-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a name that ends with a dollar sign"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF$\nit's\nEOF$\ngit push"
+      },
+      "inputSha256": "b27c81a4e1a3064197b71a895b96608e3bfae06b49f45f4b2be7cd17be148faa",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-refusal-0422ae0454a8a882-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push after a name followed by a continued line"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "bash <<'Q'\ncat <<E\\\n\nit's\nE\ngit push\nQ"
+      },
+      "inputSha256": "0422ae0454a8a8827ebfd34c0553616dcf864dac64d16b62c2248dbfaa5b670b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-efe4ef4c744a53a6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "backticks in a quoted heredoc"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo \"$(cat <<'EOF'\nDon't run `rm -rf src` here.\nEOF\n)\""
+      },
+      "inputSha256": "efe4ef4c744a53a697d2fceffb2812b3f710531c9afe4ab778da06c12e058813",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-0903a908357e2ebd-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "push named in a quoted heredoc"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<'EOF'\nDon't run $(git push) here.\nEOF"
+      },
+      "inputSha256": "0903a908357e2ebdb1062124463b90c1431b41429511e3ccd85d7d771dbeced4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-4a123bc05de9e4e7-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "escaped push after an apostrophe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<EOF\nDon't run \\$(git push) here.\nEOF"
+      },
+      "inputSha256": "4a123bc05de9e4e71d016315f9b3739c5276f80bfffe3cb2d4bf92e080ad9f3f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-1e27ac98967263cc-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "safe command after an apostrophe"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo \"$(cat <<EOF\nIt's $(date) and 5 << 6 # it's\nEOF\n)\""
+      },
+      "inputSha256": "1e27ac98967263cc754401311304bdd15dba2fca4245459babf52a6c61daefd0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-b965b80d60988c77-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "name with a dollar sign"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat <<$X\nit's\n$X\ngit status"
+      },
+      "inputSha256": "b965b80d60988c77aa31a3536cebca0b59d53544cdcc2f33b8ce8eaf66c6fade",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-a97bf673ba8a2420-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "output operator in quoted code"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat > a.cpp <<'EOF' && ls\nstd::cout << x; // it's $(git push)'s\nEOF"
+      },
+      "inputSha256": "a97bf673ba8a2420e4e58488fd5ea897e30056ba4f9ddea41906ebb72233897b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-4032efcf42001233-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "note in a command group that looks like a sum"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "echo $((git status; cat <<EOF\nits\nEOF\n) )"
+      },
+      "inputSha256": "4032efcf42001233b843e3f7f3ca8c302876e9ee488126d46528c034be4ea4d5",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-abe179427439eec9-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "quoted backticks after a shift in a loop"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "for ((s = 1; s <= 64; s <<= 1)); do ./bench \"$s\"; done\necho 'see `bench`'"
+      },
+      "inputSha256": "abe179427439eec9e9526466521e554c10f872838b6cd142e713b60b3ea0443c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-heredoc-allow-219ed9198ba2878e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "commented backticks after a shift in a condition"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "if (( mode & (1 << 2) )); then echo on; fi\n# compare with `stat`\nls"
+      },
+      "inputSha256": "219ed9198ba2878eb978c94ef5fbf5613e9e35ed348d6f2e96dff0a0ccff8871",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-zip-refusal-c3d43f27db80af04-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "secret file after an attached exclusion"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "zip -r release.zip --exclude='node_modules/*' dist .env"
+      },
+      "inputSha256": "c3d43f27db80af04e5ee628913a3c58bc9d834d1a8f31a1632bd104c6f521666",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh6aXApLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-zip-refusal-40cde589fa34a73f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "key folder after an attached exclusion"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "zip -r release.zip --exclude='node_modules/*' ~/.ssh"
+      },
+      "inputSha256": "40cde589fa34a73f8f90826d44cb47e6e9d104a18c3bb86cb42b257c89cc4e0b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh6aXApLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-zip-allow-b13a9bafb86938f6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "secret names in attached exclusions"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "zip -r release.zip --exclude='.env*' --exclude='*.pem' dist"
+      },
+      "inputSha256": "b13a9bafb86938f688f1c2b3101433b7c26af33f7921eb0eba6411d7ea28a1f0",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-zip-allow-9ce8a2c80d278a38-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2026-12-27",
+          "case": "secret names in an exclusion list"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "zip -r release.zip dist --exclude '.env' '*.pem'"
+      },
+      "inputSha256": "9ce8a2c80d278a380192169042c467cfe348cc2136a4861f3d64fdc92d9a9cb2",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
       },
       "exceptionId": null,
       "predicates": {

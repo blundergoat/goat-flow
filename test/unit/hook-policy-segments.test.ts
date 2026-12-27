@@ -21,6 +21,11 @@ import {
   trackPolicyGitShellDirectory,
 } from "../../workflow/hooks/policy-segments.mjs";
 
+/** Complete an expected split of a command without heredocs, which leaves no lines for Bash to expand. */
+function withoutHeredocs(split: { kind: string }) {
+  return split.kind === "segments" ? { ...split, expandedLines: [] } : split;
+}
+
 describe("policy native block and launch inspection", () => {
   for (const [command, cause] of [
     ["Write-Output first,second", "a comma-separated argument list"],
@@ -425,7 +430,7 @@ describe("policy composed segment inspection", () => {
     ] as const) {
       assert.deepEqual(
         splitPolicyCommandSegments(row[0], row[1]),
-        row[2],
+        withoutHeredocs(row[2]),
         JSON.stringify(row),
       );
     }
@@ -498,7 +503,7 @@ describe("policy composed segment inspection", () => {
     ] as const) {
       assert.deepEqual(
         splitPolicyTopLevelPipelineStages(row[0], row[1]),
-        row[2],
+        withoutHeredocs(row[2]),
         JSON.stringify(row),
       );
     }
@@ -607,7 +612,7 @@ describe("policy composed segment inspection", () => {
     ] as const) {
       assert.deepEqual(
         splitPolicyTopLevelPipelineStages(row[0], row[1]),
-        row[2],
+        withoutHeredocs(row[2]),
         JSON.stringify(row),
       );
     }

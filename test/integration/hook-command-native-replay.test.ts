@@ -425,10 +425,6 @@ describe("managed Node registered policy replay", () => {
         "unexpected success output",
         'process.stdout.write("incomplete fixture reply")',
       ],
-      [
-        "unexpected success diagnostic",
-        'process.stderr.write("incomplete fixture reply")',
-      ],
       ["missing reason", "process.exitCode=2"],
       [
         "unavailable",
@@ -451,6 +447,22 @@ describe("managed Node registered policy replay", () => {
           /policy check timed out before it finished\. The proposed command did not run\. Retry the same command/u,
         );
     }
+  });
+
+  // The replacement guard allows the call but also writes a notice, as Node does when NODE_OPTIONS holds --inspect.
+  it("lets Claude run an allowed command when Node writes a notice to stderr", () => {
+    const fixture = createNativePolicyFixture("claude");
+    writeFileSync(
+      join(fixture.hooks, "deny-dangerous.mjs"),
+      'process.stderr.write("Debugger listening on a port\\n")',
+    );
+    const result = runNativePolicyFixture(
+      fixture,
+      denyPayload("native fixture allow"),
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Debugger listening on a port/u);
   });
 
   // Writes then removes one fixture entry; the bootstrap must refuse before any evaluator can record a scan.

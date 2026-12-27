@@ -82,6 +82,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
 - Command guards catch commands hidden by a quoted shell name, brackets (including brackets around a heredoc), a comment ending in a backslash, a nested `case` list, a looked-up value or a value that holds several commands, such as `x=$(a; b)`. Examples are `(./gen.sh | bash)`, `(cat<server.key)` and `git -C $(git rev-parse --show-toplevel) push`.
 - Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
+- Command guards check the commands a heredoc runs after an apostrophe or `#`, such as `Don't run $(git push)` under `<<EOF`. To keep that as plain text, write `<<'EOF'`.
 - Command guards allow downloads into a checksum.
 - Command guards find the command after `env` or `sudo` when a setting has an unusual name or an option is quoted, such as `env A-b=1 rm -rf /` or `sudo "-n" git push`. They also read quoted options after `time`, `command`, `builtin` and `nohup`. All of these used to pass unchecked.
 - Command guards refuse a Git command after `export` sets a Git configuration variable through a partly computed name, such as `export "${n}GLOBAL=file"`.

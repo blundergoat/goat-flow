@@ -32,7 +32,10 @@ const GOOGLE_API_KEY = /\bAIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/gu;
 const CONNECTION_URL = /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/([^:/?#@"'\x00-\x20]{1,255}):([^/?#@"'<>{}\[\]\x00-\x20]{1,2048})@([A-Za-z0-9._-]{1,253})(?![A-Za-z0-9._-])/gu;
 // A subdomain of example.org is a sample. An unrelated domain can also have a host named "example".
 const SAMPLE_HOST = /^(127\.0\.0\.1|host\.docker\.internal)$|(^|\.)example\.[^.]+$|\.(test|invalid)$/iu;
-const SAMPLE_PASSWORD = /^(?:password|pass|pwd|\$(?:env:)?[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\$\(.+\)|%[A-Za-z_][A-Za-z0-9_]*%)$/iu;
+// Documentation names a password (`your_password`, `db_password`), masks it (`***`, `...`) or leaves a value to fill in (`$NAME`, `\$NAME`,
+// `$$NAME`, `%s`, `%2$s`).
+const SAMPLE_PASSWORD_NAME = /^(?:db[_-]|your[_-]?(?:[a-z]+[_-])*)?(?:password|pass|pwd)(?:[_-]here)?$|^(?:\*+|\.{3,})$/iu;
+const SAMPLE_PASSWORD_VARIABLE = /^(?:\\?\${1,2}(?:env:)?[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\${1,2}\(.+\)|%[A-Za-z_][A-Za-z0-9_]*%|%(?:[0-9]+\$)?[sv]|%\([A-Za-z_][A-Za-z0-9_]*\)s)$/iu;
 const API_TOKEN = /sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/gu;
 // A character that makes an unlabelled `sk-` match part of a longer word rather than a standalone token.
 const WORD_CHARACTER = /[A-Za-z0-9_]/u;
@@ -329,12 +332,17 @@ function hasConnectionPassword(line, isPartial) {
     for (const [, user, password, host] of urls) {
         if (!host || !password || isSampleHost(host))
             continue;
-        if (password === user || SAMPLE_PASSWORD.test(password))
+        if (password === user || isSamplePassword(password))
             continue;
         if (!isPlaceholderToken(password))
             return true;
     }
     return false;
+}
+// A documented name, a mask or a variable stands in for a password that the reader supplies.
+function isSamplePassword(password) {
+    return (SAMPLE_PASSWORD_NAME.test(password) ||
+        SAMPLE_PASSWORD_VARIABLE.test(password));
 }
 // A trailing DNS dot on a local or example host must not turn a sample into a finding.
 function isSampleHost(host) {

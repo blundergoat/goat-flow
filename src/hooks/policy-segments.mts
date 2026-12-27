@@ -1,6 +1,7 @@
 /** Split executable segments, inspect native launches and blocks, and track Git context without executing shell text. */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { joinPolicyContinuedLines } from "./policy-heredoc.mjs";
 import { asciiLowerCase } from "./policy-input.mjs";
 import {
   computedGitConfigSources,
@@ -226,7 +227,13 @@ export function findPolicyNativeLaunchedCommands(
 
 /** Executable shell segments with their background flag, or the native construct that prevented splitting. */
 export type PolicySegmentSplit =
-  | { kind: "segments"; segments: string[]; background: boolean }
+  | {
+      kind: "segments";
+      segments: string[];
+      background: boolean;
+      /** Lines of heredocs with an unquoted name, whose `$( )` and backticks Bash runs even between quotes or after `#`. */
+      expandedLines: string[];
+    }
   | { kind: "unresolved"; reason: "script-block" | "native-conditional" };
 
 /**
@@ -258,6 +265,8 @@ interface SegmentScan {
   readsNesting: boolean;
   /** Heredocs named on the current line; their lines follow it. */
   heredocs: PolicyHeredocName[];
+  /** Heredoc lines in which Bash expands `$( )` and backticks, because the name is unquoted. */
+  expandedLines: string[];
   substitutionDepth: number;
   background: boolean;
 }
@@ -498,14 +507,39 @@ function consumeSegmentComment(scan: SegmentScan, char: string): boolean {
   return true;
 }
 
-/** Remember a heredoc named here. A bracket in quoted text, as in `grep '[' <<EOF`, does not make `<<` a shift. */
+/**
+ * Tell whether `<<` here is a shift. `for ((s = 1; s < 9; s <<= 1))` is cut at each `;`, so when `))` follows on the line, an opener before
+ * the cut counts too. A bracket in quoted text, as in `grep '[' <<EOF`, never does.
+ */
+function isSegmentShift(scan: SegmentScan): boolean {
+  if (isPolicyShift(policyTextOutsideQuotes(scan.current, scan.host)))
+    return true;
+  const { input, index, host } = scan;
+  const lineStart = input.lastIndexOf("\n", index) + 1;
+  const closing = input.indexOf("))", index);
+  if (closing < 0 || input.slice(index, closing).includes("\n")) return false;
+  return isPolicyShift(
+    policyTextOutsideQuotes(input.slice(lineStart, index), host),
+  );
+}
+
+/** Remember a heredoc named here. */
 function noteSegmentHeredoc(scan: SegmentScan): void {
   const heredoc = readPolicyHeredocName(scan.input, scan.index);
-  if (
-    heredoc &&
-    !isPolicyShift(policyTextOutsideQuotes(scan.current, scan.host))
-  )
-    scan.heredocs.push(heredoc);
+  if (heredoc && !isSegmentShift(scan)) scan.heredocs.push(heredoc);
+}
+
+/** Keep heredoc lines that hold a command Bash runs while it expands them. A heredoc that never closes runs to the end of the text. */
+function noteExpandedLines(scan: SegmentScan): void {
+  let start = scan.index;
+  for (const heredoc of scan.heredocs) {
+    const end = policyHeredocLinesEnd(scan.input, start, [heredoc]);
+    const lines = scan.input.slice(start + 1, end < 0 ? undefined : end);
+    if (!heredoc.isLiteral && /\$\\?\n?\(|\x60/u.test(lines))
+      scan.expandedLines.push(lines);
+    if (end < 0) return;
+    start = end;
+  }
 }
 
 /** Split the lines of a heredoc by themselves, so an apostrophe in them, as in `it's done`, cannot hide the command that follows. */
@@ -517,6 +551,8 @@ function consumeSegmentHeredoc(
   if (char === "<" && scan.escape === "\\") noteSegmentHeredoc(scan);
   if (char !== "\n" || scan.heredocs.length === 0) return false;
   const nested = scan.substitutionDepth > 0;
+  // The substitution that holds these lines is split again by itself.
+  if (!nested) noteExpandedLines(scan);
   const end = policyHeredocLinesEnd(
     scan.input,
     scan.index,
@@ -526,10 +562,17 @@ function consumeSegmentHeredoc(
   if (end < 0) return false;
   if (nested) scan.current += scan.input.slice(scan.index, end + 1);
   else {
-    const lines = scan.input.slice(scan.index + 1, end);
+    // A shell that reads these lines joins the continued ones, e.g. `do \` and `git push`.
+    const lines = joinPolicyContinuedLines(
+      scan.input.slice(scan.index + 1, end),
+    );
     const split = splitPolicyCommandSegments(lines, scan.host, splitPipelines);
     if (split.kind === "unresolved") return false;
     scan.segments.push(scan.current, ...split.segments);
+    // In code such as `cout << x`, the name never comes back. Only a heredoc that closes before these lines end counts here.
+    scan.expandedLines.push(
+      ...split.expandedLines.filter((text) => !lines.endsWith(text)),
+    );
     scan.background ||= split.background;
     scan.current = "";
   }
@@ -588,6 +631,7 @@ function startSegmentScan(input: string, host: string): SegmentScan {
     escape: powerShellHost.test(host) ? "\x60" : native ? "^" : "\\",
     readsNesting: !native,
     heredocs: [],
+    expandedLines: [],
     substitutionDepth: 0,
     background: false,
   };
@@ -643,6 +687,7 @@ export function splitPolicyCommandSegments(
     kind: "segments",
     segments: scan.segments,
     background: scan.background,
+    expandedLines: scan.expandedLines,
   };
 }
 

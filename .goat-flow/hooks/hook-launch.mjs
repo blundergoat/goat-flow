@@ -509,9 +509,10 @@ function registeredClaudePolicyStatus(mode, execution, hookIdentifier) {
         process.argv[4] !== ".claude/settings.json")
         return null;
     if (execution.status === 0) {
-        // The native guard's allow is silent. Never forward ambiguous data as a successful hook reply.
-        if (execution.stdout === "" && execution.stderr === "")
-            return 0;
+        // Claude reads stdout as the hook's reply, so an allow must leave it empty. Node writes start-up notices such as
+        // `Debugger listening` to stderr. They carry no decision, so the caller passes them on.
+        if (execution.stdout === "")
+            return null;
         return reportNativeHookUnavailable(mode, "policy returned unexpected output for an allow", hookIdentifier);
     }
     return writeRegisteredClaudeRefusal(execution) ? 0 : null;

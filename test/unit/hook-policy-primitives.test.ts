@@ -450,7 +450,9 @@ describe("policy quoted word reading", () => {
       ["echo 'a\nb' | \\\ngit push", [0]],
       ["echo a\\ #b \\\ngit push", []],
       ["ls \\\n# note \\\ngit push", [1]],
-      ["cat <<\\E\nit's\nE\nls # note \\\ngit push", [3]],
+      // Every line of a heredoc with a quoted name counts, whether or not it ends in a backslash.
+      ["cat <<\\E\nit's\nE\nls # note \\\ngit push", [1, 2, 3]],
+      ["cat <<E\na\nE\nls # note \\\ngit push", [3]],
       ["case x in x) ls # note \\\n;; esac", [0]],
       ["echo 'never closed", null],
     ] as const) {
@@ -467,6 +469,11 @@ describe("policy quoted word reading", () => {
       ["echo 'a \\\nb'; \\\ngit push", "echo 'a \\\nb'; git push"],
       ["echo a \\\\\ngit push", "echo a \\\\\ngit push"],
       ["ls\ngit push", "ls\ngit push"],
+      [
+        "cat <<'E'\nnpm test \\\nE\ngit push",
+        "cat <<'E'\nnpm test \\\nE\ngit push",
+      ],
+      ["cat <<E\nnpm \\\ntest\nE", "cat <<E\nnpm test\nE"],
       // The quote never closes, so each line is judged alone.
       ['echo "a; \\\ngit push', 'echo "a; git push'],
     ] as const)

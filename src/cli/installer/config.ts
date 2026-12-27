@@ -265,11 +265,16 @@ function insertHookEntryDefaults(
     "hooks",
     true,
   );
-  const range = isMap(map) ? map.range : null;
+  const range = isMap(map) || isAlias(map) ? map.range : null;
   const indent = range
     ? " ".repeat(lineCounter.linePos(range[0]).col - 1)
     : "  ";
   const insertAt = range ? lineCounter.linePos(range[1] - 1).line : index + 1;
+  // An alias on its own line becomes a merge key so defaults can follow at the same indentation.
+  if (isAlias(map)) {
+    const aliasLine = lines[insertAt - 1] as string; // The parsed alias range identifies an existing source line.
+    lines[insertAt - 1] = aliasLine.replace("*", "<<: *");
+  }
   const entries = missing.flatMap(([id, setting]) => [
     `${indent}${id}:`,
     `${indent.repeat(2)}enabled: ${setting}`,

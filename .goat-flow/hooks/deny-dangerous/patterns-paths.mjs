@@ -161,16 +161,21 @@ function jqQueryData(words, start) {
     }
     return queryIndices;
 }
-/** ZIP exclusion lists end at the next option or a standalone @. Leave unknown option operands under inspection. */
+/**
+ * ZIP exclusion lists end at the next option or a standalone @. `--exclude=x` takes only its own value, so in `--exclude=x dist .env`
+ * the later words are files that ZIP reads. Leave unknown option operands under inspection.
+ */
 function zipExclusionData(words, start) {
     const patternIndices = new Set();
     let excluding = false;
     for (let index = start; index < words.length; index++) {
         const word = words[index] ?? "";
         if (word.startsWith("-")) {
-            excluding = /^(?:-x|--exclude(?:=.*)?)$/su.test(word);
+            excluding = /^(?:-x|--exclude)$/u.test(word);
+            if (word.startsWith("--exclude="))
+                patternIndices.add(index);
             // Recurse, quiet, junk paths and compression levels take no following option value.
-            if (!excluding && !/^-[rqj0-9]+$/u.test(word))
+            else if (!excluding && !/^-[rqj0-9]+$/u.test(word))
                 break;
         }
         else if (word === "@") {

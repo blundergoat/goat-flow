@@ -117,6 +117,24 @@ describe("setup --apply installer upgrade migrations", () => {
     assert.equal(ensureConfigHooks(migrated), migrated);
   });
 
+  it("adds missing hooks when the saved mapping alias is on its own line", () => {
+    const defaults = "defaults: &saved {deny-dangerous: {enabled: false}}\n";
+    const source =
+      defaults + "hooks: # project choices\n    *saved # inherited\n";
+    const migrated = ensureConfigHooks(source);
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.ok(migrated.startsWith(defaults));
+    assert.ok(
+      migrated.includes(
+        "hooks: # project choices\n    <<: *saved # inherited\n",
+      ),
+    );
+    assert.deepEqual(parsed.hooks["deny-dangerous"], { enabled: false });
+    assert.deepEqual(parsed.hooks["deny-git-mutations"], { enabled: false });
+    assert.deepEqual(missingHookToggles(migrated), []);
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
   it("preserves a hash-prefixed analyzer path in a YAML block scalar", () => {
     const source = [
       "hooks:",

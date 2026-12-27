@@ -51,6 +51,8 @@ interface SubstitutionScan {
   doubleEnd: number;
   /** False once such a quote could not be found; the rest then pairs quotes one by one. */
   readsNesting: boolean;
+  /** True in heredoc lines. They read like text that stays inside double quotes, where a `"` closes nothing. */
+  isHeredoc: boolean;
   escaped: boolean;
   ansiQuote: boolean;
   outputs: SubstitutionOutputRange[];
@@ -74,6 +76,10 @@ function substitutionBackslashStarts(
 
 /** Open or close double quotes, ignoring quotes that belong to a value nested inside them, e.g. `"${x:-"it's"}"`. */
 function toggleSubstitutionDouble(scan: SubstitutionScan): void {
+  if (scan.isHeredoc) {
+    appendSubstitutionMarker(scan, '"');
+    return;
+  }
   if (scan.index < scan.doubleEnd) return;
   scan.inDouble = !scan.inDouble;
   if (!scan.inDouble || !scan.readsNesting) return;
@@ -120,9 +126,12 @@ function substitutionInterior(
 async function inspectArithmetic(
   scan: SubstitutionScan,
 ): Promise<PolicyDenial | null | undefined> {
-  const close = findMatchingPolicyShellParen(scan.bytes, scan.index + 1);
+  const close = findMatchingPolicyShellParen(scan.bytes, scan.index + 1, true);
   if (close === null) return undefined;
-  const denial = await checkPolicyCommandSubstitutions(
+  const check = scan.isHeredoc
+    ? checkPolicyHeredocSubstitutions
+    : checkPolicyCommandSubstitutions;
+  const denial = await check(
     substitutionInterior(scan, scan.index + 3, close),
     scan.depth,
     scan.scope,
@@ -202,9 +211,49 @@ export async function checkPolicyCommandSubstitutions(
     outputs: readonly PolicySubstitutionOutput[],
   ) => PolicyDenial | null,
 ): Promise<PolicyDenial | null> {
-  const scan: SubstitutionScan = {
-    bytes: new TextEncoder().encode(remaining),
-    text: Buffer.from(remaining).toString("latin1"),
+  const scan = startSubstitutionScan(remaining, depth, scope, evaluate, false);
+  const denial = await scanSubstitutions(scan);
+  if (denial !== null) return denial;
+  const reason = unresolvedSubstitutionReason(scan);
+  if (reason !== null) return { scope, reason };
+  if (!inspectOutputs || scan.outputs.length === 0) return null;
+  return inspectSubstitutionOutputs(scan, remaining, inspectOutputs);
+}
+
+/**
+ * Give every command that Bash runs inside heredoc lines its own verdict, e.g. the `git push` in `Don't $(git push)`. The lines are read
+ * like double-quoted text: quotes and `#` are plain text, and only a backslash keeps an opener from running.
+ *
+ * @param lines - the lines of a heredoc whose name is unquoted
+ * @param depth - the nesting depth of the command that names the heredoc
+ * @param scope - the protection named by this checker's own refusals; nested denials keep their own scope
+ * @param evaluate - the complete segment policy used for each nonempty interior
+ * @returns the first interior or syntax denial, or null when every command in the lines is allowed
+ */
+export async function checkPolicyHeredocSubstitutions(
+  lines: string,
+  depth: number,
+  scope: string,
+  evaluate: PolicySegmentEvaluator,
+): Promise<PolicyDenial | null> {
+  const scan = startSubstitutionScan(lines, depth, scope, evaluate, true);
+  const denial = await scanSubstitutions(scan);
+  if (denial !== null) return denial;
+  const reason = unresolvedSubstitutionReason(scan);
+  return reason === null ? null : { scope, reason };
+}
+
+/** Start a scan of command text, or of heredoc lines, which begin and stay inside double-quoted rules. */
+function startSubstitutionScan(
+  input: string,
+  depth: number,
+  scope: string,
+  evaluate: PolicySegmentEvaluator,
+  isHeredoc: boolean,
+): SubstitutionScan {
+  return {
+    bytes: new TextEncoder().encode(input),
+    text: Buffer.from(input).toString("latin1"),
     index: 0,
     depth,
     scope,
@@ -212,13 +261,20 @@ export async function checkPolicyCommandSubstitutions(
     commandCandidates: "",
     processCandidates: "",
     inSingle: false,
-    inDouble: false,
+    inDouble: isHeredoc,
     doubleEnd: -1,
     readsNesting: true,
+    isHeredoc,
     escaped: false,
     ansiQuote: false,
     outputs: [],
   };
+}
+
+/** Judge each substitution in turn and collect the text around them; returns the first denial from an interior. */
+async function scanSubstitutions(
+  scan: SubstitutionScan,
+): Promise<PolicyDenial | null> {
   const quoteInput = Buffer.from(scan.bytes).toString("latin1");
   for (; scan.index < scan.bytes.length; scan.index++) {
     const char = String.fromCharCode(scan.bytes[scan.index] ?? 0);
@@ -239,10 +295,7 @@ export async function checkPolicyCommandSubstitutions(
       appendSubstitutionMarker(scan, char);
     }
   }
-  const reason = unresolvedSubstitutionReason(scan);
-  if (reason !== null) return { scope, reason };
-  if (!inspectOutputs || scan.outputs.length === 0) return null;
-  return inspectSubstitutionOutputs(scan, remaining, inspectOutputs);
+  return null;
 }
 
 /** Preserve outer quoting while replacing inspected command and process expansions with collision-free inert words. */
@@ -276,6 +329,8 @@ function unresolvedSubstitutionReason(scan: SubstitutionScan): string | null {
     /[<>]\(/u.test(scan.processCandidates)
   )
     return "Complex command substitution. Write the expanded command directly.";
+  if (scan.isHeredoc && scan.commandCandidates.includes("\x60"))
+    return "Backtick command substitution runs in this heredoc because its name is unquoted. To keep the backticks as text, write \\` or quote the name, e.g. <<'EOF'.";
   if (scan.commandCandidates.includes("\x60"))
     return "Backtick command substitution hides nested execution. If the backticks are literal text in a quoted heredoc, run the heredoc command in its own tool call with no other command on the opening line. You can also use a direct command or run an inline script from a file (e.g. node script.js).";
   return null;

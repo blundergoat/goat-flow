@@ -438,19 +438,33 @@ export function stripPolicyShellQuotesForPathScan(input) {
 }
 /**
  * Text that keeps spaces inside one shell word, as its opening and closing characters, e.g. `$(echo a; echo b)`. `"${` stands for a
- * value such as `"${x:-it's}"`, where an apostrophe is plain text because the value is already inside double quotes.
+ * value such as `"${x:-it's}"`, where an apostrophe is plain text because the value is already inside double quotes. `sum(` stands
+ * for the `$(` of `$((`, `let(` for the second bracket of a `((x = 1))` command, and `array(` for the bracket of a list such as `a=(x y)`.
  */
 const wordSpans = new Map([
     ["$(", ")"],
     ["<(", ")"],
     [">(", ")"],
     ["(", ")"],
+    ["sum(", ")"],
+    ["let(", ")"],
+    ["array(", ")"],
     ["${", "}"],
     ['"${', "}"],
     ["$'", "'"],
     ["'", "'"],
     ['"', '"'],
 ]);
+/** Count the characters that open a span at its own offset. The quote in `"${` was read earlier. */
+function spanOpenerLength(opener) {
+    if (opener === "sum(" || opener === '"${')
+        return 2;
+    return /^[a-z]/u.test(opener) ? 1 : opener.length;
+}
+/** Name the substitution at this offset, `sum(` when a second bracket follows, as in `$((`. */
+function substitutionSpan(input, index) {
+    return input.startsWith("$((", index) ? "sum(" : "$(";
+}
 /**
  * Bash lets apostrophes quote text inside a value, even in double quotes, e.g. `"${x:-'"'}"` or `"${x%'"'}"`. A single one, as in
  * `"${x:-it's}"`, is plain text in `sh` and an error in Bash.
@@ -463,10 +477,19 @@ function valueUsesQuotes(input, index) {
 function openingSpanInDouble(input, index, current) {
     const pair = input.slice(index, index + 2);
     if (pair === "$(")
-        return pair;
+        return substitutionSpan(input, index);
     if (pair === "${")
         return valueUsesQuotes(input, index) ? pair : '"${';
     return current !== '"' && pair.startsWith('"') ? '"' : "";
+}
+/** Name the plain bracket at this offset. It belongs to the word only inside a substitution, so elsewhere the name is empty. */
+function plainBracketSpan(input, index, current) {
+    if (!current.endsWith("("))
+        return "";
+    const before = input.charAt(index - 1);
+    if (before === "=")
+        return "array(";
+    return current === "(" && before === "(" ? "let(" : "(";
 }
 /** Return the opening characters of a span that starts here, or an empty string; double quotes keep only expansions active. */
 function openingWordSpan(input, index, current) {
@@ -476,9 +499,10 @@ function openingWordSpan(input, index, current) {
         return openingSpanInDouble(input, index, current);
     const pair = input.slice(index, index + 2);
     const char = pair.charAt(0);
-    // A plain bracket belongs to the word only inside a substitution.
     if (char === "(")
-        return current.endsWith("(") ? char : "";
+        return plainBracketSpan(input, index, current);
+    if (pair === "$(")
+        return substitutionSpan(input, index);
     return [pair, char].find((opener) => wordSpans.has(opener)) ?? "";
 }
 /**
@@ -495,7 +519,8 @@ export function isPolicyShift(text) {
             closed++;
         else if (/[([{]/u.test(char) && --closed < 0) {
             const opener = text.charAt(index - 1) + char;
-            if (char === "[" || opener === "((" || opener === "${")
+            // Only a subscript such as `y[` holds a number. `[ -t 0 <<EOF ]` is a command and `grep \[ <<EOF` a search for a bracket.
+            if (/^(?:[A-Za-z0-9_$]\[|\(\(|\$\{)$/u.test(opener))
                 return true;
             if (/[$<>]\(/u.test(opener))
                 return false;
@@ -504,8 +529,15 @@ export function isPolicyShift(text) {
     }
     return false;
 }
+/** The operator, the name, and the quote that stopped a name this pattern cannot follow to its end. */
+const heredocOperator = /<<(-?)(?:[ \t]|\\\n)*((?:'[^'\n]*'|"(?:[^"\\\n]|\\[^\n])*"|\\[^]|[^ \t\n;&|()<>'"\\])*)(['"]?)/uy;
+/** Remove the quoting from a heredoc name as Bash does, e.g. `E` from `$'E'`, while `"a\b"` keeps its backslash. */
+function unquoteHeredocName(name) {
+    return name.replace(/\$?'([^']*)'|\$?"((?:[^"\\]|\\[^])*)"|\\([^])/gu, (_match, single, double, escaped) => single ?? double?.replace(/\\([$\x60"\\])/gu, "$1") ?? escaped ?? "");
+}
 /**
- * Read the heredoc operator that starts here.
+ * Read the heredoc operator that starts here. A name that holds a backtick, `$(`, a code such as `$'\x45'` or a line break is not
+ * followed, so no line counts as its end and callers treat the heredoc as one that never closes.
  *
  * @param input - POSIX shell text, outside quotes at this offset
  * @param index - offset that may hold the first `<`
@@ -514,13 +546,20 @@ export function isPolicyShift(text) {
 export function readPolicyHeredocName(input, index) {
     if (!input.startsWith("<<", index) || input.charAt(index - 1) === "<")
         return null;
-    const operator = /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\[^\n]|[^ \t\n;&|()<>'"\\])+)/u.exec(input.slice(index, index + 200));
-    if (operator === null)
+    heredocOperator.lastIndex = index;
+    const [operator = "", dash, rawName = "", stopped = ""] = heredocOperator.exec(input) ?? [];
+    if (rawName + stopped === "")
         return null;
+    // Bash drops a backslash at a line end before it reads the name, so that one quotes nothing.
+    const name = rawName.replace(/\\\n/gu, "");
+    const next = input.charAt(index + operator.length);
+    const isUnclear = stopped !== "" || /\x60|\$'[^']*\\|\$\($/u.test(name + next);
     return {
-        delimiter: (operator[2] ?? "").replace(/['"\\]/gu, ""),
-        stripTabs: operator[1] === "-",
-        length: operator[0].length,
+        // No line holds a line break, so this delimiter never matches one.
+        delimiter: isUnclear ? "\n" : unquoteHeredocName(name),
+        stripTabs: dash === "-",
+        isLiteral: /['"\\]/u.test(name + stopped),
+        length: operator.length,
     };
 }
 /**
@@ -563,29 +602,51 @@ export function policyHeredocEndsAtBracket(line, delimiter) {
         line.startsWith(delimiter) &&
         line.includes(")", delimiter.length));
 }
-/** Step over an escaped character, or over a comment inside brackets, e.g. `$(ls # it's a list`; false when neither starts here. */
-function skipSpanText(scan, current) {
-    const { input, index } = scan;
-    const char = input.charAt(index);
-    if (char === "\\" && current !== "'") {
-        scan.index++;
-        return true;
+/** Step over an escaped character; false when none starts here. */
+function skipSpanEscape(scan, current) {
+    if (scan.input.charAt(scan.index) !== "\\" || current === "'")
+        return false;
+    scan.index++;
+    return true;
+}
+/** Return the innermost open span that is not one of the given brackets. */
+function enclosingSpan(scan, brackets) {
+    for (let depth = scan.spans.length - 1; depth >= 0; depth--) {
+        const span = scan.spans[depth] ?? "";
+        if (!brackets.test(span))
+            return span;
     }
-    if (char !== "#" ||
-        !current.endsWith("(") ||
+    return "";
+}
+/**
+ * Tell whether this place is inside `$((`. Bash finds the end of such text by its quotes and brackets alone, even when it turns out to
+ * hold commands, so `#`, `<<` and `case` mean nothing special there.
+ */
+function isInSum(scan) {
+    return enclosingSpan(scan, /^(?:array|let)?\($/u) === "sum(";
+}
+/** Tell whether a comment inside brackets starts here, e.g. `$(ls # it's a list`. */
+function spanCommentStarts(scan, current) {
+    const { input, index } = scan;
+    return (input.charAt(index) === "#" &&
+        current.endsWith("(") &&
         // An escaped space, as in `a\ #b`, keeps the `#` in its word, while a backslash at a line end leaves nothing behind.
-        !/[ \t\n;&|()]$/u.test(input
+        /[ \t\n;&|()]$/u.test(input
             .slice(Math.max(0, index - 40), index)
             .replace(/\\[^\n]/gu, "_")
-            .replace(/\\\n/gu, "")))
-        return false;
-    const newline = input.indexOf("\n", index);
-    scan.index = (newline < 0 ? input.length : newline) - 1;
-    return true;
+            .replace(/\\\n/gu, "")) &&
+        !isInSum(scan));
+}
+/** Step over a comment, up to the end of its line. */
+function skipSpanComment(scan) {
+    const newline = scan.input.indexOf("\n", scan.index);
+    scan.index = (newline < 0 ? scan.input.length : newline) - 1;
 }
 /** Remember a heredoc named inside brackets, e.g. `$(cat <<'EOF'`; false when none starts here. A here-string is only stepped over. */
 function readSpanHeredoc(scan, current) {
-    if (!current.endsWith("(") || !scan.input.startsWith("<<", scan.index))
+    if (!current.endsWith("(") ||
+        !scan.input.startsWith("<<", scan.index) ||
+        isInSum(scan))
         return false;
     if (scan.input.charAt(scan.index + 2) === "<") {
         scan.index += 2;
@@ -600,32 +661,40 @@ function readSpanHeredoc(scan, current) {
 }
 /** At the end of a line, step over the lines of the heredocs it named; they may hold any quote. False when one never ends. */
 function skipSpanHeredocs(scan) {
-    const heredocs = scan.heredocs.splice(0);
+    const heredocs = scan.heredocs;
+    scan.heredocs = [];
     const end = policyHeredocLinesEnd(scan.input, scan.index, heredocs, true);
     if (end >= 0)
         scan.index = end;
     return end >= 0;
 }
-/** Leave the innermost span. False when a heredoc named in it has no lines yet, unless `<<` was a shift, as in `$(( (1<<2) + 1 ))`. */
+/** Tell whether `<<` before this closing bracket was a shift, as in `((m = (1<<2)))`. In `((cat <<EOF) )` it names a heredoc. */
+function closesShift(scan, closed) {
+    if (closed === "let(")
+        return scan.input.charAt(scan.index + 1) === ")";
+    const brackets = /^(?:array)?\($/u;
+    return brackets.test(closed) && enclosingSpan(scan, brackets) === "let(";
+}
+/** Leave the innermost span. False when a heredoc named in it has no lines yet. */
 function closeWordSpan(scan) {
     const depth = scan.spans.length;
-    const closed = scan.spans.pop();
+    const closed = scan.spans.pop() ?? "";
     const waiting = scan.heredocs.filter((heredoc) => heredoc.depth >= depth);
     scan.heredocs = scan.heredocs.filter((heredoc) => heredoc.depth < depth);
-    if (waiting.length === 0)
-        return true;
-    // In a sum, only plain brackets stand between the shift and the `$(` that opens it.
-    const outer = [...scan.spans].reverse().find((span) => span !== "(");
-    return closed === "(" && outer === "$(";
+    return waiting.length === 0 || closesShift(scan, closed);
 }
 /**
  * Open or close a `case` list inside brackets; false when neither starts here. In `$(case x in a) ls;; esac)` the bracket after `a`
  * closes nothing, so the list is a span of its own that ends at `esac`. Its name ends with a bracket because commands run in it.
- * The word counts only where a command can start, so `echo \; case x)` opens no list. `endSpanCaseWord` then looks for `in`.
+ * The word counts only where a command can start, so `echo \; case x)` and the array `a=(case x in)` open no list.
+ * `endSpanCaseWord` then looks for `in`.
  */
 function readSpanCase(scan, current) {
     const { input, index } = scan;
-    if (!current.endsWith("(") || !/[ce]/u.test(input.charAt(index)))
+    if (!current.endsWith("(") ||
+        current === "array(" ||
+        !/[ce]/u.test(input.charAt(index)) ||
+        isInSum(scan))
         return false;
     const word = /^(?:case(?:[ \t\n]|\\\n)+|esac(?![A-Za-z0-9_]))/u.exec(input.slice(index))?.[0];
     if (word === undefined ||
@@ -650,34 +719,37 @@ function endSpanCaseWord(scan) {
     if (/^(?:[ \t\n]|\\\n)+in[ \t\n(]/u.test(scan.input.slice(scan.index)))
         scan.spans.push("case(");
 }
+/** Enter a span that opens inside the current one, if any. */
+function openInnerWordSpan(scan, current) {
+    const inner = openingWordSpan(scan.input, scan.index, current);
+    if (inner === "")
+        return;
+    scan.spans.push(inner);
+    scan.index += spanOpenerLength(inner) - 1;
+}
 /** Read one step of a span; false when its end cannot be found reliably. */
 function stepWordSpan(scan) {
     endSpanCaseWord(scan);
     const current = scan.spans.at(-1) ?? "";
     const char = scan.input.charAt(scan.index);
-    if (skipSpanText(scan, current) ||
-        readSpanHeredoc(scan, current) ||
-        readSpanCase(scan, current))
+    if (skipSpanEscape(scan, current))
+        return true;
+    if (spanCommentStarts(scan, current)) {
+        skipSpanComment(scan);
+        return true;
+    }
+    if (readSpanHeredoc(scan, current) || readSpanCase(scan, current))
         return true;
     if (char === "\n" && current.endsWith("("))
         return skipSpanHeredocs(scan);
     if (char === wordSpans.get(current))
         return closeWordSpan(scan);
-    const inner = openingWordSpan(scan.input, scan.index, current);
-    if (inner !== "") {
-        scan.spans.push(inner);
-        scan.index += inner === '"${' ? 1 : inner.length - 1;
-    }
+    openInnerWordSpan(scan, current);
     return true;
 }
-/** Find the character that closes the span starting here, e.g. the last `)` of `$(echo "a )" (b))`; -1 when it cannot be found. */
-function wordSpanEnd(input, start, opener) {
-    const scan = {
-        input,
-        index: start + opener.length,
-        spans: [opener],
-        heredocs: [],
-    };
+/** Find the character that closes this span when its text starts at `index`; -1 when it cannot be found. */
+function openSpanEnd(input, index, opener) {
+    const scan = { input, index, spans: [opener], heredocs: [] };
     for (; scan.index < input.length; scan.index++) {
         if (!stepWordSpan(scan))
             return -1;
@@ -686,9 +758,37 @@ function wordSpanEnd(input, start, opener) {
     }
     return -1;
 }
+/** Find the character that closes the span starting here, e.g. the last `)` of `$(echo "a )" (b))`; -1 when it cannot be found. */
+function wordSpanEnd(input, start, opener) {
+    return openSpanEnd(input, start + spanOpenerLength(opener), opener);
+}
+/** Tell whether this step of the reader ended a line inside a comment or single quotes. */
+function endsLiteralLine(text, quote) {
+    if (text.length > 1 && text.startsWith("#"))
+        return true;
+    return quote.endsWith("'") && text.endsWith("\n");
+}
 /**
- * List the lines whose final backslash is plain text, because the line ends in a comment or inside single quotes. Bash does not join
- * those to the next line, so a command after `ls # note \` still runs.
+ * Add the lines of each heredoc with a quoted name, where Bash keeps a final backslash as text. In `EOF)` the bracket is a command
+ * again, so a backslash after it still joins.
+ */
+function addLiteralHeredocLines(lines, firstLine, input, newline, heredocs) {
+    let line = firstLine;
+    let start = newline;
+    for (const heredoc of heredocs) {
+        const end = policyHeredocLinesEnd(input, start, [heredoc], true);
+        const text = input.slice(start + 1, end + 1);
+        const last = line + text.split("\n").length - 1;
+        for (line++; line <= last; line++)
+            if (heredoc.isLiteral)
+                lines.add(line);
+        line = last;
+        start = end;
+    }
+}
+/**
+ * List the lines whose final backslash is plain text, because the line ends in a comment, inside single quotes or in a heredoc with a
+ * quoted name. Bash does not join those to the next line, so a command after `ls # note \` still runs.
  *
  * @param input - complete POSIX shell text
  * @returns the line numbers, counted from zero; null when the quotes or brackets cannot be followed to the end
@@ -696,8 +796,8 @@ function wordSpanEnd(input, start, opener) {
 export function policyLiteralLineEnds(input) {
     // The whole text is read like the inside of a bracket, where commands run.
     const scan = {
-        input: "(" + input,
-        index: 1,
+        input: "( " + input,
+        index: 2,
         spans: ["("],
         heredocs: [],
     };
@@ -706,11 +806,13 @@ export function policyLiteralLineEnds(input) {
     for (; scan.index < scan.input.length; scan.index++) {
         const start = scan.index;
         const quote = scan.spans.at(-1) ?? "";
+        const heredocs = scan.heredocs;
         if (!stepWordSpan(scan) || scan.spans.length === 0)
             return null;
         const text = scan.input.slice(start, scan.index + 1);
-        const isComment = text.length > 1 && text.startsWith("#");
-        if (isComment || (/'$/u.test(quote) && text.endsWith("\n")))
+        if (text.length > 1 && text.startsWith("\n"))
+            addLiteralHeredocLines(lines, line, scan.input, start, heredocs);
+        if (endsLiteralLine(text, quote))
             lines.add(line);
         line += text.split("\n").length - 1;
     }
@@ -730,21 +832,22 @@ export function policySpanEnd(input, start) {
         return wordSpanEnd(input, start, char);
     if (!"$<>".includes(char) || input.charAt(start + 1) !== "(")
         return null;
-    return wordSpanEnd(input, start, char + "(");
+    return wordSpanEnd(input, start, openingWordSpan(input, start, ""));
 }
 /**
  * Return the matching UTF-8 byte offset, or null when quoting or nesting leaves no complete close.
  *
  * @param input - original shell text containing a grouped command
  * @param openIndex - UTF-8 byte offset of the opening parenthesis
+ * @param isSum - true to read the text as a sum, where `#`, `<<` and `case` mean nothing special
  * @returns the closing byte offset or null when it cannot be determined
  */
-export function findMatchingPolicyShellParen(input, openIndex) {
+export function findMatchingPolicyShellParen(input, openIndex, isSum = false) {
     let depth = 0;
     const quoteState = { inSingle: false, inDouble: false, escaped: false };
     const text = Buffer.from(input).toString("latin1");
-    // Any group holds commands here, so a plain bracket is read like a substitution; quotes are paired one by one if that fails.
-    const nested = wordSpanEnd(text, openIndex - 1, "$(");
+    // Any other group holds commands, so a plain bracket is read like a substitution. Quotes are paired one by one if that fails.
+    const nested = openSpanEnd(text, openIndex + 1, isSum ? "sum(" : "$(");
     if (nested >= 0)
         return nested;
     for (let index = openIndex; index < text.length; index++) {
@@ -759,17 +862,16 @@ export function findMatchingPolicyShellParen(input, openIndex) {
     return null;
 }
 /**
- * Bash reads `$((` as arithmetic only when it closes with `))`. Otherwise it is a command substitution that starts with a subshell,
- * e.g. `$((git status) )` or `$((git status) || true)`.
+ * Bash reads `$((` as arithmetic only when its brackets pair up and it closes with `))`. Otherwise it is a command substitution that
+ * starts with a subshell, e.g. `$((git status) )` or `$((git status) || true)`. A bracket in a comment also counts as one of the pair.
  *
  * @param input - original shell text carrying the ambiguous opener
  * @param start - offset of the candidate command substitution
- * @returns true when a subshell's separately closed group is inside the substitution
+ * @returns true when Bash runs the text as commands; false for a sum, and when its end cannot be found
  */
 export function isPolicySubshellCommandSubstitution(input, start) {
-    const inner = findMatchingPolicyShellParen(input, start + 2);
-    const outer = findMatchingPolicyShellParen(input, start + 1);
-    return inner !== null && outer !== null && outer > inner + 1;
+    const inner = findMatchingPolicyShellParen(input, start + 2, true);
+    return inner !== null && input[inner + 1] !== 0x29;
 }
 /** Find where the first raw word ends when its quotes are paired one by one, or -1 when nothing follows it. */
 function flatPolicyShellWordEnd(input) {
