@@ -71,6 +71,7 @@ h) Execution Loop: READ -> SCOPE -> ACT -> VERIFY
    - Prose surfaces route the same way before writing. In each case the trigger is touching the surface, not the request naming it.
      - `CHANGELOG.md` needs `changelog.md` and release notes need `release-notes.md`. For ordinary README prose, `docs/`, PR/issue text and learning-loop entries, you need `writing-human-facing-prose.md`.
      - README discovery rows, skills, playbooks, the shared preamble and conventions, instructions and hook messages need `writing-agent-facing-instructions.md`.
+   - Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.
    - Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 
    ### SCOPE

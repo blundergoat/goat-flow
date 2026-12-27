@@ -108,6 +108,8 @@ When drafting a GitHub investigation comment, read `.goat-flow/skill-docs/playbo
 
 Approval to write D3 authorizes planning only, not implementation. State what changes (files + functions), blast radius, architecture check (`.goat-flow/architecture.md`), diagnostic cleanup, rollback, and verification method.
 
+Before planning a web UI fix, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Apply its Verification Gate in D4.
+
 **BLOCKING GATE:** Present the fix plan, then pause. Implement only after explicit approval.
 
 ### D4 - Post-Fix Verification (approved implementation)
