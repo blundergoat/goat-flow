@@ -624,8 +624,10 @@ describe("policy composed command normalization", () => {
       ["fn() { git status", "git status"],
       ["function fn () { git status", "git status"],
       ["command -p -- git status", "git status"],
+      ['command -"p" -"-" git status', "git status"],
       ["command --help", "--help"],
       ["builtin -- echo safe", "echo safe"],
+      ['builtin -"-" echo safe', "echo safe"],
       ["builtin --", ""],
       ["not-a-wrapper git status", "not-a-wrapper git status"],
       ["2>file git status", "git status"],
@@ -644,6 +646,7 @@ describe("policy composed command normalization", () => {
     for (const row of [
       ["time -p sudo -n git status", "git status"],
       ["nohup nice -n 5 git 'a b'", "git a\\ b"],
+      ['nohup -"-" git status', "git status"],
       ["nice --adjustment=4 git status", "git status"],
       ["nice -10 git status", "git status"],
       ["nice --help", "nice --help"],

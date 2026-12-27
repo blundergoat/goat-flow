@@ -58,6 +58,14 @@ describe("policy assignment and separator primitives", () => {
       ["--unset NAME -uOTHER --chdir 'a b' -- git status", "git status"],
       ["--chdir=repo -C 'other repo' -0v git status", "git status"],
       ["--ignore-environment --null --debug NAME+=x git status", "git status"],
+      // env accepts any word with `=` as a setting, and the shell removes the quotes around an option.
+      ["A-b=1 '/x y'=2 \"A$n=3\" git status", "git status"],
+      ["\"-i\" '-u' NAME git status", "git status"],
+      ['-"i" -u\'NAME\' --chdir="a b" git status', "git status"],
+      ['"$setting" $a$b git status', "git status"],
+      ['"$tool" --version', '"$tool" --version'],
+      ["'$tool' git status", "'$tool' git status"],
+      ['"$dir/tool" git status', '"$dir/tool" git status'],
       ["--help", "--help"],
       ["", ""],
     ])
@@ -761,8 +769,7 @@ describe("policy Git environment ownership", () => {
       "GIT_DIR",
       "GIT_CONFIG_GLOBAL",
       "GIT_CONFIG_COUNT",
-      "GIT_CONFIG_KEY_",
-      "GIT_CONFIG_KEY_NAME",
+      "GIT_CONFIG_KEY_0",
       "GIT_CONFIG_VALUE_3",
     ])
       assert.equal(isGitConfigSourceVariable(name), true, name);
@@ -770,6 +777,8 @@ describe("policy Git environment ownership", () => {
       "",
       "home",
       "GIT_CONFIG_KEY",
+      "GIT_CONFIG_KEY_",
+      "GIT_CONFIG_KEY_NAME",
       "GIT_CONFIG_VALUES_3",
       "GIT_AUTHOR_NAME",
     ])
@@ -832,6 +841,8 @@ describe("policy visible Git configuration sources", () => {
       ["declare -- -x GIT_DIR=/other", "declare", true],
       ["declare NAME=-x GIT_DIR=/other", "declare", false],
       ["'C:\\Git\\git.exe' log 'GIT_DIR=/other'", "git", false],
+      ['env "GIT_CONFIG_$n=/other" git status', "git", true],
+      ['env "APP_$n=/other" git status', "git", false],
     ] as const)
       assert.equal(isGitConfigEnvironmentUnresolved(raw, verb), expected, raw);
   });

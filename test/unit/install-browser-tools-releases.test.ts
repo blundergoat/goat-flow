@@ -112,7 +112,7 @@ assert (links / "other").is_file()
     );
     assert.match(
       result.stdout,
-      /Removed old Playwright browsers: chromium-a\.\n/u,
+      /Removed old Playwright browsers: chromium-a\.\r?\n/u,
     );
     assert.match(
       result.stderr,
@@ -513,6 +513,10 @@ tools.probe = versions
 tools.main()
 active = tools.pointer.read_bytes()
 assert active.decode().strip() != previous.name and registration.is_file()
+receipt = tools.base / active.decode().strip() / tools.PENDING_GC
+saved = receipt.read_bytes()
+assert saved.count(b"\n") == 2 and b"\r" not in saved
+receipt.write_bytes(saved.replace(b"\n", b"\r\n"))  # Resume an older Windows installation.
 lock.rmdir()
 calls.clear()
 tools.args.mode = "check"

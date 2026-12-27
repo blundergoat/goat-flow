@@ -7,6 +7,81 @@ const ignoredEnvOptionPrefixes = [
   /^--[ \t\r\n\v\f]+/u,
 ];
 
+/** One shell expansion: `$name`, `${...}`, `$(...)` or backticks. An unclosed one runs to the end of the text. */
+const shellExpansion =
+  /^(?:\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]|\{[^}]*(?:\}|$)|\([^)]*(?:\)|$))|`[^`]*(?:`|$))/u;
+
+/**
+ * Read the expansion at the start of decoded text, e.g. `${n}` in `${n}GLOBAL`.
+ *
+ * @param text - decoded shell text whose first character may start an expansion
+ * @returns the expansion as written, or an empty string when the text starts with something else
+ */
+export function leadingPolicyExpansion(text: string): string {
+  return shellExpansion.exec(text)?.[0] ?? "";
+}
+
+/** Read the first word without its quotes.
+ *
+ * @param command - original shell text starting at the word to inspect
+ * @returns the decoded first word, or an empty string when no word is present
+ */
+export function decodedFirstWord(command: string): string {
+  const end = firstPolicyShellWordEnd(command);
+  return (
+    splitPolicyShellWords(end < 0 ? command : command.slice(0, end))[0] ?? ""
+  );
+}
+
+/** Whether decoded text holds expansions only, so its value could be anything. */
+function isOnlyPolicyExpansions(text: string): boolean {
+  let rest = text;
+  for (let next = "."; next !== "" && rest !== "";) {
+    next = leadingPolicyExpansion(rest);
+    rest = rest.slice(next.length);
+  }
+  return text !== "" && rest === "";
+}
+
+/**
+ * Remove one setting in front of the command that `env` or `sudo` runs, e.g. `A-b=1 ` from `A-b=1 git status`.
+ * Both programs treat every word with `=` as a setting, including names a shell would reject. A word that is only an
+ * expansion may be a setting too, so the words after it are judged as the command.
+ *
+ * @param command - text after the wrapper and its options, without leading whitespace
+ * @returns the text after the setting, or null when the first word is the command
+ */
+export function stripPolicyWrapperSetting(command: string): string | null {
+  const afterAssignment = stripPolicyAssignmentPrefix(command);
+  if (afterAssignment !== null) return afterAssignment;
+  const word = decodedFirstWord(command);
+  if (word.startsWith("-")) return null;
+  const rest = dropFirstPolicyShellWord(command);
+  if (word.includes("=")) return rest;
+  // `env "$tool" --version` runs the tool. An option can never follow a setting here.
+  return hasPolicyShellWordExpansion(command) &&
+    isOnlyPolicyExpansions(word) &&
+    /^[^-]/u.test(rest)
+    ? rest
+    : null;
+}
+
+/**
+ * Remove the quotes in a wrapper option, so `"-i" git status` and `-"i" git status` are read like `-i git status`.
+ * An option such as `--chdir="my dir"` keeps its quotes, because callers can already read it.
+ *
+ * @param command - text after the wrapper, without leading whitespace
+ * @returns the text with a plain first option, unchanged text for any other word, or null when a fully quoted option needs its quotes
+ */
+export function unquotePolicyWrapperOption(command: string): string | null {
+  if (!/^[^ \t\r\n\v\f]*["'\\$]/u.test(command)) return command;
+  const word = decodedFirstWord(command);
+  if (!word.startsWith("-")) return command;
+  if (!/^[-A-Za-z0-9_=.,:/@+]+$/u.test(word))
+    return command.startsWith("-") ? command : null;
+  return `${word} ${dropFirstPolicyShellWord(command)}`.trimEnd();
+}
+
 /** Skip recognized env settings; null leaves the remaining payload or uncertain option visible. */
 function stripPolicyEnvOption(
   command: string,
@@ -42,7 +117,11 @@ export function normalizePolicyEnvPrefix(
 ): PolicyWrapperPayload {
   let remaining = command;
   for (;;) {
-    remaining = remaining.replace(/^[ \t\r\n\v\f]+/u, "");
+    const plain = unquotePolicyWrapperOption(
+      remaining.replace(/^[ \t\r\n\v\f]+/u, ""),
+    );
+    if (plain === null) return { kind: "unresolved" };
+    remaining = plain;
     const afterOption = stripPolicyEnvOption(remaining, visitDirectory);
     if (afterOption !== null) {
       remaining = afterOption;
@@ -59,9 +138,9 @@ export function normalizePolicyEnvPrefix(
       remaining = rest === "" ? payload : payload + " " + rest;
       continue;
     }
-    const afterAssignment = stripPolicyAssignmentPrefix(remaining);
-    if (afterAssignment !== null) {
-      remaining = afterAssignment;
+    const afterSetting = stripPolicyWrapperSetting(remaining);
+    if (afterSetting !== null) {
+      remaining = afterSetting;
       continue;
     }
     if (
@@ -977,14 +1056,18 @@ function consumeShellWordQuote(
   }
 }
 
-/** Read a whole `$(...)`, `<(...)` or `${...}` value that starts here outside single quotes and escapes, or return null. */
+type PolicyWordMode = "plain" | "command" | "environment";
+
+/** Read an active expansion according to the caller's word grammar. */
 function readBuiltValue(
   input: string,
   index: number,
   state: ShellWordState,
-  keepsBuiltValues: boolean,
+  mode: PolicyWordMode,
 ): { value: string; end: number } | null {
-  if (!keepsBuiltValues || state.inSingle || state.escaped) return null;
+  if (mode === "plain" || state.inSingle || state.escaped) return null;
+  if (mode === "environment")
+    return readEnvironmentNameExpansion(input, index, state);
   const opener = openingWordSpan(input, index, state.inDouble ? '"' : "");
   if (!/[({]$/u.test(opener)) return null;
   const end = wordSpanEnd(input, index, opener);
@@ -999,7 +1082,7 @@ function readBuiltValue(
  * @returns decoded words, including explicitly quoted empty arguments
  */
 export function splitPolicyShellWords(input: string): string[] {
-  return decodePolicyShellWords(input, false);
+  return decodePolicyShellWords(input, "plain");
 }
 
 /**
@@ -1011,14 +1094,23 @@ export function splitPolicyShellWords(input: string): string[] {
  * @returns decoded words; an unclosed value is split at its spaces
  */
 export function splitPolicyCommandWords(input: string): string[] {
-  return decodePolicyShellWords(input, true);
+  return decodePolicyShellWords(input, "command");
 }
 
-/** Decode shell words in one pass; `keepsBuiltValues` decides whether `$(...)`, `<(...)` and `${...}` stay whole. */
-function decodePolicyShellWords(
-  input: string,
-  keepsBuiltValues: boolean,
-): string[] {
+/** A shell argument cannot contain NUL. Use it internally for an actual expansion in an environment name. */
+export const environmentNameExpansion = "\0";
+
+/** Decode environment operands while distinguishing an expanded name from literal dollar signs and backticks.
+ *
+ * @param input - raw segment containing environment assignments or declarations
+ * @returns decoded words with markers for active expansions before the assignment separator
+ */
+export function splitPolicyEnvironmentWords(input: string): string[] {
+  return decodePolicyShellWords(input, "environment");
+}
+
+/** Decode shell words in one pass using the caller's expansion rules. */
+function decodePolicyShellWords(input: string, mode: PolicyWordMode): string[] {
   const words: string[] = [];
   const state: ShellWordState = {
     inSingle: false,
@@ -1031,7 +1123,7 @@ function decodePolicyShellWords(
     const char = input.charAt(index);
     const span =
       readUnquotedPolicyAnsiString(input, index, state) ??
-      readBuiltValue(input, index, state, keepsBuiltValues);
+      readBuiltValue(input, index, state, mode);
     if (span) {
       state.current += span.value;
       state.started = true;
@@ -1053,6 +1145,28 @@ function decodePolicyShellWords(
   if (state.escaped) state.current += "\\";
   if (state.started) words.push(state.current);
   return words;
+}
+
+/** Consume an active expansion as one name component, including any equals sign inside it. */
+function readEnvironmentNameExpansion(
+  input: string,
+  index: number,
+  state: ShellWordState,
+): { value: string; end: number } | null {
+  const char = input.charAt(index);
+  if ((char !== "$" && char !== "`") || state.current.includes("="))
+    return null;
+  const opener = openingWordSpan(input, index, state.inDouble ? '"' : "");
+  const end = ["`", "$(", "${"].includes(opener)
+    ? wordSpanEnd(input, index, opener)
+    : -1;
+  const length =
+    end >= 0
+      ? end - index + 1
+      : leadingPolicyExpansion(input.slice(index)).length;
+  return length === 0
+    ? null
+    : { value: environmentNameExpansion, end: index + length - 1 };
 }
 
 /** Detect only unresolved unquoted IFS in the executable, preserving assignment-value handling. */

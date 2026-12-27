@@ -381,11 +381,13 @@ function isStopPayload(
  *
  * @param context - Stop state that will receive the validated session facts or a safe failure reason
  * @param input - provider stream, defaulting to the hook's stdin
+ * @param onStopFields - optional receiver for the three fields the launcher checks on a startup failure
  * @returns true for valid input or a direct invocation with no payload; false for invalid or oversized input
  */
 export async function readStopContext(
   context: PostTurnContext,
   input: NodeJS.ReadableStream = process.stdin,
+  onStopFields?: (fields: StopPayload) => void,
 ): Promise<boolean> {
   try {
     const payload = await readStopPayload(input);
@@ -400,6 +402,10 @@ export async function readStopContext(
       .update(parsedPayload.session_id)
       .digest("hex");
     context.stopHookActive = parsedPayload.stop_hook_active;
+    if (onStopFields && parsedPayload.hook_event_name === "Stop") {
+      const { session_id, hook_event_name, stop_hook_active } = parsedPayload;
+      onStopFields({ session_id, hook_event_name, stop_hook_active });
+    }
     return true;
   } catch (error) {
     context.stopPayloadError =

@@ -55,6 +55,7 @@ describe("install-browser-tools venv rebuild cleanup", () => {
           env: {
             ...process.env,
             HOME: homePath,
+            USERPROFILE: homePath,
             PIP_NO_INDEX: "1",
             BROWSER_TOOLS_HOME: installRoot,
             BROWSER_TOOLS_VENV: protectedTarget,
@@ -756,7 +757,7 @@ for native in (False, True):
     browser = cache / "chromium"
     browser.write_text("still required")
     if native:
-        (folder / ".forge-pair-v1").write_text("3.12\n1.0.12\n1.66.1\n")
+        (folder / ".forge-pair-v1").write_bytes(b"3.12\n1.0.12\n1.66.1\n")
         (folder / "pyvenv.cfg").touch()
     else:
         (folder / ".goat-flow-owner").write_text(tools.MARKER)

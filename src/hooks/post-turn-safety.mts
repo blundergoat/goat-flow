@@ -4,8 +4,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { reportNativeLauncherUnavailable } from "./hook-launch.mjs";
+import {
+  type ManagedStopContext,
+  readNativeManagedStopContext,
+  reportNativeLauncherUnavailable,
+} from "./hook-launch.mjs";
 import type { PostTurnContext } from "./post-turn/context.mjs";
 
 /**
@@ -145,6 +150,42 @@ function runSelfTest(): number {
   }
 }
 
+/** Undefined means stdin is unread. Null means parsing started without a usable Stop event. */
+interface ScanProgress {
+  stopFields?: string | null;
+  isScanning: boolean;
+}
+
+/**
+ * Learn whether Claude is already continuing after a blocked Stop, so a scanner that cannot load blocks once instead of every time.
+ * Reads the Stop input only when the scan failed before reading it.
+ *
+ * @param progress - what the failed run had finished
+ * @returns verified Claude context, or null when the failure must block, another process owns the retry or no valid Stop was received
+ */
+async function failedScanStopContext({
+  stopFields,
+  isScanning,
+}: ScanProgress): Promise<ManagedStopContext | null> {
+  // A crash during the scan may follow a finding that was never counted, so it blocks every time.
+  if (isScanning) return null;
+  // A managed launcher or parent scan must see the failure itself; ending quietly here would look like a finished scan.
+  if (
+    process.env.GOAT_FLOW_HOOK_RESULT_PROTOCOL ||
+    process.env.GOAT_FLOW_POST_TURN_CONTROLLER_CHILD === "1" ||
+    process.argv.includes("--self-test")
+  )
+    return null;
+  if (stopFields === null) return null;
+  // Use the launcher's verified event contract even when the legacy scanner already consumed stdin.
+  const input =
+    stopFields === undefined ? process.stdin : Readable.from([stopFields]);
+  return readNativeManagedStopContext("post-turn", process.cwd(), input).catch(
+    () => null,
+  );
+}
+
+const progress: ScanProgress = { isScanning: false };
 try {
   const runtime = await import("./post-turn/context.mjs");
   const args = process.argv.slice(2);
@@ -188,7 +229,15 @@ try {
       stopPayloadError: "",
       statePaths: null,
     };
-    if (!(await runtime.readStopContext(context))) {
+    progress.stopFields = null;
+    const inputValid = await runtime.readStopContext(
+      context,
+      process.stdin,
+      (fields) => {
+        progress.stopFields = JSON.stringify(fields);
+      },
+    );
+    if (!inputValid) {
       context.detail = `The coding agent supplied an invalid Stop payload: ${context.stopPayloadError}`;
       context.reasonOverride = "input-invalid";
       process.stderr.write(
@@ -248,9 +297,14 @@ try {
           : status;
       } else if (controllerStatus === 3) {
         const scanner = await import("./post-turn/scanner.mjs");
+        if (typeof scanner.scanChangedContent !== "function")
+          throw new Error("post-turn scanner entry point is unavailable");
         process.exitCode = await runtime.finishPostTurnScan(
           context,
-          (scanContext) => scanner.scanChangedContent(scanContext, root),
+          (scanContext) => {
+            progress.isScanning = true;
+            return scanner.scanChangedContent(scanContext, root);
+          },
         );
       }
     }
@@ -266,6 +320,7 @@ try {
     {
       unavailableReasonCode: "hook-unavailable",
       userFacingReason: "required post-turn runtime is unavailable",
+      stopContext: await failedScanStopContext(progress),
     },
   );
 }

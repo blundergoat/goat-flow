@@ -14,6 +14,7 @@ import {
   evaluateInstructions,
   scoreInstructions,
 } from "../../src/cli/quality/instruction-evaluator.js";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 
 type Evidence = Parameters<typeof scoreInstructions>[0][number];
 const categories = [
@@ -257,8 +258,14 @@ test("reports rejected reads and unsafe references without scoring the uncertain
     "npm run verify\n[unsafe](../guide.md) [linked](link.md)",
   );
   write("package.json", "{invalid");
-  symlinkSync("missing", join(root, "link.md"));
-  symlinkSync("missing", join(root, ".goat-flow/config.yaml"));
+  // A junction exercises the same link rejection on Windows hosts without file-symlink privileges.
+  const linkType =
+    process.platform === "win32" && symlinkTestOptions().skip
+      ? "junction"
+      : "file";
+  const target = join(root, "missing");
+  symlinkSync(target, join(root, "link.md"), linkType);
+  symlinkSync(target, join(root, ".goat-flow/config.yaml"), linkType);
   write("CLAUDE.md", "a".repeat(256 * 1024 + 1));
   const result = report();
   assert.equal(result.score, null);
