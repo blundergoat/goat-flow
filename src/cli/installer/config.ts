@@ -211,7 +211,7 @@ function legacyDangerousChoice(hooks: HookMap | null): string {
   return "true";
 }
 
-/** Add a missing hook entry with its enabled value after its siblings; returns false and changes nothing when the hook is already present. */
+/** Append one missing choice after the last setting in the hooks block. */
 function insertHookEntry(
   lines: string[],
   hooksIndex: number,
@@ -219,26 +219,15 @@ function insertHookEntry(
   enabled: string,
   parsedHooks: HookMap | null,
 ) {
+  if (Object.hasOwn(parsedHooks ?? {}, hookId)) return false;
   const indent = hookEntryIndent(lines, hooksIndex);
-  const hookRe = new RegExp(`^${indent}${hookId}:\\s*$`, "u");
-  // An existing text or parsed hook entry is the user's choice and is not inserted again.
-  if (
-    lines.some((line) => hookRe.test(line)) ||
-    Object.prototype.hasOwnProperty.call(parsedHooks ?? {}, hookId)
-  ) {
-    return false;
-  }
   let insertAt = hooksIndex + 1;
-  const siblingRe = new RegExp(`^${indent}[A-Za-z0-9_-]+:\\s*$`, "u");
-  // Place a missing hook after its existing siblings instead of disturbing their order.
-  while (insertAt < lines.length && siblingRe.test(lines[insertAt] ?? "")) {
-    insertAt += 1;
-    // Skip each sibling's nested settings so the new hook stays at the correct level.
-    while (
-      insertAt < lines.length &&
-      (lines[insertAt] ?? "").startsWith(`${indent} `)
-    )
-      insertAt += 1;
+  // Comments and blank lines can separate a hook name from its nested settings.
+  for (let index = insertAt; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    if (!line.startsWith(indent)) break;
+    insertAt = index + 1;
   }
   lines.splice(
     insertAt,
@@ -400,14 +389,17 @@ export function removeRetiredReminder(content: string): string {
       )
     : -1;
   try {
-    const next =
-      isMap(hooks) && index >= 0
-        ? withoutReminderPair(content, hooks, index)
-        : withoutInheritedReminder(content, hooks, remaining);
     const expected = {
       ...(load(content) as Record<string, unknown>),
       hooks: remaining,
     };
+    if (isMap(hooks) && index >= 0) {
+      const next = withoutReminderPair(content, hooks, index);
+      if (isDeepStrictEqual(load(next), expected)) return next;
+      // Removing an explicit override can expose the same retired key from a YAML merge.
+      if (!hooks.has("<<")) return content;
+    }
+    const next = withoutInheritedReminder(content, hooks, remaining);
     return isDeepStrictEqual(load(next), expected) ? next : content;
   } catch {
     // A removed entry can own an anchor still used outside hooks.

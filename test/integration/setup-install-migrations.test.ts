@@ -17,7 +17,10 @@ import { dirname, join } from "node:path";
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { managedInstallStatePath } from "../../src/cli/managed-setup-state.js";
-import { ensureConfigHooks } from "../../src/cli/installer/config.js";
+import {
+  ensureConfigHooks,
+  missingHookToggles,
+} from "../../src/cli/installer/config.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import {
   readAgentHookState,
@@ -59,6 +62,11 @@ describe("setup --apply installer upgrade migrations", () => {
       ],
       [defaults + "\nhooks: *saved", true],
       [defaults + "\nhooks:\n  <<: *saved", true],
+      [
+        defaults +
+          "\nhooks:\n  <<: *saved\n  milestone-timing: {enabled: false}",
+        true,
+      ],
     ] as const) {
       const eol = source.includes("\r\n") ? "\r\n" : "\n";
       const migrated = ensureConfigHooks(settings + eol + source + eol);
@@ -66,12 +74,47 @@ describe("setup --apply installer upgrade migrations", () => {
       const parsed = load(migrated) as { hooks: Record<string, unknown> };
       assert.equal(Object.hasOwn(parsed.hooks, "milestone-timing"), false);
       assert.equal(ensureConfigHooks(migrated), migrated);
-      if (inherited) assert.ok(migrated.includes(defaults + eol));
+      if (inherited) {
+        assert.ok(migrated.includes(defaults + eol));
+        assert.deepEqual(parsed.hooks["gruff-code-quality"], { enabled: true });
+      }
     }
     const shared =
       settings + "\nhooks: {milestone-timing: &entry true}\ncopy: *entry\n";
     const migrated = load(ensureConfigHooks(shared)) as { copy: boolean };
     assert.equal(migrated.copy, true);
+  });
+
+  it("adds the missing hook even when an unrelated section uses the same key", () => {
+    const defaults = "defaults:\n  deny-git-mutations:\n    enabled: false\n";
+    const source =
+      defaults +
+      "hooks:\n  milestone-timing: {enabled: true}\n  post-turn-safety: {enabled: false}\n";
+    assert.ok(missingHookToggles(source).includes("deny-git-mutations"));
+    const migrated = ensureConfigHooks(source);
+    assert.ok(migrated.startsWith(defaults));
+    assert.deepEqual(missingHookToggles(migrated), []);
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.deepEqual(parsed.hooks["deny-git-mutations"], { enabled: true });
+    assert.deepEqual(parsed.hooks["post-turn-safety"], { enabled: false });
+    assert.equal(ensureConfigHooks(migrated), migrated);
+  });
+
+  it("keeps a comment and its saved choice together when adding hook defaults", () => {
+    const choice =
+      "  gruff-code-quality:\r\n  # Use the project analyzer\r\n\r\n    enabled: true\r\n";
+    const nextSection = "skills: {install: all}\r\n";
+    const source =
+      "hooks:\r\n  milestone-timing: {enabled: true}\r\n" +
+      choice +
+      nextSection;
+    const migrated = ensureConfigHooks(source);
+    assert.ok(migrated.includes(choice));
+    assert.ok(migrated.endsWith(nextSection));
+    const parsed = load(migrated) as { hooks: Record<string, unknown> };
+    assert.deepEqual(parsed.hooks["gruff-code-quality"], { enabled: true });
+    assert.deepEqual(missingHookToggles(migrated), []);
+    assert.equal(ensureConfigHooks(migrated), migrated);
   });
 
   it("install retires the clock reminder for all enrolled providers without manual cleanup", () => {
