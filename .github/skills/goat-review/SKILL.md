@@ -13,7 +13,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md`; on full-depth read `.goat-flow/s
 
 - **NEVER:** Auto-edit, security-review, run an unapproved refuter, or mutate setup with `git stash`, `git checkout <branch>`, `git clean`, `gh pr checkout`, or relocation of untracked work.
 - **ALWAYS:** Reconstruct intent; run both passes; disprove suspicions; record Review Integrity and verdict.
-- **DEFER TO:** Named security, debug, QA, planning, or dispatcher tasks.
+- **DEFER TO:** Requested security, debug, QA, planning or dispatch.
 
 Answer PR bot comments (`.goat-flow/skill-docs/playbooks/answering-review-comments.md`).
 
@@ -21,8 +21,8 @@ Answer PR bot comments (`.goat-flow/skill-docs/playbooks/answering-review-commen
 
 Select diff (Quick), PR (Quick default), or area audit (Full).
 
-- If user already says "quick", "PR", or "full", or the dispatcher set depth, follow unless material risk forces Full.
-- Measure the requested scope, defaulting to the combined dirty worktree. Request PR/base/head, commit/range, worktree, or area if the scope is ambiguous, and never guess commit windows.
+- If user already says "quick", "PR", or "full", or dispatch specifies depth, follow unless material risk forces Full.
+- Measure scope (default: combined dirty worktree). Request PR/base/head, commit/range, worktree, or area if the scope is ambiguous, and never guess commit windows.
 - Above 20 files or 3000 changed lines, split the selected scope per `references/examples.md` → Frozen Bundle. Announce the chunks and continue without waiting for approval. Record `chunking=accepted` for the adopted plan. Ask when a time limit forces a choice about scope. If the user declines chunking before Pass 1, emit the scope snapshot and `Review stopped: chunking-declined`, then stop without findings.
 
 **PR/base, clean worktree:** without checkout, resolve explicit → configured (`.goat-flow/config.yaml` → `skills.goat-review.local_pr_base`) → remote HEAD → prompt → `main`; fetch only with network approval. Record URL/baseRefName/source/SHA/failures. Automated-review conclusions stay unread until both local passes finish.
@@ -64,7 +64,9 @@ Diff/PR: factual scope or `intent-unstated`. Area: the user's audit brief; sourc
 - **Implied intent:** observed behavior/responsibility
 - **Gap:** divergence or "none"
 
-Anchor both passes to diff/intent or the declared area and audit intent.
+Both passes follow diff/intent or declared area and audit intent.
+
+Before reviewing web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`.
 
 **CHECKPOINT:** Scope/intent locked; start Pass 1.
 
