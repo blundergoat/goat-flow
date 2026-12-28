@@ -459,6 +459,18 @@ Index/Git files add `blob`; Git files also add `revision`. Modes are `100644` or
 Diff inventory lists changed literal paths without rename inference.
 Optional rename pairs contain `old,new` and must uniquely pair a deleted member with an added member; they grant no additional authority.
 
+**Check one live file.** From a goat-flow source checkout with dependencies installed, run this in Bash with `sha256sum` available.
+
+```bash
+version=$(node -p 'require("./package.json").version')
+node --import tsx src/cli/cli.ts review snapshot --project . --expected-version "$version" <<'JSON'
+{"schema":"goat-review-request/v1","source":{"kind":"paths","paths":[{"path":"docs/cli.md","from":"live"}]}}
+JSON
+sha256sum docs/cli.md
+```
+
+Check that `authority.inventory[0].path` is `docs/cli.md` and `new.sha256` on that entry matches the digest printed by `sha256sum`. The overall `authority.fingerprint` identifies the snapshot. If the hashes differ, check the selected path and whether it changed between reads. Keep the original capture and repeat the check.
+
 Hashes use exact raw bytes, without Git object framing, filters, text conversion, or newline normalization.
 Canonical JSON sorts object keys lexicographically and protocol path arrays by UTF-8 bytes, uses no insignificant whitespace,
 and escapes literal <, >, &, backtick, and pipe as lowercase Unicode escapes. Integers must be exact and safe; unpaired surrogates are rejected.
@@ -586,11 +598,13 @@ Refuter-confirmed IDs may finish confirmed or adjusted; refuted/unresolved resul
 Locally verified leads are counted separately and cannot reuse an outcome ID.
 Legacy `no` and `skipped` rows have zero counts, model=n/a, and no outcomes; a decline alone does not imply refuter failure.
 
-PR provenance assigns each active finding exactly one class: overlap-confirmed, local-only, bot-only-locally-verified, or disputed-match.
-Only tags before the bold finding title declare provenance or refuter participation; tags mentioned in prose carry no credit.
+For numeric PR counts, give each active finding one provenance class. Put the tag in square brackets before the bold title.
+The accepted forms are `[overlap-confirmed:<reviewer>]`, `[local-only]`, `[bot-only-locally-verified:<reviewer>]` and `[disputed-match:<reviewer>]`.
+Only tags before the title declare provenance or refuter participation. Tags in the explanation carry no credit.
 Multiple reviewers may confirm the same class, but its finding counts once. Counters and missed-ID lists match the active prefix tags.
-A successful empty response uses `no-automated-review-present`.
-Missing ingestion uses whole-row `n/a`, `automated-review-uningested`, and a reason. Locally, omit provenance; legacy whole-row n/a remains readable.
+Use `no-automated-review-present` only when a complete check found no automated review. A readable review whose findings were all resolved still gets numeric counts.
+For missing or incomplete retrieval, use whole-row `n/a`, `automated-review-uningested` and a reason. Keep verified findings and credit their sources in reconciliation. Omit provenance tags, counts and missed-ID lists.
+Outside PR mode, omit provenance. Legacy whole-row `n/a` remains readable.
 
 **Receipts.** Final bundle and nonzero ledger paths stay beneath the selected project's `.goat-flow/logs/review/`.
 Every existing ancestor must be a real directory and the leaf a regular file; symlinks and observed substitutions are rejected.

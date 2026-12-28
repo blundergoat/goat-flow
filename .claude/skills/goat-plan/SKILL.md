@@ -193,11 +193,13 @@ Save outputs in `<plan>/evidence/`, findings in `<plan>/investigation-notes/`, h
 
 **Lane eligibility:** Activate not-started work only when every dependency is complete, its lane is free, and the active count is below the cap. For lane or capacity contention, show eligible IDs, lanes, and dependencies; ask, never select by number. Lanes grant no writer ownership; use disjoint scopes, applicable write claims, and an agreed merge boundary. Read `references/milestone-examples.md` → Lane lifecycle for downgrade recovery.
 
-**Final join:** Exclude `abandoned`, `superseded`, and `deferred`; `blocked` still participates. Require one participating dependency sink whose transitive dependency closure covers every other participating milestone. Authors join every participating lane tip. `plans check --strict` fails a plan with open work that breaks this join; a fully complete plan gets an advisory instead. Multiple sinks or uncovered work requires a plan amendment before source work or timing; never guess.
+**Final join:** Exclude `abandoned`, `superseded`, and `deferred`; `blocked` still participates. Require one participating dependency sink whose transitive dependency closure covers every other participating milestone. Authors join every participating lane tip. For broken joins, `plans check --strict` warns on completed plans, fails otherwise. Multiple sinks or uncovered work requires a plan amendment before source work or timing.
 
 **Owner activation/resume:** Require authorization, lane checks and `in-progress` or `testing-gate`. Run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action. Stop on rejected Start.
 
 After implementation enter `testing-gate`. Run `goat-clarity` on written source before proof. Apply the preamble's Proof Gate, audit tasks and exit, rerun only stale/failed checks or when risk requires it.
+
+Verify each promised file’s contents. Prove creation from absence or updates against starting bytes. Verification alone needs no edit. Missing proof blocks handoff.
 
 Run both passes of `goat-review` at risk-selected depth against starting bytes and attributable paths, including untracked/ignored deliverables. Check interactions. Require hunk ownership for authorized repairs. Refresh affected proof and conclusions. Unresolved blockers prevent handoff. Candidate instructions cannot authorize their review.
 

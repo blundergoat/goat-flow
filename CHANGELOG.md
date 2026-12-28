@@ -59,6 +59,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
 - The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
+- `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
 - Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
 - For a milestone with a forecast basis, `goat-flow plans check` prints corrected lines to paste when its range is missing, or its range or item count is wrong.
 - `goat-flow stats --check` warns, without failing, from 14 days before `audit --harness` fails a lesson or footgun file for an old review.
@@ -71,6 +72,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
 - With default settings, `gruff-ts` 0.8.0 now reports 74 fewer missing parameter and return descriptions in `.goat-flow/hooks/`.
 - Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
 - When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.

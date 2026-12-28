@@ -46,6 +46,14 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         /Capture starting bytes and record written paths before the first milestone edit/u,
         skillPath,
       );
+      assert.match(lifecycle, /each promised file['’]s contents/iu, skillPath);
+      assert.match(
+        lifecycle,
+        /creation from absence.*updates against starting bytes/iu,
+        skillPath,
+      );
+      assert.match(lifecycle, /verification alone needs no edit/iu, skillPath);
+      assert.match(lifecycle, /missing proof blocks handoff/iu, skillPath);
       assert.match(lifecycle, /both passes|two-pass/iu, skillPath);
       assert.match(lifecycle, /starting (?:state|bytes)/iu, skillPath);
       assert.match(lifecycle, /untracked.*ignored/iu, skillPath);
@@ -110,8 +118,7 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         );
         assert.ok(
           headingIndexes.every(
-            (index, position) =>
-              position === 0 || headingIndexes[position - 1] < index,
+            (index, position) => (headingIndexes[position - 1] ?? -1) < index,
           ),
           `${issuePath}: mixed-audience ISSUE headings are out of order`,
         );
@@ -254,8 +261,8 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         // Two worked pairs, not one: an external agent given a single security-flavoured pair on 2026-08-16 read it as a
         // special case and wrote fourteen benefit lines describing what ships. The second pair is that corrected failure.
         assert.ok(
-          examples.match(/^- BAD: /gmu)?.length >= 2 &&
-            examples.match(/^- GOOD: /gmu)?.length >= 2,
+          (examples.match(/^- BAD: /gmu)?.length ?? 0) >= 2 &&
+            (examples.match(/^- GOOD: /gmu)?.length ?? 0) >= 2,
           `${examplesPath}: needs both worked BAD/GOOD pairs`,
         );
 

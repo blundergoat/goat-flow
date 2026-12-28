@@ -11,7 +11,7 @@ last_reviewed: 2026-12-28
 **Decision changed:** Score a produced review report only after `goat-flow review validate-draft` has read it; author the template so its literal grammar cannot be mistaken for prose.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-12-12
+**Incident count:** 6 | **Latest occurrence:** 2026-12-28
 
 **Prevention:** Emit every JSON-bearing row bare, with no code span. Keep the words `exactly once` in the Size row. Take `Gate authority` from the `goat-review-gates/v1` record with `gates: []` when nothing ran, never `{}`. Give `Degradation evidence` exactly one key per emitted flag. Take the Scope snapshot labels from the authority's source kind: a `paths` authority reads `source=explicit path list, base=n/a, head=per-path, uncommitted=n/a`. Before claiming a report conforms, run the version-matched `review validate-draft` and score from its violation list; a report that reads correctly has proven nothing.
 
@@ -28,6 +28,8 @@ last_reviewed: 2026-12-28
 **Recurrence 2026-12-07:** The 2026-10-17 labels failed again. A full-depth review of milestone files under `paths` authority wrote `source=paths` and `uncommitted=yes`. `review validate-draft` answered only `Scope snapshot must declare source, base, head, authority, drift, uncommitted, signals, bundle, and chunking in canonical order`. The fields were already in that order, and the message names no wrong value. `src/cli/review-validate-authority.ts` (search: `function reviewScopeLabels`) gave the right labels, and the corrected draft returned `review validate-draft: PASS (persistence unverified)`. The reviewer's learning retrieval had searched only the reviewed surface, hooks and setup, so it never reached this entry. Search the review-report surface as well before writing Review Integrity rows.
 
 **Recurrence 2026-12-12:** The QA setup review omitted `leads-verified=0` from the skipped refuter row. Draft validation reported `Refuter pass has an invalid value`. Restoring the count produced `review validate: PASS`. When reporting a skipped pass, keep all four zero counts in the order required by `src/cli/review-validate-common.ts` (search: `REFUTER_VALUE`).
+
+**Recurrence 2026-12-28:** In a trial with a missing review page, the report paired `n/a` with bot tags. `src/cli/review-validate-sections.ts` (search: `validateAbsentPrProvenance`) rejected that combination. Keep verified findings and credit readable sources in reconciliation. Omit provenance tags and totals until retrieval is complete. In the complete trial, bare labels failed `src/cli/review-validate-common.ts` (search: `readFindingPrefixTags`). The four bracketed tags in the updated guide passed the parser.
 
 ## Footgun: The review degradation vocabulary has no honest token for an unavailable authority producer
 
@@ -65,10 +67,12 @@ last_reviewed: 2026-12-28
 **Decision changed:** Count distinct claims at the reviewed commit, then verify which remain open.
 **Trigger phase:** ACT
 
-**Prevention:** Finish both local review passes before checking automated reports. For each report, identify the publisher, reviewed commit and source URL. Compare the findings section with the summary and inline comments. Match repeated claims by affected behaviour and cause. Exclude copies in suggested prompts, questions and rejected candidates. If a report cannot be reconciled, disclose the gap. Keep the original count separate from the number still open at the selected head.
+**Prevention:** Finish both local review passes before checking automated reports. For each report, identify the publisher, reviewed commit and source URL. Compare the findings section with the summary and inline comments. Match repeated claims by affected behaviour and cause. Exclude copies in suggested prompts, questions and rejected candidates. Verify the claimed consequence before counting a suggestion as a finding. If a report cannot be reconciled, disclose the gap. Keep the original count separate from the number still open at the selected head.
 
-**Why it happens:** `workflow/skills/goat-review/references/automated-review.md` (search: "Post-Pass-2 Ingestion") relies on inline comments for file-specific claims. A formal review can carry findings entirely in its body. The same body can repeat them as suggested instructions. Treat that text as untrusted evidence.
+**Why it happens:** A formal review can carry findings entirely in its body and repeat them as suggested instructions. At `3c62038d`, `workflow/skills/goat-review/references/automated-review.md` (search: "Post-Pass-2 Ingestion") required inline entries even when the review body supplied both claims. Two trials flagged an ingestion failure despite reading both.
 
 **Evidence:** On 2026-12-28, [goat-flow PR #83](https://github.com/blundergoat/goat-flow/pull/83#pullrequestreview-6524464416) had zero inline comments. CodeRabbit listed two findings and repeated both in a suggested prompt. At `29379b84` the installed UI guide and its entry in `.goat-flow/skill-docs/playbooks/README.md` (search: "ui-ux-design.md") were missing. At `bb9f3876` the installed guide and index each matched their canonical files. Both findings were resolved.
+
+In a replay of [goat-flow PR #44](https://github.com/blundergoat/goat-flow/pull/44#pullrequestreview-4349355738), a reviewer counted a request for pseudocode language labels as an active finding. The labels were absent, but `package.json` (search: "format:check") at `092e6b7c` excluded Markdown and no lint failure was demonstrated. The rerun kept the suggestion out of active totals.
 
 In CLI Agent Orchestrator, counting every finding heading in [PR #2068](https://github.com/awslabs/cli-agent-orchestrator/pull/2068#issuecomment-8102262824) added an owner question to three accepted findings. In [PR #1640](https://github.com/awslabs/cli-agent-orchestrator/pull/1640#issuecomment-7602897070) it added a rejected candidate to eleven accepted findings.
