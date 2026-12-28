@@ -37,6 +37,7 @@ import {
 } from "./plans-effort.js";
 import { renderRecordedBudget } from "./plans-budget.js";
 import {
+  classifyReceiptLines,
   latestRecordedTimingEpoch,
   parseTimingReceiptMarkdown,
   renderTimingReceiptMarkdown,
@@ -75,17 +76,14 @@ const RECEIPT_ATX = /^ {0,3}##[ \t]+Timing Receipt(?:[ \t]+#+)?[ \t]*$/gimu;
 /** Any rendered level-two heading: the next one after the receipt marks where its section ends. */
 const LEVEL_TWO_ATX = /^ {0,3}##(?:[ \t]+|$)/mu;
 
-/** Lines `plans time` writes above the receipt table, with either line ending; a note that only starts with the same words does not match. */
-const RECEIPT_FIELD =
-  /^(?:\*\*Budget comparison:\*\*[^\n]*|(?:\*\*Receipt state:\*\*|Receipt state:)\s*\S+\s*|(?:\*\*(?:Recorded seconds|Allocated minutes):\*\*|(?:Recorded seconds|Allocated minutes):)\s*\d+\s+total\s*\([^\n]*)$/iu;
-
-/** Complete rows of the receipt table, including its header and divider. */
-const RECEIPT_ROW = /^\s*\|.*\|\s*$/u;
 /** An explicit `retrospective:` marker is the owner's own figure; an untagged legacy number stays replaceable by the CLI. */
 const OWNER_RETROSPECTIVE_ACTUAL_PATTERN = /^\s*retrospective:\s*\S/iu;
 /** The same marker in the older inline position: after `|` on the estimate line, where no separate Actual line exists. */
 const OWNER_INLINE_RETROSPECTIVE_PATTERN =
   /\|\s*\*{0,2}Actual:\*{0,2}\s*retrospective:\s*\S/iu;
+
+/** Any Actual in that older inline position. */
+const INLINE_ACTUAL_PATTERN = /\|\s*\*{0,2}Actual:/iu;
 
 export {
   allocateTimingMinutes,
@@ -351,7 +349,7 @@ function findReceiptSection(content: string): ReceiptSection | null {
  *
  * The result is read back before it is returned, so a receipt that nobody could see or parse later is never saved.
  *
- * @throws CLIError - when a table row has no closing pipe, or the saved receipt would be hidden or unreadable
+ * @throws CLIError - when the saved receipt would be hidden or unreadable
  */
 function writeReceiptSection(
   content: string,
@@ -387,41 +385,29 @@ function writeReceiptSection(
   return nextContent;
 }
 
-/** Swap the receipt's fields and table for new ones where they stand, keeping every line the owner wrote around them.
- * @throws CLIError - when a table row has no closing pipe, because the parser skips that row and its time would be lost
- */
+/** Swap the receipt's fields and table for new ones where they stand, keeping every line the owner wrote around them. */
 function replaceReceiptLines(
   section: string,
   fields: string,
   table: string,
 ): string {
-  const lines = section.split("\n");
-  // Example: a hand edit cut the end off a row, so the owner repairs it before the table is written again.
-  if (lines.some((line) => /^\s*\|/u.test(line) && !RECEIPT_ROW.test(line))) {
-    throw new CLIError(
-      "Timing Receipt is invalid: a table row has no closing pipe.",
-      2,
-    );
-  }
+  const kinds = classifyReceiptLines(section);
   // A hand-written receipt can hold only a table, so its fields go directly above that table.
-  const hasFields = lines.some((line) => RECEIPT_FIELD.test(line));
+  const hasFields = kinds.includes("field");
   const pending = {
     fields: hasFields ? fields : "",
     table: hasFields ? table : `${fields}\n\n${table}`,
   };
   const kept: string[] = [];
   // Each old block gives way to its replacement at its first line; the owner's own lines pass through unchanged.
-  for (const line of lines) {
-    const block = RECEIPT_FIELD.test(line)
-      ? "fields"
-      : RECEIPT_ROW.test(line)
-        ? "table"
-        : null;
-    // Anything the CLI did not write is a note beside the receipt.
-    if (block === null) {
+  for (const [index, line] of section.split("\n").entries()) {
+    const kind = kinds[index];
+    // Anything the CLI did not write is a note beside the receipt; a damaged row was already refused when the receipt was read.
+    if (kind !== "field" && kind !== "row") {
       kept.push(line);
       continue;
     }
+    const block = kind === "field" ? "fields" : "table";
     // Later lines of a block that is already replaced are dropped, because the new block covers them.
     if (pending[block].length > 0) kept.push(pending[block]);
     pending[block] = "";
@@ -454,6 +440,11 @@ function writeActualField(content: string, actualLine: string): string {
     throw new CLIError(TIMING_ERROR.missingEstimate, 2);
   }
   const insertion = effort.index + effort[0].length;
+  // Older milestones keep Actual after `|` on the estimate line; a second Actual below it would fail the plan check.
+  const inlineActual = effort[0].search(INLINE_ACTUAL_PATTERN);
+  if (inlineActual >= 0) {
+    return `${content.slice(0, effort.index + inlineActual)}| ${actualLine}${content.slice(insertion)}`;
+  }
   return `${content.slice(0, insertion)}\n${actualLine}${content.slice(insertion)}`;
 }
 
@@ -801,6 +792,13 @@ function actualForReceipt(
   return null;
 }
 
+/** Give the lines the CLI adds Windows endings when the owner's whole file uses them; a file that already mixes endings stays as it is. */
+function matchLineEndings(original: string, updated: string): string {
+  const usesWindowsEndings =
+    original.includes("\r\n") && !/(?<!\r)\n/u.test(original);
+  return usesWindowsEndings ? updated.replace(/\r?\n/gu, "\r\n") : updated;
+}
+
 /** Attempt bounded diagnostic metadata only after the receipt write succeeds. */
 function recordTimingEvent(
   context: PlanFileContext,
@@ -911,6 +909,7 @@ export function applyPlanTimeTransition(
   );
   // Finalize writes the measured Actual, a discarded span writes incomplete, and reopening finished timing clears the line.
   if (actualLine) nextContent = writeActualField(nextContent, actualLine);
+  nextContent = matchLineEndings(content, nextContent);
   writeMilestoneAtomically(
     context,
     content,

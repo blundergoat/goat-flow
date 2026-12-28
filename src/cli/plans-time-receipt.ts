@@ -5,6 +5,8 @@
  * module owns that portable format without reading project files or event logs.
  */
 import { CLIError } from "./cli-error.js";
+import { BUDGET_COMPARISON_LINE } from "./plans-budget.js";
+import { maskNonRenderedMarkdown } from "./rendered-markdown.js";
 import type { PlanEffortSplit } from "./plans-effort.js";
 
 /** Category attached to every closed or open timing span. */
@@ -65,18 +67,73 @@ const TIMING_CATEGORIES: readonly PlanTimeCategory[] = [
   "other",
 ];
 const RECEIPT_STATE_PATTERN =
-  /^(?:\*\*Receipt state:\*\*|Receipt state:)\s*(\S+)\s*$/imu;
+  /^ {0,3}(?:\*\*Receipt state:\*\*|Receipt state:)\s*(\S+)[ \t\r]*$/gimu;
 const RECORDED_SECONDS_PATTERN =
-  /^(?:\*\*Recorded seconds:\*\*|Recorded seconds:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)\s*$/imu;
+  /^ {0,3}(?:\*\*Recorded seconds:\*\*|Recorded seconds:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)[ \t\r]*$/gimu;
 const ALLOCATED_MINUTES_PATTERN =
-  /^(?:\*\*Allocated minutes:\*\*|Allocated minutes:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)\s*$/imu;
+  /^ {0,3}(?:\*\*Allocated minutes:\*\*|Allocated minutes:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)[ \t\r]*$/gimu;
+
+/** Complete rows of the timing table, including its header and divider. */
+const RECEIPT_ROW = /^\s*\|.*\|\s*$/u;
+/** The timing table's header, even when a hand edit removed its first pipe. */
+const TIMING_TABLE_HEADER = /^\s*\|?\s*Segment\s*\|\s*Category\b/iu;
+/** A timing row on its own, known by the CLI's id or, when the owner chose another id, by its start time. */
+const TIMING_ROW =
+  /^\s*\|?\s*(?:M\d*-S\d+\s*\|\s*(?:product|proof|other)\s*\||[^|]+\|\s*(?:product|proof|other)\s*\|\s*\d{4}-\d{2}-\d{2}T)/iu;
+/** A line that starts or ends like a table row. */
+const ROW_EDGE = /^\s*\||\|\s*$/u;
+
+/** Who wrote one line of a receipt section: a CLI field or table row, a table row that lost a pipe, or null for the owner's own text. */
+export type ReceiptLineKind = "field" | "row" | "damaged" | null;
+
+/**
+ * Label each line of a Timing Receipt section, so reading and saving agree on which lines are the clock's and which are the owner's.
+ *
+ * Fenced and commented examples, other tables and notes that only resemble a field all count as the owner's text.
+ *
+ * @param section - receipt section body exactly as saved; empty text gives one unlabelled line
+ * @returns one label per source line, in order
+ */
+export function classifyReceiptLines(section: string): ReceiptLineKind[] {
+  const visible = maskNonRenderedMarkdown(section);
+  let table: "timing" | "owner" | null = null;
+  const kinds = visible.split("\n").map((line): ReceiptLineKind => {
+    // A line without any pipe ends the current table.
+    if (!line.includes("|")) {
+      table = null;
+      return null;
+    }
+    // Only a table's first line decides whose it is, so an owner's table may mention a segment in a later row.
+    const isHeader = TIMING_TABLE_HEADER.test(line);
+    const isTimingRow = TIMING_ROW.test(line);
+    if (isHeader) table = "timing";
+    else table ??= isTimingRow ? "timing" : "owner";
+    if (table === "owner") return null;
+    if (RECEIPT_ROW.test(line)) return "row";
+    // Example: "Waiting on Ann | Bob" typed straight under the table is a note, not a row that lost a pipe.
+    return isHeader || isTimingRow || ROW_EDGE.test(line) ? "damaged" : null;
+  });
+  // A field can wrap its value onto the next line, so every line of the match belongs to it.
+  for (const pattern of [
+    RECEIPT_STATE_PATTERN,
+    RECORDED_SECONDS_PATTERN,
+    ALLOCATED_MINUTES_PATTERN,
+    BUDGET_COMPARISON_LINE,
+  ]) {
+    for (const match of visible.matchAll(pattern)) {
+      const firstLine = visible.slice(0, match.index).split("\n").length - 1;
+      kinds.fill("field", firstLine, firstLine + match[0].split("\n").length);
+    }
+  }
+  return kinds;
+}
 
 /**
  * Read one receipt authority field without silently choosing between merge duplicates.
  * Missing fields stay absent for legacy inference; duplicates add a fixed user-facing warning.
  *
  * @param markdown - rendered receipt body selected from the user's milestone
- * @param pattern - anchored field grammar whose first capture carries the field value
+ * @param pattern - global, anchored field grammar whose first capture carries the field value
  * @param fieldLabel - plain-English field name used in a validation warning
  * @param warnings - caller-owned warning list that receives no milestone-controlled values
  * @returns the sole match, or undefined when the field is absent or duplicated
@@ -87,11 +144,7 @@ function readUniqueReceiptField(
   fieldLabel: string,
   warnings: string[],
 ): RegExpMatchArray | undefined {
-  const globalPattern = new RegExp(
-    pattern.source,
-    `${pattern.flags.replace("g", "")}g`,
-  );
-  const fieldMatches = Array.from(markdown.matchAll(globalPattern));
+  const fieldMatches = Array.from(markdown.matchAll(pattern));
 
   // Two rendered values leave users with no trustworthy receipt authority after a merge.
   if (fieldMatches.length > 1) {
@@ -538,26 +591,40 @@ export function parseTimingReceiptMarkdown(
   warnings: string[],
 ): PlanTimingReceipt | undefined {
   if (markdown.trim().length === 0) return undefined;
-  const segments = parseTimingSegments(markdown, warnings);
+  const lines = markdown.split("\n");
+  const kinds = classifyReceiptLines(markdown);
+  // Skipping a row that lost a pipe would silently drop its time from the total.
+  if (kinds.includes("damaged")) {
+    warnings.push(
+      "timing receipt table row is missing its opening or closing pipe",
+    );
+  }
+  const segments = parseTimingSegments(
+    lines.filter((_line, index) => kinds[index] === "row"),
+    warnings,
+  );
   if (segments.length === 0) {
     warnings.push("timing receipt has no parseable segments");
   }
-  const state = parseReceiptState(markdown, segments, warnings);
+  const fields = lines
+    .filter((_line, index) => kinds[index] === "field")
+    .join("\n");
+  const state = parseReceiptState(fields, segments, warnings);
   const receipt: PlanTimingReceipt = { state, segments };
-  const summary = parseTimingSummary(markdown, warnings);
+  const summary = parseTimingSummary(fields, warnings);
   if (summary) receipt.summary = summary;
   warnings.push(...validateTimingReceipt(receipt));
   return receipt;
 }
 
-/** Parse only data rows from the readable receipt table. */
+/** Parse only data rows from the timing table's complete lines. */
 function parseTimingSegments(
-  markdown: string,
+  rows: readonly string[],
   warnings: string[],
 ): PlanTimingSegment[] {
   const segments: PlanTimingSegment[] = [];
   let rowIndex = 0;
-  for (const line of markdown.split("\n")) {
+  for (const line of rows) {
     const columns = readTimingDataColumns(line, warnings);
     if (!columns) continue;
     rowIndex += 1;
@@ -572,7 +639,6 @@ function readTimingDataColumns(
   line: string,
   warnings: string[],
 ): string[] | null {
-  if (!/^\s*\|.*\|\s*$/u.test(line)) return null;
   const columns = line
     .trim()
     .slice(1, -1)

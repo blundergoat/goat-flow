@@ -346,15 +346,35 @@ describe("plans check: verbose detail", () => {
       kept: /^M01-dropped\.md: .*5m recorded .*abandoned - excluded from the plan total/mu,
     },
     {
+      name: "leaves them out of a plan written without estimates",
+      files: {
+        "M01-old.md": canonicalMilestoneBody({ title: "M01: Old" })
+          .replace(/^(?:Effort estimate|Plan\/admin overhead):.*\n/gmu, "")
+          .replace(/ \(est: [^)]*\)/gu, ""),
+      },
+      verboseOnly: emptySummaries,
+      kept: /^no effort estimates found/mu,
+    },
+    {
+      name: "hides the samples of two finished milestones, too few for a rate",
+      files: {
+        "M01-done.md": eligibleWorkUnitSampleBody(300, "M01"),
+        "M02-done.md": eligibleWorkUnitSampleBody(360, "M02"),
+      },
+      verboseOnly: ["calibration sample:", "work-unit sample:", "rule skip:"],
+      kept: /^work-unit calibration: uncalibrated - 2 of 3/mu,
+    },
+    {
+      // Only the ninth completion has the eight earlier samples a `rule sample:` row needs.
       name: "keeps every summary of finished work and hides its sample rows",
       files: Object.fromEntries(
-        ["M01", "M02", "M03"].map((id) => [
-          `${id}-done.md`,
-          eligibleWorkUnitSampleBody(300, id),
+        Array.from({ length: 9 }, (_, index) => [
+          `M0${index + 1}-done.md`,
+          eligibleWorkUnitSampleBody(300 + index * 60, `M0${index + 1}`),
         ]),
       ),
-      verboseOnly: ["calibration sample:", "work-unit sample:", "rule skip:"],
-      kept: /^work-unit calibration: 3 eligible measured samples/mu,
+      verboseOnly: sampleRows,
+      kept: /^work-unit calibration: 9 eligible measured samples/mu,
     },
   ];
 

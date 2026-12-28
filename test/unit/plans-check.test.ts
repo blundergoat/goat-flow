@@ -280,6 +280,22 @@ describe("plans check: report order", () => {
     }
   }
 
+  // Two competing Status lines leave the state unknown, so no row may call that milestone active above a line that calls it unreadable.
+  it("does not call a milestone active when its Status lines disagree", () => {
+    const lines = reportLines({
+      "M01-first.md":
+        canonicalMilestoneBody({
+          title: "M01: First",
+          status: "in-progress",
+        }) + "\nStatus: complete\n",
+      "M02-next.md": canonicalMilestoneBody({ title: "M02: Next" }),
+    });
+    assert.equal(
+      lines[0],
+      "waiting: M02 | cap 1 may be full: M01 (status invalid)",
+    );
+  });
+
   it("names work awaiting approval, then what it holds up, before any estimate", () => {
     const lines = reportLines({
       "M01-review.md": canonicalMilestoneBody({

@@ -4,8 +4,8 @@
  * The checkers answer "is anything wrong"; this file answers "what is running, what can start next, and how are the estimates landing".
  * Example: the author ran `plans check --max-active 2 <plan-dir>` to pick the next milestone and read its `ready:` and `waiting:` lines.
  *
- * - Effort rows: one line per milestone that declared an estimate, plus the `plan:` mix total and any `excluded:` minutes.
- * - Slots and readiness: `active:` rows above cap one, then one `ready:` or `waiting:` line per unstarted milestone.
+ * - Slots and readiness: one `active:` row per running milestone, then one `ready:` or `waiting:` line per unstarted milestone.
+ * - Effort rows: one line per milestone with an estimate or recorded time, plus the `plan:` mix total and any `excluded:` minutes.
  * - Calibration: estimate-to-Actual ratios and work-unit rates need at least three eligible finished milestones.
  * - Coverage and plan-total lines describe smaller cohorts with their sample counts; they do not establish estimator bias.
  * - Advice: `timing:` reminders for executing milestones with a missing or paused clock, and `advised rates:` from project history.
@@ -106,19 +106,27 @@ function renderMilestoneActual(actual: PlanEffortActual | undefined): string {
 }
 
 /**
- * Build one stdout report line for a milestone that declared effort data.
+ * Build one stdout report line for a milestone that declared effort data or recorded time.
  * Gives the plan author a per-milestone estimate/actual overview at a glance.
  *
- * @param record - parsed milestone; one without effort fields produces no line
+ * @param record - parsed milestone; one with neither an estimate nor a Timing Receipt produces no line
  * @param invalidMeasured - the reported Actual failed the checker's reconciliation
- * @returns the line, or null when the milestone has no effort fields to show
+ * @returns the line, or null when the milestone has no effort or time to show
  */
 export function renderMilestoneLine(
   record: PlanExportRecord,
   invalidMeasured = false,
 ): string | null {
-  // Legacy milestones stay off the report entirely rather than showing empty columns.
-  if (!record.effort) return null;
+  // A terminal row says why its minutes are missing from the plan total instead of silently dropping out.
+  const exclusionText = isExcludedFromTotal(record)
+    ? ` | ${record.status.trim().toLowerCase()} - excluded from the plan total`
+    : "";
+  // Without an estimate only recorded time is worth a row, so an ordinary legacy milestone stays off the report.
+  if (!record.effort) {
+    return record.timingReceipt
+      ? `${record.sourceFile}: ${renderMilestoneBudget(record, undefined)}${exclusionText}`
+      : null;
+  }
 
   // Echo the split only when the author declared one.
   const splitText = record.effort.split
@@ -131,26 +139,23 @@ export function renderMilestoneLine(
   const actualText = invalidMeasured
     ? " | actual: measured claim failed validation"
     : renderMilestoneActual(record.effort.actual);
-  // A terminal row says why its minutes are missing from the plan total instead of silently dropping out.
-  const exclusionText = isExcludedFromTotal(record)
-    ? ` | ${record.status.trim().toLowerCase()} - excluded from the plan total`
-    : "";
   const budget = renderMilestoneBudget(record, record.effort.totalMinutes);
   return `${record.sourceFile}: ${budget}${splitText}${rangeText}${actualText}${exclusionText}`;
 }
 
-/** Show the issued estimate even when a clock is missing or invalid. */
+/** Show the issued estimate, or that there is none, even when a clock is missing or invalid. */
 function renderMilestoneBudget(
   record: PlanExportRecord,
-  estimate: number,
+  estimate: number | undefined,
 ): string {
+  const budget = estimate === undefined ? "no estimate" : `~${estimate} min`;
   // Keep the issued estimate visible when a damaged receipt prevents a timing comparison.
   if (hasInvalidReceipt(record.warnings))
-    return `~${estimate} min (invalid timing receipt)`;
+    return `${budget} (invalid timing receipt)`;
   // Closed spans can show progress against budget even before the owner finalizes the receipt.
   if (record.timingReceipt)
     return renderRecordedBudget(estimate, record.timingReceipt);
-  return `~${estimate} min`;
+  return budget;
 }
 
 /**
@@ -186,7 +191,7 @@ export function renderTimingAdvice(records: PlanExportRecord[]): string[] {
  * Print one `active:` row per milestone holding a slot; above cap one, add its lane and the `plan: N active milestones (cap N)` line.
  * Example: the author ran `plans check --max-active 2 <plan-dir>` to see which lanes are busy before starting another milestone.
  *
- * @param records - all parsed milestones; inactive milestones contribute no active row
+ * @param records - all parsed milestones; inactive ones and those with an unreadable Status contribute no active row
  * @param maxActive - resolved positive safe integer cap; at one, rows name no lane and no cap total follows
  * @returns active rows and any cap total; empty at cap one when nothing is active. An invalid Lane shows as `lane: <invalid>`
  */
@@ -194,7 +199,10 @@ export function renderActivePlanSummary(
   records: PlanExportRecord[],
   maxActive: number,
 ): string[] {
-  const active = readActiveMilestones(records);
+  // With two competing Status lines the readiness lines say `status invalid`, so a row calling the same milestone active would contradict them.
+  const active = readActiveMilestones(
+    records.filter((record) => readStatusIssue(record) === null),
+  );
   // With one slot there are no lanes to tell apart, and a waiting line already says when the cap is full.
   if (maxActive === 1) {
     return active.map(
@@ -484,13 +492,12 @@ export function renderPlanSummary(records: PlanExportRecord[]): string[] {
  * Print the `excluded:` line for estimates that left the plan total because their milestones are abandoned, superseded or deferred.
  * The author sees exactly which files carry those minutes, so the total never looks like it silently shrank.
  *
- * @param records - every parsed milestone; only abandoned, superseded or deferred ones with a declared split are listed
+ * @param records - every parsed milestone; only abandoned, superseded or deferred ones with an estimate are listed
  * @returns one line naming every excluded milestone with its status and minutes; empty means nothing is excluded
  */
 function renderExcludedSummary(records: PlanExportRecord[]): string[] {
   const excludedRecords = records.filter(
-    (record) =>
-      record.effort?.split !== undefined && isExcludedFromTotal(record),
+    (record) => record.effort !== undefined && isExcludedFromTotal(record),
   );
   // No excluded rows means the plan total already describes every estimate.
   if (excludedRecords.length === 0) return [];
@@ -910,7 +917,7 @@ function readLocalWorkUnitRates(
 
 /**
  * Print the `work-unit calibration:` line and, with `--verbose`, one `work-unit sample:` line per eligible receipt.
- * Below the minimum sample count it prints only the `uncalibrated` line.
+ * Below the minimum sample count the first line says `uncalibrated` and gives no rates.
  *
  * @param records - every milestone in the plan directory; empty yields uncalibrated
  * @param quantiles - selected historical percentiles; the median and rounding rules stay fixed
@@ -923,11 +930,17 @@ function renderWorkUnitCalibrationSummary(
   isVerbose: boolean,
 ): string[] {
   const workUnitSamples = collectWorkUnitCalibrationSamples(records);
+  // Each sample line lets the author verify the summary from raw seconds and unit count.
+  const sampleLines = (isVerbose ? workUnitSamples : []).map(
+    (workUnitSample) =>
+      `work-unit sample: ${workUnitSample.sourceFile} ${renderMinutesPerUnit(workUnitSample.minutesPerUnit)} min/unit (${workUnitSample.measuredSeconds}s / ${workUnitSample.agentWorkUnits} units)`,
+  );
 
   // Below the sample threshold, report the count without estimating local rates.
   if (workUnitSamples.length < MINIMUM_CALIBRATION_SAMPLES) {
     return [
       `work-unit calibration: uncalibrated - ${workUnitSamples.length} of ${MINIMUM_CALIBRATION_SAMPLES} eligible measured samples with countable bases`,
+      ...sampleLines,
     ];
   }
 
@@ -937,11 +950,7 @@ function renderWorkUnitCalibrationSummary(
   );
   return [
     `work-unit calibration: ${workUnitSamples.length} eligible measured samples - median ${renderMinutesPerUnit(localMinutesPerUnitRates.likelyMinutesPerUnit)} min/unit, p${quantiles[0]}-p${quantiles[1]} ${renderMinutesPerUnit(localMinutesPerUnitRates.lowMinutesPerUnit)}-${renderMinutesPerUnit(localMinutesPerUnitRates.highMinutesPerUnit)} min/unit`,
-    // Each sample line lets the author verify the summary from raw seconds and unit count.
-    ...(isVerbose ? workUnitSamples : []).map(
-      (workUnitSample) =>
-        `work-unit sample: ${workUnitSample.sourceFile} ${renderMinutesPerUnit(workUnitSample.minutesPerUnit)} min/unit (${workUnitSample.measuredSeconds}s / ${workUnitSample.agentWorkUnits} units)`,
-    ),
+    ...sampleLines,
   ];
 }
 
@@ -1245,13 +1254,11 @@ export function renderCalibrationSummary(
     (record) => !invalidMeasured.has(record.sourceFile),
   );
   const estimateComparisonSamples = collectCalibrationSamples(records);
-  let estimateComparisonLines: string[];
+  let estimateComparisonLine: string;
 
   // Thin history stays explicitly uncalibrated instead of manufacturing a correction factor.
   if (estimateComparisonSamples.length < MINIMUM_CALIBRATION_SAMPLES) {
-    estimateComparisonLines = [
-      `calibration: uncalibrated - ${estimateComparisonSamples.length} of ${MINIMUM_CALIBRATION_SAMPLES} eligible measured samples`,
-    ];
+    estimateComparisonLine = `calibration: uncalibrated - ${estimateComparisonSamples.length} of ${MINIMUM_CALIBRATION_SAMPLES} eligible measured samples`;
   } else {
     // With enough history, sort outcomes so users see the median and full observed spread.
     const sortedRatios = estimateComparisonSamples
@@ -1260,17 +1267,15 @@ export function renderCalibrationSummary(
     // Three or more samples guarantee both ends; fallbacks keep the formatter total.
     const lowestRatio = sortedRatios[0] ?? 0;
     const highestRatio = sortedRatios.at(-1) ?? 0;
-    estimateComparisonLines = [
-      `calibration: ${estimateComparisonSamples.length} eligible measured samples - median ${renderRatio(medianRatio(sortedRatios))}, observed ${renderRatio(lowestRatio)}-${renderRatio(highestRatio)}`,
-      // Per-milestone lines let the author verify the median against each receipt.
-      ...(isVerbose ? estimateComparisonSamples : []).map(
-        (estimateComparison) =>
-          `calibration sample: ${estimateComparison.sourceFile} ${renderRatio(estimateComparison.ratio)} (${estimateComparison.measuredSeconds}s measured / ${estimateComparison.estimatedMinutes} min estimated)`,
-      ),
-    ];
+    estimateComparisonLine = `calibration: ${estimateComparisonSamples.length} eligible measured samples - median ${renderRatio(medianRatio(sortedRatios))}, observed ${renderRatio(lowestRatio)}-${renderRatio(highestRatio)}`;
   }
   return [
-    ...estimateComparisonLines,
+    estimateComparisonLine,
+    // Per-milestone lines let the author verify the median, or see the samples so far, against each receipt.
+    ...(isVerbose ? estimateComparisonSamples : []).map(
+      (estimateComparison) =>
+        `calibration sample: ${estimateComparison.sourceFile} ${renderRatio(estimateComparison.ratio)} (${estimateComparison.measuredSeconds}s measured / ${estimateComparison.estimatedMinutes} min estimated)`,
+    ),
     ...budgetAccuracyLines(allRecords, estimateComparisonSamples),
     renderBandCoverageSummary(records),
     renderPlanTotalSummary(estimateComparisonSamples) +

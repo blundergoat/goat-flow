@@ -18,6 +18,7 @@ import { join } from "node:path";
 
 import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
 import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
+import { maskNonRenderedMarkdown } from "../../src/cli/rendered-markdown.js";
 import {
   canonicalMilestoneBody,
   receiptStamp,
@@ -192,23 +193,173 @@ describe("plans time: existing receipt", () => {
       assert.equal(saved.match(/^\*\*Budget comparison:\*\*/gmu)?.length, 1);
       assert.equal(saved.match(/^\*\*Receipt state:\*\*/gmu)?.length, 1);
       assert.ok(saved.endsWith(TRAILING_NOTE.replace("\n", "\r\n")), saved);
+      assert.doesNotMatch(saved, /(?<!\r)\n/u);
     });
   });
 
-  // The parser skips a row with no closing pipe, so rewriting the table would silently lose the time it records.
-  it("refuses a row with no closing pipe without changing the file", () => {
-    const body = `${header}${sections}\n${pausedReceipt()}| M01-S02 | proof | ${receiptStamp(170)} | ${receiptStamp(180)} | 10 | closed\n`;
-    withMilestone(body, (milestonePath) => {
-      assert.throws(
-        () =>
-          applyPlanTimeTransition(
-            milestonePath,
-            { action: "start", category: "product" },
-            200,
-          ),
-        /Timing Receipt is invalid: .*closing pipe/u,
+  // The parser cannot read a row that lost a pipe, so rewriting the table would silently lose the time it records.
+  const damagedCells = `M01-S02 | proof | ${receiptStamp(170)} | ${receiptStamp(180)} | 10 | closed`;
+  for (const [name, row] of [
+    ["closing pipe", `| ${damagedCells}\n`],
+    ["opening pipe", `${damagedCells} |\n`],
+    ["opening pipe below a blank line", `\n${damagedCells} |\n`],
+  ] as const) {
+    it(`refuses a row with no ${name} without changing the file`, () => {
+      const body = `${header}${sections}\n${pausedReceipt()}${row}`;
+      withMilestone(body, (milestonePath) => {
+        assert.throws(
+          () =>
+            applyPlanTimeTransition(
+              milestonePath,
+              { action: "start", category: "product" },
+              200,
+            ),
+          /Timing Receipt is invalid: .*opening or closing pipe/u,
+        );
+        assert.equal(readFileSync(milestonePath, "utf-8"), body);
+      });
+    });
+  }
+
+  // The receipt ends the file, so whatever an owner adds next lands in its section and must not be read as timing data.
+  const tableHeader =
+    "| Segment | Category | Start UTC / epoch | End UTC / epoch | Seconds | State |";
+  for (const [name, before, after] of [
+    ["a table", "", "| Check | Result |\n|---|---|\n| Import | passed |\n"],
+    [
+      "a table about the segments",
+      "",
+      "### Notes\n\n| Segment | Why |\n|---|---|\n| M01-S01 | product | demo |\n",
+    ],
+    ["a command that starts with a pipe", "", "```sh\n| sort -u\n```\n"],
+    [
+      "notes that open like receipt fields",
+      "",
+      "Recorded seconds: 60 total (paused for review)\n**Budget comparison:** keep the 5m buffer for QA.\n",
+    ],
+    ["a commented copy of the header", `<!--\n${tableHeader}\n-->\n\n`, ""],
+    [
+      "a fenced copy of the header",
+      ["```text", tableHeader, "```", "", ""].join("\n"),
+      "",
+    ],
+  ] as const) {
+    it(`keeps ${name} and a visible timing table`, () => {
+      const receipt = pausedReceipt().replace(
+        "| Segment",
+        `${before}| Segment`,
       );
-      assert.equal(readFileSync(milestonePath, "utf-8"), body);
+      const body = `${header}${sections}\n${receipt}\n${after}`;
+      withMilestone(body, (milestonePath, planPath) => {
+        recordOneMinute(milestonePath, 200);
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.ok(saved.includes(before) && saved.endsWith(after), saved);
+        assert.equal(
+          maskNonRenderedMarkdown(saved).match(
+            /^\| M01-S0\d \| product \| \d{4}-/gmu,
+          )?.length,
+          2,
+          saved,
+        );
+        const result = runPlansCheck(planPath, "--strict");
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.match(result.stdout, /2m recorded \/ 2m estimated/u);
+      });
+    });
+  }
+
+  // Both kinds of line sit where the table's edge is unclear: reading one as a broken row blocks the clock, and skipping the other loses its time.
+  for (const [name, tail, minutes] of [
+    [
+      "a sentence with a pipe right under the table",
+      "Waiting on Ann | Bob to confirm.\n",
+      2,
+    ],
+    [
+      "a row with the owner's own id below a blank line",
+      `\n| import-2 | proof | ${receiptStamp(170)} | ${receiptStamp(230)} | 60 | closed |\n`,
+      3,
+    ],
+  ] as const) {
+    it(`keeps ${name} and counts all recorded time`, () => {
+      const body = `${header}${sections}\n${pausedReceipt()}${tail}`;
+      withMilestone(body, (milestonePath) => {
+        recordOneMinute(milestonePath, 300);
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.ok(saved.includes(tail.trim()), saved);
+        assert.ok(
+          saved.includes(`**Budget comparison:** ${minutes}m recorded`),
+          saved,
+        );
+      });
+    });
+  }
+
+  // No section owns a checklist item under the timing table, so an open one there would let a finished milestone pass.
+  it("makes the strict check reject a checklist item below the timing table", () => {
+    const body = `${header}${sections}\n${pausedReceipt()}\n- [ ] Ask QA to repeat the import.\n`;
+    withMilestone(body, (_milestonePath, planPath) => {
+      const result = runPlansCheck(planPath, "--strict");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(
+        result.stdout,
+        /^error: M01-placement\.md: checklist item sits in the timing table section/mu,
+      );
+      assert.equal(runPlansCheck(planPath).status, 0);
+    });
+  });
+
+  // Both layouts were accepted before, so a running clock written this way must still stop with one state line.
+  for (const [name, stateLine] of [
+    ["an indented state line", "  **Receipt state:** active"],
+    ["the state on the next line", "**Receipt state:**\nactive"],
+  ] as const) {
+    it(`stops a running clock with ${name}`, () => {
+      withMilestone(finishedMilestone(), (milestonePath) => {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "product" },
+          100,
+        );
+        writeFileSync(
+          milestonePath,
+          readFileSync(milestonePath, "utf-8")
+            .replace(/^\*\*Budget comparison:.*\n/mu, "")
+            .replace("**Receipt state:** active", stateLine),
+        );
+        applyPlanTimeTransition(milestonePath, { action: "stop" }, 160);
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.equal(saved.match(/Receipt state:/gu)?.length, 1, saved);
+        assert.doesNotMatch(saved, /active$/mu);
+      });
+    });
+  }
+
+  // Older milestones keep Actual after `|` on the estimate line; adding a second Actual below it would fail the strict check.
+  it("finalizes into an Actual that shares the estimate line", () => {
+    const body = `${header}${sections}\n${pausedReceipt()}`.replace(
+      /^Effort estimate:.*$/mu,
+      "$& | Actual: _",
+    );
+    withMilestone(body, (milestonePath, planPath) => {
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "start", category: "proof" },
+        200,
+      );
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "stop", finalize: true },
+        260,
+      );
+      const saved = readFileSync(milestonePath, "utf-8");
+      assert.match(
+        saved,
+        /^Effort estimate: .*\) \| \*\*Actual:\*\* measured: ~2 min/mu,
+      );
+      assert.equal(saved.match(/Actual:/gu)?.length, 1, saved);
+      const result = runPlansCheck(planPath, "--strict");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
     });
   });
 

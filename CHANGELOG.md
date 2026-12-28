@@ -125,10 +125,14 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.
 - Stop blocks a merge conflict beside a heading underlined with `=======`. A new opening and closing marker now block even without a separator.
 - Stop finds literal passwords in config files whose names contain a space together with a quote, backslash or tab.
-- `goat-flow plans time` keeps notes you write in the Timing Receipt section. Starting or stopping the clock used to delete them.
+- `goat-flow plans time` keeps notes you write in the Timing Receipt section. Starting or stopping the clock used to delete them. Tables and commands you add there no longer stop the clock from working.
+- `goat-flow plans check --strict` rejects a checklist item in the Timing Receipt section, where no other check counts it. Put it under its own `##` heading.
+- `goat-flow plans time stop --finalize` updates an `Actual:` that shares the estimate line. It used to add a second one, which failed the strict check.
+- `goat-flow plans time` keeps Windows line endings. It used to save its own lines with Unix ones.
 - `goat-flow plans time` handles emoji in comments and code examples. It used to insert the receipt in the middle of a line, then refuse to stop the clock.
-- `goat-flow plans time` changes nothing when an unclosed code fence or HTML comment would hide the receipt, or when a receipt row has no closing pipe.
-- `goat-flow plans check` no longer runs terminal codes pasted into an `Actual:` explanation, a `Status:` or an estimate. They could recolour or reorder the report. Errors now spell them out.
+- `goat-flow plans time` changes nothing when an unclosed code fence or HTML comment would hide the receipt, or when a receipt row has lost its opening or closing pipe.
+- `goat-flow plans check` no longer runs terminal codes pasted into an `Actual:` explanation, a `Status:`, an estimate or a forecast. They could recolour or reorder the report. Errors now spell them out.
+- `goat-flow plans check` shows recorded time on milestones that have no estimate. It used to leave them out of the report.
 - `goat-flow plans check` says "no matching section" when a milestone has only one plain-language summary. It used to blame an old heading that was not there.
 - `goat-flow plans check` accepts correct forecasts it used to reject by a minute, such as 25 items at 2.30 minutes each. The corrected lines it prints now match.
 - `goat-flow plans check` rejects a forecast basis or range that has no `Effort estimate:` line. It used to pass such a milestone as an older plan.

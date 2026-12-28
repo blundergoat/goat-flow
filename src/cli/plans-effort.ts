@@ -5,7 +5,10 @@
  * Category totals let an author compare the recorded work with the forecast in the saved plan.
  */
 
-import { escapeUnsafeCharacters } from "./terminal-safe-text.js";
+import {
+  blankUnsafeCharacters,
+  escapeUnsafeCharacters,
+} from "./terminal-safe-text.js";
 
 /** Effort category vocabulary from goat-plan's estimation notation. */
 type PlanEffortCategory = "product" | "proof" | "other";
@@ -648,8 +651,8 @@ function renderFinishedForecastLines(
     `If every item has a readable (est: ...) entry, replace the forecast lines in this file with the two below. The Effort estimate and item minutes must total ${correctedRange.likelyMinutes} min.`,
     renderForecastBasisLine(correctedBasis, renderAdvisedRate),
     renderForecastRangeLine(correctedRange),
-    // Source and note text come from the plan file, so control characters must not reach the user's terminal.
-  ].map((line) => line.replace(/\p{Cc}/gu, " "));
+    // Source and note text come from the plan file, so terminal codes and text-direction marks must not reach the user's terminal.
+  ].map(blankUnsafeCharacters);
 }
 
 /**

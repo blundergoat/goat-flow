@@ -39,20 +39,30 @@ function duration(seconds: number): string {
   return remainder ? `${minutes}m ${remainder}s` : `${minutes}m`;
 }
 
+const DURATION = String.raw`(?:\d+s|\d+m(?: \d+s)?)`;
+
+/** The whole line `plans time` saves from `renderRecordedBudget`; an owner's note that only starts with the same label does not match. */
+export const BUDGET_COMPARISON_LINE = new RegExp(
+  String.raw`^ {0,3}\*\*Budget comparison:\*\* (?:${DURATION} recorded / )?\d+m estimated(?:, no closed time yet)?(?: \(clock exceeds estimate by ${DURATION}\))?(?:, open span excluded)?[ \t\r]*$`,
+  "gmu",
+);
+
 /**
  * Report clock time without assuming the receipt covers the whole job.
- * @param estimate - the milestone's issued likely budget in minutes
+ * @param estimate - the milestone's issued likely budget in minutes; undefined when the owner recorded time without an estimate
  * @param receipt - timing evidence for that same milestone
  * @returns a comparison in whole minutes and seconds, including any open-span qualification
  */
 export function renderRecordedBudget(
-  estimate: number,
+  estimate: number | undefined,
   receipt: PlanTimingReceipt,
 ): string {
   const seconds = closedReceiptSeconds(receipt);
-  const budget = `${estimate}m estimated`;
+  const budget =
+    estimate === undefined ? "no estimate" : `${estimate}m estimated`;
   if (seconds === undefined) return `${budget}, no closed time yet`;
-  const excess = seconds - estimate * 60;
+  // Without an estimate there is no budget to exceed.
+  const excess = estimate === undefined ? 0 : seconds - estimate * 60;
   const over =
     excess > 0 ? ` (clock exceeds estimate by ${duration(excess)})` : "";
   const open = receipt.segments.some((segment) => segment.state === "open");

@@ -12,6 +12,11 @@ export const UNSAFE_SINGLE_LINE_CHARACTER =
 
 const UNSAFE_CHARACTERS = new RegExp(UNSAFE_SINGLE_LINE_CHARACTER.source, "gu");
 
+/** Replace each unsafe character with a space, for lines the reader copies back into a file, where a spelled-out code would be pasted too. */
+export function blankUnsafeCharacters(text: string): string {
+  return text.replace(UNSAFE_CHARACTERS, " ");
+}
+
 /**
  * Spell out each unsafe character so an error can quote what the author typed without running it in their terminal.
  * Example: a Status ending in an invisible left-to-right mark prints as `complete\u200e`, which shows the author what to delete.

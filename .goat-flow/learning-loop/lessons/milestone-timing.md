@@ -152,12 +152,16 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 ## Lesson: Test milestone edits with the text owners actually save
 
 **Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
-**Decision changed:** Before calling a milestone rewrite or report line finished, replay it with Windows line endings, emoji, an owner's note and pasted terminal output.
+**Severity:** CORRECTNESS
+**Decision changed:** Before calling a milestone rewrite or report line finished, replay it with Windows line endings, emoji, pasted terminal output, and an owner's note, table, checklist item and copied example beside the generated text.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-28
 
-**Prevention:** Run the new code on a scratch milestone for each kind of text and compare the saved bytes. In a line pattern, use `[^\n]*` where a carriage return may precede the newline, because JavaScript's dot stops at it. Before printing a milestone field on a report line, replace the characters in `src/cli/terminal-safe-text.ts` (search: `UNSAFE_SINGLE_LINE_CHARACTER`). Redaction removes secrets and leaves terminal codes in place.
+**Prevention:** Run the new code on a scratch milestone for each kind of text and compare the saved bytes. In a line pattern, use `[^\n]*` where a carriage return may precede the newline, because JavaScript's dot stops at it. Before printing a milestone field on a report line, replace the characters in `src/cli/terminal-safe-text.ts` (search: `UNSAFE_SINGLE_LINE_CHARACTER`). Redaction removes secrets and leaves terminal codes in place. Let the code that reads a section and the code that rewrites it share one rule for which lines are generated. When a section moves, check what now falls inside it.
 
 **What happened:** A change made timing updates replace only the receipt's own lines, and all 56 receipt tests passed. A scratch replay with Windows line endings then left the old budget line beside the new one. Later, all 268 plan-report tests passed while a blocked milestone's reason still sent a pasted colour code and a text-direction mark to the terminal. Both were fixed before handoff.
 
-**Evidence:** `src/cli/plans-time.ts` (search: `const RECEIPT_FIELD`) and `src/cli/plans-check-summary.ts` (search: `UNSAFE_REPORT_CHARACTERS`) hold the fixes. `test/unit/plans-time-placement.test.ts` (search: `Windows line endings`) and `test/unit/plans-check.test.ts` (search: `prints a safe reason for the block`) keep both cases.
+**Evidence:** `src/cli/plans-time-receipt.ts` (search: `function classifyReceiptLines`) and `src/cli/plans-check-summary.ts` (search: `UNSAFE_REPORT_CHARACTERS`) hold the fixes. `test/unit/plans-time-placement.test.ts` (search: `Windows line endings`) and `test/unit/plans-check.test.ts` (search: `prints a safe reason for the block`) keep both cases.
+
+**Recurrence 2026-12-28:** Moving a new receipt to the end of the file put everything the owner added later inside its section. A small table there blocked the clock, and an open checklist item let a finished milestone pass the strict check. The reader and the rewriter also used separate patterns, so a commented copy of the table header made the next save hide the real table. My own tests covered only plain notes; three separate reviews of the pull request found the rest. The first repair then recognised a stray row only by the CLI's own id, so a row the owner had named lost its time with no warning. `test/unit/plans-time-placement.test.ts` (search: `keeps ${name} and a visible timing table`) and the test after it cover these cases.

@@ -5,7 +5,7 @@
  * Each run has three steps and one verdict:
  * - Parse: load the folder's `M*.md` milestone files and redact their text before anything is printed.
  * - Validate: check Effort arithmetic and forecast fields; `--strict` adds structure, dependency and lifecycle rules.
- * - Report: print milestone rows, `active:`, `ready:`/`waiting:` and `plan:` lines and advice, then `warning:` and `error:` lines.
+ * - Report: print `active:`, then `ready:`/`waiting:`, milestone rows, `plan:` lines and advice, then `warning:` and `error:` lines.
  * - Exit code 1 means at least one `error:` line; advice and warnings never fail the run, and no audit or quality gate reads it.
  */
 import { realpathSync } from "node:fs";
@@ -25,6 +25,7 @@ import {
   type PlanEffortSplit,
 } from "./plans-effort.js";
 import {
+  CHECKLIST_IN_TIMING_SECTION,
   handlePlansExportCommand,
   isPlansExportInputError,
   loadPlanExportRecords,
@@ -68,7 +69,7 @@ const EXCEPTIONAL_STATUSES = new Set([
   "deferred",
 ]);
 
-/** Warnings for a missing required milestone field or section, or an unfinalized receipt summary; `--strict` always fails on these. */
+/** Warnings for a missing required field or section, a misplaced checklist item, or an unfinalized summary; `--strict` always fails on these. */
 const STRICT_STRUCTURAL_WARNINGS = new Set([
   "missing status",
   "missing scope",
@@ -76,6 +77,7 @@ const STRICT_STRUCTURAL_WARNINGS = new Set([
   "missing proof",
   "missing exit criteria",
   "missing stop/rescope",
+  CHECKLIST_IN_TIMING_SECTION,
   // A summary claims a final total even when no Actual cites it and no clock is open.
   "timing receipt summary requires finalized state",
 ]);
@@ -936,18 +938,16 @@ export function runPlansCheckReport(options: ParsedCLI): {
       )
       .map((record) => record.sourceFile),
   );
-  // Milestones with estimates become report rows; legacy ones contribute nothing.
+  // Milestones with an estimate or recorded time become report rows; other legacy ones contribute nothing.
   const milestoneLines = records
     .map((record) =>
       renderMilestoneLine(record, invalidMeasured.has(record.sourceFile)),
     )
     .filter((line): line is string => line !== null);
   const planSummary = renderPlanSummary(records);
-  // No effort rows and no errors means the user selected a legacy plan, even when prose advice follows.
+  // No estimates and no errors means the user selected a legacy plan, even when prose advice follows.
   const legacyNotes =
-    milestoneLines.length === 0 &&
-    planSummary.length === 0 &&
-    errors.length === 0
+    records.every((record) => !record.effort) && errors.length === 0
       ? [
           "no effort estimates found - this plan predates the estimation notation (informational)",
         ]
@@ -962,8 +962,8 @@ export function runPlansCheckReport(options: ParsedCLI): {
   ];
   if (!errors.length) reportLines.push(...renderTimingAdvice(records));
 
-  // Calibration only means something next to a mix summary, so it follows the same gate.
-  if (planSummary.length > 0) {
+  // By default calibration appears only beside a mix summary; `--verbose` always shows it, even when every statistic is empty.
+  if (planSummary.length > 0 || options.isVerbose) {
     reportLines.push(
       ...renderCalibrationSummary(
         records,

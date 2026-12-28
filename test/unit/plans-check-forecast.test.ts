@@ -641,18 +641,18 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
       lowMinutesPerUnit: 0.4,
       likelyMinutesPerUnit: 1,
       highMinutesPerUnit: 2.125,
-      source: "copied \u001b[31mred",
+      source: "copied \u202e\u001b[31mred",
     };
     const range = { lowMinutes: 9, likelyMinutes: 9, highMinutes: 9 };
-    const note = { ...range, rationale: "beep\u0007" };
+    const note = { ...range, rationale: "beep\u0007\u2066" };
     // An empty plan has no valid range, so the author gets the count problem alone.
     assert.deepEqual(validateForecastBasis(basis, range, 0), [
       "forecast basis declares 2 agent work units but the plan contains 0",
     ]);
     const [problem = ""] = validateForecastBasis(basis, note, 0, 5);
     assert.deepEqual(problem.split("\n").slice(2), [
-      "**Forecast basis:** 0 agent work units; 0.40-1.00-2.125 min/unit low-likely-high; source: copied  [31mred",
-      `**Forecast range:** 5-5 ${rangeText} 5; beep `,
+      "**Forecast basis:** 0 agent work units; 0.40-1.00-2.125 min/unit low-likely-high; source: copied   [31mred",
+      `**Forecast range:** 5-5 ${rangeText} 5; beep  `,
     ]);
   });
 
