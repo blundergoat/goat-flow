@@ -575,7 +575,9 @@ export function applySkillReferencePreview(
     );
     for (const { path, isBlockedFolder } of references) {
       const row = retirementPreviewRow(project, files, path, null);
-      if (isBlockedFolder || row.currentStatus !== "regular") {
+      // Linux allows a backslash in a file name, but install cannot claim that path on every platform.
+      const hasBackslash = path.includes("\\");
+      if (isBlockedFolder || hasBackslash || row.currentStatus !== "regular") {
         // A file in place of the references directory is an unsafe parent, never a candidate for deletion.
         if (isBlockedFolder) {
           row.currentStatus = "non-regular";
@@ -586,7 +588,9 @@ export function applySkillReferencePreview(
         row.authority = "refused-path-safety";
         row.reason = isBlockedFolder
           ? "Install needs a readable references directory with no links in its path. Repair the path or its permissions."
-          : "Install cannot safely delete this reference. Check for hard links and repair its permissions.";
+          : hasBackslash
+            ? "Install cannot delete a path that contains a backslash. Rename it first."
+            : "Install cannot safely delete this reference. Check for hard links and repair its permissions.";
         continue;
       }
       row.action = "remove";

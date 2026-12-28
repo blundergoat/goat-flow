@@ -803,6 +803,31 @@ describe("managed setup preview", () => {
     assert.equal(lstatSync(original).nlink, 2);
   });
 
+  // This fixture writes a team file whose name install refuses. The preview must block instead of promising to delete it.
+  it("blocks a skill reference whose name contains a backslash", (context) => {
+    if (process.platform === "win32")
+      return context.skip("Windows file names cannot contain a backslash");
+    const project = installedClaudeGitProject();
+    const file = ".claude/skills/goat-review/references/team\\notes.md";
+    writeFileSync(join(project, file), "# Team rules\n");
+
+    const args = ["--agent", "claude"];
+    const dryRun = runCliInstaller(
+      project,
+      ...args,
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(dryRun.status, 1, dryRun.stderr || dryRun.stdout);
+    const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+    const row = report.files.find((entry) => entry.path === file);
+    assert.equal(row?.action, "protect");
+    assert.match(row.reason, /backslash\. Rename it/u);
+    assert.equal(runCliInstaller(project, ...args).status, 1);
+    assert.ok(existsSync(join(project, file)));
+  });
+
   // The goat skill ships no references, so no template path beneath this folder would expose the obstruction.
   for (const kind of ["file", "symlink"]) {
     it(`blocks a ${kind} at the goat references root before any writes`, (context) => {

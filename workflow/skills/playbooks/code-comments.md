@@ -9,7 +9,7 @@ Use this before adding or editing a comment, docstring, or annotation. Start nam
 
 1. Fix an unclear private name first. A clear name often removes the need for a comment. Report a public name instead of changing it.
 2. Say why, or what the reader gets. Never repeat what the code shows.
-3. Document public functions and hidden rules. Obvious private code needs nothing.
+3. Document public functions and hidden rules. Obvious private code needs nothing unless it is in scope and a Gruff `docs.*` rule flags it.
 4. Keep a function's description to 1-3 lines.
 5. Read the code before you describe it. A wrong comment is worse than none.
 6. Leave a good comment alone. Rewrite one only when you can name what is wrong with it.
@@ -61,8 +61,9 @@ it does not require a comment where no verified hidden reader information exists
 
 1. **Doc comments where project or language canon requires them, for public/exported APIs, and for
    file/module/class boundaries with a non-obvious contract.** Say what the unit does, when to use it,
-   and how it fits the reader's process; self-explanatory private/local units need none. When a method
-   comment is useful, keep its description to 1-3 lines; use 3-8 for a documented boundary.
+   and how it fits the reader's process; self-explanatory private/local units need none unless a
+   Gruff `docs.*` rule flags one you add, change or were asked to document. When a method comment is
+   useful, keep its description to 1-3 lines; use 3-8 for a documented boundary.
    For PHP class files, the class PHPDoc is the file/class boundary comment; do not also add a
    separate top-of-file PHPDoc above `declare`, `namespace`, or `use`.
 2. **Naming and placement before compensating prose.** Start naming and placement work in
@@ -126,8 +127,6 @@ Rule 1 of the standard says when a doc comment is needed and how long its descri
 - **Pure dependency-injection constructors** may omit tags for obvious non-null services. The exemption removes tags only;
   it never removes a separately required description. A scalar, optional, configured, or side-effectful
   input is not pure DI and keeps its tag.
-
-When a doc comment is verbose, tighten its prose while preserving every current valid tag; repair or remove only tags that no longer describe the code.
 
 ## Width and Shape of a Comment Block
 

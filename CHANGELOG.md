@@ -73,6 +73,9 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Fixed
 
 - `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
+- `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
+- Reconnecting to a dashboard terminal no longer hides a running session behind the loading screen, where Retry would end it.
+- `audit --harness` skips the JSON permission-rule check for agents without JSON settings. Codex used to get a pass for it.
 - With default settings, `gruff-ts` 0.8.0 now reports 74 fewer missing parameter and return descriptions in `.goat-flow/hooks/`.
 - Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
 - When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
@@ -105,7 +108,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
 - `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
 - `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.
-- `install --dry-run` and `audit` name Markdown you added to a goat skill's `references/` folder, which `install` deletes, and say how to keep it.
+- `install --dry-run` and `audit` name Markdown you added to a goat skill's `references/` folder, which `install` deletes, and say how to keep it. For a folder it cannot read, `audit` lists what to check.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md#baselines-and-reports) saves a baseline as `gruff-baseline.json`, which Gruff loads by itself. Rename an old `.gruff-baseline.json`.
 - Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
 - Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.

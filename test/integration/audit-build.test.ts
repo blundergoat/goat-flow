@@ -643,6 +643,32 @@ describe("audit build: unlisted skill references", () => {
       /docs\/coding-standards\/.*install \. --agent <id> --dry-run.*block/su,
     );
   });
+
+  // This fixture writes a file where a references folder belongs. Naming the folder alone left users guessing why it was refused.
+  it("says what to look for when a references folder cannot be inspected", () => {
+    const check = AGENT_CHECKS.find(
+      (candidate) => candidate.id === "agent-skills",
+    );
+    assertExists(check);
+    const projectPath = makeTempProject();
+    const references = ".claude/skills/goat/references";
+    writeFile(projectPath, references, "Not a folder\n");
+
+    const result = check.run(
+      makeCtx({
+        agentFilter: "claude",
+        projectPath,
+        fs: createFS(projectPath),
+      }),
+    );
+
+    assertExists(result);
+    assert.ok(result.message.includes(references), result.message);
+    assert.match(
+      result.message,
+      /link.*file in place of a folder.*permissions/u,
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------

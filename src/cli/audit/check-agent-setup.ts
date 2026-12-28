@@ -379,7 +379,7 @@ function checkUnexpectedSkillReferences(
   const warnings: string[] = [];
   if (blocked.length)
     warnings.push(
-      `Cannot inspect skill reference folders: ${blocked.join(", ")}.`,
+      `Cannot inspect skill reference folders: ${blocked.join(", ")}. Check each path for a link, a file in place of a folder, or missing permissions.`,
     );
   if (unexpected.length)
     warnings.push(

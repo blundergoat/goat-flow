@@ -19,19 +19,19 @@ Availability discovery only inspects wrappers and existing executable paths. It 
 target=gruff-ts  # gruff-go | gruff-rs | gruff-ts | gruff-php | gruff-py
 wrapper=
 for candidate in "bin/test/$target.sh" "bin/$target.sh" "scripts/$target.sh"; do
-  if [ -x "$candidate" ]; then wrapper="$candidate"; break; fi
+  if [ -x "$candidate" ]; then wrapper="$PWD/$candidate"; break; fi
 done
 
 found=
 for candidate in \
-  "target/release/$target" \
-  "bin/$target" \
-  "vendor/bin/$target" \
-  "vendor/blundergoat/$target/bin/$target" \
-  "node_modules/.bin/$target" \
-  "node_modules/@blundergoat/$target/bin/$target" \
-  ".venv/bin/$target" \
-  ".cargo-tools/bin/$target" \
+  "$PWD/target/release/$target" \
+  "$PWD/bin/$target" \
+  "$PWD/vendor/bin/$target" \
+  "$PWD/vendor/blundergoat/$target/bin/$target" \
+  "$PWD/node_modules/.bin/$target" \
+  "$PWD/node_modules/@blundergoat/$target/bin/$target" \
+  "$PWD/.venv/bin/$target" \
+  "$PWD/.cargo-tools/bin/$target" \
   "$HOME/.local/bin/$target" \
   "$target"
 do
@@ -267,7 +267,7 @@ Read the `gruff-code-quality` reply after each edit. For missing fix advice, rea
 | `INCOMPLETE` | Unreadable file (`edited-file-unreadable`), outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output or zero files analysed. | Check read access if needed. Run the analyzer directly and report unchecked files. |
 | `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope. Repeated advice shortens. Ask before installing software. |
 
-One hook covers its install. Claude Code prefers the session folder's install. Otherwise search upwards from the Git root. Nested installs supply their own settings.
+One hook covers its install. Claude Code prefers the session folder's install. Otherwise check the Git root, then search upwards from the working directory. Nested installs supply their own settings.
 
 - **Owning install:** nearest ancestor `.goat-flow/config.yaml`. If `hooks.gruff-code-quality.enabled` is `false`, files beneath are skipped with no parent fallback.
 - **Analyzer config:** nearest ancestor `.gruff-<lang>.yaml` or `.yml`.

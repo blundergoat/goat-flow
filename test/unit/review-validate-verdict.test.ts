@@ -764,6 +764,14 @@ describe("exclusive final review dispositions", () => {
       projectRoot,
       /distinguish unavailable ingestion/,
     );
+    // Counts that match the findings still cannot be trusted when the bot comments were never fetched.
+    const counts = /^- Automated-review provenance: (.+)$/mu.exec(report)?.[1];
+    assert.ok(counts);
+    assertDispositionFailure(
+      withIntegrityFields(missing, { "Automated-review provenance": counts }),
+      projectRoot,
+      /distinguish unavailable ingestion/,
+    );
     const localRoot = createReviewedProject(test);
     const local = validReview(localRoot);
     assert.deepEqual(validateReviewReport(local, localRoot).violations, []);

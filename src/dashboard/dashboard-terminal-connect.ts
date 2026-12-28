@@ -204,7 +204,18 @@ function dashboardHandleTerminalSocketOpen(
   dashboardMutateLocalSession(ctx, sessionId, session, (target) => {
     target.connected = true;
   });
-  dashboardSetTerminalLoadingPhase(ctx, sessionId, session, "loading");
+  // A session that already printed output has started. Covering it on reconnect would offer a Retry that ends the user's running work.
+  const tail =
+    (ctx.sessions.find((s) => s.id === sessionId) ?? session).outputTail ?? "";
+  const hasStarted =
+    tail.length > 0 &&
+    !dashboardOutputLooksRunnerStartupFailure(tail, session.runner);
+  dashboardSetTerminalLoadingPhase(
+    ctx,
+    sessionId,
+    session,
+    hasStarted ? "ready" : "loading",
+  );
   setTimeout(doFit, TERMINAL_REFIT_RETRY_DELAY_MS);
   dashboardArmLaunchPromptNoOutputFallback(ctx, sessionId);
   dashboardMaybeSendLaunchPrompt(ctx, sessionId);
