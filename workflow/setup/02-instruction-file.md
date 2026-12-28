@@ -60,7 +60,7 @@ Adapt all examples, Ask First boundaries, and essential commands for THIS projec
 
 ## Canonical audit snippets
 
-The setup audit requires these phrases. Paste or adapt them with the required words intact.
+The setup audit requires these phrases. Copy the first sentence of the web UI rule exactly, including punctuation. Paste or adapt the rest with the required words intact.
 
 READ step:
 

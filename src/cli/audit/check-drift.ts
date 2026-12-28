@@ -228,7 +228,11 @@ function compareInstructionParity(
     for (const phrase of rule.phrases) {
       const presentPaths = documents
         .filter((document) =>
-          document.sections.get(rule.section)?.includes(phrase),
+          // Setup accepts a rule that wraps across lines, so a wrapped phrase must count as present here too.
+          document.sections
+            .get(rule.section)
+            ?.replace(/\s+/gu, " ")
+            .includes(phrase),
         )
         .map((document) => document.path);
       if (

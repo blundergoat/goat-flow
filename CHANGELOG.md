@@ -9,12 +9,13 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
-- The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work. After an upgrade, `goat-flow audit` fails until you add the rule it prints to each instruction file it names.
+- The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work.
 - Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
 - `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
 
 ### Changed
 
+- **BREAKING: `goat-flow audit` fails until your instruction files include the web UI rule.** After upgrading, add the rule it prints to each file it names.
 - **BREAKING: Browser tool installers delete the old single venv after the first verified upgrade.** Call `browser-use-python`, not that venv's own Python.
 - **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
@@ -91,6 +92,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - In Claude Code, a missing or broken end-of-turn scanner file blocks once, then the turn ends with a warning. It used to block every time.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
+- `goat-flow audit` no longer reports a shared rule as missing when it wraps across lines in one instruction file.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
 - The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
 - The browser-use guide works with browser-use 1.0.12. Its version check used to report that release as unsupported.
